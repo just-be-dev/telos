@@ -518,6 +518,7 @@ fn Checker.names_function(c: Checker, callee: ast.Expr, name: str) -> bool { if 
 fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
     if c.scope.lookup(name) is .Some(local) {
         c.touch(local, span)
+        if local.mutable { let _ = c.cell_reads.insert(span) }
         if local.needs is .Some(n) { c.value_needs = .Some(ValueNeeds { needs: n.clone(), span }) }
         return local.ty.clone()
     }

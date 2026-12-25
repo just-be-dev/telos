@@ -1,5 +1,5 @@
 /// Routed requirements (`install_canonical` of telos-check/src/lift.rs, spec §5.6.1): each call or
-/// request whose evidence the checker routed evaluates its operands first, then runs inside its
+/// request whose evidence the checker routed evaluates its callee and operands first, then runs inside its
 /// layers, the first innermost. A canonical layer installs the implementation; a rebinding layer
 /// rebinds, for one effect only, evidence captured where a body started (the body of a `given`, a
 /// function or an implementation clause):
@@ -14,8 +14,17 @@ struct EvidenceCapture {
     slot: str
 }
 
+/// A function value adapted to the evidence layout of where it goes.
+struct Adapted {
+    arity: u64
+    mapping: Vec<SlotPair>
+}
+
 struct Installer {
     layers: Map<core.Span, Vec<EvidenceLayer>>
+    /// Apart from the layers, since the result of a call with layers can be adapted too.
+    adapters: Map<core.Span, Adapted>
+    cell_reads: Set<core.Span>
     /// The evidence to capture at the start of each body, by where it starts.
     captures: Map<core.Span, Vec<EvidenceCapture>>
     /// The name bound to each captured evidence.
@@ -44,9 +53,13 @@ fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
 fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
     let wraps = elaboration.canonical
     if wraps.is_empty() && elaboration.operators.is_empty() { return }
-    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
+    let x = Installer { layers: Map.new(), adapters: Map.new(), cell_reads: elaboration.cell_reads.clone(), captures: Map.new(), sources: [], temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
     if !x.asked.is_empty() { x.plain = plain_impls(program) }
     for w in wraps {
+        if w.layers[0] is .Adapter { arity, mapping } {
+            x.adapters.insert(w.span, Adapted { arity, mapping: mapping.clone() })
+            continue
+        }
         for l in w.layers {
             if l is .Rebind { source, .. } {
                 if x.source_name(source).is_some() { continue }
@@ -123,6 +136,15 @@ fn Installer.surround(x: Installer, mut body: ast.Expr, entry: core.Span) {
 }
 
 fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
+    let at = e.anchor()
+    x.supply(mut e)
+    let .Some(a) = x.adapters.lookup(at) else { return }
+    // A value pipe is a block with the place of the call that ends it, which is adapted already.
+    if e.kind is .Block(b) && !b.stmts.is_empty() && b.stmts[b.stmts.len() - 1].span == at { return }
+    adapt_callback(mut e, a.arity, a.mapping)
+}
+
+fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
     // A loop whose evidence is the standard implementation for its source runs the runtime's
     // built-in traversal (iteration design D.9).
     let traversal: Option<core.Span> = .None
@@ -156,10 +178,6 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
         return
     }
     let .Some(layers) = x.layers.lookup(e.anchor()) else { return }
-    if layers.len() == 1 { if layers[0] is .Adapter { arity, mapping } {
-        adapt_callback(mut e, arity, mapping)
-        return
-    } }
     if !(e.kind is .Call { .. } | .Member { .. }) { return }
     x.route(mut e, layers)
 }
@@ -190,31 +208,66 @@ fn builtin_traversal(layers: Vec<EvidenceLayer>) -> bool {
 /// Whether evaluating `e` is a use of a binding or a literal, which needs no temporary.
 fn is_atom(e: ast.Expr) -> bool { e.kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit }
 
-/// Operands run outside the layers: only the call itself is routed. Returns the `let`s before it.
+/// Whether evaluating `e` can run code that assigns a variable.
+fn can_assign(e: ast.Expr) -> bool {
+    match e.kind {
+        .Lambda(_) | .TypePath(_, _) => false
+        .Binary { left, right, .. } => can_assign(left.view()) || can_assign(right.view())
+        .Tuple(items) | .List(items) => {
+            for i in items { if can_assign(i) { return true } }
+            false
+        }
+        _ => !is_atom(e)
+    }
+}
+
+/// Evaluate `e` in a `let` before the call.
+fn Installer.first(mut x: Installer, move e: ast.Expr, mut lets: Vec<ast.Stmt>) -> ast.Expr {
+    let at = e.span
+    let name = "#arg${x.temps}"
+    x.temps += 1
+    lets.push(syntax.let_stmt(syntax.ident(name, at), false, move e, at))
+    syntax.var(name, at)
+}
+
+/// The callee, evaluated before the call where that does something. `kept`: a variable has the same value at the call.
+fn Installer.callee_first(mut x: Installer, move callee: ast.Expr, kept: bool, mut lets: Vec<ast.Stmt>) -> ast.Expr {
+    if callee.kind is .TypePath(_, _) || is_atom(callee) && (kept || !x.cell_reads.contains(callee.span)) { return callee }
+    if !(callee.kind is .Member { .. }) { return x.first(move callee, mut lets) }
+    let e = move callee
+    if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name } {
+        let held = move object
+        held.set(x.callee_first(held.take(), kept, mut lets))
+        e.kind = .Member { object: move held, name: move name }
+    }
+    e
+}
+
+/// The callee and the operands run outside the layers, in that order: only the call itself is routed. Returns the
+/// `let`s before it.
 fn Installer.operands(mut x: Installer, mut e: ast.Expr, performs: bool) -> Vec<ast.Stmt> {
     let lets: Vec<ast.Stmt> = []
     if !(e.kind is .Call { .. }) { return lets }
     if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+        // The last operand that can change what a variable before it holds, counted from one.
+        let last: u64 = 0
+        for i in 0..args.len() { if args[i] is .Expr(a) { if can_assign(a) { last = i + 1 } } }
         let held = move callee
         if performs {
             let c = held.take()
             c.kind = .Var(syntax.PERFORM_SLOT.clone())
             held.set(move c)
-        }
+        } else { held.set(x.callee_first(held.take(), last == 0, mut lets)) }
         let out: Vec<ast.Arg> = []
+        let i: u64 = 0
         for arg in move args {
-            let routed = if arg is .Expr(a) { !is_atom(a) } else { false }
-            if !routed {
+            i += 1
+            let stays = if arg is .Expr(a) { is_atom(a) && (i >= last || !x.cell_reads.contains(a.span)) } else { true }
+            if stays {
                 out.push(move arg)
                 continue
             }
-            if move arg is .Expr(a) {
-                let at = a.span
-                let name = "#arg${x.temps}"
-                x.temps += 1
-                out.push(.Expr(syntax.var(name, at)))
-                lets.push(syntax.let_stmt(syntax.ident(name, at), false, move a, at))
-            }
+            if move arg is .Expr(a) { out.push(.Expr(x.first(move a, mut lets))) }
         }
         e.kind = .Call { callee: move held, args: move out, open }
     }
@@ -237,7 +290,7 @@ fn Installer.route(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>
         let alias: Option<ast.Ident> = .None
         let only: Option<str> = .None
         match l {
-            // Handled by the caller: an adapter is the only layer of its site.
+            // Of a function value, not of a call.
             .Adapter { .. } => { continue }
             .Canonical(name) => { implementation = .Var(name.clone()) }
             .Bind { name, alias: binding } => {

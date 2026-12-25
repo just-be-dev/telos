@@ -70,7 +70,7 @@ bindings e781b97d2a93 6224e932d0d8 efaecf26754b
 > {"call":"wrong_pin","args":[],"grant":["ATM"]}
 < {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
 === examples/conditional-rows.telos
-parse 65f29ce6e622 21abe530b535
+parse 65f29ce6e622 763ce55708b0
 check: verified
   FixedFeed: FixedFeed for Feed
   callbacks: fn() -> (List<String>, (String, String))
@@ -113,7 +113,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures fc44870c235c
 format same
-artifact v5 9464 a3b94dc53975
+artifact v5 9472 9c3c52201c47
 contract c410a9ccd4cf
 bindings 3cc97df257b9 97b04e436a5f 4cc3632fb8d6
 > {"call":"affordable","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"}],"grant":["Prices"]}
@@ -265,7 +265,7 @@ check: verified
   unit_step: fn(Int) -> Int
 signatures e71ed519c4fa
 format same
-artifact v5 19883 9daf6178afe8
+artifact v5 19885 6dc45852435a
 contract a4311a033ce8
 bindings 9312eab025ec 4d622aeed3c4 32c9b03de0ed
 > {"call":"new_board","args":[]}
@@ -439,7 +439,7 @@ bindings 9312eab025ec 4d622aeed3c4 32c9b03de0ed
 > {"call":"message","args":[{"variant":{"family":"Outcome","tag":"Won","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}},{"variant":{"family":"EndReason","tag":"Resignation","fields":[]}}]}}]}
 < {"string":"Black quits. White wins."} \"Black quits. White wins.\"
 === examples/cli/calc.telos
-parse c978f7f43def
+parse 7e6a8c6a798d
 check: verified
   app: fn() -> cli.Command<{ code: Int, stderr: String, stdout: String }>
   impl Inputs#11055: impl Inputs#11055({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) for cli.Inputs
@@ -457,7 +457,7 @@ check: verified
   and 137 imported 1c115c9ce2a8
 signatures 26c0349089d8
 format same
-artifact v5 61363 29dd1038b06b
+artifact v5 61473 96aed8210eeb
 contract 1ae303ac023b
 bindings refused f746c2ccde0c refused
 > {"call":"app","args":[]}
@@ -519,14 +519,14 @@ bindings fab182c0c846 8f6075c6478c ad5fa745c0ed
 > {"resume":{"ok":{"string":"ab"}}}
 < {"ok":{"string":"ab"}} Ok(\"ab\")
 === examples/journal/release.telos
-parse 1e95d5012b42 f1d0336735dd
+parse 1e95d5012b42 9ee142c408bc
 check: verified
   release: fn(String) -> Result<String, Denied | Expired | UnsafeArtifact>
   review: fn(String) -> Result<(), Denied | Expired>
   scan: fn(String) -> Result<(), UnsafeArtifact>
 signatures a01d68c52200
 format same
-artifact v5 2433 4c5f5f0d63da
+artifact v5 2433 277c0717d823
 contract 1d216c538a9c
 bindings c93308ad17ee a17e8bbdea95 f610132778fd
 > {"call":"release","args":[{"string":"ab"}],"grant":["Scanner","Wait","Registry"]}
@@ -579,38 +579,6 @@ bindings c93308ad17ee a17e8bbdea95 f610132778fd
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Scanner","op":"Check"}}
 > {"resume":{"bool":false}}
 < {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"stop":1}
-< {"cancelled":true,"withdrawn":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":2,"with":"unit"}
-< {"err":{"error":{"fields":[],"name":"Expired"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Expired)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":0,"with":{"bool":false}}
-< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]} Err(UnsafeArtifact)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":1,"with":{"string":"deny"}}
-< {"err":{"error":{"fields":[],"name":"Denied"}}} {"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Denied)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":1,"with":{"string":"approve"}}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":0,"with":{"bool":true}}
-< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]]}
-> {"answer":3,"with":{"string":"receipt-review/0/0"}}
-< {"ok":{"string":"receipt-review/0/0"}} Ok(\"receipt-review/0/0\")
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":0,"with":{"bool":true}}
-< {"suspended":true,"waiting":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":1,"with":{"string":"approve"}}
-< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":3,"with":{"string":"receipt-publish/0/0"}}
-< {"ok":{"string":"receipt-publish/0/0"}} Ok(\"receipt-publish/0/0\")
 === examples/modules/plugin-loading.telos
 parse 7a775d0d415b
 check: verified
@@ -814,7 +782,7 @@ check: verified
   and 26 imported 68c019da8227
 signatures b36e74675c32
 format same
-artifact v5 32669 e47fc6df8fd0
+artifact v5 32673 f90ee962ff31
 contract c7f0231ec8e2
 bindings 67514fdf5f57 b8869411dc74 d5590f58d3ed
 > {"call":"main","args":[]}
@@ -942,7 +910,7 @@ check: verified
   inbox.serve: fn(fn(inbox.Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
 signatures 705fa63a9d81
 format same
-artifact v5 6411 c903db6568c0
+artifact v5 6485 4afd13d5c685
 contract 4ffa6cca3fcf
 bindings refused 71ea1bb3bf84 refused
 > {"call":"main","args":[]}
@@ -994,7 +962,7 @@ bindings 09b0ececc8f0 ce0bd7248fc0 f7cbc9a235dc
 > {"call":"score_of","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}
 < {"int":"12"} 12
 === examples/std/properties.telos
-parse cdaadab69356
+parse ef4be53c9ce5
 check: verified
   adds_up: fn(fn(Int, Int) -> List<Int>) -> ()
   impl Assert#44262: impl Assert#44262(String) for test.Assert
@@ -1050,7 +1018,7 @@ check: verified
   and 110 imported 6e30f8ad86ee
 signatures 234bb834e64b
 format same
-artifact v5 39709 f996c4be96b9
+artifact v5 39719 9eceae75b8a9
 contract 1909d6b0d2ae
 bindings refused dbe990fc8ca7 refused
 > {"call":"main","args":[]}
@@ -1122,7 +1090,7 @@ check: verified
   and 19 imported 4efc2fd9c5ab
 signatures 9437ae943f64
 format same
-artifact v5 15498 17a00eeef646
+artifact v5 15500 2a1a996fe900
 contract 6fd95c2142b0
 bindings refused dcdc0c91ea75 refused
 > {"call":"exchange","args":[],"grant":["Provider","Protocol@std/protocol"]}
@@ -1192,7 +1160,7 @@ check: verified
   and 22 imported 3837be39fc69
 signatures 0f95c3da8d81
 format same
-artifact v5 23821 2e0542cf4539
+artifact v5 23829 7c9ece0a83d7
 contract 95c4a73ef5c8
 bindings d307871b3960 d47c772e324e 2920539f89a8
 > {"call":"banner","args":[],"grant":["Visits"]}
@@ -1226,7 +1194,7 @@ bindings d307871b3960 d47c772e324e 2920539f89a8
 > {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Visits"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
 === examples/std/schedule.telos
-parse 0e9c5c76cd73
+parse 357bfb17de6c
 check: verified
   Instant: Instant for Wait
   Street: Street for Shops
@@ -1236,7 +1204,7 @@ check: verified
   and 35 imported cbf7fd54c7fa
 signatures 20ff27ffd21d
 format same
-artifact v5 9021 8e6c00e7ae60
+artifact v5 9021 fa1839bc7d2c
 contract fa9cb47deb56
 bindings bd73b39754d1 436e750058d5 92f27bca7d93
 > {"call":"main","args":[]}
@@ -1342,7 +1310,7 @@ check: verified
   and 32 imported 978a47723da2
 signatures 8129ef912219
 format same
-artifact v5 20320 392e547bf04e
+artifact v5 20330 2d218443ad08
 contract 299e0bdc5672
 bindings refused 58a317727002 refused
 > {"call":"main","args":[]}
@@ -1406,7 +1374,7 @@ check: verified
   and 49 imported 1ed3dfc1897e
 signatures a61c54a4d370
 format same
-artifact v5 29061 9867a046e403
+artifact v5 29065 c03139d4de5b
 contract 52f209dacdeb
 bindings refused 6a79c0322517 refused
 > {"call":"app","args":[{"list":[]}],"grant":["Terminal@tui","Timer@tui","Network"]}
@@ -1568,7 +1536,7 @@ check: verified
   and 113 imported f119a9781363
 signatures f7f258dffeee
 format same
-artifact v5 56848 1c31201c7088
+artifact v5 56868 1a065b90b2a9
 contract ea95a486fd21
 bindings refused f377e0f0b181 refused
 > {"call":"has","args":[{"list":[{"string":"ab"},{"string":""}]},{"string":""}]}
@@ -1658,7 +1626,7 @@ check: verified
   workflow.receive_within: fn(String, Int) -> String?
 signatures 4d3edecb470f
 format same
-artifact v5 2279 d71bbebb1b58
+artifact v5 2279 3844a0873f91
 contract afdb8fe8be64
 bindings 28a3bccb7120 b8c8aec1a26f fbb774f2e470
 === examples/workflow/trip.telos
@@ -1669,7 +1637,7 @@ check: verified
   workflow.receive_within: fn(String, Int) -> String?
 signatures b09f75beb46f
 format same
-artifact v5 3057 d6704cba0569
+artifact v5 3057 dee536749931
 contract 222e1a194d08
 bindings 079ecc6a22c8 8ee2e4034332 15c282711d35
 > {"call":"main","args":[{"string":"ab"},{"string":""}],"grant":["Flights","Hotels","Payments","Wait"]}

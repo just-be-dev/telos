@@ -131,6 +131,118 @@ fn closure_pipes() {
     (piped_flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
 }
 
+// --- generic requirements --------------------------------------------------------------
+
+effect Name<T> = Of(value: T) -> String
+
+impl Name<Int> {
+    Of(n) => "{n}"
+}
+
+fn named<T>(a: T, b: T) -> String requires Name<T> {
+    let first = Name.Of(a)
+    let second = Name.Of(b)
+    "{first},{second}"
+}
+
+/// What the callee and the two operands of a call see and do, in order.
+fn generic_operands() {
+    mut n = 0
+    let next = fn {
+        n = n + 1
+        n
+    }
+    let variable = named(n, next())
+    let operand = named(next(), n)
+    mut held = { call: named, n: 0 }
+    let field = held.call(held.n, {
+        held = { call: fn(_, _) { "another" }, n: 9 }
+        held.n
+    })
+    mut log: List<String> = []
+    let say = fn(word: String) {
+        log = [..log, word]
+        0
+    }
+    let _ = {
+        let _ = say("callee")
+        named
+    }(say("first"), say("second"))
+    (variable, operand, field, log)
+}
+
+effect Out<M> =
+    | Put(n: Int) -> Unit
+    | Got -> List<Int>
+
+impl Kept<M> for Out<M> {
+    mut all: List<Int> = []
+    Put(n) => {
+        all = [..all, n]
+    }
+    Got => all
+}
+
+fn keep<M>(body: fn() -> Unit requires Out<M>) -> List<Int> {
+    {
+        body()
+        Out.Got
+    } given Kept
+}
+
+fn put<M>(n: Int) -> Unit requires Out<M> {
+    Out.Put(n)
+}
+
+/// A piped function that needs evidence of its own beside that of the call.
+fn generic_pipes() {
+    let right = {
+        put(1)
+        put(2)
+    } -> keep()
+    let left = {
+        put(0)
+        let inner = {
+            put(1)
+            put(2)
+        } <- keep()
+        put(List.length(inner))
+    } <- keep()
+    let body = fn {
+        put(3)
+        put(4)
+    }
+    (right, left, body |> keep())
+}
+
+impl Name<Bool> {
+    Of(b) => "bool {b}"
+}
+
+effect Mark<T> = Mark(value: T) -> String
+
+impl Mark<Int> {
+    Mark(n) => "#{n}"
+}
+
+fn marked<T>(value: T) -> (fn(Int, Bool) -> String requires { Name<Bool>, Name<Int> }) requires Mark<T> {
+    let mark = Mark.Mark(value)
+    fn(a: Int, b: Bool) {
+        let second = Name.Of(b)
+        let first = Name.Of(a)
+        "{mark} {first} {second}"
+    }
+}
+
+fn both<A, B>(a: A, b: B, f: fn(A, B) -> String requires { Name<A>, Name<B> }) -> String requires { Name<A>, Name<B> } {
+    f(a, b)
+}
+
+/// The call that makes the function needs evidence, and its result is given its own in another order.
+fn made_in_place() {
+    (both(1, true, marked(7)), both(1, true, 7 |> marked()))
+}
+
 pub fn tests() -> List<Suite> {
     [
         suite("calls", [
@@ -164,10 +276,21 @@ pub fn tests() -> List<Suite> {
                 expect_equal(ignored(), 5)
             },
         ]),
+        suite("generic requirements", [
+            test("the callee and the operands run once, from left to right") {
+                expect_equal(generic_operands(), ("0,1", "2,2", "0,9", ["callee", "first", "second"]))
+            },
+            test("a function piped into a call answers by its own evidence") {
+                expect_equal(generic_pipes(), ([1, 2], [0, 2], [3, 4]))
+            },
+            test("a function made in place gets its evidence, and the call that makes it another") {
+                expect_equal(made_in_place(), ("#7 1 bool true", "#7 1 bool true"))
+            },
+        ]),
     ]
 }
 
-// expect: Ok("8 passed, 0 failed, 0 skipped, 8 total")
+// expect: Ok("11 passed, 0 failed, 0 skipped, 11 total")
 fn main() -> Result<String, TestsFailed> {
     run(tests())
 }

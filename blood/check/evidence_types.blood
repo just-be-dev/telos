@@ -246,25 +246,27 @@ fn any_label(ts: Vec<Ty>) -> bool {
 fn replace_label(t: Ty, field: str) -> Ty {
     match t {
         .Record(fields, rest) => {
-            let at = fields.len()
-            for i in 0..fields.len() { if at == fields.len() && fields[i].name.starts_with("[") { at = i } }
-            if at == fields.len() { return t.clone() }
             let out: Vec<FieldTy> = []
-            for i in 0..fields.len() { if i != at { out.push(fields[i].clone()) } }
-            let _ = field_set(mut out, field, fields[at].ty.clone())
+            let labelled: Option<Ty> = .None
+            for f in fields {
+                let ty = replace_label(f.ty, field)
+                if f.name.starts_with("[") { labelled = .Some(ty) } else { out.push(FieldTy { name: f.name.clone(), ty }) }
+            }
+            if labelled is .Some(ty) { let _ = field_set(mut out, field, ty.clone()) }
             .Record(out, rest.clone())
         }
-        .Tuple(ts) => {
-            let out: Vec<Ty> = []
-            for i in ts { out.push(replace_label(i, field)) }
-            .Tuple(out)
-        }
+        .Tuple(ts) => .Tuple(replace_labels(ts, field))
+        .Union(n, args) => .Union(n.clone(), replace_labels(args, field))
+        .Interface(n, args) => .Interface(n.clone(), replace_labels(args, field))
+        .Fn(params, ret, row) => ty_fn(replace_labels(params, field), replace_label(ret.view(), field), row)
         .List(i) => ty_list(replace_label(i.view(), field))
         .Option(i) => ty_option(replace_label(i.view(), field))
         .Result(i, row) => ty_result(replace_label(i.view(), field), row)
         _ => t.clone()
     }
 }
+
+fn replace_labels(ts: Vec<Ty>, field: str) -> Vec<Ty> { [replace_label(t, field) for t in ts] }
 
 /// Resolve the label from a closed input before ordinary record unification.
 fn Store.select_label(s: Store, mut patterns: Vec<Ty>, actual: Vec<Ty>) -> Option<str> {
@@ -273,6 +275,7 @@ fn Store.select_label(s: Store, mut patterns: Vec<Ty>, actual: Vec<Ty>) -> Optio
         if field.is_some() || !has_label(patterns[i]) { continue }
         if s.record_view(actual[i]) is .Some(v) { if v.rest.is_none() && !v.fields.is_empty() { field = .Some(v.fields[0].name.clone()) } }
     }
-    if field is .Some(f) { for i in 0..patterns.len() { patterns[i] = replace_label(patterns[i], f) } }
+    // A closure argument has been checked with the label as it is written.
+    if field is .Some(f) { for i in 0..patterns.len() { if !(patterns[i] is .Fn(_, _, _)) { patterns[i] = replace_label(patterns[i], f) } } }
     field
 }

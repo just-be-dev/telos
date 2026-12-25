@@ -391,6 +391,8 @@ struct Checker {
     callee_param_needs: Vec<ParamInsts> = []
     site_env: SiteEnv
     labels: Vec<LabelUse> = []
+    /// Where a `mut` variable is read.
+    cell_reads: Set<core.Span>
     /// The operators that ask an implementation, and the modules they need (operators.blood).
     operators: Map<core.Span, str>
     wanted_modules: Vec<str> = []
@@ -443,7 +445,7 @@ fn Checker.new() -> Checker {
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
-        unused_params: Map.new(), operators: Map.new(), generic: Set.new()
+        unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), generic: Set.new()
         members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new()
     }
 }

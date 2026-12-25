@@ -152,7 +152,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     if labelled {
         let actual: Vec<Ty> = []
         for g in given { if g is .Some(x) { actual.push(x.ty.clone()) } else { actual.push(.Unknown) } }
-        let .Some(chosen) = c.label_callee(f, callee, actual) else {
+        let .Some(chosen) = c.label_callee(f, callee, actual, mut tracked) else {
             c.error(RECORD, "A polymorphic label needs a direct call with a closed, nonempty record", at)
             return .Unknown
         }
@@ -354,14 +354,15 @@ fn Checker.share_types(mut c: Checker, args: Vec<ast.Arg>, given: Vec<Option<Arg
     }
 }
 
-/// The callee with its label parameter fixed by a closed record argument.
-fn Checker.label_callee(mut c: Checker, f: Ty, callee: ast.Expr, actual: Vec<Ty>) -> Option<Ty> {
+/// The callee, and what it requires, with its label parameter fixed by a closed record argument.
+fn Checker.label_callee(mut c: Checker, f: Ty, callee: ast.Expr, actual: Vec<Ty>, mut needs: Option<Vec<Inst>>) -> Option<Ty> {
     let .Var(owner) = callee.kind else { return .None }
     let .Fn(params, ret, q) = f else { return .None }
     let ps = params.clone()
     let .Some(field) = c.store.select_label(mut ps, actual) else { return .None }
     if field.starts_with("[") { return .None }
     c.labels.push(LabelUse { owner: owner.clone(), field: field.clone(), call: .Some(callee.span) })
+    if needs is .Some(insts) { needs = .Some([Inst { name: i.name.clone(), args: replace_labels(i.args, field) } for i in insts]) }
     .Some(ty_fn(ps, replace_label(ret.view(), field), q))
 }
 

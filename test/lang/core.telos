@@ -169,6 +169,43 @@ fn first<k, T, R>(r: { [k]: T, ..R }) {
     (k, value, r[k], rest)
 }
 
+effect Key<T> = key(value: T) -> String
+
+impl<k, T, R> Key<{ [k]: T, ..R }> {
+    key(r) => {
+        let { [k]: value, .._ } = r
+        k
+    }
+}
+
+type Boxed<T> = Boxed(T)
+
+impl<T> Key<Boxed<T>> requires Key<T> {
+    key(b) => match b {
+        Boxed(r) => {
+            let inside = Key.key(r)
+            "boxed {inside}"
+        }
+    }
+}
+
+effect Keys<T> = keys(value: T) -> String
+
+impl<k, T, R> Keys<{ [k]: T, ..R }> requires Key<{ [k]: T, ..R }> {
+    keys(r) => {
+        let same = Key.key(r)
+        "{k} {same}"
+    }
+}
+
+fn boxed_key<k, T, R>(r: { [k]: T, ..R }) -> String requires Key<Boxed<{ [k]: T, ..R }>> {
+    Key.key(Boxed(r))
+}
+
+fn only_key<k, T>(r: { [k]: T }) -> String {
+    Key.key(r)
+}
+
 type Change = Created | Renamed(String)
 
 effect Storage = read(key: String) -> String | clear -> Unit
@@ -288,6 +325,11 @@ pub fn tests() -> List<Suite> {
                 expect_equal((value, projected), (32, 32))
                 expect_equal(rest, { name: "Justin" })
             },
+            test("what a record's label requires is asked for the same field") {
+                expect_equal(Keys.keys({ name: "Justin", age: 32 }), "age age")
+                expect_equal(boxed_key({ name: "Justin", age: 32 }), "boxed age")
+                expect_equal((only_key({ name: "Justin" }), only_key({ age: 32 })), ("name", "age"))
+            },
             test("member labels inspect tags and operations without a host capability") {
                 expect_equal((change_tag(Renamed("new")), operation(Effect<Storage>.read("x"))), ("Renamed", "read"))
             },
@@ -299,7 +341,7 @@ pub fn tests() -> List<Suite> {
     ]
 }
 
-// expect: Ok("15 passed, 0 failed, 0 skipped, 15 total")
+// expect: Ok("16 passed, 0 failed, 0 skipped, 16 total")
 fn main() -> Result<String, TestsFailed> {
     run(tests())
 }
