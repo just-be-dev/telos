@@ -4,7 +4,7 @@
 namespace telos.compile
 
 /// The checked program of `c` once the runtime `m` loads it (Rust: `Program::from_parsed`). Only a
-/// verified report (warnings allowed) is admitted.
+/// verified report (warnings allowed) is admitted. All of it has been loaded, and what comes back is what its entries use.
 pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fails { telos.front.Stop } {
     let name = c.name.clone()
     if c.report.status != check.Status.Verified {
@@ -17,7 +17,7 @@ pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fai
         let status = if unsupported { telos.front.UNSUPPORTED } else { telos.front.INTERNAL }
         fail telos.front.Stop { text: "${c.linked.render(d)}\n$name: ${if unsupported { "unsupported" } else { "refused by the runtime" }}\n", status }
     }
-    program
+    embed.without_unused(m, program)
 }
 
 /// `admit` for whatever `load` made of a file.
