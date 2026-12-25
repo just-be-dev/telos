@@ -407,12 +407,14 @@ fn Parser.lower_pipe(p: Parser, op: Symbol, at: core.Span, move left: ast.Expr, 
     }
     if holes > 0 && delayed { fail syntax_error("Closure pipe stages cannot have immediate holes", at) }
     if holes > 1 { fail syntax_error("A value pipe can fill only one hole", at) }
-    let input: ast.Expr = ast.Expr { kind: .Var(ast.PIPE_INPUT.clone()), span: at }
+    // A place of its own: the evidence of a call and that of a function passed to it are found by theirs.
+    let input_at = core.Span.new(at.start, at.start + 1)
+    let input: ast.Expr = ast.Expr { kind: .Var(ast.PIPE_INPUT.clone()), span: input_at }
     let stmts: Vec<ast.Stmt> = []
     if delayed {
         stmts.push(ast.Stmt { kind: .Expr(move left), span: at })
         let body = ast.Block { stmts: std.mem.take(mut stmts), span: at }
-        input = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: at }
+        input = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: input_at }
     } else {
         let name = ident(ast.PIPE_INPUT, at)
         stmts.push(let_stmt(name, false, move left, at))

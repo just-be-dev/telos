@@ -14,8 +14,16 @@ struct EvidenceCapture {
     slot: str
 }
 
+/// A function value adapted to the evidence layout of where it goes.
+struct Adapted {
+    arity: u64
+    mapping: Vec<SlotPair>
+}
+
 struct Installer {
     layers: Map<core.Span, Vec<EvidenceLayer>>
+    /// Apart from the layers, since the result of a call with layers can be adapted too.
+    adapters: Map<core.Span, Adapted>
     /// The evidence to capture at the start of each body, by where it starts.
     captures: Map<core.Span, Vec<EvidenceCapture>>
     /// The name bound to each captured evidence.
@@ -44,9 +52,13 @@ fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
 fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
     let wraps = elaboration.canonical
     if wraps.is_empty() && elaboration.operators.is_empty() { return }
-    let x = Installer { layers: Map.new(), captures: Map.new(), sources: [], temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
+    let x = Installer { layers: Map.new(), adapters: Map.new(), captures: Map.new(), sources: [], temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
     if !x.asked.is_empty() { x.plain = plain_impls(program) }
     for w in wraps {
+        if w.layers[0] is .Adapter { arity, mapping } {
+            x.adapters.insert(w.span, Adapted { arity, mapping: mapping.clone() })
+            continue
+        }
         for l in w.layers {
             if l is .Rebind { source, .. } {
                 if x.source_name(source).is_some() { continue }
@@ -123,6 +135,15 @@ fn Installer.surround(x: Installer, mut body: ast.Expr, entry: core.Span) {
 }
 
 fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
+    let at = e.anchor()
+    x.supply(mut e)
+    let .Some(a) = x.adapters.lookup(at) else { return }
+    // A value pipe is a block with the place of the call that ends it, which is adapted already.
+    if e.kind is .Block(b) && !b.stmts.is_empty() && b.stmts[b.stmts.len() - 1].span == at { return }
+    adapt_callback(mut e, a.arity, a.mapping)
+}
+
+fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
     // A loop whose evidence is the standard implementation for its source runs the runtime's
     // built-in traversal (iteration design D.9).
     let traversal: Option<core.Span> = .None
@@ -156,10 +177,6 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
         return
     }
     let .Some(layers) = x.layers.lookup(e.anchor()) else { return }
-    if layers.len() == 1 { if layers[0] is .Adapter { arity, mapping } {
-        adapt_callback(mut e, arity, mapping)
-        return
-    } }
     if !(e.kind is .Call { .. } | .Member { .. }) { return }
     x.route(mut e, layers)
 }
@@ -237,7 +254,7 @@ fn Installer.route(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>
         let alias: Option<ast.Ident> = .None
         let only: Option<str> = .None
         match l {
-            // Handled by the caller: an adapter is the only layer of its site.
+            // Of a function value, not of a call.
             .Adapter { .. } => { continue }
             .Canonical(name) => { implementation = .Var(name.clone()) }
             .Bind { name, alias: binding } => {

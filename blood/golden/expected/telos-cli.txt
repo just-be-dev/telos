@@ -380,6 +380,99 @@ bindings 5359f379aaf6 13985c6c5947 fd06baea8a04
 < {"suspended":true,"waiting":[[1,"0 Log@b/util.Note",[{"int":"2"}]]]}
 > {"answer":1,"with":{"int":"2"}}
 < {"int":"2"} 2
+=== src-12b92a08
+parse 99d140a49b0f 8646052f7ec5
+check: verified
+  Count: Count(Int) for Counter
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures f8851a592b94
+format b4df702b1f35
+artifact v5 2634 d46a3937a807
+contract 90b09cfc63b8
+bindings refused 9a5011ab17a8 refused
+> {"call":"closures","args":[]}
+< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
+> {"call":"double","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"double","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"double","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"2"}]} (0, 2)
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"opaque":"<fn sub>"} <fn sub>
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"12"},{"int":"3"}]}]} ((0, 1), (12, 3))
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"sub","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"sub","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"-1"} -1
+> {"call":"sub","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"-11"} -11
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
 === src-2a815d41
 parse 056b4f57d796 7951ae676d34
 check: rejected
@@ -398,6 +491,508 @@ contract f19cb91fbe30
 bindings ece8308d0083 a4e3e9ac0dd3 c20f2b6728ee
 > {"call":"main","args":[]}
 < {"int":"1"} 1
+=== src-35c3af6e
+parse dc9eee6a016a 5609d53e4f6d
+check: verified
+  Collecting: Collecting for Build
+  Count: Count(Int) for Counter
+  add: fn(Int) -> ()
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  control: fn() -> (Int, Int)
+  digits: fn(Int) -> Int
+  early: fn(Int) -> Int
+  el: fn(fn() -> ()) -> ()
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  group: fn(fn() -> ()) -> Int
+  handled: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  next: fn() -> Int
+  ordered: fn() -> (Int, (Int, Int))
+  pair: fn(Int, Int, fn(Int, Int) -> Int) -> Int
+  skip: fn(Int, fn() -> Int) -> Int
+  twice: fn(fn() -> Int) -> (Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  views: fn() -> Int
+  wrap: fn(Int, fn() -> Int) -> (Int, Int)
+signatures d8e68ce3aea9
+format 7f990b27a923
+artifact v5 5697 46c0bc4c2d2a
+contract c2f44c86773e
+bindings f871a6d2a8cd bd9eca924737 b71a3f82a9c3
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"control","args":[]}
+< {"tuple":[{"int":"7"},{"int":"1"}]} (7, 1)
+> {"call":"digits","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"early","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"handled","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"tuple":[{"int":"1"},{"int":"12"}]}]} (0, (1, 12))
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"40"},{"int":"2"},{"int":"94"},{"int":"6"},{"int":"7"}]} (6, 6, 40, 2, 94, 6, 7)
+> {"call":"views","args":[]}
+< {"int":"312"} 312
+=== src-41e68fa1
+parse a5c05a1c05d8
+check: verified
+  composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
+  counts: fn() -> (Int, Int, Int)
+  first_two: fn(String) -> List<String>
+  impl Iterate#10433: impl Iterate#10433 for Iterate
+  impl Iterate#2621: impl Iterate#2621 for Iterate
+  impl Iterate#448: impl Iterate#448 for Iterate
+  impl Iterate#6488: impl Iterate#6488 for Iterate
+  impl Iterate#7139: impl Iterate#7139 for Iterate
+  impl Iterate#7856: impl Iterate#7856 for Iterate
+  impl Iterate#9048: impl Iterate#9048 for Iterate
+  impl Iterate#9779: impl Iterate#9779 for Iterate
+  labels: fn(List<String>) -> String
+  logged: fn(List<Int>) -> Int
+  numbered: fn(String) -> List<(Int, String)>
+  pairs: fn() -> (List<(Int, String)>, List<(Int, Int)>)
+  reuse: fn() -> (Int, Int, List<(Int, Int)>)
+  squares_of_evens: fn(Int) -> List<Int>
+  windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
+  and 32 imported 199c9ecc519f
+signatures be6c8e75ed15
+format d44d9af67b1e
+artifact v5 19936 801d6f5bff41
+contract 376eccaf3030
+bindings 6d0dace61a02 c37a502b832a e052c3665256
+> {"call":"composed","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"int":"30"}]},{"tuple":[{"int":"1"},{"int":"20"}]},{"tuple":[{"int":"2"},{"int":"10"}]}]},{"list":[{"string":"a!"},{"string":"b!"}]},{"list":[{... 329 characters 6380484105ec
+> {"call":"counts","args":[]}
+< {"tuple":[{"int":"0"},{"int":"0"},{"int":"3"}]} (0, 0, 3)
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"first_two","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"string":"a é\n"},{"string":"ab"}]} [\"a é\\n\", \"ab\"]
+> {"call":"first_two","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[{"string":"ab"}]} [\"ab\"]
+> {"call":"labels","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"0=ab;1=;"} \"0=ab;1=;\"
+> {"call":"labels","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"0=;1=a é\n;"} \"0=;1=a é\\n;\"
+> {"call":"labels","args":[{"list":[]}]}
+< {"string":""} \"\"
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"3"} 3
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"logged","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:1"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"logged","args":[{"list":[]}],"grant":["Log"]}
+< {"int":"0"} 0
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"numbered","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"a é\n"}]}]} [(1, \"a é\\n\")]
+> {"call":"numbered","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"ab"}]}]} [(1, \"ab\")]
+> {"call":"pairs","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"string":"a"}]},{"tuple":[{"int":"1"},{"string":"b"}]},{"tuple":[{"int":"2"},{"string":"c"}]}]},{"list":[{"tuple":[{"int":"1"},{"int":"2"}]},{"... 281 characters eb925c70463e
+> {"call":"reuse","args":[]}
+< {"tuple":[{"int":"3"},{"int":"9"},{"list":[{"tuple":[{"int":"0"},{"int":"0"}]},{"tuple":[{"int":"1"},{"int":"1"}]},{"tuple":[{"int":"2"},{"int":"2"}]}]}]} (3, 9, [(0, 0), (1, 1), (2, 2)])
+> {"call":"squares_of_evens","args":[{"int":"3"}]}
+< {"list":[{"int":"0"},{"int":"4"},{"int":"16"}]} [0, 4, 16]
+> {"call":"squares_of_evens","args":[{"int":"0"}]}
+< {"list":[]} []
+> {"call":"squares_of_evens","args":[{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"windows","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"},{"int":"5"}]},{"list":[{"int":"1"},{"int":"2"}]},{"list":[]}]} ([1, 2], [3, 4, 5], [1, 2], [])
+=== src-494beb2e
+parse 3061f5ce4be3 06be5f675a28
+check: rejected
+:42:57: error[unknown-name]: cli is not a module imported in module src-494beb2e
+format eaa1d82a05af
+=== src-5458d526
+parse 098704e0a751 04a70816048b
+check: verified
+  Count: Count(Int) for Counter
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures f8851a592b94
+format same
+artifact v5 2634 bdcf93587905
+contract 3b1fdb947da8
+bindings refused 0adb570fec27 refused
+> {"call":"closures","args":[]}
+< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
+> {"call":"double","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"double","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"double","args":[{"int":"1"}]}
+< {"int":"2"} 2
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"2"}]} (0, 2)
+> {"call":"flow","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"opaque":"<fn sub>"} <fn sub>
+> {"call":"make","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"12"},{"int":"3"}]}]} ((0, 1), (12, 3))
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"int":"12"} 12
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"sub","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"sub","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"-1"} -1
+> {"call":"sub","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"-11"} -11
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
+=== src-6122dc44
+parse dacccca21edf e0e8bf04f295
+check: verified
+  Collecting: Collecting for Build
+  Count: Count(Int) for Counter
+  add: fn(Int) -> ()
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  control: fn() -> (Int, Int)
+  digits: fn(Int) -> Int
+  early: fn(Int) -> Int
+  el: fn(fn() -> ()) -> ()
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  group: fn(fn() -> ()) -> Int
+  handled: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  next: fn() -> Int
+  ordered: fn() -> (Int, (Int, Int))
+  pair: fn(Int, Int, fn(Int, Int) -> Int) -> Int
+  skip: fn(Int, fn() -> Int) -> Int
+  twice: fn(fn() -> Int) -> (Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  views: fn() -> Int
+  wrap: fn(Int, fn() -> Int) -> (Int, Int)
+signatures d8e68ce3aea9
+format 7f990b27a923
+artifact v5 5695 93147837cd5f
+contract 87c87cb2c39b
+bindings d55d1c6142ae 35b0d2243140 5bdd63a9121b
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"control","args":[]}
+< {"tuple":[{"int":"7"},{"int":"1"}]} (7, 1)
+> {"call":"digits","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"early","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"handled","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"tuple":[{"int":"1"},{"int":"12"}]}]} (0, (1, 12))
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"40"},{"int":"2"},{"int":"94"},{"int":"6"},{"int":"7"}]} (6, 6, 40, 2, 94, 6, 7)
+> {"call":"views","args":[]}
+< {"int":"312"} 312
+=== src-6859890d
+parse e164fe6cc15a e9a03cfaeeda
+check: rejected
+:43:7: error[arity]: make expects 0 argument(s), got 1
+  Count: Count(Int) for Counter
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  overfull: fn() -> Never
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures 762e6e1314ea
+format same
+=== src-71a13eb6
+parse 024d48928cba e939363052aa
+check: rejected
+:2:13: error[unknown-name]: Unknown name g
+:3:12: error[unknown-name]: Unknown name retry
+:4:5: error[unknown-name]: Unknown name h
+:5:15: error[unknown-name]: Unknown name c
+  f: fn() -> Never
+signatures e4f08cc863a4
+format same
+=== src-9dc3223d
+parse e23a1b257975 7b70c33c1be9
+check: rejected
+:42:57: error[unknown-name]: cli is not a module imported in module src-9dc3223d
+format eaa1d82a05af
+=== src-bfc8cbd1
+parse 6f48a7c05dff 0c7017ec67a8
+check: verified
+  Collecting: Collecting for Build
+  Count: Count(Int) for Counter
+  add: fn(Int) -> ()
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  control: fn() -> (Int, Int)
+  digits: fn(Int) -> Int
+  early: fn(Int) -> Int
+  el: fn(fn() -> ()) -> ()
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  group: fn(fn() -> ()) -> Int
+  handled: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  next: fn() -> Int
+  ordered: fn() -> (Int, (Int, Int))
+  pair: fn(Int, Int, fn(Int, Int) -> Int) -> Int
+  skip: fn(Int, fn() -> Int) -> Int
+  twice: fn(fn() -> Int) -> (Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int, Int)
+  views: fn() -> Int
+  wrap: fn(Int, fn() -> Int) -> (Int, Int)
+signatures d8e68ce3aea9
+format 7f990b27a923
+artifact v5 5697 79d3a146cde7
+contract ab29d3ec02ea
+bindings a92524a96867 fb23946a5608 aab6682b1d16
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"control","args":[]}
+< {"tuple":[{"int":"7"},{"int":"1"}]} (7, 1)
+> {"call":"digits","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"digits","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"3"}]}
+< {"int":"7"} 7
+> {"call":"early","args":[{"int":"0"}]}
+< {"int":"1"} 1
+> {"call":"early","args":[{"int":"1"}]}
+< {"int":"3"} 3
+> {"call":"handled","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"next","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"tuple":[{"int":"1"},{"int":"12"}]}]} (0, (1, 12))
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"6"},{"int":"40"},{"int":"2"},{"int":"94"},{"int":"6"},{"int":"7"}]} (6, 6, 40, 2, 94, 6, 7)
+> {"call":"views","args":[]}
+< {"int":"312"} 312
+=== src-c11460e6
+parse e3b76880baef d19611f2049c
+check: rejected
+:2:9: error[unknown-name]: Unknown name g
+:3:4: error[unknown-name]: Unknown name retry
+:4:1: error[unknown-name]: Unknown name h
+:5:7: error[unknown-name]: Unknown name c
+  f: fn() -> Never
+signatures e4f08cc863a4
+format b1ecd077dae5
 === src-c24f39a4
 parse fe07355a9118 5797b24db7dd
 check: verified
@@ -412,3 +1007,129 @@ signatures 1abadb344b37
 format same
 artifact v5 500 74253f1b1e2b
 contract 74b2ee5d2af6
+=== src-e64a1d6f
+parse 628c6fa11823 85ccf695b281
+check: rejected
+:34:19: error[arity]: make expects 0 argument(s), got 1
+  Count: Count(Int) for Counter
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  overfull: fn() -> Never
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures 762e6e1314ea
+format 5b02a3e5004c
+=== src-f1b015bd
+parse 7be4a590a016
+check: verified
+  composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
+  counts: fn() -> (Int, Int, Int)
+  first_two: fn(String) -> List<String>
+  impl Iterate#10434: impl Iterate#10434 for Iterate
+  impl Iterate#2622: impl Iterate#2622 for Iterate
+  impl Iterate#448: impl Iterate#448 for Iterate
+  impl Iterate#6489: impl Iterate#6489 for Iterate
+  impl Iterate#7140: impl Iterate#7140 for Iterate
+  impl Iterate#7857: impl Iterate#7857 for Iterate
+  impl Iterate#9049: impl Iterate#9049 for Iterate
+  impl Iterate#9780: impl Iterate#9780 for Iterate
+  labels: fn(List<String>) -> String
+  logged: fn(List<Int>) -> Int
+  numbered: fn(String) -> List<(Int, String)>
+  pairs: fn() -> (List<(Int, String)>, List<(Int, Int)>)
+  reuse: fn() -> (Int, Int, List<(Int, Int)>)
+  squares_of_evens: fn(Int) -> List<Int>
+  windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
+  and 32 imported 199c9ecc519f
+signatures 8c4cef83f20e
+format d44d9af67b1e
+artifact v5 19936 10c86d852d09
+contract 8fa5da22f8fd
+bindings 3a41d5fbc970 10355eea8353 f890e42b2f44
+> {"call":"composed","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"int":"30"}]},{"tuple":[{"int":"1"},{"int":"20"}]},{"tuple":[{"int":"2"},{"int":"10"}]}]},{"list":[{"string":"a!"},{"string":"b!"}]},{"list":[{... 329 characters 6380484105ec
+> {"call":"counts","args":[]}
+< {"tuple":[{"int":"0"},{"int":"0"},{"int":"3"}]} (0, 0, 3)
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"first_two","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"first_two","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"string":"a é\n"},{"string":"ab"}]} [\"a é\\n\", \"ab\"]
+> {"call":"first_two","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[{"string":"ab"}]} [\"ab\"]
+> {"call":"labels","args":[{"list":[{"string":"ab"},{"string":""}]}]}
+< {"string":"0=ab;1=;"} \"0=ab;1=;\"
+> {"call":"labels","args":[{"list":[{"string":""},{"string":"a é\n"}]}]}
+< {"string":"0=;1=a é\n;"} \"0=;1=a é\\n;\"
+> {"call":"labels","args":[{"list":[]}]}
+< {"string":""} \"\"
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"3"} 3
+> {"call":"logged","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:3"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"logged","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"0:1"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"logged","args":[{"list":[]}],"grant":["Log"]}
+< {"int":"0"} 0
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"list":[]} []
+> {"call":"numbered","args":[{"string":"ab"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Mail","op":"Receive"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"numbered","args":[{"string":""}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a é\n"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"a é\n"}]}]} [(1, \"a é\\n\")]
+> {"call":"numbered","args":[{"string":"a é\n"}],"grant":["Mail"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Mail","op":"Receive"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"ab"}]}}}
+< {"list":[{"tuple":[{"int":"1"},{"string":"ab"}]}]} [(1, \"ab\")]
+> {"call":"pairs","args":[]}
+< {"tuple":[{"list":[{"tuple":[{"int":"0"},{"string":"a"}]},{"tuple":[{"int":"1"},{"string":"b"}]},{"tuple":[{"int":"2"},{"string":"c"}]}]},{"list":[{"tuple":[{"int":"1"},{"int":"2"}]},{"... 281 characters eb925c70463e
+> {"call":"reuse","args":[]}
+< {"tuple":[{"int":"3"},{"int":"9"},{"list":[{"tuple":[{"int":"0"},{"int":"0"}]},{"tuple":[{"int":"1"},{"int":"1"}]},{"tuple":[{"int":"2"},{"int":"2"}]}]}]} (3, 9, [(0, 0), (1, 1), (2, 2)])
+> {"call":"squares_of_evens","args":[{"int":"3"}]}
+< {"list":[{"int":"0"},{"int":"4"},{"int":"16"}]} [0, 4, 16]
+> {"call":"squares_of_evens","args":[{"int":"0"}]}
+< {"list":[]} []
+> {"call":"squares_of_evens","args":[{"int":"1"}]}
+< {"list":[{"int":"0"}]} [0]
+> {"call":"windows","args":[]}
+< {"tuple":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"3"},{"int":"4"},{"int":"5"}]},{"list":[{"int":"1"},{"int":"2"}]},{"list":[]}]} ([1, 2], [3, 4, 5], [1, 2], [])
+=== src-f27f5df8
+parse f9419a8260b2 0984998f46c7
+check: rejected
+:42:61: error[unknown-name]: cli is not a module imported in module src-f27f5df8
+format same

@@ -568,13 +568,13 @@ check: rejected
 signatures f1e3236f8998
 format 882f64a44a73
 === contextual-2a7e5b33
-parse 59caafc7fc14 20204a2c781c
+parse 59caafc7fc14 bf761b648ab6
 check: verified
   events: fn(List<Int>) -> List<Event<Int>>
   main: fn() -> List<Event<Int>>
 signatures 777e00e1cdd9
 format c88f4587b6d3
-artifact v5 829 332d78135379
+artifact v5 829 387f93306501
 contract ef553e790f1e
 bindings feab1fd72315 5ef6f9a37518 72bc59b771b4
 > {"call":"main","args":[]}
@@ -776,7 +776,7 @@ bindings b6c919d278c9 693a04e3744b 60c9ace1c655
 > {"answer":0,"with":{"range":{"first":"-1","last":"1"}}}
 < {"range":{"first":"-1","last":"1"}} -1..1
 === generics_rows-04fa2a20
-parse b7365af74055 d15e72d90a3b
+parse b7365af74055 3553d2d8187b
 check: rejected
 :29:15: error[pattern]: Expected a tagged union for this label match
   Alt: Alt for Show
@@ -829,23 +829,28 @@ check: rejected
 signatures c541e18ed4c1
 format 0e21ebdf1925
 === generics_rows-0a298115
-parse b63368dd586d 46d65e864fc6
+parse 34ba708c1193 80e3c73a3d6a
 check: verified
   Alt: Alt for Show
+  all: fn(List<'a>) -> List<String>
   apply: fn(fn('a) -> 'b, 'a) -> 'b
+  both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
-  impl Show#440#structEvent_0: impl Show#440#structEvent_0 for Show
-  impl Show#440#structEvent_1: impl Show#440#structEvent_1 for Show
-  impl Show#440#structOther_0: impl Show#440#structOther_0 for Show
-  impl Show#440#structOther_1: impl Show#440#structOther_1 for Show
+  explicit: fn(fn('a) -> 'b, 'a) -> 'b
   impl Show#45: impl Show#45 for Show
+  impl Show#702#structEvent_0: impl Show#702#structEvent_0 for Show
+  impl Show#702#structEvent_1: impl Show#702#structEvent_1 for Show
+  impl Show#702#structOther_0: impl Show#702#structOther_0 for Show
+  impl Show#702#structOther_1: impl Show#702#structOther_1 for Show
   impl Show#81: impl Show#81 for Show
   main: fn() -> (String, String)
-signatures 573613661884
-format d0e5f3e1b301
-artifact v5 4729 cbdf1d1499ee
-contract 8bf20b013ddb
-bindings refused 479324bfc5eb refused
+  pair: fn('a, 'b) -> (String, String)
+  render: fn('a) -> String
+signatures ee720c75daa0
+format f7a7ba0f6e07
+artifact v5 5135 25b51184c364
+contract 477658de49af
+bindings 59414d388e8c 4708693bc4c5 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"Count(override)"},{"string":"End(ok)"}]} (\"Count(override)\", \"End(ok)\")
 === generics_rows-0c2c20af
@@ -1017,13 +1022,13 @@ bindings fd6c8b3cf208 07d552563f4e 793aa9e924d6
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"read"},{"string":"Start"}]},{"tuple":[{"string":"clear"},{"string":"Stop"}]}]} ((\"read\", \"Start\"), (\"clear\", \"Stop\"))
 === generics_rows-1cd1fb0c
-parse 84ed20e0f7d2 66a6d4dad1be
+parse 84ed20e0f7d2 ba7c2da8a700
 check: verified
   main: fn() -> (List<String>, Message<Int>, Result<Int, Missing>, Result<Int, Missing>)
   read: fn(Effect<Db, Int>) -> String
 signatures 8675368465ed
 format 8204a62ce9b1
-artifact v5 1553 97b3f7626a9c
+artifact v5 1553 a498ecea2329
 contract 830e6ac57966
 bindings 868b94015f75 e90e7d73dd05 d391134e8e38
 > {"call":"main","args":[]}
@@ -1383,20 +1388,25 @@ bindings 5c4282bd18c8 2e9e6ef2a0f0 884621f9b8d4
 check: rejected
 :3:14: error[syntax]: Expected upper but found 'effect'
 === generics_rows-41302b4d
-parse 6ecd2be1e657 91664140edfa
+parse 828e20c66c82 cd4a003a14b0
 check: verified
   Alt: Alt for Show
+  all: fn(List<'a>) -> List<String>
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
+  explicit: fn(fn('a) -> 'b, 'a) -> 'b
   flip: fn('a, 'b) -> (String, String)
   impl Show#45: impl Show#45 for Show
   impl Show#81: impl Show#81 for Show
   main: fn() -> ((String, String), (String, String), (String, String))
   pair: fn('a, 'b) -> (String, String)
-signatures d05fcf9c08ed
-format d2a3b51d8694
-artifact v5 4478 4e5e5ca28c02
-contract 26cb5bac1e88
-bindings refused d81977eb9fd7 refused
+  render: fn('a) -> String
+signatures 9dd281a18b87
+format bd27738bf3d7
+artifact v5 4955 77c73dcd8851
+contract b0e1ff5f71e9
+bindings 846bc2c7c6eb b82d8159c7a0 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"End(a)"},{"string":"Count(1)"}]},{"tuple":[{"string":"Start(override)"},{"string":"Message(b)"}]},{"tuple":[{"string":"Count(3)"},{"string":"Count(4)"}]}]... 286 characters e7ac63dd0187
 === generics_rows-43bee7cb
@@ -1424,7 +1434,7 @@ bindings 96558382d863 28e7bbd50672 3dccad2481d7
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"canonical"},{"string":"text"}]},{"tuple":[{"string":"canonical"},{"string":"str"}]},{"tuple":[{"string":"str"},{"string":"int"}]}]} ((\"canonical\", \"text\"), (\"canonical\", \"str\"), (\"str\", \"int\"))
 === generics_rows-465c157f
-parse 6e6e1839037a dea5471e5b83
+parse 6e6e1839037a 26142a05a227
 check: verified
   Alt: Alt for Show
   all: fn(List<'a>) -> List<String>
@@ -1507,17 +1517,23 @@ bindings refused f1010799f8b3 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"age"},{"int":"32"},{"opaque":"{ name: \"Justin\" }"}]},{"tuple":[{"string":"z"},{"bool":true},{"opaque":"{}"}]},{"opaque":"{ age: 32, name: \"Justin\" }"}... 277 characters af67aba3a9d9
 === generics_rows-4ff522bc
-parse 5b66d1c439a7 f67992bee493
+parse 09e14ce6e6ad e61d4a010669
 check: rejected
-:9:23: error[canonical]: The callback crosses a handler or fork for Show. Declare its instance on the callback parameter
+:26:23: error[canonical]: The callback crosses a handler or fork for Show. Declare its instance on the callback parameter
   Alt: Alt for Show
+  all: fn(List<'a>) -> List<String>
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
+  display: fn('a) -> String
+  explicit: fn(fn('a) -> 'b, 'a) -> 'b
   impl Show#45: impl Show#45 for Show
   impl Show#81: impl Show#81 for Show
   installed: fn(fn('a) -> 'b, 'a) -> 'b
   main: fn() -> String
+  pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
-signatures a8e2ac42f4d3
-format 994efafff281
+signatures 93bb3981ccea
+format c8039f22b62e
 === generics_rows-509d8940
 parse ec3137808a85 e03d0c5ae057
 check: verified
@@ -1814,23 +1830,26 @@ bindings a6dd85f52112 7394aba3e5d7 cd110280d80d
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"str"},{"string":"str"}]} (\"str\", \"str\")
 === generics_rows-7550ba42
-parse 34c34b98a173 47f0f36f0390
+parse 3231439292fa 58456109e4fd
 check: verified
   Alt: Alt for Show
+  all: fn(List<'a>) -> List<String>
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
+  display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
   ignore: fn('a, 'b) -> 'b
   impl Show#45: impl Show#45 for Show
   impl Show#81: impl Show#81 for Show
   main: fn() -> (String, String, String, (String, String), Int, List<String>)
+  pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
   via: fn('a) -> String
-signatures ce908562e0b9
-format c8d7a55ee43e
-artifact v5 3431 8a4e7d6497fe
-contract 5925742a5cd6
-bindings 665e6b3c2e93 6fbe3b12dbdf 3b18f9ee4e69
+signatures 7b24044b5649
+format fac68ce138d7
+artifact v5 3589 cb9b8d43c20e
+contract 3128c1ba4849
+bindings 39c3abfafe60 8626d1997933 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"1"},{"string":"hi"},{"string":"override"},{"tuple":[{"string":"3"},{"string":"s"}]},{"int":"4"},{"list":[{"string":"5"}]}]} (\"1\", \"hi\", \"override\", (\"3\", \"s\"), 4, [\"5\"])
 === generics_rows-76e2d774
@@ -1853,19 +1872,25 @@ check: rejected
 signatures da218e8a9228
 format dd47ae25ba83
 === generics_rows-786d2d16
-parse 8e8971e36203 304e09da51c4
+parse 00bccb1cefee 9388d68cbad5
 check: verified
+  Alt: Alt for Show
+  all: fn(List<'a>) -> List<String>
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
   display: fn('a) -> String
+  explicit: fn(fn('a) -> 'b, 'a) -> 'b
   impl Show#45: impl Show#45 for Show
   impl Show#81: impl Show#81 for Show
   main: fn() -> ((String, String), (String, String))
   mixed: fn('a) -> ((String, String), (String, String))
   pair: fn('a, 'b) -> (String, String)
-signatures cd58dac0b9bb
-format c1057874faa4
-artifact v5 3966 8a0bf1987857
-contract 2f2a145056c9
-bindings refused 8e0444a47801 refused
+  render: fn('a) -> String
+signatures 4ac39c353482
+format 8174848a1e14
+artifact v5 4445 848ae133b212
+contract aa18d6542bdb
+bindings ce80175ce0d8 914af1685ce1 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"string":"End(x)"},{"string":"Count(1)"}]},{"tuple":[{"string":"Count(2)"},{"string":"End(x)"}]}]} ((\"End(x)\", \"Count(1)\"), (\"Count(2)\", \"End(x)\"))
 === generics_rows-79515a70
@@ -2663,21 +2688,24 @@ bindings c749f60b4a48 6f3df9d29849 c989cdd0bead
 > {"call":"main","args":[]}
 < {"string":"ok"} \"ok\"
 === generics_rows-c9b27267
-parse a94e1567172e 21ff3f3685a0
+parse d01dba3a686e e2806733c08e
 check: rejected
-:13:1: error[requirements]: main requires Show outside its declared requirements
+:27:1: error[requirements]: main requires Show outside its declared requirements
   Alt: Alt for Show
+  all: fn(List<'a>) -> List<String>
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
+  display: fn('a) -> String
   explicit: fn(fn('a) -> 'b, 'a) -> 'b
   ignore: fn('a, 'b) -> 'b
   impl Show#45: impl Show#45 for Show
   impl Show#81: impl Show#81 for Show
   main: fn() -> (String, String, String, (String, String), Int, List<String>)
+  pair: fn('a, 'b) -> (String, String)
   render: fn('a) -> String
   via: fn('a) -> String
-signatures ce908562e0b9
-format 936d4f91089b
+signatures 7b24044b5649
+format 149ebdfa0003
 === generics_rows-cb4c9685
 parse fde383d60795 ca2d6b142364
 check: rejected
