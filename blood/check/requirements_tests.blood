@@ -51,3 +51,13 @@ test "copies keep internal edges" {
     assert shown(r.effects(r2)) == "Counter"
     assert r.raw(result).is_empty()
 }
+
+test "a closure can require a row variable of the function around it" {
+    let text = "effect Log = | Say -> Int\n"
+    for clause in ["R", "{ R }", "{ ..R }"] {
+        let f = "fn twice<R>(f: fn() -> Int requires R) -> Int requires R { let both = fn(n: Int) -> Int requires $clause { f() + n }\n both(1) }\n"
+        assert verdict("$text${f}fn main() -> Int requires {} { twice(fn { 4 }) }\n").ends_with("; verified")
+        assert verdict("$text${f}fn main() -> Int requires {} { twice(fn { Log.Say }) }\n").contains("main needs Log")
+        assert verdict("$text${f.replace("f() + n", "f() + Log.Say")}").contains("This closure needs Log")
+    }
+}

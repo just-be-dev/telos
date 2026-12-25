@@ -636,13 +636,9 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     // The type arguments it writes are the keys of its requests of those effects; the
     // enclosing declaration's apply to the others.
     let mark = c.effect_args_here.len()
-    if l.reqs is .Some(r) {
-        let ignored: Set<u64> = Set.new()
-        c.type_site = .Some(span)
-        let _ = c.written_effects(r, mut ignored)
-        c.type_site = outer_site
-    }
-    let req = c.declared_row(l.reqs, "closure", span)
+    c.type_site = .Some(span)
+    let req = c.decl_row(l.reqs, [], "closure", span)
+    c.type_site = outer_site
     let written = c.split_written(mark)
     let outer_args = c.effect_args_here.clone()
     c.effect_args_here = written.clone()

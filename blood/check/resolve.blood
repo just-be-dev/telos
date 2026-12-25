@@ -122,7 +122,7 @@ fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<as
     r
 }
 
-/// The requirement row of a function with its written row variables (spec §5.8).
+/// The requirement row of a function or closure with its written row variables (spec §5.8).
 fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, owner: str, span: core.Span) -> u64 {
     let parts = c.row_parts(reqs, full)
     let row: u64 = 0
@@ -139,7 +139,7 @@ fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Id
     row
 }
 
-/// The requirement row of a machine or closure: bounded by its `requires` clause.
+/// The requirement row of a machine: bounded by its `requires` clause.
 fn Checker.declared_row(mut c: Checker, reqs: Option<ast.Requires>, owner: str, span: core.Span) -> u64 {
     if reqs is .Some(r) { if r.effects is .Some(effects) {
         let names: Vec<str> = []
