@@ -45,6 +45,7 @@ These were built here first:
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../lib/std/README.md`) | `testing/` tests |
 | `telos workflow` | runs programs that last longer than a process, on the journal (`cli/workflow.blood`; `../docs/cli.md`) | `cli/workflow_tests.blood` |
 | errors on a terminal | every command shows the source with the places of an error, as the Rust library miette does; elsewhere the lines are the same as ever (`draw/`, `cli/screen.blood`, `repl/relocated.blood`; `../docs/cli.md`) | `draw/draw_tests.blood`, `cli/screen_tests.blood`, `cli/command_tests.blood`, `tools/test_repl.py` |
+| `telos debug FILE` | goes through a run, forward and back (`debug/`, `cli/debug.blood`, `runtime/debug.blood`; `../docs/debugging.md`) | `cli/debug_tests.blood` |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
 What the tests prove about all this, and what they only search, is in [PROVEN.md](PROVEN.md).

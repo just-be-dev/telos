@@ -25,6 +25,7 @@ telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
            [--force | --check] FILE
 telos bind --list-targets
 telos test [-k TEXT] [--update] [PATH...]
+telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]
 telos repl [-e EXPR | --type EXPR]...
 telos workflow start [--entry NAME] DIR ID FILE [ARG...]
 telos workflow tick | list DIR [ID]
@@ -119,7 +120,8 @@ their [`std/test`](../lib/std/README.md) suites. `-k TEXT` runs the cases with `
 `SUITE > CASE`, and `--update` rewrites a file's `// expect-error` comments to the errors
 it gives. A test file is a main file, so an `impl Clock` without a name in it is the `Clock` of all its cases,
 also in the modules it imports. **`repl`** evaluates expressions and keeps definitions, in the terminal; `-e`
-evaluates one expression and `--type` shows its type.
+evaluates one expression and `--type` shows its type. **`debug`** goes through a run statement by
+statement, forward and back ([docs/debugging.md](debugging.md)).
 
 **Host requests.** `--grant EFFECT` (repeatable, or `--grant=EFFECT`) grants the host
 capability `EFFECT`, which must be an effect the program declares. An effect of the

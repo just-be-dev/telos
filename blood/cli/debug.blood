@@ -1,0 +1,552 @@
+/// `telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]`: step through a run, forward and back (docs/debugging.md).
+///
+/// Commands come from standard input, one on a line, so a script can drive it as well as a person. The run stops before a
+/// statement, or before the value of a block, and debug/session.blood goes from one to another. What the run asks the
+/// host is answered with a Telos literal, as for `telos run`.
+namespace telos.debug
+
+pub const HELP: str = """
+Going on                          and back
+  step, s      the next stop        back step, bs
+  next, n      over calls           back next, bn, back
+  out, o       to the caller        back out, bo
+  continue, c  to a breakpoint      back continue, bc
+  go N         to stop number N
+
+Looking
+  vars, v           what's in view            calls, k    who called this
+  print PATH, p     x, x.name or x[0]         up, down    look from the caller, and back
+  why NAME          go back to where NAME got the value it has
+  handlers, h       what answers each effect here
+  effects [N], e    the last operations, with what they gave
+  tasks, t          every task and what it waits for
+  task 0.1          look at that one instead
+  list, l           the source around here
+
+Breakpoints
+  break 12, break lib/fees.telos:12, break Rate.Now, break Rate
+  break             list them                 clear [N]   remove one, or all
+
+  forget            drop the answers given after here, to give others
+  quit, q           (or Ctrl-D). Ctrl-C stops a run that goes on and on.
+An empty line does the last step again. When the run asks something, type the answer.
+"""
+
+/// How much of a value is shown beside others, in characters. `print` shows all of it.
+const SHORT: u64 = 100
+const MAX_SHOWN_CALLS: u64 = 30
+
+struct Break { text: str, stop: debug.Stop }
+
+pub struct Debugger {
+    script: telos.exec.Script
+    session: debug.Session
+    /// The place of each mark.
+    marks: Vec<core.Span>
+    breaks: Vec<Break>
+    /// Which call `vars` and `print` look at; 0 is the innermost.
+    level: u64
+    /// The last command that went somewhere, for an empty line.
+    last: str
+    /// The task to look at, if that isn't the one that runs.
+    chosen: Option<str>
+    /// The variables at the last stop, and in which function that was, to say what a step changed.
+    before: Vec<embed.Variable>
+    before_in: Option<rt.Within>
+    /// The run still goes after the last command.
+    pub busy: bool
+}
+
+/// Let runs pass the statements of the library.
+pub fn hide_library(mut s: telos.exec.Script) {
+    let sources = sources_of(s)
+    let hidden = [in_library(sources, m) for m in s.program.marks()]
+    s.program.hide_marks(hidden)
+}
+
+fn sources_of(s: telos.exec.Script) -> core.SourceMap { if s.origin is .Some(.Linked(l)) { l.sources.clone() } else { core.SourceMap.new() } }
+
+pub fn Debugger.new(move j: telos.exec.Job) -> Debugger {
+    let marks = j.script.program.marks()
+    Debugger { script: move j.script, session: debug.Session.new(move j.execution), marks: move marks, breaks: [], level: 0, last: "", chosen: .None, before: [], before_in: .None, busy: false }
+}
+
+// --- places -------------------------------------------------------------------------------------------------
+
+/// `fees.telos:8`, the line's text, and the column.
+struct Line { place: str, file: u64, number: u64, text: str, name: str }
+
+fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
+    let sources = sources_of(d.script)
+    let at = sources.locate(span.start)?
+    let source: view core.Source = sources.files[at.file].source
+    let p = source.position(at.offset)
+    let number = p.line.to_u64()
+    .Some(Line { place: "${source.name}:$number:${p.utf16_column}", file: at.file, number, text: line_text(source, number), name: source.name.clone() })
+}
+
+/// Line `n` of `s`, from 1.
+fn line_text(s: core.Source, n: u64) -> str {
+    if n == 0 || n > s.line_starts.len() { return "" }
+    let from = s.line_starts[n - 1].to_u64()
+    let to = if n < s.line_starts.len() { s.line_starts[n].to_u64() } else { s.text.len() }
+    std.text.trim_end(s.text[from..to]).clone()
+}
+
+fn short(text: str) -> str {
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < text.len() && count < SHORT {
+        i += std.text.decode_char(text, i).len
+        count += 1
+    }
+    if i < text.len() { "${text[0..i]}..." } else { text.clone() }
+}
+
+/// The path of the task to look at: the one that the stop is in, or that was chosen.
+fn Debugger.task(d: Debugger) -> str {
+    if d.chosen is .Some(t) { return t.clone() }
+    if d.session.asks is .Some(o) { return o.task.clone() }
+    for t in d.session.run().tasks() { if t.current { return t.path.clone() } }
+    "0"
+}
+
+/// The calls on its stack, without the library's.
+fn Debugger.calls(d: Debugger) -> Vec<embed.Call> {
+    let sources = sources_of(d.script)
+    [c.clone() for c in d.session.run().calls(d.task(), 2 * MAX_SHOWN_CALLS) if c.span is .Some(s) && !in_library(sources, s)]
+}
+
+fn in_library(sources: core.SourceMap, s: core.Span) -> bool { if sources.locate(s.start) is .Some(at) { sources.files[at.file].source.name.starts_with("std/") } else { true } }
+
+/// Where the run stands, and what the step changed.
+fn Debugger.here(mut d: Debugger) -> str {
+    d.level = 0
+    d.chosen = .None
+    let out: str = ""
+    let run = d.session.run()
+    let calls = d.calls()
+    let within = run.within()
+    let vars: Vec<embed.Variable> = if calls.is_empty() { [] } else { run.variables(calls[0]) }
+    if d.before_in is .Some(a) && within is .Some(b) && a.task == b.task && a.depth == b.depth && a.unit == b.unit {
+        let i = vars.len()
+        while i > 0 {
+            i -= 1
+            if !d.before.any({ v => v.name == vars[i].name && v.value == vars[i].value }) { out.push("    ${vars[i].name} = ${d.script.names(short(vars[i].value))}\n") }
+        }
+    }
+    d.before = move vars
+    d.before_in = move within
+    // A defect has its own place, further into the statement.
+    let place: Option<core.Span> = if run.broke() is .Some(x) { x.span } else if run.is_stuck() { .None } else { run.place() }
+    if place is .Some(span) && d.line(span) is .Some(l) {
+        let name: str = if calls.is_empty() || calls[0].name.is_empty() { "" } else { " in ${d.script.names(calls[0].name)}" }
+        let task: str = if run.tasks().len() > 1 { ", task ${d.task()}" } else { "" }
+        out.push("#${d.session.at()} ${l.place}$name$task\n")
+        out.push("  ${l.number} | ${l.text}\n")
+    }
+    if d.session.asks is .Some(o) { out.push(d.question(o)) }
+    if run.broke() is .Some(x) { out.push("The run fails here.\n${d.script.render(x).trim_end()}\n") }
+    if run.is_stuck() { out.push("The run is stuck here: every task waits, and none for the host.\n${d.tasks()}") }
+    if d.session.ending() is .Some(e) { out.push(d.ending(e)) }
+    out
+}
+
+fn Debugger.question(d: Debugger, o: embed.Outstanding) -> str {
+    let args = [telos.exec.shown(d.script.program, a) for a in o.request.args]
+    "? ${telos.exec.operation(o.request)}(${std.text.join(args, ", ")})\n"
+}
+
+fn Debugger.ending(d: Debugger, e: debug.Ending) -> str {
+    match e {
+        .Returned(v) => "The run ends after this and returns ${telos.exec.shown(d.script.program, v)}\n"
+        .Cancelled => "The run ends after this: it was cancelled\n"
+        .Failed(.Host(x)) | .Failed(.Failed(x)) => "The run ends after this, with a defect: ${d.script.names(x.message)}\n"
+    }
+}
+
+// --- commands -----------------------------------------------------------------------------------------------
+
+/// What the command `line` prints; `.None` to leave.
+pub fn Debugger.take(mut d: Debugger, line: str) -> Option<str> {
+    let text = line.trim()
+    if text.is_empty() {
+        if d.last.is_empty() { return .Some("") }
+        text = d.last.clone()
+    }
+    let end = text.find(" ") ?? text.len()
+    let rest = text[end..].trim()
+    let word: str = text[..end].clone()
+    // Words only: `(1, 2)` or `Some(1)` is an answer.
+    let steps = true
+    let said: str = match word {
+        "step" | "s" => d.step(false, "step")
+        "next" | "n" => d.step(false, "next")
+        "out" | "o" => d.step(false, "out")
+        "continue" | "c" => d.step(false, "continue")
+        "back" | "b" => d.step(true, if rest.is_empty() { "next" } else { rest })
+        "bs" => d.step(true, "step")
+        "bn" => d.step(true, "next")
+        "bo" => d.step(true, "out")
+        "bc" => d.step(true, "continue")
+        _ => {
+            steps = false
+            ""
+        }
+    }
+    if steps {
+        d.last = text.clone()
+        return .Some(said)
+    }
+    .Some(match word {
+        "quit" | "q" | "exit" => return .None
+        "help" | "?" => HELP.clone()
+        "go" => d.go(rest)
+        "vars" | "v" => d.vars()
+        "print" | "p" => d.show(rest)
+        "why" => d.why(rest)
+        "calls" | "k" | "bt" => d.show_calls()
+        "up" => d.look(true)
+        "down" => d.look(false)
+        "handlers" | "h" => d.handlers()
+        "effects" | "e" => d.effects(rest)
+        "tasks" | "t" => d.tasks()
+        "task" => d.choose(rest)
+        "list" | "l" => d.list()
+        "break" => d.break_at(rest)
+        "clear" => d.clear(rest)
+        "forget" => {
+            d.session.forget()
+            "The answers after stop #${d.session.at()} are forgotten.\n"
+        }
+        _ => if d.session.asks is .Some(_) { d.answer(text) } else { "There is no command $word; help lists them.\n" }
+    })
+}
+
+fn Debugger.answer(mut d: Debugger, text: str) -> str {
+    let v = telos.exec.literal(d.script.program, "answer", text) catch { telos.exec.BadName { message } => return "answer refused: $message\n" }
+    let taken = try d.session.answer(v)
+    if taken is .Err(e) { return "answer refused: ${d.script.names(e.message())}\n" }
+    // The step that met the question goes on.
+    if d.last.is_empty() || d.last.starts_with("b") { d.step(false, "step") } else {
+        let again = d.last.clone()
+        d.take(again) ?? ""
+    }
+}
+
+fn Debugger.stops(d: Debugger) -> Vec<debug.Stop> { [b.stop.clone() for b in d.breaks] }
+
+/// What a kind of step looks for. A function that isn't known, before the run or while it asks, is left with any stop.
+fn Debugger.seek(d: Debugger, kind: str) -> Option<rt.Seek> {
+    let marks: Vec<bool> = []
+    for s in d.breaks { if s.stop is .Marks(ms) {
+        if marks.is_empty() { marks = ms.clone() } else { for i in 0..ms.len() { if ms[i] { marks[i] = true } } }
+    } }
+    match kind {
+        "step" | "s" => .Some(rt.Seek { any: true })
+        "continue" | "c" => .Some(rt.Seek { marks: move marks })
+        "next" | "n" | "out" | "o" => {
+            let .Some(w) = d.session.run().within() else { return .Some(rt.Seek { any: true }) }
+            w.outside = kind.starts_with("o")
+            .Some(rt.Seek { marks: move marks, from: .Some(move w) })
+        }
+        _ => .None
+    }
+}
+
+fn Debugger.step(mut d: Debugger, back: bool, kind: str) -> str {
+    let .Some(seek) = d.seek(kind) else { return "There is no way to go back $kind; help lists them.\n" }
+    let goes_far = kind.starts_with("c")
+    if !back {
+        if d.session.asks is .Some(o) { return "The run waits for an answer.\n${d.question(o)}" }
+        let stops: Vec<debug.Stop> = if kind.starts_with("s") { [] } else { d.stops() }
+        d.busy = d.session.on(move seek, stops) is .Still
+        return if d.busy { "" } else { d.here() }
+    }
+    // Before an operation is at the mark it started after.
+    let at: u64 = 0
+    if goes_far { for h in d.session.happened() { if h.at < d.session.at() && d.breaks.any({ b => debug.stops_at(b.stop, h.start) }) { at = h.at } } }
+    let from = d.session.at()
+    let found = d.session.back(seek)
+    if at > 0 && (!found || at > d.session.at()) {
+        if !found && from == at { return d.here() }
+        let _ = d.session.go_to(at)
+        found = true
+    }
+    if found { return d.here() }
+    if from <= 1 { return "This is where the run starts.\n${d.here()}" }
+    let _ = d.session.go_to(1)
+    "Nothing before this, so here is the start.\n${d.here()}"
+}
+
+fn number(text: str) -> Option<u64> {
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
+
+/// Let a busy run go on for a while.
+pub fn Debugger.go_on(mut d: Debugger) -> str {
+    d.busy = d.session.go_on(d.stops()) is .Still
+    if d.busy { "" } else { d.here() }
+}
+
+/// Stop a busy run where it is.
+pub fn Debugger.stop(mut d: Debugger) -> str {
+    d.busy = false
+    d.session.stop()
+    "Stopped.\n${d.here()}"
+}
+
+fn Debugger.go(mut d: Debugger, rest: str) -> str {
+    let text = rest.strip_prefix("#") ?? rest
+    let .Some(n) = number(text) else { return "go needs the number of a stop, as in go 12\n" }
+    let _ = d.session.go_to(if n == 0 { 1 } else { n })
+    d.here()
+}
+
+fn Debugger.vars(d: Debugger) -> str {
+    let calls = d.calls()
+    if d.level >= calls.len() { return "The run hasn't started.\n" }
+    if calls[d.level].gone { return "It ended with its last call, so its variables are gone.\n" }
+    let vars = d.session.run().variables(calls[d.level])
+    if vars.is_empty() { return "Nothing is in view here.\n" }
+    let out: str = ""
+    let i = vars.len()
+    while i > 0 {
+        i -= 1
+        out.push("    ${vars[i].name} = ${d.script.names(short(vars[i].value))}\n")
+    }
+    out
+}
+
+fn Debugger.show(d: Debugger, path: str) -> str {
+    if path.is_empty() { return "print needs a name, as in print cart.lines[0]\n" }
+    let calls = d.calls()
+    if d.level >= calls.len() { return "The run hasn't started.\n" }
+    match d.session.run().part_at(calls[d.level], path) {
+        .Ok(v) => "${d.script.names(v)}\n"
+        .Err(e) => "$e\n"
+    }
+}
+
+/// Go back to the statement that gave `name` its value.
+fn Debugger.why(mut d: Debugger, name: str) -> str {
+    let run = d.session.run()
+    let calls = d.calls()
+    if calls.is_empty() || name.is_empty() { return "why needs the name of a variable\n" }
+    let value: Option<str> = .None
+    for v in run.variables(calls[0]) { if value.is_none() && v.name == name { value = .Some(v.value.clone()) } }
+    let .Some(value) = value else { return "Nothing here is called $name.\n" }
+    let .Some(sym) = run.symbol(name) else { return "Nothing here is called $name.\n" }
+    let .Some(w) = run.within() else { return "The run waits, so there's no function to look at.\n" }
+    let depth = w.depth
+    w.changed = .Some((sym, value.clone()))
+    if !d.session.back(rt.Seek { from: .Some(move w) }) { return "$name had this value from the start: ${d.script.names(short(value))}\n" }
+    let came = if d.session.run().within() is .Some(now) && now.depth < depth { "came with this call" } else { "comes from here" }
+    let shown = d.script.names(short(value))
+    d.before_in = .None
+    "$name = $shown $came:\n${d.here()}"
+}
+
+fn Debugger.show_calls(d: Debugger) -> str {
+    let calls = d.calls()
+    let sources = sources_of(d.script)
+    let out: str = ""
+    for i in 0..calls.len() {
+        if i == MAX_SHOWN_CALLS {
+            out.push("    and more\n")
+            break
+        }
+        let c: view embed.Call = calls[i]
+        // A recursion is the same line over and over.
+        if i > 1 && i != d.level && i + 1 < calls.len() && c.span == calls[i - 1].span && c.span == calls[i - 2].span && c.span == calls[i + 1].span {
+            if !out.ends_with(" ...\n") { out.push("    ...\n") }
+            continue
+        }
+        let .Some(span) = c.span else { continue }
+        let .Some(l) = d.line(span) else { continue }
+        let notes: str = if c.asks { ", which it asked for" } else if c.aside { ", waits for what it resumed" } else { "" }
+        let name: str = if c.name.is_empty() { "" } else { " in ${d.script.names(c.name)}" }
+        out.push("${if i == d.level { "  > " } else { "    " }}${l.place}$name: ${sources.excerpt(span)}$notes\n")
+    }
+    if out.is_empty() { "The run hasn't started.\n" } else { out }
+}
+
+fn Debugger.look(mut d: Debugger, up: bool) -> str {
+    let n = d.calls().len()
+    if up && d.level + 1 < n { d.level += 1 } else if !up && d.level > 0 { d.level -= 1 } else { return if up { "Nothing called this.\n" } else { "This is the innermost.\n" } }
+    d.show_calls()
+}
+
+fn Debugger.handlers(d: Debugger) -> str {
+    let out: str = ""
+    let seen: Vec<str> = []
+    for r in d.session.run().routes() {
+        let place: str = if r.at_ is .Some(s) && d.line(s) is .Some(l) { ", installed at ${l.place}" } else { "" }
+        out.push("    ${telos.exec.spell(r.effect)}: ${d.script.names(r.by)}$place${if seen.contains(r.effect) { " (hidden by the one above)" } else { "" }}\n")
+        seen.push(r.effect.clone())
+    }
+    for g in d.session.run().grants() { out.push("    ${telos.exec.spell(g)}: the host${if seen.contains(g) { " (hidden by the one above)" } else { "" }}\n") }
+    if out.is_empty() { "No effect has anything to answer it here.\n" } else { out }
+}
+
+fn Debugger.effects(d: Debugger, rest: str) -> str {
+    let most = if rest.is_empty() { 20 } else { number(rest) ?? { return "effects takes how many to show\n" } }
+    let all = d.session.happened()
+    if all.is_empty() { return "No operation yet.\n" }
+    let out: str = ""
+    let many = d.session.run().tasks().len() > 1 || all.any({ h => h.start.task != "0" })
+    if all.len() > most { out.push("    ${all.len() - most} before these\n") }
+    for h in all[all.len() - std.num.min(all.len(), most)..] {
+        let what: str = match h.start.what {
+            .Operation { effect, op, by } => {
+                let args = [telos.exec.shown(d.script.program, a) for a in h.start.args ?? []]
+                "${telos.exec.spell(effect)}.$op(${std.text.join(args, ", ")}) by ${if by == "host" { "the host" } else { d.script.names(by) }}"
+            }
+            .Task { actor } => if actor is .Some(a) { "actor ${d.script.names(a)}" } else { "task ${h.start.task}" }
+        }
+        let is_task = h.start.what is .Task { .. }
+        let result: str = if is_task { " started" } else { " ..." }
+        if h.ended is .Some(e) && e.0 < d.session.at() {
+            result = if e.1.value is .Some(v) { " = ${short(telos.exec.shown(d.script.program, v))}" } else { "" }
+            if e.1.outcome != embed.SpanOutcome.Ok { result = "$result, ${e.1.outcome.name()}" }
+        }
+        let task: str = if many && !is_task { " in task ${h.start.task}" } else { "" }
+        out.push("  #${h.at} ${short(what)}$result$task\n")
+    }
+    out
+}
+
+fn Debugger.tasks(d: Debugger) -> str {
+    let out: str = ""
+    for t in d.session.run().tasks() {
+        let calls = d.session.run().calls(t.path, 1)
+        let place: str = if !calls.is_empty() && calls[0].span is .Some(s) && d.line(s) is .Some(l) { " at ${l.place}" } else { "" }
+        out.push("${if t.current { "  > " } else { "    " }}task ${t.path} ${d.script.names(t.waits)}$place\n")
+    }
+    out
+}
+
+fn Debugger.choose(mut d: Debugger, path: str) -> str {
+    if !d.session.run().tasks().any({ t => t.path == path }) { return "There's no task $path now; tasks lists them.\n" }
+    d.chosen = .Some(path.clone())
+    d.level = 0
+    d.show_calls()
+}
+
+fn Debugger.list(d: Debugger) -> str {
+    let calls = d.calls()
+    if d.level >= calls.len() { return "The run hasn't started.\n" }
+    let .Some(span) = calls[d.level].span else { return "This has no source.\n" }
+    let .Some(l) = d.line(span) else { return "This has no source.\n" }
+    let sources = sources_of(d.script)
+    let source: view core.Source = sources.files[l.file].source
+    let out: str = ""
+    let from = if l.number > 5 { l.number - 5 } else { 1 }
+    let to = std.num.min(l.number + 5, source.line_starts.len())
+    for n in from..to + 1 {
+        let gap: str = if "$n".len() < "$to".len() { " " } else { "" }
+        out.push("${if n == l.number { "> " } else { "  " }}$gap$n | ${line_text(source, n)}\n")
+    }
+    out
+}
+
+// --- breakpoints --------------------------------------------------------------------------------------------
+
+fn Debugger.break_at(mut d: Debugger, rest: str) -> str {
+    if rest.is_empty() {
+        if d.breaks.is_empty() { return "No breakpoints. break 12 stops at line 12, break Rate.Now before that operation.\n" }
+        let out: str = ""
+        for i in 0..d.breaks.len() { out.push("  ${i + 1}  ${d.breaks[i].text}\n") }
+        return out
+    }
+    let colon: Option<u64> = try rest.rfind(":")
+    let digits = if colon is .Some(c) { rest[c + 1..] } else { rest }
+    if number(digits) is .Some(n) { return d.break_line(if colon is .Some(c) { rest[..c] } else { "" }, n) }
+    // An effect, or an operation of one: `Rate`, `Rate.Now`, `counters/local.Tick`.
+    let declared = d.script.program.effects()
+    let effect: Option<str> = .None
+    let op: str = ""
+    let dot: Option<u64> = try rest.rfind(".")
+    if telos.exec.effect_named(declared, rest) is .Some(e) { effect = .Some(e) } else if dot is .Some(dot) {
+        let name: str = rest[..dot].clone()
+        effect = telos.exec.effect_named(declared, name)
+        op = rest[dot + 1..].clone()
+    }
+    let .Some(effect) = effect else { return "There's no effect $rest in this program, and a line is a number.\n" }
+    d.add(rest, .Operation { effect: effect.clone(), op: move op })
+}
+
+fn Debugger.add(mut d: Debugger, text: str, move stop: debug.Stop) -> str {
+    d.breaks.push(Break { text: text.clone(), stop: move stop })
+    "Breakpoint ${d.breaks.len()} at $text\n"
+}
+
+/// Stop at line `n` of the file whose name ends with `file`, the main one if that's empty, or at the next line where
+/// something starts.
+fn Debugger.break_line(mut d: Debugger, file: str, n: u64) -> str {
+    let sources = sources_of(d.script)
+    let which: Option<u64> = if file.is_empty() { .Some(0) } else { .None }
+    for i in 0..sources.files.len() { if which.is_none() && (sources.files[i].source.name == file || sources.files[i].source.name.ends_with("/$file")) { which = .Some(i) } }
+    let .Some(which) = which else { return "No file of this program is called $file.\n" }
+    let lines: Vec<u64> = []
+    let best: u64 = std.u64.MAX
+    for m in d.marks {
+        let line: u64 = 0
+        if sources.locate(m.start) is .Some(at) && at.file == which { line = sources.files[which].source.position(at.offset).line.to_u64() }
+        if line >= n && line < best { best = line }
+        lines.push(line)
+    }
+    if best == std.u64.MAX { return "Nothing runs at line $n or after it.\n" }
+    d.add("${sources.files[which].source.name}:$best", .Marks([l == best for l in lines]))
+}
+
+fn Debugger.clear(mut d: Debugger, rest: str) -> str {
+    if rest.is_empty() {
+        d.breaks.clear()
+        return "No breakpoints left.\n"
+    }
+    let n = number(rest) ?? 0
+    if n == 0 || n > d.breaks.len() { return "There's no breakpoint $rest.\n" }
+    let _ = try d.breaks.remove(n - 1)
+    "Removed.\n"
+}
+
+// --- the command -------------------------------------------------------------------------------------------
+
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+    let o = telos.exec.options(args, "debug")?
+    if o.file == telos.load.STDIN { fail telos.front.usage("standard input (-) cannot be both the script and the commands") }
+    let files = watch.Files.new()
+    let j = telos.exec.begin(o, .None, mut files, true)?
+    // The session goes to standard output.
+    j.script.shown = telos.front.Screen.shown(1)
+    let d = Debugger.new(move j)
+    let c = telos.repl.Console.open(true)
+    let done = try talk(mut d, mut c)
+    c.close()
+    if done is .Err(e) { if !telos.front.is_closed(e) { fail telos.front.broken(e) } }
+    telos.front.OK
+}
+
+fn talk(mut d: Debugger, mut c: telos.repl.Console) needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
+    c.print(d.take("step") ?? "")?
+    c.wait(mut d)?
+    if c.person { c.print("help lists the commands.\n")? }
+    loop {
+        match c.line(if d.session.asks.is_some() { "answer> " } else { "debug> " })? {
+            .End => return
+            .Interrupt => {}
+            .Line(line) => {
+                let .Some(said) = d.take(line) else { return }
+                c.print(said)?
+                c.wait(mut d)?
+            }
+        }
+    }
+}
+
+/// Wait for the run to get somewhere, or for Ctrl-C.
+fn telos.repl.Console.wait(mut c: telos.repl.Console, mut d: Debugger) needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
+    while d.busy { c.print(if c.stopped()? { d.stop() } else { d.go_on() })? }
+}

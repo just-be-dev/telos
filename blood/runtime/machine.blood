@@ -21,9 +21,10 @@ pub fn run_with(mut m: Machine, budget: u64) -> u64 needs { Code } {
     let step = collection_step(m)
     if step < MIN_COLLECTION_WORDS && m.gc_at > m.hp + step { m.gc_at = m.hp + step }
     loop {
-        let out: u64 = try { burst(mut m)? } catch { Trap {} => OUT_FAILED }
+        let out: u64 = if m.debug.broke { OUT_FAILED } else { try { burst(mut m)? } catch { Trap {} => OUT_FAILED } }
         if out != OUT_FAILED { return out }
         explain_defect(mut m)
+        if pause_failed(mut m) { return OUT_PAUSED }
         if !unwinds_defect(m) {
             keep_primary(mut m)
             return OUT_FAILED
@@ -56,6 +57,7 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
                 if !between_turns(m) { fail internal(mut m, "the run has ended") }
                 if !switch_task(mut m)? && !abandon_tasks(mut m) {
                     if load_request(mut m) { return OUT_SUSPENDED }
+                    if pause_stuck(mut m) { continue }
                     let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
                     explain_deadlock(mut m)
                     // Even a release waits.

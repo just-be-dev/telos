@@ -10,18 +10,18 @@
 /// runs the same way. It has no source to point into, so its diagnostics come without a line and column.
 namespace telos.exec
 
-struct Options {
-    entry: str
-    grants: Vec<str>
+pub struct Options {
+    pub entry: str
+    pub grants: Vec<str>
     watch: bool
     no_cache: bool
-    file: str
+    pub file: str
     /// The entry's arguments, as written.
-    args: Vec<str>
+    pub args: Vec<str>
 }
 
-/// Flags come before FILE; everything after FILE is an argument of the entry, so `-7` needs no `--`.
-fn options(args: [str]) -> Options fails { telos.front.Stop } {
+/// Flags come before FILE; everything after FILE is an argument of the entry, so `-7` needs no `--`. `name` is the command.
+pub fn options(args: [str], name: str = "run") -> Options fails { telos.front.Stop } {
     let entry: str = "main"
     let grants: Vec<str> = []
     let watching = false
@@ -32,7 +32,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     while i < args.len() && file.is_none() {
         let a = args[i].clone()
         i += 1
-        if flags && a == "--" { flags = false } else if flags && a == "--watch" { watching = true } else if flags && a == "--no-cache" { no_cache = true } else if flags && (a == "--entry" || a == "--grant" || a.starts_with("--entry=") || a.starts_with("--grant=")) {
+        if flags && a == "--" { flags = false } else if flags && a == "--watch" && name == "run" { watching = true } else if flags && a == "--no-cache" { no_cache = true } else if flags && (a == "--entry" || a == "--grant" || a.starts_with("--entry=") || a.starts_with("--grant=")) {
             let value: str = ""
             if a.len() > 7 { value = a[8..a.len()].clone() } else if i < args.len() {
                 value = args[i].clone()
@@ -42,9 +42,9 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
                 if value.is_empty() { fail telos.front.usage("--grant needs an EFFECT") }
                 grants.push(value)
             } else { entry = value }
-        } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for run") } else { file = .Some(a) }
+        } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for $name") } else { file = .Some(a) }
     }
-    let .Some(file) = file else { fail telos.front.usage("run needs a FILE") }
+    let .Some(file) = file else { fail telos.front.usage("$name needs a FILE") }
     if entry.is_empty() { fail telos.front.usage("--entry needs a NAME") }
     if watching && file == telos.load.STDIN { fail telos.front.usage(telos.watch.NO_STDIN) }
     if file == telos.load.STDIN && !grants.is_empty() { fail telos.front.usage("standard input (-) cannot be both the script and the host's answers") }
@@ -52,15 +52,15 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
 }
 
 /// A loaded program and what its diagnostics point into: the module graph of a script, or nothing for an artifact.
-struct Script {
-    program: embed.Program
-    name: str
-    origin: Option<telos.cache.Origin>
-    shown: telos.front.Shown
+pub struct Script {
+    pub program: embed.Program
+    pub name: str
+    pub origin: Option<telos.cache.Origin>
+    pub shown: telos.front.Shown
 }
 
 /// A message with names as a reader of the script writes them.
-fn Script.names(s: Script, message: str) -> str {
+pub fn Script.names(s: Script, message: str) -> str {
     if s.origin is .Some(o) { return o.source_names(message) }
     if !message.contains("@") { return message.clone() }
     let ids: Vec<str> = []
@@ -69,14 +69,15 @@ fn Script.names(s: Script, message: str) -> str {
 }
 
 /// `d` with its location, when there is a source to locate it in.
-fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.origin is .Some(o) { o.show(d, s.shown) } else { s.shown.whole(s.name, d.code, s.names(d.message)) } }
+pub fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.origin is .Some(o) { o.show(d, s.shown) } else { s.shown.whole(s.name, d.code, s.names(d.message)) } }
 
 /// Load `file`: an artifact by its magic, otherwise a script through the checker, whose warnings are printed. The
-/// file is read once: it may be a pipe. `files` gets what was read, unless `cache` had the program.
-fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+/// file is read once: it may be a pipe. `files` gets what was read, unless `cache` had the program. A program for a debugger
+/// needs its source, and no cache has it.
+fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     if file == telos.load.STDIN {
         let text = telos.load.read_stdin() catch { telos.load.Unread { reason } => fail unread(telos.load.STDIN_NAME, reason) }
-        return script(file, text, cache, mut files)?
+        return script(file, text, cache, mut files, debugging)?
     }
     let bytes = std.sys.Fs.read(file) catch {
         e => {
@@ -86,17 +87,18 @@ fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> 
     }
     files.add(file, .Some(bytes.clone()))
     if bytes.len() >= 8 && bytes[0..8] == ir.MAGIC {
+        if debugging { fail telos.front.usage("debug needs the source of a program, and $file is compiled") }
         let program = artifact(file, bytes)?
         return Script { program, name: file.clone(), origin: .None, shown: telos.front.Screen.shown(2) }
     }
     let text = std.bytes.to_str(bytes) catch { std.Malformed { .. } => fail unread(file, telos.load.NOT_UTF8) }
-    script(file, text, cache, mut files)?
+    script(file, text, cache, mut files, debugging)?
 }
 
 fn unread(file: str, reason: str) -> telos.front.Stop { telos.front.refusal(file, "read", reason, telos.front.REJECTED) }
 
 /// The program of the script `file`, whose contents are `text`, from the cache if it has it.
-fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let shown = telos.front.Screen.shown(2)
     let slot: Option<telos.cache.Slot> = if cache is .Some(c) { .Some(c.slot(.Program, file, text)) } else { .None }
     if slot is .Some(s) && s.find(shown) is .Some(k) {
@@ -108,6 +110,7 @@ fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files
     }
     let front = telos.front.load_text(file, move text, mut files, shown)
     let m = rt.Machine.new()
+    if debugging { rt.debugged(mut m) }
     let program = telos.compile.from_front(mut m, front)?
     if slot is .Some(s) { telos.compile.keep(s, front, program) }
     match move front {
@@ -131,17 +134,18 @@ fn artifact(file: str, bytes: [u8]) -> embed.Program fails { telos.front.Stop } 
 }
 
 /// A run that has started, and the script it is of.
-struct Job { script: Script, execution: embed.Execution }
+pub struct Job { pub script: Script, pub execution: embed.Execution }
 
 /// Load the program and start its entry, which runs nothing yet. `files` gets what was read, unless `cache` had it.
-fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.Files) -> Job needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
-    let s = load(o.file, cache, mut files)?
-    telos.native.allow(mut s.program)
+pub fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Job needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let s = load(o.file, cache, mut files, debugging)?
+    if debugging { telos.debug.hide_library(mut s) } else { telos.native.allow(mut s.program) }
     // Arguments are read once the program is loaded, whose declarations their constructors name.
     let values: Vec<embed.HostValue> = []
     for i in 0..o.args.len() { values.push(literal(s.program, "argument ${i + 1}", o.args[i]) catch { BadName { message } => fail telos.front.usage(message) }) }
     let grants = granted(s.program.effects(), o.grants) catch { BadName { message } => fail telos.front.refusal(s.name, "host-call", message, telos.front.USAGE) }
-    let started = try s.program.start(o.entry, values, grants, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+    let limits = embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }
+    let started = if debugging { try s.program.start_traced(o.entry, values, grants, limits, embed.Tracing { values: true }) } else { try s.program.start(o.entry, values, grants, limits) }
     match move started {
         .Ok(x) => Job { script: move s, execution: move x }
         .Err(e) => fail stopped(s, e)
@@ -202,7 +206,7 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
     }
 }
 
-fn operation(r: embed.Request) -> str { "${spell(r.effect)}.${r.op}" }
+pub fn operation(r: embed.Request) -> str { "${spell(r.effect)}.${r.op}" }
 
 fn abandoned(o: embed.Outstanding) -> str { "telos: cleanup abandoned: a release waits on ${operation(o.request)} and no answer can follow; the remaining releases do not run\n" }
 

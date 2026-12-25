@@ -11,6 +11,7 @@ usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
                   [--force | --check] FILE
        telos bind --list-targets
        telos test [-k TEXT] [--update] [PATH...]
+       telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]
        telos repl [-e EXPR | --type EXPR]...
        telos workflow start [--entry NAME] DIR ID FILE [ARG...]
        telos workflow tick | list DIR [ID]
@@ -79,6 +80,10 @@ test   Find the test files in each PATH (default: the working directory) and run
        their suites (std/test). -k runs the cases with TEXT in `SUITE > CASE`.
        --update rewrites a file's `// expect-error` comments to the errors it gives,
        and saves the snapshots it compares with.
+debug  Run FILE as run does, and stop before its first statement. Commands from
+       standard input step through the run, forward and back, and show what the
+       variables hold, which calls led here, what answers each effect and what
+       every task waits for (docs/debugging.md). help lists them.
 repl   Evaluate expressions and keep definitions, in the terminal. -e evaluates
        EXPR and --type shows its type, in the order given, and then it ends.
 workflow

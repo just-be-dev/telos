@@ -44,10 +44,16 @@ pub struct Names {
     uses: Vec<u64> = []
     /// Whether they are asked for (reach.blood).
     noting: bool = false
+    /// For a debugger: the name + 1 of the top-level function being walked, and what each of them names outside itself.
+    /// `NO_SYM` stands for a function that isn't known, and has what such a one can be or can name.
+    within: u64
+    /// The next name is only called.
+    calling: bool = false
+    pub mentions: Map<u64, Vec<u64>>
 }
 
 pub fn Names.new() -> Names {
-    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), kept: Set.new(), passed: [], reaching: false, bodies: Map.new() }
+    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), kept: Set.new(), passed: [], reaching: false, bodies: Map.new(), within: 0, mentions: Map.new() }
 }
 
 /// The same, where a `given` body reaches the names around it as a lambda does.
@@ -81,6 +87,13 @@ const USE_READ: u64 = 2
 
 fn note_use(mut n: Names, w: u64) { if n.noting { n.uses.push(w) } }
 
+/// Function `f` names `s`.
+fn mention(mut n: Names, f: u64, s: u64) {
+    let all = n.mentions.remove(f) ?? []
+    add_name(mut all, s)
+    n.mentions.insert(f, move all)
+}
+
 /// The name `s` is used: note it in every lambda it reaches out of.
 fn use_name(m: Machine, mut n: Names, s: u64, how: u64) {
     let i = n.view_.len()
@@ -88,6 +101,11 @@ fn use_name(m: Machine, mut n: Names, s: u64, how: u64) {
     // A name bound nowhere is a global.
     if i == 0 {
         note_use(mut n, m.globals[s])
+        if may_debug() && n.within != 0 {
+            mention(mut n, n.within - 1, s)
+            if !n.calling || n.open.len() > 0 { mention(mut n, NO_SYM, s) }
+        }
+        n.calling = false
         return
     }
     let let_ = n.view_[i - 1].let_
@@ -253,8 +271,11 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
             walk(m, mut n, m.code[a].to_u64())
         }
         N_CALL => {
+            n.calling = m.code[m.code[a].to_u64()] == N_VAR
             walk(m, mut n, m.code[a].to_u64())
+            n.calling = false
             let f = callee_of(m, n, m.code[a].to_u64())
+            if may_debug() && n.within != 0 && f == HOLE { mention(mut n, n.within - 1, NO_SYM) }
             let whole = arity_of(m, f) == m.code[a + 1]
             let reads = f == imm(IMM_BUILTIN, B_LIST_LENGTH) || f == imm(IMM_BUILTIN, B_LIST_GET)
             for i in 0..m.code[a + 1].to_u64() {

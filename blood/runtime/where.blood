@@ -19,6 +19,8 @@ pub struct Level {
     pub pc: u64
     /// What it waits for is answered by a clause, which runs above it: the definition + 1, or 0.
     pub asked: u64
+    /// It waits for what it resumed, which runs above it but isn't something it called.
+    pub aside: bool = false
 }
 
 /// The units on the stack with top frame `top`, the running one first, `limit` at most. A clause comes before the code
@@ -30,6 +32,8 @@ pub fn levels(m: Machine, top: u64, limit: u64) -> Vec<Level> {
     let asked: u64 = 0
     // The frames of functions that a body above stands for.
     let stood: Vec<u64> = []
+    // The installations passed on the way, each with the number of units above it.
+    let passed: Vec<(u64, u64)> = []
     while (try work.pop()).ok() is .Some(part) {
         let f = part.0
         while f != 0 && out.len() < limit {
@@ -44,6 +48,15 @@ pub fn levels(m: Machine, top: u64, limit: u64) -> Vec<Level> {
                     if kind == F_FUN && site != 0 { out.push(Level { base: 0, pc: site + 1, asked }) }
                 }
                 if kind == F_BODY { for i in 0..given_depth(m, l.pc - 1) { stood.push(m.heap[l.base + i]) } }
+            }
+            if kind == F_PROMPT { passed.push((field(m, f, 1), out.len())) }
+            // Between the body that a clause resumed and the clause is what waits for that body.
+            if kind == F_CLAUSE && still_held(m, f) == 0 {
+                for i in 0..passed.len() {
+                    if passed[passed.len() - 1 - i].0 != field(m, f, 1) { continue }
+                    for j in passed[passed.len() - 1 - i].1..out.len() { out[j].aside = true }
+                    break
+                }
             }
             if kind == F_CLAUSE && still_held(m, f) != 0 {
                 let k = still_held(m, f)
