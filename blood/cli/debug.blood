@@ -344,16 +344,20 @@ fn Debugger.show(d: Debugger, path: str) -> str {
     }
 }
 
-/// Go back to the statement that gave `name` its value.
+/// Go back to the statement that gave `name`, in the call that `vars` looks at, its value.
 fn Debugger.why(mut d: Debugger, name: str) -> str {
+    if name.is_empty() { return "why needs the name of a variable\n" }
     let run = d.session.run()
     let calls = d.calls()
-    if calls.is_empty() || name.is_empty() { return "why needs the name of a variable\n" }
+    if d.level >= calls.len() { return "The run hasn't started.\n" }
+    let call = calls[d.level].clone()
+    if call.gone { return "It ended with its last call, so its variables are gone.\n" }
+    if call.aside { return "This call waits for what it resumed, and why can't go back from there.\n" }
     let value: Option<str> = .None
-    for v in run.variables(calls[0]) { if value.is_none() && v.name == name { value = .Some(v.value.clone()) } }
+    for v in run.variables(call) { if value.is_none() && v.name == name { value = .Some(v.value.clone()) } }
     let .Some(value) = value else { return "Nothing here is called $name.\n" }
     let .Some(sym) = run.symbol(name) else { return "Nothing here is called $name.\n" }
-    let .Some(w) = run.within() else { return "The run waits, so there's no function to look at.\n" }
+    let .Some(w) = run.within_call(d.task(), call) else { return "The run waits, so there's no function to look at.\n" }
     let depth = w.depth
     w.changed = .Some((sym, value.clone()))
     if !d.session.back(rt.Seek { from: .Some(move w) }) { return "$name had this value from the start: ${d.script.names(short(value))}\n" }

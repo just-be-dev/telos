@@ -51,6 +51,14 @@ pub fn Execution.size(x: Execution) -> u64 { (x.machine.heap.len() + x.machine.t
 /// The function that runs, to look for the end of it, or for a time when `changed` was something else.
 pub fn Execution.within(x: Execution) -> Option<rt.Within> { rt.within_now(x.machine) }
 
+/// The same for `at`, a call on the stack of the task with this path. It must be neither `gone` nor `aside`.
+pub fn Execution.within_call(x: Execution, task: str, at: Call) -> Option<rt.Within> {
+    let t = x.tasks().find({ t => t.path == task })?
+    let ls = rt.levels(x.machine, t.top, std.u64.MAX)
+    let i = ls.find_index({ l => l.base == at.level.base })?
+    .Some(rt.within_at(x.machine, t.number, ls[i..]))
+}
+
 /// The name of `name` in the program, to look for a change of it.
 pub fn Execution.symbol(x: Execution, name: str) -> Option<u64> {
     for i in 0..x.machine.syms.len() { if x.machine.syms[i] == name { return .Some(i) } }

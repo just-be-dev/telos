@@ -170,3 +170,14 @@ test "input is taken a line at a time, the last without its line break" {
     i.ended = true
     assert i.held_line() == .Some(std.bytes.of_str("two")) && i.held_line() == .None
 }
+
+test "a run keeps none of the requests that a timeout withdrew" {
+    let text = "import std/workflow {receive_within}\nfn main() requires Wait { let _ = receive_within(\"c\", 9)\n receive_within(\"c\", 9) }\n"
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc, telos.front.Screen.Fixed(.Explained), rt.Code.None } {
+        telos.put("a.telos", text)?
+        let files = watch.Files.new()
+        let j = begin(options(["--grant", "Wait", "a.telos"])?, .None, mut files)?
+        std.sys.Stdio.CaptureControl.feed_text("\"x\"\n\"y\"\n")
+        assert drive(j.script, mut j.execution)?.is_some() && j.execution.take_withdrawn().is_empty()
+    }
+}

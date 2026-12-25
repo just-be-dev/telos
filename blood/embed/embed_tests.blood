@@ -461,3 +461,28 @@ test "an entry that takes evidence of a function's effects cannot be called, by 
     let refused = try p.call("through", [HostValue.Unit])
     assert refused is .Err(.Host(d)) && d.code == "host-call" && d.message == "through expects 2 argument(s), got 1"
 }
+
+const ACQUIRING: str = """
+    effect Log = | Ev(label: String) -> Unit
+    fn main() requires Log {
+        Task.scope(fn {
+            Task.Fork(fn { bracket(fn { Log.Ev("open") }, fn(_) { Log.Ev("close") }, fn(_) { Log.Ev("use") }) })
+            Task.Fork(fn { Log.Ev("b") })
+            ()
+        })!
+    }
+"""
+
+test "a token that nobody answered isn't called resumed" {
+    let x = started(ACQUIRING, ["Log"])?
+    let _ = next(mut x)
+    assert waiting(x) == "0.0 Log.Ev(\"open\") @0; 0.1 Log.Ev(\"b\") @1"
+    let y = x.clone()
+    y.abandon()
+    assert y.outstanding().is_empty() && answered(mut y, 0, .Unit) == "This execution has already finished"
+    let cancelled = "This suspension token was already cancelled; a token is one-shot"
+    assert x.begin_cancel(x.token(1))? == Cancel.Unwinding
+    assert answered(mut x, 1, .Unit) == cancelled
+    assert x.give_up(x.token(0))? == Cancel.Unwinding
+    assert answered(mut x, 0, .Unit) == cancelled && answered(mut x, 1, .Unit) == cancelled
+}

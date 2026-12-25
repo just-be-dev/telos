@@ -132,7 +132,7 @@ pub fn wanted(m: Machine) -> bool {
 pub fn task_now(m: Machine) -> u64 { if m.sched.forked { m.sched.current } else { 0 } }
 
 /// How many functions that haven't returned are among `ls`, the units of one stack.
-pub fn depth_of(ls: Vec<Level>) -> u64 {
+pub fn depth_of(ls: [Level]) -> u64 {
     let n: u64 = 0
     for l in ls { if l.base != 0 && !l.aside { n += 1 } }
     n
@@ -143,8 +143,11 @@ pub fn within_now(m: Machine) -> Option<Within> {
     if m.k == 0 || m.sched.forked && m.sched.current == NO_TASK { return .None }
     let ls = levels(m, m.k, std.u64.MAX)
     if ls.is_empty() { return .None }
-    .Some(Within { task: task_now(m), depth: depth_of(ls), unit: ls[0].function(m) })
+    .Some(within_at(m, task_now(m), ls))
 }
+
+/// The first function of `ls`, which is the stack of task number `task` from there on.
+pub fn within_at(m: Machine, task: u64, ls: [Level]) -> Within { Within { task, depth: depth_of(ls), unit: ls[0].function(m) } }
 
 /// The statement or expression that mark `i` stands before.
 pub fn mark_span(m: Machine, i: u64) -> Option<core.Span> {
@@ -222,6 +225,7 @@ fn installed_at(m: Machine, inst: u64) -> Option<core.Span> {
 
 /// A task that hasn't ended.
 pub struct TaskView {
+    pub number: u64
     /// `0`, `0.1`.
     pub path: str
     pub current: bool
@@ -230,13 +234,13 @@ pub struct TaskView {
 }
 
 pub fn task_views(m: Machine) -> Vec<TaskView> {
-    if !m.sched.forked { return [TaskView { path: "0", current: true, waits: "runs", top: m.k }] }
+    if !m.sched.forked { return [TaskView { number: 0, path: "0", current: true, waits: "runs", top: m.k }] }
     let out: Vec<TaskView> = []
     for t in 0..m.sched.tasks.len() {
         let state = m.sched.tasks[t].state
-        if state == TS_RUNNING { out.push(TaskView { path: path_text(m, t), current: true, waits: "runs", top: m.k }) }
-        if state == TS_READY { out.push(TaskView { path: path_text(m, t), current: false, waits: "can run", top: m.sched.tasks[t].fiber.k }) }
-        if state == TS_PARKED { out.push(TaskView { path: path_text(m, t), current: false, waits: waits_text(m, t), top: m.sched.tasks[t].fiber.k }) }
+        if state == TS_RUNNING { out.push(TaskView { number: t, path: path_text(m, t), current: true, waits: "runs", top: m.k }) }
+        if state == TS_READY { out.push(TaskView { number: t, path: path_text(m, t), current: false, waits: "can run", top: m.sched.tasks[t].fiber.k }) }
+        if state == TS_PARKED { out.push(TaskView { number: t, path: path_text(m, t), current: false, waits: waits_text(m, t), top: m.sched.tasks[t].fiber.k }) }
     }
     out
 }

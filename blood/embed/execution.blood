@@ -21,7 +21,7 @@ pub struct Execution {
     /// Tells this execution's tokens from another's.
     priv id: u64
     priv granted: Vec<str>
-    /// The requests waiting on the host, in issue order. At most one until the run forks tasks.
+    /// The requests waiting on the host, in issue order, or those that did when the run ended. At most one until the run forks tasks.
     priv pending: Vec<Waiting>
     /// How many tokens were given out.
     priv issued: u64
@@ -31,8 +31,8 @@ pub struct Execution {
     priv withdrawn: Vec<Outstanding>
     /// Tokens of withdrawn requests, to say how a reused one was consumed.
     priv retired: Vec<u64>
-    /// The token that cancelled this execution.
-    priv cancelled: Option<u64>
+    /// The tokens that cancelled this execution.
+    priv cancelled: Vec<u64>
     /// The secondary causes, once the run has ended and its heap is gone.
     priv causes: Vec<HostValue>
     /// What happened in a traced run and the host has not taken.
@@ -143,7 +143,6 @@ fn Execution.sync_withdrawn(mut x: Execution) {
 /// The run has ended: keep its secondary causes and give its memory back.
 fn Execution.finish(mut x: Execution) {
     x.ended = true
-    x.pending.clear()
     x.causes = [value_of(x.machine, w) for w in x.machine.causes]
     x.machine.heap = []
     x.machine.to = []
@@ -153,7 +152,7 @@ fn Execution.finish(mut x: Execution) {
 }
 
 /// Every request waiting on the host, in issue order.
-pub fn Execution.outstanding(x: Execution) -> Vec<Outstanding> { [x.show(w) for w in x.pending] }
+pub fn Execution.outstanding(x: Execution) -> Vec<Outstanding> { if x.ended { [] } else { [x.show(w) for w in x.pending] } }
 
 /// The requests issued since the last call, in issue order, those withdrawn meanwhile included.
 /// Recording starts with the first call: make it before the first step.
@@ -169,9 +168,12 @@ pub fn Execution.take_withdrawn(mut x: Execution) -> Vec<Outstanding> { std.mem.
 /// The place of `token` in `pending`.
 fn Execution.find(x: Execution, token: Token) -> u64 fails { CallError } {
     if token.execution != x.id { fail host("This token belongs to another execution") }
-    for i in 0..x.pending.len() { if x.pending[i].index == token.index { return i } }
+    for i in 0..x.pending.len() { if x.pending[i].index == token.index {
+        if x.ended { fail host("This execution has already finished") }
+        return i
+    } }
     if token.index >= x.issued { fail host("This token was not issued by this execution") }
-    let how: str = if x.cancelled is .Some(c) && c == token.index { "cancelled" } else if x.retired.contains(token.index) { "withdrawn by the runtime" } else { "resumed" }
+    let how: str = if x.cancelled.contains(token.index) { "cancelled" } else if x.retired.contains(token.index) { "withdrawn by the runtime" } else { "resumed" }
     fail host("This suspension token was already $how; a token is one-shot")
 }
 
@@ -242,7 +244,7 @@ fn Execution.stop_at(mut x: Execution, token: Token, failed: bool) -> Cancel fai
     let i = x.find(token)?
     if !rt.cancel_request(mut x.machine, x.pending[i].id, failed) { return .Deferred }
     x.drop_pending(token.index)
-    x.cancelled = .Some(token.index)
+    x.cancelled.push(token.index)
     .Unwinding
 }
 

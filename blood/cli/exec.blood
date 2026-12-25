@@ -196,7 +196,10 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
     let input = Input.new()
     let cancelled = false
     loop {
-        match move (x.step_with(std.u64.MAX)?) {
+        let progress = x.step_with(std.u64.MAX)?
+        // Nobody is told which requests a timeout withdrew.
+        let _ = x.take_withdrawn()
+        match move progress {
             .Done(v) => return .Some(move v)
             .Cancelled => return .None
             .Paused => {}

@@ -91,7 +91,9 @@ fn Watching.cancel(mut w: Watching) {
 /// Step the run once. If it waits on the host, ask, and listen for the answer for a moment.
 fn Watching.advance(mut w: Watching, budget: u64) needs { Answers, rt.Code, std.sys.Stdio } fails { telos.front.Stop } {
     let .Some(j) = std.mem.take(mut w.job) else { return }
-    match move (try j.execution.step_with(budget)) {
+    let progress = try j.execution.step_with(budget)
+    let _ = j.execution.take_withdrawn()
+    match move progress {
         .Err(e) => telos.front.err(stopped(j.script, e).text)?
         .Ok(.Done(v)) => telos.front.out("${shown(j.script.program, v)}\n")?
         .Ok(.Cancelled) => telos.front.err("${j.script.name}: cancelled\n")?
