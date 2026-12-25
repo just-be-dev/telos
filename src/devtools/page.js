@@ -22,6 +22,7 @@ const STYLE = `
 .telos-dev header { padding: .9rem 1.2rem .7rem; border-bottom: 1px solid var(--line); }
 .telos-dev h1 { font-size: 15px; font-weight: 600; margin: 0 0 .15rem; overflow-wrap: anywhere; }
 .telos-dev .tools { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: .6rem; }
+.telos-dev .tools[hidden] { display: none; }
 .telos-dev .tools button { border: 1px solid var(--line); border-radius: 5px; padding: .2rem .6rem; }
 .telos-dev .tools button:hover { background: var(--lift); }
 .telos-dev input[type=search] { font: inherit; color: inherit; background: none; border: 1px solid var(--line);
@@ -200,15 +201,28 @@ export function mount(root, source) {
     });
   }
 
+  /** Give `box` new children. Its scroll position stays, and the focus on a button with this `data-key`. */
+  function refill(box, ...children) {
+    const at = box.scrollTop;
+    // In a shadow root, the document only knows of the element around it.
+    const focused = root.getRootNode().activeElement;
+    const key = box.contains(focused) ? focused.getAttribute("data-key") : null;
+    box.replaceChildren(...children);
+    box.scrollTop = at;
+    if (key !== null)
+      box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+
   function drawList(shown) {
-    const at = list.scrollTop;
-    list.replaceChildren(
+    refill(
+      list,
       ...[...runs.values()].reverse().map((run) =>
         el(
           "button",
           {
             type: "button",
             "aria-current": run === shown,
+            "data-key": run.id,
             onclick: () => {
               chosen = run.id;
               opened = undefined;
@@ -229,7 +243,6 @@ export function mount(root, source) {
         ),
       ),
     );
-    list.scrollTop = at;
   }
 
   function drawRun(run) {
@@ -289,9 +302,8 @@ export function mount(root, source) {
           ]
         : []),
     );
-    const at = rows.scrollTop;
-    const focused = document.activeElement?.getAttribute?.("data-span");
-    rows.replaceChildren(
+    refill(
+      rows,
       ...outline(run)
         .filter(({ span }) => (!hosts || span.by === "host") && matches(span, find))
         .flatMap(({ span, depth }) => row(run, span, hosts || find !== "" ? 0 : depth, now)),
@@ -302,8 +314,6 @@ export function mount(root, source) {
         ? [el("div", { class: "empty" }, `${run.dropped} more weren't kept.`)]
         : []),
     );
-    rows.scrollTop = at;
-    if (focused) rows.querySelector(`[data-span="${CSS.escape(focused)}"]`)?.focus();
   }
 
   function row(run, span, depth, now) {
@@ -328,7 +338,7 @@ export function mount(root, source) {
           " ",
         ),
         "aria-expanded": open,
-        "data-span": span.id,
+        "data-key": span.id,
         onclick: () => {
           opened = open ? undefined : span.id;
           draw();
