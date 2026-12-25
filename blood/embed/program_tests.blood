@@ -2043,6 +2043,11 @@ test "a program's own Wait hides the prelude's, and a type of that name doesn't"
     assert (try program("type Wait = | Long | Short\nfn main() { Wait.Sleep(1) }\n")).ok() is .Some(p) && p.grantable == ["Wait"]
 }
 
+test "an answer's type is found behind any number of aliases" {
+    let aliases = std.text.join(["type A${i + 1} = A$i\n" for i in 0..100], "")
+    assert run("error Bad\ntype A0 = Result<Int, Bad>\n${aliases}effect E = Get -> A100\nimpl H for E { Get => fail()! }\nfn fail() -> Result<Int, Bad> { Bad }\nfn main() { E.Get given H }\n") == "Err(Bad)"
+}
+
 test "a machine takes a record apart by different fields" {
     assert run("effect E = Get(r: { on: Bool, loud: Bool }) -> Int\nmachine M for E {\n    state = Int\n    initial 0\n    n, Get({ on: false }) => (n, 0)\n    n, Get({ loud: false }) => (n, 1)\n    n, Get({ on: true, loud: true }) => (n, 2)\n}\nfn main() { (E.Get({ on: true, loud: true }), E.Get({ on: true, loud: false })) given M }\n") == "(2, 1)"
 }

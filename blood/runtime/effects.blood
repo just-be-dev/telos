@@ -74,10 +74,10 @@ pub struct ClauseDef {
 
 // --- effects --------------------------------------------------------------------------------
 
-/// `ty` with the aliases at its head expanded and their parameters substituted.
+/// `ty` with the aliases at its head expanded and their parameters substituted. The checker refuses an alias of itself.
 fn expand(ty0: ast.Type, p: ast.Program, aliases: Map<str, u64>) -> ast.Type {
     let ty = ty0.clone()
-    for _ in 0..64 {
+    while true {
         let next: Option<ast.Type> = .None
         if ty.kind is .Name { name, args } && aliases.get_cloned(name.name) is .Some(i) && p.decls[i] is .Type(d) && d.body is .Alias(body) {
             if d.params.len() == args.len() { next = .Some(substitute(body, d.params, args)) }
