@@ -82,11 +82,14 @@ fn Parser.record_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic }
             rest = .Some(if p.is_sym(.Underscore) { ident("_", p.next().span) } else { p.expect_ident()? })
             break
         }
+        let at = p.pos
         let name = p.field_label()?
         let pattern: Option<ast.Pattern> = .None
         if p.is_sym(.Colon) {
             let _ = p.next()
-            pattern = .Some(p.pattern()?)
+            let inner = p.pattern()?
+            if inner.kind is .Bind(id) { if id.name == name.name { p.mark_repeat(at, true) } }
+            pattern = .Some(move inner)
         }
         if name.label().is_some() && pattern.is_none() { fail syntax_error("A polymorphic label needs a binding after ':'", name.span) }
         fields.push(ast.FieldPattern { name: move name, pattern: move pattern })

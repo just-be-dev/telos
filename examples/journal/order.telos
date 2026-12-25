@@ -36,12 +36,12 @@ fn place(order: String, item: Item)
 {
     let quote = Inventory.Quote(item)!
     match quote {
-        Backordered(_) => { order: order, status: quote, approver: None, receipt: None }
+        Backordered(_) => { order, status: quote, approver: None, receipt: None }
         Priced(total) => match (Approval.Wait(order, total)) {
-            None => { order: order, status: quote, approver: None, receipt: None }
+            None => { order, status: quote, approver: None, receipt: None }
             Some(who) => {
                 let receipt = charge(order, total)!
-                { order: order, status: quote, approver: Some(who), receipt: Some(receipt) }
+                { order, status: quote, approver: Some(who), receipt: Some(receipt) }
             }
         }
     }

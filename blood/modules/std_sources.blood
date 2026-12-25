@@ -116,7 +116,7 @@ pub impl Memory for Cache {
         found
     }
     Store(operation, arguments, answer, seconds) => {
-        entries = [..entries, { operation: operation, arguments: arguments, answer: answer }]
+        entries = [..entries, { operation, arguments, answer }]
     }
 }
 "#
@@ -167,9 +167,9 @@ pub type Param = {
 // more than once (`-vvv`, see `count`).
 pub fn flag(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Named,
         kind: Switch,
         required: false,
@@ -183,9 +183,9 @@ pub fn flag(name: String, help: String) -> Param {
 // unless changed with `integer`, `choice`, `required` or `default`.
 pub fn option(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Named,
         kind: Text,
         required: false,
@@ -199,9 +199,9 @@ pub fn option(name: String, help: String) -> Param {
 // `default`.
 pub fn argument(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Positional,
         kind: Text,
         required: true,
@@ -215,9 +215,9 @@ pub fn argument(name: String, help: String) -> Param {
 // `--`. May be empty unless `required`.
 pub fn rest(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Rest,
         kind: Text,
         required: false,
@@ -300,13 +300,13 @@ pub type Info = { name: String, about: String, version: String, params: List<Par
 
 // A command that runs `handler` with the parsed values.
 pub fn command<A>(name: String, about: String, params: List<Param>, handler: fn(Matches) -> A) -> Command<A> {
-    Leaf({ name: name, about: about, version: "", params: params }, handler)
+    Leaf({ name, about, version: "", params }, handler)
 }
 
 // A command whose first positional argument names one of `commands`. Its
 // `params` must be flags and options; they are accepted at every level below.
 pub fn group<A>(name: String, about: String, params: List<Param>, commands: List<Command<A>>) -> Command<A> {
-    Group({ name: name, about: about, version: "", params: params }, commands)
+    Group({ name, about, version: "", params }, commands)
 }
 
 // `--version` prints `NAME VERSION`. Use it on the root command.
@@ -548,7 +548,7 @@ pub fn failure(message: String) -> Output {
 
 // Any combination; `stdout` and `stderr` are written as supplied.
 pub fn exit(code: Int, stdout: String, stderr: String) -> Output {
-    { code: code, stdout: stdout, stderr: stderr }
+    { code, stdout, stderr }
 }
 
 // The status of a usage error, as for most command-line tools.
@@ -928,7 +928,7 @@ fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
         match convert(p, raw) {
             Ok(value) => {
                 mut next = state
-                next.values = [..state.values, { name: p.name, value: value }]
+                next.values = [..state.values, { name: p.name, value }]
                 Continue(next, used)
             }
             Err(ConversionFailed(message)) => Wrong(message, state)
@@ -2844,8 +2844,8 @@ fn counterexample(case: Int, end: Shrink) -> Search {
         _ => ""
     }
     Search.Counterexample({
-        case: case,
-        message: message,
+        case,
+        message,
         inputs: end.best.notes,
         tape: end.best.tape,
         shrinks: end.shrinks,
@@ -2886,7 +2886,7 @@ impl DrawingFrom(from: Source) for Draw {
     Pick(bound), resume => {
         bound < 1 ? {
             let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
-            { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
+            { verdict, tape, notes, rest: source, fits }
         } ?? {
             let answer = next(source, bound)
             source = answer.rest
@@ -2899,9 +2899,9 @@ impl DrawingFrom(from: Source) for Draw {
         notes = [..notes, line]
     }
     Discard, _ => {
-        { verdict: Verdict.Gave_up, tape: tape, notes: notes, rest: source, fits: fits }
+        { verdict: Verdict.Gave_up, tape, notes, rest: source, fits }
     }
-    return(verdict) => { verdict: verdict, tape: tape, notes: notes, rest: source, fits: fits }
+    return(verdict) => { verdict, tape, notes, rest: source, fits }
 }
 
 fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
@@ -2926,7 +2926,7 @@ fn next(source: Source, bound: Int) -> { value: Int, rest: Source, fits: Bool } 
             None => { value: 0, rest: source, fits: false }
             Some(entry) => {
                 let value = clamp(entry, 0, bound - 1)
-                { value: value, rest: Source.Tape(recorded, at + 1), fits: value == entry }
+                { value, rest: Source.Tape(recorded, at + 1), fits: value == entry }
             }
         }
         Random(state) => {
@@ -3515,17 +3515,17 @@ pub error TestsFailed(counts: String, failures: List<String>)
 
 // A case named `name`. `body` runs only when the case is run.
 pub fn test(name: String, body: fn() -> () requires { Assert, Snapshot }) -> Test {
-    { name: name, skip: false, body: body }
+    { name, skip: false, body }
 }
 
 // A case that is listed but not run; it counts as skipped.
 pub fn skip(name: String, body: fn() -> () requires { Assert, Snapshot }) -> Test {
-    { name: name, skip: true, body: body }
+    { name, skip: true, body }
 }
 
 // The cases `tests`, in order, under `name`.
 pub fn suite(name: String, tests: List<Test>) -> Suite {
-    { name: name, tests: tests }
+    { name, tests }
 }
 
 // --- assertions ------------------------------------------------------------------
@@ -3665,11 +3665,11 @@ fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
         }
         Fail(message), k => {
             let rest = k(())
-            let failure = { check: 0 - rest.checks - 1, message: message }
+            let failure = { check: 0 - rest.checks - 1, message }
             { checks: rest.checks + 1, failures: [failure, ..rest.failures], stopped: rest.stopped }
         }
         Stop(message), _ => {
-            { checks: 1, failures: [{ check: -1, message: message }], stopped: true }
+            { checks: 1, failures: [{ check: -1, message }], stopped: true }
         }
     }
 }
@@ -3685,12 +3685,12 @@ fn numbered(t: Trace) -> List<Failure> {
 // Runs one case of `suite`.
 pub fn run_test(suite: String, case: Test) -> Outcome {
     case.skip ? {
-        { suite: suite, name: case.name, status: Skipped, checks: 0, failures: [] }
+        { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
     } ?? {
         let t = trace(case.body)
         let failures = numbered(t)
         let status = List.length(failures) == 0 ? Passed ?? Failed
-        { suite: suite, name: case.name, status: status, checks: t.checks, failures: failures }
+        { suite, name: case.name, status, checks: t.checks, failures }
     }
 }
 
@@ -3723,7 +3723,7 @@ pub fn summarize(results: List<Outcome>) -> Summary {
             }
         }
     }
-    { passed: passed, failed: failed, skipped: skipped, total: List.length(results), report: report(results) }
+    { passed, failed, skipped, total: List.length(results), report: report(results) }
 }
 
 // The report of `results`: a line for each suite when it starts, one per case

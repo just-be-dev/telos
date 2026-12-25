@@ -912,6 +912,16 @@ pub fn Parser.mark_empty(mut p: Parser, open: u64) {
     if p.blank_between(p.tokens.list[open].span.end, p.tokens.list[open + 1].span.start) { for i in open..p.pos { p.roles[i] = .ClosureParen } }
 }
 
+/// The field of a record that starts at the token `at` was just read as `name: name`. Where `spare`, the name says as
+/// much alone, and the formatter leaves the rest out, unless there is a comment inside. An attempt that did not
+/// hold may have marked it as something else.
+pub fn Parser.mark_repeat(mut p: Parser, at: u64, spare: bool) {
+    if at + 2 >= p.roles.len() || p.tokens.list[at + 1].kind != TokenKind.Symbol(.Colon) || p.tokens.list[at + 2].kind != TokenKind.Ident { return }
+    let bare = p.blank_between(p.tokens.list[at].span.end, p.tokens.list[at + 1].span.start) && p.blank_between(p.tokens.list[at + 1].span.end, p.tokens.list[at + 2].span.start)
+    let role = if spare && bare { LayoutRole.FieldRepeat } else { LayoutRole.Plain }
+    for i in at + 1..at + 3 { p.roles[i] = role }
+}
+
 fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic } {
     let start = p.next().span
     let name = p.installer_name("A machine")?

@@ -76,7 +76,7 @@ pub effect View<M> =
 // attribute replaces the earlier one, so a body can override a default
 // (`ui.attr("type", "submit")` in a `ui.button()`).
 impl Building<M>(tag: String) for View<M> {
-    mut element: Element<M> = { tag: tag, key: "", attrs: [], props: [], handlers: [], children: [] }
+    mut element: Element<M> = { tag, key: "", attrs: [], props: [], handlers: [], children: [] }
 
     Child(node) => {
         element.children = [..element.children, node]
@@ -189,7 +189,7 @@ pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
 // --- attributes and properties (statements in an element's body) ------------
 
 pub fn attr<M>(name: String, value: String) -> Unit requires View<M> {
-    View.Attribute({ name: name, value: value })
+    View.Attribute({ name, value })
 }
 
 pub fn class<M>(name: String) -> Unit requires View<M> {
@@ -226,7 +226,7 @@ pub fn disabled<M>(off: Bool) -> Unit requires View<M> {
 
 // The general form: `handle` sees the event and may answer with no message.
 pub fn on<M>(event: String, handle: fn(Event) -> M?) -> Unit requires View<M> {
-    View.Listen({ event: event, handle: handle })
+    View.Listen({ event, handle })
 }
 
 pub fn on_click<M>(message: M) -> Unit requires View<M> {
@@ -283,7 +283,7 @@ pub type Step<S, E> = { model: S, events: List<E>, commands: List<Command> }
 // A Step with the next Model and nothing else (Effect UI's `$.set`); pipe on
 // `emit`, `focus` or `command` to add more.
 pub fn set<S, E>(model: S) -> Step<S, E> {
-    { model: model, events: [], commands: [] }
+    { model, events: [], commands: [] }
 }
 
 pub fn emit<S, E>(step: Step<S, E>, event: E) -> Step<S, E> {
@@ -347,7 +347,7 @@ pub fn keep<S>(children: List<Child<S>>, keys: List<String>, start_child: fn(Str
             Some(existing) => existing
             None => start_child(k)
         }
-        out = [..out, { key: k, model: model }]
+        out = [..out, { key: k, model }]
     }
     out
 }
@@ -367,7 +367,7 @@ pub fn forward<C, F>(children: List<Child<C>>, key: String, update_child: fn(C) 
             out = [..out, c]
         }
     }
-    { model: out, events: events, commands: commands }
+    { model: out, events, commands }
 }
 
 // --- the host boundary -----------------------------------------------------
@@ -425,7 +425,7 @@ fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>, first: Int) -> Low
                     key: e.key,
                     attrs: e.attrs,
                     props: e.props,
-                    listeners: listeners,
+                    listeners,
                     children: inner.nodes,
                 })]
             }

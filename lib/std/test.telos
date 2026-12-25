@@ -50,17 +50,17 @@ pub error TestsFailed(counts: String, failures: List<String>)
 
 // A case named `name`. `body` runs only when the case is run.
 pub fn test(name: String, body: fn() -> () requires { Assert, Snapshot }) -> Test {
-    { name: name, skip: false, body: body }
+    { name, skip: false, body }
 }
 
 // A case that is listed but not run; it counts as skipped.
 pub fn skip(name: String, body: fn() -> () requires { Assert, Snapshot }) -> Test {
-    { name: name, skip: true, body: body }
+    { name, skip: true, body }
 }
 
 // The cases `tests`, in order, under `name`.
 pub fn suite(name: String, tests: List<Test>) -> Suite {
-    { name: name, tests: tests }
+    { name, tests }
 }
 
 // --- assertions ------------------------------------------------------------------
@@ -200,11 +200,11 @@ fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
         }
         Fail(message), k => {
             let rest = k(())
-            let failure = { check: 0 - rest.checks - 1, message: message }
+            let failure = { check: 0 - rest.checks - 1, message }
             { checks: rest.checks + 1, failures: [failure, ..rest.failures], stopped: rest.stopped }
         }
         Stop(message), _ => {
-            { checks: 1, failures: [{ check: -1, message: message }], stopped: true }
+            { checks: 1, failures: [{ check: -1, message }], stopped: true }
         }
     }
 }
@@ -220,12 +220,12 @@ fn numbered(t: Trace) -> List<Failure> {
 // Runs one case of `suite`.
 pub fn run_test(suite: String, case: Test) -> Outcome {
     case.skip ? {
-        { suite: suite, name: case.name, status: Skipped, checks: 0, failures: [] }
+        { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
     } ?? {
         let t = trace(case.body)
         let failures = numbered(t)
         let status = List.length(failures) == 0 ? Passed ?? Failed
-        { suite: suite, name: case.name, status: status, checks: t.checks, failures: failures }
+        { suite, name: case.name, status, checks: t.checks, failures }
     }
 }
 
@@ -258,7 +258,7 @@ pub fn summarize(results: List<Outcome>) -> Summary {
             }
         }
     }
-    { passed: passed, failed: failed, skipped: skipped, total: List.length(results), report: report(results) }
+    { passed, failed, skipped, total: List.length(results), report: report(results) }
 }
 
 // The report of `results`: a line for each suite when it starts, one per case

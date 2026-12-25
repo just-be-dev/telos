@@ -44,9 +44,9 @@ pub type Param = {
 // more than once (`-vvv`, see `count`).
 pub fn flag(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Named,
         kind: Switch,
         required: false,
@@ -60,9 +60,9 @@ pub fn flag(name: String, help: String) -> Param {
 // unless changed with `integer`, `choice`, `required` or `default`.
 pub fn option(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Named,
         kind: Text,
         required: false,
@@ -76,9 +76,9 @@ pub fn option(name: String, help: String) -> Param {
 // `default`.
 pub fn argument(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Positional,
         kind: Text,
         required: true,
@@ -92,9 +92,9 @@ pub fn argument(name: String, help: String) -> Param {
 // `--`. May be empty unless `required`.
 pub fn rest(name: String, help: String) -> Param {
     {
-        name: name,
+        name,
         short: "",
-        help: help,
+        help,
         role: Rest,
         kind: Text,
         required: false,
@@ -177,13 +177,13 @@ pub type Info = { name: String, about: String, version: String, params: List<Par
 
 // A command that runs `handler` with the parsed values.
 pub fn command<A>(name: String, about: String, params: List<Param>, handler: fn(Matches) -> A) -> Command<A> {
-    Leaf({ name: name, about: about, version: "", params: params }, handler)
+    Leaf({ name, about, version: "", params }, handler)
 }
 
 // A command whose first positional argument names one of `commands`. Its
 // `params` must be flags and options; they are accepted at every level below.
 pub fn group<A>(name: String, about: String, params: List<Param>, commands: List<Command<A>>) -> Command<A> {
-    Group({ name: name, about: about, version: "", params: params }, commands)
+    Group({ name, about, version: "", params }, commands)
 }
 
 // `--version` prints `NAME VERSION`. Use it on the root command.
@@ -425,7 +425,7 @@ pub fn failure(message: String) -> Output {
 
 // Any combination; `stdout` and `stderr` are written as supplied.
 pub fn exit(code: Int, stdout: String, stderr: String) -> Output {
-    { code: code, stdout: stdout, stderr: stderr }
+    { code, stdout, stderr }
 }
 
 // The status of a usage error, as for most command-line tools.
@@ -805,7 +805,7 @@ fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
         match convert(p, raw) {
             Ok(value) => {
                 mut next = state
-                next.values = [..state.values, { name: p.name, value: value }]
+                next.values = [..state.values, { name: p.name, value }]
                 Continue(next, used)
             }
             Err(ConversionFailed(message)) => Wrong(message, state)

@@ -57,8 +57,8 @@ fn push_token(mut out: Vec<LayoutToken>, text: str, previous: u64, start: u64, e
     out.push(LayoutToken { text: text[start..end].clone(), role, breaks, adjacent: previous == start })
 }
 
-/// Verify a rewrite of whitespace, the older dot of an import, optional closure parentheses and the optional bar before a first
-/// alternative. All other lexemes and comments must survive verbatim. Reparses with the candidate's
+/// Verify a rewrite of whitespace, the older dot of an import, optional closure parentheses, the value of a field
+/// that repeats its name and the optional bar before a first alternative. All other lexemes and comments must survive verbatim. Reparses with the candidate's
 /// newline flags and the original spans, then compares the entire tree.
 pub fn preserves(original: core.Source, candidate: core.Source) -> bool {
     let parsed = try parse_layout(original)
@@ -96,6 +96,19 @@ fn preserves_laid(original: core.Source, candidate: core.Source, move before: La
         let start: u64 = 0
         for i in 1..count {
             if before.roles[i - 1] == LayoutRole.ClosureParen && before.roles[i] == LayoutRole.ClosureParen {
+                text.push(original.text[start..before.tokens.list[i - 1].span.start.to_u64()])
+                start = before.tokens.list[i].span.end.to_u64()
+            }
+        }
+        text.push(original.text[start..original.text.len()])
+        return preserves_text(original, move text, candidate)
+    }
+    // A field's value that repeats its name.
+    if !same_roles && before.roles.contains(.FieldRepeat) {
+        let text: str = ""
+        let start: u64 = 0
+        for i in 1..count {
+            if before.roles[i - 1] == LayoutRole.FieldRepeat && before.roles[i] == LayoutRole.FieldRepeat {
                 text.push(original.text[start..before.tokens.list[i - 1].span.start.to_u64()])
                 start = before.tokens.list[i].span.end.to_u64()
             }

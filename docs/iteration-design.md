@@ -791,7 +791,7 @@ impl Iterate<DarkSquares, Square, Int> {
             None
         } ?? {
             let row = i / 4 + 1
-            ({ row: row, col: first_dark(row) + (i % 4) * 2 }, i + 1)
+            ({ row, col: first_dark(row) + (i % 4) * 2 }, i + 1)
         }
     }
 }

@@ -64,16 +64,16 @@ pub fn run<F, R>(
     let catalog = Protocol<F>.catalog(8)
     mut messages = conversation
     for _ in 1..settings.turns {
-        match Model.Generate({ instructions: settings.instructions, messages: messages, tools: catalog }) {
-            Err(ModelFailed(reason)) => return { messages: messages, end: Stopped(reason) }
+        match Model.Generate({ instructions: settings.instructions, messages, tools: catalog }) {
+            Err(ModelFailed(reason)) => return { messages, end: Stopped(reason) }
             Ok(reply) => {
                 match repeated(messages, reply.calls) {
-                    Some(id) => return { messages: messages, end: Stopped("call id {id} is used twice") }
+                    Some(id) => return { messages, end: Stopped("call id {id} is used twice") }
                     None => ()
                 }
                 messages = [..messages, Assistant(reply)]
                 match reply.calls {
-                    [] => return { messages: messages, end: Answered(reply.text) }
+                    [] => return { messages, end: Answered(reply.text) }
                     calls => for call in calls {
                         messages = [..messages, Returned(call.id, dispatch(tools, call))]
                     }
@@ -81,7 +81,7 @@ pub fn run<F, R>(
             }
         }
     }
-    { messages: messages, end: OutOfTurns }
+    { messages, end: OutOfTurns }
 }
 
 pub error Unanswered(reason: String)
