@@ -45,6 +45,7 @@ export const FIXTURE_ROOTS: ReadonlyArray<string> = [
   "blood/check/corners/", // programs whose checker reports are recorded
   "blood/golden/pinned/", // the source of a pinned artifact
   "blood/differences/", // programs where an answer changed with the move to Blood
+  "blood/engines/", // a program with every instruction, written tightly
   "blood/tools/", // benchmark programs
   ".scratch/",
 ];

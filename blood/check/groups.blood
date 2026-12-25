@@ -175,6 +175,11 @@ fn mentions(d: ast.Decl) -> Vec<str> {
                 m.expr(k.body)
                 m.bound.truncate(depth)
             }
+            if i.completion is .Some(k) {
+                m.pattern(k.pattern)
+                m.expr(k.body)
+                m.bound.truncate(depth)
+            }
         }
         .Machine(x) => {
             m.params(x.params)
