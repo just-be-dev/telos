@@ -30,7 +30,7 @@ const Bullet = Schema.Struct({
   id: Schema.String,
   readme: Schema.String,
   /** A feature added after the README's rev: the commit that specified it. */
-  added: Schema.optionalKey(Schema.String),
+  added: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,40}$/))),
   spec: Schema.Array(Schema.String),
   positive: Schema.Array(Schema.String),
   negative: Schema.Array(Schema.String),
