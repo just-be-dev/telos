@@ -225,6 +225,9 @@ pub fn Session.on(mut s: Session, move seek: rt.Seek, stops: [Stop]) -> Halt {
 /// The same after `Still`, with the same `stops`.
 pub fn Session.go_on(mut s: Session, stops: [Stop]) -> Halt { s.forward(std.u64.MAX, true, stops, PATIENCE) }
 
+/// Look for something else from here on, in a run that still goes.
+pub fn Session.look_for(mut s: Session, move seek: rt.Seek) { s.now.look_for(move seek) }
+
 /// Stop a run that still goes, at the last mark it passed.
 pub fn Session.stop(mut s: Session) { let _ = s.go_to(s.at()) }
 

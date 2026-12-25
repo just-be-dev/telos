@@ -27,6 +27,7 @@ telos bind --list-targets
 telos test [-k TEXT] [--update] [PATH...]
 telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]
 telos debug --replay RECORDING [FILE]
+telos debug --dap
 telos repl [-e EXPR | --type EXPR]...
 telos workflow start [--entry NAME] DIR ID FILE [ARG...]
 telos workflow tick | list DIR [ID]

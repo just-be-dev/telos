@@ -6,3 +6,13 @@ vim.lsp.config("telos", {
   root_markers = { ".git" },
 })
 vim.lsp.enable("telos")
+
+-- Debugging, with nvim-dap (https://github.com/mfussenegger/nvim-dap) if you have it, and the telos command on PATH.
+-- docs/debugging.md says what else a configuration can hold.
+local found, dap = pcall(require, "dap")
+if found then
+  dap.adapters.telos = { type = "executable", command = "telos", args = { "debug", "--dap" } }
+  dap.configurations.telos = {
+    { type = "telos", request = "launch", name = "This Telos file", program = "${file}" },
+  }
+end

@@ -1,0 +1,63 @@
+/// The messages of the Debug Adapter Protocol (https://microsoft.github.io/debug-adapter-protocol), with which an editor
+/// drives a debugger. cli/adapter.blood says what `telos debug` does about each. They are framed as those of a language
+/// server are, so `lsp.Reader` reads them.
+namespace dap
+
+pub struct Request {
+    pub seq: u64
+    pub command: str
+    pub arguments: wasm.Json
+}
+
+/// The request in a message; `.None` for anything else, which asks for nothing.
+pub fn Request.read(content: std.bytes.Bytes) -> Option<Request> {
+    let text: Option<str> = (try content.to_str()).ok()
+    let parsed: Option<wasm.Json> = (try wasm.parse(text?)).ok()
+    let j = parsed?
+    if string_in(j, "type") != .Some("request") { return .None }
+    .Some(Request { seq: number_in(j, "seq") ?? 0, command: string_in(j, "command")?, arguments: (j.get("arguments") ?? wasm.Json.Null).to_owned() })
+}
+
+pub fn string_in(j: wasm.Json, key: str) -> Option<str> { if j.get(key) is .Some(.String(s)) { .Some(s.clone()) } else { .None } }
+
+pub fn flag_in(j: wasm.Json, key: str) -> Option<bool> { if j.get(key) is .Some(.Bool(b)) { .Some(b) } else { .None } }
+
+pub fn number_in(j: wasm.Json, key: str) -> Option<u64> {
+    let .Some(.Number(text)) = j.get(key) else { return .None }
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
+
+pub fn list_in(j: wasm.Json, key: str) -> Option<Vec<wasm.Json>> { if j.get(key) is .Some(.Array(items)) { .Some(items.clone()) } else { .None } }
+
+/// The messages to the editor, numbered from 1.
+pub struct Writer { sent: u64 }
+
+pub fn Writer.new() -> Writer { Writer { sent: 0 } }
+
+fn Writer.send(mut w: Writer, rest: Vec<(str, str)>) needs { std.sys.Stdio } fails { lsp.Broken } {
+    w.sent += 1
+    let all: Vec<(str, str)> = [("seq", "${w.sent}")]
+    for r in rest { all.push(r.clone()) }
+    let wrote = try std.sys.Stdio.write_out(lsp.framed(object(all)))
+    if wrote is .Err(e) { fail lsp.Broken { reason: e.kind.message() } }
+}
+
+/// Answer `to` with `body`, an object as JSON.
+pub fn Writer.respond(mut w: Writer, to: Request, body: str = "{}") needs { std.sys.Stdio } fails { lsp.Broken } {
+    w.send([("type", "\"response\""), ("request_seq", "${to.seq}"), ("success", "true"), ("command", wasm.quote(to.command)), ("body", body.clone())])?
+}
+
+/// Say why `to` can't be done. With `aloud` the editor shows that to the person, and otherwise where it asked.
+pub fn Writer.refuse(mut w: Writer, to: Request, why: str, aloud: bool = false) needs { std.sys.Stdio } fails { lsp.Broken } {
+    // A brace in the format would stand for a variable.
+    let error = object([("id", "1"), ("format", "\"{why}\""), ("variables", object([("why", wasm.quote(why))])), ("showUser", "$aloud")])
+    w.send([("type", "\"response\""), ("request_seq", "${to.seq}"), ("success", "false"), ("command", wasm.quote(to.command)), ("message", wasm.quote(why)), ("body", object([("error", error)]))])?
+}
+
+pub fn Writer.event(mut w: Writer, name: str, body: str = "{}") needs { std.sys.Stdio } fails { lsp.Broken } { w.send([("type", "\"event\""), ("event", wasm.quote(name)), ("body", body.clone())])? }
+
+/// An object of keys with their values, which are JSON.
+pub fn object(members: Vec<(str, str)>) -> str { "{${std.text.join(["\"${m.0}\":${m.1}" for m in members], ",")}}" }
+
+pub fn array(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }

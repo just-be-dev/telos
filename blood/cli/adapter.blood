@@ -1,0 +1,533 @@
+/// `telos debug --dap`: the debugger for an editor (docs/debugging.md, "In your editor"), over standard input and output.
+///
+/// The editor starts it, says what to run with `launch`, and then moves and looks with one request each. What the run asks
+/// the host is answered in the editor's debug console, which takes the words of `telos debug` for looking as well.
+namespace telos.debug
+
+const CONSOLE: str = """
+A variable, or a part of one such as cart.lines[0].price, shows its value.
+  why NAME         go back to where NAME got the value it has
+  handlers         what answers each effect here
+  effects [N]      the last operations, with what they gave. go takes their numbers
+  tasks            every task and what it waits for
+  go N             to stop number N
+  forget           drop the answers given after here, to give others
+When the run asks something, type the answer.
+"""
+
+/// The words of `telos debug` that the console takes. The rest is for the editor's own buttons and breakpoints.
+const WORDS: Vec<str> = ["why", "handlers", "effects", "tasks", "go", "forget", "vars", "calls", "print"]
+
+/// How much of a value an editor gets where it shows it beside others, in characters.
+const WIDE: u64 = 1000
+const MAX_FRAMES: u64 = 1000
+
+/// What an editor may look into. Each is known by a number until the run moves.
+enum Shelf {
+    Locals(embed.Call)
+    Handlers
+    Parts { at: embed.Call, path: str }
+}
+
+/// A source of the program, and the file that holds it. One without is asked for by its number.
+struct Listed { name: str, path: Option<str>, text: str }
+
+/// What the editor said of itself and of the run.
+struct Wishes {
+    /// Its first line and column.
+    first_line: u64
+    first_column: u64
+    on_entry: bool
+    at_end: bool
+    /// Run to the end and leave.
+    only_run: bool
+    /// Tell of a request in an event, for an editor that has a box to answer it.
+    ask_in_event: bool
+}
+
+struct Adapter {
+    d: Debugger
+    out: dap.Writer
+    wishes: Wishes
+    files: Vec<Listed>
+    lines: Vec<(u64, Vec<debug.Stop>)>
+    names: Vec<debug.Stop>
+    /// The tasks seen so far. A thread's number is its place here, from 1.
+    tasks: Vec<str>
+    frames: Vec<embed.Call>
+    shelves: Vec<Shelf>
+    /// How it moves or last moved.
+    way: str
+    /// What was said in the console, once each: the defect, the end, how to answer.
+    told: Vec<str>
+    ended: bool
+}
+
+// --- the session ---------------------------------------------------------------------------------------------
+
+/// Serve an editor until it leaves.
+fn adapt() needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, std.os.Libc } fails { lsp.Broken } {
+    let input = lsp.Reader.new()
+    let out = dap.Writer.new()
+    let wishes = Wishes { first_line: 1, first_column: 1, on_entry: false, at_end: true, only_run: false, ask_in_event: false }
+    while input.next()? is .Some(content) {
+        let .Some(r) = dap.Request.read(content) else { continue }
+        match r.command {
+            "initialize" => {
+                if dap.flag_in(r.arguments, "linesStartAt1") == .Some(false) { wishes.first_line = 0 }
+                if dap.flag_in(r.arguments, "columnsStartAt1") == .Some(false) { wishes.first_column = 0 }
+                out.respond(r, dap.object([(name.clone(), "true") for name in ["supportsConfigurationDoneRequest", "supportsFunctionBreakpoints", "supportsStepBack", "supportsEvaluateForHovers", "supportsExceptionInfoRequest", "supportsClipboardContext"]]))?
+            }
+            "launch" => {
+                let loaded = try launch(r.arguments)
+                match move loaded {
+                    .Err(stop) => out.refuse(r, reason(stop), true)?
+                    .Ok(d) => {
+                        wishes.only_run = dap.flag_in(r.arguments, "noDebug") ?? false
+                        wishes.on_entry = dap.flag_in(r.arguments, "stopOnEntry") ?? false
+                        wishes.at_end = dap.flag_in(r.arguments, "stopAtEnd") ?? true
+                        wishes.ask_in_event = dap.flag_in(r.arguments, "askInEvent") ?? false
+                        out.respond(r)?
+                        out.event("initialized")?
+                        let a = Adapter { files: listed(d), d: move d, out: move out, wishes: move wishes, lines: [], names: [], tasks: ["0"], frames: [], shelves: [], way: "continue", told: [], ended: false }
+                        return a.serve(mut input)?
+                    }
+                }
+            }
+            "disconnect" => return out.respond(r)?
+            _ => out.refuse(r, "Nothing is being debugged yet.")?
+        }
+    }
+}
+
+fn Adapter.serve(mut a: Adapter, mut input: lsp.Reader) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { lsp.Broken } {
+    loop {
+        // The editor may say something while the run goes, such as to stop it.
+        if a.d.busy && !input.holds_some() && std.os.term_poll(0, std.os.POLLIN, 0) <= 0 {
+            let _ = a.d.go_on()
+            if !a.d.busy { a.arrive()? }
+            continue
+        }
+        let .Some(content) = input.next()? else { return }
+        let .Some(r) = dap.Request.read(content) else { continue }
+        if r.command == "disconnect" { return a.out.respond(r)? }
+        a.take(r)?
+    }
+}
+
+/// Load what a `launch` request names, as the command line would.
+fn launch(j: wasm.Json) -> Debugger needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let program = dap.string_in(j, "program")
+    if dap.string_in(j, "replay") is .Some(recording) {
+        let args: Vec<str> = ["--replay", recording.clone()]
+        if program is .Some(p) { args.push(p.clone()) }
+        return replaying(args)?
+    }
+    let .Some(program) = program else { fail telos.front.usage("the launch configuration names no program") }
+    let args: Vec<str> = ["--entry", dap.string_in(j, "entry") ?? "main"]
+    let granted = dap.list_in(j, "grant")
+    for g in granted ?? [] { if g is .String(name) { args.append_move(["--grant", name.clone()]) } }
+    args.append_move(["--", program.clone()])
+    for x in dap.list_in(j, "args") ?? [] { match x {
+        .String(s) | .Number(s) => args.push(s.clone())
+        .Bool(b) => args.push("$b")
+        _ => fail telos.front.usage("an argument is a Telos literal, written as a string: \"[1, 2]\"")
+    } }
+    let o = telos.exec.options(args, "debug")?
+    // Who asks for a run here also answers for the host, so there's nothing to keep from it.
+    o.grant_needed = granted.is_none()
+    let files = watch.Files.new()
+    Debugger.new(telos.exec.begin(o, .None, mut files, true)?)
+}
+
+/// What to tell of a program that can't run: of a usage error only what is wrong.
+fn reason(stop: telos.front.Stop) -> str {
+    let text = std.text.trim_end(stop.text)
+    if stop.status != telos.front.USAGE || !text.starts_with("telos: ") { return text.clone() }
+    text["telos: ".len()..text.find("\n") ?? text.len()].clone()
+}
+
+/// The sources of the program. Those of a recording are files here only if they still say the same.
+fn listed(d: Debugger) -> Vec<Listed> needs { std.sys.Fs } {
+    let here = (try std.sys.Fs.resolve(".")).ok() ?? "/"
+    [Listed { path: file_of(f.source.name, f.source.text, here), name: f.source.name.clone(), text: f.source.text.clone() } for f in sources_of(d.script).files]
+}
+
+/// The file here that a source is. A recording can come from another machine or a browser, where the path starts with
+/// something else: `http://localhost:5173/src/shop.telos` is `src/shop.telos` here if that says the same.
+fn file_of(name: str, text: str, here: str) -> Option<str> needs { std.sys.Fs } {
+    if name.starts_with("std/") { return .None }
+    let rest = name
+    if (try name.find("://")) is .Ok(at) { rest = name[at + 3..] }
+    if (try rest.find("?")) is .Ok(at) { rest = rest[..at] }
+    loop {
+        let whole: str = std.path.normalize(if rest.starts_with("/") { rest.clone() } else { "$here/$rest" })
+        if (try std.sys.Fs.read_text(whole)).ok() is .Some(t) && t == text { return .Some(whole) }
+        rest = rest[(rest.find("/") ?? return .None) + 1..]
+    }
+}
+
+// --- requests -------------------------------------------------------------------------------------------------
+
+fn Adapter.take(mut a: Adapter, r: dap.Request) needs { std.sys.Fs, std.sys.Stdio } fails { lsp.Broken } {
+    let args: view wasm.Json = r.arguments
+    match r.command {
+        "setBreakpoints" => a.out.respond(r, a.set_lines(args))?
+        "setFunctionBreakpoints" => a.out.respond(r, a.set_names(args))?
+        "setExceptionBreakpoints" => a.out.respond(r)?
+        "configurationDone" => {
+            a.out.respond(r)?
+            a.go(false, if a.wishes.on_entry && !a.wishes.only_run { "step" } else { "continue" })?
+        }
+        "threads" => a.out.respond(r, a.threads())?
+        "stackTrace" => a.out.respond(r, a.stack(args))?
+        "scopes" => a.out.respond(r, a.scopes(dap.number_in(args, "frameId") ?? 0))?
+        "variables" => a.out.respond(r, a.variables(args))?
+        "evaluate" => a.evaluate(r)?
+        // Of our own, for an editor that heard `telosAsks`.
+        "telosAnswer" => a.answer(r, dap.string_in(args, "answer") ?? "")?
+        "exceptionInfo" => a.out.respond(r, a.failure())?
+        "source" => {
+            let n = dap.number_in(args, "sourceReference") ?? 0
+            if n == 0 || n > a.files.len() { return a.out.refuse(r, "There is no such source.")? }
+            a.out.respond(r, dap.object([("content", wasm.quote(a.files[n - 1].text))]))?
+        }
+        "continue" | "next" | "stepIn" | "stepOut" | "stepBack" | "reverseContinue" => {
+            a.out.respond(r, if r.command == "continue" { "{\"allThreadsContinued\":true}" } else { "{}" })?
+            let back = r.command == "stepBack" || r.command == "reverseContinue"
+            a.go(back, match r.command { "stepIn" => "step", "stepOut" => "out", "next" | "stepBack" => "next", _ => "continue" })?
+        }
+        "pause" => {
+            a.out.respond(r)?
+            if a.d.busy {
+                let _ = a.d.stop()
+                a.way = "pause"
+                a.arrive()?
+            }
+        }
+        _ => a.out.refuse(r, "telos debug doesn't know ${r.command}.")?
+    }
+}
+
+// --- moving ---------------------------------------------------------------------------------------------------
+
+fn Adapter.go(mut a: Adapter, back: bool, kind: str) needs { std.sys.Stdio } fails { lsp.Broken } {
+    if a.ended || a.d.busy { return }
+    if !back && a.d.session.ending() is .Some(e) { return a.end(e)? }
+    a.way = if back { "back $kind" } else { kind.clone() }
+    // The step that meets a question goes on once that has its answer.
+    a.d.last = a.way.clone()
+    let _ = a.d.step(back, kind)
+    if !a.d.busy { a.arrive()? }
+}
+
+/// Tell the editor where the run stands now.
+fn Adapter.arrive(mut a: Adapter) needs { std.sys.Stdio } fails { lsp.Broken } {
+    a.frames.clear()
+    a.shelves.clear()
+    let run = a.d.session.run()
+    let reason: str = if a.way.ends_with("continue") { "breakpoint" } else if a.way == "pause" { "pause" } else { "step" }
+    let about: str = ""
+    let text: str = ""
+    if a.d.session.asks is .Some(o) {
+        reason = "question"
+        about = "${a.d.request(o)} waits for its answer"
+        if a.d.session.changed is .Some(why) { a.say("The recording doesn't fit from here on: ${a.d.script.names(why)}.")? }
+        a.say("${a.d.question(o).trim_end()}")?
+        a.say_once("how", "Type the answer here, as a Telos value.")?
+    } else if run.broke() is .Some(x) {
+        reason = "exception"
+        about = "The run fails here"
+        text = a.d.script.names(x.message)
+        a.say_once("defect", a.d.script.render(x).trim_end())?
+    } else if run.is_stuck() {
+        reason = "exception"
+        about = "Every task waits, and none for the host"
+        text = "Deadlock"
+        a.say_once("stuck", "The run is stuck here: every task waits, and none for the host.\n${a.d.tasks().trim_end()}")?
+    } else if a.d.session.ending() is .Some(e) {
+        // One that failed has stood where it did.
+        let failed = e is .Failed(_) && (a.told.contains("defect") || a.told.contains("stuck"))
+        if !failed { a.say_once("end", a.d.ending(e).trim_end())? }
+        if a.wishes.only_run || !a.wishes.at_end || failed { return a.end(e)? }
+        reason = "end"
+        about = "The run ends after this"
+    } else if a.d.session.at() <= 1 && a.way != "pause" {
+        reason = "entry"
+        about = "The run starts here"
+    }
+    let body: Vec<(str, str)> = [("reason", wasm.quote(reason)), ("threadId", "${a.thread(a.d.task())}"), ("allThreadsStopped", "true")]
+    if !about.is_empty() { body.push(("description", wasm.quote(about))) }
+    if !text.is_empty() { body.push(("text", wasm.quote(text))) }
+    a.out.event("stopped", dap.object(body))?
+    if a.wishes.ask_in_event && a.d.session.asks is .Some(o) { a.out.event("telosAsks", dap.object([("question", wasm.quote(a.d.request(o)))]))? }
+}
+
+fn Adapter.end(mut a: Adapter, how: debug.Ending) needs { std.sys.Stdio } fails { lsp.Broken } {
+    let status: u8 = match how {
+        .Returned(v) => if v is .Variant { family, tag, .. } && family == embed.Family.Result && tag == "Err" { telos.front.ERR_VALUE } else { telos.front.OK }
+        .Cancelled => telos.front.CANCELLED
+        .Failed(_) => telos.front.DEFECT
+    }
+    a.ended = true
+    a.out.event("exited", "{\"exitCode\":$status}")?
+    a.out.event("terminated")?
+}
+
+/// Write a line in the debug console.
+fn Adapter.say(mut a: Adapter, text: str) needs { std.sys.Stdio } fails { lsp.Broken } { a.out.event("output", dap.object([("category", "\"console\""), ("output", wasm.quote("$text\n"))]))? }
+
+fn Adapter.say_once(mut a: Adapter, what: str, text: str) needs { std.sys.Stdio } fails { lsp.Broken } {
+    if a.told.contains(what) { return }
+    a.told.push(what.clone())
+    a.say(text)?
+}
+
+/// The number of the thread that `task` is.
+fn Adapter.thread(mut a: Adapter, task: str) -> u64 {
+    for i in 0..a.tasks.len() { if a.tasks[i] == task { return i + 1 } }
+    a.tasks.push(task.clone())
+    a.tasks.len()
+}
+
+// --- breakpoints ----------------------------------------------------------------------------------------------
+
+fn Adapter.set_lines(mut a: Adapter, args: wasm.Json) -> str needs { std.sys.Fs } {
+    let wanted = [dap.number_in(b, "line") ?? 0 for b in dap.list_in(args, "breakpoints") ?? []]
+    let file = a.file_of(args.get("source") ?? wasm.Json.Null)
+    let set: Vec<str> = []
+    let stops: Vec<debug.Stop> = []
+    for line in wanted {
+        let found: Option<(u64, debug.Stop)> = if file is .Some(f) { a.d.stop_at_line(f, line + 1 - a.wishes.first_line) } else { .None }
+        if found is .Some(x) {
+            set.push(dap.object([("verified", "true"), ("line", "${x.0 + a.wishes.first_line - 1}")]))
+            stops.push(x.1.clone())
+        } else { set.push(refused(if file is .None { "This file isn't part of the program." } else { "Nothing runs here or below." })) }
+    }
+    if file is .Some(f) {
+        a.lines.retain { x => x.0 != f }
+        a.lines.push((f, move stops))
+    }
+    a.use_breaks()
+    dap.object([("breakpoints", dap.array(set))])
+}
+
+fn refused(why: str) -> str { dap.object([("verified", "false"), ("message", wasm.quote(why))]) }
+
+/// The number of the source that the editor means.
+fn Adapter.file_of(a: Adapter, source: wasm.Json) -> Option<u64> needs { std.sys.Fs } {
+    let n = dap.number_in(source, "sourceReference") ?? 0
+    if n > 0 { return if n <= a.files.len() { .Some(n - 1) } else { .None } }
+    let path = dap.string_in(source, "path")?
+    for i in 0..a.files.len() { if a.files[i].path is .Some(p) && p == path { return .Some(i) } }
+    // It may have come there by a symbolic link.
+    let real = (try std.sys.Fs.resolve(path)).ok()?
+    for i in 0..a.files.len() { if a.files[i].path is .Some(p) && (try std.sys.Fs.resolve(p)).ok() is .Some(x) && x == real { return .Some(i) } }
+    .None
+}
+
+/// Breakpoints by name: an operation, all of an effect, or a function of the program.
+fn Adapter.set_names(mut a: Adapter, args: wasm.Json) -> str {
+    let set: Vec<str> = []
+    a.names.clear()
+    for b in dap.list_in(args, "breakpoints") ?? [] {
+        let name = (dap.string_in(b, "name") ?? "").trim().clone()
+        let stop = a.d.stop_at_operation(name) ?? a.d.stop_in(name) ?? {
+            set.push(refused("No effect, operation or function is called $name."))
+            continue
+        }
+        set.push("{\"verified\":true}")
+        a.names.push(stop.clone())
+    }
+    a.use_breaks()
+    dap.object([("breakpoints", dap.array(set))])
+}
+
+/// Where the function `name` starts: its first place to stop.
+fn Debugger.stop_in(d: Debugger, name: str) -> Option<debug.Stop> {
+    let first: Option<u64> = .None
+    for i in 0..d.marks.len() {
+        if d.script.names(d.script.program.owner_of(d.marks[i])) != name { continue }
+        if first is .None || first is .Some(f) && d.marks[i].start < d.marks[f].start { first = .Some(i) }
+    }
+    let f = first?
+    .Some(.Marks([i == f for i in 0..d.marks.len()]))
+}
+
+fn Adapter.use_breaks(mut a: Adapter) {
+    a.d.breaks.clear()
+    if a.wishes.only_run { return }
+    for file in a.lines { for s in file.1 { a.d.breaks.push(Break { text: "", stop: s.clone() }) } }
+    for s in a.names { a.d.breaks.push(Break { text: "", stop: s.clone() }) }
+    // A run that goes looks for the new ones from here on.
+    if a.d.busy && a.d.seek(a.way) is .Some(seek) { a.d.session.look_for(seek) }
+}
+
+// --- looking --------------------------------------------------------------------------------------------------
+
+fn Adapter.threads(mut a: Adapter) -> str {
+    let out: Vec<str> = []
+    for t in a.d.session.run().tasks() { out.push(dap.object([("id", "${a.thread(t.path)}"), ("name", wasm.quote("task ${t.path} ${a.d.script.names(t.waits)}"))])) }
+    if out.is_empty() { out.push("{\"id\":1,\"name\":\"task 0\"}") }
+    dap.object([("threads", dap.array(out))])
+}
+
+fn Adapter.stack(mut a: Adapter, args: wasm.Json) -> str {
+    let t = dap.number_in(args, "threadId") ?? 1
+    let calls: Vec<embed.Call> = if a.d.busy || t == 0 || t > a.tasks.len() { [] } else { a.d.calls_of(a.tasks[t - 1], MAX_FRAMES) }
+    let from = std.num.min(dap.number_in(args, "startFrame") ?? 0, calls.len())
+    let most = dap.number_in(args, "levels") ?? 0
+    let to = if most == 0 { calls.len() } else { std.num.min(calls.len(), from + most) }
+    let out: Vec<str> = []
+    for c in calls[from..to] {
+        a.frames.push(c.clone())
+        let frame: Vec<(str, str)> = [("id", "${a.frames.len()}"), ("name", wasm.quote(a.d.script.names(c.name)))]
+        frame.append_move(a.place(c.span))
+        if c.gone { frame.push(("presentationHint", "\"subtle\"")) }
+        out.push(dap.object(frame))
+    }
+    dap.object([("stackFrames", dap.array(out)), ("totalFrames", "${calls.len()}")])
+}
+
+/// `span` as an editor finds it.
+fn Adapter.place(a: Adapter, span: Option<core.Span>) -> Vec<(str, str)> {
+    let l: Option<Line> = if span is .Some(s) { a.d.line(s) } else { .None }
+    let .Some(l) = l else { return [("line", "0"), ("column", "0")] }
+    let file: view Listed = a.files[l.file]
+    let known: str = if file.path is .Some(p) { p.clone() } else { file.name.clone() }
+    let slash: Option<u64> = try known.rfind("/")
+    let name: str = if slash is .Some(i) { known[i + 1..].clone() } else { known }
+    let source: Vec<(str, str)> = [("name", wasm.quote(name))]
+    if file.path is .Some(p) { source.push(("path", wasm.quote(p))) } else { source.push(("sourceReference", "${l.file + 1}")) }
+    [("source", dap.object(source)), ("line", "${l.number + a.wishes.first_line - 1}"), ("column", "${l.column + a.wishes.first_column - 1}")]
+}
+
+fn Adapter.shelf(mut a: Adapter, move s: Shelf) -> u64 {
+    a.shelves.push(move s)
+    a.shelves.len()
+}
+
+fn Adapter.scopes(mut a: Adapter, frame: u64) -> str {
+    let out: Vec<str> = []
+    if frame > 0 && frame <= a.frames.len() {
+        let c = a.frames[frame - 1].clone()
+        if !c.gone { out.push(dap.object([("name", "\"Locals\""), ("presentationHint", "\"locals\""), ("variablesReference", "${a.shelf(.Locals(c.clone()))}"), ("expensive", "false")])) }
+        // What answers an effect is known for where the run stands.
+        let calls = a.d.calls()
+        if !calls.is_empty() && calls[0].span == c.span && calls[0].name == c.name { out.push(dap.object([("name", "\"Handlers\""), ("variablesReference", "${a.shelf(.Handlers)}"), ("expensive", "false")])) }
+    }
+    dap.object([("scopes", dap.array(out))])
+}
+
+fn Adapter.variables(mut a: Adapter, args: wasm.Json) -> str {
+    let n = dap.number_in(args, "variablesReference") ?? 0
+    let out: Vec<str> = []
+    if n > 0 && n <= a.shelves.len() { match a.shelves[n - 1].clone() {
+        .Locals(c) => {
+            // As they were written, the first one first.
+            let all = a.d.session.run().variables(c)
+            let i = all.len()
+            while i > 0 {
+                i -= 1
+                out.push(a.variable(c, all[i].name, all[i].name, all[i]))
+            }
+        }
+        .Parts { at: c, path } => {
+            let from = dap.number_in(args, "start") ?? 0
+            let count = dap.number_in(args, "count") ?? 0
+            for v in a.d.session.run().parts_at(c, path, from, if count == 0 { std.u64.MAX } else { count }) { out.push(a.variable(c, v.name.strip_prefix(".") ?? v.name, "$path${v.name}", v)) }
+        }
+        .Handlers => {
+            let seen: Vec<str> = []
+            for r in a.d.session.run().routes() {
+                if seen.contains(r.effect) { continue }
+                seen.push(r.effect.clone())
+                let place: str = if r.at_ is .Some(s) && a.d.line(s) is .Some(l) { ", installed at ${l.number}:${l.column}" } else { "" }
+                out.push(plain(telos.exec.spell(r.effect), "${a.d.script.names(r.by)}$place"))
+            }
+            for g in a.d.session.run().grants() { if !seen.contains(g) { out.push(plain(telos.exec.spell(g), "the host")) } }
+        }
+    } }
+    dap.object([("variables", dap.array(out))])
+}
+
+fn plain(name: str, value: str) -> str { dap.object([("name", wasm.quote(name)), ("value", wasm.quote(value)), ("variablesReference", "0")]) }
+
+/// `v`, which is called `name` where it stands and `path` in the call `c`.
+fn Adapter.variable(mut a: Adapter, c: embed.Call, name: str, path: str, v: embed.Variable) -> str {
+    let all: Vec<(str, str)> = [("name", wasm.quote(name)), ("value", wasm.quote(a.d.script.names(cut(v.value, WIDE)))), ("evaluateName", wasm.quote(path))]
+    all.append_move(a.inside(c, path, v))
+    dap.object(all)
+}
+
+/// How to get at the parts of `v`.
+fn Adapter.inside(mut a: Adapter, c: embed.Call, path: str, v: embed.Variable) -> Vec<(str, str)> {
+    if v.parts == 0 { return [("variablesReference", "0")] }
+    [("variablesReference", "${a.shelf(.Parts { at: c.clone(), path: path.clone() })}"), (if v.is_list { "indexedVariables" } else { "namedVariables" }, "${v.parts}")]
+}
+
+/// The defect that the run stands at.
+fn Adapter.failure(a: Adapter) -> str {
+    let id: str = "deadlock"
+    let about: str = "Every task waits, and none for the host"
+    let more: str = a.d.tasks()
+    if a.d.session.run().broke() is .Some(x) {
+        id = x.code.clone()
+        about = a.d.script.names(x.message)
+        more = a.d.script.render(x)
+    }
+    dap.object([("exceptionId", wasm.quote(id)), ("description", wasm.quote(about)), ("breakMode", "\"always\""), ("details", dap.object([("message", wasm.quote(about)), ("stackTrace", wasm.quote(more.trim_end()))]))])
+}
+
+/// Show a variable or a part of one, for the console, a watch or a hover. In the console it may also be the answer to what
+/// the run asks, or a word of the debugger's.
+fn Adapter.evaluate(mut a: Adapter, r: dap.Request) needs { std.sys.Stdio } fails { lsp.Broken } {
+    let text = (dap.string_in(r.arguments, "expression") ?? "").trim().clone()
+    let context = dap.string_in(r.arguments, "context") ?? ""
+    let frame = dap.number_in(r.arguments, "frameId") ?? 0
+    if a.d.busy { return a.out.refuse(r, "The run goes on. Pause it to look at it.")? }
+    let calls = a.d.calls()
+    let at: Option<embed.Call> = if frame > 0 && frame <= a.frames.len() { .Some(a.frames[frame - 1].clone()) } else if calls.is_empty() { .None } else { .Some(calls[0].clone()) }
+    let why: str = "The run hasn't started."
+    if at is .Some(c) {
+        match a.d.session.run().part_at(c, text) {
+            .Ok(v) => {
+                let whole = a.d.script.names(v.value)
+                let body: Vec<(str, str)> = [("result", wasm.quote(if context == "repl" || context == "clipboard" { whole.clone() } else { cut(whole, WIDE) }))]
+                body.append_move(a.inside(c, text, v))
+                return a.out.respond(r, dap.object(body))?
+            }
+            .Err(e) => why = e.clone()
+        }
+    }
+    if context != "repl" { return a.out.refuse(r, why)? }
+    if text.is_empty() || text == "help" { return a.out.respond(r, said(CONSOLE))? }
+    let stood = (a.d.session.at(), a.d.session.is_past())
+    if WORDS.contains(text[..text.find(" ") ?? text.len()]) {
+        let answer = a.d.take(text) ?? ""
+        a.out.respond(r, said(answer))?
+        a.way = "go"
+        if stood != (a.d.session.at(), a.d.session.is_past()) { a.arrive()? }
+        return
+    }
+    if a.d.session.asks.is_none() { return a.out.refuse(r, "$why help says what can be asked here.")? }
+    a.answer(r, text)?
+}
+
+/// Answer what the run asks, which goes on as it did when it met that.
+fn Adapter.answer(mut a: Adapter, r: dap.Request, text: str) needs { std.sys.Stdio } fails { lsp.Broken } {
+    if a.d.session.asks.is_none() { return a.out.refuse(r, "The run asks nothing.")? }
+    let answer = a.d.answer(text)
+    if answer.starts_with("answer refused: ") {
+        a.out.refuse(r, answer["answer refused: ".len()..].trim_end())?
+        return
+    }
+    a.out.respond(r, said(""))?
+    // What's typed in the console stands there already.
+    if r.command == "telosAnswer" { a.say(text)? }
+    // An answer lets the run go on, and an editor can't know that by itself.
+    a.out.event("continued", "{\"threadId\":${a.thread(a.d.task())},\"allThreadsContinued\":true}")?
+    if !a.d.busy { a.arrive()? }
+}
+
+fn said(text: str) -> str { dap.object([("result", wasm.quote(text.trim_end())), ("variablesReference", "0")]) }

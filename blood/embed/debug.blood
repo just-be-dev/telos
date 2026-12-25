@@ -57,7 +57,19 @@ pub fn Execution.symbol(x: Execution, name: str) -> Option<u64> {
     .None
 }
 
-pub struct Variable { pub name: str, pub value: str }
+/// A binding or a part of a value, which may have parts of its own.
+pub struct Variable {
+    pub name: str
+    pub value: str
+    pub parts: u64
+    /// Whether they are the items of a list.
+    pub is_list: bool
+}
+
+fn variable(x: Execution, move name: str, v: u64) -> Variable {
+    let parts = if has_parts(x.machine, v) { part_count(x.machine, v) } else { 0 }
+    Variable { name: move name, value: rt.show_value(x.machine, v), parts, is_list: rt.is_obj(x.machine, v, rt.O_LIST) }
+}
 
 /// One function on a stack.
 pub struct Call {
@@ -90,11 +102,25 @@ pub fn Execution.calls(x: Execution, task: str, limit: u64) -> Vec<Call> {
 
 /// The bindings in view there, the innermost first.
 pub fn Execution.variables(x: Execution, at: Call) -> Vec<Variable> {
-    [Variable { name: x.machine.syms[v.name].clone(), value: rt.show_value(x.machine, v.value) } for v in rt.in_view(x.machine, at.level)]
+    [variable(x, x.machine.syms[v.name].clone(), v.value) for v in rt.in_view(x.machine, at.level)]
 }
 
 /// The part of a binding that `path` names, as in `cart.lines[0].price`, or why there is none.
-pub fn Execution.part_at(x: Execution, at: Call, path: str) -> Result<str, str> {
+pub fn Execution.part_at(x: Execution, at: Call, path: str) -> Result<Variable, str> {
+    match part_named(x, at, path) { .Ok(v) => .Ok(variable(x, path.clone(), v)), .Err(e) => .Err(e.clone()) }
+}
+
+/// The parts of what `path` names, `count` at most from number `from` on. The name of each is what follows the path: `.price` or `[0]`.
+pub fn Execution.parts_at(x: Execution, at: Call, path: str, from: u64, count: u64) -> Vec<Variable> {
+    let .Ok(v) = part_named(x, at, path) else { return [] }
+    if !has_parts(x.machine, v) { return [] }
+    let fields = rt.is_obj(x.machine, v, rt.O_RECORD)
+    let n = part_count(x.machine, v)
+    let first = std.num.min(from, n)
+    [variable(x, if fields { ".${rt.name_of(x.machine, rt.record_name(x.machine, v, i))}" } else { "[$i]" }, part(x.machine, v, i)) for i in first..first + std.num.min(count, n - first)]
+}
+
+fn part_named(x: Execution, at: Call, path: str) -> Result<u64, str> {
     let end = word_end(path, 0)
     let name = path[0..end]
     let found: Option<u64> = .None
@@ -118,7 +144,7 @@ pub fn Execution.part_at(x: Execution, at: Call, path: str) -> Result<str, str> 
             v = next ?? { return .Err("${path[0..from - 1]} has no field $key.") }
         } else { return .Err("Only a name, .field and [item] can be shown.") }
     }
-    .Ok(rt.show_value(x.machine, v))
+    .Ok(v)
 }
 
 fn has_parts(m: rt.Machine, v: u64) -> bool { v & 7 == rt.TAG_PTR && !rt.is_opaque(m, v) && !rt.is_obj(m, v, rt.O_FLOAT) && !rt.is_obj(m, v, rt.O_RANGE) }

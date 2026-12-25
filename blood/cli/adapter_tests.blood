@@ -1,0 +1,251 @@
+/// `telos debug --dap`: sessions as an editor plays them, over the messages that it reads.
+namespace telos
+
+/// A message of the adapter without its number and what it answers, in few words.
+fn retold(message: str) -> str {
+    let j = wasm.parse(message) catch { wasm.ParseError { .. } => return "not JSON: $message" }
+    let body = j.get("body") ?? wasm.Json.Null
+    if dap.string_in(j, "type") == .Some("event") {
+        let name = dap.string_in(j, "event") ?? ""
+        if name == "output" { return "output ${dap.string_in(body, "output") ?? ""}".trim_end().clone() }
+        if name != "stopped" { return "$name ${wasm.written(body)}" }
+        let about = [dap.string_in(body, k) ?? "" for k in ["reason", "description", "text"]]
+        return "stopped in thread ${dap.number_in(body, "threadId") ?? 0}: ${std.text.join([x.clone() for x in about if !x.is_empty()], ", ")}"
+    }
+    let command = dap.string_in(j, "command") ?? ""
+    if dap.flag_in(j, "success") == .Some(true) { "$command ${wasm.written(body)}" } else { "$command refused: ${dap.string_in(j, "message") ?? ""}" }
+}
+
+/// What the adapter says to `requests`, each a command and its arguments, one message on a line.
+fn edited(files: Vec<(str, str)>, launch: str, requests: Vec<(str, str)>) -> str needs { std.os.Libc } {
+    let all: Vec<(str, str)> = [("initialize", "{}"), ("launch", launch.clone())]
+    for r in requests { all.push(r.clone()) }
+    let input: str = ""
+    for i in 0..all.len() { input.push(lsp.framed("{\"seq\":${i + 1},\"type\":\"request\",\"command\":\"${all[i].0}\",\"arguments\":${all[i].1}}")) }
+    let r = play(files, ["debug", "--dap"], input)
+    assert r.status == 0 && r.err == ""
+    let out: Vec<str> = []
+    for part in r.out.split("Content-Length: ") {
+        let split = try std.text.split_once(part, "\r\n\r\n")
+        if split is .Ok(p) {
+            assert p.before == "${p.after.len()}"
+            out.push(retold(p.after))
+        }
+    }
+    // The answers to `initialize` are the same each time.
+    std.text.join(out[1..].to_vec(), "\n")
+}
+
+const RUN: (str, str) = ("configurationDone", "{}")
+const GO: (str, str) = ("continue", "{\"threadId\":1}")
+const STACK: (str, str) = ("stackTrace", "{\"threadId\":1}")
+
+fn typed(text: str) -> (str, str) { ("evaluate", "{\"expression\":${wasm.quote(text)},\"context\":\"repl\"}") }
+
+fn break_at(lines: str) -> (str, str) { ("setBreakpoints", "{\"source\":{\"path\":\"/w/d.telos\"},\"breakpoints\":[$lines]}") }
+
+const LAUNCH: str = "{\"program\":\"/w/d.telos\"}"
+
+test "an editor sets breakpoints, answers for the host and goes both ways" {
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", PRICES)], LAUNCH, [break_at("{\"line\":2},{\"line\":10},{\"line\":40}"), RUN, typed("x"), typed("80"), STACK, GO, typed("50"), ("reverseContinue", "{}"), GO, GO, GO])
+        assert seen == """
+launch {}
+initialized {}
+setBreakpoints {"breakpoints":[{"verified":true,"line":3},{"verified":true,"line":11},{"verified":false,"message":"Nothing runs here or below."}]}
+configurationDone {}
+output ? Prices.Of("a")
+output Type the answer here, as a Telos value.
+stopped in thread 1: question, Prices.Of("a") waits for its answer
+evaluate refused: answer `x`: `x` is not a literal; write a String in double quotes, e.g. '"x"'
+evaluate {"result":"","variablesReference":0}
+continued {"threadId":1,"allThreadsContinued":true}
+stopped in thread 1: breakpoint
+stackTrace {"stackFrames":[{"id":1,"name":"discount","source":{"name":"d.telos","path":"/w/d.telos"},"line":3,"column":5},{"id":2,"name":"total","source":{"name":"d.telos","path":"/w/d.telos"},"line":9,"column":15},{"id":3,"name":"main","source":{"name":"d.telos","path":"/w/d.telos"},"line":13,"column":29}],"totalFrames":3}
+continue {"allThreadsContinued":true}
+output ? Prices.Of("b")
+stopped in thread 1: question, Prices.Of("b") waits for its answer
+evaluate {"result":"","variablesReference":0}
+continued {"threadId":1,"allThreadsContinued":true}
+stopped in thread 1: breakpoint
+reverseContinue {}
+stopped in thread 1: breakpoint
+continue {"allThreadsContinued":true}
+stopped in thread 1: breakpoint
+continue {"allThreadsContinued":true}
+stopped in thread 1: breakpoint
+continue {"allThreadsContinued":true}
+output The run ends after this and returns 120
+stopped in thread 1: end, The run ends after this
+"""
+    }
+}
+
+test "an editor with a box for answers is told what to ask" {
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", PRICES)], "{\"program\":\"/w/d.telos\",\"askInEvent\":true,\"stopAtEnd\":false}", [RUN, ("telosAnswer", "{\"answer\":\"why\"}"), ("telosAnswer", "{\"answer\":\"80\"}"), ("telosAnswer", "{\"answer\":\"50\"}"), ("telosAnswer", "{\"answer\":\"1\"}")])
+        assert seen == """
+launch {}
+initialized {}
+configurationDone {}
+output ? Prices.Of("a")
+output Type the answer here, as a Telos value.
+stopped in thread 1: question, Prices.Of("a") waits for its answer
+telosAsks {"question":"Prices.Of(\\"a\\")"}
+telosAnswer refused: answer `why`: `why` is not a literal; write a String in double quotes, e.g. '"why"'
+telosAnswer {"result":"","variablesReference":0}
+output 80
+continued {"threadId":1,"allThreadsContinued":true}
+output ? Prices.Of("b")
+stopped in thread 1: question, Prices.Of("b") waits for its answer
+telosAsks {"question":"Prices.Of(\\"b\\")"}
+telosAnswer {"result":"","variablesReference":0}
+output 50
+continued {"threadId":1,"allThreadsContinued":true}
+output The run ends after this and returns 120
+exited {"exitCode":0}
+terminated {}
+telosAnswer refused: The run asks nothing.
+"""
+    }
+}
+
+test "an editor looks into values and at what answers" {
+    let text = "type Item = { name: String, tags: List<String> }\nimpl Fixed for Rate { Now => 3 }\neffect Rate = Now -> Int\nfn of(item: Item) -> Int requires Rate { let pair = (item, Some(1))\n Rate.Now }\nfn main() { of({ name: \"a\", tags: [\"x\", \"y\", \"z\"] }) given Fixed }\n"
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", text)], LAUNCH, [break_at("{\"line\":5}"), RUN, STACK, ("scopes", "{\"frameId\":1}"), ("variables", "{\"variablesReference\":1}"), ("variables", "{\"variablesReference\":2}"), ("variables", "{\"variablesReference\":3}"), ("evaluate", "{\"expression\":\"item.tags\",\"frameId\":1,\"context\":\"hover\"}"), ("variables", "{\"variablesReference\":6,\"start\":1,\"count\":1}"), ("evaluate", "{\"expression\":\"nope\",\"frameId\":1,\"context\":\"hover\"}")])
+        assert seen == """
+launch {}
+initialized {}
+setBreakpoints {"breakpoints":[{"verified":true,"line":5}]}
+configurationDone {}
+stopped in thread 1: breakpoint
+stackTrace {"stackFrames":[{"id":1,"name":"of","source":{"name":"d.telos","path":"/w/d.telos"},"line":5,"column":2},{"id":2,"name":"main","source":{"name":"d.telos","path":"/w/d.telos"},"line":6,"column":13}],"totalFrames":2}
+scopes {"scopes":[{"name":"Locals","presentationHint":"locals","variablesReference":1,"expensive":false},{"name":"Handlers","variablesReference":2,"expensive":false}]}
+variables {"variables":[{"name":"item","value":"{ name: \\"a\\", tags: [\\"x\\", \\"y\\", \\"z\\"] }","evaluateName":"item","variablesReference":3,"namedVariables":2},{"name":"pair","value":"({ name: \\"a\\", tags: [\\"x\\", \\"y\\", \\"z\\"] }, Some(1))","evaluateName":"pair","variablesReference":4,"namedVariables":2}]}
+variables {"variables":[{"name":"Rate","value":"impl Fixed, installed at 6:13","variablesReference":0}]}
+variables {"variables":[{"name":"name","value":"\\"a\\"","evaluateName":"item.name","variablesReference":0},{"name":"tags","value":"[\\"x\\", \\"y\\", \\"z\\"]","evaluateName":"item.tags","variablesReference":5,"indexedVariables":3}]}
+evaluate {"result":"[\\"x\\", \\"y\\", \\"z\\"]","variablesReference":6,"indexedVariables":3}
+variables {"variables":[{"name":"[1]","value":"\\"y\\"","evaluateName":"item.tags[1]","variablesReference":0}]}
+evaluate refused: Nothing here is called nope.
+"""
+    }
+}
+
+test "an editor stands at a defect, and the run ends after it" {
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", FAILS)], LAUNCH, [("setFunctionBreakpoints", "{\"breakpoints\":[{\"name\":\"rate\"},{\"name\":\"Bank.Take\"},{\"name\":\"nope\"}]}"), RUN, GO, GO, ("exceptionInfo", "{\"threadId\":1}"), GO])
+        assert seen == """
+launch {}
+initialized {}
+setFunctionBreakpoints {"breakpoints":[{"verified":true},{"verified":true},{"verified":false,"message":"No effect, operation or function is called nope."}]}
+configurationDone {}
+stopped in thread 1: breakpoint
+continue {"allThreadsContinued":true}
+stopped in thread 1: breakpoint
+continue {"allThreadsContinued":true}
+output /w/d.telos:2:32: error[division-by-zero]: Division by zero in /
+    5:44  Rate.Now  in rate, answered by impl Fees
+    6:14  rate(3)   in main
+stopped in thread 1: exception, The run fails here, Division by zero in /
+exceptionInfo {"exceptionId":"division-by-zero","description":"Division by zero in /","breakMode":"always","details":{"message":"Division by zero in /","stackTrace":"/w/d.telos:2:32: error[division-by-zero]: Division by zero in /\\n    5:44  Rate.Now  in rate, answered by impl Fees\\n    6:14  rate(3)   in main"}}
+continue {"allThreadsContinued":true}
+exited {"exitCode":4}
+terminated {}
+"""
+    }
+}
+
+test "a run without debugging only ends, and one with stopOnEntry only starts" {
+    let text = "error Odd(n: Int)\nfn main(n: Int) { let half = n / 2\n half == 4 ? { return Err(Odd(half)) }\n Ok(half) }\n"
+    provide { std.os.Libc } {
+        assert edited([("/w/d.telos", text.clone())], "{\"program\":\"/w/d.telos\",\"args\":[\"8\"],\"noDebug\":true,\"stopOnEntry\":true}", [break_at("{\"line\":2}"), RUN]) == """
+launch {}
+initialized {}
+setBreakpoints {"breakpoints":[{"verified":true,"line":2}]}
+configurationDone {}
+output The run ends after this and returns Err(Odd(4))
+exited {"exitCode":3}
+terminated {}
+"""
+        assert edited([("/w/d.telos", text)], "{\"program\":\"/w/d.telos\",\"args\":[8],\"stopOnEntry\":true}", [RUN, ("stepBack", "{}"), ("next", "{}"), ("next", "{}"), ("next", "{}")]) == """
+launch {}
+initialized {}
+configurationDone {}
+stopped in thread 1: entry, The run starts here
+stepBack {}
+stopped in thread 1: entry, The run starts here
+next {}
+stopped in thread 1: step
+next {}
+stopped in thread 1: step
+next {}
+stopped in thread 1: step
+"""
+    }
+}
+
+test "a busy run stops when the editor says so" {
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", "fn main() {\n mut n = 0\n while true {\n  n += 1\n }\n}\n")], LAUNCH, [RUN, ("evaluate", "{\"expression\":\"n\"}"), ("pause", "{}"), STACK])
+        assert seen == """
+launch {}
+initialized {}
+configurationDone {}
+evaluate refused: The run goes on. Pause it to look at it.
+pause {}
+stopped in thread 1: pause
+stackTrace {"stackFrames":[{"id":1,"name":"main","source":{"name":"d.telos","path":"/w/d.telos"},"line":4,"column":3}],"totalFrames":1}
+"""
+    }
+}
+
+test "an editor replays a recording, whose source it asks for" {
+    provide { std.os.Libc } {
+        let recording = recorded("total", "{\"t\":\"list\",\"items\":[{\"t\":\"string\",\"v\":\"a\"}]}", ["{\"answers\":[{\"request\":0,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"5\"}}]}"], true)
+        let seen = edited([("/w/r.json", recording.clone())], "{\"replay\":\"/w/r.json\"}", [("setBreakpoints", "{\"source\":{\"sourceReference\":1},\"breakpoints\":[{\"line\":6}]}"), RUN, STACK, ("source", "{\"sourceReference\":2}")])
+        assert seen == """
+launch {}
+initialized {}
+setBreakpoints {"breakpoints":[{"verified":true,"line":6}]}
+configurationDone {}
+stopped in thread 1: breakpoint
+stackTrace {"stackFrames":[{"id":1,"name":"total","source":{"name":"shop.telos","sourceReference":1},"line":6,"column":5}],"totalFrames":1}
+source refused: There is no such source.
+"""
+        // One from a page says where the page had it.
+        let page = recording.replace("shop.telos", "http://localhost:5173/src/shop.telos?t=1")
+        assert edited([("/w/r.json", page), ("src/shop.telos", SHOP)], "{\"replay\":\"/w/r.json\"}", [("setBreakpoints", "{\"source\":{\"path\":\"src/shop.telos\"},\"breakpoints\":[{\"line\":6}]}"), RUN, STACK]) == """
+launch {}
+initialized {}
+setBreakpoints {"breakpoints":[{"verified":true,"line":6}]}
+configurationDone {}
+stopped in thread 1: breakpoint
+stackTrace {"stackFrames":[{"id":1,"name":"total","source":{"name":"shop.telos","path":"src/shop.telos"},"line":6,"column":5}],"totalFrames":1}
+"""
+    }
+}
+
+test "what an editor is refused" {
+    provide { std.os.Libc } {
+        let files: Vec<(str, str)> = [("/w/d.telos", PRICES), ("/w/bad.telos", "fn main() { x }\n")]
+        assert edited(files, "{}", [RUN]) == """
+launch refused: the launch configuration names no program
+configurationDone refused: Nothing is being debugged yet.
+"""
+        assert edited(files, "{\"program\":\"/w/bad.telos\"}", []) == """
+launch refused: /w/bad.telos:1:13: error[unknown-name]: Unknown name x
+/w/bad.telos: rejected
+"""
+        assert edited(files, "{\"program\":\"/w/d.telos\",\"grant\":[]}", []) == "launch refused: /w/d.telos: error[host-call]: main requires Prices, which the host does not provide"
+        assert edited(files, "{\"program\":\"/w/d.telos\",\"args\":[\"(\"]}", []) == "launch refused: argument 1 `(`: expected a Telos literal: an Int, a Float, true, false, a \"string\", (), a tuple, a [list], a { record } or a constructor such as Some(1)"
+        assert edited(files, LAUNCH, [("setBreakpoints", "{\"source\":{\"path\":\"/w/bad.telos\"},\"breakpoints\":[{\"line\":1}]}"), ("fly", "{}")]) == """
+launch {}
+initialized {}
+setBreakpoints {"breakpoints":[{"verified":false,"message":"This file isn't part of the program."}]}
+fly refused: telos debug doesn't know fly.
+"""
+        let r = play([], ["debug", "--dap"], "nonsense\r\n\r\n")
+        assert r.status == 74 && r.err == "telos: malformed header: nonsense\n"
+    }
+}
