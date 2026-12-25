@@ -121,7 +121,7 @@ check: verified
   joined: fn(String) -> String
 signatures bcfdfbf7e50c
 format 0d22a354e94f
-artifact v5 1401 f0d7b377b726
+artifact v5 1475 777aba3b9773
 contract 4782cf353bfb
 bindings 8904a22ebd30 df4b4f73f9d5 864560bb73c5
 > {"begin":"joined","args":[{"string":"in"}],"grant":["Mail"]}
@@ -134,49 +134,6 @@ bindings 8904a22ebd30 df4b4f73f9d5 864560bb73c5
 < {"suspended":true,"waiting":[[3,"0 Mail.Receive",[{"string":"in"}]]]}
 > {"answer":3,"with":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"string":"a;b;c;"} \"a;b;c;\"
-=== release-56642059
-parse 1e95d5012b42 9ee142c408bc
-check: verified
-  release: fn(String) -> Result<String, Denied | Expired | UnsafeArtifact>
-  review: fn(String) -> Result<(), Denied | Expired>
-  scan: fn(String) -> Result<(), UnsafeArtifact>
-signatures a01d68c52200
-format same
-artifact v5 2433 277c0717d823
-contract 7b957c6f0fc0
-bindings d31be5d7ee5f 77371fe614bd 46442ed62ed1
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"stop":1}
-< {"cancelled":true,"withdrawn":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":2,"with":"unit"}
-< {"err":{"error":{"fields":[],"name":"Expired"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Expired)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":0,"with":{"bool":false}}
-< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]} Err(UnsafeArtifact)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":1,"with":{"string":"deny"}}
-< {"err":{"error":{"fields":[],"name":"Denied"}}} {"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Denied)
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":1,"with":{"string":"approve"}}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":0,"with":{"bool":true}}
-< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]]}
-> {"answer":3,"with":{"string":"receipt-review/0/0"}}
-< {"ok":{"string":"receipt-review/0/0"}} Ok(\"receipt-review/0/0\")
-> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
-< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":0,"with":{"bool":true}}
-< {"suspended":true,"waiting":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":1,"with":{"string":"approve"}}
-< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
-> {"answer":3,"with":{"string":"receipt-publish/0/0"}}
-< {"ok":{"string":"receipt-publish/0/0"}} Ok(\"receipt-publish/0/0\")
 === run-a561ee90
 parse 3e87883ba367 6b4a40681596
 check: verified

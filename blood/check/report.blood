@@ -111,11 +111,13 @@ pub struct Elaboration {
     pub labels: Vec<LabelUse>
     /// The operators and the interpolated values that ask an implementation, and the effect each asks (operators.blood).
     pub operators: Map<core.Span, str>
+    /// Where a `mut` variable is read.
+    pub cell_reads: Set<core.Span>
     /// The standard modules that these need and the program doesn't have.
     pub modules: Vec<str>
 }
 
-pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), modules: [] } }
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), modules: [] } }
 
 /// Put every decision in the order Rust reports it: by span or name, stably, with equal
 /// neighbours merged where Rust merges them.

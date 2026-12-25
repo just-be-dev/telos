@@ -139,6 +139,38 @@ impl Name<Int> {
     Of(n) => "{n}"
 }
 
+fn named<T>(a: T, b: T) -> String requires Name<T> {
+    let first = Name.Of(a)
+    let second = Name.Of(b)
+    "{first},{second}"
+}
+
+/// What the callee and the two operands of a call see and do, in order.
+fn generic_operands() {
+    mut n = 0
+    let next = fn {
+        n = n + 1
+        n
+    }
+    let variable = named(n, next())
+    let operand = named(next(), n)
+    mut held = { call: named, n: 0 }
+    let field = held.call(held.n, {
+        held = { call: fn(_, _) { "another" }, n: 9 }
+        held.n
+    })
+    mut log: List<String> = []
+    let say = fn(word: String) {
+        log = [..log, word]
+        0
+    }
+    let _ = {
+        let _ = say("callee")
+        named
+    }(say("first"), say("second"))
+    (variable, operand, field, log)
+}
+
 effect Out<M> =
     | Put(n: Int) -> Unit
     | Got -> List<Int>
@@ -245,6 +277,9 @@ pub fn tests() -> List<Suite> {
             },
         ]),
         suite("generic requirements", [
+            test("the callee and the operands run once, from left to right") {
+                expect_equal(generic_operands(), ("0,1", "2,2", "0,9", ["callee", "first", "second"]))
+            },
             test("a function piped into a call answers by its own evidence") {
                 expect_equal(generic_pipes(), ([1, 2], [0, 2], [3, 4]))
             },
@@ -255,7 +290,7 @@ pub fn tests() -> List<Suite> {
     ]
 }
 
-// expect: Ok("10 passed, 0 failed, 0 skipped, 10 total")
+// expect: Ok("11 passed, 0 failed, 0 skipped, 11 total")
 fn main() -> Result<String, TestsFailed> {
     run(tests())
 }
