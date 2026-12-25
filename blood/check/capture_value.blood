@@ -113,6 +113,10 @@ struct Place {
     shares: bool = false
     /// A `boundary` calls the callback that is put here with an exit (§7.1).
     enters: bool = false
+    /// The implementation is found from the type (§2.2, §2.3.11), and the answer is taken to retain what it gets. `answer`: a clause
+    /// gives it back as its answer.
+    asks: bool = false
+    answer: bool = false
     op: str = ""
     arg: u64 = 0
 }
@@ -338,6 +342,8 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
     if p.runs { out.push(" runs") }
     if p.shares { out.push(" shares") }
     if p.enters { out.push(" enters") }
+    if p.asks { out.push(" asks") }
+    if p.answer { out.push(" answer") }
     if p.name != "" { out.push(" is ${p.name}") }
     for l in p.under {
         out.push(" under ${l.effect} ${l.name} ${l.state} ${l.actor} ${l.told} ${l.short} ${l.inside}")

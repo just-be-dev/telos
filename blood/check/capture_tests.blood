@@ -110,6 +110,14 @@ test "a loop passes on what its cells hold until nothing changes" {
     assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n ${chain.replace("out = three", "three()")}") == ""
 }
 
+test "a loop over a value asks its Iterate" {
+    let bag = "}\ntype Bag = Bag(fn() -> Int)\nimpl Iterate<Bag, fn() -> Int, Int> requires Store {\n Start(b) => 0\n Next(b, i) => match b { Bag(f) => {\n Store.Put(f)\n i > 0 ? { None } ?? { Some((f, 1)) } } }\n}\nfn all(b) { for f in b { f() }"
+    assert escapes("{\n { for f in Bag(fn { c.Next }) { f() } } given Fixed(1) as c\n Store.Get } given Held()\n$bag") == "2"
+    assert escapes("{\n { all(Bag(fn { c.Next })) } given Fixed(1) as c\n Store.Get } given Held()\n$bag") == "2"
+    let quiet = bag.replace("Store.Put(f)", "()").replace(" requires Store", "")
+    assert escapes("{ for f in Bag(fn { c.Next }) { f() }\n all(Bag(fn { c.Next })) } given Fixed(1) as c\n$quiet") == ""
+}
+
 test "an operation gives one argument to another" {
     let reg = "}\neffect Reg = | Add(k: fn(fn() -> Int) -> Unit, f: fn() -> Int) -> Unit\nimpl Calls() for Reg { Add(k, f) => k(f)"
     assert escapes("mut out = fn { 0 }\n{ { Reg.Add(fn(x) { out = x }, fn { c.Next }) } given Calls() } given Fixed(1) as c\nout()\n$reg") == "2"

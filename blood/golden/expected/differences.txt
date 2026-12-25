@@ -261,6 +261,56 @@ check: rejected
   through_a_clause: fn() -> Int
 signatures 70cc70cb735c
 format df7bd339e965
+=== blood/differences/checker/captures-the-language-gives-away.telos
+parse d3dab0e2d97d
+check: rejected
+:65:15: error[capture]: An argument of `display` retains `c` (through the payload of `Kept`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:75:15: error[capture]: An argument of `display` retains `c` (through an item, then the payload of `Some`, then the payload of `Kept`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:83:15: error[capture]: An argument kept by `show` retains `c` (through field `value`, then the payload of `Kept`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:90:11: error[capture]: An argument of `Start` retains `c` (through the payload of `Kept`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+:97:38: error[capture]: The value stored in `out` retains `c` (through an item, then the payload of `Used`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  Fixed: Fixed(Int) for Counter
+  StoreImpl: StoreImpl for Store
+  by_a_loop: fn() -> Int
+  by_an_item: fn() -> Int
+  by_text: fn() -> Int
+  by_text_in_a_function: fn() -> Int
+  by_text_of_a_list: fn() -> Int
+  impl Display#2508: impl Display#2508 for display.Display
+  impl Display#2554: impl Display#2554 for display.Display
+  impl Display#2602: impl Display#2602 for display.Display
+  impl Display#2647: impl Display#2647 for display.Display
+  impl Display#2694: impl Display#2694 for display.Display
+  impl Display#2745: impl Display#2745 for display.Display
+  impl Display#2958: impl Display#2958 for display.Display
+  impl Display#367: impl Display#367 for display.Display
+  impl Display#3752: impl Display#3752 for display.Display
+  impl Display#4005: impl Display#4005 for display.Display
+  impl Display#4332: impl Display#4332 for display.Display
+  impl Display#5399: impl Display#5399 for display.Display
+  impl Display#5448: impl Display#5448 for display.Display
+  impl Display#5751: impl Display#5751 for display.Display
+  impl Display#5804#structKept_0: impl Display#5804#structKept_0 for display.Display
+  impl Display#5804#structUsed_0: impl Display#5804#structUsed_0 for display.Display
+  impl Display#6078: impl Display#6078 for display.Display
+  impl Display#6125: impl Display#6125 for display.Display
+  impl Display#6173: impl Display#6173 for display.Display
+  impl Display#6221: impl Display#6221 for display.Display
+  impl Display#6269: impl Display#6269 for display.Display
+  impl Display#6317: impl Display#6317 for display.Display
+  impl Display#6366: impl Display#6366 for display.Display
+  impl Display#6415: impl Display#6415 for display.Display
+  impl Display#770: impl Display#770 for display.Display
+  impl Fields#5085: impl Fields#5085 for display.Fields
+  impl Fields#5129: impl Fields#5129 for display.Fields
+  impl Iterate#523: impl Iterate#523 for Iterate
+  impl Iterate#914: impl Iterate#914 for Iterate
+  inside: fn() -> String
+  main: fn() -> Int
+  show: fn('a) -> String
+  and 3 imported ff8d8dbcdec2
+signatures 1bc76494e8e3
+format same
 === blood/differences/checker/cell-called-later.telos
 parse 4e360f02d2e7 638b6959eed4
 check: rejected

@@ -273,7 +273,17 @@ callback retention, error paths, operation arguments"), §9 ("a short-lived defa
 - Rust: verifies each of these, and most then stop at run time, for example with "Installation is no longer active".
 - Blood: refuses them. A contract now also says what a function gives to its callbacks, and each clause of an implementation has one. A handler that
   could give an argument back is taken to outlive everything. What a closure read from a cell includes what is stored there later. Requests by
-  a description, an operation value or a partial application are checked like direct ones.
+  a description, an operation value or a partial application are checked like direct ones. A loop is followed until its cells hold nothing new.
+
+### Requests that the language makes
+
+`captures-the-language-gives-away`. Spec §2.2 (a `for` requests `Start(source)` and `Next(source, state)`), §2.3.11 (`"{value}"` asks
+`Display.display`), §6.4.2.
+
+- Rust: a closure in the value that a loop visits or a text shows can be kept by the implementation that is asked. The program is verified and stops
+  with "Installation is no longer active".
+- Blood: the value is an argument of that implementation. Its contract says whether it keeps it, so a value that is only shown or visited is fine.
+  Inside a generic function the caller decides. What `Start` and `Next` answer may retain the source.
 
 ### What a callback returns
 

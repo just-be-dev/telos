@@ -5,6 +5,9 @@ namespace check
 
 fn LabelUse.specialized(u: LabelUse) -> str { "${u.owner}#field#${u.field}" }
 
+/// The declaration that `name` was specialized from, or `name` itself.
+fn unspecialized(name: str) -> str { name[0..name.find("#field#") ?? name.len()].clone() }
+
 struct OwnerField {
     owner: str
     field: str

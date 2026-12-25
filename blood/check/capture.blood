@@ -145,6 +145,8 @@ struct Analyzer {
     /// What functions that are read from a cell in a closure are called with, and the cells for which that is looked at now.
     called: Map<u64, Vec<CalledWith>>
     calling: Vec<u64> = []
+    /// The requests that `asked` looks at now.
+    asking: Vec<str> = []
     /// The installation of each instance root.
     installed: Map<u64, u64>
     scopes: Vec<Entry> = []
@@ -202,6 +204,10 @@ struct CheckedTypes {
     /// What `plain` found.
     plain_exprs: Map<ExprKey, bool>
     plain_unions: Map<str, bool>
+    /// The implementations found from the types for the call, the loop or the text at each place.
+    routes: Map<core.Span, Vec<str>>
+    /// Those where something else can answer, too.
+    open_sites: Set<core.Span>
 }
 
 /// Whether every value of `e` is owned data.
@@ -784,6 +790,7 @@ fn Analyzer.send(mut a: Analyzer, v: Val, to: Place, site: core.Span, what: str)
     if to.cell is .Some(c) { a.fill(c, v, site, what); return }
     if to.forked { if to.effect.is_none() { a.fork_checks(v, to.ctx, site) }; return }
     if to.enters { a.enter(v, site); return }
+    if to.asks { a.asked(to, v, site, what); return }
     if to.effect.is_some() || to.instance.is_some() { a.request_arg(a.reached(to), to, v, site, what) } else { let _ = a.transfer(v, to.ctx, site, what) }
 }
 
@@ -836,11 +843,61 @@ fn Analyzer.request_arg(mut a: Analyzer, installed: Option<u64>, to: Place, v: V
 
 /// A clause with the contract `k` gets `v` as argument `to.arg`.
 fn Analyzer.clause_gets(mut a: Analyzer, k: Callable, to: Place, v: Val, site: core.Span, what: str) {
-    for q in k.keeps { if q.index == to.arg { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
+    for q in k.keeps { if q.index == to.arg && !(to.asks && q.at.answer) { a.send(if q.result { a.outcome(v) } else { v.clone() }, q.at, site, what) } }
     for g in k.gives { if g.index == to.arg {
         let given = substitute(mut a.calls, g.val, [a.argument(k.params[to.arg], v)])
         a.feed(v, given, site, "this operation")
     } }
+}
+
+/// The implementation of `to.effect` that the types choose gets `v`. No host has one. Where the caller of this body supplies it, that is any of
+/// the program's, and the caller knows what the parameters are.
+fn Analyzer.asked(mut a: Analyzer, to: Place, v: Val, site: core.Span, what: str) {
+    if v.roots.is_empty() && v.puts.is_empty() { return }
+    let effect = to.effect ?? ""
+    let names = a.chosen(site, effect)
+    let own: Vec<u64> = []
+    let key = "$effect.${to.op}.${to.arg}"
+    for r in a.reach(v) {
+        key.push(" ${r.root}")
+        if a.roots[r.root].kind is .Held(c) { a.bound(c, to, what) }
+        if (names.is_empty() || a.checked.open_sites.contains(site)) && a.live_param(r.root) { if a.frame_index(a.roots[r.root].frame()) is .Some(f) {
+            a.keep(f, r.root, to)
+            own.push(r.root)
+        } }
+    }
+    if a.asking.contains(key) { return }
+    a.asking.push(key)
+    let configured: Vec<str> = []
+    for i in 0..a.withs.len() { if a.withs[i].effect == to.effect {
+        configured.push(a.withs[i].name.clone())
+        let hidden = a.hidden
+        a.hidden = a.withs.len() - a.withs[i].home
+        for k in a.contracts(i, to.op) { a.clause_gets(k, to, v, site, what) }
+        a.hidden = hidden
+    } }
+    let rest = v.clone()
+    if names.is_empty() {
+        rest = without(mut a.calls, v, own)
+        for n in a.handlers.keys() { if a.handlers.lookup(n) == Option.Some(effect.clone()) && !configured.contains(n) { names.push(n.clone()) } }
+    }
+    if !rest.roots.is_empty() || !rest.puts.is_empty() { for n in names_of(names) { for i in a.clauses_of(n, to.op) {
+        let k = a.calls[i].clone()
+        // Nothing tells what a callback does that this one is configured with.
+        for q in mut k.keeps { if q.at.callback.is_some() { q.at = anywhere() } }
+        a.clause_gets(k, to, rest, site, what)
+    } } }
+    let _ = try a.asking.pop()
+}
+
+/// The implementations of `effect` that the types choose at `site`; none when that isn't known.
+fn Analyzer.chosen(a: Analyzer, site: core.Span, effect: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in a.checked.routes.lookup(site) ?? [] {
+        let .Some(e) = a.handlers.lookup(n) else { return [] }
+        if e == effect { out.push(n.clone()) }
+    }
+    out
 }
 
 /// A `boundary` calls `f` with an exit, which works until `f` returns (§7.1).
@@ -1295,9 +1352,11 @@ fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, stat
         a.bind_val(r.name, Val.root(root))
     }
     let v = a.expr(body)
+    let kept = a.frames[fi].keeps.len()
     let reported = a.transfer(v, answers, body.span, what)
     let rets = std.mem.replace(mut a.frames[a.frames.len() - 1].rets, [])
     for r in rets { let _ = a.transfer(r, answers, body.span, what); v = v.join(r) }
+    for n in kept..a.frames[fi].keeps.len() { a.frames[fi].keeps[n].at.answer = true }
     let _ = a.raised_beyond(answers, reported)
     let frame = (try a.frames.pop()).ok()
     a.scopes.truncate(base)
@@ -1482,7 +1541,11 @@ fn Analyzer.branch(mut a: Analyzer, before: Paths) { a.state = before.join(a.sta
 fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
     match e.kind {
         .Interp(parts) => {
-            for x in parts { if x is .Expr(v) { let _ = a.expr(v) } }
+            for x in parts { if x is .Expr(e) {
+                let v = a.expr(e)
+                a.send(v, Place { asks: true, effect: .Some(DISPLAY.clone()), op: "display", ..anywhere() }, shown_place(e), "An argument of `display`")
+                a.reuse(v, shown_place(e), "The implementation of `display`")
+            } }
             Val {}
         }
         .List(items) | .Provision(items) => {
@@ -1740,7 +1803,16 @@ fn Analyzer.if_(mut a: Analyzer, i: ast.If) -> Val {
 fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     let base = a.scopes.len()
     let item = Val {}
-    if l.kind is .For { items, .. } { item = a.expr(items).opaque().via("an item") }
+    if l.kind is .For { items, traversal, .. } {
+        let source = a.expr(items).opaque()
+        let at = if traversal is .Some(t) { t.view().anchor } else { items.span }
+        let next = Place { asks: true, effect: .Some(syntax.ITERATE.clone()), op: "Next", ..anywhere() }
+        a.send(source, Place { op: "Start", ..next.clone() }, at, "An argument of `Start`")
+        a.send(source, next, at, "An argument of `Next`")
+        // What `Start` and `Next` answer may retain the source.
+        a.send(source, Place { arg: 1, ..next.clone() }, at, "An argument of `Next`")
+        item = source.via("an item")
+    }
     let start = a.state.clone()
     a.loops.push(LoopEntry { frame: a.here(), ctx: a.ctx(), breaks: [], continues: [] })
     // At least two passes: the second starts from every state that can begin an iteration, so a use
@@ -2262,9 +2334,13 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
         return a.operation_value(out, object, receiver, op, holes)
     }
     let handlers = a.receivers(object, receiver)
+    let asked = a.asked_effect(object, receiver)
+    if asked != "" { handlers = [Place { asks: true, effect: .Some(asked.clone()), ..anywhere() }] }
+    let given = Val {}
     let vals: Vec<Val> = []
     for i in 0..args.len() { if args[i] is .Expr(e) {
         let v = a.expr(e)
+        given = given.join(v.opaque())
         vals.push(v.clone())
         a.consume(v, e.span, "Passing this operation argument")
         let before = a.escaped.len()
@@ -2277,7 +2353,15 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
         let map = [a.argument(k.params[n], vals[n]) for n in 0..std.num.min(k.params.len(), vals.len())]
         for g in k.gives { if g.index < vals.len() { a.feed(vals[g.index], substitute(mut a.calls, g.val, map), open, "this operation") } }
     } } } }
-    a.answer(handlers, op)
+    let out = a.answer(handlers, op)
+    if asked != "" { out.join(given.via("the answer of `$op`")) } else { out }
+}
+
+/// The effect that `object` names when it is one of those the language asks (`Place.asks`), else "".
+fn Analyzer.asked_effect(a: Analyzer, object: ast.Expr, receiver: Val) -> str {
+    let name = if object.kind is .Var(n) && !a.is_bound(n) { n.clone() } else { "" }
+    for r in receiver.roots { if a.roots[r.root].kind == RootKind.Incoming { name = a.roots[r.root].name.clone() } }
+    if name == DISPLAY || name == DISPLAY_FIELDS || name == syntax.ITERATE || name == syntax.REVERSE { name } else { "" }
 }
 
 /// `v` without what was reported to escape since `before`, which needs no second report.

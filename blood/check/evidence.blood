@@ -483,6 +483,7 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
             for i in c.store.reqs.layout(q) ?? [] { let _ = names_add(mut typed, i.name) }
             c.store.reqs.edge(q, site.row, typed)
         }
+        if !leftover.is_empty() { let _ = c.open_sites.insert(span) }
         for l in leftover { c.store.reqs.ask(l.row ?? site.row, l.effect, span, .Some(Inst { name: l.effect.clone(), args: l.args.clone() })) }
     }
     if plan.failed { return }
