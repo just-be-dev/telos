@@ -107,6 +107,62 @@ describe("the module that compiles to JavaScript", () => {
     assert.throws(() => telos.loadArtifact(new Uint8Array(8)), /only compiles/);
   });
 
+  it("draws an error as the command does on a terminal", () => {
+    const sources = [{ name: "app.telos", text: "fn main() {\n    1 + true\n}\n" }];
+    const at = { start: 20, end: 24 };
+    const found = { severity: "error", code: "type-mismatch", message: "Expected Int, found Bool" };
+    const colorless = { width: 60, color: false, unicode: false };
+    assert.strictEqual(
+      telos.draw({ ...found, origin: "app.telos", span: at, related: [] }, sources, colorless),
+      [
+        "Error: type-mismatch",
+        "",
+        "  x Expected Int, found Bool",
+        "   ,-[app.telos:2:9]",
+        " 1 | fn main() {",
+        " 2 |     1 + true",
+        "   :         ^^^^",
+        " 3 | }",
+        "   `----",
+        "",
+      ].join("\n"),
+    );
+    // A place in the standard library, whose source the module has.
+    assert.include(
+      telos.draw({ ...found, origin: "std/list.telos", span: at, related: [] }, [], {}),
+      "[std/list.telos:1:21]",
+    );
+  });
+
+  it("survives a drawing request that makes no sense", () => {
+    const text = '"é😀"\r\n\u0000';
+    for (const width of [0, 1, 7, 4_294_967_295]) {
+      for (const [start, end] of [
+        [0, 0],
+        [2, 5],
+        [9, 3],
+        [12, 4_294_967_295],
+      ] as const) {
+        const span = { start, end };
+        const related = [{ span, message: "here" }, { message: "nowhere" }];
+        const fresh = TelosWasm.instantiateSync(COMPILER);
+        const drawn = fresh.draw(
+          { severity: "what", code: "", message: "", span, related, help: { message: "" } },
+          [{ name: "", text }],
+          { width },
+        );
+        assert.isString(drawn);
+      }
+    }
+    for (const [request, message] of [
+      ["{}", "diagnostic must be an object"],
+      ['{"sources":1}', "sources must be an array"],
+      ['{"diagnostic":{"severity":"error","code":"a","message":"b"},"width":-1}', "width must be"],
+    ] as const) {
+      assert.include(TelosWasm.instantiateSync(COMPILER).raw("draw", request), message);
+    }
+  });
+
   it("frees the programs it compiled", () => {
     const fresh = TelosWasm.instantiateSync(COMPILER);
     const program = fresh.load("fn main() { 1 }");
@@ -119,5 +175,10 @@ describe("the module that compiles to JavaScript", () => {
     const full = TelosWasm.instantiateSync(readWasm(process.env["TELOS_WASM"]));
     assert.isFalse(full.compilerOnly || full.supports("javascript"));
     assert.throws(() => full.load("fn main() { 1 }").javascript(), /build:wasm:compiler/);
+    assert.isFalse(full.supports("draw"));
+    assert.throws(
+      () => full.draw({ severity: "error", code: "a", message: "b", related: [] }, []),
+      /build:wasm:compiler/,
+    );
   });
 });

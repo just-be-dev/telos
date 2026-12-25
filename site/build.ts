@@ -42,6 +42,10 @@ ${page.head}
       `${here}../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-700-normal.woff2`,
       `${dist}fonts/plex-700.woff2`,
     );
+    await cp(
+      `${here}../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-symbols2-400-normal.woff2`,
+      `${dist}fonts/plex-lines-400.woff2`,
+    );
     // The homepage script; its fallback is a separate chunk that only browsers
     // without CSS scroll-driven animations load.
     const home = await Bun.build({

@@ -20,6 +20,13 @@ export const ReplErrorSchema = Schema.Struct({
   col: Schema.optionalKey(Schema.Finite),
   inDefinition: Schema.optionalKey(Schema.String),
   hint: Schema.optionalKey(Schema.String),
+  drawing: Schema.optionalKey(
+    Schema.Struct({
+      wide: Schema.String,
+      narrow: Schema.String,
+      notes: Schema.Array(Schema.String),
+    }),
+  ),
 });
 
 export const RequestViewSchema = Schema.Struct({
