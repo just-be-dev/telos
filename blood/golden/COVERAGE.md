@@ -86,7 +86,7 @@ Every file with a `#[test]` in the Rust workspace, which is gone (`crates/` at `
 |---|---|
 | telos-wasm/src/encode.rs, json.rs, tests/session.rs, tasks.rs, artifact.rs, protocol.rs | elsewhere: Wasm (`wasm/`). The programs and calls of the sessions are recorded here through the host API. The transcripts `artifact.jsonl` and `protocol.jsonl` must be kept with that piece |
 | telos-journal/src/codec.rs, id.rs, run.rs, sha256.rs, tests/durability.rs, iteration.rs, tasks.rs, typed_recovery.rs, examples/release/tests.rs | elsewhere: `journal/*_tests.blood`. Its programs are recorded; nothing here covers a journal |
-| conformance/src/check.rs, compare.rs, format.rs, loc.rs, runtime.rs, syntax.rs, tests/check.rs, cli.rs, corpus.rs, extensions.rs, host.rs, planned.rs, runner.rs, runtime.rs, spec.rs, syntax.rs | elsewhere: `conformance/*_tests.blood`. Its cases are recorded here, and `tools/conformance.py --source` judges them by their expectations. The checks of the corpus itself (index, overrides, citations) and the twelve journal programs belong to that piece |
+| conformance/src/check.rs, compare.rs, format.rs, loc.rs, runtime.rs, syntax.rs, tests/check.rs, cli.rs, corpus.rs, extensions.rs, host.rs, planned.rs, runner.rs, runtime.rs, spec.rs, syntax.rs | elsewhere: `conformance/*_tests.blood`. Its cases are recorded here, and `telos-conformance` judges them by their expectations. The checks of the corpus itself (index, overrides, citations) and the twelve journal programs belong to that piece |
 
 ## NOT covered
 

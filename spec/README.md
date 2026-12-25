@@ -194,7 +194,8 @@ publishes it anywhere, and later edits to either copy are not carried to the oth
   files, keeping each title in the navigation links identical to its index entry.
 - Run `mise run check:spec` (or `node scripts/check-spec.js`) after editing. It checks that
   navigation matches file order, code fences balance, top-level sections run in order, every
-  relative link and `#anchor` resolves, and the index lists every chapter and heading.
+  relative link and `#anchor` in `spec/` resolves, no heading is twice in one file, and the
+  index lists every chapter and heading.
 - To confirm that the split itself lost nothing, compare against the original with
   `node scripts/check-spec.js --source PATH/TO/spec.md`. This passes only while this copy
   still equals the original, so it is an import-time check.

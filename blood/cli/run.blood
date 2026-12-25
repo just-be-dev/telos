@@ -1,6 +1,5 @@
-/// `telos-run FILE`: loads a checked artifact, or checks and compiles a source in memory
-/// (cli/source.blood), and runs entries for the commands on stdin, one JSON line each
-/// (tools/RUN-PROTOCOL.md). A thin host over `embed`.
+/// Runs the entries of one program for commands, one JSON line each (tools/RUN-PROTOCOL.md). A thin host over `embed`,
+/// for golden/session.blood and the tests.
 namespace telos.run
 
 struct Session {
@@ -177,13 +176,6 @@ fn call(mut s: Session, name: str, c: std.json.Value) -> str needs { rt.Code } f
 
 fn no_limits() -> embed.Limits { embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 } }
 
-fn signature(s: Session, name: str) -> str {
-    match (try s.program.signature(name)) {
-        .Err(e) => failed(e)
-        .Ok(x) => "{\"signature\":{\"params\":[${std.text.join([quoted(p) for p in x.params], ",")}],\"requirements\":[${std.text.join([quoted(r) for r in x.requirements], ",")}]}}"
-    }
-}
-
 /// Answer or cancel at `token`; an error changes nothing.
 fn settle(mut x: embed.Execution, token: embed.Token, answer: Option<embed.HostValue>) fails { embed.CallError } {
     if answer is .Some(v) { x.complete(token, v)? } else { let _ = x.begin_cancel(token)? }
@@ -191,7 +183,6 @@ fn settle(mut x: embed.Execution, token: embed.Token, answer: Option<embed.HostV
 
 fn command(mut s: Session, line: str) -> str needs { rt.Code } fails { BadCommand, std.json.Bad } {
     let c = std.json.Value.parse(line)?
-    if c.get_view("signature") is .Some(n) && n.as_str() is .Some(name) { return signature(s, name) }
     if c.get_view("call") is .Some(n) && n.as_str() is .Some(name) { return call(mut s, name, c)? }
     let reuse: str = text_field(c, "reuse")
     let token = if reuse != "" { s.consumed } else { s.pending }
@@ -219,8 +210,6 @@ fn respond(mut s: Session, line: str) -> str needs { rt.Code } {
     }
 }
 
-fn refused(message: str) -> str { "{\"refused\":${quoted(message)}}\n" }
-
 /// Load a checked artifact, or say why it is refused.
 fn open(bytes: [u8]) -> Session fails { rt.Refused } {
     let loaded = try embed.Program.load(bytes)
@@ -233,40 +222,4 @@ fn open(bytes: [u8]) -> Session fails { rt.Refused } {
 /// The session of `program`, which `machine` has loaded.
 fn session(move machine: rt.Machine, program: ir.CheckedProgram) -> Session {
     Session { program: embed.Program.of_loaded(move machine, program), execution: .None, pending: .None, consumed: .None }
-}
-
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
-    let args = std.os.args()
-    if args.len() != 1 {
-        std.sys.Stdio.eprintln("usage: telos-run FILE.telosc | FILE.telos")
-        return 2
-    }
-    let bytes = std.sys.Fs.read(args[0])?
-    let opened = try open_any(args[0], bytes)
-    if opened is .Err(e) {
-        std.sys.Stdio.write_out(refused(e.text.trim()))?
-        return e.status
-    }
-    let .Ok(s) = opened else { return 1 }
-    if std.sys.Env.var("TELOS_COLLECT") is .Some(v) && v == "always" { s.program.collect_always() }
-    telos.native.allow(mut s.program)
-    let input = std.bytes.Bytes.new()
-    let from: u64 = 0
-    loop {
-        // Answer every complete line, then read more.
-        let end = from
-        while end < input.len() && input.byte(end) != '\n' { end += 1 }
-        if end < input.len() {
-            let line = input.to_str_range(from, end)?
-            from = end + 1
-            if !line.trim().is_empty() {
-                let event = provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { respond(mut s, line) } }
-                event.push("\n")
-                std.sys.Stdio.write_out(event)?
-            }
-            continue
-        }
-        if std.sys.Stdio.read_in(mut input)? == 0 { break }
-    }
-    0
 }

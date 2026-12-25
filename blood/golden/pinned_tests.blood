@@ -16,7 +16,11 @@ test "format version 5 is pinned" {
         let bytes = std.sys.Fs.read("golden/pinned/v5.telosc")?
         assert bytes[8] == 5 && ir.FORMAT_VERSION == 5
         assert ir.encode(ir.decode(bytes)?)? == bytes
-        assert artifact_of(std.sys.Fs.read_text("golden/pinned/v5.telos")?)? == bytes
+        // As `telos compile` writes it, without the functions that no entry uses.
+        let checked = compiled(std.sys.Fs.read_text("golden/pinned/v5.telos")?)?
+        let machine = rt.Machine.new()
+        rt.load(mut machine, checked)?
+        assert ir.encode(without_unused(machine, checked))? == bytes
         let p = Program.load(bytes)?
         assert called(p, "discard", .Bool(true)) == "()" && called(p, "discard", .Bool(false)) == "()"
         assert called(p, "area", HostValue.int(3)) == "9"

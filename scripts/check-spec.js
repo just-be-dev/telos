@@ -8,11 +8,11 @@
 //
 // Structural checks: navigation blocks match filename order, fences balance,
 // top-level sections run 1..N in order, heading anchors are unique per file,
-// every relative link (file and #anchor) resolves, and spec/README.md links
-// every chapter file and every `##`/`###` heading.
+// every relative link (file, and #anchor inside spec/) resolves, and spec/README.md
+// links every chapter file and every `##`/`###` heading.
 
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,7 +46,24 @@ const expectedNav = (i) => {
   return bits.join(" · ");
 };
 
-const anchors = new Map(); // file -> Set(anchor)
+/** The headings of `text`: level, text and anchor. A repeated heading or an open code fence is an error. */
+const headingsIn = (file, text) => {
+  let fenced = false;
+  const found = [];
+  for (const line of text.split("\n")) {
+    if (line.startsWith("```")) fenced = !fenced;
+    const m = !fenced && line.match(/^(#{1,6}) (.*)$/);
+    if (!m) continue;
+    const slug = slugOf(m[2]);
+    if (found.some((h) => h.slug === slug)) fail(`${file}: heading "${m[2]}" is there twice`);
+    found.push({ level: m[1].length, text: m[2], slug });
+  }
+  if (fenced) fail(`${file}: unbalanced code fence`);
+  return found;
+};
+const anchorsOf = (headings) => new Set(headings.map((h) => h.slug));
+
+const anchors = new Map([["README.md", anchorsOf(headingsIn("README.md", readme))]]); // file -> Set(anchor)
 const headingsByFile = new Map(); // file -> [{level, text}]
 let rebuilt = "";
 const sectionNumbers = [];
@@ -66,28 +83,12 @@ chapters.forEach((file, i) => {
   else text = text.slice(0, -tail.length);
   rebuilt += text;
 
-  let fenced = false;
-  const seen = new Map();
-  const set = new Set();
-  const hs = [];
-  for (const line of text.split("\n")) {
-    if (line.startsWith("```")) {
-      fenced = !fenced;
-      continue;
-    }
-    const m = !fenced && line.match(/^(#{1,6}) (.*)$/);
-    if (!m) continue;
-    hs.push({ level: m[1].length, text: m[2] });
-    let slug = slugOf(m[2]);
-    const n = seen.get(slug) ?? 0;
-    seen.set(slug, n + 1);
-    if (n > 0) slug += `-${n}`;
-    set.add(slug);
-    const sec = m[1] === "##" && m[2].match(/^(\d+)\. /);
+  const hs = headingsIn(file, text);
+  for (const h of hs) {
+    const sec = h.level === 2 && h.text.match(/^(\d+)\. /);
     if (sec) sectionNumbers.push(Number(sec[1]));
   }
-  if (fenced) fail(`${file}: unbalanced code fence`);
-  anchors.set(file, set);
+  anchors.set(file, anchorsOf(hs));
   headingsByFile.set(file, hs);
 });
 
@@ -104,12 +105,14 @@ const checkLinks = (file, text) => {
     const stripped = line.replace(/`[^`]*`/g, "");
     for (const m of stripped.matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = m[1];
-      if (/^[a-z]+:/i.test(target) || target.startsWith("../")) continue;
+      if (/^[a-z]+:/i.test(target)) continue;
       const [path, anchor] = target.split("#");
       const dest = path === "" ? file : path;
-      if (dest !== "README.md" && !anchors.has(dest)) {
+      if (dest.startsWith("../")) {
+        if (!existsSync(join(specDir, dest))) fail(`${file}: link to missing file ${target}`);
+      } else if (!anchors.has(dest)) {
         fail(`${file}: link to missing file ${target}`);
-      } else if (anchor && dest !== "README.md" && !anchors.get(dest).has(anchor)) {
+      } else if (anchor && !anchors.get(dest).has(anchor)) {
         fail(`${file}: link to missing anchor ${target}`);
       }
     }
@@ -124,7 +127,7 @@ for (const file of chapters) {
 for (const [file, hs] of headingsByFile) {
   for (const h of hs) {
     if (h.level !== 2 && h.level !== 3) continue;
-    const link = `[${h.text}](${file}#${slugOf(h.text)})`;
+    const link = `[${h.text}](${file}#${h.slug})`;
     if (!readme.includes(link)) fail(`README.md: no index entry for ${file} "${h.text}"`);
   }
 }

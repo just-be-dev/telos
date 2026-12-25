@@ -103,6 +103,12 @@ test "an import names a module of the case, and only the entry has locations" {
     assert loaded_as("import a\nfn main() { 1 }\n")?.starts_with("syntax 1:1 ")
 }
 
+test "a message names what another module declares as the source does" {
+    let c = graph("import ids\nfn main() -> ids.UserId { .UserId(1) }\n", [("ids", "pub opaque type UserId = UserId(Int)\n")])?
+    let r = check_case(c).report(c.source)?
+    assert r.diagnostics[0].message == .Some("ids.UserId is opaque: only module ids constructs or matches it")
+}
+
 test "a graph's report lists the entry's own declarations, or the linker's errors" {
     let c = graph("import a\nfn main() { a.one() }\n", [("a", "pub fn one() { 1 }\n")])?
     let types = check_case(c).report(c.source)?.types ?? []

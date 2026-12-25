@@ -20,7 +20,7 @@ many comments here name its files, because they say what the code follows. `diff
 | `undo/` | nothing: the table that takes back what a failed guess of the checker changed | done |
 | `contract/`, `cli/inspect.blood` | telos-contract, `telos inspect` | done |
 | `cli/compile.blood` | `telos compile` | done |
-| `cli/run.blood`, `cli/source.blood` | `telos-run`, the runner the conformance tools drive | done |
+| `cli/run.blood`, `cli/source.blood` | the run protocol (`tools/RUN-PROTOCOL.md`), for the recorded programs | done |
 | `fmt/`, `cli/fmt.blood` | tools/formatter.telos, `telos fmt` | done, with fixes (`differences/fmt.md`) |
 | `matches/` | the Python and Z3 in `formal/`, which are removed: a search for bugs in `match`, part of `blood test` | done ([matches/README.md](matches/README.md)) |
 | `tasks/` | nothing: a search for bugs in `Task.scope`, part of `blood test` | done ([tasks/README.md](tasks/README.md)) |
@@ -64,8 +64,6 @@ What the tests prove about all this, and what they only search, is in [PROVEN.md
                                                      # as JavaScript  python3 -I tools/check_js.py; node tools/bench-js.mjs
     blood build telos.journal_session.main -o out/journal-session
                                                      # its journal   python3 -I tools/check_js_journal.py
-    blood build telos.run.main -o out/telos-run      # runtime       python3 -I tools/conformance.py --bin out/telos-run
-                                                     # from source   python3 -I tools/conformance.py --source --bin out/telos-run
     blood build telos.recover.main -o out/telos-recover
     blood build telos.release.main -o out/telos-release  # journal
     blood build telos.conformance.main -o out/telos-conformance

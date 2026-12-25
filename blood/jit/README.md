@@ -10,7 +10,7 @@ machine.
 
 ## Turning it on and off
 
-- `telos run`, `telos test`, standalone programs, `telos-run`, `telos-conformance` and `telos-bench` use it. `TELOS_JIT=off` turns
+- `telos run`, `telos test`, standalone programs, `telos-conformance` and `telos-bench` use it. `TELOS_JIT=off` turns
   it off. `TELOS_JIT=1` makes machine code of whatever runs once, for tests; the number is how many calls or turns of a loop it takes.
 - A host asks for it with `Program.use_native`, then steps with `Execution.step_with` or calls with `Program.call_with`, which need
   the service `rt.Code`. `rt.Code.Real` is the only layer that touches the system. Under `rt.Code.None`, and with plain

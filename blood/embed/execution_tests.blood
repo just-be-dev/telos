@@ -63,10 +63,10 @@ test "an artifact runs as its source and re-encodes identically" {
     }
 }
 
-test "the pinned artifact of format version 5 is what this compiles, and runs" {
+// That it is what this compiles: golden/pinned_tests.blood.
+test "the pinned artifact of format version 5 is read and runs" {
     provide { std.sys.Host } {
         let pinned = std.sys.Fs.read("${PINNED}c")?
-        assert artifact_of(std.sys.Fs.read_text(PINNED)?)? == pinned
         assert ir.encode(ir.decode(pinned)?)? == pinned
         runs_whole(Program.load(pinned)?)?
     }

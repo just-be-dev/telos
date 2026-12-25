@@ -87,7 +87,11 @@ pub fn check_case(c: LoadedCase) -> Front {
     let linked = provide { CaseModules(c.source.clone(), c.modules.clone()) } { try modules.load_graph(ENTRY_MODULE) }
     match move linked {
         .Err(r) => .Unlinked(move r)
-        .Ok(l) => .Checked { verdict: check.verify(l.program), graph: true }
+        .Ok(l) => {
+            let verdict = check.verify(l.program)
+            for d in mut verdict.report.diagnostics { d.message = l.source_names(d.message, if d.span is .Some(s) { .Some(s.start) } else { .None }) }
+            .Checked { verdict, graph: true }
+        }
     }
 }
 

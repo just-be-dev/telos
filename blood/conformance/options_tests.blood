@@ -36,6 +36,7 @@ test "bad arguments are refused with what is wrong" {
         ("--feature", "--feature needs a feature id", false)
         ("--positive --positive --negative", "--positive and --negative exclude each other", true)
         ("--extensions --spec", "--spec applies to the core corpus only", true)
+        ("--extensions --spec-dir s", "--spec-dir applies to the core corpus only", true)
         ("--json", "--json applies to the extension corpus only", true)
         ("--spec --both", "--both is not supported: only spec mode exists here (--spec, the default)", true)
     ] { assert misuse(line) == (message.clone(), usage) }

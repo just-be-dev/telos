@@ -31,7 +31,8 @@ Nothing here is a proof about every Telos program, and none of it proves that th
 - What the spec asks for is written down a second time, in a few lines that share no code with the checker or the runtime. If both had the same
   mistake, the tests couldn't see it.
 - A test that finds nothing may be blind. So `*/seeded` holds small bugs, and `python3 -I tools/seeded_bugs.py` puts each one into a copy of the code
-  and requires the tests to find it. That takes about a minute for each, so it isn't part of `blood test`.
+  and requires the tests to find it. That takes about a minute for each, so it isn't part of `blood test`. CI only checks that each still
+  applies (`--apply`).
 - Each test also says how many cases it tried, so it can't pass by trying none.
 
 ## Going deeper
