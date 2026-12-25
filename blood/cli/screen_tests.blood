@@ -22,3 +22,15 @@ test "the terminal and the environment decide how errors look" {
         ([utf8, ("TELOS_AS_RUST", "1")], .Some(100), .AsRust)]
     for c in cases { provide { std.sys.Env.Fixed(std.sys.EnvMap.from(c.0)?) } { assert chosen(c.1) == c.2 } }
 }
+
+test "no file can move the cursor by its name, its text or a message" {
+    let sources = core.SourceMap.new()
+    let source = core.Source.new("a\x1b[2J.telos", "f(\"\x07\")")?
+    let _ = sources.add(source.clone())?
+    let d = core.Diagnostic.error(.Check, "some-code", "Got \x1b[31m", .Some(core.Span.new(0, 6)))
+    d.advise(core.Advice { related: [core.Related { span: core.Span.new(2, 5), message: "here" }] })
+    let line = "a␛[2J.telos:1:1: error[some-code]: Got ␛[31m"
+    assert Shown.Explained.unlinked(sources, d) == "$line\n    1:3  \"␇\"  here" && Shown.AsRust.unlinked(sources, d) == line && Shown.Explained.one(source, d) == line
+    assert Shown.Explained.whole(source.name, "read", "No") == "a␛[2J.telos: error[read]: No"
+    assert Shown.Explained.verdict(source.name, "rejected", [d]) == "a␛[2J.telos: rejected\n"
+}

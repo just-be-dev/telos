@@ -170,3 +170,17 @@ test "a callback of the language gets the instance it requests" {
     assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given Holder(1) }\n") == "verified"
     assert status("$main { bracket(fn { 1 }, fn(x) { () }, fn(x) { x + Store.Get }) given Holder(\"a\") }\n").contains("cannot rebind here")
 }
+
+test "values of a type that nests itself are compared, unless its instances have no end" {
+    let same = "fn main() -> Bool { same(Tip, Tip) }\n"
+    assert verdict("type Tree<T> = | Tip | Fork(T, Tree<(T, T)>)\nfn same(a: Tree<Int>, b: Tree<Int>) -> Bool { a == b }\n$same") == "main: fn() -> Bool; same: fn(Tree<Int>, Tree<Int>) -> Bool; verified"
+    let deep = "${std.text.repeat("List<", 80)}Int${std.text.repeat(">", 80)}"
+    assert verdict("type Rose<T> = | Tip | Deep(Rose<List<T>>, T)\nfn same(a: Rose<$deep>, b: Rose<$deep>) -> Bool { a == b }\n$same").ends_with("; verified")
+    let pairs = "type Pair<A, B> = | Pair(A, B)\ntype Tree<T> = | Tip | Fork(T, Tree<Pair<T, T>>)\nfn same(a: Tree<Int>, b: Tree<Int>) -> Bool { a == b }\n$same"
+    assert verdict(pairs).starts_with("t:3:49: error[not-comparable]: Tree<Int> values cannot be compared with ==; ")
+}
+
+test "reversed views are not compared, and a program's own Reversed is" {
+    assert verdict("fn main() { reversed(1..4) == reversed(1..4) }") == "t:1:28: error[not-comparable]: Reversed<Range> values cannot be compared with ==; main: fn() -> Bool; rejected"
+    assert verdict("type Reversed<S> = | R(S)\nfn main() { R(1) == R(1) }").ends_with("verified")
+}

@@ -92,6 +92,21 @@ describe("static checker: Effect API and CLI", () => {
         assert.strictEqual(yield* quiet(cli([`${dir}run.js`])), 1);
         assert.strictEqual(yield* quiet(cli([incomplete])), 2);
         assert.strictEqual(yield* quiet(cli(["--allow-incomplete", incomplete])), 0);
+        // A file can't move the cursor, by its text or its name.
+        const hostile = join(tmp, "a\x1b[2J.telos");
+        writeFileSync(hostile, "fn main() { \x07 }");
+        const lines: Array<string> = [];
+        yield* quiet(
+          Effect.suspend(() => {
+            console.log = (line: string) => void lines.push(line);
+            return cli([hostile]);
+          }),
+        );
+        const shown = join(tmp, "a␛[2J.telos");
+        assert.deepStrictEqual(lines, [
+          `${shown}:1:13: error[syntax]: Unexpected character '␇'`,
+          `${shown}: rejected`,
+        ]);
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }

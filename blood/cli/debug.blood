@@ -82,7 +82,7 @@ fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
     let source: view core.Source = sources.files[at.file].source
     let p = source.position(at.offset)
     let number = p.line.to_u64()
-    .Some(Line { place: "${source.name}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: line_text(source, number), name: source.name.clone() })
+    .Some(Line { place: "${core.visible(source.name)}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: core.visible(line_text(source, number)), name: source.name.clone() })
 }
 
 /// Line `n` of `s`, from 1.

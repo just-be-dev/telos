@@ -45,11 +45,28 @@ pub fn verify(written: ast.Program) -> Verdict {
     let linked = written.clone()
     let meant = modules.prelude_names(written)
     syntax.link(mut linked, meant)
-    let first = check_lifted(lift(move linked))
-    if first.report.elaboration.modules.is_empty() { return first }
-    let again = written.clone()
-    syntax.link(mut again, meant)
-    with_modules(again, first.report.elaboration.modules)
+    let v = check_lifted(lift(move linked))
+    if !v.report.elaboration.modules.is_empty() {
+        let again = written.clone()
+        syntax.link(mut again, meant)
+        v = with_modules(again, v.report.elaboration.modules)
+    }
+    keep_places(mut v.report.diagnostics, written.past())
+    v
+}
+
+/// Take the places from `past` on out of `found`: they are in declarations that the library added, which no reader has. An
+/// error there is about what the program wrote that does not fit them, if it names such a place.
+fn keep_places(mut found: Vec<core.Diagnostic>, past: u32) {
+    for d in mut found {
+        let a = d.advice()
+        a.related = [r.clone() for r in a.related if r.span.start < past]
+        if d.span is .Some(s) && s.start >= past {
+            d.span = if a.related.is_empty() { .None } else { .Some(a.related[0].span) }
+            a.related = [r.clone() for r in a.related if d.span != Option.Some(r.span)]
+        }
+        d.advise(move a)
+    }
 }
 
 /// Check `program` with the standard modules `wanted`, which its operators ask and nothing imports.
@@ -59,9 +76,7 @@ fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
         let whole = program.clone()
         let names: Vec<str> = []
         for path in all {
-            let end: u32 = 0
-            for d in whole.decls { end = std.num.max(end, d.span().end) }
-            for d in move modules.std_declarations(path, end + 1) {
+            for d in move modules.std_declarations(path, whole.past()) {
                 names.push(d.name().name.clone())
                 whole.decls.push(move d)
             }
@@ -125,9 +140,10 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
 
 /// Check a parsed program.
 pub fn check(written: ast.Program) -> CheckReport {
-    let first = check_lifted(lift(written.clone()))
-    if first.report.elaboration.modules.is_empty() { return first.report.clone() }
-    with_modules(written, first.report.elaboration.modules).report.clone()
+    let v = check_lifted(lift(written.clone()))
+    if !v.report.elaboration.modules.is_empty() { v = with_modules(written, v.report.elaboration.modules) }
+    keep_places(mut v.report.diagnostics, written.past())
+    v.report.clone()
 }
 
 /// Which reports the gate of `load` accepts.

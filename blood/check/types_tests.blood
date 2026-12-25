@@ -102,3 +102,12 @@ test "a full row that is known is seen through at every depth" {
     }
     assert found && asked == 2
 }
+
+test "an optional function is written with parentheses" {
+    let s = Store.new()
+    let result = s.fresh()
+    let f = s.pure_fn([.Int], result.clone())
+    let optional: Ty = .Option(Box.new(f))
+    s.unify(result, .Option(Box.new(.Str)))?
+    assert s.format(optional) == "(fn(Int) -> String?)?" && s.format(.Option(Box.new(optional))) == "(fn(Int) -> String?)??"
+}

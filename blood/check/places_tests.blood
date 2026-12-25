@@ -90,3 +90,23 @@ t:9:15: error[affine]: This call uses the one-shot continuation `resume` again: 
 
 """
 }
+
+test "what the library declares has no place, and an error there is at what the program wrote" {
+    assert explained("type Bag = | Bag(Int)\nimpl Iterate<Bag, Int, Int> { Next(_, n) => None }\nfn main() { File.Write(1) }\nfn open() { File.open(\"a\", fn(f) { f.ReadLine }) }\n") == """
+t:2:1: error[handler]: This implementation of Iterate has no clause for Iterate.Start; performing it under this implementation fails at run time
+t:3:23: error[arity]: operation Write expects 2 argument(s), got 1
+
+"""
+    assert explained("error FileError { Lost }\nfn main() { File.open(\"a\", fn(f) { f.ReadLine }) }\n") == """
+t:1:7: error[duplicate-declaration]: Duplicate declaration FileError
+
+"""
+    assert explained("impl<T> Iterate<List<T>, T, Int> {\n    Start(_) => 0\n    Next(_, n) => None\n}\n") == """
+t:1:1: error[canonical]: This canonical implementation of Iterate overlaps the standard one: both select on List<'a>, and Iterate determines Item, State from Source, so a key has at most one canonical implementation whatever its determined arguments. For a second one, implement Iterate for a wrapper type or as a named implementation (spec §5.6.3, §5.6.6)
+
+"""
+}
+
+test "an implementation for a type that does not exist overlaps nothing" {
+    assert explained("impl Iterate<Board, Int, Int> {\n    Start(_) => 0\n    Next(_, n) => None\n}\n") == "t:1:1: error[unknown-type]: Unknown type Board\n"
+}

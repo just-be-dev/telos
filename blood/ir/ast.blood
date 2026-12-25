@@ -682,6 +682,13 @@ pub fn Expr.anchor(e: Expr) -> core.Span {
     }
 }
 
+/// Where a declaration that the library adds begins: past those of `p`, so that no place in it is one of theirs.
+pub fn Program.past(p: Program) -> u32 {
+    let end: u32 = 0
+    for d in p.decls { end = std.num.max(end, d.span().end) }
+    if end == std.u32.MAX { end } else { end + 1 }
+}
+
 pub fn Decl.span(d: Decl) -> core.Span {
     match d {
         .Effect(x) => x.span

@@ -256,6 +256,10 @@ Error: some-code
    ·         ─────────
    ╰────
 """
+    assert whole("a\x1b[2J.telos", core.Diagnostic.error(.Host, "read", "No", .None), Look {}).contains("[a␛[2J.telos]")
+    let s = core.SourceMap.new()
+    let _ = s.add(core.Source.new("a\x1b[2J.telos", "b")?)?
+    assert explain(s, core.Diagnostic.error(.Check, "a", "No", .Some(core.Span.new(0, 1))), Look {}).contains("[a␛[2J.telos:1:1]")
 }
 
 test "colors, one for the error and others for what explains it" {

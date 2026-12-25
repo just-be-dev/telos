@@ -300,7 +300,7 @@ test "replay detects tree changes even when lexemes are identical" {
 
 test "the library declarations parse" {
     let names: Vec<str> = []
-    for d in declarations() { names.push(declared_name(d)) }
+    for d in declarations(0) { names.push(declared_name(d)) }
     let want: Vec<str> = ["FileNotFound", "PermissionDenied", "FileError", "File", "OpenFile", "#opened"]
     assert names == want
     assert iterate_declarations(0).len() == 12

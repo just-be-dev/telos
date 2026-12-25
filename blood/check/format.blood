@@ -99,8 +99,10 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             out.push(">")
         }
         .Option(i) => {
+            let function = s.prune(i.view()) is .Fn(_, _, _)
+            if function { out.push("(") }
             s.write(i.view(), mut names, mut out)
-            out.push("?")
+            out.push(if function { ")?" } else { "?" })
         }
         .Record(_, _) => s.write_record(p, mut names, mut out)
         .Interface(name, args) | .Union(name, args) => {
@@ -247,67 +249,47 @@ pub fn Store.free_vars(s: Store, t: Ty, mut out: Set<u64>) {
     }
 }
 
-/// A visited key for the equality checks below; lists share their element's key. Past 64
-/// levels, and for the types without a case here, Rust writes the type with `{:?}`, which
-/// neither follows variables nor rows below the head: two such keys can differ for one type,
-/// and the 256 visits allowed then run out. `raw_key` keeps those differences.
+/// A visited key for the equality checks below. They hold for a tuple, a list, an option or a record when they do for each
+/// part, so its key is that of its parts: a union whose argument is a pair of itself, and then a pair of those, comes to an end.
 fn Store.comparison_key(s: Store, t: Ty) -> str {
-    let out: str = ""
-    s.key_in(t, 0, mut out)
-    out
+    let found: Set<str> = Set.new()
+    s.keys_in(t, mut found)
+    let keys = [k.clone() for k in found.items_view()]
+    keys.sort()
+    std.text.join(keys, "&")
 }
 
-fn Store.key_list(s: Store, items: Vec<Ty>, depth: u64, mut out: str) {
-    out.push("(")
-    for i in items {
-        s.key_in(i, depth + 1, mut out)
-        out.push(",")
-    }
-    out.push(")")
-}
-
-fn Store.key_in(s: Store, t: Ty, depth: u64, mut out: str) {
+fn Store.keys_in(s: Store, t: Ty, mut found: Set<str>) {
     let p = s.prune(t)
-    if depth > 64 {
-        raw_key(p, mut out)
-        return
-    }
     match p {
-        .Var(v) => out.push("v$v")
-        .Result(_, row) => {
-            out.push("Result#${s.find_row(row)}")
-            s.key_list(parts(p), depth, mut out)
+        .Tuple(_) | .List(_) | .Option(_) | .Record(_, _) => { for i in parts(p) { s.keys_in(i, mut found) } }
+        .Result(ok, row) => {
+            s.keys_in(ok.view(), mut found)
+            let _ = found.insert("Error#${s.find_row(row)}")
         }
-        .Error(row) => out.push("Error#${s.find_row(row)}")
-        .Tuple(items) => s.key_list(items, depth, mut out)
-        .Option(_) => {
-            out.push("Option")
-            s.key_list(parts(p), depth, mut out)
+        .Error(row) => { let _ = found.insert("Error#${s.find_row(row)}") }
+        .Union(name, args) => { let _ = found.insert("U$name(${std.text.join([s.comparison_key(a) for a in args], ",")})") }
+        .Interface(name, args) => { let _ = found.insert("I$name(${std.text.join([s.comparison_key(a) for a in args], ",")})") }
+        _ => {
+            let key: str = ""
+            raw_key(p, mut key)
+            let _ = found.insert(move key)
         }
-        .List(i) => s.key_in(i.view(), depth + 1, mut out)
-        .Union(name, args) => {
-            out.push("U$name")
-            s.key_list(args, depth, mut out)
-        }
-        .Interface(name, args) => {
-            out.push("I$name")
-            s.key_list(args, depth, mut out)
-        }
-        .Record(fields, rest) => {
-            out.push("{")
-            for f in fields {
-                out.push("${f.name}:")
-                s.key_in(f.ty, depth + 1, mut out)
-                out.push(",")
-            }
-            if rest is .Some(r) {
-                out.push("..")
-                s.key_in(r.view(), depth + 1, mut out)
-            }
-            out.push("}")
-        }
-        _ => raw_key(p, mut out)
     }
+}
+
+/// Whether the checks below give up at union `t`. One that has itself inside with ever larger arguments has instances without
+/// end, whose size can double at each.
+fn Store.endless(s: Store, t: Ty, seen: Set<str>) -> bool {
+    let left: u64 = 4096
+    seen.len() > 256 || s.outgrows(t, mut left)
+}
+
+/// Whether `t` has more parts than are `left`.
+fn Store.outgrows(s: Store, t: Ty, mut left: u64) -> bool {
+    if left == 0 { return true }
+    left -= 1
+    any_part(s.prune(t)) { i => s.outgrows(i, mut left) }
 }
 
 /// `t` as it stands, with the numbers of its variables and rows: equal for two types exactly
@@ -403,17 +385,21 @@ fn Store.incomparable_in(s: Store, t: Ty, mut seen: Set<str>) -> Option<Ty> {
         }
         // Its own implementation compares it, whatever is inside.
         .Union(name, _) if s.own_equal.contains(name) => .None
+        .Union(name, _) if s.is_reversed(name) => .Some(p.clone())
         .Union(name, args) if s.unions.contains(name) => {
-            // Polymorphic recursion could instantiate a union without end: past a
-            // bound, give up and call it incomparable.
-            if seen.len() > 256 { return .Some(p.clone()) }
+            if s.endless(p, seen) { return .Some(p.clone()) }
             if !seen.insert(s.comparison_key(p)) { return .None }
-            s.incomparable_any(s.alt_fields(name, args), mut seen)
+            let bad = s.incomparable_any(s.alt_fields(name, args), mut seen)
+            // Of the instances in one another, the first is the one that the program wrote.
+            if bad is .Some(.Union(inner, _)) && inner == name { .Some(p.clone()) } else { bad }
         }
         .Interface(_, args) | .Union(_, args) => s.incomparable_any(args, mut seen)
         _ => .None
     }
 }
+
+/// Whether `name` is the type of the views that `reversed` makes, and not one that the program declares.
+fn Store.is_reversed(s: Store, name: str) -> bool { if name == syntax.REVERSED && s.unions.get_view(name) is .Some(d) { d.alts.len() == 1 && d.alts[0].name == syntax.REVERSED_VIEW } else { false } }
 
 /// The incomparable part of a payload of an error in `row`, if any.
 fn Store.incomparable_errors(s: Store, row: u64, mut seen: Set<str>) -> Option<Ty> {
@@ -445,7 +431,7 @@ fn Store.owned_in(s: Store, t: Ty, mut seen: Set<str>) -> bool {
         .Result(ok, row) => s.owned_in(ok.view(), mut seen) && s.owned_errors(row, mut seen)
         .Error(row) => s.owned_errors(row, mut seen)
         .Union(name, args) if s.unions.contains(name) => {
-            if seen.len() > 256 { return false }
+            if s.endless(p, seen) { return false }
             if !seen.insert(s.comparison_key(p)) { return true }
             s.owned_all(s.alt_fields(name, args), mut seen)
         }
@@ -481,7 +467,7 @@ fn Store.compares_in(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> 
         .Var(v) => generic.contains(v) || s.vars.at(v).rigid.is_some()
         .Tuple(_) | .Interface(_, _) | .Result(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.compares_any(parts(p), generic, mut seen)
         .Union(name, args) if s.unions.contains(name) => {
-            if seen.len() > 256 { return s.compares_any(args, generic, mut seen) }
+            if s.endless(p, seen) { return s.compares_any(args, generic, mut seen) }
             if !seen.insert(s.comparison_key(p)) { return false }
             s.compares_any(s.alt_fields(name, args), generic, mut seen)
         }
@@ -517,7 +503,7 @@ fn Store.compared_rows(s: Store, t: Ty, mut seen: Set<str>, mut out: Vec<u64>) {
         .Record(fields, _) => { for f in fields { s.compared_rows(f.ty, mut seen, mut out) } }
         .Union(name, args) => {
             for a in args { s.compared_rows(a, mut seen, mut out) }
-            if seen.len() > 256 || !seen.insert(s.comparison_key(p)) { return }
+            if s.endless(p, seen) || !seen.insert(s.comparison_key(p)) { return }
             for f in s.alt_fields(name, args) { s.compared_rows(f, mut seen, mut out) }
         }
         _ => {}

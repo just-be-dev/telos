@@ -158,6 +158,21 @@ test "dropping or abandoning a live execution says it was abandoned" {
     }
 }
 
+test "an error about what the library declares has no place there, and leaves the other programs" {
+    play(mut wasm.Session.new(), """
+    > load {"source":"fn main() { 1 }"}
+    > check {"source":"type Bag = | Bag(Int)\\nimpl Iterate<Bag, Int, Int> { Next(_, n) => None }"}
+    . ok.diagnostics.0.code handler
+    . ok.diagnostics.0.line 2
+    . ok.diagnostics.0.related (absent)
+    > check {"source":"fn main() { File.open(\\\"a\\\", fn(f) { File.Write(1) }) }"}
+    . ok.diagnostics.0.code arity
+    . ok.diagnostics.0.related (absent)
+    > call {"program":1,"entry":"main"}
+    = {"ok":{"value":{"t":"int","v":"1"}}}
+    """)
+}
+
 test "big integers cross exactly" {
     play(mut wasm.Session.new(), """
     > load {"source":"fn double(n: Int) -> Int { n * 2 }"}

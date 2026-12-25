@@ -120,7 +120,7 @@ fn Store.by_evidence(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> 
         .Tuple(_) | .Interface(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.any_by_evidence(parts(t), generic, mut seen)
         .Union(name, args) if s.own_equal.contains(name) => true
         .Union(name, args) if s.unions.contains(name) => {
-            if seen.len() > 256 { return s.any_by_evidence(args, generic, mut seen) }
+            if s.endless(t, seen) { return s.any_by_evidence(args, generic, mut seen) }
             if !seen.insert(s.comparison_key(t)) { return false }
             s.any_by_evidence(s.alt_fields(name, args), generic, mut seen)
         }
@@ -157,7 +157,7 @@ fn Checker.lacks_default(c: Checker, effect: str, t: Ty, except: u64, mut seen: 
         .Result(ok, _) => c.lacks_default(effect, ok.view(), except, mut seen)
         .Union(name, args) if derived => {
             if c.sealed_from(name, c.canonicals[except].span.start) { return true }
-            if seen.len() > 256 || !seen.insert(c.store.comparison_key(t)) { return false }
+            if c.store.endless(t, seen) || !seen.insert(c.store.comparison_key(t)) { return false }
             c.any_lacks(effect, c.store.alt_fields(name, args), except, mut seen)
         }
         _ => false
