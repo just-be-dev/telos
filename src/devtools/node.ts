@@ -73,9 +73,19 @@ function saveInto(folder: string, recorder: Recorder): void {
   recorder.subscribe(({ id, entry, status }) => {
     if (status === "running" || saved.has(id)) return;
     saved.add(id);
-    const text = JSON.stringify(recorder.recording(id), null, 1);
-    writeFileSync(join(folder, `${entry}-${id}.telos-run.json`), text);
+    saveRun(folder, entry, id, JSON.stringify(recorder.recording(id), null, 1));
   });
+}
+
+/** Save it under the first free number, from the run's own on: each process counts its runs from 1. */
+function saveRun(folder: string, entry: string, from: number, text: string): void {
+  for (let n = from; ; n += 1) {
+    try {
+      return writeFileSync(join(folder, `${entry}-${n}.telos-run.json`), text, { flag: "wx" });
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    }
+  }
 }
 
 function listen(server: ReturnType<typeof createServer>, port: number, search: boolean) {

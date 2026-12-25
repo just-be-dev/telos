@@ -292,3 +292,28 @@ describe("the devtools of a server", () => {
     }
   });
 });
+
+describe("the recordings in a folder", () => {
+  it("stay when another process saves its runs there", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "telos-devtools-"));
+    try {
+      for (const price of [5n, 4n]) {
+        // oxlint-disable-next-line no-await-in-loop -- one process after the other
+        const program = await load();
+        // oxlint-disable-next-line no-await-in-loop
+        const { stop } = await devtools({ port: 0, save: folder });
+        // oxlint-disable-next-line no-await-in-loop
+        await program.run("total", [["a"]], { Prices: { Of: () => price } });
+        // oxlint-disable-next-line no-await-in-loop
+        await stop();
+      }
+      const names = ["total-1.telos-run.json", "total-2.telos-run.json"];
+      assert.deepStrictEqual(readdirSync(folder).toSorted(), names);
+      const [first, second] = names.map((n) => readFileSync(join(folder, n), "utf8"));
+      assert.include(first, '"v": "5"');
+      assert.include(second, '"v": "4"');
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  });
+});
