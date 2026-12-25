@@ -1,4 +1,4 @@
-/// The module that compiles to JavaScript: the compile side's messages, and `javascript`, which writes a loaded
+/// The module that compiles to JavaScript: the compile side's messages, and `compile`, which writes a loaded
 /// program as `telos compile --js` does (docs/compiled-js.md), and `draw`, for the pages it is made for (drawing.blood). It runs nothing itself, so the interpreter isn't in it.
 namespace wasm.javascript
 
@@ -10,14 +10,14 @@ pub fn answer(mut s: wasm.Session, op: str, input: [u8]) -> str {
 
 fn run(mut s: wasm.Session, op: str, input: [u8]) -> str fails { wasm.Failure } {
     let r = wasm.request(input)?
-    if op == "javascript" { return javascript(s, r)? }
+    if op == "compile" { return compile(s, r)? }
     if op == "draw" { return drawing(r)? }
     if wasm.compiler.compile_side(mut s, op, r, true)? is .Some(out) { return out }
     if s.shared(op, r)? is .Some(out) { return out }
     fail wasm.unknown_operation(op)
 }
 
-fn javascript(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+fn compile(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
     let i = s.program(r)?
     let entries = wasm.strings_field(r, "entries")? ?? []
     let metered = if r.get("metered") is .Some(v) { if v is .Bool(b) { b } else { fail wasm.refused("metered must be a boolean") } } else { false }
@@ -28,7 +28,7 @@ fn javascript(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
         rt.load(mut m, program)?
         js.compile(m, program, js.Options { entries, metered, sources: source_map(s.located(sources)) })?
     } catch { d => fail wasm.Failure { sources, ..wasm.runtime_failure(d) } }
-    let out: str = "{\"javascript\":"
+    let out: str = "{\"module\":"
     rt.push_json(mut out, text)
     out.push("}")
     out
@@ -76,8 +76,8 @@ pub fn telos_graph_link(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe
 @export("telos_graph_drop")
 pub fn telos_graph_drop(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("graph_drop", len) } }
 
-@export("telos_javascript")
-pub fn telos_javascript(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("javascript", len) } }
+@export("telos_compile")
+pub fn telos_compile(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("compile", len) } }
 
 @export("telos_draw")
 pub fn telos_draw(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("draw", len) } }
@@ -107,7 +107,7 @@ pub fn compiler(n: u32) -> u32 {
         9 => telos_graph_answer(0)
         10 => telos_graph_link(0)
         11 => telos_graph_drop(0)
-        12 => telos_javascript(0)
+        12 => telos_compile(0)
         13 => telos_signature(0)
         14 => telos_drop_program(0)
         15 => telos_stats(0)
