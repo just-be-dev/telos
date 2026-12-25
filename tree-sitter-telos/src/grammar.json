@@ -132,8 +132,16 @@
                   "type": "SEQ",
                   "members": [
                     {
-                      "type": "STRING",
-                      "value": "."
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": "."
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
                     },
                     {
                       "type": "FIELD",
@@ -155,24 +163,40 @@
       ]
     },
     "module_path": {
-      "type": "SEQ",
+      "type": "CHOICE",
       "members": [
         {
           "type": "SYMBOL",
-          "name": "identifier"
+          "name": "_module_text"
         },
         {
-          "type": "REPEAT",
+          "type": "TOKEN",
           "content": {
             "type": "SEQ",
             "members": [
               {
                 "type": "STRING",
-                "value": "/"
+                "value": "\""
               },
               {
-                "type": "SYMBOL",
-                "name": "identifier"
+                "type": "REPEAT",
+                "content": {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "PATTERN",
+                      "value": "[^\"\\\\\\n]"
+                    },
+                    {
+                      "type": "PATTERN",
+                      "value": "\\\\."
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "STRING",
+                "value": "\""
               }
             ]
           }
@@ -7243,6 +7267,10 @@
     {
       "type": "SYMBOL",
       "name": "_forward_star"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_module_text"
     },
     {
       "type": "SYMBOL",

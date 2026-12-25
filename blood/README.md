@@ -39,7 +39,7 @@ These were built here first:
 |---|---|---|
 | `telos check --watch FILE...`, `telos run --watch FILE` | checks a file, or runs it, again when it or a module it imports is saved (`watch/`, `cli/watch.blood`, `cli/exec_watch.blood`) | `tools/test_watch.py` |
 | `telos compile --standalone FILE` | writes a program as one executable file (`cli/bundle.blood`, `cli/standalone.blood`; `differences/compile.md`) | `tools/check_standalone.py` |
-| `telos compile --js FILE` | writes a program as a JavaScript module (`js/`, `../docs/compiled-js.md`) | `js/js_tests.blood`, `tools/check_js.py` |
+| `telos compile --js FILE` | writes a program as a JavaScript module (`js/`, `../docs/compiled-js.md`) | `js/js_tests.blood`, `tools/check_js.py`, `tools/check_size.py` |
 | `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
 | the cache of verified programs | `check`, `run`, `compile` and `test` answer from it while nothing they read has changed (`cli/cache.blood`; `../docs/cli.md`) | `cli/cache_tests.blood`, `tools/test_cache.py` |
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../lib/std/README.md`) | `testing/` tests |

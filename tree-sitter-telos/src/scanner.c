@@ -16,6 +16,9 @@
 // closure may start (after a name, member or `)`, spec 3.1.1). The body of a `while` or
 // `for` and the arms of a `match` accept it too, so a header call followed by
 // its body stays ambiguous for the grammar to resolve.
+//
+// MODULE_TEXT is what an import names (spec 11.5): everything after `import` up
+// to white space or a `{`. The dot of the older `std/list.{map}` is not in it.
 
 #include "tree_sitter/parser.h"
 
@@ -33,6 +36,7 @@ enum TokenType {
   FALLBACK,
   TRANSFER_VALUE,
   FORWARD_STAR,
+  MODULE_TEXT,
   ERROR_SENTINEL,
 };
 
@@ -61,7 +65,8 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
       !valid_symbols[RANGE_OPERATOR] &&
       !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
       !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK] &&
-      !valid_symbols[TRANSFER_VALUE] && !valid_symbols[FORWARD_STAR]) {
+      !valid_symbols[TRANSFER_VALUE] && !valid_symbols[FORWARD_STAR] &&
+      !valid_symbols[MODULE_TEXT]) {
     return false;
   }
 
@@ -71,6 +76,28 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '\r') {
     spaced = true;
     lexer->advance(lexer, true);
+  }
+
+  if (valid_symbols[MODULE_TEXT]) {
+    // A quoted path, and a comment that starts here, are for the internal lexer.
+    int32_t before = 0;
+    int32_t last = 0;
+    uint32_t length = 0;
+    while (!lexer->eof(lexer)) {
+      const int32_t c = lexer->lookahead;
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '{' || c == '"') break;
+      if (length == 1 && last == '/' && c == '/') return false;
+      if (c == '.') lexer->mark_end(lexer);
+      before = last;
+      last = c;
+      length++;
+      lexer->advance(lexer, false);
+    }
+    if (length == 0) return false;
+    // `..{x}` names `..`.
+    if (!(lexer->lookahead == '{' && last == '.' && length > 1 && before != '.')) lexer->mark_end(lexer);
+    lexer->result_symbol = MODULE_TEXT;
+    return true;
   }
 
   // A value after `return` or `break` starts on the keyword's line, and a
