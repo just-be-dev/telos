@@ -181,7 +181,10 @@ fn article(name: str) -> str { if name.starts_with("A") || name.starts_with("E")
 
 fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
 
-fn Reader.peek(r: Reader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+/// The byte at `i`, 0 behind the end.
+fn Reader.byte(r: Reader, i: u64) -> u8 { if i < r.text.len() { r.text.byte(i) } else { 0 } }
+
+fn Reader.peek(r: Reader) -> u8 { r.byte(r.at) }
 
 fn Reader.space(mut r: Reader) { while r.at < r.text.len() && (r.peek() == ' ' || r.peek() == '\t') { r.at += 1 } }
 
@@ -197,28 +200,26 @@ fn Reader.eat(mut r: Reader, b: u8) -> bool {
 /// The number at the reader's place: `-5`, `1.5`, `2.5e-7`; blank if there is none.
 fn Reader.number(r: Reader) -> str {
     let i = r.at
-    let byte = r.text.clone()
-    byte.push("   ")
     let digits: u64 = 0
-    if byte.byte(i) == '-' { i += 1 }
-    while is_digit(byte.byte(i)) {
+    if r.byte(i) == '-' { i += 1 }
+    while is_digit(r.byte(i)) {
         i += 1
         digits += 1
     }
     if digits == 0 { return "" }
-    if byte.byte(i) == '.' && is_digit(byte.byte(i + 1)) {
+    if r.byte(i) == '.' && is_digit(r.byte(i + 1)) {
         i += 1
-        while is_digit(byte.byte(i)) { i += 1 }
+        while is_digit(r.byte(i)) { i += 1 }
     }
-    if byte.byte(i) == 'e' || byte.byte(i) == 'E' {
+    if r.byte(i) == 'e' || r.byte(i) == 'E' {
         let j = i + 1
-        if byte.byte(j) == '-' || byte.byte(j) == '+' { j += 1 }
-        if is_digit(byte.byte(j)) {
-            while is_digit(byte.byte(j)) { j += 1 }
+        if r.byte(j) == '-' || r.byte(j) == '+' { j += 1 }
+        if is_digit(r.byte(j)) {
+            while is_digit(r.byte(j)) { j += 1 }
             i = j
         }
     }
-    byte[r.at..i].clone()
+    r.text[r.at..i].clone()
 }
 
 fn is_whole(number: str) -> bool { !number.is_empty() && !number.contains(".") && !number.contains("e") && !number.contains("E") }
@@ -235,7 +236,11 @@ fn Reader.name(r: Reader) -> str {
 fn Reader.next(r: Reader) -> str {
     let c = r.peek()
     if c == 0 { return "nothing" }
-    if c == '"' { return "the String ${r.text[r.at..]}" }
+    if c == '"' {
+        let end = r.at + 1
+        while end < r.text.len() && r.byte(end) != '"' { end += if r.byte(end) == '\\' { 2 } else { 1 } }
+        return "the String ${r.text[r.at..std.num.min(end + 1, r.text.len())]}"
+    }
     if c == '(' { return "a tuple" }
     if c == '[' { return "a list" }
     if c == '{' { return "a record" }
