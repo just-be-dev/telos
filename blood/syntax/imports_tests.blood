@@ -1,0 +1,144 @@
+/// What follows `import`: where the path ends, the name it gives, and what is refused.
+namespace syntax
+
+fn src_of(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("test.telos", text.clone())? }
+
+/// The path of the import that `text` starts with, and what it binds; or the message that refuses it.
+fn imported(text: str) -> str fails { core.SourceTooLarge } {
+    let source = src_of(text)?
+    let parsed = try parse_module(source)
+    match parsed {
+        .Err(d) => d.render(source).replace("test.telos:", "")
+        .Ok(m) => {
+            let i = m.imports[0]
+            let bound: str = if i.name is .Some(n) { n.name.clone() } else { "" }
+            if i.items is .Some(items) { bound = "{${std.text.join([if x.alias is .Some(a) { "${x.name.name} as ${a.name}" } else { x.name.name.clone() } for x in items], ", ")}}" }
+            "${i.path} -> $bound"
+        }
+    }
+}
+
+/// The cases that come out otherwise, and how.
+fn wrong(cases: [(str, str)]) -> str fails { core.SourceTooLarge } {
+    let out: str = ""
+    for c in cases {
+        let found = imported(c.0)?
+        if found != c.1 { out.push("${c.0}: $found\n") }
+    }
+    out
+}
+
+const UNNAMED: str = "error[syntax]: This module path does not end in a module name: say what to call the module with as"
+
+test "the path runs to white space, a brace or the end of the line" {
+    let cases = [
+        ("import std/list", "std/list -> list")
+        ("import std/list // the list functions", "std/list -> list")
+        ("import std/list {map}", "std/list -> {map}")
+        ("import std/list{map}", "std/list -> {map}")
+        ("import https://example.com/geo", "https://example.com/geo -> geo")
+        ("import https://example.com/geo?v=2 as geo", "https://example.com/geo?v=2 -> geo")
+        ("import https://example.com/geo?v=2 {area, Shape as Form}", "https://example.com/geo?v=2 -> {area, Shape as Form}")
+        ("import npm:@telos/geo@1.2/src {area}", "npm:@telos/geo@1.2/src -> {area}")
+        ("pub import ../geo {area}", "../geo -> {area}")
+        ("import é/geo", "é/geo -> geo")
+        ("import \tstd/list\r\nfn f() { 1 }", "std/list -> list")
+        ("import std/list {\n    map // each\n    , sort,\n}\n", "std/list -> {map, sort}")
+    ]
+    assert wrong(cases)? == ""
+}
+
+test "a path in quotes may hold spaces, quotes and braces" {
+    let cases = [
+        ("import \"my shapes/circle\"", "my shapes/circle -> circle")
+        ("import \"my shapes/circle\" as round", "my shapes/circle -> round")
+        ("import \"a \\\"b\\\"/{c}/d\"{e}", "a \"b\"/{c}/d -> {e}")
+        ("import \"std/list\"", "std/list -> list")
+        ("import \"\"", "1:8: error[syntax]: A module path cannot be empty")
+        ("import \"a", "1:8: error[syntax]: Unterminated string literal")
+        ("import a\"b\"", "1:9: error[syntax]: A module path with a quote in it is written as a string, as in import \"a \\\"b\\\"\"")
+    ]
+    assert wrong(cases)? == ""
+}
+
+test "the name is what follows the last slash or dot" {
+    let cases = [
+        ("import std", "std -> std")
+        ("import https://github.com/telos/std", "https://github.com/telos/std -> std")
+        ("import geo.shapes", "geo.shapes -> shapes")
+        ("import ../geo", "../geo -> geo")
+        ("import https://example.com/geo.telos", "https://example.com/geo.telos -> geo")
+        ("import web/type", "web/type -> type")
+        ("import a/_b2", "a/_b2 -> _b2")
+    ]
+    assert wrong(cases)? == ""
+    for path in ["https://github.com/telos/std/", "..", ".", "/", "geo?v=2", "geo#top", "a#b/c", "geo@1.2", "my-geo", "a/Shapes", "a/2d", "web/match", "a/_", ".telos", "x/.telos"] {
+        assert imported("import $path")? == "1:8: $UNNAMED"
+        assert imported("import $path as name")? == "$path -> name"
+        assert imported("import $path {x}")? == "$path -> {x}"
+    }
+}
+
+test "the refusal suggests a name" {
+    let cases = [
+        ("https://github.com/telos/std/", "std"), ("https://example.com/geo?v=2", "geo"), ("https://example.com/geo.telos#a/b", "geo"), ("npm:@telos/geo@1.2", "geo"), ("my-geo", "my_geo")
+        ("a/Shapes", "shapes"), ("a/2d", "d"), ("web/match", "match_module"), ("..", "other"), ("../..", "other"), ("é", "other")
+    ]
+    for c in cases {
+        let parsed = try parse_module(src_of("import ${c.0}")?)
+        let .Err(d) = parsed else {
+            assert false
+            continue
+        }
+        let help = d.advice().help
+        assert "${c.0}: ${help[0].message}" == "${c.0}: write `as ${c.1}` after it, or list the names you want in braces"
+        assert help[0].edit is .Some(_)
+        if help[0].edit is .Some(e) { assert imported("import ${c.0}${e.text}")? == "${c.0} -> ${c.1}" }
+    }
+}
+
+test "the older dot before the braces is no part of the path" {
+    let cases = [
+        ("import std/list.{map}", "std/list -> {map}")
+        ("import std/list .{map}", "std/list -> {map}")
+        ("import ../geo.{area}", "../geo -> {area}")
+        ("import ..{area}", ".. -> {area}")
+        ("import \"my geo\".{area}", "my geo -> {area}")
+    ]
+    assert wrong(cases)? == ""
+}
+
+test "what an import cannot be" {
+    let cases = [
+        ("import", "1:7: error[syntax]: Expected a module path on the line of the import but found end of input")
+        ("import\nstd", "2:1: error[syntax]: Expected a module path on the line of the import but found 'std'")
+        ("import // std", "1:14: error[syntax]: Expected a module path on the line of the import but found end of input")
+        ("import {map}", "1:8: error[syntax]: Expected a module path on the line of the import but found '{'")
+        ("import a b", "1:10: error[syntax]: Expected a new line but found 'b'")
+        ("import a {}", "1:1: error[syntax]: An import list names at least one member")
+        ("import a as b {c}", "1:15: error[syntax]: An import takes a name or a list, not both: write two imports, one with as and one with braces (spec §11.5)")
+        ("import a.*", "1:8: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)")
+        ("import a/*", "1:8: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)")
+        ("import a *", "1:10: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)")
+        ("import a\n{b}", "2:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'")
+    ]
+    assert wrong(cases)? == ""
+}
+
+test "import is a name like any other where no import can stand" {
+    let source = src_of("fn f(import: Int) {\n    let x = import\n    import + 1\n}\nfn pub_import(pub: Int) {\n    pub\n    import a/b\n}")?
+    let parsed = try parse_module(source)
+    // The last body is two values and a division: names that the checker does not know.
+    assert parsed is .Err(_)
+    let fine = try parse_module(src_of("fn f(import: Int) {\n    let x = import\n    import + 1\n}")?)
+    assert fine.is_ok()
+}
+
+test "the spans of an import" {
+    let source = src_of("pub import a.b/geo.telos // x\nimport \"c d\" as e")?
+    let m = parse_module_with(source, ParseOptions { base: 100 })?
+    assert m.imports[0].span == core.Span.new(100, 124)
+    assert m.imports[0].place == core.Span.new(111, 124)
+    assert m.imports[0].name == Option.Some(ast.Ident { name: "geo", span: core.Span.new(115, 118) })
+    assert m.imports[1].place == core.Span.new(137, 142)
+}

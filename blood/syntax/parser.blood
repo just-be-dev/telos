@@ -546,51 +546,116 @@ fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails
     fail p.error_here("Expected a declaration (effect, error, impl, machine or fn) but found ${p.found()}")
 }
 
-/// `import a/b`, `import a/b as c`, `import a/b.{x, Y as Z}`, at `import`; `public` is the `pub` before it.
+/// `import a/b`, `import a/b as c`, `import a/b {x, Y as Z}`, at `import`; `public` is the `pub` before it.
 fn Parser.import_decl(mut p: Parser, public: Option<core.Span>) -> ast.Import fails { core.Diagnostic } {
     let keyword = p.next().span
     let start = (public ?? keyword).start
-    let path: Vec<ast.Ident> = []
-    path.push(p.import_segment()?)
-    while p.is_sym(.Slash) && !p.peek().newline_before {
-        let _ = p.next_as(.Tight)
-        path.push(p.import_segment()?)
-    }
+    if p.peek().kind != TokenKind.Path { fail p.expected("a module path on the line of the import") }
+    let token = p.next_as(.ModulePath)
+    let path = p.tokens.texts[token.value.to_u64()].clone()
+    if path.is_empty() { fail syntax_error("A module path cannot be empty", token.span) }
     let alias: Option<ast.Ident> = .None
     let items: Option<Vec<ast.ImportItem>> = .None
     if p.is_kw(.As) && !p.peek().newline_before {
         let _ = p.next()
         alias = .Some(p.expect_ident()?)
-    } else if p.is_sym(.Dot) && !p.peek().newline_before {
-        let _ = p.next()
-        if p.is_sym(.Star) { fail p.error_here("Wildcard imports are not supported: list the names, import a.{x, y} (spec §11.5)") }
-        let _ = p.expect_as(.LBrace, .ImportOpen)?
-        let list: Vec<ast.ImportItem> = []
-        while !p.is_sym(.RBrace) {
-            let upper = p.is_upper_at(0)
-            let name = if upper { p.expect_upper()? } else { p.expect_ident()? }
-            let item_alias: Option<ast.Ident> = .None
-            if p.is_kw(.As) {
-                let _ = p.next()
-                item_alias = .Some(if upper { p.expect_upper()? } else { p.expect_ident()? })
-            }
-            list.push(ast.ImportItem { name: move name, alias: move item_alias })
-            p.comma_unless(.RBrace)?
+        if p.is_sym(.LBrace) && !p.peek().newline_before {
+            fail p.error_here("An import takes a name or a list, not both: write two imports, one with as and one with braces (spec §11.5)")
         }
-        let _ = p.expect_as(.RBrace, .ImportClose)?
-        if list.len() == 0 { fail syntax_error("An import list names at least one member", p.span_from(start)) }
-        items = .Some(move list)
+    } else {
+        // Older programs have a dot before the braces.
+        if p.is_sym(.Dot) && p.is_sym_at(.LBrace, 1) && !p.peek().newline_before { let _ = p.next_as(.ImportDot) }
+        if p.is_sym(.Star) || path.ends_with("/*") || path.ends_with(".*") {
+            fail syntax_error("Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)", if p.is_sym(.Star) { p.peek().span } else { token.span })
+        }
+        if p.is_sym(.LBrace) && !p.peek().newline_before { items = .Some(p.import_items(start)?) }
     }
-    if !p.is_eof() && !p.peek().newline_before { fail p.expected_new_line() }
-    if items.is_none() { let _ = p.modules.insert(if alias is .Some(a) { a.name.clone() } else { path[path.len() - 1].name.clone() }) }
-    ast.Import { public, path: move path, alias: move alias, items: move items, span: p.span_from(start) }
+    if !p.is_eof() && !p.peek().newline_before {
+        let d = p.expected_new_line()
+        if alias.is_none() && items.is_none() { d.advise(core.Advice { help: [core.Help { message: "a module path with a space in it is written in quotes" }] }) }
+        fail d
+    }
+    let span = p.span_from(start)
+    let name: Option<ast.Ident> = .None
+    if items.is_none() {
+        name = if alias is .Some(a) { .Some(a.clone()) } else { .Some(p.last_piece(path, token.span) ?? { fail unnamed(path, token.span) }) }
+        if name is .Some(n) { let _ = p.modules.insert(n.name.clone()) }
+    }
+    ast.Import { public, path: move path, place: token.span, name: move name, items: move items, span }
 }
 
-/// One segment of an import path: a lower-case identifier.
-fn Parser.import_segment(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
-    if !p.is_ident() { fail p.expected("a module path segment") }
-    let token = p.next()
-    p.ident_of(token)
+/// `{x, Y as Z}`, at `{`.
+fn Parser.import_items(mut p: Parser, start: u32) -> Vec<ast.ImportItem> fails { core.Diagnostic } {
+    let _ = p.expect_as(.LBrace, .ImportOpen)?
+    let list: Vec<ast.ImportItem> = []
+    while !p.is_sym(.RBrace) {
+        let upper = p.is_upper_at(0)
+        let name = if upper { p.expect_upper()? } else { p.expect_ident()? }
+        let alias: Option<ast.Ident> = .None
+        if p.is_kw(.As) {
+            let _ = p.next()
+            alias = .Some(if upper { p.expect_upper()? } else { p.expect_ident()? })
+        }
+        list.push(ast.ImportItem { name: move name, alias: move alias })
+        p.comma_unless(.RBrace)?
+    }
+    let _ = p.expect_as(.RBrace, .ImportClose)?
+    if list.len() == 0 { fail syntax_error("An import list names at least one member", p.span_from(start)) }
+    list
+}
+
+/// The name that the module path at `place` gives, with its place in there where the path is written plainly.
+fn Parser.last_piece(p: Parser, path: str, place: core.Span) -> Option<ast.Ident> {
+    let at = module_name(path)?
+    let name: str = path[at.0..at.1].clone()
+    let plain = place.len().to_u64() == path.len()
+    .Some(ast.Ident { name: move name, span: if plain { core.Span.new(place.start + at.0.to_u32(), place.start + at.1.to_u32()) } else { place } })
+}
+
+/// Where the name that a module path gives is in it (spec §11.5): what follows the last slash or dot, without a final
+/// `.telos`. `.None` when that is not a module name, and for a path with a `?` or a `#`.
+pub fn module_name(path: str) -> Option<(u64, u64)> {
+    if path.contains("?") || path.contains("#") { return .None }
+    let end = if path.ends_with(".telos") { path.len() - 6 } else { path.len() }
+    let start = end
+    while start > 0 && path.byte(start - 1) != '/' && path.byte(start - 1) != '.' { start -= 1 }
+    if is_module_name(path[start..end]) { .Some((start, end)) } else { .None }
+}
+
+fn is_module_name(word: str) -> bool {
+    if word.is_empty() || word == "_" || !(is_lower(word.byte(0)) || word.byte(0) == '_') { return false }
+    for i in 0..word.len() { if !is_word_byte(word.byte(i)) { return false } }
+    Keyword.from_word(word).is_none()
+}
+
+/// The refusal of an import whose path gives no name.
+fn unnamed(path: str, place: core.Span) -> core.Diagnostic {
+    let name = suggested_name(path)
+    let d = syntax_error("This module path does not end in a module name: say what to call the module with as", place)
+    d.advise(core.Advice { help: [core.Help { message: "write `as $name` after it, or list the names you want in braces", edit: .Some(core.Edit { span: core.Span.empty(place.end), text: " as $name" }) }] })
+    d
+}
+
+/// A name for the module at `path`, from its last piece that has letters.
+fn suggested_name(path: str) -> str {
+    let end = std.num.min(path.find("?") ?? path.len(), path.find("#") ?? path.len())
+    let kept: str = path[..end].clone()
+    if kept.ends_with(".telos") { kept = kept[..end - 6].clone() }
+    let pieces = kept.split("/")
+    for k in 0..pieces.len() {
+        let piece = pieces[pieces.len() - 1 - k]
+        let name: str = ""
+        // `geo@1.2` is `geo`.
+        for i in 0..piece.len() {
+            let b = piece.byte(i)
+            if b == '@' && !name.is_empty() { break }
+            if is_word_byte(b) && !(name.is_empty() && (is_digit(b) || b == '_')) { name.push(std.text.from_scalar(std.text.ascii_lower(b).to_u32())) } else if !name.is_empty() && !name.ends_with("_") { name.push("_") }
+        }
+        while name.ends_with("_") { name = name[..name.len() - 1].clone() }
+        if name.is_empty() { continue }
+        return if is_module_name(name) { name } else { "${name}_module" }
+    }
+    "other"
 }
 
 /// At `q.Name` or `q.r.Name`: a name qualified by a module (spec §11.5).

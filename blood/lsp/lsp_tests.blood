@@ -89,6 +89,14 @@ test "a URI is a key, however it is escaped" {
     }
 }
 
+test "the path of an import finds a document whose URI has escapes" {
+    provide { std.sys.Stdio.Capture } {
+        let said = session([text_of("file:///w/a.telos", "import \"my b/é\" as b\nfn main() { b.f() }"), text_of("file:///w/my%20b/%C3%A9.telos", "pub fn f() { 1 }"), ask("definition", "file:///w/a.telos", 1, 14)])
+        assert said.len() == 4 && said[0].contains("open file:///w/my b/é.telos in this editor session")
+        assert said[3].contains(r#""result":{"uri":"file:///w/my%20b/%C3%A9.telos","range":{"start":{"line":0,"character":7}"#)
+    }
+}
+
 test "errors and effects are names in patterns too" {
     let text = "error Gone(id: Int)\neffect Ask = | Get -> Int\nfn f(x: Result<Int, Gone>) { match x {\n    Ok(n) => n\n    Err(Gone(id)) => id } }\nfn g(r) { match r { Ask.Get => 1 } }"
     provide { std.sys.Stdio.Capture } { assert hovered(text, 4, 8).contains(r#""value":"error Gone"},"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":12}}"#) }

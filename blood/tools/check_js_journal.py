@@ -219,8 +219,8 @@ fn main() requires { Ask, Log } {
 }
 """, {"Ask.Get": GET, "Log.Ev": [UNIT]})
 # An actor, tasks that somebody else finishes, and an `==` of the program's own.
-MORE["actor"] = ("""import std/inbox.{Inbox, Mail, ask, send, serve}
-import std/equal.{Equal}
+MORE["actor"] = ("""import std/inbox {Inbox, Mail, ask, send, serve}
+import std/equal {Equal}
 
 type Ticket = Ticket(id: Int, name: String)
 impl Equal<Ticket> {

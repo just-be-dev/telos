@@ -5,6 +5,7 @@ tested in watch/files_tests.blood, and what becomes of a run in cli/exec_watch_t
     blood build telos.main -o out/telos && python3 -I tools/test_watch.py [--bin out/telos]
 """
 import argparse
+import itertools
 import os
 import selectors
 import subprocess
@@ -13,6 +14,7 @@ import tempfile
 import time
 
 GOOD = "pub fn f() -> Int { %d }\n"
+QUIET = 0.1  # seconds that files rest before they are built: QUIET_NS in watch/files.blood
 
 
 def write(path, text):
@@ -32,10 +34,18 @@ def recreate(path, text):
     write(path, text)
 
 
-def many(path, texts):
-    for text in texts:
+numbers = itertools.count(4)
+
+
+def many(path):
+    """Three saves that make one build. Whether they were too far apart for that, on a machine that is busy."""
+    late = False
+    for text in (GOOD % next(numbers), "pub fn", GOOD % next(numbers)):
+        began = time.monotonic()
         write(path, text)
         time.sleep(0.03)
+        late |= time.monotonic() - began > QUIET / 2
+    return late
 
 
 LOG = "effect Log = | Ev(label: String) -> Int\n"
@@ -56,7 +66,7 @@ CHECK = [
     (lambda: recreate("util/a.telos", GOOD % 3), ["telos: ./util/a.telos changed", "main.telos: verified"]),
     # The same text again is no change.
     (lambda: replace("util/a.telos", GOOD % 3), []),
-    (lambda: many("util/a.telos", [GOOD % 4, "pub fn", GOOD % 5]), ["telos: ./util/a.telos changed", "main.telos: verified"]),
+    (lambda: many("util/a.telos"), ["telos: ./util/a.telos changed", "main.telos: verified"]),
     (lambda: write("other.telos", "fn"), []),
     # An import that names no file is watched for.
     (lambda: write("main.telos", "import util/b\nfn main() { b.g() }\n"),
@@ -95,19 +105,27 @@ def play(args, steps):
     os.set_blocking(process.stdout.fileno(), False)
     ready = selectors.DefaultSelector()
     ready.register(process.stdout, selectors.EVENT_READ)
+
+    def said(wanted):
+        text, deadline = "", time.monotonic() + (5 if wanted else 0.6)
+        quiet = None
+        # Wait for the lines, then a little longer for one too many.
+        while time.monotonic() < (quiet or deadline):
+            if ready.select(0.05):
+                text += (process.stdout.read() or b"").decode()
+            if wanted and quiet is None and text.count("\n") >= len(wanted):
+                quiet = time.monotonic() + 0.4
+        return text.splitlines()
+
     try:
         for i, (act, wanted) in enumerate(steps):
-            act()
-            text, deadline = "", time.monotonic() + (5 if wanted else 0.6)
-            quiet = None
-            # Wait for the lines, then a little longer for one too many.
-            while time.monotonic() < (quiet or deadline):
-                if ready.select(0.05):
-                    text += (process.stdout.read() or b"").decode()
-                if wanted and quiet is None and text.count("\n") >= len(wanted):
-                    quiet = time.monotonic() + 0.4
-            if text.splitlines() != wanted:
-                sys.exit(f"{args[1]}, step {i}: expected {wanted}, got {text.splitlines()}")
+            for _ in range(20):
+                late = act() is True
+                got = said(wanted)
+                if got == wanted or not late:
+                    break
+            if got != wanted:
+                sys.exit(f"{args[1]}, step {i}: expected {wanted}, got {got}")
     finally:
         process.kill()
 
@@ -119,10 +137,10 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         os.chdir(folder)
         write("util/a.telos", GOOD % 1)
-        write("main.telos", "import util/a.{f}\nfn main() -> Int { f() }\n")
+        write("main.telos", "import util/a {f}\nfn main() -> Int { f() }\n")
         play([binary, "check", "--watch", "main.telos"], CHECK)
         write("util/b.telos", "pub fn g(n: Int) { n + 1 }\n")
-        write("run.telos", "import util/b.{g}\n" + LOG + 'fn main() { g(Log.Ev("name")) }\n')
+        write("run.telos", "import util/b {g}\n" + LOG + 'fn main() { g(Log.Ev("name")) }\n')
         play([binary, "run", "--watch", "--grant", "Log", "run.telos"], RUN)
         os.chdir("/")
     print(f"{len(CHECK) + len(RUN)} steps")

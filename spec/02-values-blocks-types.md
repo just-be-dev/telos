@@ -681,8 +681,8 @@ Binding `..rest` makes a new list. A function that takes a list apart one item a
 **Core.** `a == b` and `a != b` compare two values of one type, and `"{value}"` shows one in text. For the language's own types they mean what this section says, and no implementation is asked. For a type with an implementation of its own they ask it.
 
 ```telos
-import std/equal.{Equal}
-import std/display.{Display}
+import std/equal {Equal}
+import std/display {Display}
 
 type Money = Money(cents: Int, note: String)
 

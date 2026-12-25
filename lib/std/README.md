@@ -5,7 +5,7 @@ the prelude. Each file is one module (spec §11.5) whose logical path is `std/NA
 
 ```telos
 import std/list
-import std/iterate.{first}
+import std/iterate {first}
 
 fn main() {
     let ordered = list.sort_by([3, 1, 2], fn(a: Int, b: Int) {
@@ -73,8 +73,8 @@ tuples, results and unions have both already. Write an implementation for a
 union to compare it or show it in your own way.
 
 ```telos
-import std/equal.{Equal}
-import std/display.{Display}
+import std/equal {Equal}
+import std/display {Display}
 
 type Money = Money(cents: Int, note: String)
 
@@ -150,8 +150,8 @@ is requested. An unused definition does not prevent importing either module.
 to the decoder. Preserve them when converting from JSON text.
 
 ```telos
-import std/json.{Object, Text, Integer}
-import std/codec.{Codec, DecodeError, decode, encode}
+import std/json {Object, Text, Integer}
+import std/codec {Codec, DecodeError, decode, encode}
 
 type User = { id: Int, name: String }
 
@@ -257,7 +257,7 @@ performs it with `std/protocol`. [The example](../../examples/std/remote.telos) 
 in one program by a loopback.
 
 ```telos
-import std/remote.{Unreachable, Wire, receive, send}
+import std/remote {Unreachable, Wire, receive, send}
 
 effect Visits = Count(page: String) -> Int
 
@@ -306,7 +306,7 @@ function from a `Request` to a `Response`.
 `Cached` keeps the answers of an effect, so asking the same thing twice does the work once.
 
 ```telos
-import std/cache.{cached, memory}
+import std/cache {cached, memory}
 
 effect Users = Name(id: Int) -> String
 
@@ -343,7 +343,7 @@ When to try again, and when to give up. A `Schedule` is a function from the numb
 seconds to wait before the next one, or `None` to stop.
 
 ```telos
-import std/schedule.{TimedOut, capped, exponential, retry, timeout, up_to}
+import std/schedule {TimedOut, capped, exponential, retry, timeout, up_to}
 
 error Busy
 
@@ -429,7 +429,7 @@ someone only so long. A workflow is an ordinary function. A host that keeps [a j
 it durable, and each request is a step.
 
 ```telos
-import std/workflow.{on_failure, receive_within}
+import std/workflow {on_failure, receive_within}
 
 error SoldOut
 error NotApproved
@@ -677,7 +677,7 @@ Tests written in Telos: named cases grouped into suites, run later by `run`. A
 test file is an ordinary program whose entry returns `run([...])`.
 
 ```telos
-import std/test.{TestsFailed, expect, expect_equal, require_some, run, suite, test}
+import std/test {TestsFailed, expect, expect_equal, require_some, run, suite, test}
 
 fn main() -> Result<String, TestsFailed> {
     run([
@@ -715,7 +715,7 @@ the whole run with status 4. See [the example](../../examples/std/testing.telos)
 `main` to run without the command:
 
 ```telos
-import std/test.{Suite, TestsFailed, expect_equal, run, suite, test}
+import std/test {Suite, TestsFailed, expect_equal, run, suite, test}
 
 pub fn tests() -> List<Suite> {
     [suite("numbers", [
@@ -798,7 +798,7 @@ the checker; compare a record or its fields instead.
 code. It requires `Snapshot`, a second effect that a case may use and `telos test` answers:
 
 ```telos
-import std/test.{Suite, expect_snapshot, suite, test}
+import std/test {Suite, expect_snapshot, suite, test}
 
 fn receipt(total: Int) -> String {
     "Thank you\nTotal: {total}\n"
@@ -860,8 +860,8 @@ an ordinary `std/test` case.
 
 ```telos
 import std/list
-import std/property.{check, int_in, list_of, named}
-import std/test.{TestsFailed, expect_equal, run, suite, test}
+import std/property {check, int_in, list_of, named}
+import std/test {TestsFailed, expect_equal, run, suite, test}
 
 fn main() -> Result<String, TestsFailed> {
     run([
@@ -1061,7 +1061,7 @@ handles them; `telos:app` grants none.
   `python3 -I blood/tools/gen_std_sources.py`, and change the version in
   [std_lib.blood](../../blood/modules/std_lib.blood) for a release.
 - `pub fn`, `pub effect`, `pub error`; qualified (`option.map`, `int.NegativeExponent`) and
-  selective (`import std/list.{get}`) imports; functions passed as values across
+  selective (`import std/list {get}`) imports; functions passed as values across
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses

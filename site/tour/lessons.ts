@@ -483,7 +483,7 @@ fn main() {
       "The first line imports the functions the tests use. `greeting` asks the host for a name, so each case installs `Fixed` to answer instead, and the tests run without waiting for you. `run` returns `Ok` with the counts when every case passes. Otherwise it returns an `Err` with a line for each failed check. On the command line, `telos run` prints the same result and exits with an error status when a case fails.",
     challenge:
       "Change `stranger` to `friend` in `greeting`. Which case fails, and what did it expect? Fix the test, then add a case of your own.",
-    source: `import std/test.{expect_equal, run, suite, test}
+    source: `import std/test {expect_equal, run, suite, test}
 
 ${greeter}
 
