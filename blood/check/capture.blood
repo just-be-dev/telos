@@ -218,7 +218,7 @@ fn CheckedTypes.plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
     let out = false
     if t.exprs.get_view(key) is .Some(types) {
         out = !types.is_empty()
-        for i in types.view_of() { if out && !plain_type(t.store, i, 0, mut t.plain_unions) { out = false } }
+        for i in types.view_of() { if out && !plain_type(t.store, i, mut t.plain_unions) { out = false } }
     }
     t.plain_exprs.insert(key, out)
     out
@@ -228,34 +228,43 @@ fn CheckedTypes.plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
 fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     for i in types.view_of() { match t.store.prune(i) {
-        .Fn(_, out, _) => { if !plain_type(t.store, out.view(), 0, mut t.plain_unions) { return false } }
+        .Fn(_, out, _) => { if !plain_type(t.store, out.view(), mut t.plain_unions) { return false } }
         _ => { return false }
     } }
     !types.is_empty()
 }
 
-/// `unions`: what is known of the unions without arguments. Eight levels are enough for the types that programs have.
-fn plain_type(s: Store, t: Ty, depth: u64, mut unions: Map<str, bool>) -> bool {
+/// `unions`: what is known of the unions without arguments.
+fn plain_type(s: Store, t: Ty, mut unions: Map<str, bool>) -> bool {
+    let met: Set<str> = Set.new()
+    let out = plain_within(s, t, 0, mut unions, mut met)
+    // Only now is it known of those met: until then each was taken as plain.
+    if out { for n in met.items_view() { unions.insert(n.clone(), true) } }
+    out
+}
+
+/// `met`: unions on the way, which add nothing when they are met again, so a recursive one can be plain. Eight levels are
+/// enough for the types that programs have.
+fn plain_within(s: Store, t: Ty, depth: u64, mut unions: Map<str, bool>, mut met: Set<str>) -> bool {
     if depth > 8 { return false }
     let p = s.prune(t)
     match p {
         .Int | .Fixed(_) | .Float | .Str | .Bool | .Unit | .Range => true
-        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => plain_types(s, parts(p), depth, mut unions)
+        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => plain_types(s, parts(p), depth, mut unions, mut met)
         .Union(name, args) if s.unions.contains(name) => {
-            if !args.is_empty() { return plain_types(s, s.alt_fields(name, args), depth, mut unions) }
+            if !args.is_empty() { return !met.insert(s.comparison_key(p)) || plain_types(s, s.alt_fields(name, args), depth, mut unions, mut met) }
             if unions.lookup(name) is .Some(known) { return known }
-            // A recursive one isn't plain.
-            unions.insert(name.clone(), false)
-            let out = plain_types(s, s.alt_fields(name, args), 0, mut unions)
-            unions.insert(name.clone(), out)
+            if !met.insert(name.clone()) { return true }
+            let out = plain_types(s, s.alt_fields(name, args), 0, mut unions, mut met)
+            if !out { unions.insert(name.clone(), false) }
             out
         }
         _ => false
     }
 }
 
-fn plain_types(s: Store, items: Vec<Ty>, depth: u64, mut unions: Map<str, bool>) -> bool {
-    for i in items { if !plain_type(s, i, depth + 1, mut unions) { return false } }
+fn plain_types(s: Store, items: Vec<Ty>, depth: u64, mut unions: Map<str, bool>, mut met: Set<str>) -> bool {
+    for i in items { if !plain_within(s, i, depth + 1, mut unions, mut met) { return false } }
     true
 }
 

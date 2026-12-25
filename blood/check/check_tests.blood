@@ -33,6 +33,9 @@ test "a closure over a cell may not escape" {
     assert verdict("fn f() { mut n = 0\n fn { n } }\n") == "t:1:8: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation; f: fn() -> fn() -> Int; rejected"
 }
 
+test "a completion clause may use a function that stands below it" {
+    assert verdict("effect S = Go -> ()\nimpl D for S {\n Go => ()\n return(n) => pick(n)\n}\nfn pick(n: Int) -> String { \"{n}\" }\nfn main() -> String { 1 given D }\n") == "D: D for S; main: fn() -> String; pick: fn(Int) -> String; verified"
+}
 
 fn refusal(text: str, policy: LoadPolicy) -> str {
     let made = try core.Source.new("t", text.clone())
