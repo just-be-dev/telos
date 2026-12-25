@@ -99,7 +99,7 @@ fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ast.FnDecl> fails { core.
     for d in p.program.decls {
         if d is .Fn(f) && embed.is_entry(f) {
             let name = f.name.name
-            if if o.entries.is_empty() { !name.contains("@") } else { o.entries.contains(name) } { out.push(f.clone()) }
+            if o.entries.is_empty() || o.entries.contains(name) { out.push(f.clone()) }
         }
     }
     for e in o.entries {

@@ -40,6 +40,10 @@ pub struct Names {
     /// by node.
     reaching: bool
     pub bodies: Map<u64, Vec<u64>>
+    /// The values of the globals that are used.
+    uses: Vec<u64> = []
+    /// Whether they are asked for (reach.blood).
+    noting: bool = false
 }
 
 pub fn Names.new() -> Names {
@@ -75,12 +79,17 @@ const USE_PLACE: u64 = 1
 /// Read from; any other value: passed as the parameter with this id.
 const USE_READ: u64 = 2
 
+fn note_use(mut n: Names, w: u64) { if n.noting { n.uses.push(w) } }
+
 /// The name `s` is used: note it in every lambda it reaches out of.
-fn use_name(mut n: Names, s: u64, how: u64) {
+fn use_name(m: Machine, mut n: Names, s: u64, how: u64) {
     let i = n.view_.len()
     while i > 0 && n.view_[i - 1].sym != s { i -= 1 }
     // A name bound nowhere is a global.
-    if i == 0 { return }
+    if i == 0 {
+        note_use(mut n, m.globals[s])
+        return
+    }
     let let_ = n.view_[i - 1].let_
     let param = n.view_[i - 1].param
     let place = how == USE_PLACE
@@ -100,7 +109,7 @@ fn use_name(mut n: Names, s: u64, how: u64) {
 fn bind_name(mut n: Names, s: u64, let_: u64) { n.view_.push(Seen { sym: s, let_, param: 0 }) }
 
 /// Walk `id`, whose value is used as `how` says if it is a name.
-fn walk_as(m: Machine, mut n: Names, id: u64, how: u64) { if id != 0 && m.code[id] == N_VAR { use_name(mut n, m.code[id + 3].to_u64(), how) } else { walk(m, mut n, id) } }
+fn walk_as(m: Machine, mut n: Names, id: u64, how: u64) { if id != 0 && m.code[id] == N_VAR { use_name(m, mut n, m.code[id + 3].to_u64(), how) } else { walk(m, mut n, id) } }
 
 fn open_reach(mut n: Names) { n.open.push(Reach { base: n.view_.len(), free: [] }) }
 
@@ -182,11 +191,11 @@ pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
         let e = m.code[s + 3].to_u64()
         match op {
             S_ASSIGN => {
-                use_name(mut n, m.code[s + 4].to_u64(), if grows(m, s) { USE_PLACE } else { USE_KEPT })
+                use_name(m, mut n, m.code[s + 4].to_u64(), if grows(m, s) { USE_PLACE } else { USE_KEPT })
                 walk(m, mut n, e)
             }
             S_PLACE => {
-                use_name(mut n, m.code[s + 4].to_u64(), USE_PLACE)
+                use_name(m, mut n, m.code[s + 4].to_u64(), USE_PLACE)
                 for j in 0..place_operands(m, s) { walk(m, mut n, place_operand(m, s, j)) }
             }
             _ => walk(m, mut n, e)
@@ -227,8 +236,9 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
     if id == 0 { return }
     let a = id + 3
     match m.code[id] {
-        N_VAR => use_name(mut n, m.code[a].to_u64(), USE_KEPT)
-        N_CONST | N_CONTINUE | N_EVIDENCE | N_INCOMING | N_INSTALLED => {}
+        N_VAR => use_name(m, mut n, m.code[a].to_u64(), USE_KEPT)
+        N_CONST => note_use(mut n, m.consts[m.code[a].to_u64()])
+        N_CONTINUE | N_EVIDENCE | N_INCOMING | N_INSTALLED => {}
         N_TUPLE | N_LIST => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 1 + i].to_u64()) }
         N_BLOCK => {
             let mark = n.view_.len()
@@ -239,7 +249,7 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
         N_IF => for i in 0..3 { walk(m, mut n, m.code[a + i].to_u64()) }
         N_BINARY => for i in 1..3 { walk_as(m, mut n, m.code[a + i].to_u64(), USE_READ) }
         N_FORWARD | N_ROW => {
-            use_name(mut n, m.sym_row, USE_KEPT)
+            use_name(m, mut n, m.sym_row, USE_KEPT)
             walk(m, mut n, m.code[a].to_u64())
         }
         N_CALL => {

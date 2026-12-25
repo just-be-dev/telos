@@ -81,7 +81,7 @@ linker turns the module graph into one program.
   linked name** `Name@module-id` (`Counter@counters`, `CountingFrom@counters/local`).
   `@` cannot occur in source names, so nothing collides; the entry module and
   `std/module` keep their plain names, so hosts call `main`, grant `Console` and handle
-  `Module` as before. An effect declared in another module reaches the host under its
+  `Module` as before. A host calls the entry module's functions only, never one by its linked name. An effect declared in another module reaches the host under its
   linked name, and so does one of the entry when a module it imports uses the
   prelude's effect of that name (`File@main`); the CLI grants it as `--grant util/words.Log` (the module id), as
   `words.Log` when no other module id ends in `words`, or by the linked name

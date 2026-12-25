@@ -2,8 +2,8 @@
 namespace journal
 
 /// The program of an artifact that `telos compile` wrote (docs/artifacts.md), pinned by the SHA-256 of its bytes. `load`
-/// takes one source, which can import nothing, not even `std/`. An artifact holds every module, so a host that keeps it with the
-/// journal can go on with a run after its sources have changed.
+/// takes one source, which can import nothing, not even `std/`. An artifact holds what the program uses of every module, so
+/// a host that keeps it with the journal can go on with a run after its sources have changed.
 pub fn DurableProgram.from_artifact(bytes: [u8]) -> DurableProgram fails { LoadError } {
     let loaded = try embed.Program.load(bytes)
     match move loaded {

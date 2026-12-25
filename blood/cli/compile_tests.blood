@@ -1,0 +1,58 @@
+/// What is left in a build of a program: the functions, implementations and machines that its main file's functions can
+/// use. That it does what the whole program does is checked by running builds: tools/golden.py and
+/// `telos conformance --artifacts`.
+namespace telos.compile
+
+/// The names of what `file` is built from, without the types, errors and effects.
+fn left_in(file: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+    let m = rt.Machine.new()
+    let names: Vec<str> = []
+    for d in from_front(mut m, telos.front.load(file))?.program.decls {
+        if d is .Fn(_) || d is .Impl(_) || d is .Machine(_) {
+            let name = d.name().name
+            // An implementation without a name has its place in the source for one.
+            names.push(name[0..name.find("#") ?? name.len()].clone())
+        }
+    }
+    names.sort()
+    std.text.join(names, " ")
+}
+
+/// `left_in` for `app/main.telos` with `main` in it, beside `app/lib.telos`.
+fn left(lib: str, main: str) -> str {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Env.Test } {
+        let _ = try telos.put("app/lib.telos", lib)
+        let _ = try telos.put("app/main.telos", main)
+        left_in("app/main.telos") catch { e => e.text.clone() }
+    }
+}
+
+test "a build has the functions that the main file uses, however it uses them" {
+    let lib = "pub fn a() -> Int { b() }\nfn b() -> Int { 1 }\npub fn c() -> Int { 2 }\npub fn d(n: Int) -> Int { n }\npub fn unused() -> Int { c() }\npub fn all() -> List<Int> { List.map([1, 2], d) }\n"
+    assert left(lib, "import lib {a}\nfn main() -> Int { a() }\nfn other() -> Int { 1 }\n") == "a@lib b@lib main other"
+    // As a value, in a lambda, and in a function that is a value itself.
+    assert left(lib, "import lib {c, d}\nfn main() -> List<Int> {\n    let f = fn(x: Int) { x + c() }\n    List.map([f(1)], d)\n}\n") == "c@lib d@lib main"
+    assert left(lib, "import lib {all}\nfn main() -> List<Int> { all() }\n") == "all@lib d@lib main"
+    assert left(lib, "import lib {all}\nfn main() -> Int { 1 }\n") == "main"
+}
+
+test "importing the whole standard library adds nothing to a build" {
+    let every = std.text.join(["import $path\n" for path in modules.std_paths()], "")
+    assert left("", "${every}fn main() -> Int { 1 }\n") == "main"
+}
+
+test "an implementation that is picked by default is in the build, and what it needs with it" {
+    let lib = "pub effect Say<T> = say(value: T) -> String\npub effect Now = now() -> Int\nimpl Say<Int> {\n    say(n) => word(n)\n}\nimpl Say<Bool> {\n    say(b) => \"b\"\n}\nimpl<T> Say<List<T>> requires item: Say<T> {\n    say(xs) => many(List.map(xs, fn(x: T) { item.say(x) }))\n}\nimpl Now { now() => 7 }\nfn word(n: Int) -> String { \"{n}\" }\nfn many(xs: List<String>) -> String { \"many\" }\npub fn tell<T>(x: T) -> String requires s: Say<T> { s.say(x) }\n"
+    let int = left(lib, "import lib {tell}\nfn main() -> String { tell(1) }\n")
+    assert int == "impl Say main tell@lib word@lib"
+    let list = left(lib, "import lib {tell}\nfn main() -> String { tell([1]) }\n")
+    assert list == "impl Say impl Say main many@lib tell@lib word@lib"
+    let now = left(lib, "import lib {Now}\nfn main() -> Int { Now.now }\n")
+    assert now == "impl Now main"
+}
+
+test "a machine is in the build if it is used, and its effect either way" {
+    let lib = "pub effect Door =\n    | Push -> Unit\npub machine Swing for Door {\n    state =\n        | Shut\n        | Open\n    initial Shut\n    Shut, Push => turned(Open)\n    Open, Push => turned(Shut)\n}\nfn turned<T>(x: T) -> T { x }\n"
+    assert left(lib, "import lib {Door, Swing}\nfn main() { Door.Push given Swing }\n") == "Swing@lib main turned@lib"
+    assert left(lib, "import lib {Door}\nfn main() -> Int { 1 }\n") == "main"
+}
