@@ -148,6 +148,7 @@ engine.ts    session logic over the compiler: classify input, re-load, compile, 
 worker.ts    web worker: fetches, verifies and compiles the module, runs the engine
 headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)
 protocol.ts  page <-> worker messages
+model.ts     what the page holds, and what a step's outcome makes of it (test/repl-model.test.ts)
 main.ts      the page: editor, transcript, Stop/timeout, examples
 examples.ts  starter examples (every step is run by the tests)
 build.ts     Bun.build into dist/repl, plus the checked Wasm module

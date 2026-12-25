@@ -1,13 +1,13 @@
 // The REPL page, as an Effect UI component. The interpreter runs in a worker
-// behind the Interpreter service; this file is the Model, the messages and the
-// view. All user text reaches the DOM as text children, never as HTML.
+// behind the Interpreter service; model.ts is the Model; this file is the
+// messages and the view. All user text reaches the DOM as text children, never as HTML.
 import { Command, Component, Head, Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead } from "@effect/ui/html";
 import { Effect, Layer, Schema } from "effect";
 import { AttachEditor, FollowEnd } from "./Editor.ts";
 import { highlighted } from "../site/highlight.ts";
 import { DrawingOut } from "./DrawingOut.ts";
-import { EXAMPLES, type Example } from "./examples.ts";
+import { EXAMPLES } from "./examples.ts";
 import { answerPrompt } from "./hint.ts";
 import {
   Interpreter,
@@ -16,6 +16,22 @@ import {
   WorkerCrashed,
   browserLayer,
 } from "./Interpreter.ts";
+import {
+  type Entry,
+  Model,
+  asking,
+  cleared,
+  completed,
+  findExample,
+  finish,
+  loadExample,
+  opened,
+  replied,
+  setEditor,
+  setOut,
+  started,
+  withEntries,
+} from "./model.ts";
 import {
   DefinitionSchema,
   FromWorkerSchema,
@@ -32,23 +48,6 @@ type ReplError = typeof ReplErrorSchema.Type;
 type Def = typeof DefinitionSchema.Type;
 
 // --- schemas -----------------------------------------------------------------
-
-const EntryOut = Schema.Union([
-  Schema.TaggedStruct("Running", {}),
-  Schema.TaggedStruct("Done", { outcome: OutcomeSchema }),
-  Schema.TaggedStruct("Asking", {
-    request: RequestSchema,
-    answer: Schema.String,
-    error: Schema.NullOr(Schema.String),
-  }),
-  Schema.TaggedStruct("Divider", { text: Schema.String }),
-]);
-type EntryOut = typeof EntryOut.Type;
-
-const Entry = Schema.Struct({ id: Schema.Finite, input: Schema.String, out: EntryOut });
-type Entry = typeof Entry.Type;
-
-const Queued = Schema.Struct({ exampleId: Schema.String, index: Schema.Finite });
 
 const Step = Schema.Union([
   Schema.TaggedStruct("Submit", { input: Schema.String }),
@@ -83,25 +82,6 @@ const Message = UiSchema.TaggedEnum({
   CompletedReset: {},
   FocusedField: {},
 });
-
-const Model = Schema.Struct({
-  entries: Schema.Array(Entry),
-  defs: Schema.Array(DefinitionSchema),
-  nextId: Schema.Finite,
-  current: Schema.NullOr(Schema.Finite),
-  status: Schema.String,
-  timeoutMs: Schema.Finite,
-  text: Schema.String,
-  rev: Schema.Finite,
-  focus: Schema.Finite,
-  scroll: Schema.Finite,
-  history: Schema.Array(Schema.String),
-  historyPos: Schema.Finite,
-  draft: Schema.String,
-  queued: Schema.NullOr(Queued),
-  fromTour: Schema.Boolean,
-});
-type Model = typeof Model.Type;
 
 const Def = Html.component({ name: "Repl", model: Model, message: Message });
 
@@ -166,59 +146,6 @@ const AnswerInput = Html.ref("AnswerInput", "input");
 
 // Source stays in the fragment, never in the request. Only a user action runs it.
 const tourSource = new URLSearchParams(globalThis.location?.hash.slice(1)).get("tour");
-
-const setEditor = (model: Model, text: string): Model => ({
-  ...model,
-  text,
-  rev: model.rev + 1,
-  focus: model.focus + 1,
-});
-
-const withEntries = (model: Model, entries: ReadonlyArray<Entry>): Model => ({
-  ...model,
-  entries,
-  scroll: model.scroll + 1,
-});
-
-const setOut = (model: Model, id: number, out: EntryOut): Model =>
-  withEntries(
-    model,
-    model.entries.map((entry) => (entry.id === id ? { ...entry, out } : entry)),
-  );
-
-const findExample = (id: string): Example | undefined => EXAMPLES.find((e) => e.id === id);
-
-const loadExample = (model: Model, example: Example, index: number): Model => ({
-  ...setEditor(model, example.steps[index] ?? ""),
-  fromTour: false,
-  queued: index + 1 < example.steps.length ? { exampleId: example.id, index: index + 1 } : null,
-  status: `${example.title}: step ${index + 1} of ${example.steps.length}. Edit it if you like, then run it.`,
-});
-
-/** End the running entry with `outcome`; clear the editor and advance an example on success. */
-const finish = (model: Model, outcome: Outcome): Model => {
-  if (model.current === null) return model;
-  const queuedExample = model.queued === null ? undefined : findExample(model.queued.exampleId);
-  const done = {
-    ...setOut(model, model.current, { _tag: "Done", outcome }),
-    current: null,
-    status: "",
-  };
-  const cleared =
-    outcome.type !== "error" || queuedExample?.expectsErrors === true
-      ? setEditor(done, "")
-      : { ...done, focus: done.focus + 1 };
-  if (model.fromTour && outcome.type !== "error") {
-    const next = { ...cleared, fromTour: false };
-    return outcome.type === "defined" && outcome.names.includes("main")
-      ? setEditor(next, "main()")
-      : next;
-  }
-  if (cleared.queued !== null && queuedExample !== undefined && cleared.text === "") {
-    return loadExample(cleared, queuedExample, cleared.queued.index);
-  }
-  return cleared;
-};
 
 const failure = (kind: ReplError["kind"], message: string): Outcome => ({
   type: "error",
@@ -361,6 +288,7 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
                           h.button
                             .class("choose")
                             .attr("type", "button")
+                            .disabled(out.sent)
                             .on("click", Message.ClickedWaiting({ index }))
                             .children(taskCallOf(w)),
                         ),
@@ -390,10 +318,12 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
                 h.button
                   .class("primary")
                   .attr("type", "button")
+                  .disabled(out.sent)
                   .on("click", Message.SubmittedAnswer())
                   .children("Answer"),
                 h.button
                   .attr("type", "button")
+                  .disabled(out.sent)
                   .on("click", Message.ClickedCancelAsk())
                   .children("Cancel"),
               ),
@@ -412,44 +342,15 @@ const TIMEOUTS: ReadonlyArray<readonly [string, string]> = [
 // --- the component ------------------------------------------------------------
 
 const PageNoDeps = Def.make({
-  init: () => ({
-    entries: [],
-    defs: [],
-    nextId: 1,
-    current: null,
-    status: tourSource === null ? "" : "From the tour. Review the code, then press Run.",
-    timeoutMs: 5000,
-    fromTour: tourSource !== null,
-    text: tourSource ?? "1 + 2 * 3",
-    rev: 0,
-    focus: 0,
-    scroll: 0,
-    history: [],
-    historyPos: 0,
-    draft: "",
-    queued: null,
-  }),
+  init: () => opened(tourSource),
   update: {
     EditorChanged: ($, { text }) => $.evolve({ text }),
     RequestedRun: ($) => {
       const { model } = $;
       if (model.current !== null || model.text.trim() === "") return $.model;
-      const id = model.nextId;
-      const history = [...model.history, model.text];
-      const next = withEntries(
-        {
-          ...model,
-          history,
-          historyPos: history.length,
-          nextId: id + 1,
-          current: id,
-          status: "running…",
-        },
-        [...model.entries, { id, input: model.text, out: { _tag: "Running" } }],
-      );
-      return $.evolve(next).run(
+      return $.evolve(started(model)).run(
         RunStep.make({
-          id,
+          id: model.nextId,
           step: { _tag: "Submit", input: model.text },
           timeoutMs: model.timeoutMs,
         }),
@@ -503,7 +404,7 @@ const PageNoDeps = Def.make({
         RunStep.make({ id: 0, step: { _tag: "Reset" }, timeoutMs: m.timeoutMs }),
       );
     },
-    ClickedClear: ($) => $.evolve({ ...withEntries($.model, []), focus: $.model.focus + 1 }),
+    ClickedClear: ($) => $.evolve(cleared($.model)),
     ChangedTimeout: ($, { value }) => $.evolve({ timeoutMs: Number(value) }),
     ClickedExample: ($, { id }) => {
       const example = findExample(id);
@@ -525,54 +426,44 @@ const PageNoDeps = Def.make({
         : $.model;
     },
     SubmittedAnswer: ($) => {
-      const id = $.model.current;
-      const entry = $.model.entries.find((e) => e.id === id);
-      if (entry?.out._tag !== "Asking" || id === null) return $.model;
-      return $.evolve(setOut($.model, id, { ...entry.out, error: null })).run(
+      const asked = asking($.model);
+      if (asked === undefined) return $.model;
+      return $.evolve(replied($.model, asked)).run(
         RunStep.make({
-          id,
-          step: { _tag: "Answer", text: entry.out.answer },
+          id: asked.id,
+          step: { _tag: "Answer", text: asked.out.answer },
           timeoutMs: $.model.timeoutMs,
         }),
       );
     },
-    ClickedWaiting: ($, { index }) =>
-      $.model.current === null
-        ? $.model
-        : $.run(
-            RunStep.make({
-              id: $.model.current,
-              step: { _tag: "Choose", index },
-              timeoutMs: $.model.timeoutMs,
-            }),
-          ),
-    ClickedCancelAsk: ($) =>
-      $.model.current === null
-        ? $.model
-        : $.run(
-            RunStep.make({
-              id: $.model.current,
-              step: { _tag: "Cancel" },
-              timeoutMs: $.model.timeoutMs,
-            }),
-          ),
+    ClickedWaiting: ($, { index }) => {
+      const asked = asking($.model);
+      if (asked === undefined) return $.model;
+      return $.evolve(replied($.model, asked)).run(
+        RunStep.make({
+          id: asked.id,
+          step: { _tag: "Choose", index },
+          timeoutMs: $.model.timeoutMs,
+        }),
+      );
+    },
+    ClickedCancelAsk: ($) => {
+      const asked = asking($.model);
+      if (asked === undefined) return $.model;
+      return $.evolve(replied($.model, asked)).run(
+        RunStep.make({
+          id: asked.id,
+          step: { _tag: "Cancel" },
+          timeoutMs: $.model.timeoutMs,
+        }),
+      );
+    },
     CompletedStep: ($, { id, reply }) => {
-      const m = $.model;
-      if (m.current !== id) return m;
-      const withDefs: Model = { ...m, defs: reply.defs };
-      const { outcome } = reply;
-      if (outcome.type === "request") {
-        return $.evolve({
-          ...setOut(withDefs, id, { _tag: "Asking", request: outcome, answer: "", error: null }),
-          status: "waiting for your answer…",
-        }).run(HtmlCommand.focus(AnswerInput, () => Message.FocusedField()));
-      }
-      const entry = m.entries.find((e) => e.id === id);
-      if (outcome.type === "error" && reply.pending && entry?.out._tag === "Asking") {
-        // A malformed answer: keep the prompt open.
-        return $.evolve(setOut(withDefs, id, { ...entry.out, error: outcome.error.message }));
-      }
-      return $.evolve(finish(withDefs, outcome));
+      if ($.model.current !== id) return $.model;
+      const next = completed($.model, id, reply);
+      return next.current === null
+        ? $.evolve(next)
+        : $.evolve(next).run(HtmlCommand.focus(AnswerInput, () => Message.FocusedField()));
     },
     FailedStep: ($, { id, kind, message }) =>
       $.model.current === id ? $.evolve(finish($.model, failure(kind, message))) : $.model,
