@@ -125,6 +125,15 @@ fn cut(text: str, entries: Vec<str>) -> Entrypoints {
     compile_entrypoints(m, program, Options { entries: entries.clone() }) catch { d => return wrong(d.message.clone()) }
 }
 
+test "the module that entries share has the actors that the host runs" {
+    let text = "actor Room(name: String) {\n    message = | Say(text: String)\n\n    Say(text) => own(text)\n}\nfn own(text: String) { let _ = text }\nfn a() { Room(\"a\").Say(\"hi\") }\nfn b() { Room(\"b\").Say(\"hi\") }\n"
+    let p = cut(text, ["a", "b"])
+    assert [m.0.clone() for m in p.modules] == ["a", "b"]
+    assert p.shared.contains("actors: {\"Room\": ") && p.shared.contains("\"Room#wake\": { f: ") && p.shared.contains("\nfunction own$$")
+    // And only what the program's hosts run.
+    assert !cut("${text}fn main() { a() given Room }\n", ["main"]).shared.contains("#wake")
+}
+
 test "a module for each entry has what only that entry uses" {
     let text = "fn a(n: Int) { shared(n) + 1 }\nfn b(n: Int) { shared(n) * only_b(n) }\nfn shared(n: Int) { n - 1 }\nfn only_b(n: Int) { n + 7 }\n"
     let p = cut(text, ["a", "b"])

@@ -31,6 +31,7 @@ const KEYWORDS = new Set([
   "import",
   "effect",
   "machine",
+  "actor",
   "initial",
   "state",
   "error",

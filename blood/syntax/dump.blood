@@ -97,6 +97,7 @@ fn Printer.decl(mut d: Printer, decl: ast.Decl) {
             d.w(")")
         }
         .Machine(x) => d.machine(x)
+        .Actor(x) => d.actor(x)
         .Type(x) => d.type_decl(x)
         .ErrorSet(x) => {
             d.named(if x.grouped { "(errorgroup " } else { "(errorset " }, x.name.name, x.span)
@@ -246,12 +247,51 @@ fn Printer.rest(mut d: Printer, rest: Option<ast.Ident>) {
 
 fn Printer.effect(mut d: Printer, x: ast.EffectDecl) {
     d.named("(effect ", x.name.name, x.span)
-    for case in x.cases {
+    d.cases(x.cases)
+    d.w(")")
+}
+
+fn Printer.cases(mut d: Printer, cases: Vec<ast.OpCase>) {
+    for case in cases {
         d.named(" (op ", case.name.name, case.span)
         d.w(" (params")
         for q in case.params { d.op_param(q) }
         d.w(") ")
         if case.answer is .Some(answer) { d.ty(answer) } else { d.w("Unit") }
+        d.w(")")
+    }
+}
+
+fn Printer.actor(mut d: Printer, x: ast.ActorDecl) {
+    d.named("(actor ", x.name.name, x.span)
+    d.w(" ")
+    d.params(x.params)
+    d.cases(x.messages)
+    if x.state is .Some(state) {
+        d.head(" (state", state.span)
+        d.w(" ")
+        d.ty(state.ty)
+        d.w(" ")
+        d.expr(state.first)
+        d.w(")")
+    }
+    d.stmts(" (init", x.init)
+    for h in x.held {
+        d.named(" (given ", h.alias.name, h.span)
+        d.w(" ")
+        d.expr(h.implementation)
+        d.w(")")
+    }
+    for c in x.clauses {
+        d.head(" (clause", c.span)
+        d.w(" ")
+        d.w(c.op.name)
+        d.w(" (pats")
+        d.patterns(c.patterns)
+        d.w(" ")
+        d.w(if c.resume is .Some(reply) { reply.name.clone() } else { "-" })
+        d.w(" ")
+        d.expr(c.body)
         d.w(")")
     }
     d.w(")")

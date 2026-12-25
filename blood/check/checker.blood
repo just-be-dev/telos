@@ -309,6 +309,10 @@ struct Checker {
     deferred_compare: Vec<DeferredCompare> = []
     deferred_generic: Vec<Deferred> = []
     deferred_receivers: Vec<Deferred> = []
+    /// The messages sent to values (actors.blood).
+    sends: Map<core.Span, Send>
+    /// The text of the actors, `ast.Program.made`.
+    made: Vec<ast.Made> = []
     deferred_rows: Vec<DeferredRow> = []
     unsettled_arms: Vec<UnsettledArm> = []
     /// The parameters of the declaration's closures whose types nothing gave when the body was checked.
@@ -465,7 +469,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), generic: Set.new()
-        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
+        members: MemberExpansion.new(), sends: Map.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
     }
 }
 
@@ -587,6 +591,8 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             }
             // Types live in their own namespace.
             .Type(_) => {}
+            // Written as other declarations before (syntax/actors.blood).
+            .Actor(_) => {}
             .Machine(d) => {
                 // The state cell is fiber-local like a `mut` (§6.5).
                 c.stateful.push(d.name.name.clone())

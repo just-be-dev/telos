@@ -39,6 +39,12 @@
           "include": "#machine-head"
         },
         {
+          "include": "#actor-head"
+        },
+        {
+          "include": "#actor-messages"
+        },
+        {
           "include": "#impl-head"
         },
         {
@@ -55,6 +61,9 @@
         },
         {
           "include": "#machine-items"
+        },
+        {
+          "include": "#actor-items"
         },
         {
           "include": "#clause-operations"
@@ -251,6 +260,29 @@
       "name": "meta.effect.telos",
       "patterns": [
         {
+          "include": "#operations"
+        }
+      ]
+    },
+    "actor-messages": {
+      "comment": "message = | Say(text: String) | History -> List<String> in an actor, up to its state, its other items or its first clause.",
+      "begin": "^\\s*(message)\\s*(?==(?![=>]))",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.message.telos"
+        }
+      },
+      "end": "^(?=[^\\s|/])|^(?=\\s*(?:(?:state|given|mut|let)\\b|[A-Z][A-Za-z0-9_]*.*=>))",
+      "name": "meta.effect.telos",
+      "patterns": [
+        {
+          "include": "#operations"
+        }
+      ]
+    },
+    "operations": {
+      "patterns": [
+        {
           "include": "#comment"
         },
         {
@@ -305,7 +337,7 @@
           "name": "entity.name.function.telos"
         }
       },
-      "end": "(?<=\\))|(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "(?<=\\))|(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
       "name": "meta.function.telos",
       "patterns": [
         {
@@ -327,7 +359,7 @@
           "name": "storage.type.impl.telos"
         }
       },
-      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
       "name": "meta.impl.telos",
       "patterns": [
         {
@@ -350,8 +382,27 @@
           "name": "entity.name.function.machine.telos"
         }
       },
-      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
       "name": "meta.machine.telos",
+      "patterns": [
+        {
+          "include": "#head"
+        }
+      ]
+    },
+    "actor-head": {
+      "comment": "actor is contextual: an item keyword at the start of a line, before a name.",
+      "begin": "(?:^|(?<=\\bpub\\s))\\s*(actor)\\s+([A-Z][A-Za-z0-9_]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.actor.telos"
+        },
+        "2": {
+          "name": "entity.name.type.actor.telos"
+        }
+      },
+      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
+      "name": "meta.actor.telos",
       "patterns": [
         {
           "include": "#head"
@@ -385,7 +436,7 @@
           "name": "punctuation.section.parameters.begin.telos"
         }
       },
-      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.parameters.end.telos"
@@ -430,7 +481,7 @@
           "name": "punctuation.section.parens.begin.telos"
         }
       },
-      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.parens.end.telos"
@@ -462,7 +513,7 @@
               "name": "storage.type.function.telos"
             }
           },
-          "end": "(?<=\\))|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+          "end": "(?<=\\))|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
           "patterns": [
             {
               "include": "#parameters"
@@ -484,7 +535,7 @@
               "name": "punctuation.section.row.begin.telos"
             }
           },
-          "end": "\\}|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+          "end": "\\}|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\\b)",
           "endCaptures": {
             "0": {
               "name": "punctuation.section.row.end.telos"
@@ -612,6 +663,23 @@
               "name": "entity.name.type.variant.telos"
             }
           }
+        }
+      ]
+    },
+    "actor-items": {
+      "comment": "state: T = first inside an actor, with the = on the same line, since a field is written the same way, and self before what an actor sends itself.",
+      "patterns": [
+        {
+          "match": "^\\s*(state)(?=\\s*:[^=]*=(?![=>]))",
+          "captures": {
+            "1": {
+              "name": "storage.type.state.telos"
+            }
+          }
+        },
+        {
+          "match": "\\bself(?=\\.[A-Z])",
+          "name": "variable.language.self.telos"
         }
       ]
     },

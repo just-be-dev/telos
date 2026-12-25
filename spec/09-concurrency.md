@@ -313,6 +313,67 @@ These rules hold for every cancellation: by the host, by the failure of a siblin
 
 **Cost.** A cancellation takes as long as the acquires that are under way. That goes for deadlines and failing siblings too: a scope isn't left before a slow acquire of one of its children ends. Keep an acquire short, and do slow work that holds nothing in `use` or before `bracket`. A host that wants a limit puts it on the request.
 
+### 9.8 Actors
+
+**Proposed.** An `actor` keeps something for as long as its name is used: a room, a job queue, a cart. It takes one message at a time, and what it calls `state` is saved. In a program it is a task, on a host with places for it, such as Cloudflare's Durable Objects, it lives in one of those, and the program is the same.
+
+```telos
+actor Room(name: String) {
+    message =
+        | Say(who: String, text: String)
+        | History -> List<String>
+
+    state: { lines: List<String> } = { lines: [] }
+
+    Say(who, text) => {
+        state.lines = [..state.lines, "{who}: {text}"]
+    }
+    History => state.lines
+}
+
+fn greet(room: Room) -> List<String> requires Room {
+    room.Say("ada", "hi")
+    room.History
+}
+
+fn main() {
+    greet(Room("lobby")) given Room
+}
+```
+
+```ebnf
+actor_declaration = [ "pub" ] "actor" upper [ "(" parameters ")" ] "{" messages { actor_item } { actor_clause } "}"
+messages = "message" "=" operations
+actor_item = "state" ":" type "=" expression | "given" implementation_operand "as" identifier | statement
+actor_clause = operation [ "(" patterns ")" ] [ "," identifier ] "=>" expression
+```
+
+`actor` is a word only at the start of a declaration, and `message` and `state` are only at the start of theirs.
+
+**Names.** The parameters are what an actor is called. `Room("lobby")` makes a value of the type `Room`, starts nothing, and is the same room wherever it is written. Equal parameters are the same actor. An actor without parameters is the only one of its kind, and its messages go to it by its name: `Jobs.Put(job)`.
+
+**Messages.** An actor's messages are the operations of an effect with its name, so a function that sends one `requires` it, and a test can answer them with an `impl` or a `machine`.
+
+1. A message without an answer is sent, and its sender goes on at once. One with an answer (`History -> List<String>`) is asked, and its sender waits.
+2. An actor takes the messages of one sender in the order that they were sent, and finishes one before it takes the next. Waiting inside a clause holds up everybody else.
+3. The clause's value is the answer. `Take, reply => ...` gives the answer later instead: `reply` is a resolver (§9.6), which the actor can keep.
+4. If no answer can come any more, because the actor crashed, stopped or let go of the resolver, whoever asked stops with that defect. An answer of the type `Result<A, Abandoned>` says so to its sender instead, as `Err(Abandoned)`. Its clause still gives an `A`, and its resolver is a `Resolver<A>`. The other errors of such a `Result` are the actor's own.
+5. Reject an actor that asks itself, which would wait for itself forever. It can send itself a message.
+
+**State.** `state: T = first` is one value, which clauses read and assign, by field too. It is saved when a clause that assigns it is done, before the answer leaves. A `mut` beside it is not saved and starts anew with the actor, and so does everything in an actor without `state`. A saved record keeps the fields that it has in common with the type and gets the first value of the others. Any other saved value that no longer fits the type is a defect each time the actor starts, and it stays as it is.
+
+The parameters, the messages, their answers and the state are data. Reject functions, resolvers and handles there. A resolver goes in a `mut`.
+
+`given Nim as game` among the items holds a machine (§6.5) for as long as the actor lives. The machine's state is saved beside `state`.
+
+**Time and the end.** `self.After(seconds, Message)` sends the actor that message later. The same message again replaces the first, and a different value makes it a different message. The timer is saved with the state. `self.Stop` ends the actor after this message and forgets its state and its timers. The next message with its name starts a new one. `self` is also the actor's own name, to send to others.
+
+**Crashes.** A defect in a clause drops what the clause changed. What was saved before stays, whoever waits for an answer hears of it (rule 4), and the next message starts the actor again. There is nothing to supervise.
+
+**Where it runs.** `body given Room` keeps every room in the program: each name runs on a task of its own, beside `body`, from its first message on. When `body` is done, the actors finish the messages that were sent, and pending timers are dropped. Their state goes with them, and a defect ends the program, as in any task. `body` can fail with `!`, and no other exit leaves it. If nothing in the program gives `Room`, the host runs it (docs/actors.md).
+
+**Compared with `actor(implementation, f)`.** §9.4 shares one installation with the tasks of one scope. It has no name, saves nothing, and its clauses can't answer later.
+
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract (10–10.6)](10a-embedding-contract.md)
 <!-- spec-nav:end -->

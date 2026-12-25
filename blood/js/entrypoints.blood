@@ -16,7 +16,10 @@ pub fn compile_entrypoints(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> E
     for i in 0..own.declarations.len() { places.insert(declared(own.declarations[i]), i) }
     let uses = [used(d, places) for d in own.declarations]
     let reached = [reached_from(used(e, places), uses) for e in own.listed]
+    // An actor isn't an entry of its own: the host of any of them may have to run it.
+    let kept = [e.name.name.contains("#") for e in own.entries]
     let common = [count(reached, i) != 1 for i in 0..uses.len()]
+    for e in 0..kept.len() { if kept[e] { for i in 0..uses.len() { if reached[e][i] { common[i] = true } } } }
     let all: str = std.text.join(own.declarations, "")
     for e in own.listed { all.push(e) }
     let runtime = runtime_for("$all${own.after}")
@@ -29,6 +32,7 @@ pub fn compile_entrypoints(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> E
     let given: Vec<str> = []
     let modules: Vec<(str, str)> = []
     for e in 0..own.listed.len() {
+        if kept[e] { continue }
         let body: str = ""
         for i in 0..uses.len() { if !common[i] && reached[e][i] { body.push(own.declarations[i]) } }
         body.push("Object.assign(P.entries, { ${own.listed[e]} });\n")
@@ -43,7 +47,8 @@ pub fn compile_entrypoints(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> E
 
     let shared: str = runtime
     for i in 0..uses.len() { if common[i] { shared.push(own.declarations[i]) } }
-    shared.push("${own.before}\n${own.after}${exports([])}")
+    let actors = std.text.join([own.listed[e].clone() for e in 0..kept.len() if kept[e]], ",\n")
+    shared.push("${own.before}\n$actors${own.after}${exports([])}")
     shared.push("export { ${std.text.join(given, ", ")} };\n")
     Entrypoints { shared, modules: move modules }
 }

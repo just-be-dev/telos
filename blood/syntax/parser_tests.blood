@@ -127,7 +127,7 @@ test "rejected syntax reports a syntax diagnostic" {
     assert_rejected("effect E = A | | B", "Expected a member name but found '|'", 1, 16)?
     assert_rejected("effect E = | | A", "Expected a member name but found '|'", 1, 14)?
     assert_rejected("effect E = A |", "Expected a member name but found end of input", 1, 15)?
-    assert_rejected("effect E = A\nB", "Expected a declaration (effect, error, impl, machine, type or fn) but found 'B'", 2, 1)?
+    assert_rejected("effect E = A\nB", "Expected a declaration (effect, error, impl, machine, actor, type or fn) but found 'B'", 2, 1)?
     assert_rejected("effect E =\n    A -> Int", "An operation case on its own line starts with `|`", 2, 5)?
     assert_rejected("effect E =\n    ..F", "An operation case on its own line starts with `|`", 2, 5)?
     assert_rejected("effect E =", "Effect E declares no operations", 1, 1)?

@@ -133,7 +133,8 @@ pub fn wrap_value(mut m: Machine, wrap: u64, v: u64) -> u64 {
 pub fn arg(m: Machine, node: u64, i: u64) -> u64 { m.code[node + 3 + i].to_u64() }
 
 pub fn node_span(m: Machine, node: u64) -> Option<core.Span> {
-    if node == 0 { return .None }
+    // What the compiler writes for an actor has no place in the program.
+    if node == 0 || m.code[node + 1] >= syntax.MADE_TEXT { return .None }
     .Some(core.Span { start: m.code[node + 1], end: m.code[node + 2] })
 }
 

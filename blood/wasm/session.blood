@@ -173,11 +173,13 @@ pub fn Session.load_artifact(mut s: Session, input: [u8]) -> str fails { Failure
 /// Keep a loaded program: the answer to its load, open for more fields.
 pub fn Session.keep(mut s: Session, move p: Loaded, functions: Vec<str>, diagnostics: str) -> str {
     let effects = p.program.effects()
+    let actors = p.program.actors()
     let id = s.programs.add(move p)
     let out: str = "{\"program\":$id,\"effects\":"
     write_strings(mut out, effects)
     out.push(",\"functions\":")
     write_strings(mut out, functions)
+    if !actors.is_empty() { out.push(",\"actors\":${embed.actors_text(actors)}") }
     out.push(",\"diagnostics\":$diagnostics}")
     out
 }

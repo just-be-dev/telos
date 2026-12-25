@@ -22,6 +22,7 @@ pub type Role =
     | VariantFirst
     | VariantOnly
     | VariantName
+    | Held
     | CallOpen
     | ClosureParen
     | IndexOpen
@@ -225,7 +226,7 @@ pub fn format(tokens: List<Token>) -> String {
                     base
                 }
                 let signature = token.text == "requires" || token.text == "->"
-                let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given"
+                let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given" && token.role != Held
                 let variant = token.role == Variant || token.role == VariantFirst || token.role == VariantOnly
                 let continuation = variant || signature || operator || previous.role != ModulePath && (previous.text == "=" || previous.text == "=>" || previous.text == "->")
                 line_level = continuation && closing(token) == false ? {

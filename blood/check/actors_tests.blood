@@ -1,0 +1,88 @@
+/// What the checker says about actors (spec §9.8). What they do is in embed/actors_tests.blood.
+namespace check
+
+const ROOM: str = """
+actor Room(name: String) {
+    message =
+        | Say(text: String)
+        | History -> List<String>
+
+    state: List<String> = []
+
+    Say(text) => {
+        state = [..state, text]
+    }
+    History => state
+}
+
+"""
+
+fn about(text: str) -> str { explained("$ROOM\n$text") }
+
+test "a room is a value, whose messages need the effect" {
+    assert about("fn greet(room: Room) -> List<String> requires Room {\n    room.Say(\"hi\")\n    room.History\n}\nfn all(rooms: List<Room>) { List.map(rooms, fn(r) { r.History }) }\nfn main() { (greet(Room(\"a\")), all([Room(\"b\")]), Room(\"a\") == Room(\"b\")) given Room }\n") == ""
+    assert about("fn greet(room: Room) requires {} { room.Say(\"hi\") }\n").contains("greet needs Room, which its signature doesn't list")
+}
+
+test "a message is checked against what the actor takes" {
+    assert about("fn f(r: Room) { r.Shout }\n").starts_with("t:14:19: error[unknown-operation]: Room takes no message Shout\n")
+    assert about("fn f(r: Room) { r.Say(1) }\n").starts_with("t:14:23: error[type-mismatch]: Argument 1 of operation Say: expected String, found Int\n")
+    assert about("fn f(r: Room) { r.Say(\"a\", \"b\") }\n").contains("operation Say expects 1 argument(s), got 2")
+    assert about("fn f() { Room.Say(\"a\") }\n").contains("a message goes to the one that its parameters name")
+    assert about("fn f() { Room(1) }\n").contains("Argument 1 of Room: expected String, found Int")
+}
+
+test "a clause is checked as a function of its own" {
+    let out = explained("error Bad\nactor A {\n    message =\n        | Go\n        | Ask -> Int\n\n    Go => {\n        Err(Bad)!\n    }\n    Ask => \"one\"\n}\n")
+    assert out.contains("t:8:17: error[no-error-layer]: This message fails, but its return type () has no error layer")
+    assert out.contains("t:10:12: error[type-mismatch]: This message returns: expected Int, found String")
+}
+
+test "what an actor keeps and sends is data" {
+    let texts = [
+        "actor A {\n    message =\n        | Go(f: fn() -> Int)\n\n    Go(_) => ()\n}\n"
+        "actor A {\n    message =\n        | Go(to: Resolver<Int>)\n\n    Go(_) => ()\n}\n"
+        "actor A(f: fn() -> Int) {\n    message =\n        | Go\n\n    Go => ()\n}\n"
+        "actor A {\n    message =\n        | Go -> (fn() -> Int)\n\n    Go => fn { 1 }\n}\n"
+        "type Box = | Box(fn() -> Int)\nactor A {\n    message =\n        | Go\n\n    state: List<Box> = []\n\n    Go => ()\n}\n"
+    ]
+    for text in texts {
+        let out = explained(text)
+        assert out.contains("error[actor-data]: An actor keeps and sends only data")
+        // Nothing about the code that is written for the actor.
+        assert out.split("error[").len() == 2
+    }
+}
+
+test "given keeps every actor of a kind, and only an error leaves it" {
+    assert about("fn f() { Room(\"a\").History given Room as r }\n").contains("error[actor-given]: `given Room` keeps every one of them here")
+    assert about("fn f() {\n    loop {\n        { break } given Room\n    }\n}\n").contains("error[actor-given]: This leaves `given Room`")
+    assert about("fn f() { { return 1 } given Room }\n").contains("error[actor-given]: This leaves `given Room`")
+    assert about("fn f() { {\n    let twice = fn(n) { n > 1 ? { return 2 }\n        1 }\n    loop { break }\n    twice(1)\n} given Room }\n") == ""
+    assert explained("impl One for Wait { Sleep(_) => ()\n Receive(_) => \"\" }\nactor A {\n    message =\n        | Go\n\n    given One as wait\n\n    Go => ()\n}\n").contains("error[actor-given]: An actor holds a machine here")
+}
+
+test "the declaration says what is missing or in the wrong place" {
+    let cases: Vec<(str, str)> = [
+        ("actor A {\n    state: Int = 0\n}\n", "2:5: error[syntax]: actor A starts with its messages, `message = | ...`, but found 'state'")
+        ("actor A {\n    message = | Go\n}\n", "2:17: error[syntax]: actor A does not take Go; add Go => ...")
+        ("actor A {\n    message = | Go\n    Go => ()\n    Went => ()\n}\n", "4:5: error[syntax]: actor A has no message Went")
+        ("actor A {\n    message = | Go(n: Int)\n    Go => ()\n}\n", "3:5: error[syntax]: A.Go carries 1 value, but this names 0")
+        ("actor A {\n    message = | Go\n    Go, reply => ()\n}\n", "3:9: error[syntax]: A.Go has no answer, so nobody waits for `reply`")
+        ("actor A {\n    message = | Stop\n    Stop => ()\n}\n", "2:17: error[syntax]: Every actor has self.Stop")
+        ("actor A {\n    message = | Go\n    state = 0\n    Go => ()\n}\n", "3:5: error[syntax]: An actor's state has a type and a first value: state: Type = value")
+        ("actor A {\n    message = | Go\n    initial 0\n    Go => ()\n}\n", "3:5: error[syntax]: An actor has no `initial`")
+        ("actor A {\n    message = | Go\n    state: Int = 0\n    state: Int = 0\n    Go => ()\n}\n", "4:5: error[syntax]: actor A has more than one state")
+        ("actor A(name) {\n    message = | Go\n    Go => ()\n}\n", "1:9: error[syntax]: name is part of what names one A, so it needs a type")
+        ("actor A<T> {\n    message = | Go\n    Go => ()\n}\n", "1:8: error[syntax]: actor A cannot have type parameters")
+        ("actor A {\n    message = | Go | Ask -> Int\n    Go => {\n        let _ = self.Ask\n    }\n    Ask => 1\n}\n", "4:22: error[syntax]: This A takes one message at a time, so it would wait for itself here")
+        ("actor A {\n    message = | Go | Ask -> Int\n    Go => self.After(1, Ask)\n    Ask => 1\n}\n", "3:25: error[syntax]: Nobody would get the answer of Ask")
+        ("actor A {\n    message = | Go\n    Go => self.After(1, Gone)\n}\n", "3:25: error[syntax]: self.After sends a message of A, written out here")
+    ]
+    for case in cases {
+        let out = explained(case.0)
+        if !out.contains(case.1) { std.test.fail_msg("expected \"${case.1}\", got \"$out\"") }
+    }
+}
+
+test "actor and its words are names elsewhere" { assert explained("fn actor(state: Int, message: Int) { state + message }\nfn main() {\n    let self = 1\n    actor(self, 2)\n}\n") == "" }
