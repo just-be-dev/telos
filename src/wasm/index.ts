@@ -25,6 +25,8 @@ export {
   type CheckReport,
   type Diagnostic,
   type DiagnosticHelp,
+  type DiagnosticPlace,
+  type DrawOptions,
   type Done,
   type HostFunctions,
   type HostRequest,

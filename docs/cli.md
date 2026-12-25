@@ -212,6 +212,7 @@ failures of a run. The environment can choose:
 | `LC_ALL`, `LC_CTYPE`, `LANG`    | a drawing in ASCII unless the first of them that is set says UTF-8, or with `TERM=linux`  |
 
 A drawing fits the width of the terminal: a long line shows only the part around its places.
+The [REPL and the tour](../repl/README.md) on the site draw errors the same way.
 
 ## The cache
 
