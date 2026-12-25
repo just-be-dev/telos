@@ -54,7 +54,7 @@ fn app() -> cli.Command<cli.Output> {
 
 fn sum(values: List<Int>, verbose: Bool) -> cli.Output {
     let total = iterate.sum(values)
-    verbose ? {
+    verbose && list.length(values) > 0 ? {
         let working = string.join(texts(values), " + ")
         cli.print("{working} = {total}")
     } ?? cli.print("{total}")

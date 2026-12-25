@@ -34,6 +34,8 @@ describe("telos:app with examples/cli/calc.telos", { timeout: 60_000 }, () => {
       stdout: "2^64 = 18446744073709551616\n",
       stderr: "",
     });
+    expect(calc("-v", "sum", "1", "2").stdout).toBe("1 + 2 = 3\n");
+    expect(calc("-v", "sum").stdout).toBe("0\n");
     expect(calc("range", "1", "10", "-s3", "--separator=,").stdout).toBe("1,4,7,10\n");
   });
 
