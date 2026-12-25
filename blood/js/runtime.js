@@ -4481,12 +4481,13 @@ function showType(ty) {
   }
   return ty.text;
 }
-/** `ty` with the type parameters replaced. */
+/** `ty` with the type parameters replaced. One without an argument can be any type. */
 function substitute(ty, params, args) {
   if (ty === null || params.length === 0) return ty;
   if (typeof ty === "string") {
-    const i = params.indexOf(ty);
-    return i < 0 || args[i] === undefined ? ty : args[i];
+    // A later parameter of the same name hides an earlier one.
+    const i = params.lastIndexOf(ty);
+    return i < 0 ? ty : i < args.length ? args[i] : { text: "_" };
   }
   const all = (ts) => ts.map((t) => substitute(t, params, args));
   if (Array.isArray(ty)) return [ty[0], ...all(ty.slice(1))];
@@ -4540,7 +4541,7 @@ function conforms(type, value, what, deep) {
           if (extra !== undefined)
             throw new Refused(`Unexpected field ${extra} in ${what}, got ${show(v)}`);
         }
-      }
+      } else if (ty.text !== "_") throw expected(ty.text, v); // A function: no host has one.
       continue;
     }
     const name = typeof ty === "string" ? ty : ty[0];
@@ -4570,7 +4571,8 @@ function conforms(type, value, what, deep) {
         if (!conformsBuiltin(name, args, v, work, check)) throw mismatch();
         continue;
       }
-      if (!Object.hasOwn(P.types, name)) continue;
+      // What is left is an effect or a view, which no host has.
+      if (!Object.hasOwn(P.types, name)) throw expected(showType(ty), v);
       if (depth > MAX_EXPANSION)
         throw new Refused(`${showType(ty)} expands too deeply to check ${what}`);
       const d = P.types[name];
@@ -4705,10 +4707,12 @@ function inRun(run, f) {
 
 /** One run of an entry, which the host drives with `step`, answering each request once (embed/execution.blood). */
 class Live {
-  constructor(id, run, granted) {
+  constructor(id, run, granted, instances) {
     this.id = id;
     this.run = run;
     this.granted = granted;
+    /** The generic effects the entry needs, with their type arguments. */
+    this.instances = instances;
     /** The requests that wait on the host, in issue order. */
     this.waiting = [];
     this.issued = 0;
@@ -4897,13 +4901,25 @@ class Live {
     const op = w.effect.ops[w.op];
     return admitted(() => {
       const v = inward(answer);
-      conforms(
-        op.answer,
-        v,
-        `answer to ${w.effect.name}.${op.name}`,
-        P.declared.includes(w.effect.name),
-      );
-      return v;
+      const what = `answer to ${w.effect.name}.${op.name}`;
+      const deep = P.declared.includes(w.effect.name);
+      if (op.params === undefined) {
+        conforms(op.answer, v, what, deep);
+        return v;
+      }
+      // A request does not say which it is for, if the entry needs the effect for several types.
+      const given = this.instances.filter((x) => x[0] === w.effect.name).map((x) => x.slice(1));
+      if (given.length === 0) given.push([]);
+      let refused;
+      for (const args of given) {
+        try {
+          conforms(substitute(op.answer, op.params, args), v, what, deep);
+          return v;
+        } catch (e) {
+          refused ??= e;
+        }
+      }
+      throw refused;
     });
   }
   complete(token, answer) {
@@ -5119,7 +5135,7 @@ class Program {
     if (entryNamed(name).needs.length > 0)
       throw refuse(`${name} requires host capabilities; use start() or run() to execute it`);
     const run = begin(name, args, {}, undefined);
-    const live = new Live(0, run, []);
+    const live = new Live(0, run, [], []);
     const s = live.step();
     if (s.status === "done") return s.value;
     throw refuse(
@@ -5137,7 +5153,7 @@ class Program {
     const missing = P.entries[name].needs.filter((x) => !capabilities.includes(x));
     if (missing.length > 0)
       throw refuse(`${name} requires ${missing.join(", ")}, which the host does not provide`);
-    const live = new Live(++this.#last, run, capabilities);
+    const live = new Live(++this.#last, run, capabilities, P.entries[name].instances ?? []);
     this.#live.set(live.id, live);
     return live.id;
   }

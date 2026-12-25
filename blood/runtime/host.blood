@@ -161,7 +161,9 @@ fn conform_step(m: Machine, t: Types, c: Check, what: str, deep: bool, mut work:
         return
     }
     match ty.kind {
-        .Hole | .Union(_) | .Fn { .. } | .Spread(_) | .Full { .. } => {}
+        .Hole => {}
+        // No host value is a function, and the others stand only in an error set or a function's result.
+        .Fn { .. } | .Union(_) | .Spread(_) | .Full { .. } => fail refuse(m, show_type(ty), what, v)
         .Tuple(items) => {
             if items.is_empty() {
                 if v != UNIT { fail refuse(m, "Unit", what, v) }
@@ -217,11 +219,12 @@ fn conform_name(m: Machine, t: Types, ty: ast.Type, name: str, args: Vec<ast.Typ
         if !builtin_variant(m, name, args, v, mut work) { fail mismatch(m, ty, what, v) }
         return
     }
-    let .Some(i) = t.decls.get_cloned(name) else { return }
+    // What is left is an effect or a view, which no host has.
+    let .Some(i) = t.decls.get_cloned(name) else { fail refuse(m, show_type(ty), what, v) }
     if c.depth > MAX_EXPANSION { fail Refused { message: "${show_type(ty)} expands too deeply to check $what" } }
     if t.program.decls[i] is .Type(d) {
         match d.body {
-            .Alias(body) => work.push(Check { ty: .Some(substitute_deep(body, d.params, args)), error: false, value: v, depth: c.depth + 1 })
+            .Alias(body) => work.push(Check { ty: .Some(substitute(body, d.params, args)), error: false, value: v, depth: c.depth + 1 })
             .Union(_) => if !union_variant(m, t, i, args, v, what, mut work)? { fail mismatch(m, ty, what, v) }
         }
     }
@@ -267,7 +270,7 @@ fn union_variant(m: Machine, t: Types, decl: u64, args: Vec<ast.Type>, v: u64, w
         if t.program.decls[u.decl] is .Type(d) {
             match d.body {
                 .Alias(body) => {
-                    let s = substitute_deep(body, d.params, u.args)
+                    let s = substitute(body, d.params, u.args)
                     if s.kind is .Name { name, args: inner } && t.decls.get_cloned(name.name) is .Some(n) { todo.push(Union { decl: n, args: inner.clone(), depth: u.depth + 1 }) }
                 }
                 .Union(alts) => for alt in alts {
@@ -276,12 +279,12 @@ fn union_variant(m: Machine, t: Types, decl: u64, args: Vec<ast.Type>, v: u64, w
                             if family >= FAM_NAMED && m.syms[(family - FAM_NAMED).to_u64()] == d.name.name && name.name == tag {
                                 let n = field_count(m, v)
                                 if fields.len() != n { fail Refused { message: "$tag takes ${fields.len()} field(s), got $n ($what)" } }
-                                for i in 0..n { work.push(Check { ty: .Some(substitute_deep(fields[i].ty, d.params, u.args)), error: false, value: at(m, v, i), depth: 0 }) }
+                                for i in 0..n { work.push(Check { ty: .Some(substitute(fields[i].ty, d.params, u.args)), error: false, value: at(m, v, i), depth: 0 }) }
                                 return true
                             }
                         }
                         .Spread(x) => {
-                            let s = substitute_deep(x, d.params, u.args)
+                            let s = substitute(x, d.params, u.args)
                             if s.kind is .Name { name, args: inner } {
                                 if name.name == "Option" || name.name == "Result" {
                                     if builtin_variant(m, name.name, inner, v, mut work) { return true }
@@ -330,31 +333,36 @@ fn conform_error(m: Machine, t: Types, c: Check, what: str, mut work: Vec<Check>
     }
 }
 
-/// `substitute` through every kind of type.
-fn substitute_deep(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> ast.Type {
+/// `ty` with the type parameters in `params` replaced by their arguments. One without an argument can be any type.
+pub fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> ast.Type {
     if params.is_empty() { return ty.clone() }
     match ty.kind {
         .Name { name, args: inner } => {
             if inner.is_empty() {
-                for i in 0..params.len() { if params[i].name == name.name { return args.get_cloned(i) ?? ty.clone() } }
+                // A later parameter of the same name hides an earlier one, as in a map.
+                let i = params.len()
+                while i > 0 {
+                    i -= 1
+                    if params[i].name == name.name { return args.get_cloned(i) ?? ast.Type { kind: .Hole, span: ty.span } }
+                }
                 return ty.clone()
             }
-            ast.Type { kind: .Name { name: name.clone(), args: deep_all(inner, params, args) }, span: ty.span }
+            ast.Type { kind: .Name { name: name.clone(), args: substitute_all(inner, params, args) }, span: ty.span }
         }
-        .Tuple(items) => ast.Type { kind: .Tuple(deep_all(items, params, args)), span: ty.span }
-        .Union(items) => ast.Type { kind: .Union(deep_all(items, params, args)), span: ty.span }
+        .Tuple(items) => ast.Type { kind: .Tuple(substitute_all(items, params, args)), span: ty.span }
+        .Union(items) => ast.Type { kind: .Union(substitute_all(items, params, args)), span: ty.span }
         .Record { fields, rest } => {
             let out: Vec<ast.FieldType> = []
-            for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute_deep(f.ty, params, args) }) }
+            for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute(f.ty, params, args) }) }
             ast.Type { kind: .Record { fields: move out, rest: rest.clone() }, span: ty.span }
         }
         _ => ty.clone()
     }
 }
 
-fn deep_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> {
+fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> {
     let out: Vec<ast.Type> = []
-    for t in ts { out.push(substitute_deep(t, params, args)) }
+    for t in ts { out.push(substitute(t, params, args)) }
     out
 }
 

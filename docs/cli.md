@@ -169,7 +169,9 @@ that declares it (`More.Dot`, from `type More = | ..Shape | Star`, is Shape's `D
 runtime then checks each argument against its parameter's declared type and each answer
 against the operation's answer type, through aliases, type arguments, spreads, records
 (closed unless the type has `..R`), `Option`, and the error set of a `Result`; the CLI
-adds no checks of its own. A value prints as the literal that reads back to it: Floats
+adds no checks of its own. A type parameter takes any value, except in the answer of a generic
+effect: that has the type arguments the entry needs the effect with (`Store<Int>`), or those of one
+of them if it needs several, because a request doesn't say which. No value is a function. A value prints as the literal that reads back to it: Floats
 are written without an exponent (`1e23` prints `100000000000000000000000.0`) and strings
 escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 

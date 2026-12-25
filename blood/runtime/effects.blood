@@ -6,6 +6,8 @@ namespace rt
 pub struct EffectDef {
     /// Its name, a symbol.
     pub name: u64
+    /// Its type parameters.
+    pub params: Vec<ast.Ident>
     /// Its operations, those of included interfaces among them (spec §5.6.5).
     pub ops: Vec<OpDef>
     /// The interfaces it includes, transitively.
@@ -85,33 +87,6 @@ fn expand(ty0: ast.Type, p: ast.Program, aliases: Map<str, u64>) -> ast.Type {
     ty
 }
 
-/// `ty` with the alias parameters in `params` replaced by their arguments.
-fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> ast.Type {
-    match ty.kind {
-        .Name { name, args: inner } => {
-            if inner.is_empty() {
-                // A later parameter of the same name hides an earlier one, as in a map.
-                let i = params.len()
-                while i > 0 {
-                    i -= 1
-                    if params[i].name == name.name { return args[i].clone() }
-                }
-                return ty.clone()
-            }
-            ast.Type { kind: .Name { name: name.clone(), args: substitute_all(inner, params, args) }, span: ty.span }
-        }
-        .Tuple(items) => ast.Type { kind: .Tuple(substitute_all(items, params, args)), span: ty.span }
-        .Union(items) => ast.Type { kind: .Union(substitute_all(items, params, args)), span: ty.span }
-        _ => ty.clone()
-    }
-}
-
-fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> {
-    let out: Vec<ast.Type> = []
-    for t in ts { out.push(substitute(t, params, args)) }
-    out
-}
-
 /// The first argument of a built-in layer `name` (`Result`, `Option`), if `ty` is one.
 fn layer(ty: Option<ast.Type>, name: str) -> Option<ast.Type> {
     if ty is .Some(t) && t.kind is .Name { name: n, args } && n.name == name && args.len() > 0 { return .Some(args[0].clone()) }
@@ -180,7 +155,7 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
     }
     let name = sym(mut m, e.name.name)
     lw.effects.insert(name.to_u32(), m.effects.len().to_u32())
-    m.effects.push(EffectDef { name, ops: move ops, includes: move inc, host_only: false, prelude_wait: false })
+    m.effects.push(EffectDef { name, params: e.type_params.clone(), ops: move ops, includes: move inc, host_only: false, prelude_wait: false })
 }
 
 fn named_type(name: str) -> Option<ast.Type> {
@@ -198,7 +173,7 @@ fn load_wait(mut m: Machine, mut lw: Lowerer) {
     let ops: Vec<OpDef> = [wait_op(mut m, "Sleep", 1, "Unit"), wait_op(mut m, "Receive", 1, "String"), wait_op(mut m, "Choose", 1, ""), wait_op(mut m, "Map", 2, "")]
     let i = m.effects.len()
     lw.effects.insert(m.sym_wait.to_u32(), i.to_u32())
-    m.effects.push(EffectDef { name: m.sym_wait, ops: move ops, includes: [], host_only: false, prelude_wait: true })
+    m.effects.push(EffectDef { name: m.sym_wait, params: [], ops: move ops, includes: [], host_only: false, prelude_wait: true })
     m.globals[m.sym_wait] = imm(IMM_EFFECT, i)
 }
 

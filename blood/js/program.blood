@@ -58,11 +58,13 @@ fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core
     for f in entries {
         let g = m.globals[symbol(m, f.name.name)]
         let params: Vec<str> = []
-        for x in f.params { params.push(if x.ty is .Some(t) { "[${quoted(x.name.name)}, ${type_text(t)}]" } else { "[${quoted(x.name.name)}]" }) }
+        for x in embed.params_of(f) { params.push(if x.ty is .Some(t) { "[${quoted(x.name.name)}, ${type_text(t)}]" } else { "[${quoted(x.name.name)}]" }) }
         let needs = [quoted(r) for r in p.requirements_of(f.name.name)]
+        let instances = [type_text(t) for t in embed.instances_of(f)]
+        let more: str = if instances.is_empty() { "" } else { ", instances: [${std.text.join(instances, ", ")}]" }
         // `"__proto__": x` in an object is its prototype, and `["__proto__"]: x` is a property.
         let key = if f.name.name == "__proto__" { "[${quoted(f.name.name)}]" } else { quoted(f.name.name) }
-        list.push("$key: { f: ${function_value(m, mut c, g >> 8)}, params: [${std.text.join(params, ", ")}], needs: [${std.text.join(needs, ", ")}] }")
+        list.push("$key: { f: ${function_value(m, mut c, g >> 8)}, params: [${std.text.join(params, ", ")}], needs: [${std.text.join(needs, ", ")}]$more }")
     }
     loop {
         if (try c.todo.pop()).ok() is .Some(u) { compile_function(m, mut c, u, []) } else { break }
@@ -188,10 +190,11 @@ fn ctor_ref(m: rt.Machine, mut c: Compiler, k: u64) -> str {
 
 fn effect_ref(m: rt.Machine, mut c: Compiler, e: u64) -> str {
     if c.effects.insert(e) {
+        let params: str = if m.effects[e].params.is_empty() { "" } else { ", params: [${std.text.join([quoted(p.name) for p in m.effects[e].params], ", ")}]" }
         let ops: Vec<str> = []
         for o in m.effects[e].ops {
             let answer: str = if o.answer is .Some(t) { type_text(t) } else { "null" }
-            ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, unit: ${o.unit_payload}, wrap: ${o.unit_wrap}, answer: $answer }")
+            ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, unit: ${o.unit_payload}, wrap: ${o.unit_wrap}, answer: $answer$params }")
         }
         let includes = [quoted(m.syms[i]) for i in m.effects[e].includes]
         c.heads.push("const E$$$e = ${if m.effects[e].prelude_wait { "$$waitEffect" } else { "$$effect" }}(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only});\n")
@@ -497,15 +500,6 @@ struct Reached {
     own: Vec<str>
 }
 
-/// Whether `name` is a type that every program has.
-fn is_built_in(name: str) -> bool {
-    if ir.FixedInt.named(name).is_some() { return true }
-    match name {
-        "Int" | "BigInt" | "Float" | "Bool" | "String" | "Unit" | "Range" | "List" | "Option" | "Result" | "Never" => true
-        _ => false
-    }
-}
-
 fn reach(mut r: Reached, ty: ast.Type) {
     match ty.kind {
         .Name { name, args } => {
@@ -514,19 +508,28 @@ fn reach(mut r: Reached, ty: ast.Type) {
         }
         .Tuple(items) | .Union(items) => for t in items { reach(mut r, t) }
         .Record { fields, .. } => for f in fields { reach(mut r, f.ty) }
-        // Not checked, so a host can give any value there.
-        _ => r.all = true
+        // A host can give any value there.
+        .Hole => r.all = true
+        _ => {}
     }
 }
 
 fn types_text(m: rt.Machine, c: Compiler, p: ir.CheckedProgram, entries: Vec<ast.FnDecl>) -> str {
     let t = rt.Types.of(p.program)
     let r = Reached { names: Set.new(), todo: [], all: false, own: [] }
-    for f in entries { for x in f.params { if x.ty is .Some(ty) { reach(mut r, ty) } else { r.all = true } } }
-    for e in 0..m.effects.len() { if c.effects.contains(e) { for o in m.effects[e].ops { if o.answer is .Some(ty) { reach(mut r, ty) } } } }
+    for f in entries {
+        for x in embed.params_of(f) { if x.ty is .Some(ty) { reach(mut r, ty) } else { r.all = true } }
+        for i in embed.instances_of(f) { reach(mut r, i) }
+    }
+    for e in 0..m.effects.len() {
+        if !c.effects.contains(e) { continue }
+        r.own = [a.name.clone() for a in m.effects[e].params]
+        // Without its type arguments (an entry needs an effect that includes this one), an answer can be of any type.
+        if !r.own.is_empty() && !r.names.contains(m.syms[m.effects[e].name]) { r.all = true }
+        for o in m.effects[e].ops { if o.answer is .Some(ty) { reach(mut r, ty) } }
+    }
+    r.own.clear()
     while (try r.todo.pop()).ok() is .Some(name) {
-        // A type parameter of an operation or an entry (`Box<T>.Get -> T`), which stands for any type.
-        if !is_built_in(name) && t.decls.lookup(name) is .None && t.errors.lookup(name) is .None && t.sets.lookup(name) is .None { r.all = true }
         if t.decls.lookup(name) is .Some(i) && t.program.decls[i] is .Type(d) {
             r.own = [a.name.clone() for a in d.params]
             match d.body {

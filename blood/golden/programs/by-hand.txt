@@ -261,3 +261,18 @@ fn sent() requires Net {
         ()
     })
 }
+
+=== host-types
+// What a host may give: a type parameter is no type of its name, a generic effect answers with its type argument, and no
+// host has a function.
+type Item =
+    | Milk
+    | Eggs
+effect Store<Item> =
+    | Load -> Item
+    | Swap(x: Item) -> List<Item>
+fn id<Item>(x: Item) -> Item { x }
+fn stored() -> Int requires Store<Int> { Store<Int>.Load + 1 }
+fn guessed() { Store<Option<Item>>.Swap(None) }
+fn both() requires { Store<Int>, Store<String> } { (Store<Int>.Load, Store<String>.Load) }
+fn never(f: fn(Int) -> Int) -> Int { 5 }

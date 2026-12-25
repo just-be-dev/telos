@@ -3,7 +3,7 @@
 namespace embed
 
 /// A function the host may call.
-struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str> }
+struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str>, instances: Vec<ast.Type> }
 
 /// A loaded program. Executions do not borrow it.
 pub struct Program {
@@ -43,7 +43,7 @@ pub fn Program.of_loaded(move m: rt.Machine, checked: ir.CheckedProgram) -> Prog
     m.heap.truncate(m.hp)
     let functions: Vec<Entry> = []
     for d in checked.program.decls {
-        if d is .Fn(f) && is_entry(f) { functions.push(Entry { name: f.name.name.clone(), params: f.params.clone(), requirements: checked.requirements_of(f.name.name) }) }
+        if d is .Fn(f) && is_entry(f) { functions.push(Entry { name: f.name.name.clone(), params: params_of(f), requirements: checked.requirements_of(f.name.name), instances: instances_of(f) }) }
     }
     Program { machine: move m, types: rt.Types.of(checked.program), functions: move functions, grantable: effects_of(checked) }
 }
@@ -70,6 +70,24 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
 
 /// Whether a host may call `f`: a function of the main file. One of an imported module has a linked name, `name@module`.
 pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.starts_with("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
+
+/// The parameters of `f` as its host sees them, for whom a type parameter of `f` is any type.
+pub fn params_of(f: ast.FnDecl) -> Vec<ast.Param> {
+    let out = f.params.clone()
+    for i in 0..out.len() { if out[i].ty is .Some(t) { out[i].ty = .Some(rt.substitute(t, f.type_params, [])) } }
+    out
+}
+
+/// The generic effects that `f` needs with their type arguments, such as `Store<Int>`.
+pub fn instances_of(f: ast.FnDecl) -> Vec<ast.Type> {
+    let out: Vec<ast.Type> = []
+    let .Some(r) = f.reqs else { return out }
+    let names = r.effects ?? []
+    for i in 0..names.len() {
+        if i < r.args.len() && !r.args[i].is_empty() { out.push(rt.substitute(ast.Type { kind: .Name { name: names[i].clone(), args: r.args[i].clone() }, span: r.span }, f.type_params, [])) }
+    }
+    out
+}
 
 /// `p`, which `m` has loaded, with only the functions, implementations and machines that a run of an entry can use.
 pub fn without_unused(m: rt.Machine, p: ir.CheckedProgram) -> ir.CheckedProgram {
@@ -209,7 +227,7 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
         fail e
     }
     Execution {
-        machine: move m, types: p.types.clone(), id: std.sync.next_unique_id(), granted: capabilities.clone(), pending: []
+        machine: move m, types: p.types.clone(), instances: p.functions[i].instances.clone(), id: std.sync.next_unique_id(), granted: capabilities.clone(), pending: []
         issued: 0, fresh: [], recording: false, withdrawn: [], retired: [], cancelled: [], causes: [], events: [], ended: false
     }
 }
