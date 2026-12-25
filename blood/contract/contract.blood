@@ -48,42 +48,34 @@ pub struct Origins {
 }
 
 /// The origins of a linked module graph: every module's declarations and the modules' ids in
-/// dependency order. A name that is not listed is the implementation's.
+/// dependency order, the entry last.
 pub fn Origins.linked(declarations: Vec<Declaration>, ids: Vec<str>) -> Origins {
     let by_name: Map<str, Declaration> = Map.new()
-    let entry: str = ""
-    for d in declarations {
-        if d.role == Role.Entry { entry = d.module.clone() }
-        by_name.insert(d.linked.clone(), d.clone())
-    }
+    for d in declarations { by_name.insert(d.linked.clone(), d.clone()) }
+    let entry = ids[ids.len() - 1].clone()
     let modules: Vec<ModuleRole> = []
     for id in ids {
-        let role: Role = .Import
-        let found = false
-        for d in declarations { if !found && d.module == id {
-            role = d.role
-            found = true
-        } }
-        let seen = false
-        for m in modules { if m.id == id { seen = true } }
-        if !seen { modules.push(ModuleRole { id: id.clone(), role }) }
-    }
-    // The entry module comes last in dependency order; list it first.
-    modules.sort_by { a, b => a.role.rank().cmp(b.role.rank()) }
-    if entry.is_empty() { entry = if !modules.is_empty() && modules[0].role == Role.Entry { modules[0].id.clone() } else { "main" } }
-    let listed = false
-    for m in modules { if m.id == entry { listed = true } }
-    if !listed {
-        let all: Vec<ModuleRole> = [ModuleRole { id: entry.clone(), role: .Entry }]
-        for m in modules { all.push(m.clone()) }
-        modules = move all
+        if modules.any({ m => m.id == id }) { continue }
+        let builtin = declarations.any({ d => d.module == id && d.role == Role.Builtin })
+        modules.push(ModuleRole { id: id.clone(), role: if id == entry { .Entry } else if builtin { .Builtin } else { .Import } })
     }
     Origins { entry, modules, by_name }
 }
 
+/// A name that is not listed is the implementation's, or the checker asks a library module for it that the program does not
+/// import (`Equal@std/equal`).
 fn Origins.of(o: Origins, name: str) -> Declaration {
     if o.by_name.lookup(name) is .Some(d) { return d }
-    Declaration { linked: name.clone(), name: name.clone(), module: BUILTIN_MODULE, role: .Builtin, visibility: .Public { span: core.Span {} } }
+    let own = name.clone()
+    let module: str = BUILTIN_MODULE.clone()
+    let role: Role = .Builtin
+    let i = name.find("@") ?? name.len()
+    if i < name.len() {
+        own = name[0..i].clone()
+        module = name[i + 1..name.len()].clone()
+        role = .Import
+    }
+    Declaration { linked: name.clone(), name: own, module, role, visibility: .Public { span: core.Span {} } }
 }
 
 pub enum ContractError {
@@ -111,8 +103,14 @@ pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) 
         shown.push(entry_json(n, s, origins))
     } }
     r.close(report.interfaces, origins)
+    let roles = origins.modules.clone()
+    for name in r.effects {
+        let o = origins.of(name)
+        if o.role == Role.Import && !roles.any({ m => m.id == o.module }) { roles.push(ModuleRole { id: o.module, role: .Import }) }
+    }
+    roles.sort_by { a, b => a.role.rank().cmp(b.role.rank()) }
     let modules: Vec<Json> = []
-    for m in origins.modules { modules.push(.Object([field("id", .Str(m.id.clone())), field("role", .Str(m.role.name()))])) }
+    for m in roles { modules.push(.Object([field("id", .Str(m.id.clone())), field("role", .Str(m.role.name()))])) }
     let effects: Vec<JsonField> = []
     for n in r.effects { effects.push(field(n, effect_json(n, report.interfaces, origins))) }
     let types: Vec<JsonField> = []

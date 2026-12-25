@@ -9,7 +9,7 @@ test "pretty is indented and escaped" {
     assert long.pretty().starts_with("[\n  0,\n  1,")
 }
 
-test "the entry module is listed first and unknown names are built in" {
+test "the last module is the entry and unknown names are built in" {
     let at = core.Span {}
     let names: Vec<Declaration> = [
         Declaration { linked: "f@lib", name: "f", module: "lib", role: .Import, visibility: .Public { span: at } }
@@ -17,7 +17,7 @@ test "the entry module is listed first and unknown names are built in" {
     ]
     let o = Origins.linked(names, ["lib", "app"])
     assert o.entry == "app"
-    assert o.modules[0].id == "app"
     assert o.of("f@lib").name == "f"
     assert o.of("Wait").module == BUILTIN_MODULE
+    assert o.of("Equal@std/equal").name == "Equal" && o.of("Equal@std/equal").module == "std/equal"
 }

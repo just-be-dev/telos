@@ -98,7 +98,9 @@ Each declaration also carries:
 | `module`     | the module id; `telos` for the implementation's own declarations (`Wait`, `Iterate`, `File`) |
 | `visibility` | `public`, `private` or `opaque` (`pub opaque type`)                                          |
 
-`modules[].role` is `entry`, `import` or `builtin` (`std/...`).
+`modules[].role` is `entry`, `import` or `builtin`. Only `std/module` is `builtin`, the other library
+modules are imports. A library module that the checker asks without an import, such as `std/equal`
+for `==`, is listed when an entry reaches it.
 
 ### Types
 
