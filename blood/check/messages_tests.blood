@@ -81,6 +81,9 @@ t:5:13: error[requirements]: This implementation of Show needs Show<T>, which it
     help: write `requires { Show<T> }`, or handle Show inside it
 
 """
+    // Never its own effect for the type it is for, which would not end.
+    let own = explained("effect Show<T> = show(value: T) -> String\nimpl<S, R> Show<(S, fn(S) -> Int requires R)> requires {} {\n    show((x, f)) => Show.show(x)\n}\n")
+    assert own.contains("This implementation of Show needs Show,") && !own.contains("help:")
     // One with a name is installed where its needs show, so it infers them.
     assert with_effects("effect Greet = | Hi -> String\nimpl Loud for Greet { Hi => {\n    Log.Write(\"a\")\n    \"a\"\n} }\n") == ""
 }
