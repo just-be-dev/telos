@@ -132,6 +132,9 @@ intended change.
         (completions, row decisions and widths are kept whole)
 ```
 
+The elaborated tree has an inferred `requires` clause written out where a generic effect is in it,
+so that a host's answers can be checked against the effect's type arguments.
+
 The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blood`.
 
 - A runtime reads exactly one format version, `ir.FORMAT_VERSION`.

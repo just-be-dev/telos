@@ -192,3 +192,48 @@ test "fixed-width integers are held to their ranges wherever a value crosses" {
     assert answered(mut x, 0, HostValue.int(255)) == "ok"
     assert next(mut x) == "done 255"
 }
+
+const GENERIC: str = """
+type Item =
+    | Milk
+    | Eggs
+type A =
+    | X
+effect Store<Item> =
+    | Load -> Item
+effect Clock =
+    | Now -> Int
+fn id<A>(x: A) -> A { x }
+fn written() -> Int requires Store<Int> { Store<Int>.Load }
+fn inferred() { (Store<Result<List<Item>, Down>>.Load, Clock.Now) }
+fn several() -> (Int, String) requires { Store<Int>, Store<String> } { (Store<Int>.Load, Store<String>.Load) }
+fn any<Item>() -> Item requires Store<Item> { Store<Item>.Load }
+fn never(f: fn(Int) -> Int) -> Int { 5 }
+fn many(fs: List<fn() -> Int>) -> Int { 5 }
+fn live(c: Clock) -> Int { 5 }
+error Down
+"""
+
+/// What `entry` asks first, answered with `wrong` and then `right`.
+fn asked(p: Program, entry: str, wrong: HostValue, right: HostValue) -> str {
+    let x = p.start(entry, [], ["Clock", "Store"], no_limits()) catch { e => return e.message() }
+    let _ = next(mut x)
+    corrected(mut x, 0, wrong, right)
+}
+
+test "a type parameter is not the type of its name" {
+    let p = program(GENERIC)?
+    assert told_by(p, "id", HostValue.int(5)) == "5"
+    assert asked(p, "written", variant("Item", "Milk", []), HostValue.int(5)) == "Expected Int for answer to Store.Load, got Milk; ok; done 5"
+}
+
+test "an answer has the type that the entry needs a generic effect for" {
+    let p = program(GENERIC)?
+    let milk = HostValue.ok(.List([variant("Item", "Milk", [])]))
+    assert asked(p, "inferred", HostValue.ok(.List([HostValue.int(1)])), milk) == "Expected Item for answer to Store.Load, got 1; ok; suspended 0 Clock.Now @1"
+    // The request doesn't say which of the two it is for.
+    assert asked(p, "several", .Unit, HostValue.int(1)) == "Expected Int for answer to Store.Load, got (); ok; suspended 0 Store.Load @1"
+    let x = p.start("any", [], ["Store"], no_limits())?
+    let _ = next(mut x)
+    assert answered(mut x, 0, HostValue.string("x")) == "ok" && next(mut x) == "done \"x\""
+}

@@ -18,6 +18,8 @@ struct Waiting {
 pub struct Execution {
     priv machine: rt.Machine
     priv types: rt.Types
+    /// The generic effects the entry needs, with their type arguments.
+    priv instances: Vec<ast.Type>
     /// Tells this execution's tokens from another's.
     priv id: u64
     priv granted: Vec<str>
@@ -185,9 +187,19 @@ fn Execution.check_answer(mut x: Execution, i: u64, answer: HostValue) -> u64 fa
     let v = word_of(mut x.machine, x.types, answer) catch { rt.Refused { message } => fail host(message) }
     // The declarations are followed for the program's effects; the prelude `Wait` gets the runtime's
     // own check.
-    let ok = try rt.conforms(x.machine, x.types, ty, v, what, x.types.effects.contains(effect))
-    if ok is .Err(e) { fail host(e.message) }
-    v
+    let deep = x.types.effects.contains(effect)
+    // A request does not say which it is for, if the entry needs the effect for several types.
+    let given = [args.clone() for t in x.instances if t.kind is .Name { name, args } && name.name == effect]
+    if given.is_empty() { given.push([]) }
+    let refused: Option<str> = .None
+    for args in given {
+        let at: Option<ast.Type> = if ty is .Some(t) { .Some(rt.substitute(t, x.machine.effects[x.pending[i].effect].params, args)) } else { .None }
+        match (try rt.conforms(x.machine, x.types, at, v, what, deep)) {
+            .Ok(_) => return v
+            .Err(e) => if refused.is_none() { refused = .Some(e.message.clone()) }
+        }
+    }
+    fail host(refused ?? "")
 }
 
 fn Execution.drop_pending(mut x: Execution, index: u64) { x.pending.retain { w => w.index != index } }

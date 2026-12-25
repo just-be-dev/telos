@@ -124,7 +124,7 @@ fn lower_incoming(mut m: Machine, lw: Lowerer, effect: str, slot: u64, span: cor
     let s = sym(mut m, effect)
     let .Some(e) = find_effect(lw, s) else { return emit_const(mut m, UNIT, span) }
     let named: u64 = if slot == 0 { s } else { sym(mut m, "$effect#slot$slot") }
-    let copy = EffectDef { name: s, ops: m.effects[e].ops.clone(), includes: m.effects[e].includes.clone(), host_only: true, prelude_wait: m.effects[e].prelude_wait }
+    let copy = EffectDef { name: s, params: m.effects[e].params.clone(), ops: m.effects[e].ops.clone(), includes: m.effects[e].includes.clone(), host_only: true, prelude_wait: m.effects[e].prelude_wait }
     m.effects.push(move copy)
     emit2(mut m, N_INCOMING, span, m.effects.len() - 1, named)
 }

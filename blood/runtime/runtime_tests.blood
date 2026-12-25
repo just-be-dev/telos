@@ -196,3 +196,9 @@ test "an actor says which implementation it can't run" {
     let said = finish(mut m, std.u64.MAX)
     assert(said.contains("impl Explicit has an explicit continuation or completion clause"))
 }
+
+test "a later type parameter hides an earlier one of the same name" {
+    let x = ast.Ident { name: "X", span: core.Span {} }
+    let types: Vec<ast.Type> = [ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span: core.Span {} }, args: [] }, span: core.Span {} } for name in ["X", "Int", "String"]]
+    assert show_type(substitute(types[0], [x.clone(), x.clone()], [types[1].clone(), types[2].clone()])) == "String"
+}
