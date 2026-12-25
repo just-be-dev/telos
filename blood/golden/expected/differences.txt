@@ -31,7 +31,7 @@ check: verified
   wrap: fn(List<'a>, fn(List<'a>) -> List<List<'a>>) -> List<List<'a>>
 signatures 5feb7cd7f28b
 format same
-artifact v5 4884 d28dcb846efb
+artifact v5 4933 064edc2ef88a
 contract ce6a375a6a91
 bindings refused 8d34113c799b refused
 > {"call":"go","args":[{"int":"3"}],"grant":["Store"]}
@@ -55,9 +55,9 @@ bindings refused 8d34113c799b refused
 > {"call":"store_and_get","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Store"]}
 < {"suspended":{"args":[],"effect":"Store","op":"Get"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"list":[{"int":"3"},{"int":"0"}]}],"effect":"Store","op":"Put"}}
+< {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"resume":"unit"}
-< "unit" ()
+< {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"call":"store_and_get","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Store"]}
 < {"suspended":{"args":[],"effect":"Store","op":"Get"}}
 > {"cancel":true}
@@ -65,15 +65,15 @@ bindings refused 8d34113c799b refused
 > {"call":"store_and_get","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Store"]}
 < {"suspended":{"args":[],"effect":"Store","op":"Get"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"list":[{"int":"0"},{"int":"1"}]}],"effect":"Store","op":"Put"}}
+< {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"resume":"unit"}
-< "unit" ()
+< {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"call":"store_and_get","args":[{"list":[]}],"grant":["Store"]}
 < {"suspended":{"args":[],"effect":"Store","op":"Get"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"list":[]}],"effect":"Store","op":"Put"}}
+< {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"resume":"unit"}
-< "unit" ()
+< {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"call":"swaps","args":[],"grant":["Swapping"]}
 < {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run"}}
 > {"resume":"unit"}
@@ -1406,7 +1406,7 @@ check: verified
   tasks: fn() -> Int
 signatures 35e06687aa9e
 format same
-artifact v5 5127 354be4442d0e
+artifact v5 5166 c6f3d7ee5815
 contract 69965818741d
 bindings 9b820f0ca8cc e71bf39272e7 69e74f71c1d2
 > {"call":"functions","args":[]}
@@ -1428,11 +1428,11 @@ bindings 9b820f0ca8cc e71bf39272e7 69e74f71c1d2
 > {"call":"length","args":[{"string":""}],"grant":["Module"]}
 < {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load"}}
 > {"resume":{"ok":"unit"}}
-< {"failed":{"code":"type-mismatch","kind":"runtime","message":"String.scalars expects a String, got ()","span":[1001,1002]}}
+< {"failed":{"code":"host","kind":"host","message":"Expected String for answer to Module.Load, got ()","span":null}}
 > {"call":"length","args":[{"string":"a é\n"}],"grant":["Module"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load"}}
 > {"resume":{"ok":"unit"}}
-< {"failed":{"code":"type-mismatch","kind":"runtime","message":"String.scalars expects a String, got ()","span":[1001,1002]}}
+< {"failed":{"code":"host","kind":"host","message":"Expected String for answer to Module.Load, got ()","span":null}}
 > {"call":"loops","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
 < {"int":"9"} 9
 > {"call":"loops","args":[{"list":[{"int":"0"},{"int":"1"}]}]}

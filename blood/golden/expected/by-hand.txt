@@ -484,3 +484,42 @@ bindings 0fcded54a98b 0625c7ce0fbc 2bbe80b924e8
 < {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
 > {"answer":2,"with":"unit","budget":3}
 < {"cancelled":true}
+=== host-types
+parse 24efe8f5daed fade746735e3
+check: verified
+  both: fn() -> (Int, String)
+  guessed: fn() -> List<Item?>
+  id: fn('a) -> 'a
+  never: fn(fn(Int) -> Int) -> Int
+  stored: fn() -> Int
+signatures 69dd1e63126c
+format 69ea17a9aaa3
+artifact v5 1414 26104959f726
+contract 7e1483eda219
+bindings refused f2eb51ae6992 7b55915c5fcb
+> {"call":"id","args":[{"int":"5"}]}
+< {"int":"5"} 5
+> {"call":"stored","args":[],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Load"}}
+> {"resume":{"variant":{"family":"Item","tag":"Milk","fields":[]}}}
+< {"failed":{"code":"host","kind":"host","message":"Expected Int for answer to Store.Load, got Milk","span":null}}
+> {"resume":{"int":"5"}}
+< {"int":"6"} 6
+> {"call":"guessed","args":[],"grant":["Store"]}
+< {"suspended":{"args":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"effect":"Store","op":"Swap"}}
+> {"resume":{"list":[{"int":"5"}]}}
+< {"failed":{"code":"host","kind":"host","message":"Expected Option<Item> for answer to Store.Swap, got 5","span":null}}
+> {"resume":{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"5"}]}}]}}
+< {"failed":{"code":"host","kind":"host","message":"Expected Item for answer to Store.Swap, got 5","span":null}}
+> {"resume":{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Item","tag":"Milk","fields":[]}}]}}]}}
+< {"list":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Item","fields":[],"tag":"Milk"}}],"tag":"Some"}}]} [Some(Milk)]
+> {"call":"both","args":[],"grant":["Store"]}
+< {"suspended":{"args":[],"effect":"Store","op":"Load"}}
+> {"resume":"unit"}
+< {"failed":{"code":"host","kind":"host","message":"Expected Int for answer to Store.Load, got ()","span":null}}
+> {"resume":{"int":"5"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Load"}}
+> {"resume":{"string":"a"}}
+< {"tuple":[{"int":"5"},{"string":"a"}]} (5, \"a\")
+> {"call":"never","args":[{"int":"5"}]}
+< {"failed":{"code":"host","kind":"host","message":"Expected fn(Int) -> Int for argument f of never, got 5","span":null}}
