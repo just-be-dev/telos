@@ -37,6 +37,8 @@ telos workflow cancel DIR ID
 telos help | --version
 ```
 
+`-h` and `--help` are `help`, and `-V` is `--version`.
+
 `FILE` is a path, or `-` for standard input (diagnostics then name `<stdin>`).
 Imports resolve against the directory of `FILE` (`main.telos` and `./main.telos` both
 mean the working directory) and cannot leave it; standard input resolves against the
@@ -123,7 +125,7 @@ their [`std/test`](../lib/std/README.md) suites. `-k TEXT` runs the cases with `
 `SUITE > CASE`, and `--update` rewrites a file's `// expect-error` comments to the errors
 it gives. A test file is a main file, so an `impl Clock` without a name in it is the `Clock` of all its cases,
 also in the modules it imports. **`repl`** evaluates expressions and keeps definitions, in the terminal; `-e`
-evaluates one expression and `--type` shows its type. **`debug`** goes through a run statement by
+(`--eval`) evaluates one expression and `-t` (`--type`) shows its type. **`debug`** goes through a run statement by
 statement, forward and back ([docs/debugging.md](debugging.md)). With `--replay` it goes through a run
 that another host recorded ([docs/devtools.md](devtools.md)).
 
@@ -284,6 +286,9 @@ telos workflow start runs trip-1 trip.telos '"JFK-LIS"' '"Lisbon"'
 telos workflow answer runs trip-1/0/0 'Ok("ticket-1")'
 # ask trip-1/0/1 Hotels.Reserve("Lisbon")
 ```
+
+`--at SECONDS`, after the name of the command and before `DIR`, gives any of them another time than the clock's, as a Unix time:
+`telos workflow tick --at 1800000000 runs`.
 
 A command prints what the run waits for now, or how it ended, one line each:
 
