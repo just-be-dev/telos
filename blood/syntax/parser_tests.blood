@@ -50,6 +50,10 @@ test "spans start at the base of the options" {
     if failed is .Err(d) { assert d.span == Option.Some(core.Span.new(112, 118)) }
 }
 
+test "a star before given forwards the call" {
+    assert dumped("fn f() { w()* given Q }")?.contains("(given @1:15 (forward @1:13 (call @1:11 (var w @1:10))) (var Q @1:21) -)")
+}
+
 test "requires forms are distinguished" {
     let program = parse(src("fn a() { 1 }\nfn b() requires _ { 1 }\nfn c() requires {} { 1 }")?)?
     let seen: Vec<str> = []

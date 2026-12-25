@@ -245,6 +245,45 @@ fn f() { work()* }
             (arguments)))))))
 
 ================================================================================
+A star before the word given forwards, and before another name multiplies
+================================================================================
+
+fn f() { work()* given Quiet }
+fn g() { 2 * given_half }
+fn h() { 2 * _half }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (given_expression
+          (postfix_expression
+            (call_expression
+              (identifier)
+              (arguments)))
+          (type_identifier)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (binary_expression
+          (integer)
+          (identifier)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (binary_expression
+          (integer)
+          (identifier))))))
+
+================================================================================
 Guarded transfers
 ================================================================================
 
