@@ -1,5 +1,9 @@
 # Actors in the language (a prototype)
 
+> **This is the first sketch, kept for its trials.** Actors are in the compiler now: [#205](https://github.com/just-be-dev/telos/pull/205) has
+> the declaration with one `state` value (`state: { lines: List<String> } = { lines: [] }`, and a `mut` isn't saved), and
+> [#206](https://github.com/just-be-dev/telos/pull/206) runs them as Durable Objects. Where this page says something else, like `temp`, they're right.
+
 This isn't meant for main. `expand.mjs` rewrites `actor` declarations into the Telos of today, so the examples run on the
 compiler as it is. `actors.ts` is the host side, the same for a Durable Object and for a page.
 
