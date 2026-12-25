@@ -195,6 +195,7 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
             return .Unknown
         }
         let ok = c.resolve(args[0])
+        if args.len() == 2 && args[1].kind is .Hole && c.infers_errors { return ty_result(ok, c.store.open_row()) }
         let names: Vec<str> = []
         if args.len() == 2 { c.visit_error_set(args[1], mut names) }
         return ty_result(ok, c.store.row(names, true))
@@ -239,6 +240,7 @@ fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
             }
             c.error(ERROR_TYPE_POSITION, "The error set of a Result names declared errors; ${name.name} is not an error", c.type_at(t.span))
         }
+        .Hole => c.error(ERROR_TYPE_POSITION, "Name the errors here; `_` infers them only alone, and only for a function, a closure or a `let`", c.type_at(t.span))
         _ => c.error(ERROR_TYPE_POSITION, "The error set of a Result names declared errors; this type is not an error", c.type_at(t.span))
     }
 }

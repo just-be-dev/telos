@@ -295,7 +295,11 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     c.push_req_frame(h.deps)
     c.setup(d.init, h.fails)
     let state: Ty = .State(name.clone())
-    if d.state is .Type(t) { state = c.resolve_at(d.span, t) }
+    if d.state is .Type(t) {
+        c.infers_errors = false
+        state = c.resolve_at(d.span, t)
+        c.infers_errors = true
+    }
     let ctors = c.base.clone()
     let states: Vec<str> = []
     if d.state is .Cases(cases) {
