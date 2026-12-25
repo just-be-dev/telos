@@ -192,16 +192,10 @@ fn write_type(t: ast.Type, mut out: str) {
                 out.push(" -> ")
                 write_type(r.view(), mut out)
             }
-            if reqs is .Some(q) { if q.effects is .Some(effects) {
-                out.push(" requires ")
-                let names: Vec<str> = []
-                for e in effects { names.push(e.name.clone()) }
-                if names.is_empty() { out.push("{}") } else if names.len() == 1 { out.push(names[0]) } else {
-                    out.push("{ ")
-                    out.push(std.text.join(names, ", "))
-                    out.push(" }")
-                }
-            } }
+            if reqs is .Some(q) && q.effects.is_some() {
+                let items = written_row(q)
+                out.push(if items.len() == 1 && q.spreads.is_empty() { " requires ${items[0]}" } else if items.is_empty() { " requires {}" } else { " requires { ${std.text.join(items, ", ")} }" })
+            }
         }
         .Spread(name) => {
             out.push("..")
@@ -215,4 +209,16 @@ fn write_type(t: ast.Type, mut out: str) {
             }
         }
     }
+}
+
+/// What a `requires` clause lists, each item as written.
+fn written_row(q: ast.Requires) -> Vec<str> {
+    let items: Vec<str> = []
+    if q.effects is .Some(effects) { for i in 0..effects.len() {
+        let name = written_type(ast.Type { kind: .Name { name: effects[i].clone(), args: if i < q.args.len() { q.args[i].clone() } else { [] } }, span: q.span })
+        let bound: Option<ast.Ident> = if i < q.bindings.len() { q.bindings[i].clone() } else { .None }
+        items.push(if bound is .Some(b) { "${b.name}: $name" } else { name })
+    } }
+    for s in q.spreads { items.push("..${s.name}") }
+    items
 }

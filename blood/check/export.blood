@@ -93,11 +93,12 @@ fn decl_params_of(d: ast.Decl) -> Vec<ast.Param> {
     }
 }
 
-/// The names a written `requires` bounds the row to (Rust: `Requires::bound`), as text.
-fn written_bound(r: Option<ast.Requires>) -> Option<Vec<str>> {
+/// The effects a written `requires` bounds the row to (Rust: `Requires::bound`), as text. One of the type parameters
+/// `params` stands for effects, but is none that a host can provide.
+fn written_bound(r: Option<ast.Requires>, params: Vec<ast.Ident>) -> Option<Vec<str>> {
     if r is .Some(q) { if q.effects is .Some(all) {
         let out: Vec<str> = []
-        for n in all { out.push(n.name.clone()) }
+        for n in all { if !params.any({ q => q.name == n.name }) { out.push(n.name.clone()) } }
         return .Some(out)
     } }
     .None
@@ -127,12 +128,12 @@ fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     }
     match d {
         .Fn(f) => {
-            out.declared = written_bound(f.reqs)
+            out.declared = written_bound(f.reqs, f.type_params)
             out.written_result = opt_written(f.ret)
         }
         .Machine(m) => {
             out.kind = .Machine
-            out.declared = written_bound(m.reqs)
+            out.declared = written_bound(m.reqs, [])
         }
         _ => { out.kind = .Implementation }
     }

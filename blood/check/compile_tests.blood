@@ -49,3 +49,12 @@ test "a contextual constructor is written with its owner" {
     syntax.visit_expressions(mut t.program) { e => if e.kind is .TypePath(_, owner) { if owner == "Size" { found = true } } }
     assert found
 }
+
+test "a written row keeps its type arguments and its rest" {
+    let t = tree_of("effect Ask<T> =\n    | Next -> T\nfn main<R>(f: fn() -> Int requires { Ask<Int>, Ask<String>, ..R }, g: fn() -> Int requires Ask<Int>, h: fn() -> Int requires {}) -> Int requires R { 1 }\n")
+    let .Some(s) = t.report.signatures.lookup("main") else {
+        assert false
+        return
+    }
+    assert std.text.join([f.written.clone() ?? "" for f in s.fields], "\n") == "fn() -> Int requires { Ask<Int>, Ask<String>, ..R }\nfn() -> Int requires Ask<Int>\nfn() -> Int requires {}"
+}

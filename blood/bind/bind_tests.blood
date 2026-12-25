@@ -118,6 +118,12 @@ test "a constructor may come from a union the contract does not hold" {
     assert text.contains("return $$t.variant(\"Shape\", \"Dot\", []);") && text.contains("case \"Shape Dot\": {")
 }
 
+test "an opaque type has no type parameters in TypeScript, where nothing says what they are" {
+    let sealed = "\"Sealed@box\":{\"name\":\"Sealed\",\"module\":\"box\",\"kind\":\"union\",\"type_params\":[\"A\"],\"alternatives\":null}"
+    let text = module_text(.TypeScript, document(entry("f", "\"result\":{\"kind\":\"named\",\"ref\":\"Sealed@box\",\"args\":[{\"kind\":\"int\"}]}"), "", sealed, ""))
+    assert text.contains("export type Sealed = $$t.Opaque<\"Sealed@box\">;") && text.contains("f(): Sealed;")
+}
+
 test "an effect's row as a type argument has no host value" {
     let effect = "\"P\":{\"name\":\"P\",\"module\":\"m\",\"type_params\":[\"F\"],\"keys\":1,\"includes\":[],\"operations\":[]}"
     let f = entry("f", INT).replace("\"requires\":[]", "\"requires\":[\"P\"]").replace("\"instances\":[]", "\"instances\":[{\"effect\":\"P\",\"args\":[{\"kind\":\"named\",\"ref\":\"Store\",\"args\":[]}]}]")

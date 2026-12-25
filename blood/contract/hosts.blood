@@ -32,7 +32,7 @@ pub fn placements(report: check.CheckReport, origins: Origins, entries: Vec<str>
     let out: Vec<Placement> = []
     for n in selected_entries(report, origins, entries)? { if report.signatures.lookup(n) is .Some(s) {
         let row = check.host_requirements(s)
-        let p = Placement { entry: n.clone(), fits: [], lacks: [], unsupported: unsupported(s) }
+        let p = Placement { entry: n.clone(), fits: [], lacks: [], unsupported: unsupported(s, report.interfaces, origins) }
         for h in hosts {
             let effects = [e.clone() for e in row if !check.list_has(h.effects, e)]
             if effects.is_empty() { p.fits.push(h.name.clone()) } else { p.lacks.push(Lack { host: h.name.clone(), effects }) }

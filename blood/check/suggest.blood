@@ -27,12 +27,7 @@ struct Clause {
 
 /// `q` with `more` after the effects it lists.
 fn write_requires(q: ast.Requires, more: Vec<str>) -> str {
-    let items: Vec<str> = []
-    if q.effects is .Some(effects) { for i in 0..effects.len() {
-        let name = written_type(ast.Type { kind: .Name { name: effects[i].clone(), args: if i < q.args.len() { q.args[i].clone() } else { [] } }, span: q.span })
-        let bound: Option<ast.Ident> = if i < q.bindings.len() { q.bindings[i].clone() } else { .None }
-        items.push(if bound is .Some(b) { "${b.name}: $name" } else { name })
-    } }
+    let items = written_row(ast.Requires { spreads: [], ..q.clone() })
     for m in more { items.push(m.clone()) }
     for s in q.spreads { items.push("..${s.name}") }
     if items.is_empty() { "requires {}" } else { "requires { ${std.text.join(items, ", ")} }" }

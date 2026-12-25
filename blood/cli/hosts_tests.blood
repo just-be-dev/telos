@@ -133,3 +133,39 @@ test "a host fits exactly when a run granted its effects starts" {
         }
     }
 }
+
+/// The contract of `text`, one line for each `part` of it.
+fn described(text: str, part: str) -> str {
+    let c = checked(text) ?? return "refused"
+    let made = contract.contract(c.report, c.origins, []) ?? return "no contract"
+    let .Object(fields) = made else { return "" }
+    std.text.join([f.value.pretty().trim().clone() for f in fields if f.key == part], "\n")
+}
+
+test "a file without declarations of its own is the entry module" {
+    for text in ["", "import std/option {is_some}\n", "pub import std/option {is_some}\n"] {
+        assert described(text, "module") == "\"main\""
+        assert described(text, "modules").contains("{ \"id\": \"main\", \"role\": \"entry\" }")
+        assert described(text, "modules").contains("{ \"id\": \"std/option\", \"role\": \"import\" }") == !text.is_empty()
+    }
+}
+
+test "an effect that the checker asks of the library is that module's, imported or not" {
+    let same = "fn same<T>(x: T, y: T) { x == y }\n"
+    for part in ["effects", "modules"] { assert described(same, part) == described("import std/equal {Equal}\n$same", part) }
+    assert described(same, "effects").contains("\"name\": \"Equal\"") && described(same, "effects").contains("\"module\": \"std/equal\"")
+}
+
+test "a function inside a union or an error has no host value either" {
+    let text = "type Job =\n    | Do(fn() -> Int)\n    | Then(Job, Job)\nerror Bad(cb: fn() -> Int)\nfn f(j: List<Job>) -> Int { 1 }\nfn g(r: Result<Int, Bad>) -> Int { 1 }\nfn h(j: Job?) -> Int { 1 }\n"
+    let c = checked(text)?
+    let found = [std.text.join(p.unsupported, ";") for p in contract.placements(c.report, c.origins, [], [])?]
+    assert std.text.join(found, "\n") == "parameter j: a function in Job has no host value\nparameter r: a function in Bad has no host value\nparameter j: a function in Job has no host value"
+}
+
+test "a type parameter in a row is no effect that a host provides" {
+    let text = "fn keep<R>(n: Int) -> Int requires R { n + 1 }\neffect Log =\n    | Put(s: String) -> ()\nfn put<R>(n: Int) -> () requires { Log, ..R } { Log.Put(\"\") }\n"
+    let c = checked(text)?
+    assert std.text.join([std.text.join(s.requirements, " ") for s in [embed.Program.from_checked(check.compile(c.program, c.report))?.signature(e)? for e in ["keep", "put"]]], ";") == ";Log"
+    assert described(text, "effects").contains("\"Log\"") && !described(text, "effects").contains("\"R\"")
+}

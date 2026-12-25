@@ -98,7 +98,9 @@ Each declaration also carries:
 | `module`     | the module id; `telos` for the implementation's own declarations (`Wait`, `Iterate`, `File`) |
 | `visibility` | `public`, `private` or `opaque` (`pub opaque type`)                                          |
 
-`modules[].role` is `entry`, `import` or `builtin` (`std/...`).
+`modules[].role` is `entry`, `import` or `builtin`. Only `std/module` is `builtin`, the other library
+modules are imports. A library module that the checker asks without an import, such as `std/equal`
+for `==`, is listed when an entry reaches it.
 
 ### Types
 
@@ -151,14 +153,16 @@ string.
 
 - `requires`: the effects the host grants to start the entry, as
   `Program#signature` reports them: the written row in its order (`row: "declared"`)
-  or the inferred row sorted (`row: "inferred"`).
+  or the inferred row sorted (`row: "inferred"`). A type parameter in a written row
+  (`requires R`) is not listed: it stands for the effects of callbacks.
 - `instances`: the type arguments of each generic effect in the row
   (`requires Store<Sku, Int>`, or exported by inference).
 - `callback_params`: parameter indexes whose callbacks' requirements become the
   call's (the row is polymorphic in them).
 - `start`: `call` for an entry with no requirements (`Program#call`), else `start`.
 - `unsupported`: why a host cannot call the entry with host values, one reason per
-  parameter (a function, handler, capability or view parameter has no host value).
+  parameter (a function, handler, capability or view has no host value, nor has a union
+  or an error with one inside).
   Empty for an ordinary entry. Generators skip or flag such entries rather than guess.
 
 Entries are the functions of the entry module, private ones included (a host may
