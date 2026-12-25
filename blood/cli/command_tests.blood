@@ -315,3 +315,68 @@ a.telos: 0 passed, 1 failed, 0 skipped, 1 total
 """
     }
 }
+
+test "a host and a grant name an effect alike" {
+    let util = "pub effect Log = Say(text: String) -> Int\npub fn hi() -> Int requires Log { Log.Say(\"x\") }\n"
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("d/a/b/util.telos", util)?
+        put("d/m.telos", "import a/b/util\nfn main() -> Int { util.hi() }\n")?
+        for name in ["a/b/util.Log", "util.Log"] {
+            assert printed(["inspect", "--host", "h=$name", "d/m.telos"]) == "0 main   h\n"
+            assert told(["run", "--grant", name.clone(), "d/m.telos"]).starts_with("5 ")
+        }
+        assert printed(["inspect", "--host", "h=b/util.Log", "d/m.telos"]) == "1 d/m.telos: note: host h provides b/util.Log, which this program does not declare\nmain   nowhere: h has no a/b/util.Log\n"
+        assert told(["run", "--grant", "b/util.Log", "d/m.telos"]).starts_with("64 ")
+    }
+}
+
+test "a file that can't be written is named" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        // Files in memory have no permissions, not even to be written.
+        put("a.telos", "fn main() { 1+2 }\n")?
+        assert told(["fmt", "--write", "a.telos"]) == "74 a.telos: error[write]: source is read-only\n"
+        assert told(["bind", "--target", "typescript", "--out", "a.telos", "a.telos"]) == "73 telos: a.telos: not a directory\n"
+    }
+}
+
+test "fmt says where the bracket that is still open is, as check does" {
+    provide { std.os.Libc } {
+        let files: Vec<(str, str)> = [("a.telos", "fn main() {\n  let p = (1, 2\n  p\n}\n")]
+        let said = "a.telos:3:3: error[syntax]: Expected ) but found 'p'\n    2:11  (  opened here\n"
+        assert play(files.clone(), ["fmt", "a.telos"], "").err == said
+        assert play(files, ["check", "a.telos"], "").out == "${said}a.telos: rejected\n"
+    }
+}
+
+test "--types gives an implementation without a name its header" {
+    let text = "effect Shape<T> = | area(value: T) -> Int\ntype Sq = | Sq(Int)\nimpl Shape<Sq> { area(Sq(n)) => n * n }\nimpl<T> Shape<List<T>> { area(xs) => 0 }\nimpl Flat for Shape<Int> { area(n) => n }\nfn main() -> Int { Shape.area(Sq(2)) }\n"
+    provide { std.os.Libc } { assert play([("a.telos", text)], ["check", "--types", "a.telos"], "").out == "  Flat: Flat for Shape\n  impl Shape<List<T>>\n  impl Shape<Sq>\n  main: fn() -> Int\na.telos: verified\n" }
+}
+
+test "a folder is not a file that compile would overwrite" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("folder/a.telos", "fn main() { 1 }\n")?
+        for file in ["folder/", "gone/", ".."] { assert told(["compile", file.clone()]).starts_with("1 $file: error[read]: ") }
+        for file in ["folder", "gone"] { assert told(["compile", "--standalone", file.clone()]).starts_with("1 $file: error[read]: ") }
+    }
+}
+
+/// Standard input and output are closed, as by `<&- >&-`.
+layer Closed: std.sys.Stdio {
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { fail std.sys.IoError { kind: .Other { code: std.os.EBADF }, path: "" } }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } { fail std.sys.IoError { kind: .Other { code: std.os.EBADF }, path: "" } }
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) {}
+    fn is_tty(fd: i32) -> bool { false }
+}
+
+test "a command whose output is closed does its work" {
+    let suite = "import std/test {Suite, expect_equal, suite, test}\npub fn tests() -> List<Suite> { [suite(\"s\", [test(\"t\") { expect_equal(1, WANTED) }])] }\n"
+    provide { Closed, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc, rt.Code.None } {
+        put("good.telos", suite.replace("WANTED", "1"))?
+        put("bad.telos", suite.replace("WANTED", "2"))?
+        assert run(argv(["check", "good.telos"])) == 0 && run(argv(["test", "good.telos"])) == 0
+        assert run(argv(["test", "bad.telos"])) == 1
+        assert run(argv(["repl", "-e", "1"])) == 0 && run(argv(["repl"])) == 0
+    }
+}

@@ -168,7 +168,7 @@ fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio, telos.
             fail telos.front.refusal(checked.name, "bind", "${target.name()}: ${e.message()}", status)
         }
         .Ok(bindings) => bindgen.plan(r.out, target, c, options, bindings) catch {
-            bindgen.PlanError.NotADirectory => fail telos.front.Stop { text: "telos: ${r.out}: ${r.out} is not a directory\n", status: telos.front.CONFLICT }
+            bindgen.PlanError.NotADirectory => fail telos.front.Stop { text: "telos: ${r.out}: not a directory\n", status: telos.front.CONFLICT }
             bindgen.PlanError.Io(e) => fail telos.front.Stop { text: "telos: ${r.out}: ${telos.load.io_reason(e)}\n", status: telos.front.CONFLICT }
         }
     }

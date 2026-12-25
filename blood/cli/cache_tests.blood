@@ -120,5 +120,5 @@ test "where the folder is" {
         let env = std.sys.EnvMap.from([("TELOS_CACHE", c.0.clone()), ("XDG_CACHE_HOME", c.1.clone()), ("HOME", c.2.clone())])?
         provide { std.sys.Env.Fixed(move env) } { assert (folder() ?? "") == c.3 }
     }
-    assert parent_of("/a/b") == "/a" && parent_of("/a") == "/" && parent_of("/") == "/" && parent_of("a") == "."
+    assert parent_of("/a/b") == "/a" && parent_of("/a") == "/" && parent_of("/") == "/" && parent_of("a") == "." && parent_of("/a/b/") == "/a" && parent_of("/a//") == "/"
 }

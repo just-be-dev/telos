@@ -30,6 +30,12 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
 /// What one file came to, and the modules it linked, if it did. A syntax or read error counts as rejected.
 struct Came { status: check.Status, linked: Option<modules.Linked> = .None, warned: bool = false }
 
+/// `name: type`. An implementation without a name has only its effect: `impl Shape<Circle>`.
+fn typed(p: ast.Program, t: check.DeclType) -> str {
+    if t.name.starts_with("impl ") { for d in p.decls { if d is .Impl(i) && i.name.name == t.name { return "impl ${check.written_type(ast.Type { kind: .Name { name: i.effect.clone(), args: i.effect_args.clone() }, span: i.span })}" } } }
+    "${t.name}: ${t.ty}"
+}
+
 /// Check one file; `out` gets the lines to print, and `files` what was read.
 fn check_file(file: str, types: bool, mut out: str, mut files: watch.Files) -> check.Status needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } {
     report(file, try telos.load.load_noting(file, mut files), types, telos.front.Screen.shown(1), mut out).status
@@ -61,7 +67,7 @@ fn report(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, t
                 let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
                 let report = check.verify(program).report.clone()
                 for d in report.diagnostics { out.push("${shown.linked(linked, d)}\n") }
-                if types { for t in report.types { out.push("  ${linked.source_names(t.name, .None)}: ${linked.source_names(t.ty, .None)}\n") } }
+                if types { for t in report.types { out.push("  ${linked.source_names(typed(program, t), .None)}\n") } }
                 out.push(shown.verdict(linked.sources.entry_name(), report.status.as_str(), report.diagnostics))
                 Came { status: report.status, linked: .Some(move linked), warned: !report.diagnostics.is_empty() }
             }

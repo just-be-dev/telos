@@ -91,7 +91,7 @@ fn Worker.run_id(w: Worker) -> str { if w.part.number == 1 { w.id.clone() } else
 
 /// `Wait` may be asked again after a worker is lost. Anything else is a command, which is settled by its operation ID.
 fn bindings(p: embed.Program, entry: str) -> Vec<journal.Binding> fails { telos.front.Stop } {
-    let s = p.signature(entry) catch { e => fail stop(e.message()) }
+    let s = p.signature(entry) catch { e => fail telos.front.usage(e.message()) }
     [journal.Binding.new(e, BINDING, if e == "Wait" { .Wait } else { .Command }) for e in s.requirements]
 }
 

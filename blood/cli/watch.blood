@@ -14,7 +14,7 @@ fn check_again(mut c: Checked, types: bool) needs { std.sys.Fs, std.sys.Stdio, t
     let files = watch.Files.new()
     let _ = telos.check.check_file(c.file, types, mut out, mut files)
     c.files = move files
-    std.sys.Stdio.write_out(out)?
+    telos.front.put(out)?
 }
 
 /// Check every one of `names`, then each again whenever something it read changes. Ends only by a

@@ -125,15 +125,15 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen }
 fn write(c: Change) needs { std.sys.Fs } fails { telos.front.Stop } {
     // Don't overwrite a newer edit made while the formatter ran.
     let now = try telos.load.read_file(c.file)
-    if now is .Err(e) { fail telos.front.Stop { text: "telos: ${e.reason}\n", status: telos.front.IO } }
+    if now is .Err(e) { fail telos.front.refusal(c.file, "read", e.reason, telos.front.IO) }
     if now is .Ok(text) {
         if text == c.formatted { return }
         if text != c.original { fail telos.front.refusal(c.file, "write", "file changed during formatting", telos.front.IO) }
     }
     match (try replace(c.file, c.formatted)) {
         .Ok(true) => {}
-        .Ok(false) => fail telos.front.Stop { text: "telos: source is read-only\n", status: telos.front.IO }
-        .Err(e) => fail telos.front.broken(e)
+        .Ok(false) => fail telos.front.refusal(c.file, "write", "source is read-only", telos.front.IO)
+        .Err(e) => fail telos.front.refusal(c.file, "write", telos.load.io_reason(e), telos.front.IO)
     }
 }
 

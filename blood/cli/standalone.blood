@@ -158,13 +158,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc 
             stop.status
         }
         .Ok(o) => {
-            let wrote = try std.sys.Stdio.write_out(o.stdout)
+            let wrote = try telos.front.put(o.stdout)
             let told = try std.sys.Stdio.write_err_bytes(o.stderr)
             if wrote is .Err(e) {
                 std.sys.Stdio.eprintln("${own_name()}: cannot write: ${telos.load.io_reason(e)}")
                 return telos.front.IO
             }
-            if told.is_err() { return telos.front.IO }
+            if told is .Err(e) { if !telos.front.is_closed(e) { return telos.front.IO } }
             o.code
         }
     }

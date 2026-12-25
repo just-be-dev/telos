@@ -44,10 +44,10 @@ pub fn broken(e: std.sys.IoError) -> Stop { Stop { text: "telos: ${telos.load.io
 pub fn is_closed(e: std.sys.IoError) -> bool { e.kind is .Other { code } && code == std.os.EBADF }
 
 /// Write to standard output.
-pub fn out(bytes: [u8]) needs { std.sys.Stdio } fails { Stop } {
-    let wrote = try std.sys.Stdio.write_out(bytes)
-    if wrote is .Err(e) { if !is_closed(e) { fail broken(e) } }
-}
+pub fn put(bytes: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(bytes) catch { e => if !is_closed(e) { fail e.clone() } } }
+
+/// `put` for a command, which a failure ends.
+pub fn out(bytes: [u8]) needs { std.sys.Stdio } fails { Stop } { put(bytes) catch { e => fail broken(e) } }
 
 /// Write to standard error.
 pub fn err(text: str) needs { std.sys.Stdio } fails { Stop } {

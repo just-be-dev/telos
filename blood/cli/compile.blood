@@ -77,20 +77,18 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
 fn beside(file: str, extension: str) -> str {
     let start: u64 = 0
     for i in 0..file.len() { if file.byte(i) == '/' { start = i + 1 } }
-    // No file, so nothing to write next to it.
-    if start == file.len() || file[start..file.len()] == ".." { return file.clone() }
     let dot = file.len()
     for i in start + 1..file.len() { if file.byte(i) == '.' { dot = i } }
     "${file[0..dot]}$extension"
 }
 
-/// Whether both paths lead to one file, whatever links or spelling they take.
+/// Whether both paths lead to one file, whatever links or spelling they take. A folder is none, and reading it says so.
 fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
-    if a == b { return true }
     let same = try {
         let one = std.sys.Fs.resolve(a)?
         let two = std.sys.Fs.resolve(b)?
-        one == two || std.sys.Fs.stat(one)?.file_id() is .Some(i) && std.sys.Fs.stat(two)?.file_id() is .Some(j) && i == j
+        let first = std.sys.Fs.stat(one)?
+        !(first.kind is .Dir) && (one == two || first.file_id() is .Some(i) && std.sys.Fs.stat(two)?.file_id() is .Some(j) && i == j)
     }
     same is .Ok(yes) && yes
 }

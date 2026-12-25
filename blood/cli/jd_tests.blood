@@ -1,0 +1,10 @@
+namespace telos.jd
+
+test "every unit of a program has a low form" {
+    provide { std.sys.Host } {
+        let m = rt.Machine.new()
+        let _ = telos.compile.from_front(mut m, telos.front.load("../examples/atm.telos")) catch { e => { assert e.text == "" ; return } }
+        assert m.unit_fun.len() > 2
+        for u in 0..m.unit_fun.len() { assert low(mut m, u) != "" }
+    }
+}
