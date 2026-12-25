@@ -7,21 +7,22 @@
 ; The first case of an effect may omit its `|`.
 (operation_declaration
   "|"? @context
-  name: (type_identifier) @name) @item
+  name: (_) @name) @item
 
+; impl Loud(at: Int) for Show<Int> { ... }     impl Show<Int> { ... }
 (impl_declaration
   "impl" @context
-  name: [(type_identifier) (identifier)] @name
+  name: (_)? @name
   parameters: (parameters)? @context.extra
-  "for" @context
-  effect: (type_identifier) @name
+  "for"? @context
+  effect: (_) @name
   body: (impl_body
     .
     "{" @open
     "}" @close .)) @item
 
 (operation_clause
-  operation: (type_identifier) @name) @item
+  operation: (_) @name) @item
 
 (operation_inclusion
   "|"? @context
@@ -65,13 +66,13 @@
 
 (machine_clause
   state: (_) @name
-  operation: (type_identifier) @name) @item
+  operation: (_) @name) @item
 
 (machine_group
   state: (_) @name) @item
 
 (group_clause
-  operation: (type_identifier) @name) @item
+  operation: (_) @name) @item
 
 (function_declaration
   "fn" @context

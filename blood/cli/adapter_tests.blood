@@ -123,6 +123,15 @@ telosAnswer refused: The run asks nothing.
     }
 }
 
+test "an editor gets characters that do not show as JSON" {
+    let text = "fn main() {\n let x = \"👩\u{200d}💻 e\u{301}\"\n x\n}\n"
+    provide { std.os.Libc } {
+        let seen = edited([("/w/d.telos", text)], LAUNCH, [break_at("{\"line\":3}"), RUN, STACK, ("scopes", "{\"frameId\":1}"), ("variables", "{\"variablesReference\":1}"), GO])
+        assert !seen.contains("not JSON")
+        assert seen.contains("\"value\":\"\\\"👩\u{200d}💻 e\u{301}\\\"\"")
+    }
+}
+
 test "an editor looks into values and at what answers" {
     let text = "type Item = { name: String, tags: List<String> }\nimpl Fixed for Rate { Now => 3 }\neffect Rate = Now -> Int\nfn of(item: Item) -> Int requires Rate { let pair = (item, Some(1))\n Rate.Now }\nfn main() { of({ name: \"a\", tags: [\"x\", \"y\", \"z\"] }) given Fixed }\n"
     provide { std.os.Libc } {

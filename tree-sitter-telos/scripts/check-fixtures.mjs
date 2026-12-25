@@ -430,14 +430,38 @@ const EXPECTED_OUTLINE = [
   "(A | B) as e Winner",
   "A as e | B as e Winner",
 ];
-if (queries.outline) {
-  const items = queries.outline.matches(exampleTree.rootNode)
+function checkOutline(what, tree, expected) {
+  const items = queries.outline.matches(tree.rootNode)
     .filter((m) => m.captures.some((c) => c.name === "item"))
     .sort((a, b) => a.captures.find((c) => c.name === "item").node.startIndex - b.captures.find((c) => c.name === "item").node.startIndex)
     .map((m) => m.captures.filter((c) => c.name === "context" || c.name === "name").map((c) => c.node.text).join(" "));
-  if (JSON.stringify(items) !== JSON.stringify(EXPECTED_OUTLINE)) {
-    fail(`outline of test/fixtures/machines.telos:\n  expected ${JSON.stringify(EXPECTED_OUTLINE)}\n  got      ${JSON.stringify(items)}`);
+  if (JSON.stringify(items) !== JSON.stringify(expected)) {
+    fail(`outline of ${what}:\n  expected ${JSON.stringify(expected)}\n  got      ${JSON.stringify(items)}`);
   }
+}
+if (queries.outline) {
+  checkOutline("test/fixtures/machines.telos", exampleTree, EXPECTED_OUTLINE);
+  const impls = `effect Show<T> = | show(value: T) -> String
+impl Loud for Show<Int> { show(v) => "{v}" }
+impl Far(at: Int) for area.Area { Of(x) => at }
+impl<T> Show<List<T>> { show(v) => "" }
+impl Either<F> for F { [k](args) => 0 }
+machine lamp { effect = | flip state = Int initial 0 n, flip => (n, n) }`;
+  checkOutline("implementations", parser.parse(impls), [
+    "effect Show",
+    "| show",
+    "impl Loud for Show<Int>",
+    "show",
+    "impl Far for area.Area",
+    "Of",
+    "impl Show<List<T>>",
+    "show",
+    "impl Either for F",
+    "[k]",
+    "machine lamp",
+    "| flip",
+    "n flip",
+  ]);
 }
 if (queries.brackets) {
   const pairs = queries.brackets.matches(exampleTree.rootNode).map((m) => m.captures.map((c) => c.node.text).join(""));
