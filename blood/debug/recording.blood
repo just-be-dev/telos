@@ -1,0 +1,100 @@
+/// A run that a host recorded (docs/devtools.md, "Recordings"): what it was started with, what the host did each time the run
+/// waited, and the sources of the program if the host knew them. The run does the same again from that alone.
+namespace debug
+
+/// What a host did to a run that waited.
+pub enum Delivery {
+    /// Answers that came together.
+    Answers(Vec<Given>)
+    /// `failed`: the host couldn't answer the request.
+    Cancel { request: u64, failed: bool }
+}
+
+/// The answer to request number `request`, which asked for `op`, as `Effect.Op`. "" if that isn't known.
+pub struct Given { pub request: u64, pub op: str, pub value: embed.HostValue }
+
+pub struct Import { importer: str, specifier: str, id: str }
+pub struct ModuleText { id: str, origin: str, text: str }
+pub struct Modules { pub entry: str, imports: Vec<Import>, sources: Vec<ModuleText> }
+
+pub struct Recording {
+    pub entry: str
+    pub args: Vec<embed.HostValue>
+    pub capabilities: Vec<str>
+    pub limits: embed.Limits
+    pub deliveries: Vec<Delivery>
+    pub modules: Option<Modules>
+}
+
+/// Why a file is no recording.
+pub struct Unreadable { pub message: str }
+
+fn unreadable(message: str) -> Unreadable { Unreadable { message: message.clone() } }
+
+pub fn Recording.read(text: str) -> Recording fails { Unreadable } {
+    let j = wasm.parse(text) catch { wasm.ParseError { message, offset } => fail unreadable("not JSON: $message at byte $offset") }
+    if string_at(j, "format") != .Some("telos.recording") { fail unreadable("not a recording of a Telos run") }
+    if number_at(j, "version") != .Some(1) { fail unreadable("a recording of another version") }
+    let entry = string_at(j, "entry") ?? { fail unreadable("no entry") }
+    let capabilities: Vec<str> = []
+    for c in list_at(j, "capabilities") { if c is .String(s) { capabilities.push(s.clone()) } }
+    let deliveries: Vec<Delivery> = []
+    for d in list_at(j, "deliveries") { deliveries.push(delivery(d)?) }
+    let limits = j.get("limits") ?? wasm.Json.Null
+    Recording {
+        entry: move entry
+        args: [value(a)? for a in list_at(j, "args")]
+        capabilities: move capabilities
+        limits: embed.Limits { max_frames: number_at(limits, "maxFrames") ?? 0, max_scopes: number_at(limits, "maxScopes") ?? 0, max_list_items: number_at(limits, "maxListItems") ?? 0 }
+        deliveries: move deliveries
+        modules: if j.get("modules") is .Some(m) { .Some(modules_of(m)?) } else { .None }
+    }
+}
+
+fn delivery(j: wasm.Json) -> Delivery fails { Unreadable } {
+    if number_at(j, "cancel") is .Some(request) { return .Cancel { request, failed: j.get("failed") is .Some(.Bool(b)) && b } }
+    let out: Vec<Given> = []
+    for a in list_at(j, "answers") {
+        let request = number_at(a, "request") ?? { fail unreadable("an answer to no request") }
+        out.push(Given { request, op: string_at(a, "op") ?? "", value: value(a.get("answer") ?? wasm.Json.Null)? })
+    }
+    .Answers(move out)
+}
+
+fn modules_of(j: wasm.Json) -> Modules fails { Unreadable } {
+    let imports: Vec<Import> = []
+    for i in list_at(j, "imports") {
+        if i is .Array(x) && x.len() == 3 && x[0] is .String(a) && x[1] is .String(b) && x[2] is .String(c) { imports.push(Import { importer: a.clone(), specifier: b.clone(), id: c.clone() }) } else { fail unreadable("an import is three strings") }
+    }
+    let sources: Vec<ModuleText> = []
+    for s in list_at(j, "sources") {
+        let id = string_at(s, "id") ?? { fail unreadable("a source has no id") }
+        sources.push(ModuleText { origin: string_at(s, "origin") ?? id.clone(), text: string_at(s, "text") ?? "", id: move id })
+    }
+    Modules { entry: string_at(j, "entry") ?? { fail unreadable("the modules have no entry") }, imports: move imports, sources: move sources }
+}
+
+fn value(j: wasm.Json) -> embed.HostValue fails { Unreadable } { wasm.read_value(j) catch { wasm.Malformed { message } => fail unreadable(message) } }
+
+fn string_at(j: wasm.Json, key: str) -> Option<str> { if j.get(key) is .Some(.String(s)) { .Some(s.clone()) } else { .None } }
+
+fn number_at(j: wasm.Json, key: str) -> Option<u64> {
+    let .Some(.Number(text)) = j.get(key) else { return .None }
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
+
+fn list_at(j: wasm.Json, key: str) -> Vec<wasm.Json> { if j.get(key) is .Some(.Array(items)) { items.clone() } else { [] } }
+
+/// The modules of a recording, for the loader.
+pub layer modules.Host.Recorded(move all: Modules): modules.Host {
+    fn resolve(importer: Option<str>, specifier: str) -> str fails { modules.Refusal } {
+        let .Some(from) = importer else { return specifier.clone() }
+        for i in all.imports { if i.importer == from && i.specifier == specifier { return i.id.clone() } }
+        fail modules.Refusal { reason: "the recording doesn't have it" }
+    }
+    fn load(id: str) -> modules.Loaded fails { modules.Refusal } {
+        for s in all.sources { if s.id == id { return modules.Loaded { origin: s.origin.clone(), text: s.text.clone() } } }
+        fail modules.Refusal { reason: "the recording doesn't have it" }
+    }
+}

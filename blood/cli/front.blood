@@ -82,6 +82,12 @@ pub fn load(file: str, shown: Shown = .Explained) -> Front needs { std.sys.Fs, s
 /// `load` for a file whose text is read already, adding to `files` the imports that it reads.
 pub fn load_text(file: str, move text: str, mut files: watch.Files, shown: Shown) -> Front needs { std.sys.Fs } { front(file, try telos.load.load_text(file, move text, mut files), shown) }
 
+/// The same for a graph that is linked, or was refused, already.
+pub fn load_linked(name: str, move linked: Result<modules.Linked, modules.Rejected>, shown: Shown) -> Front {
+    let graph: telos.load.Graph = match move linked { .Ok(l) => .Linked(move l), .Err(r) => .Rejected(move r) }
+    front(name, .Ok(move graph), shown)
+}
+
 fn front(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, shown: Shown) -> Front {
     match move loaded {
         .Ok(graph) => match move graph {

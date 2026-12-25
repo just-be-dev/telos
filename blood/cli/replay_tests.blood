@@ -1,0 +1,144 @@
+/// `telos debug --replay`: runs that a host recorded (docs/devtools.md, "Recordings").
+namespace telos
+
+const SHOP: str = """
+effect Prices =
+    | Of(name: String) -> Int
+fn total(names: List<String>) -> Int requires Prices {
+    mut sum = 0
+    for name in names { sum += 100 / Prices.Of(name) }
+    sum
+}
+fn both() requires Prices {
+    Task.scope(fn {
+        let a = Task.Fork(fn { total(["a"]) })
+        let b = Task.Fork(fn { total(["b"]) })
+        (a.Join, b.Join)
+    })
+}
+"""
+
+/// A recording of `entry`, with the program if `sources` is.
+fn recorded(entry: str, args: str, deliveries: Vec<str>, sources: bool) -> str {
+    let modules = if sources { ",\"modules\":{\"entry\":\"main\",\"imports\":[],\"sources\":[{\"id\":\"main\",\"origin\":\"shop.telos\",\"text\":${wasm.quote(SHOP)}}]}" } else { "" }
+    "{\"format\":\"telos.recording\",\"version\":1,\"entry\":\"$entry\",\"args\":[$args],\"capabilities\":[\"Prices\"],\"deliveries\":[${std.text.join(deliveries, ",")}]$modules}"
+}
+
+/// What the debugger prints for `lines`, over `text` in place of the recorded program if there is one.
+fn replayed(recording: str, text: Option<str>, lines: Vec<str>) -> str needs { std.os.Libc } {
+    let files: Vec<(str, str)> = [("r.json", recording.clone())]
+    let args: Vec<str> = ["debug", "--replay", "r.json"]
+    if text is .Some(t) {
+        files.push(("new.telos", t.clone()))
+        args.push("new.telos")
+    }
+    let r = play(files, args, "${std.text.join(lines, "\n")}\n")
+    assert r.status == 0 && r.err == ""
+    r.out.strip_suffix("\n") ?? r.out
+}
+
+test "a recording is replayed without its host" {
+    provide { std.os.Libc } {
+        let seen = replayed(recorded("total", "{\"t\":\"list\",\"items\":[{\"t\":\"string\",\"v\":\"a\"},{\"t\":\"string\",\"v\":\"b\"}]}", ["{\"answers\":[{\"request\":0,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"5\"}}]}", "{\"answers\":[{\"request\":1,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"0\"}}]}"], true), .None, ["continue", "effects", "back", "vars"])
+        assert seen == """
+#1 shop.telos:4:5 in total
+  4 |     mut sum = 0
+    sum = 20
+    name = "b"
+#4 shop.telos:5:36 in total
+  5 |     for name in names { sum += 100 / Prices.Of(name) }
+The run fails here.
+shop.telos:5:36: error[division-by-zero]: Division by zero in /
+  #3 Prices.Of("a") by the host = 5
+  #4 Prices.Of("b") by the host = 0
+#4 shop.telos:5:25 in total
+  5 |     for name in names { sum += 100 / Prices.Of(name) }
+    names = ["a", "b"]
+    sum = 20
+    name = "b"
+"""
+    }
+}
+
+test "answers go in as they did then" {
+    provide { std.os.Libc } {
+        let seen = replayed(recorded("both", "", ["{\"answers\":[{\"request\":1,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"4\"}}]}", "{\"answers\":[{\"request\":0,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"5\"}}]}"], true), .None, ["continue", "effects 4"])
+        assert seen == """
+#1 shop.telos:9:10 in both
+  9 |     Task.scope(fn {
+#14 shop.telos:6:5 in total, task 0.0
+  6 |     sum
+The run ends after this and returns Ok((20, 25))
+  #2 task 0.0 started
+  #3 task 0.1 = 25
+  #8 Prices.Of("a") by the host = 5 in task 0.0
+  #12 Prices.Of("b") by the host = 4 in task 0.1
+"""
+    }
+}
+
+test "a request that the host failed to answer ends a replayed run" {
+    provide { std.os.Libc } {
+        let seen = replayed(recorded("total", "{\"t\":\"list\",\"items\":[{\"t\":\"string\",\"v\":\"a\"}]}", ["{\"cancel\":0,\"failed\":true}"], true), .None, ["continue"])
+        assert seen == """
+#1 shop.telos:4:5 in total
+  4 |     mut sum = 0
+    sum = 0
+    name = "a"
+#3 shop.telos:5:25 in total
+  5 |     for name in names { sum += 100 / Prices.Of(name) }
+The run ends after this: it was cancelled, because the host couldn't answer Prices.Of("a")
+"""
+    }
+}
+
+test "a recording is replayed against a changed program" {
+    let changed = SHOP.replace("100", "200")
+    provide { std.os.Libc } {
+        let seen = replayed(recorded("total", "{\"t\":\"list\",\"items\":[{\"t\":\"string\",\"v\":\"a\"}]}", ["{\"answers\":[{\"request\":0,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"5\"}}]}"], false), .Some(changed), ["continue"])
+        assert seen == """
+#1 new.telos:4:5 in total
+  4 |     mut sum = 0
+    sum = 40
+#4 new.telos:6:5 in total
+  6 |     sum
+The run ends after this and returns 40
+"""
+    }
+}
+
+test "a replay says where a changed program asks something else" {
+    let changed = SHOP.replace("| Of(name: String) -> Int", "| Of(name: String) -> Int\n    | Off(name: String) -> Int").replace("Prices.Of(name)", "Prices.Off(name)")
+    provide { std.os.Libc } {
+        let seen = replayed(recorded("total", "{\"t\":\"list\",\"items\":[{\"t\":\"string\",\"v\":\"a\"}]}", ["{\"answers\":[{\"request\":0,\"op\":\"Prices.Of\",\"answer\":{\"t\":\"int\",\"v\":\"5\"}}]}"], false), .Some(changed), ["continue", "20", "effects"])
+        assert seen == """
+#1 new.telos:5:5 in total
+  5 |     mut sum = 0
+    sum = 0
+    name = "a"
+#3 new.telos:6:25 in total
+  6 |     for name in names { sum += 100 / Prices.Off(name) }
+The recording doesn't fit from here on: it answers Prices.Of here, but the program asks Prices.Off.
+? Prices.Off("a")
+    sum = 5
+#4 new.telos:7:5 in total
+  7 |     sum
+The run ends after this and returns 5
+  #3 Prices.Off("a") by the host = 20
+"""
+    }
+}
+
+test "what is no recording is refused, and so is one without its program" {
+    provide { std.os.Libc } {
+        let cases: Vec<(str, str)> = [("{", "r.json: error[recording]: not JSON"), ("{}", "r.json: error[recording]: not a recording of a Telos run\n"), ("{\"format\":\"telos.recording\",\"version\":2}", "r.json: error[recording]: a recording of another version\n")
+            (recorded("total", "{}", [], true), "r.json: error[recording]: "), (recorded("nothing", "", [], true), "shop.telos: "), (recorded("total", "", [], false), "telos: this recording has no sources: name the FILE of the program\n")]
+        for c in cases {
+            let r = play([("r.json", c.0.clone())], ["debug", "--replay", "r.json"], "")
+            assert r.status != 0 && r.out == ""
+            assert r.err.starts_with(c.1)
+        }
+        assert play([], ["debug", "--replay"], "").err.starts_with("telos: --replay needs a RECORDING\n")
+        assert play([("r.json", "")], ["debug", "--replay", "r.json", "a", "b"], "").err.starts_with("telos: a recording has the arguments, so debug --replay takes one FILE at most\n")
+    }
+}

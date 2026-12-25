@@ -74,6 +74,12 @@ Commands come from standard input, one on a line, so a script or an agent can us
 printf 'continue\nvars\nwhy count\n' | telos debug report.telos
 ```
 
+## A run from your app
+
+`telos debug --replay RECORDING` goes through a run that happened in another host, with the answers that the host
+gave. The [devtools](devtools.md) make the recordings, in a server, a script or a page. With a FILE after it,
+an edited program runs with the same answers.
+
 ## How it goes back
 
 With the same answers a Telos run does the same thing each time, tasks included. So `telos debug`
@@ -85,4 +91,4 @@ that is the last thing a function does keeps its caller on the stack, unless it 
 Everything else is the same, so it gives the same results. It runs in the interpreter, without machine code,
 so a long computation is slower than with `telos run`.
 
-It needs the source, so it can't debug a compiled artifact, a `--js` module or a program inside another host.
+It needs the source, so it can't debug a compiled artifact or a `--js` module.

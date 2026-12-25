@@ -1,4 +1,4 @@
-/// `telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]`: step through a run, forward and back (docs/debugging.md).
+/// `telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]`, `telos debug --replay RECORDING [FILE]`: step through a run, forward and back (docs/debugging.md).
 ///
 /// Commands come from standard input, one on a line, so a script can drive it as well as a person. The run stops before a
 /// statement, or before the value of a block, and debug/session.blood goes from one to another. What the run asks the
@@ -66,9 +66,9 @@ pub fn hide_library(mut s: telos.exec.Script) {
 
 fn sources_of(s: telos.exec.Script) -> core.SourceMap { if s.origin is .Some(.Linked(l)) { l.sources.clone() } else { core.SourceMap.new() } }
 
-pub fn Debugger.new(move j: telos.exec.Job) -> Debugger {
+pub fn Debugger.new(move j: telos.exec.Job, move deliveries: Vec<debug.Delivery> = []) -> Debugger {
     let marks = j.script.program.marks()
-    Debugger { script: move j.script, session: debug.Session.new(move j.execution), marks: move marks, breaks: [], level: 0, last: "", chosen: .None, before: [], before_in: .None, busy: false }
+    Debugger { script: move j.script, session: debug.Session.new(move j.execution, move deliveries), marks: move marks, breaks: [], level: 0, last: "", chosen: .None, before: [], before_in: .None, busy: false }
 }
 
 // --- places -------------------------------------------------------------------------------------------------
@@ -145,22 +145,27 @@ fn Debugger.here(mut d: Debugger) -> str {
         out.push("#${d.session.at()} ${l.place}$name$task\n")
         out.push("  ${l.number} | ${l.text}\n")
     }
-    if d.session.asks is .Some(o) { out.push(d.question(o)) }
+    if d.session.asks is .Some(o) {
+        if d.session.changed is .Some(why) { out.push("The recording doesn't fit from here on: ${d.script.names(why)}.\n") }
+        out.push(d.question(o))
+    }
     if run.broke() is .Some(x) { out.push("The run fails here.\n${d.script.render(x).trim_end()}\n") }
     if run.is_stuck() { out.push("The run is stuck here: every task waits, and none for the host.\n${d.tasks()}") }
     if d.session.ending() is .Some(e) { out.push(d.ending(e)) }
     out
 }
 
-fn Debugger.question(d: Debugger, o: embed.Outstanding) -> str {
+fn Debugger.question(d: Debugger, o: embed.Outstanding) -> str { "? ${d.request(o)}\n" }
+
+fn Debugger.request(d: Debugger, o: embed.Outstanding) -> str {
     let args = [telos.exec.shown(d.script.program, a) for a in o.request.args]
-    "? ${telos.exec.operation(o.request)}(${std.text.join(args, ", ")})\n"
+    "${telos.exec.operation(o.request)}(${std.text.join(args, ", ")})"
 }
 
 fn Debugger.ending(d: Debugger, e: debug.Ending) -> str {
     match e {
         .Returned(v) => "The run ends after this and returns ${telos.exec.shown(d.script.program, v)}\n"
-        .Cancelled => "The run ends after this: it was cancelled\n"
+        .Cancelled => if d.session.refused is .Some(o) { "The run ends after this: it was cancelled, because the host couldn't answer ${d.request(o)}\n" } else { "The run ends after this: it was cancelled\n" }
         .Failed(.Host(x)) | .Failed(.Failed(x)) => "The run ends after this, with a defect: ${d.script.names(x.message)}\n"
     }
 }
@@ -407,7 +412,9 @@ fn Debugger.effects(d: Debugger, rest: str) -> str {
         }
         let is_task = h.start.what is .Task { .. }
         let result: str = if is_task { " started" } else { " ..." }
-        if h.ended is .Some(e) && e.0 < d.session.at() {
+        // Of what this statement did only the past is told, and what it asks now isn't.
+        let asked = if d.session.asks is .Some(o) { o.span } else { 0 }
+        if h.ended is .Some(e) && (e.0 < d.session.at() || e.0 == d.session.at() && d.session.is_past() && h.start.span != asked) {
             result = if e.1.value is .Some(v) { " = ${short(telos.exec.shown(d.script.program, v))}" } else { "" }
             if e.1.outcome != embed.SpanOutcome.Ok { result = "$result, ${e.1.outcome.name()}" }
         }
@@ -515,18 +522,41 @@ fn Debugger.clear(mut d: Debugger, rest: str) -> str {
 // --- the command -------------------------------------------------------------------------------------------
 
 pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
-    let o = telos.exec.options(args, "debug")?
-    if o.file == telos.load.STDIN { fail telos.front.usage("standard input (-) cannot be both the script and the commands") }
-    let files = watch.Files.new()
-    let j = telos.exec.begin(o, .None, mut files, true)?
+    let d = if !args.is_empty() && (args[0] == "--replay" || args[0].starts_with("--replay=")) { replaying(args)? } else {
+        let o = telos.exec.options(args, "debug")?
+        if o.file == telos.load.STDIN { fail telos.front.usage("standard input (-) cannot be both the script and the commands") }
+        let files = watch.Files.new()
+        Debugger.new(telos.exec.begin(o, .None, mut files, true)?)
+    }
     // The session goes to standard output.
-    j.script.shown = telos.front.Screen.shown(1)
-    let d = Debugger.new(move j)
+    d.script.shown = telos.front.Screen.shown(1)
     let c = telos.repl.Console.open(true)
     let done = try talk(mut d, mut c)
     c.close()
     if done is .Err(e) { if !telos.front.is_closed(e) { fail telos.front.broken(e) } }
     telos.front.OK
+}
+
+/// `--replay RECORDING [FILE]`: the recorded run, of the program in FILE instead of the recorded one if that is given.
+fn replaying(args: [str]) -> Debugger needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+    let rest = args[1..].to_vec()
+    let path: str = (args[0].strip_prefix("--replay=") ?? "").clone()
+    if args[0] == "--replay" && !rest.is_empty() { path = (try rest.remove(0)).ok() ?? "" }
+    if path.is_empty() { fail telos.front.usage("--replay needs a RECORDING") }
+    if rest.len() > 1 { fail telos.front.usage("a recording has the arguments, so debug --replay takes one FILE at most") }
+    let text = telos.load.read(path) catch { telos.load.Unread { reason } => fail telos.front.refusal(path, "read", reason, telos.front.REJECTED) }
+    let r = debug.Recording.read(text) catch { debug.Unreadable { message } => fail telos.front.refusal(path, "recording", message, telos.front.REJECTED) }
+    let files = watch.Files.new()
+    let s = if !rest.is_empty() { telos.exec.load(rest[0], .None, mut files, true)? } else {
+        let .Some(all) = r.modules else { fail telos.front.usage("this recording has no sources: name the FILE of the program") }
+        let linked = provide { modules.Host.Recorded(all.clone()) } { try modules.load_graph(all.entry) }
+        telos.exec.debuggable(telos.front.load_linked(all.entry, move linked, telos.front.Screen.shown(2)))?
+    }
+    let started = try s.program.start_traced(r.entry, r.args, r.capabilities, r.limits, embed.Tracing { values: true })
+    match move started {
+        .Ok(x) => Debugger.new(telos.exec.Job { script: move s, execution: move x }, r.deliveries.clone())
+        .Err(e) => fail telos.exec.stopped(s, e)
+    }
 }
 
 fn talk(mut d: Debugger, mut c: telos.repl.Console) needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {

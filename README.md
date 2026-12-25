@@ -6,6 +6,7 @@ deterministic by default, with algebraic effects and scoped handlers.
 **[Try Telos in your browser](https://telos.just-be.dev/repl/)** ·
 [CLI guide](docs/cli.md) ·
 [Debugging](docs/debugging.md) ·
+[Devtools](docs/devtools.md) ·
 [Embedding guide](docs/embedding.md) ·
 [Checked artifacts](docs/artifacts.md) ·
 [Compiling to JavaScript](docs/compiled-js.md) ·

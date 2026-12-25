@@ -17,9 +17,6 @@ const MAX_LOG: u64 = 200_000
 const BUDGET: u64 = 1 << 18
 const PATIENCE: u64 = 20
 
-/// The answer to request number `request`.
-struct Answer { request: u64, value: embed.HostValue }
-
 struct Kept { passed: u64, given: u64, run: embed.Execution }
 
 pub enum Ending { Returned(embed.HostValue), Cancelled, Failed(embed.CallError) }
@@ -55,9 +52,14 @@ pub struct Session {
     now: embed.Execution
     copies: Vec<Kept>
     stride: u64
-    answers: Vec<Answer>
+    /// What the host did each time the run waited.
+    deliveries: Vec<Delivery>
     /// How many of them the run as it stands has had.
     given: u64
+    /// Why a recording doesn't fit the run from where it stands.
+    pub changed: Option<str>
+    /// What the host couldn't answer, which cancelled the run.
+    pub refused: Option<embed.Outstanding>
     /// What it asks, if it stands at a request.
     pub asks: Option<embed.Outstanding>
     /// The end of the run, once it was seen, and the number of its last mark.
@@ -67,10 +69,10 @@ pub struct Session {
     from: u64
 }
 
-/// Debug `run`, which has not started. It must be traced, with values.
-pub fn Session.new(move run: embed.Execution) -> Session {
+/// Debug `run`, which has not started. It must be traced, with values. `deliveries`: what is known already of what the host does.
+pub fn Session.new(move run: embed.Execution, move deliveries: Vec<Delivery> = []) -> Session {
     let copies: Vec<Kept> = [Kept { passed: 0, given: 0, run: run.clone() }]
-    Session { now: move run, copies: move copies, stride: STRIDE, answers: [], given: 0, asks: .None, end: .None, log: [], from: 0 }
+    Session { now: move run, copies: move copies, stride: STRIDE, deliveries: move deliveries, given: 0, changed: .None, refused: .None, asks: .None, end: .None, log: [], from: 0 }
 }
 
 pub fn Session.run(s: Session) -> view embed.Execution { s.now }
@@ -158,15 +160,12 @@ fn Session.forward(mut s: Session, until: u64, pausing: bool, stops: [Stop], pat
                 if there { return .There }
             }
             .Ok(.Suspended(o)) => {
-                if s.given < s.answers.len() {
-                    let a: view Answer = s.answers[s.given]
-                    let again = try s.now.complete(s.now.token(a.request), a.value)
-                    if again is .Ok(_) {
-                        s.given += 1
-                        continue
-                    }
+                if s.given < s.deliveries.len() {
+                    let refused = s.deliver_next()
+                    if refused.is_none() { continue }
                     // It asks something else than it did.
-                    s.answers.truncate(s.given)
+                    s.changed = move refused
+                    s.deliveries.truncate(s.given)
                 }
                 s.asks = .Some(o.clone())
                 return .Asks(o.clone())
@@ -176,6 +175,35 @@ fn Session.forward(mut s: Session, until: u64, pausing: bool, stops: [Stop], pat
             .Err(e) => return s.over(.Failed(move e))
         }
     }
+}
+
+/// Do what the host did when the run waited here, or say why that doesn't fit any more.
+fn Session.deliver_next(mut s: Session) -> Option<str> {
+    let next = s.deliveries[s.given].clone()
+    let waiting = s.now.outstanding()
+    let done = try {
+        match next {
+            .Cancel { request, failed } => {
+                let token = s.now.token(request)
+                if failed { for w in waiting { if w.token.index == request { s.refused = .Some(w.clone()) } } }
+                let _ = if failed { s.now.give_up(token)? } else { s.now.begin_cancel(token)? }
+            }
+            .Answers(all) => {
+                let answers: Vec<(embed.Token, embed.HostValue)> = []
+                for a in all {
+                    for w in waiting {
+                        let asked = "${w.request.effect}.${w.request.op}"
+                        if w.token.index == a.request && !a.op.is_empty() && a.op != asked { return .Some("it answers ${a.op} here, but the program asks $asked") }
+                    }
+                    answers.push((s.now.token(a.request), a.value.clone()))
+                }
+                if answers.len() == 1 { s.now.complete(answers[0].0, answers[0].1)? } else { let _ = s.now.complete_together(answers)? }
+            }
+        }
+    }
+    if done is .Err(e) { return .Some(e.message()) }
+    s.given += 1
+    .None
 }
 
 /// The run has ended, which leaves nothing to look at: stand at its last mark again.
@@ -204,10 +232,11 @@ pub fn Session.stop(mut s: Session) { let _ = s.go_to(s.at()) }
 pub fn Session.answer(mut s: Session, value: embed.HostValue) fails { embed.CallError } {
     let .Some(o) = s.asks else { return }
     s.now.complete(o.token, value)?
-    s.answers.truncate(s.given)
-    s.answers.push(Answer { request: o.token.index, value: value.clone() })
+    s.deliveries.truncate(s.given)
+    s.deliveries.push(.Answers([Given { request: o.token.index, op: "", value: value.clone() }]))
     s.given += 1
     s.asks = .None
+    s.changed = .None
 }
 
 // --- back ---------------------------------------------------------------------------------------------------
@@ -264,7 +293,7 @@ pub fn Session.back(mut s: Session, seek: rt.Seek) -> bool {
 pub fn Session.forget(mut s: Session) {
     let _ = s.go_to(s.at())
     let at = s.at()
-    s.answers.truncate(s.given)
+    s.deliveries.truncate(s.given)
     s.copies.retain { c => c.passed <= at }
     s.log.retain { h => h.at < at }
     for i in 0..s.log.len() { if s.log[i].ended is .Some(e) && e.0 >= at { s.log[i].ended = .None } }

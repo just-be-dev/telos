@@ -46,6 +46,7 @@ import {
   type SyncModuleLoader,
 } from "./modules.ts";
 import { RunTrace, type JsonTraceEvent, type TracedEnd, type Tracer } from "./trace.ts";
+import { watcher, type WatchedRun } from "./watch.ts";
 
 // --- values ----------------------------------------------------------------------
 
@@ -807,7 +808,13 @@ export class TelosWasm implements Engine {
       functions: ReadonlyArray<string>;
       diagnostics: ReadonlyArray<Diagnostic>;
     }>("load", { source, ...(options.name === undefined ? {} : { name: options.name }) });
-    return new Program(this, loaded.program, loaded);
+    const program = new Program(this, loaded.program, loaded);
+    watcher()?.loaded(program, {
+      entry: "main",
+      imports: [],
+      sources: [{ id: "main", origin: options.name ?? "main.telos", text: source }],
+    });
+    return program;
   }
 
   /**
@@ -1077,7 +1084,8 @@ export class Program {
   /** Call an entry with no host requirements; its answer. */
   call(name: string, ...args: Array<unknown>): Value {
     // An entry that needs the host is refused below, in the runtime's words.
-    if (this.#tracer !== undefined && this.signature(name).requirements.length === 0) {
+    const told = this.#tracer !== undefined || watcher() !== undefined;
+    if (told && this.signature(name).requirements.length === 0) {
       const execution = this.open(name, args);
       const step = execution.run();
       if (step.status === "done") return step.value;
@@ -1097,13 +1105,25 @@ export class Program {
    * an execution of `name(...args)`.
    */
   open(name: string, args: ReadonlyArray<unknown>, options: StartOptions = {}): Execution {
-    const tracer = options.tracer ?? this.#tracer;
+    const own = options.tracer ?? this.#tracer;
+    const { capabilities = [], limits } = options;
+    const watched = watcher()?.open(
+      {
+        program: this,
+        entry: name,
+        args,
+        capabilities,
+        ...(limits === undefined ? {} : { limits }),
+      },
+      own,
+    );
+    const tracer = watched?.tracer ?? own;
     const { execution } = this.#telos.request<{ execution: number }>("start", {
       program: this.#handle,
       entry: name,
       args: args.map(this.#telos.encode),
-      capabilities: [...(options.capabilities ?? [])],
-      ...(options.limits === undefined ? {} : { limits: options.limits }),
+      capabilities: [...capabilities],
+      ...(limits === undefined ? {} : { limits }),
       ...(tracer === undefined
         ? {}
         : { trace: { values: tracer.values ?? false, skip: tracer.skip ?? [] } }),
@@ -1112,6 +1132,7 @@ export class Program {
       this.#telos,
       execution,
       tracer === undefined ? undefined : new RunTrace(tracer, name, this.#telos.decode),
+      watched,
     );
   }
 
@@ -1336,12 +1357,14 @@ export class Execution {
   /** A `State` cancel is under way: a cleanup request's cancel abandons. */
   #cancelling = false;
   readonly #trace: RunTrace | undefined;
+  readonly #watched: WatchedRun | undefined;
 
   /** @internal */
-  constructor(telos: Engine, id: number, trace?: RunTrace) {
+  constructor(telos: Engine, id: number, trace?: RunTrace, watched?: WatchedRun) {
     this.#telos = telos;
     this.#id = id;
     this.#trace = trace;
+    this.#watched = watched;
     telos.track(this, "drop_execution", "execution", id);
   }
 
@@ -1355,6 +1378,16 @@ export class Execution {
     const response = this.#telos.request<A & JsonTold>(op, request);
     this.#trace?.tell(response.events);
     return response;
+  }
+
+  /** For a watcher: tells it of `answers`, once they are taken. What they answer is gone by then. */
+  #telling(answers: ReadonlyArray<TogetherAnswer>): (() => void) | undefined {
+    const watched = this.#watched;
+    if (watched === undefined) return undefined;
+    const ops = new Map(
+      this.outstanding().map(({ token, request: r }) => [token, `${r.effect}.${r.op}`]),
+    );
+    return () => watched.answered(answers.map((a) => ({ ...a, op: ops.get(a.token) ?? "" })));
   }
 
   /**
@@ -1372,11 +1405,15 @@ export class Execution {
     } catch (error) {
       // A run that failed is over: free it.
       if (error instanceof TelosWasmError && error.code !== "unknown-handle") {
+        this.#watched?.failed(error);
         this.#finish({ outcome: "defect", error: error.code });
       }
       throw error;
     }
-    if (step.status === "done") this.#finish(endOf(step.value));
+    if (step.status === "done") {
+      this.#watched?.returned(step.value);
+      this.#finish(endOf(step.value));
+    }
     if (step.status === "cancelled") this.#finish({ outcome: "cancelled" });
     return step;
   }
@@ -1423,10 +1460,12 @@ export class Execution {
    * the others (§9.5), whose tokens are then refused.
    */
   complete(token: string, answer: unknown): ReadonlyArray<Outstanding> {
+    const tell = this.#telling([{ token, answer }]);
     const { withdrawn } = this.#request<{ withdrawn?: ReadonlyArray<JsonOutstanding> }>(
       "complete",
       { execution: this.#handle, token, answer: this.#telos.encode(answer) },
     );
+    tell?.();
     return decodeWithdrawn(this.#telos.decode, withdrawn);
   }
 
@@ -1443,6 +1482,7 @@ export class Execution {
     readonly delivered: ReadonlyArray<string>;
     readonly withdrawn: ReadonlyArray<Outstanding>;
   } {
+    const tell = this.#telling(answers);
     const { delivered, withdrawn } = this.#request<{
       delivered: ReadonlyArray<string>;
       withdrawn?: ReadonlyArray<JsonOutstanding>;
@@ -1450,6 +1490,7 @@ export class Execution {
       execution: this.#handle,
       answers: answers.map(({ token, answer }) => ({ token, answer: this.#telos.encode(answer) })),
     });
+    tell?.();
     return Object.freeze({
       delivered: Object.freeze([...delivered]),
       withdrawn: decodeWithdrawn(this.#telos.decode, withdrawn),
@@ -1620,6 +1661,7 @@ export class Execution {
       token,
       ...(options.failed === true ? { failed: true } : {}),
     });
+    this.#watched?.cancelled(token, options.failed === true);
     return cancel;
   }
 
