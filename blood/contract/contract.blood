@@ -100,7 +100,7 @@ pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) 
     let shown: Vec<Json> = []
     for n in selected { if report.signatures.lookup(n) is .Some(s) {
         r.signature(report.interfaces, s)
-        shown.push(entry_json(n, s, origins))
+        shown.push(entry_json(n, s, report.interfaces, origins))
     } }
     r.close(report.interfaces, origins)
     let roles = origins.modules.clone()
@@ -266,7 +266,7 @@ fn origin_fields(name: str, origins: Origins) -> Vec<JsonField> {
     [field("name", .Str(o.name.clone())), field("module", .Str(o.module.clone())), field("visibility", .Str(visibility_name(o.visibility)))]
 }
 
-fn entry_json(name: str, s: check.Signature, origins: Origins) -> Json {
+fn entry_json(name: str, s: check.Signature, all: check.Interfaces, origins: Origins) -> Json {
     let needed = check.host_requirements(s)
     let instances: Vec<Json> = []
     for i in s.instances { instances.push(.Object([field("effect", .Str(i.effect.clone())), field("args", terms_json(i.args))])) }
@@ -285,39 +285,59 @@ fn entry_json(name: str, s: check.Signature, origins: Origins) -> Json {
     out.push(field("instances", .Array(instances)))
     out.push(field("callback_params", .Array(callbacks)))
     out.push(field("start", .Str(if needed.is_empty() { "call" } else { "start" })))
-    out.push(field("unsupported", json_strings(unsupported(s))))
+    out.push(field("unsupported", json_strings(unsupported(s, all, origins))))
     .Object(out)
 }
 
 /// Why a host cannot call `s` with host values.
-fn unsupported(s: check.Signature) -> Vec<str> {
+fn unsupported(s: check.Signature, all: check.Interfaces, origins: Origins) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..s.fields.len() {
         let label = s.fields[i].name ?? "#${i + 1}"
-        if not_host_input(s.fields[i].ty) is .Some(what) { out.push("parameter $label: $what has no host value") }
+        let seen: Set<str> = Set.new()
+        if not_host_input(s.fields[i].ty, all, origins, mut seen) is .Some(what) { out.push("parameter $label: $what has no host value") }
     }
     if s.result_type is .Some(t) { if has_unknown(t) { out.push("result: the type is not established") } }
     out
 }
 
-fn first_not_host(items: Vec<check.TypeTerm>) -> Option<str> {
-    for i in items { if not_host_input(i) is .Some(what) { return .Some(what.clone()) } }
+fn first_not_host(items: Vec<check.TypeTerm>, all: check.Interfaces, origins: Origins, mut seen: Set<str>) -> Option<str> {
+    for i in items { if not_host_input(i, all, origins, mut seen) is .Some(what) { return .Some(what.clone()) } }
     .None
 }
 
-fn not_host_input(t: check.TypeTerm) -> Option<str> {
+/// The same for what a constructor of `of`, a union or an error, carries.
+fn not_host_payload(of: str, fields: Vec<check.Field>, all: check.Interfaces, origins: Origins, mut seen: Set<str>) -> Option<str> {
+    if first_not_host([f.ty.clone() for f in fields], all, origins, mut seen) is .Some(what) { return .Some(if what.contains(" in ") { what } else { "$what in $of" }) }
+    .None
+}
+
+/// The part of `t` that no host has a value for. `seen` holds the unions and errors whose payloads were looked at.
+fn not_host_input(t: check.TypeTerm, all: check.Interfaces, origins: Origins, mut seen: Set<str>) -> Option<str> {
     match t {
         .Fn { .. } => .Some("a function")
         .Capability(e) => .Some("the capability $e")
         .Internal { kind, .. } => .Some("a $kind")
         .View(v) => .Some("the view $v")
         .Unknown => .Some("a type that is not established")
-        .Tuple(items) | .Union(_, items) => first_not_host(items)
-        .List(i) | .Option(i) | .Result(i, _) => not_host_input(i.view())
-        .Record { fields, .. } => {
-            for f in fields { if not_host_input(f.ty) is .Some(what) { return .Some(what.clone()) } }
+        .Tuple(items) => first_not_host(items, all, origins, mut seen)
+        .List(i) | .Option(i) => not_host_input(i.view(), all, origins, mut seen)
+        .Union(name, args) => {
+            if first_not_host(args, all, origins, mut seen) is .Some(what) { return .Some(what.clone()) }
+            if hidden(name, origins) || !seen.insert(name.clone()) { return .None }
+            let .Some(u) = all.unions.lookup(name) else { return .None }
+            for a in u.alternatives { if not_host_payload(name, a.fields, all, origins, mut seen) is .Some(what) { return .Some(what.clone()) } }
             .None
         }
+        .Result(ok, errors) => {
+            if not_host_input(ok.view(), all, origins, mut seen) is .Some(what) { return .Some(what.clone()) }
+            for name in errors {
+                if !seen.insert(name.clone()) { continue }
+                if all.errors.lookup(name) is .Some(e) && not_host_payload(name, e.fields, all, origins, mut seen) is .Some(what) { return .Some(what.clone()) }
+            }
+            .None
+        }
+        .Record { fields, .. } => first_not_host([f.ty.clone() for f in fields], all, origins, mut seen)
         _ => .None
     }
 }

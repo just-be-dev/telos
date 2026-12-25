@@ -161,7 +161,8 @@ string.
   call's (the row is polymorphic in them).
 - `start`: `call` for an entry with no requirements (`Program#call`), else `start`.
 - `unsupported`: why a host cannot call the entry with host values, one reason per
-  parameter (a function, handler, capability or view parameter has no host value).
+  parameter (a function, handler, capability or view has no host value, nor has a union
+  or an error with one inside).
   Empty for an ordinary entry. Generators skip or flag such entries rather than guess.
 
 Entries are the functions of the entry module, private ones included (a host may

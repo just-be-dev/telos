@@ -156,6 +156,13 @@ test "an effect that the checker asks of the library is that module's, imported 
     assert described(same, "effects").contains("\"name\": \"Equal\"") && described(same, "effects").contains("\"module\": \"std/equal\"")
 }
 
+test "a function inside a union or an error has no host value either" {
+    let text = "type Job =\n    | Do(fn() -> Int)\n    | Then(Job, Job)\nerror Bad(cb: fn() -> Int)\nfn f(j: List<Job>) -> Int { 1 }\nfn g(r: Result<Int, Bad>) -> Int { 1 }\nfn h(j: Job?) -> Int { 1 }\n"
+    let c = checked(text)?
+    let found = [std.text.join(p.unsupported, ";") for p in contract.placements(c.report, c.origins, [], [])?]
+    assert std.text.join(found, "\n") == "parameter j: a function in Job has no host value\nparameter r: a function in Bad has no host value\nparameter j: a function in Job has no host value"
+}
+
 test "a type parameter in a row is no effect that a host provides" {
     let text = "fn keep<R>(n: Int) -> Int requires R { n + 1 }\neffect Log =\n    | Put(s: String) -> ()\nfn put<R>(n: Int) -> () requires { Log, ..R } { Log.Put(\"\") }\n"
     let c = checked(text)?
