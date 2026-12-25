@@ -63,6 +63,8 @@ programs of up to 16 steps, four of which ask, and tries every order for each. `
 - `Wait` and its choices (§9.5), which [`waits/`](../waits/README.md) tries, and an actor that calls another one.
 - Delegated tasks (§9.6), which only the ordinary tests in `embed/bracket_tests.blood` try with a `bracket`.
 - Loops, values, and state other than the actor's.
+- An implementation without an actor that children inherit. A child stopped inside its clause released without it, which
+  `embed/bracket_tests.blood` has a test for.
 - Joining in a release a task that was forked outside it.
 - An actor whose setup or clause fails.
 

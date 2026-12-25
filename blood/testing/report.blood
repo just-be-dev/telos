@@ -30,11 +30,17 @@ pub fn report(path: str, outcomes: Vec<Outcome>) -> str {
     let out: str = "$path: ${count(outcomes).show()}\n"
     for o in outcomes {
         if o.status == Status.Failed { out.push("  FAIL ${o.title()}\n") }
-        for f in o.failures { out.push("    ${f.what}: ${indented(f.message)}\n") }
+        for f in o.failures { out.push("    ${f.what}:${if f.message.starts_with("\n") { "" } else { " " }}${indented(f.message)}\n") }
         if o.status == Status.Passed && o.checks == 0 { out.push("  warning: ${o.title()} checked nothing\n") }
     }
     out
 }
 
+/// How far in the later lines of a message are.
+const INDENT: u64 = 6
+
 /// The later lines of a message stay below its first.
-fn indented(message: str) -> str { message.replace("\n", "\n      ") }
+fn indented(message: str) -> str { message.replace("\n", "\n      ").replace("\n      \n", "\n\n") }
+
+/// `message`, all of it below what it is about when it is a drawing.
+fn below(message: str) -> str { if message.contains("\n") { "\n${message.trim_end()}" } else { message.clone() } }

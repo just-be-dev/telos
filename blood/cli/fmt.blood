@@ -84,7 +84,8 @@ fn neighbours(file: str, source: core.Source) -> Vec<modules.Neighbour> needs { 
 }
 
 /// Every FILE in turn, then the changes. The status.
-fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
+fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
+    let shown = telos.front.Screen.shown(2)
     let changes: Vec<Change> = []
     let status = telos.front.OK
     for file in o.files {
@@ -92,7 +93,7 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front
         match (try read(file)) {
             .Ok(s) => source = .Some(move s)
             .Err(e) => {
-                telos.front.err("${telos.load.display_name(file)}: error[read]: ${e.reason}\n")?
+                telos.front.err("${shown.whole(telos.load.display_name(file), "read", e.reason)}\n")?
                 status = telos.front.REJECTED
                 continue
             }
@@ -109,10 +110,10 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front
                 }
             }
             .Err(.Syntax(d)) => {
-                telos.front.err("${d.render(original)}\n")?
+                telos.front.err("${shown.one(original, d)}\n")?
                 status = telos.front.REJECTED
             }
-            .Err(.Internal(reason)) => fail telos.front.Stop { text: "${original.name}: error[formatter]: $reason\n", status: telos.front.INTERNAL }
+            .Err(.Internal(reason)) => fail telos.front.refusal(original.name, "formatter", reason, telos.front.INTERNAL)
         }
     }
     if status == telos.front.OK { for c in changes { write(c)? } }
@@ -127,7 +128,7 @@ fn write(c: Change) needs { std.sys.Fs } fails { telos.front.Stop } {
     if now is .Err(e) { fail telos.front.Stop { text: "telos: ${e.reason}\n", status: telos.front.IO } }
     if now is .Ok(text) {
         if text == c.formatted { return }
-        if text != c.original { fail telos.front.Stop { text: "${c.file}: error[write]: file changed during formatting\n", status: telos.front.IO } }
+        if text != c.original { fail telos.front.refusal(c.file, "write", "file changed during formatting", telos.front.IO) }
     }
     match (try replace(c.file, c.formatted)) {
         .Ok(true) => {}
@@ -145,4 +146,4 @@ fn replace(file: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.Io
     true
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } { run(options(args)?)? }
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } { run(options(args)?)? }

@@ -1,0 +1,74 @@
+/// `draw`: a diagnostic as the command shows it on a terminal (draw/), for a page or a tool in JavaScript.
+///
+///     {"sources":[{"name":"main.telos","text":"..."}],"diagnostic":{...},"width":80,"color":false,"unicode":true}
+///
+/// The diagnostic is one that this protocol wrote. Its places point into the source of the name in `origin`, or without one
+/// into the first. The standard library's own sources need not be sent.
+namespace wasm.javascript
+
+fn drawing(r: wasm.Json) -> str fails { wasm.Failure } {
+    let sources = core.SourceMap.new()
+    if r.get("sources") is .Some(list) {
+        let .Array(items) = list else { fail wasm.refused("sources must be an array") }
+        for x in items { add_source(mut sources, wasm.string_field(x, "name")?, wasm.string_field(x, "text")?)? }
+    }
+    let .Some(d) = r.get("diagnostic") else { fail wasm.refused("diagnostic must be an object") }
+    let found = core.Diagnostic.error(.Check, wasm.string_field(d, "code")?, wasm.string_field(d, "message")?, .None)
+    found.severity = match wasm.string_field(d, "severity")? { "error" => .Error, "incomplete" => .Incomplete, _ => .Warning }
+    found.span = place_in(mut sources, d)?
+    let a = core.Advice {}
+    if d.get("related") is .Some(list) {
+        let .Array(items) = list else { fail wasm.refused("related must be an array") }
+        for x in items { if place_in(mut sources, x)? is .Some(span) { a.related.push(core.Related { span, message: wasm.string_field(x, "message")? }) } }
+    }
+    if d.get("help") is .Some(help) { a.help.push(core.Help { message: wasm.string_field(help, "message")? }) }
+    found.advise(move a)
+    let look = draw.Look { width: std.num.min(number_or(r, "width", 80)?, 1_000), unicode: switch(r, "unicode", true)?, color: switch(r, "color", false)? }
+    let out: str = "{\"text\":"
+    rt.push_json(mut out, draw.explain(sources, found, look))
+    out.push("}")
+    out
+}
+
+fn add_source(mut m: core.SourceMap, name: str, text: str) fails { wasm.Failure } {
+    let source = core.Source.new(name.clone(), text.clone()) catch { core.SourceTooLarge { .. } => fail wasm.refused("The sources are too large") }
+    let _ = m.add(move source) catch { core.SourceTooLarge { .. } => fail wasm.refused("The sources are too large") }
+}
+
+/// The place `x` gives, if its source is known.
+fn place_in(mut m: core.SourceMap, x: wasm.Json) -> Option<core.Span> fails { wasm.Failure } {
+    let .Some(span) = x.get("span") else { return .None }
+    let start = number_or(span, "start", 0)?
+    let end = std.num.max(number_or(span, "end", start)?, start)
+    let file: Option<u64> = if m.files.is_empty() { .None } else { .Some(0) }
+    if x.get("origin") is .Some(o) && o is .String(origin) {
+        file = .None
+        for i in 0..m.files.len() { if m.files[i].source.name == origin { file = .Some(i) } }
+        if file.is_none() && origin.ends_with(".telos") && modules.std_source(origin[..origin.len() - ".telos".len()]) is .Some(text) {
+            file = .Some(m.files.len())
+            add_source(mut m, origin, text)?
+        }
+    }
+    let .Some(i) = file else { return .None }
+    let base = m.files[i].base.to_u64()
+    let text = m.files[i].source.text
+    .Some(core.Span.new((base + character_at(text, start)).to_u32(), (base + character_at(text, end)).to_u32()))
+}
+
+/// Where the character that holds byte `at` starts.
+fn character_at(text: str, at: u64) -> u64 {
+    let i = std.num.min(at, text.len())
+    while !text.is_char_boundary(i) { i -= 1 }
+    i
+}
+
+fn number_or(r: wasm.Json, key: str, absent: u64) -> u64 fails { wasm.Failure } {
+    let .Some(v) = r.get(key) else { return absent }
+    if v is .Number(n) && wasm.whole(n, 0xFFFF_FFFF) is .Some(k) { return k }
+    fail wasm.refused("$key must be a whole number")
+}
+
+fn switch(r: wasm.Json, key: str, absent: bool) -> bool fails { wasm.Failure } {
+    let .Some(v) = r.get(key) else { return absent }
+    if v is .Bool(b) { b } else { fail wasm.refused("$key must be a boolean") }
+}

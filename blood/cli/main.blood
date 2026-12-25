@@ -3,7 +3,7 @@
 /// what to print and the status. `run` is `telos.exec`: `telos.run` is the protocol runner of cli/run.blood.
 namespace telos
 
-fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } fails { telos.front.Stop } {
+fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, telos.front.Screen, std.sys.Clock, std.os.Libc, rt.Code } fails { telos.front.Stop } {
     if args.is_empty() { fail telos.front.usage("no command") }
     let rest = args[1..args.len()]
     match args[0] {
@@ -62,12 +62,12 @@ fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
     let done = try {
         let args: Vec<str> = []
         for a in raw { args.push(std.bytes.to_str(a.view_of()) catch { std.Malformed { .. } => fail telos.front.usage("argument ${quoted(a.view_of())} is not valid UTF-8") }) }
-        command(args)?
+        provide { telos.front.Screen.Real } { command(args)? }
     }
     match done {
         .Ok(status) => status
         .Err(stop) => {
-            let told = try telos.front.err(stop.text)
+            let told = try telos.front.err(stop.told(provide { telos.front.Screen.Real } { telos.front.Screen.shown(2) }))
             if told is .Err(_) { telos.front.IO } else { stop.status }
         }
     }

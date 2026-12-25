@@ -5,6 +5,7 @@
 import { Component, type Head, Mount } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Layer } from "effect";
+import { DrawingOut } from "../../repl/DrawingOut.ts";
 import { AttachEditor } from "../../repl/Editor.ts";
 import { answerPrompt } from "../../repl/hint.ts";
 import { layer } from "../../repl/Interpreter.ts";
@@ -92,12 +93,16 @@ const output = (h: H, model: Model) => {
             ? h.div
                 .class("problem")
                 .children(
-                  h.strong.children(
-                    `${error.kind} error`,
-                    error.inDefinition ? ` in ${error.inDefinition}` : "",
-                    error.line ? ` · ${error.line}:${error.col ?? 1}` : "",
-                  ),
-                  h.pre.children(error.message),
+                  ...(error.drawing
+                    ? [DrawingOut(h, error, error.drawing)]
+                    : [
+                        h.strong.children(
+                          `${error.kind} error`,
+                          error.inDefinition ? ` in ${error.inDefinition}` : "",
+                          error.line ? ` · ${error.line}:${error.col ?? 1}` : "",
+                        ),
+                        h.pre.children(error.message),
+                      ]),
                   error.hint ? h.p.children(error.hint) : null,
                 )
             : null,

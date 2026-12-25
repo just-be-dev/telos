@@ -8,14 +8,14 @@ namespace telos.compile
 pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fails { telos.front.Stop } {
     let name = c.name.clone()
     if c.report.status != check.Status.Verified {
-        fail telos.front.Stop { text: "${telos.front.render(c)}$name: ${c.report.status.as_str()}\n", status: telos.front.verdict(c.report.status) }
+        fail telos.front.Stop { text: "${telos.front.render(c)}${c.verdict()}", status: telos.front.verdict(c.report.status) }
     }
     let program = check.compile(c.program, c.report)
     let loaded = try rt.load(mut m, program)
     if loaded is .Err(d) {
         let unsupported = d.code == "unsupported"
         let status = if unsupported { telos.front.UNSUPPORTED } else { telos.front.INTERNAL }
-        fail telos.front.Stop { text: "${c.linked.render(d)}\n$name: ${if unsupported { "unsupported" } else { "refused by the runtime" }}\n", status }
+        fail telos.front.Stop { text: "${c.shown.linked(c.linked, d)}\n$name: ${if unsupported { "unsupported" } else { "refused by the runtime" }}\n", status }
     }
     embed.without_unused(m, program)
 }
@@ -30,7 +30,7 @@ pub fn from_front(mut m: rt.Machine, front: telos.front.Front) -> ir.CheckedProg
 
 /// Keep in `s` the program that `front` was admitted as.
 pub fn keep(s: telos.cache.Slot, front: telos.front.Front, program: ir.CheckedProgram) needs { std.sys.Fs } {
-    if front is .Checked(c) && (try ir.encode(program)).ok() is .Some(bytes) { s.keep(c.linked, telos.front.render(c), bytes) }
+    if front is .Checked(c) && (try ir.encode(program)).ok() is .Some(bytes) { s.keep(c.linked, telos.front.render(c), bytes, !c.report.diagnostics.is_empty(), c.shown) }
 }
 
 struct Options {
@@ -107,13 +107,14 @@ fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } 
 /// What FILE is compiled to: the warnings to print, and the artifact.
 struct Compiled { told: str, bytes: Vec<u8> }
 
-fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, telos.front.Screen, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
     if o.js && o.file != telos.load.STDIN && (try std.sys.Fs.read(o.file)).ok() is .Some(artifact) && artifact.len() >= 8 && artifact[0..8] == ir.MAGIC { return Compiled { told: "", bytes: from_artifact(o, artifact)? } }
-    let text = telos.load.read(o.file) catch { telos.load.Unread { reason } => fail telos.front.Stop { text: "${telos.load.display_name(o.file)}: error[read]: $reason\n", status: telos.front.REJECTED } }
+    let text = telos.load.read(o.file) catch { telos.load.Unread { reason } => fail telos.front.refusal(telos.load.display_name(o.file), "read", reason, telos.front.REJECTED) }
+    let shown = telos.front.Screen.shown(2)
     let slot: Option<telos.cache.Slot> = if o.js { .None } else if telos.cache.open(o.no_cache) is .Some(c) { .Some(c.slot(if o.standalone { .Standalone } else { .Program }, o.file, text)) } else { .None }
-    if slot is .Some(s) && s.find() is .Some(k) { return Compiled { told: k.told, bytes: k.artifact } }
+    if slot is .Some(s) && s.find(shown) is .Some(k) { return Compiled { told: k.told, bytes: k.artifact } }
     let files = watch.Files.new()
-    let front = telos.front.load_text(o.file, move text, mut files)
+    let front = telos.front.load_text(o.file, move text, mut files, shown)
     let m = rt.Machine.new()
     let program = from_front(mut m, front)?
     let .Checked(c) = front else { return Compiled { told: "", bytes: [] } }
@@ -123,26 +124,26 @@ fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     }
     if o.js { return Compiled { told: telos.front.render(c), bytes: javascript(o, m, program, bytes, .Some(c.linked.sources.clone()))? } }
     let told = telos.front.render(c)
-    if slot is .Some(s) { s.keep(c.linked, told, bytes) }
+    if slot is .Some(s) { s.keep(c.linked, told, bytes, !c.report.diagnostics.is_empty(), shown) }
     Compiled { told, bytes }
 }
 
 /// The JavaScript of `program`, which `m` has loaded and whose bytes are `artifact`.
 fn javascript(o: Options, m: rt.Machine, program: ir.CheckedProgram, artifact: [u8], move sources: Option<core.SourceMap>) -> Vec<u8> fails { telos.front.Stop } {
-    let text = js.compile(m, program, js.Options { metered: o.metered, sources, artifact: journal.Digest.of(artifact).show() }) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: telos.front.UNSUPPORTED } }
+    let text = js.compile(m, program, js.Options { metered: o.metered, sources, artifact: journal.Digest.of(artifact).show() }) catch { d => fail telos.front.refusal(o.file, d.code, d.message, telos.front.UNSUPPORTED) }
     let bytes: [u8] = text
     bytes.to_vec()
 }
 
 /// The same for the program of an artifact.
 fn from_artifact(o: Options, artifact: [u8]) -> Vec<u8> fails { telos.front.Stop } {
-    let program = ir.decode(artifact) catch { e => fail telos.front.Stop { text: "${o.file}: error[artifact]: ${e.message()}\n", status: telos.front.REJECTED } }
+    let program = ir.decode(artifact) catch { e => fail telos.front.refusal(o.file, "artifact", e.message(), telos.front.REJECTED) }
     let m = rt.Machine.new()
-    rt.load(mut m, program) catch { d => fail telos.front.Stop { text: "${o.file}: error[${d.code}]: ${d.message}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL } } }
+    rt.load(mut m, program) catch { d => fail telos.front.refusal(o.file, d.code, d.message, if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.INTERNAL }) }
     javascript(o, m, program, artifact, .None)?
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, telos.front.Screen, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
     let o = options(args)?
     // `-` is standard output here and standard input there.
     if o.out != telos.load.STDIN && o.file != telos.load.STDIN && same_file(o.file, o.out) { fail telos.front.usage("compile would overwrite FILE; name another --out") }
@@ -152,7 +153,7 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     if o.out == telos.load.STDIN { telos.front.out(bytes)? } else {
         let wrote = if o.standalone { try telos.bundle.write(o.out, bytes) } else { try write(o.out, bytes) }
         if wrote is .Err(e) {
-            fail telos.front.Stop { text: "${o.out}: error[write]: ${telos.load.io_reason(e)}\n", status: telos.front.IO }
+            fail telos.front.refusal(o.out, "write", telos.load.io_reason(e), telos.front.IO)
         }
     }
     telos.front.OK

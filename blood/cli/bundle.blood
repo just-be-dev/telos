@@ -21,7 +21,7 @@ fn refusal(c: telos.front.Checked) -> Option<telos.front.Stop> {
     .None
 }
 
-fn refused(c: telos.front.Checked, status: u8, why: str) -> Option<telos.front.Stop> { .Some(telos.front.Stop { text: "${c.name}: error[standalone]: $why\n", status }) }
+fn refused(c: telos.front.Checked, status: u8, why: str) -> Option<telos.front.Stop> { .Some(telos.front.refusal(c.name, "standalone", why, status)) }
 
 fn takes_arguments(params: Vec<check.Field>) -> bool {
     if params.len() != 1 { return false }
@@ -47,12 +47,12 @@ fn is_output(t: check.TypeTerm) -> bool {
 pub fn executable(bytes: [u8], out: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.front.Stop } {
     let own = std.os.self_path() catch { e => fail telos.front.Stop { text: "telos: cannot find this command's own file: os error ${e.code}\n", status: telos.front.IO } }
     let path = beside(own, RUNTIME)
-    let runtime = std.sys.Fs.read(path) catch { e => fail telos.front.Stop { text: "$path: error[read]: ${telos.load.io_reason(e)}; --standalone needs this file beside telos\n", status: telos.front.IO } }
+    let runtime = std.sys.Fs.read(path) catch { e => fail telos.front.refusal(path, "read", "${telos.load.io_reason(e)}; --standalone needs this file beside telos", telos.front.IO) }
     let program = telos.standalone.program(bytes)
     if !telos.macho.is_macho(runtime) { return joined(runtime, program) }
     // `codesign` takes the file's name too.
     let name = if out == "-" { RUNTIME.clone() } else { file_name(out) }
-    telos.macho.join(runtime, program, name) catch { telos.macho.Unfit { why } => fail telos.front.Stop { text: "$path: error[standalone]: a program cannot be put into this file: $why\n", status: telos.front.INTERNAL } }
+    telos.macho.join(runtime, program, name) catch { telos.macho.Unfit { why } => fail telos.front.refusal(path, "standalone", "a program cannot be put into this file: $why", telos.front.INTERNAL) }
 }
 
 fn joined(runtime: [u8], program: [u8]) -> Vec<u8> {

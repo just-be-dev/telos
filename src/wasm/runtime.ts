@@ -357,6 +357,16 @@ export interface Diagnostic {
   readonly help?: DiagnosticHelp;
 }
 
+/** How `TelosWasm#draw` draws. */
+export interface DrawOptions {
+  /** Columns of a monospace font; 80 without it. A line that has more shows the part around its places. */
+  readonly width?: number;
+  /** ANSI color codes, as on a terminal. */
+  readonly color?: boolean;
+  /** `false` draws in ASCII. */
+  readonly unicode?: boolean;
+}
+
 /** Where something is, as in `Diagnostic`. */
 export type DiagnosticPlace = Pick<Diagnostic, "span" | "line" | "col" | "range" | "origin">;
 
@@ -468,6 +478,7 @@ const OPERATIONS = [
   "graph_link",
   "graph_drop",
   "javascript",
+  "draw",
   "stats",
 ] as const;
 export type Operation = (typeof OPERATIONS)[number];
@@ -480,6 +491,7 @@ const ADDED_OPERATIONS: ReadonlySet<Operation> = new Set([
   "contract",
   "load_artifact",
   "javascript",
+  "draw",
 ]);
 
 /**
@@ -699,13 +711,15 @@ export class TelosWasm implements Engine {
     if (handle === undefined) {
       throw new TelosError(
         "host",
-        op === "javascript"
-          ? "This telos-wasm module runs programs and doesn't write them as JavaScript; use the one that does (mise run build:wasm:compiler) or `telos compile --js`"
-          : RUN_OPERATIONS.has(op) && this.compilerOnly
-            ? `This telos-wasm module only compiles: it has no ${op} operation; run what Program#javascript gives, or use the full module (mise run build:wasm)`
-            : COMPILER_OPERATIONS.has(op) && this.runtimeOnly
-              ? `This telos-wasm module is the runtime-only build: it has no ${op} operation (no parser or checker); load a compiled artifact with loadArtifact, or use the full module (mise run build:wasm)`
-              : `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
+        op === "draw"
+          ? "This telos-wasm module draws no errors; use the one that compiles to JavaScript (mise run build:wasm:compiler)"
+          : op === "javascript"
+            ? "This telos-wasm module runs programs and doesn't write them as JavaScript; use the one that does (mise run build:wasm:compiler) or `telos compile --js`"
+            : RUN_OPERATIONS.has(op) && this.compilerOnly
+              ? `This telos-wasm module only compiles: it has no ${op} operation; run what Program#javascript gives, or use the full module (mise run build:wasm)`
+              : COMPILER_OPERATIONS.has(op) && this.runtimeOnly
+                ? `This telos-wasm module is the runtime-only build: it has no ${op} operation (no parser or checker); load a compiled artifact with loadArtifact, or use the full module (mise run build:wasm)`
+                : `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
       );
     }
     const bytes = typeof request === "string" ? this.#encoder.encode(request) : request;
@@ -834,6 +848,23 @@ export class TelosWasm implements Engine {
       ...(options.name === undefined ? {} : { name: options.name }),
     });
     return decls;
+  }
+
+  /**
+   * `diagnostic` as `telos check` shows it on a terminal: the source with its places marked.
+   * `sources` are the texts that the places are in, by `origin`; one without an origin is in the
+   * first. The standard library's need not be given. Only the module that compiles has this
+   * (`TelosWasm#supports("draw")`).
+   */
+  draw(
+    diagnostic: Pick<
+      Diagnostic,
+      "severity" | "code" | "message" | "span" | "origin" | "related" | "help"
+    >,
+    sources: ReadonlyArray<{ readonly name: string; readonly text: string }>,
+    options: DrawOptions = {},
+  ): string {
+    return this.request<{ text: string }>("draw", { diagnostic, sources, ...options }).text;
   }
 
   /**

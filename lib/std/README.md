@@ -737,7 +737,8 @@ fn main() -> Result<String, TestsFailed> {
 
 `telos test` runs every such file below the working directory, `telos test PATH...` the files named or below the
 directories named, and `-k TEXT` only the cases with that text in `SUITE > CASE`. Each case is a run by itself, so a
-defect fails that case and the others still run. It prints the failures and warns about a case that checked nothing. The
+defect fails that case and the others still run. It prints the failures, on a terminal with
+[the source of a defect](../../docs/cli.md#errors), and warns about a case that checked nothing. The
 status is 0 when all passed, and 1 when a case failed, a test file did not load or no test was found. A file's
 imports are relative to its own directory, as for `telos check`. There is no time limit: a case that never ends has to
 be interrupted.

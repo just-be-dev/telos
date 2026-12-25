@@ -44,6 +44,7 @@ These were built here first:
 | the cache of verified programs | `check`, `run`, `compile` and `test` answer from it while nothing they read has changed (`cli/cache.blood`; `../docs/cli.md`) | `cli/cache_tests.blood`, `tools/test_cache.py` |
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../lib/std/README.md`) | `testing/` tests |
 | `telos workflow` | runs programs that last longer than a process, on the journal (`cli/workflow.blood`; `../docs/cli.md`) | `cli/workflow_tests.blood` |
+| errors on a terminal | every command shows the source with the places of an error, as the Rust library miette does; elsewhere the lines are the same as ever (`draw/`, `cli/screen.blood`, `repl/relocated.blood`; `../docs/cli.md`) | `draw/draw_tests.blood`, `cli/screen_tests.blood`, `cli/command_tests.blood`, `tools/test_repl.py` |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
 What the tests prove about all this, and what they only search, is in [PROVEN.md](PROVEN.md).

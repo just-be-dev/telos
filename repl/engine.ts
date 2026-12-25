@@ -45,12 +45,17 @@ import {
   type Value,
 } from "../src/wasm/index.ts";
 import { constructorsOf, hintFor, parseAnswer, type Expectation } from "./answer.ts";
+import {
+  INPUT,
+  drawing,
+  positionOf,
+  type Composed,
+  type Drawing,
+  type Segment,
+} from "./drawing.ts";
 import type { AnswerHint } from "./hint.ts";
 
 export const ENTRY = "__it";
-
-/** The session's name in diagnostics, as a single-source load names it. */
-const ORIGIN = "<input>";
 
 /** Makes a module of the JavaScript that the compiler wrote. */
 export type Evaluate = (javascript: string) => Promise<CompiledModule>;
@@ -94,6 +99,8 @@ export interface ReplError {
   /** Set when the position is inside an earlier definition rather than the input. */
   readonly inDefinition?: string;
   readonly hint?: string;
+  /** The error with its source, when it has a place in it. */
+  readonly drawing?: Drawing;
 }
 
 /**
@@ -149,20 +156,6 @@ function firstCode(input: string): string {
 
 export const isDefinition = (input: string): boolean => DEFINITION_START.test(firstCode(input));
 export const isBlank = (input: string): boolean => firstCode(input) === "";
-
-/** One piece of the composed program source, for mapping error lines back. */
-interface Segment {
-  /** 1-based first line in the composed source. */
-  readonly start: number;
-  readonly lines: number;
-  /** Definition name for older definitions; null for the submitted input. */
-  readonly owner: string | null;
-  /** 1-based line in the input that `start` corresponds to (input segments). */
-  readonly inputLine: number;
-  readonly colShift: number;
-  /** For the expression wrapper: where the input ends, to place "unexpected end" errors. */
-  readonly inputEnd?: { readonly line: number; readonly col: number };
-}
 
 const lineCount = (s: string): number => s.split("\n").length;
 
@@ -304,7 +297,7 @@ function expectationsOf(program: Program): ReadonlyMap<string, Expectation> {
 interface Pending {
   readonly execution: Execution;
   readonly token: string;
-  readonly segments: ReadonlyArray<Segment>;
+  readonly composed: Composed;
   readonly cleanup: boolean;
   /** The answer each operation expects (`expectationsOf`). */
   readonly expectations: ReadonlyMap<string, Expectation>;
@@ -355,11 +348,11 @@ export class ReplEngine {
   async submit(input: string): Promise<Outcome> {
     this.#drop();
     if (isBlank(input)) return { type: "empty" };
-    if (isDefinition(input)) return this.#guard([], () => this.#define(input));
+    if (isDefinition(input)) return this.#guard(NOTHING, () => this.#define(input));
     try {
       return await this.#run(input);
     } catch (e) {
-      return this.#failed(e, []);
+      return this.#failed(e, NOTHING);
     }
   }
 
@@ -380,19 +373,36 @@ export class ReplEngine {
   }
 
   /** Run `f`; a thrown error becomes an error outcome. */
-  #guard(segments: ReadonlyArray<Segment>, f: () => Outcome): Outcome {
+  #guard(composed: Composed, f: () => Outcome): Outcome {
     try {
       return f();
     } catch (e) {
-      return this.#failed(e, segments);
+      return this.#failed(e, composed);
     }
   }
 
   /** The outcome for a thrown error; after a trap there is a fresh instance. */
-  #failed(e: unknown, segments: ReadonlyArray<Segment>): Outcome {
-    const inner = e instanceof Located ? e.inner : e;
-    if (inner instanceof TelosWasmTrap || this.#telos.trapped) this.#telos = this.#instantiate();
-    return { type: "error", error: toReplError(e, segments) };
+  #failed(raw: unknown, around: Composed): Outcome {
+    const [e, composed] = raw instanceof Located ? [raw.inner, raw.composed] : [raw, around];
+    if (e instanceof TelosWasmTrap || this.#telos.trapped) this.#telos = this.#instantiate();
+    const error = toReplError(e, composed.segments);
+    const drawn = this.#draw(e, error.message, composed);
+    return { type: "error", error: drawn === undefined ? error : { ...error, drawing: drawn } };
+  }
+
+  /** `e` as a picture. An error of the drawing itself leaves the text. */
+  #draw(e: unknown, message: string, composed: Composed): Drawing | undefined {
+    if (!(e instanceof TelosWasmError)) return undefined;
+    const decided = e.diagnostics.find(
+      (d) => d.message === e.reason && d.line === e.loc?.line && d.col === e.loc?.col,
+    );
+    if (decided === undefined) return undefined;
+    try {
+      return drawing(this.#telos, decided, message, composed);
+    } catch {
+      if (this.#telos.trapped) this.#telos = this.#instantiate();
+      return undefined;
+    }
   }
 
   /**
@@ -406,7 +416,7 @@ export class ReplEngine {
         importer === null
           ? specifier
           : moduleFailed("the REPL imports only the standard library (std/...): it has no files"),
-      load: () => ({ origin: ORIGIN, text: source }),
+      load: () => ({ origin: INPUT, text: source }),
     });
   }
 
@@ -414,8 +424,8 @@ export class ReplEngine {
     defs: ReadonlyArray<Definition>,
     extra: ReadonlyArray<{ source: string; line: number }>,
     wrapper: string | null,
-    input = "",
-  ): { source: string; segments: Array<Segment> } {
+    input: string,
+  ): Composed {
     const parts: Array<string> = [];
     const segments: Array<Segment> = [];
     let line = 1;
@@ -435,7 +445,7 @@ export class ReplEngine {
         inputEnd: { line: inputLines.length, col: (inputLines.at(-1)?.length ?? 0) + 1 },
       });
     }
-    return { source: parts.join("\n"), segments };
+    return { source: parts.join("\n"), input, segments };
   }
 
   #define(input: string): Outcome {
@@ -444,24 +454,26 @@ export class ReplEngine {
       chunks = splitDeclarations(this.#telos, input);
     } catch (e) {
       // Parsed on its own, so positions are already relative to the input.
-      throw withSegments(e, [
+      const segments = [
         { start: 1, lines: lineCount(input), owner: null, inputLine: 1, colShift: 0 },
-      ]);
+      ];
+      throw new Located(e, { source: input, input, segments });
     }
     // A definition replaces an earlier one of the same name, including a standalone
     // error that a new error group now declares.
     const replaced = new Set(chunks.flatMap((c) => [c.name, ...(c.declares ?? [])]));
     const kept = this.#defs.filter((d) => !replaced.has(d.name));
-    const { source, segments } = this.#compose(
+    const composed = this.#compose(
       kept,
       chunks.map((c) => ({ source: c.source, line: c.line })),
       null,
+      input,
     );
     try {
       const imports = kept.some(isImport) || chunks.some(isImport);
-      this.#load(source, imports).dispose();
+      this.#load(composed.source, imports).dispose();
     } catch (e) {
-      throw withSegments(e, segments);
+      throw new Located(e, composed);
     }
     this.#defs = [
       ...kept,
@@ -477,9 +489,9 @@ export class ReplEngine {
 
   async #run(input: string): Promise<Outcome> {
     const wrapper = `${PREFIX}${input}\n}`;
-    const { source, segments } = this.#compose(this.#defs, [], wrapper, input);
+    const composed = this.#compose(this.#defs, [], wrapper, input);
     try {
-      const checked = this.#load(source, this.#defs.some(isImport));
+      const checked = this.#load(composed.source, this.#defs.some(isImport));
       let javascript: string;
       let expectations: ReadonlyMap<string, Expectation>;
       try {
@@ -491,16 +503,16 @@ export class ReplEngine {
       const program = compiled(await this.#evaluate(javascript));
       const capabilities = program.signature(ENTRY).requirements;
       const execution = program.open(ENTRY, [], { capabilities, limits: REPL_LIMITS });
-      return this.#settle(execution, execution.run(), segments, expectations);
+      return this.#settle(execution, execution.run(), composed, expectations);
     } catch (e) {
-      throw withSegments(e, segments);
+      throw new Located(e, composed);
     }
   }
 
   #settle(
     execution: Execution,
     step: Exclude<Step, { status: "paused" }>,
-    segments: ReadonlyArray<Segment>,
+    composed: Composed,
     expectations: ReadonlyMap<string, Expectation>,
     cleanup = false,
   ): Outcome {
@@ -508,7 +520,7 @@ export class ReplEngine {
     const also = withdrawn.length > 0 ? { withdrawn } : {};
     if (step.status === "done") return { type: "value", text: shown(step.value), ...also };
     if (step.status === "cancelled") return { type: "cancelled", ...also };
-    const pending = { execution, token: step.token, segments, cleanup, expectations };
+    const pending = { execution, token: step.token, composed, cleanup, expectations };
     this.#pending = pending;
     return { ...this.#ask(pending), ...also };
   }
@@ -542,7 +554,7 @@ export class ReplEngine {
         type: "error",
         error: { kind: "host", message: "Nothing is waiting for an answer" },
       };
-    return this.#guard(pending.segments, () => {
+    return this.#guard(pending.composed, () => {
       const others = pending.execution.outstanding().filter((o) => o.token !== pending.token);
       const chosen = others[index];
       if (chosen === undefined) throw new TelosError("host", "No such waiting request");
@@ -587,16 +599,16 @@ export class ReplEngine {
       if (e instanceof TelosWasmError) {
         return { type: "error", error: toReplError(e, []) };
       }
-      return this.#guard(pending.segments, () => {
+      return this.#guard(pending.composed, () => {
         throw e;
       });
     }
     this.#pending = null;
-    return this.#guard(pending.segments, () =>
+    return this.#guard(pending.composed, () =>
       this.#settle(
         pending.execution,
         withWithdrawn(withdrawn, pending.execution.run()),
-        pending.segments,
+        pending.composed,
         pending.expectations,
         pending.cleanup,
       ),
@@ -613,7 +625,7 @@ export class ReplEngine {
     const pending = this.#pending;
     this.#pending = null;
     if (pending === null) return { type: "cancelled" };
-    return this.#guard(pending.segments, () => {
+    return this.#guard(pending.composed, () => {
       const start = pending.execution.beginCancel(pending.token, { failed: true });
       if (pending.cleanup && start === "deferred") {
         pending.execution.abandon();
@@ -622,7 +634,7 @@ export class ReplEngine {
       return this.#settle(
         pending.execution,
         pending.execution.run(),
-        pending.segments,
+        pending.composed,
         pending.expectations,
         true,
       );
@@ -651,23 +663,21 @@ const viewsOf = (requests: ReadonlyArray<Outstanding>): ReadonlyArray<RequestVie
 // --- errors ------------------------------------------------------------------------
 
 class Located extends Error {
-  readonly segments: ReadonlyArray<Segment>;
+  readonly composed: Composed;
   readonly inner: unknown;
-  constructor(inner: unknown, segments: ReadonlyArray<Segment>) {
+  constructor(inner: unknown, composed: Composed) {
     super("located");
     this.inner = inner;
-    this.segments = segments;
+    this.composed = composed;
   }
 }
-const withSegments = (e: unknown, segments: ReadonlyArray<Segment>): Located =>
-  new Located(e, segments);
+/** For an error that is in no program. */
+const NOTHING: Composed = { source: "", input: "", segments: [] };
 
 const kindOf = (e: TelosError): ReplError["kind"] =>
   e instanceof TelosWasmError && e.phase === "check" ? "check" : e.kind;
 
-function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError {
-  const e = raw instanceof Located ? raw.inner : raw;
-  const segs = raw instanceof Located ? raw.segments : segments;
+function toReplError(e: unknown, segments: ReadonlyArray<Segment>): ReplError {
   if (e instanceof TelosError) {
     const hint =
       e.kind === "syntax" && /^Expected a declaration/.test(e.reason)
@@ -677,23 +687,18 @@ function toReplError(raw: unknown, segments: ReadonlyArray<Segment>): ReplError 
     if (!e.loc) return base;
     const { loc } = e;
     // A position inside an imported standard module is that module's, not the session's.
-    if (e instanceof TelosWasmError && e.origin !== undefined && e.origin !== ORIGIN) {
+    if (e instanceof TelosWasmError && e.origin !== undefined && e.origin !== INPUT) {
       return { ...base, message: `${base.message} (${e.origin}:${loc.line}:${loc.col})` };
     }
-    const seg = segs.find((s) => loc.line >= s.start && loc.line < s.start + s.lines);
-    if (!seg) return base;
-    if (seg.owner !== null) {
-      return { ...base, inDefinition: seg.owner, line: loc.line - seg.start + 1, col: loc.col };
-    }
-    const line = seg.inputLine + (loc.line - seg.start);
-    const col = loc.line === seg.start ? Math.max(1, loc.col - seg.colShift) : loc.col;
+    const at = positionOf(segments, loc);
+    if (at === undefined) return base;
+    const { owner, line, col } = at;
+    if (owner !== null) return { ...base, inDefinition: owner, line, col };
     // A problem at the wrapper's closing brace means "the input ended too soon".
     // The brace is the wrapper's, not the user's: name what they can see.
-    if (seg.inputEnd && line > seg.inputEnd.line) {
-      const message = base.message.replace(/^Unexpected '\}'$/, "Unexpected end of input");
-      return { ...base, message, ...seg.inputEnd };
-    }
-    return { ...base, line, col };
+    if (!at.beyond) return { ...base, line, col };
+    const message = base.message.replace(/^Unexpected '\}'$/, "Unexpected end of input");
+    return { ...base, message, line, col };
   }
   if (e instanceof TelosWasmTrap) {
     return {

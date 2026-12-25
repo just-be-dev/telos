@@ -1,0 +1,81 @@
+/// A diagnostic of the composed program, moved into the texts that a person knows, for a drawing: the input as it was typed,
+/// and each definition by its name.
+namespace repl
+
+/// Where the lines of a `Place` are in the composed text, and in a text of their own.
+@derive(Copy)
+struct Piece {
+    from: u32
+    to: u32
+    /// The file of the new map, and the offset of `from` in it.
+    file: u64
+    at: u32
+}
+
+/// The composed text's own bytes in `x`, without what an expression is wrapped in.
+fn bytes_of(s: core.Source, x: Place) -> core.Span {
+    let from = s.line_starts[x.start.to_u64() - 1]
+    let after = (x.start + x.lines).to_u64() - 1
+    let to = if after < s.line_starts.len() { s.line_starts[after] - 1 } else { s.len() }
+    if x.end.is_none() { core.Span.new(from, to) } else { core.Span.new(from + PREFIX.len().to_u32(), to - 2) }
+}
+
+/// The texts and where they came from. Chunks of one input are one text again, each on its own lines.
+fn texts_of(places: Vec<Place>, s: core.Source) -> (core.SourceMap, Vec<Piece>) {
+    let names: Vec<str> = []
+    let texts: Vec<str> = []
+    let pieces: Vec<Piece> = []
+    for x in places {
+        let name: str = if x.owner is .Some(n) { n.clone() } else { INPUT.clone() }
+        let span = bytes_of(s, x)
+        let file = texts.len()
+        if x.owner.is_none() { for i in 0..names.len() { if names[i] == INPUT { file = i } } }
+        if file == texts.len() {
+            names.push(move name)
+            texts.push("")
+        }
+        let line = if texts[file].is_empty() { 1 } else { lines_of(texts[file]) }
+        while line < x.line {
+            texts[file].push("\n")
+            line += 1
+        }
+        pieces.push(Piece { from: span.start, to: span.end, file, at: texts[file].len().to_u32() })
+        texts[file].push(s.text[span.start.to_u64()..span.end.to_u64()])
+    }
+    let out = core.SourceMap.new()
+    for i in 0..texts.len() { if move (try core.Source.new(names[i].clone(), texts[i].clone())) is .Ok(t) { let _ = try out.add(move t) } }
+    (move out, move pieces)
+}
+
+/// `span` of the composed program in the new map. What the wrapping of an expression takes up is the end of the input.
+fn moved(span: core.Span, sources: core.SourceMap, to: core.SourceMap, pieces: Vec<Piece>) -> core.Span {
+    let .Some(at) = sources.locate(span.start) else { return core.Span.empty(0) }
+    // The other modules follow the texts, in their order.
+    if at.file > 0 {
+        let start = to.files[to.files.len() - sources.files.len() + at.file].base + at.offset
+        return core.Span.new(start, start + span.len())
+    }
+    let k: u64 = 0
+    for i in 0..pieces.len() { if pieces[i].from <= at.offset { k = i } }
+    let p = pieces[k]
+    let start = std.num.min(std.num.max(at.offset, p.from), p.to)
+    let end = std.num.max(std.num.min(at.offset + span.len(), p.to), start)
+    let base = to.files[p.file].base + p.at
+    core.Span.new(base + start - p.from, base + end - p.from)
+}
+
+/// `d`, in the words of its reader already, drawn in the texts of `places`.
+fn drawn(places: Vec<Place>, sources: core.SourceMap, d: core.Diagnostic, look: draw.Look) -> str {
+    if sources.files.is_empty() || places.is_empty() { return draw.explain(sources, d, look) }
+    let (texts, pieces) = texts_of(places, sources.files[0].source)
+    for i in 1..sources.files.len() { let _ = try texts.add(sources.files[i].source.clone()) }
+    let out = d.clone()
+    if d.span is .Some(span) {
+        if d.message == "Unexpected '}'" && place_of(places, sources, span.start).is_none() { out.message = "Unexpected end of input" }
+        out.span = .Some(moved(span, sources, texts, pieces))
+    }
+    let a = d.advice()
+    a.related = [core.Related { span: moved(r.span, sources, texts, pieces), message: r.message.clone() } for r in a.related]
+    out.advise(move a)
+    draw.explain(texts, out, look)
+}

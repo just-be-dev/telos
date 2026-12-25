@@ -41,8 +41,10 @@ working directory. See [docs/module-loading.md](module-loading.md#the-cli-host).
 
 **`check`** parses and checks each file without running it. It prints
 every diagnostic as `FILE:LINE:COL: SEVERITY[CODE]: MESSAGE` (UTF-16 columns),
+or as [a drawing](#errors) on a terminal,
 with `--types` each declaration's type as `  name: type`, then
-`FILE: verified | incomplete | rejected`, all on stdout. A syntax error prints as
+`FILE: verified | incomplete | rejected`, all on stdout. On a terminal that line also
+counts the errors and warnings. A syntax error prints as
 `error[syntax]` and counts as rejected; an unreadable file as `FILE: error[read]: ...`.
 Flags may come anywhere; `--` ends them. `--watch` stays and checks a file again when it,
 or a module it imports, is saved.
@@ -161,6 +163,56 @@ against the operation's answer type, through aliases, type arguments, spreads, r
 adds no checks of its own. A value prints as the literal that reads back to it: Floats
 are written without an exponent (`1e23` prints `100000000000000000000000.0`) and strings
 escape `\{`; a constructor is qualified only when its name alone is ambiguous.
+
+## Errors
+
+On a terminal an error shows the source, with every place that has to do with it. The layout is that of
+[miette](https://docs.rs/miette), a Rust library:
+
+```text
+Error: requirements
+
+  × report needs Clock, which its signature doesn't list
+   ╭─[main.telos:4:34]
+ 1 │ effect Clock = | Now -> Int
+ 2 │ fn stamp() -> Int requires Clock { Clock.Now }
+   ·                                    ────┬────
+   ·                                        ╰── asks for it
+ 3 │
+ 4 │ fn report() -> Int requires {} { stamp() }
+   ·                                  ━━━┯━━━
+   ·                                     ╰── needs Clock
+   ╰────
+  help: write `requires { Clock }`, or handle Clock inside report
+
+main.telos: rejected, 1 error
+```
+
+Anywhere else, such as in a pipe, a file or a CI log, the first line of an error is always
+`FILE:LINE:COL: SEVERITY[CODE]: MESSAGE`, for scripts and editors to read. The other places and the help follow it,
+indented by four:
+
+```text
+main.telos:4:34: error[requirements]: report needs Clock, which its signature doesn't list
+    4:34  stamp()    needs Clock
+    2:36  Clock.Now  asks for it
+    help: write `requires { Clock }`, or handle Clock inside report
+main.telos: rejected
+```
+
+`check`, `run`, `compile`, `test`, `repl` and the other commands all do the same, with syntax errors, errors of the checker and
+failures of a run. The environment can choose:
+
+| Variable                        | Effect                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `NO_GRAPHICS=1`, or `TERM=dumb` | the plain lines on a terminal too, for a screen reader for example                        |
+| `NO_GRAPHICS=0`                 | drawings everywhere, 120 columns wide where there is no terminal, for example in a CI log |
+| `NO_COLOR`                      | no color. A drawing never needs it: the main place has a heavier line                     |
+| `FORCE_COLOR`, `CLICOLOR_FORCE` | color in a drawing that doesn't go to a terminal                                          |
+| `LC_ALL`, `LC_CTYPE`, `LANG`    | a drawing in ASCII unless the first of them that is set says UTF-8, or with `TERM=linux`  |
+
+A drawing fits the width of the terminal: a long line shows only the part around its places.
+The [REPL and the tour](../repl/README.md) on the site draw errors the same way.
 
 ## The cache
 

@@ -270,9 +270,9 @@ fn unloaded(e: journal.LoadError) -> telos.front.Stop {
 // --- the commands -------------------------------------------------------------------------------------
 
 /// Compile FILE and start a run of it. Nothing is written for a program that doesn't check or arguments that don't fit.
-fn start(dir: str, id: str, now: u64, entry: str, file: str, args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+fn start(dir: str, id: str, now: u64, entry: str, file: str, args: [str]) needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env } fails { telos.front.Stop } {
     if id.is_empty() || id.len() > 100 || id.contains(".") || journal.RunId.parse(id).is_none() { fail telos.front.usage("a run ID is up to 100 letters, digits, `-` and `_`") }
-    let front = telos.front.load(file)
+    let front = telos.front.load(file, telos.front.Screen.shown(2))
     let m = rt.Machine.new()
     let checked = telos.compile.from_front(mut m, front)?
     if front is .Checked(c) { telos.front.err(telos.front.render(c))? }
@@ -325,7 +325,7 @@ fn on_runs(dir: str, id: Option<str>, now: u64, act: Act) -> u8 needs { std.sys.
 
 const COMMANDS: str = "start, tick, signal, answer, cancel or list"
 
-pub fn command(given: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+pub fn command(given: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     if given.is_empty() { fail telos.front.usage("workflow needs a command: $COMMANDS") }
     let name = given[0].clone()
     let now = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()

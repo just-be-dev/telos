@@ -6,6 +6,7 @@ import { Html, HtmlCommand, HtmlHead } from "@effect/ui/html";
 import { Effect, Layer, Schema } from "effect";
 import { AttachEditor, FollowEnd } from "./Editor.ts";
 import { highlighted } from "../site/highlight.ts";
+import { DrawingOut } from "./DrawingOut.ts";
 import { EXAMPLES, type Example } from "./examples.ts";
 import { answerPrompt } from "./hint.ts";
 import {
@@ -250,6 +251,14 @@ const errorSource = (model: Model, entry: Entry, error: ReplError): string | und
     : entry.input;
 
 const ErrorOut = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry, error: ReplError) => {
+  if (error.drawing !== undefined) {
+    return h.div
+      .class("out", "error")
+      .children(
+        DrawingOut(h, error, error.drawing),
+        error.hint !== undefined && h.div.class("hint").children(error.hint),
+      );
+  }
   const source = errorSource(model, entry, error);
   const lineText = error.line === undefined ? undefined : source?.split("\n")[error.line - 1];
   const where =

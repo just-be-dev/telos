@@ -125,7 +125,7 @@ fn report(path: str) -> Option<telos.run.Session> needs { std.sys.Stdio, std.sys
     section("parse", parsed(source))?
     section("tree", tree(source))?
     section("format", formatted(source))?
-    let front = telos.front.load(path)
+    let front = telos.front.load(path, telos.front.chosen(.None))
     match front {
         .Refused { lines, verdict } => section("check", "$lines$verdict")?
         .Checked(c) => {

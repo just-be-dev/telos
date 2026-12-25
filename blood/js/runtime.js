@@ -2914,8 +2914,9 @@ function abandonHandler(f) {
   else if (f.kind === CLAUSE) {
     if (M.trace !== null) traceAbandon(f);
     const k = f.explicit ? takeKont(f.k) : f.k;
-    // The frames below ran in the context of the prompt now inside `k`.
-    const ctx = f.explicit ? f.ctx : k.bottom !== null ? k.bottom.ctx : f.inst.outer;
+    // The frames below ran in the context of the prompt now inside `k`. A clause that runs in place holds no
+    // frames, and those below are the ones that made the request.
+    const ctx = f.explicit ? f.ctx : k.bottom !== null ? k.bottom.ctx : k.ctx;
     pop();
     if (k !== null) {
       if (needsCleanup(k)) {

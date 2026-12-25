@@ -33,8 +33,9 @@ mise run repl            # also: mise run dev
   same. The session's definitions survive; the interpreter restarts.
   **Reset session** forgets the definitions too.
 - Alt+↑/↓ recalls earlier inputs; Tab indents; Enter keeps the indentation.
-- Errors show kind, message, line/column inside your input, and the offending
-  line. Errors inside an earlier definition name it.
+- Errors look as they do [on a terminal](../docs/cli.md#errors): the source, with every
+  place that has to do with it, by its line and column inside your input. A place inside an
+  earlier definition has that definition's name.
 
 ## How a session works (and its limits)
 
@@ -58,7 +59,9 @@ changing the language:
   a type error is a `check error` with its position, and nothing runs.
 - A definition changes the whole program, so one that breaks another (for
   example redefining an effect that an `impl` uses) is rejected as a whole.
-- Errors are the runtime's and checker's.
+- Errors are the runtime's and checker's. The compiler draws them twice, 76 and 40 columns
+  wide, and the page shows the one that fits (`drawing.ts`, `DrawingOut.ts`). Screen readers get
+  the message, the places and the help in words instead.
 - Host answers are limited to Int, String, Bool, Unit, tuples, `Ok`, `Err`.
   The runtime checks an answer against the operation's declared answer type; a
   refused answer leaves the same request open.

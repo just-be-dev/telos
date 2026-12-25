@@ -10,6 +10,14 @@
   font-display: swap;
   src: url(/fonts/plex-700.woff2) format("woff2");
 }
+/* The lines and corners of a drawn error. A page without one doesn't load them. */
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/plex-lines-400.woff2) format("woff2");
+  unicode-range: U+2500-259F;
+}
 :root {
   color-scheme: light dark;
   --bg: #fff;
@@ -504,4 +512,99 @@ p code,
   .link {
     padding: 0 0.75ch;
   }
+}
+
+/* An error as the terminal shows it (repl/DrawingOut.ts), in the REPL, the tour and the homepage's
+   example. The font has every sign, and the lines meet at this line height. */
+.drawn {
+  --ink-error: #ab2915;
+  --ink-warning: #7a4a00;
+  --ink-first: #784096;
+  --ink-second: #3036b1;
+  --ink-third: #006048;
+  --ink-dim: #555;
+  --ink-help: #00565c;
+  position: relative;
+  color: var(--fg);
+}
+@media (prefers-color-scheme: dark) {
+  .drawn {
+    --ink-error: #ffa48e;
+    --ink-warning: #ffd479;
+    --ink-first: #e2aaff;
+    --ink-second: #adb8ff;
+    --ink-third: #7ae3bc;
+    --ink-dim: #a9a9a9;
+    --ink-help: #7fd8e6;
+  }
+}
+/* For screen readers, which skip the drawing. */
+.drawn .in-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  user-select: none;
+}
+.drawings {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+.drawn .drawings pre.drawing {
+  display: block;
+  margin: 0;
+  /* 40 columns are 24 em: as wide as the smallest phone, or a bit smaller to fit. */
+  font: clamp(0.65rem, 4.16cqw, 0.8rem) / 1.25 var(--mono);
+  font-variant-ligatures: none;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+/* 76 and 40 columns (repl/drawing.ts). */
+.drawn .drawings pre.wide {
+  display: none;
+}
+@container (min-width: 37rem) {
+  .drawn .drawings pre.wide {
+    display: block;
+  }
+  .drawn .drawings pre.narrow {
+    display: none;
+  }
+}
+.ink-error {
+  color: var(--ink-error);
+}
+.ink-warning {
+  color: var(--ink-warning);
+}
+.ink-first {
+  color: var(--ink-first);
+}
+.ink-second,
+.ink-place {
+  color: var(--ink-second);
+}
+.ink-third {
+  color: var(--ink-third);
+}
+.ink-dim {
+  color: var(--ink-dim);
+}
+.ink-help {
+  color: var(--ink-help);
+}
+/* A character of another font, as wide as the drawing counts it. */
+.columns-1,
+.columns-2 {
+  display: inline-block;
+  width: 1ch;
+  line-height: 1;
+  text-align: center;
+}
+.columns-2 {
+  width: 2ch;
 }
