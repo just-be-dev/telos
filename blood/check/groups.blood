@@ -403,9 +403,7 @@ fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>) {
     let written: Vec<NamedTy> = []
     for q in params {
         if named_ty(written, q.name).is_some() {
-            let before = c.diags.len()
-            c.error(DUPLICATE_DECLARATION, "$name declares type parameter ${q.name} twice", q.span)
-            c.point(before, first_of_name(params, q.name))
+            c.declared_again(name, params, q)
             continue
         }
         let t = c.store.rigid(q.name)

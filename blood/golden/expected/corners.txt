@@ -3621,8 +3621,10 @@ format 093d5ecee90b
 parse 119c054c3fd5 4e93024839ba
 check: rejected
 :3:1: error[type-declaration]: C includes two constructors named X
+:4:16: error[duplicate-declaration]: D declares Y twice
 :5:1: error[type-declaration]: E includes two constructors named Y
-:6:1: error[type-declaration]: F includes Q twice with different payloads
+:6:21: error[duplicate-declaration]: F declares Q twice
+:7:21: error[duplicate-declaration]: G declares Q twice
   f: fn(C) -> Int
   g: fn(D) -> Int
   h: fn(F) -> Int
@@ -3667,6 +3669,7 @@ format 93b2d7806436
 parse b80190e71074 ff80284e1370
 check: rejected
 :1:16: error[duplicate-declaration]: Pair declares type parameter T twice
+:2:13: error[duplicate-declaration]: Req declares type parameter T twice
 :4:49: error[pattern]: Request pattern: expected Pair<'a>, found Pair<'F_0, 'F_1>
 :5:19: error[type-mismatch]: Request interface: expected Pair<Int, String>, found Pair<Int>
 :5:19: error[type-mismatch]: Argument 1 of label: expected Pair<'a, 'b>, found Pair<Int> (expected Effect<Pair<'a, 'b>>, found Effect<Pair<Int>, Int>)
@@ -3734,7 +3737,7 @@ bindings refused 136b6aef19de refused
 === blood/check/corners/duplicate-type-parameters-family.telos
 parse 42fd201db2ca db02db559cd2
 check: rejected
-:2:15: error[duplicate-declaration]: This implementation of Show declares type parameter T twice
+:2:15: error[duplicate-declaration]: Event declares type parameter T twice
 :3:15: error[duplicate-declaration]: display declares type parameter F twice
 :7:55: error[ambiguous]: main requires Show<Event<'a, Int>>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)
   display: fn('a) -> String
@@ -3747,26 +3750,18 @@ signatures 0eb3999f9f79
 format 75cb514d3c1d
 === blood/check/corners/duplicate-type-parameters-structural.telos
 parse 814d886b3d6c fc08d670ae0f
-check: verified
+check: rejected
+:3:12: error[duplicate-declaration]: This implementation of Show declares type parameter T twice
   impl Show#82#structEvent_0: impl Show#82#structEvent_0 for Show
   impl Show#82#structEvent_1: impl Show#82#structEvent_1 for Show
   main: fn() -> String
 signatures 4552efe2081c
 format ec26aedca8ca
-artifact v5 2188 a0c8ddcc5d0b
-contract c3a5ebd31821
-bindings refused 43ae88438322 deeac61f8c62
-> {"call":"main","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
-> {"resume":{"string":""}}
-< {"string":""} \"\"
-> {"call":"main","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
-> {"cancel":true}
-< {"cancelled":true}
 === blood/check/corners/duplicate-type-parameters.telos
 parse bec383b1d3a8 d516bb7c8b10
 check: rejected
+:1:13: error[duplicate-declaration]: Box declares type parameter T twice
+:2:15: error[duplicate-declaration]: Alias declares type parameter T twice
 :3:12: error[duplicate-declaration]: swap declares type parameter A twice
   impl Show#167: impl Show#167 for Show
   main: fn() -> (Box<'a, Int>, Int)

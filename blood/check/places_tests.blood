@@ -2,15 +2,27 @@
 namespace check
 
 test "what is declared twice shows the first" {
-    assert explained("type Shape =\n    | Circle(r: Int)\n    | Dot\nfn area() -> Int { 1 }\nfn area() -> Int { 2 }\ntype Shape = | Other\nfn two<A, A>(a: A) -> A { a }\n") == """
+    assert explained("type Shape =\n    | Circle(r: Int)\n    | Dot\nfn area() -> Int { 1 }\nfn area() -> Int { 2 }\ntype Shape = | Other\nfn two<A, A>(a: A) -> A { a }\ntype Pair<X, X> = Pair(X)\ntype Light = Red | Red | Red(Int)\nfn red() { Red }\n") == """
 t:5:1: error[duplicate-declaration]: Duplicate declaration area
     4:4  area  declared here
 t:6:6: error[duplicate-declaration]: Duplicate type declaration Shape
     1:6  Shape  declared here
 t:7:11: error[duplicate-declaration]: two declares type parameter A twice
     7:8  A  declared here
+t:8:14: error[duplicate-declaration]: Pair declares type parameter X twice
+    8:11  X  declared here
+t:9:20: error[duplicate-declaration]: Light declares Red twice
+    9:14  Red  declared here
+t:9:26: error[duplicate-declaration]: Light declares Red twice
+    9:14  Red  declared here
 
 """
+}
+
+test "a type parameter is declared twice once, whatever is derived for the type" {
+    let show = "effect Show<T> = show(x: T) -> String\nimpl<k, T, R> Show<{ [k](T), ..R }> { show(x) => \"\" }\n"
+    assert explained("${show}type Pair<X, X> = Pair(X)\n") == "t:3:14: error[duplicate-declaration]: Pair declares type parameter X twice\n    3:11  X  declared here\n"
+    assert explained("${show.replace("T, R", "T, T, R")}type Pair<X> = Pair(X)\n") == "t:2:12: error[duplicate-declaration]: This implementation of Show declares type parameter T twice\n"
 }
 
 test "a match shows the cases that it leaves out" {

@@ -436,6 +436,7 @@ fn Parser.optional_param_list(mut p: Parser) -> Vec<ast.Param> fails { core.Diag
     while p.list_more() {
         // `_` names a parameter the body ignores.
         let name = if p.is_sym(.Underscore) { ident("_", p.next().span) } else { p.expect_ident()? }
+        for q in params { if q.name.name == name.name && name.name != "_" { fail syntax_error("Duplicate field ${name.name}", name.span) } }
         let ty = p.optional_annotation()?
         let span = p.span_from(name.span.start)
         params.push(ast.Param { name: move name, ty: move ty, span })
