@@ -329,3 +329,12 @@ test "a host and a grant name an effect alike" {
         assert told(["run", "--grant", "b/util.Log", "d/m.telos"]).starts_with("64 ")
     }
 }
+
+test "a file that can't be written is named" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        // Files in memory have no permissions, not even to be written.
+        put("a.telos", "fn main() { 1+2 }\n")?
+        assert told(["fmt", "--write", "a.telos"]) == "74 a.telos: error[write]: source is read-only\n"
+        assert told(["bind", "--target", "typescript", "--out", "a.telos", "a.telos"]) == "73 telos: a.telos: not a directory\n"
+    }
+}
