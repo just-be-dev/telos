@@ -53,6 +53,7 @@ effect. Another module, one of `std/` included, is named before the position.
 - The clause lists all that is missing from it, the generic effects at the types they are asked with, in the names the module
   at hand has for them. It is left out when it cannot be written: the type is not decided in the body, or the effect is
   private to another module. An implementation without a name gets none for its own effect.
+- What names a module that is not imported yet says so, `(import std/equal first)`, and comes after what needs no import.
 - A close name differs in at most a third of its letters. One that the module does not import is not suggested.
 
 ## The other place

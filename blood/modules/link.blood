@@ -103,19 +103,27 @@ pub fn Linked.for_reader(l: Linked, d: core.Diagnostic) -> core.Diagnostic {
     let here: u64 = 0
     if at is .Some(o) { if l.sources.locate(o) is .Some(place) { here = place.file } }
     let help: Vec<core.Help> = []
+    // What needs an import first comes after what doesn't: a reader is shown the first.
+    let later: Vec<core.Help> = []
     for h in a.help {
         let hidden: Vec<str> = []
         let message = l.pasteable(h.message, here, mut hidden)
         if h.guess && (!hidden.is_empty() || l.belongs_to_entry(h, here)) { continue }
         let sealed = false
-        for n in hidden { for x in l.declarations { if x.linked == n && !sealed {
-            sealed = !x.visibility.is_public()
-            if sealed { message = "${x.name} is private to ${x.owner}: handle it there, or leave out the `requires` clause here" } else { message.push(" (import ${x.owner} first)") }
-        } } }
+        for n in hidden {
+            for x in l.declarations { if x.linked == n && !sealed && !x.visibility.is_public() {
+                sealed = true
+                message = "${x.name} is private to ${x.owner}: handle it there, or leave out the `requires` clause here"
+            } }
+            // The effects of `==` and of text are in no module's declarations when nothing imports them.
+            if !sealed { message.push(" (import ${n[(n.find("@") ?? 0) + 1..]} first)") }
+        }
         let ignored: Vec<str> = []
         let edit: Option<core.Edit> = if sealed { .None } else if h.edit is .Some(e) { .Some(core.Edit { span: e.span, text: l.pasteable(e.text, here, mut ignored) }) } else { .None }
-        help.push(core.Help { message: move message, edit: move edit, guess: h.guess })
+        let shown = core.Help { message: move message, edit: move edit, guess: h.guess }
+        if hidden.is_empty() { help.push(move shown) } else { later.push(move shown) }
     }
+    help.append_move(move later)
     a.help = move help
     out.advise(move a)
     out

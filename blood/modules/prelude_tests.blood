@@ -45,3 +45,19 @@ test "a type leaves the functions of its name alone, in every module" {
     assert verdict(own) == "verified"
     assert verdict_of([Text { id: "main", text: "import lib\n$own\nfn main() { (f(), lib.f()) }" }, Text { id: "lib", text: own }]) == "verified"
 }
+
+/// The first finding in the program `main`, with its help.
+fn told_first(main: str) -> str {
+    match linking([Text { id: "main", text: main.clone() }, Text { id: "lib", text: "pub type Lamp = Off | Lit(Int)\n" }]) {
+        .Ok(l) => l.explain(check.verify(l.program).report.diagnostics[0])
+        .Err(r) => std.text.join([r.sources.render(d) for d in r.diagnostics], "\n")
+    }
+}
+
+test "help is in names that the module can write" {
+    let two = "main.telos:3:13: error[type-declaration]: Off is declared by lib.Lamp and Door (§2.3.3)\n    help: write"
+    assert told_first("import lib {Lamp, Off}\ntype Door = Off | Shut\nfn main() { Off }") == "$two `Lamp.Off`"
+    assert told_first("import lib {Off}\ntype Door = Off | Shut\nfn main() { Off }") == "$two `Door.Off`"
+    assert told_first("fn same<A>(x: A, y: A) -> Bool requires {} { x == y }").ends_with("help: write `requires { equal.Equal<A> }` (import std/equal first)")
+    assert told_first("fn show<A>(x: A) -> String requires {} { \"{x}\" }").ends_with("(import std/display first)")
+}
