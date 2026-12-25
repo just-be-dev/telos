@@ -39,17 +39,9 @@ struct Meaning {
 
 const OWN: str = ""
 
-/// Names with a meaning in every program: an implementation or a machine that takes one hides it.
-const RESERVED: [str; 35] = [
-    "String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars", "Int", "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "Byte"
-    "Float", "List", "Map", "Set", "Option", "Some", "None", "Result", "Ok", "Err", "Effect", "Module", "File", "OpenFile", "FileError", "Wait"
-    "Choose", "Iterate", "Reverse", "Reversed"
-]
-
-fn is_reserved(name: str) -> bool {
-    for r in RESERVED { if r == name { return true } }
-    false
-}
+/// A name with a meaning in every program, or a common one of the standard library: an implementation or a machine that
+/// takes one hides it.
+fn is_reserved(name: str) -> bool { is_prelude(name) || name == "Map" || name == "Set" || name == "Module" || name == "Choose" }
 
 fn find(all: Vec<Respelling>, from: str) -> Option<str> {
     for r in all { if r.from == from { return .Some(r.to.clone()) } }
