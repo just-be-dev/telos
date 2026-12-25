@@ -11,19 +11,22 @@ fn task_delegate(mut m: Machine, target: u64, outcome: u64, abandoned: u64, site
     let scope = scope_named(mut m, target, "Delegate", site)?
     let id = delegate_into(mut m, scope)?
     m.sched.tasks[id].exit_value = abandoned
-    m.sched.tasks[id].outcome = outcome
+    m.sched.outcome = outcome
     m.sched.delegated.push(id)
-    let both = pair(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (id << 6)), imm(IMM_BUILTIN, B_RESOLVE | (id << 6)))
+    let both = pair(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (task_ref(m, id) << 6)), imm(IMM_BUILTIN, B_RESOLVE | (task_ref(m, id) << 6)))
     give(mut m, both)
 }
 
-/// `resolve(v)`: tell `outcome` 0 if the delegated task `id` got `v`, 1 if it had been cancelled or its scope is over, and 2 if this
-/// isn't the first call. An `Err` is a value like any other.
-fn resolve_delegated(mut m: Machine, id: u64, v: u64, site: u64) fails { Trap } {
+/// `resolve(v)`: tell `outcome` 0 if the delegated task of reference `r` got `v`, 1 if it had been cancelled or its scope is over,
+/// and 2 if this isn't the first call. An `Err` is a value like any other.
+fn resolve_delegated(mut m: Machine, r: u64, v: u64, site: u64) fails { Trap } {
+    let id = task_at(m, r)
     let code: u64 = 2
-    if !m.sched.tasks[id].resolved {
-        m.sched.tasks[id].resolved = true
+    // Another task has the slot only after the first call.
+    if id != NO_TASK && m.sched.tasks[id].resolver {
+        m.sched.tasks[id].resolver = false
         code = 1
+        if m.sched.tasks[id].state == TS_GONE { free_task(mut m, id) }
         if m.sched.tasks[id].state == TS_DELEGATED {
             code = 0
             let ok = ok_value(mut m, v)
@@ -33,7 +36,7 @@ fn resolve_delegated(mut m: Machine, id: u64, v: u64, site: u64) fails { Trap } 
     }
     m.args.clear()
     m.args.push(raw(code))
-    apply(mut m, m.sched.tasks[id].outcome, site, true)?
+    apply(mut m, m.sched.outcome, site, true)?
 }
 
 /// End a delegated task and wake its observers. `false`: it had ended, or its scope has.
@@ -63,6 +66,7 @@ fn abandon_tasks(mut m: Machine) -> bool {
     // A call that waits in front of an actor is the actor's to answer.
     for i in 0..m.sched.mailboxes.len() {
         for s in m.sched.mailboxes[i].submissions {
+            if !is_pending(m, s.reply_to) { continue }
             found.clear()
             reach(mut m, [s.value], mut found)
             hold(mut m, open, found, s.reply_to, NO_TASK)
@@ -102,10 +106,11 @@ fn reach(mut m: Machine, move work: Vec<u64>, mut found: Set<u64>) {
     let seen: Set<u64> = Set.new()
     while (try work.pop()).ok() is .Some(w) {
         if is_imm(w, IMM_BUILTIN) {
-            let id = w >> 14
-            if (w >> 8) & 63 == B_RESOLVE { found.insert(id) }
+            let kind = (w >> 8) & 63
+            let id = if kind == B_RESOLVE || kind == B_TASK_HANDLE { task_at(m, w >> 14) } else { NO_TASK }
+            if id != NO_TASK && kind == B_RESOLVE { found.insert(id) }
             // Its value is still there to join.
-            if (w >> 8) & 63 == B_TASK_HANDLE && m.sched.tasks[id].state == TS_DONE { work.push(m.sched.tasks[id].exit_value) }
+            if id != NO_TASK && kind == B_TASK_HANDLE && m.sched.tasks[id].state == TS_DONE { work.push(m.sched.tasks[id].exit_value) }
         }
         if !is_ptr(w) || !seen.insert(w) { continue }
         let i = w >> 3

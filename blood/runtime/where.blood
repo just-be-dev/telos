@@ -209,7 +209,7 @@ fn rows(m: Machine, ls: Vec<Level>, first: str) -> Vec<core.Related> {
 @cold fn explain_deadlock(mut m: Machine) {
     let related: Vec<core.Related> = []
     let told: u64 = 0
-    for t in 0..m.sched.tasks.len() {
+    for t in tasks_by_age(m) {
         if m.sched.tasks[t].state != TS_PARKED || told == MAX_TASKS { continue }
         told += 1
         let what = "task ${path_text(m, t)} ${waits_text(m, t)}"

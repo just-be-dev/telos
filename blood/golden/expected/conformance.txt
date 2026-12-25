@@ -1229,6 +1229,76 @@ bindings 2a9c1c567f3f 71beadfe52ee 81f6462c8c6a
 < {"int":"103"} 103
 > {"call":"stateless","args":[]}
 < {"int":"14"} 14
+=== conformance/extensions/cases/concurrency/resume-across-scopes.telos
+parse 4800aafd3359 0d8d67f13825
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  AfterFailure: AfterFailure for Quiz
+  Dropped: Dropped for Quiz
+  FromZero: FromZero for Counter
+  InScope: InScope for Quiz
+  actor_in_scope: fn() -> Int
+  asked_beside_a_child: fn() -> Int
+  asked_in_actor: fn() -> Int
+  asked_in_scope: fn() -> Int
+  dropped_actor: fn() -> Int
+  dropped_scope: fn() -> Int
+  failed_beside: fn() -> Int
+  fork_after: fn() -> Int
+  fork_into_resumed: fn() -> Int
+  join_beside_held_failure: fn() -> Int
+  scope_in_scope: fn() -> Int
+  wrong: fn() -> Result<Int, Wrong>
+signatures 4f1c4e91015a
+format same
+artifact v5 4585 925816d7d49b
+contract b39603807837
+bindings b396b93e7073 1e2841faeafe 6fbd5aaf20f9
+> {"call":"actor_in_scope","args":[]}
+< {"int":"22"} 22
+> {"call":"asked_beside_a_child","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"-1"} -1
+> {"call":"asked_beside_a_child","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"asked_in_actor","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"1"} 1
+> {"call":"asked_in_actor","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"asked_in_scope","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"1"} 1
+> {"call":"asked_in_scope","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"dropped_actor","args":[]}
+< {"int":"5"} 5
+> {"call":"dropped_scope","args":[]}
+< {"int":"5"} 5
+> {"call":"fork_after","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"100"} 100
+> {"call":"fork_after","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"fork_into_resumed","args":[]}
+< {"int":"200"} 200
+> {"call":"scope_in_scope","args":[]}
+< {"int":"22"} 22
+> {"call":"wrong","args":[]}
+< {"err":{"error":{"fields":[],"name":"Wrong"}}} Err(Wrong)
 === conformance/extensions/cases/concurrency/scope-escapes-scope.telos
 parse cf8465f68177 953c0af6c1c4
 check: rejected

@@ -81,6 +81,35 @@ fn main() requires Ask {
 }
 """
 
+/// The task of the second scope takes the place of the first one's.
+const TWICE: str = """
+effect Ask = Next -> Int
+fn grow(n: Int) -> Int {
+    let big = n * 100
+    let got = Ask.Next
+    big + got
+}
+fn main() requires Ask {
+    let a = Task.scope(fn { Task.Fork(fn { grow(1) }).Join })!
+    let b = Task.scope(fn { Task.Fork(fn { grow(2) }).Join })!
+    a + b
+}
+"""
+
+test "why tells a task from an earlier one with its place" {
+    provide { std.os.Libc } {
+        let seen = debugged(TWICE, ["--grant", "Ask", "d.telos"], ["break 4", "c", "c", "5", "c", "task 0.1", "why big", "why n"])
+        assert seen.ends_with("""
+big = 200 comes from here:
+#10 d.telos:3:5 in grow, task 0.1
+  3 |     let big = n * 100
+n = 2 came with this call:
+#9 d.telos:9:44 in main, task 0.1
+  9 |     let b = Task.scope(fn { Task.Fork(fn { grow(2) }).Join })!
+""")
+    }
+}
+
 test "why goes by the task and the call that are looked at" {
     provide { std.os.Libc } {
         let seen = debugged(WORKERS, ["--grant", "Ask", "d.telos"], ["break 4", "c", "c", "c", "task 0.0", "why big", "go 11", "up", "why k", "go 11", "up", "why n"])

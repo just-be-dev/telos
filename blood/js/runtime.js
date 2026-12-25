@@ -628,59 +628,63 @@ class Text {
   }
 }
 
-function show(root) {
+/**
+ * The text of `root`. `part` gives that of a value that holds no others. For one that does, it calls
+ * `put(open, items, close, names)` and gives "".
+ */
+function textOf(root, part) {
   let out = "";
   const work = [root];
-  const put = (open, items, close) => {
+  const put = (open, items, close, names) => {
     out += open;
     work.push(new Text(close));
     for (let i = items.length - 1; i >= 0; i--) {
       work.push(items[i]);
-      if (i > 0) work.push(new Text(", "));
+      const before = (i > 0 ? ", " : "") + (names === undefined ? "" : `${names[i]}: `);
+      if (before !== "") work.push(new Text(before));
     }
+    return "";
   };
-  const fields = (v, n) => Array.from({ length: n }, (_, i) => v["_" + i]);
   while (work.length > 0) {
     const v = work.pop();
-    if (v instanceof Text) out += v.text;
-    else if (typeof v === "string") out += quote(v);
-    else if (typeof v !== "object") out += String(v);
-    else if (v === $U) out += "()";
-    else if (v instanceof $V) {
-      out += sourceName(v.k.tag);
-      if (v.k.n > 0) put("(", fields(v, v.k.n), ")");
-    } else if (v instanceof $Tuple) put("(", fields(v, v.size), ")");
-    else if (v instanceof $List) put("[", v.a, "]");
-    else if (v instanceof $Rec) {
-      if (v.names.length === 0) out += "{}";
-      else {
-        out += "{ ";
-        work.push(new Text(" }"));
-        for (let i = v.names.length - 1; i >= 0; i--) {
-          work.push(v["$" + v.names[i]], new Text((i > 0 ? ", " : "") + v.names[i] + ": "));
-        }
-      }
-    } else if (v instanceof $Float) out += showFloat(v.v);
-    else if (v instanceof $Range) out += `${v._0}..${v._1}`;
-    else if (v instanceof $Stepped) out += `Range.by(${v._0}..${v._1}, ${v._2})`;
-    else if (v instanceof $Scalars) out += `String.scalars(${quote(v._0)})`;
-    else if (v instanceof $Fn) out += v.name === "" ? "<closure>" : `<fn ${sourceName(v.name)}>`;
-    else if (v instanceof $Partial) out += "<partial>";
-    else if (v instanceof Ctor) out += `<constructor ${sourceName(v.tag)}>`;
-    else if (v instanceof Builtin) out += `<fn ${v.name}>`;
-    else if (v instanceof Effect) out += `<effect ${v.name}>`;
-    else if (v instanceof Def) out += `<${theImpl(written(v.name))}>`;
-    else if (v instanceof Config) out += `<${theImpl(written(v.def.name))}>`;
-    else if (v instanceof Installation) out += `<installation ${written(v.def.name)}>`;
-    else if (v instanceof Cell) out += "<recursive evidence>";
-    else if (v instanceof Resume) out += "<resume>";
-    else if (v instanceof OpRef)
-      out += `<op constructor ${v.effect.name}.${v.effect.ops[v.op].name}>`;
-    else if (v instanceof Request)
-      put(`<request ${v.effect.name}.${v.effect.ops[v.op].name}(`, v.args, ")>");
-    else out += "<internal object>";
+    const text = v instanceof Text ? v.text : part(v, put);
+    out += text;
   }
   return out;
+}
+const show = (root) => textOf(root, showPart);
+function showPart(v, put) {
+  const fields = (n) => Array.from({ length: n }, (_, i) => v["_" + i]);
+  if (typeof v === "string") return quote(v);
+  if (typeof v !== "object") return String(v);
+  if (v === $U) return "()";
+  if (v instanceof $V)
+    return v.k.n > 0 ? put(`${sourceName(v.k.tag)}(`, fields(v.k.n), ")") : sourceName(v.k.tag);
+  if (v instanceof $Tuple) return put("(", fields(v.size), ")");
+  if (v instanceof $List) return put("[", v.a, "]");
+  if (v instanceof $Rec) {
+    if (v.names.length === 0) return "{}";
+    const values = v.names.map((name) => v["$" + name]);
+    return put("{ ", values, " }", v.names);
+  }
+  if (v instanceof $Float) return showFloat(v.v);
+  if (v instanceof $Range) return `${v._0}..${v._1}`;
+  if (v instanceof $Stepped) return `Range.by(${v._0}..${v._1}, ${v._2})`;
+  if (v instanceof $Scalars) return `String.scalars(${quote(v._0)})`;
+  if (v instanceof $Fn) return v.name === "" ? "<closure>" : `<fn ${sourceName(v.name)}>`;
+  if (v instanceof $Partial) return "<partial>";
+  if (v instanceof Ctor) return `<constructor ${sourceName(v.tag)}>`;
+  if (v instanceof Builtin) return `<fn ${v.name}>`;
+  if (v instanceof Effect) return `<effect ${v.name}>`;
+  if (v instanceof Def) return `<${theImpl(written(v.name))}>`;
+  if (v instanceof Config) return `<${theImpl(written(v.def.name))}>`;
+  if (v instanceof Installation) return `<installation ${written(v.def.name)}>`;
+  if (v instanceof Cell) return "<recursive evidence>";
+  if (v instanceof Resume) return "<resume>";
+  if (v instanceof OpRef) return `<op constructor ${v.effect.name}.${v.effect.ops[v.op].name}>`;
+  if (v instanceof Request)
+    return put(`<request ${v.effect.name}.${v.effect.ops[v.op].name}(`, v.args, ")>");
+  return "<internal object>";
 }
 
 /** `JSON.stringify` of a string, as the runtime writes one. */
@@ -2808,10 +2812,19 @@ function* framesOf(k0) {
     }
   }
 }
-/** Whether discarding `k` must run code. So it must when a cancellation waits for an acquire in it. */
+/**
+ * Whether discarding `k` must run code, as it must to end tasks and actors. So it must when a cancellation waits for an
+ * acquire in it.
+ */
 function needsCleanup(k) {
   for (const f of framesOf(k))
-    if (f.kind === BRACKET || f.kind === RELEASE || (f.kind === ACQUIRE && M.cancel_requested))
+    if (
+      f.kind === BRACKET ||
+      f.kind === RELEASE ||
+      f.kind === TASK_SCOPE ||
+      f.kind === ACTOR ||
+      (f.kind === ACQUIRE && M.cancel_requested)
+    )
       return true;
   return false;
 }
@@ -3111,10 +3124,8 @@ class Task {
     this.state = TS_READY;
     this.decision = null;
     this.forks = 0;
-    /** The open scopes it owns, innermost last, actors' included. */
+    /** The open scopes it owns, in the order they were opened, actors' included. */
     this.scopes = [];
-    /** Its open `Task.scope`s, innermost last. */
-    this.forking = [];
     this.cancel = CN_NONE;
     this.resume = null;
     this.exit = EX_NONE;
@@ -3208,7 +3219,7 @@ function settleWait(decision, wake) {
 function flush() {
   const s = M.sched;
   if (s.woken.length === 0) return;
-  s.ready.push(...new Set(s.woken.sort((a, b) => a.id - b.id)));
+  for (const task of new Set(s.woken.sort((a, b) => a.id - b.id))) s.ready.push(task);
   s.woken = [];
 }
 
@@ -3283,13 +3294,12 @@ function forkInto(scope, fiber) {
   return task;
 }
 /**
- * Close the current task's innermost scope: what its children failed with. Null: some are still live, and the owner
+ * Close the innermost scope of the current task's stack: what its children failed with. Null: some are still live, and the owner
  * waits for the last to exit.
  */
 function closeScope(scope) {
   const owner = currentTask();
-  if (!scope.open || owner.scopes[owner.scopes.length - 1] !== scope)
-    throw misuse("NotInnermostScope");
+  if (!scope.open || scope.owner !== owner) throw misuse("NotScopeOwner");
   if (scope.live > 0) {
     const d = new Decision(owner);
     owner.decision = d;
@@ -3307,7 +3317,8 @@ function closeScope(scope) {
   }
   scope.open = false;
   scope.children = [];
-  owner.scopes.pop();
+  // A continuation that the task has resumed can have older ones that are further in.
+  owner.scopes.splice(owner.scopes.lastIndexOf(scope), 1);
   return scope.failures;
 }
 
@@ -3405,7 +3416,9 @@ function abandonTasks() {
     for (const d of open) if (found.has(d) && !waitsFor(task, d)) d.held = by;
   };
   // A call that waits in front of an actor is the actor's to answer.
-  for (const mb of mailboxes) for (const s of mb.submissions) hold([s.value], s.from, null);
+  for (const mb of mailboxes)
+    for (const s of mb.submissions)
+      if (s.from !== null && pending(s.from)) hold([s.value], s.from, null);
   const work = [root];
   while (work.length > 0) {
     if (open.every(isHeld)) return false;
@@ -3413,7 +3426,7 @@ function abandonTasks() {
     const { k, ctx, pending: asked } = task.fiber;
     const values = [k, ctx, asked];
     for (const scope of task.scopes) {
-      values.push(...scope.failures);
+      for (const e of scope.failures) values.push(e);
       for (const c of scope.children) if (c.state === TS_PARKED) work.push(c);
     }
     // What it waits for itself is not worth a look.
@@ -3478,6 +3491,8 @@ const coordinate = () => ({
   takenBy: [],
   submit: [],
   receive: [],
+  /** The mailboxes it received from or submitted to. */
+  touched: [],
   join: [],
 });
 const open = (t, d) =>
@@ -3485,6 +3500,7 @@ const open = (t, d) =>
 
 function offerReceive(t, mb, branch) {
   if (t.own !== null) return;
+  t.touched.push(mb);
   for (const s of mb.submissions) {
     if (t.taken.includes(s) || (s.from !== null && (s.from === t.me || !open(t, s.from)))) continue;
     t.taken.push(s);
@@ -3496,6 +3512,7 @@ function offerReceive(t, mb, branch) {
 /** Give `value` to the oldest receiver of `mb`, or queue it. `reply`: the decision waits for the reply. */
 function stageSubmit(t, mb, value, reply) {
   const from = reply ? t.me : null;
+  t.touched.push(mb);
   for (const r of mb.receivers) {
     if (t.takenBy.includes(r) || r[0] === t.me || !open(t, r[0])) continue;
     t.takenBy.push(r);
@@ -3517,7 +3534,7 @@ function commit(t) {
 }
 function publish(t, waits) {
   const parks = waits && t.own === null;
-  for (const mb of M.sched.mailboxes) {
+  for (const mb of t.touched) {
     if (t.taken.length > 0) mb.submissions = mb.submissions.filter((s) => !t.taken.includes(s));
     if (t.takenBy.length > 0) mb.receivers = mb.receivers.filter((r) => !t.takenBy.includes(r));
   }
@@ -3531,8 +3548,9 @@ function publish(t, waits) {
     task.state = TS_PARKED;
     M.sched.current = null;
   }
-  // Queues hold only what still counts.
-  for (const mb of M.sched.mailboxes) {
+  // A queue keeps nothing withdrawn from before it was last used. Other queues aren't looked at: a run can have many
+  // actors.
+  for (const mb of t.touched) {
     mb.receivers = mb.receivers.filter((r) => pending(r[0]));
     mb.submissions = mb.submissions.filter((s) => s.from === null || pending(s.from));
   }
@@ -3695,8 +3713,10 @@ function joined(w, site) {
     return transfer(TR_CANCEL, $U, 0);
   }
   // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
-  for (const s of M.sched.current.forking)
-    if (s.failures.length > 0) return transfer(TR_SCOPE, $U, s);
+  let failed = null;
+  for (let f = findScope(M.k); f !== null; f = findScope(f.b))
+    if (f.scope.failures.length > 0) failed = f.scope;
+  if (failed !== null) return transfer(TR_SCOPE, $U, failed);
   // The host gave up on that task, and both belong to an acquire (§9.7): this one can't go on either.
   if (!within(M.k, RELEASE)) {
     M.sched.current.cancel = CN_DELIVERED;
@@ -3708,7 +3728,6 @@ function joined(w, site) {
 function taskScope(f, site) {
   ensureTasks();
   const scope = openScope(false);
-  M.sched.current.forking.push(scope);
   push({ kind: TASK_SCOPE, scope, closing: false, next: null });
   call(
     f,
@@ -3718,19 +3737,27 @@ function taskScope(f, site) {
   );
 }
 
+/** The first `TASK_SCOPE` frame from `top` down, or null. */
+function findScope(top) {
+  let f = top;
+  while (f !== null && f.kind !== TASK_SCOPE) f = f.b;
+  return f;
+}
 /** The open scope of the current task that `target` is, or the innermost one if it is -1. */
 function scopeNamed(target, member, site) {
-  const own = M.sched === null ? [] : M.sched.current.forking;
-  const scope = target === -1 ? own[own.length - 1] : target;
-  if (scope === undefined)
-    throw trap("control", `Task.${member} outside a Task.scope of the current task`, site);
-  if (!own.includes(scope))
+  if (target === -1) {
+    const f = findScope(M.k);
+    if (f === null)
+      throw trap("control", `Task.${member} outside a Task.scope of the current task`, site);
+    return f.scope;
+  }
+  if (!target.open || target.owner !== M.sched.current)
     throw trap(
       "control",
       `tasks.${member} on a scope that has closed or belongs to another task`,
       site,
     );
-  return scope;
+  return target;
 }
 
 /** `Task.Fork(f)`, in the innermost scope if `target` is -1. */
@@ -3789,10 +3816,9 @@ function closeTasks(scope, next) {
     push({ kind: TASK_SCOPE, scope, closing: true, next });
     return parkRegisters(task);
   }
-  task.forking.pop();
   // The first failure of a child is the scope's result; the others are secondary causes.
   const result = next.kind === NX_VALUE && !failed && failures.length > 0;
-  M.causes.push(...(result ? failures.slice(1) : failures));
+  for (const e of result ? failures.slice(1) : failures) M.causes.push(e);
   if (next.kind !== NX_VALUE) return proceed(next);
   give(result ? $Err(failures[0]) : isResult(next.a) ? next.a : $Ok(next.a));
 }
@@ -3801,7 +3827,6 @@ function closeTasks(scope, next) {
 const exitTask = (v) =>
   isVariantOf(v, C_ERR) ? endTask(EX_FAILURE, v._0) : endTask(EX_SUCCESS, v);
 function endTask(exit, v) {
-  currentTask().forking = [];
   exitCurrent(exit, v);
   clearRegisters();
 }
@@ -3904,7 +3929,7 @@ function startActor(config, f, site) {
   if (!def.machine && (def.done !== null || def.explicit)) {
     throw trap(
       "unsupported",
-      `actor runs implementations whose clauses return their answers; ${describeDef(def)} has a an explicit continuation or completion clause (§9.4.2, provisional)`,
+      `actor runs implementations whose clauses return their answers; ${describeDef(def)} has an explicit continuation or completion clause (§9.4.2, provisional)`,
       site,
     );
   }
@@ -3958,7 +3983,8 @@ function wakeActor(w) {
   // The owner exited before it was ready: its setup failed.
   const failures = closeScope(f.scope);
   if (failures === null) throw internal("an actor's scope outlived its owner");
-  M.causes.push(...failures.slice(1));
+  closeService(f.service);
+  for (const e of failures.slice(1)) M.causes.push(e);
   if (w.exit === EX_FAILURE) return failWith(w.value);
   if (w.exit === EX_CANCELLED) return transfer(TR_CANCEL, $U, 0);
   throw internal("an actor's owner ended before it was ready");
@@ -4015,6 +4041,10 @@ function leaveActor(next) {
   }
   closeActor(scope, service, next);
 }
+/** The actor's owner exited, and nothing can call it. */
+function closeService(service) {
+  for (const mb of [service.calls, service.stop, service.ready]) M.sched.mailboxes.delete(mb);
+}
 function closeActor(scope, service, next) {
   const task = currentTask();
   const failures = closeScope(scope);
@@ -4022,8 +4052,8 @@ function closeActor(scope, service, next) {
     push({ kind: ACTOR, scope, service, phase: PH_CLOSING, def: null, f: null, proxy: null, next });
     return parkRegisters(task);
   }
-  for (const mb of [service.calls, service.stop, service.ready]) M.sched.mailboxes.delete(mb);
-  M.causes.push(...failures);
+  closeService(service);
+  for (const e of failures) M.causes.push(e);
   proceed(next);
 }
 
@@ -4218,21 +4248,21 @@ class Opaque {
   }
 }
 /** A value of the host as Telos writes it. */
-function display(v) {
-  const all = (items) => items.map(display).join(", ");
+const display = (root) => textOf(root, displayPart);
+function displayPart(v, put) {
   if (v === H.UNIT) return "()";
   if (typeof v === "string") return quote(v);
   if (typeof v === "number") return showFloat(v);
-  if (Array.isArray(v)) return `[${all(v)}]`;
-  if (v instanceof H.Tuple) return `(${all(v.items)})`;
+  if (Array.isArray(v)) return put("[", v, "]");
+  if (v instanceof H.Tuple) return put("(", v.items, ")");
   if (v instanceof H.RangeValue) return `${v.first}..${v.last}`;
   if (v instanceof H.Opaque) return v.text;
   if (v instanceof H.RecordValue) {
-    const fields = Object.entries(v.fields).map(([name, x]) => `${name}: ${display(x)}`);
-    return fields.length > 0 ? `{ ${fields.join(", ")} }` : "{}";
+    const names = Object.keys(v.fields);
+    return names.length > 0 ? put("{ ", Object.values(v.fields), " }", names) : "{}";
   }
   if (v instanceof H.Variant)
-    return sourceName(v.tag) + (v.fields.length > 0 ? `(${all(v.fields)})` : "");
+    return v.fields.length > 0 ? put(`${sourceName(v.tag)}(`, v.fields, ")") : sourceName(v.tag);
   return String(v);
 }
 /**

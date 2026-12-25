@@ -120,3 +120,79 @@ test "a queued call is withdrawn when its caller is cancelled" {
     offer_receive(m, mut r, mb, 0)
     assert(commit(mut m, move r).kind == W_NONE)
 }
+
+/// A scope with `n` children that wait at once, and the keys of what they wait for.
+fn waiting(mut m: Machine, n: u64) -> (u64, Vec<u64>) fails { Trap } {
+    let scope = family(mut m, n)?
+    let failures: Vec<u64> = []
+    assert(!close_scope(mut m, scope, mut failures)?)
+    let keys: Vec<u64> = []
+    for _ in 0..n {
+        let _ = next_turn(mut m)?
+        keys.push(parks(mut m)?)
+    }
+    (scope, keys)
+}
+
+test "tasks that take the slots of others wake in the order they were made" {
+    let m = Machine.new()
+    let first: Vec<u64> = []
+    for round in 0..3 {
+        let (scope, keys) = waiting(mut m, 3)?
+        for k in first { assert(!is_pending(m, k)) }
+        let born = [m.sched.tasks[k >> 32].born for k in keys]
+        // One event wakes all three, the last one first.
+        for i in 0..3 { assert(settle(mut m, keys[2 - i], wake_of(W_VALUE))) }
+        flush(mut m)
+        for b in born {
+            assert(m.sched.tasks[next_turn(mut m)?].born == b)
+            exit_current(mut m, EX_SUCCESS, UNIT)?
+        }
+        assert(next_turn(mut m)? == 0)
+        let failures: Vec<u64> = []
+        assert(close_scope(mut m, scope, mut failures)?)
+        assert(m.sched.tasks.len() == 4 && m.sched.scopes.len() == 1)
+        if round == 0 { first = move keys }
+    }
+}
+
+test "what is over gives its place back, and its handles stay stale" {
+    let m = loaded("""
+    effect Bell = Ring -> Int
+    impl Desk for Bell { Ring => 1 }
+    fn main() {
+        mut sum = 0
+        for i in 1..50 {
+            let old = Task.scope(fn {
+                let (first, put) = Task.Delegate
+                let _ = put(i)
+                let n = first.Join
+                put
+            })!
+            Task.scope(fn {
+                let (second, put) = Task.Delegate
+                let _ = old(100)
+                let _ = put(1)
+                let own = Task.Fork(fn { actor(Desk, fn { Bell.Ring }) })
+                let n = second.Join!
+                sum = sum + n + own.Join
+            })!
+        }
+        sum
+    }
+    """)
+    assert(finish(mut m, std.u64.MAX) == "Ok(100)")
+    assert(m.sched.tasks.len() <= 4 && m.sched.scopes.len() <= 2 && m.sched.mailboxes.len() == 3)
+}
+
+test "an actor says which implementation it can't run" {
+    // The checker may not know which implementation `h` is.
+    let m = loaded_unless("""
+    effect Ask = Get -> Int
+    impl Explicit for Ask { Get, k => k(1) }
+    fn go(h: Impl<Ask>) -> Int { actor(h, fn { Ask.Get }) }
+    fn main() -> Int { go(Explicit) }
+    """, .Rejected)
+    let said = finish(mut m, std.u64.MAX)
+    assert(said.contains("impl Explicit has an explicit continuation or completion clause"))
+}
