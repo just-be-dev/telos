@@ -93,6 +93,14 @@ fn held() requires Store {
     bracket(fn { 1 }, fn(_) { Store.Log("released") }, fn(n) { Store.Read("held") + n })
 }
 
+fn acquiring() requires Store {
+    Task.scope(fn {
+        let a = Task.Fork(fn { bracket(fn { Store.Read("a") }, fn(_) { () }, fn(n) { n }) })
+        let b = Task.Fork(fn { Store.Read("b") })
+        a.Join + b.Join
+    })!
+}
+
 fn shapes(n: Int, x: Float, door: Door, at: { x: Int, y: Int }, name: String?) {
     (n * 2, x, door, { ..at, x: at.y }, [name], 1..n)
 }
@@ -280,6 +288,19 @@ describe("a compiled program", () => {
     assert.strictEqual(formatValue(answer), "Ok(4)");
     assert.isTrue(Exit.isFailure(exit));
     assert.deepStrictEqual(logged, ["released"]);
+  });
+
+  it("says that a request was cancelled, also after another one was", () => {
+    for (const p of [program, reference]) {
+      const run = p.open("acquiring", [], { capabilities: ["Store"] });
+      run.step();
+      const [a, b] = run.outstanding().map((o) => o.token);
+      if (a === undefined || b === undefined) assert.fail("two tasks should wait");
+      assert.strictEqual(run.beginCancel(b), "unwinding");
+      assert.strictEqual(run.beginCancel(a, { failed: true }), "unwinding");
+      for (const token of [a, b]) assert.throws(() => run.complete(token, 1n), /already cancelled/);
+      run.dispose();
+    }
   });
 
   it("pauses when its steps are used up, if it counts them", async () => {

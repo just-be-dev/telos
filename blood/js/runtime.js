@@ -4684,7 +4684,9 @@ class Live {
     this.issued = 0;
     this.withdrawn = [];
     this.retired = new Set();
-    this.cancelled = -1;
+    this.cancelled = new Set();
+    /** The requests that waited when the run ended. */
+    this.dropped = [];
     this.causes = null;
     this.events = [];
     this.ended = false;
@@ -4817,6 +4819,7 @@ class Live {
   }
   finish() {
     this.ended = true;
+    this.dropped = this.waiting;
     this.waiting = [];
     this.causes = this.run.causes.map(outward);
     this.run = { sched: null, trace: null };
@@ -4850,12 +4853,13 @@ class Live {
     const w = this.waiting.find((x) => x.index === index);
     if (w !== undefined) return w;
     if (index >= this.issued) throw refuse("This token was not issued by this execution");
-    const how =
-      this.cancelled === index
-        ? "cancelled"
-        : this.retired.has(index)
-          ? "withdrawn by the runtime"
-          : "resumed";
+    if (this.dropped.some((x) => x.index === index))
+      throw refuse("This execution has already finished");
+    const how = this.cancelled.has(index)
+      ? "cancelled"
+      : this.retired.has(index)
+        ? "withdrawn by the runtime"
+        : "resumed";
     throw refuse(`This suspension token was already ${how}; a token is one-shot`);
   }
   /** The answer to `w` as the program's value, checked against the operation's type. */
@@ -4918,7 +4922,7 @@ class Live {
     this.syncEvents();
     if (!unwinding) return "deferred";
     this.drop(w);
-    this.cancelled = w.index;
+    this.cancelled.add(w.index);
     return "unwinding";
   }
   interrupt() {
