@@ -1,0 +1,63 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # What neither the Blood suites (blood.yml) nor the JavaScript suites (wasm.yml) cover and needs no editor.
+  checks:
+    name: types, lint, formatting, spec, corpora and grammars
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global bun@1.4.3
+      # With its scripts: one adds the Effect rules to the type checker.
+      - run: bun install --frozen-lockfile
+      - run: npx tsrs --noEmit
+      - run: npx oxlint .
+      - run: npx oxfmt --check .
+      - run: node scripts/check-spec.js
+      - name: The conformance corpora are well formed
+        run: |
+          node conformance/run.ts
+          node conformance/run.ts --schema
+          git diff --exit-code conformance/case.schema.json
+          node conformance/extensions/check.ts
+      - name: The TextMate grammar
+        run: npm ci && npm run check
+        working-directory: syntaxes
+      - uses: ./.github/actions/blood
+      - run: |
+          mkdir -p out
+          blood build telos.main --dev -o out/telos
+          blood build telos.dump.main --dev -o out/dump
+          blood build telos.conformance.main --dev -o out/telos-conformance
+        working-directory: blood
+      - name: Every Telos example is formatted
+        run: node scripts/format-examples.ts
+      - name: Conformance from compiled artifacts
+        run: |
+          blood/out/telos-conformance --artifacts --strict --quiet
+          blood/out/telos-conformance --artifacts --extensions --strict --quiet
+      # The CLI of package-lock.json downloads the Clang that it builds the module with.
+      - name: The Tree-sitter grammar
+        run: |
+          npm ci
+          npm run check
+          git diff --exit-code src
+        working-directory: tree-sitter-telos
