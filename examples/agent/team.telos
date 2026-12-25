@@ -1,10 +1,28 @@
-import agent {agent}
+import agent
+import agent {Model, Unanswered}
+import research
+import research {Research}
 import std/protocol {Protocol}
 
 effect Delegation =
     | ResearchTopic(question: String) -> String
     | Review(question: String) -> String
 
+// Both have a conversation and turns of their own, and only the tools of Research. They ask the
+// same model, unless a `given Model` here says otherwise.
+impl Specialists for Delegation requires { Model, Research } {
+    ResearchTopic(question) => answered(research.run_agent(question, 6))
+    Review(question) => answered(research.run_agent("Check this: {question}", 6))
+}
+
+fn answered(answer: Result<String, Unanswered>) -> String {
+    match answer {
+        Ok(text) => text
+        Err(Unanswered(reason)) => "No answer: {reason}"
+    }
+}
+
 fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, Protocol<Delegation>.request)
+    let settings = { instructions: "You lead a team.", turns: turns }
+    agent.ask(settings, Protocol<Delegation>.request, prompt) given Specialists
 }

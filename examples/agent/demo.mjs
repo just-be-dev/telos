@@ -1,35 +1,35 @@
 import { createInterface } from "node:readline/promises";
+import { MemoryStore } from "../../src/journal/index.ts";
 import {
-  coding,
-  research,
+  agenda,
   calendar,
+  coding,
+  library,
+  research,
   team,
   withWorkspace,
-  library,
-  agenda,
-  specialists,
 } from "./environments.mjs";
-import { run, scripted } from "./host.mjs";
+import { replay, run, scripted } from "./host.mjs";
 
 const [mode] = process.argv.slice(2);
-const call = (id, name, args = {}) => ({ id: String(id), name, args });
-const last = ({ messages }) => messages.at(-1).result;
-async function demo(agent, prompt, handlers, provider) {
-  const journal = [];
+const call = (id, tool, args = {}) => ({ calls: [{ id: String(id), tool, arguments: args }] });
+const last = ({ messages }) => messages.at(-1).answer;
+
+async function demo(agent, prompt, handlers, model) {
+  const store = new MemoryStore();
   const result = await run(agent, {
     prompt,
     handlers,
-    journal,
-    provider: async (json) => {
-      const history = JSON.parse(json).messages;
-      if (history.length > 1)
-        console.log("  ", history.at(-1).name, "→", JSON.stringify(history.at(-1).result));
-      return provider(json);
+    store,
+    model: async (request) => {
+      const { messages, instructions } = request;
+      if (messages.length > 1) console.log("  ", instructions, "→", JSON.stringify(last(request)));
+      return model(request);
     },
   });
   console.log(prompt, "→", result.answer ?? result.error);
-  const replay = await run(agent, { prompt, replay: true, journal });
-  if (JSON.stringify(result) !== JSON.stringify(replay)) throw Error("Replay mismatch");
+  const again = await replay(agent, store);
+  if (JSON.stringify(result) !== JSON.stringify(again)) throw Error("Replay mismatch");
 }
 
 async function approve(command) {
@@ -50,21 +50,22 @@ await withWorkspace(approve, (handlers) =>
     scripted(
       call(1, "Write", { path: "note.txt", content: "Telos uses scoped handlers." }),
       call(2, "Search", { query: "Telos" }),
-      (state) => call(3, "Read", { path: last(state)[0] }),
+      (request) => call(3, "Read", { path: last(request)[0] }),
       call(4, "Execute", { command: "ls" }),
-      (state) => ({ answer: "Wrote and read note.txt. Directory listing: " + last(state) }),
+      (request) => ({ text: "Wrote and read note.txt. Directory listing: " + last(request) }),
     ),
   ),
 );
 
-const docs = { guide: "Model.Generate suspends until the provider answers." };
+const docs = { guide: "Generate suspends until the model answers." };
 const reader = () =>
   scripted(
     call(1, "Lookup", { query: "suspends" }),
-    (state) => call(2, "Fetch", { id: last(state)[0] }),
-    (state) => ({ answer: last(state).Found[1] }),
+    (request) => call(2, "Fetch", { id: last(request)[0] }),
+    (request) => ({ text: last(request).Found[1] }),
   );
 await demo(research(), "When does inference resume?", library(docs), reader());
+
 const date = "2027-01-08";
 await demo(
   calendar(),
@@ -74,14 +75,16 @@ await demo(
     call(1, "Schedule", { event: { Meeting: [date, "Design review"] } }),
     call(2, "Events", { date }),
     call(3, "Count"),
-    (state) => ({ answer: last(state) + " meeting scheduled." }),
+    (request) => ({ text: last(request) + " meeting scheduled." }),
   ),
 );
-await demo(
-  team(),
-  "Delegate the lookup",
-  specialists(docs, reader),
-  scripted(call(1, "ResearchTopic", { question: "When does inference resume?" }), (state) => ({
-    answer: last(state),
-  })),
+
+// The lead and the researcher ask the same model, and their instructions tell them apart.
+const lead = scripted(
+  call(1, "ResearchTopic", { question: "When does inference resume?" }),
+  (request) => ({ text: last(request) }),
+);
+const researcher = reader();
+await demo(team(), "Delegate the lookup", library(docs, "research"), (request) =>
+  request.instructions === "You lead a team." ? lead(request) : researcher(request),
 );

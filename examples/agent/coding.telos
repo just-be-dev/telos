@@ -1,4 +1,4 @@
-import agent {agent}
+import agent
 import std/protocol {Protocol}
 
 effect Workspace =
@@ -34,5 +34,6 @@ impl Supervised for Coding {
 }
 
 fn run_agent(prompt: String, turns: Int) {
-    agent(prompt, turns, Protocol<Coding>.request) given Supervised
+    let settings = { instructions: "You work in one directory.", turns: turns }
+    agent.ask(settings, Protocol<Coding>.request, prompt) given Supervised
 }

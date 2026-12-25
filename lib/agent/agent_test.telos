@@ -1,0 +1,297 @@
+// `telos test lib/agent` runs these, and so does test/agent.test.ts.
+import agent
+import agent {
+    Answer, Answered, Assistant, Gave, Message, Model, ModelFailed, OutOfTurns, Refused, Reply, Returned, Stopped, Unanswered,
+    User
+}
+import std/inbox {Inbox, Mail, ask, serve}
+import std/json {Integer, Json, Object, Text}
+import std/list
+import std/protocol {Protocol}
+import std/schedule {Schedule, retry, spaced, up_to}
+import std/test {Assert, Suite, TestsFailed, expect_equal, fail, run, suite, test}
+
+// --- an agent with two tools ----------------------------------------------------------
+
+error Missing(path: String)
+
+effect Files =
+    | Read(path: String) -> Result<String, Missing>
+    | Write(path: String, content: String) -> ()
+
+fn edit(turns: Int, conversation: List<Message>) {
+    let settings = { instructions: "You edit files.", turns: turns }
+    agent.run(settings, Protocol<Files>.request, conversation)
+}
+
+impl Notes for Files {
+    mut notes = "helo"
+    Read(path) => path == "notes" ? notes ?? Missing(path)
+    Write(path, content) => {
+        notes = content
+    }
+}
+
+impl Untouched for Files requires Assert {
+    Read(path) => {
+        fail("read {path}")
+        ""
+    }
+    Write(path, content) => fail("wrote {path}")
+}
+
+// --- models ---------------------------------------------------------------------------
+
+fn says(text: String) -> Reply {
+    { text: text, calls: [] }
+}
+
+fn uses(id: String, tool: String, arguments: List<(String, Json)>) -> Reply {
+    { text: "", calls: [{ id: id, tool: tool, arguments: Object(arguments) }] }
+}
+
+fn reads(id: String) -> Reply {
+    uses(id, "Read", [("path", Text("notes"))])
+}
+
+// Gives its replies one after the other, whatever it is asked.
+impl Script(replies: List<Reply>) for Model {
+    mut left = replies
+    Generate(_) => match left {
+        [reply, ..rest] => {
+            left = rest
+            reply
+        }
+        [] => ModelFailed("the script is over")
+    }
+}
+
+// Says what it was asked last, after its name.
+impl Echo(name: String) for Model {
+    Generate(prompt) => match prompt.messages {
+        [.., User(text)] => says("{name}: {text}")
+        _ => says("{name}: ?")
+    }
+}
+
+fn answers(messages: List<Message>) -> List<(String, Answer)> {
+    mut out = []
+    for message in messages {
+        match message {
+            Returned(id, answer) => {
+                out = [..out, (id, answer)]
+            }
+            _ => ()
+        }
+    }
+    out
+}
+
+fn found(text: String) -> Answer {
+    Gave(Object([("Ok", Text(text))]))
+}
+
+// --- one agent as the tool of another ----------------------------------------------------
+
+effect Team = Research(question: String) -> String
+
+// The researcher has a conversation of its own, and whatever model is in force where it runs.
+impl Researcher for Team requires { Model, Files } {
+    Research(question) => {
+        let settings = { instructions: "You look things up.", turns: 5 }
+        match agent.ask(settings, Protocol<Files>.request, question) {
+            Ok(text) => text
+            Err(Unanswered(reason)) => "nothing: {reason}"
+        }
+    }
+}
+
+fn lead(question: String) {
+    agent.ask({ instructions: "You lead.", turns: 5 }, Protocol<Team>.request, question)
+}
+
+fn asks_team(question: String) -> Reply {
+    uses("1", "Research", [("question", Text(question))])
+}
+
+// --- a model that is asked again ---------------------------------------------------------
+
+impl Retried(schedule: Schedule) for Model requires { Model, Wait } {
+    Generate(prompt) => retry(schedule, fn {
+        Model.Generate(prompt)
+    })
+}
+
+impl Flaky(failures: Int) for Model {
+    mut left = failures
+    Generate(_) => {
+        left -= 1
+        left >= 0 ? ModelFailed("overloaded") ?? says("at last")
+    }
+}
+
+impl NoWaiting for Wait {
+    Sleep(_) => ()
+    Receive(source) => source
+}
+
+// --- a chat ---------------------------------------------------------------------------
+
+type Said = Said(String, Resolver<Int>)
+
+fn say(text: String) -> Result<Int, Abandoned> requires Mail<Said> {
+    ask(fn(answer) { Said(text, answer) })
+}
+
+// Keeps the conversation while its inbox is open.
+fn chat(inbox: Inbox<Said>) requires { Mail<Said>, Model, Files } {
+    mut conversation: List<Message> = []
+    for Said(text, answer) in inbox {
+        let done = edit(5, [..conversation, User(text)])
+        conversation = done.messages
+        let size = list.length(conversation)
+        let _ = answer(size)
+    }
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("run", [
+            test("calls tools until there is an answer") {
+                let script = [
+                    reads("1"),
+                    uses("2", "Write", [("path", Text("notes")), ("content", Text("hello"))]),
+                    reads("3"),
+                    says("Fixed."),
+                ]
+                let done = edit(4, [User("Fix it")]) given { Script(script), Notes }
+                expect_equal(done.end, Answered("Fixed."))
+                expect_equal(list.length(done.messages), 8)
+                expect_equal(answers(done.messages), [("1", found("helo")), ("2", Gave(Json.Null)), ("3", found("hello"))])
+            },
+            test("answers every call of a reply, in order") {
+                let both = { text: "Both.", calls: [..reads("a").calls, ..reads("b").calls] }
+                let done = edit(2, [User("Twice")]) given { Script([both, says("Done.")]), Notes }
+                expect_equal(done.messages, [
+                    User("Twice"),
+                    Assistant(both),
+                    Returned("a", found("helo")),
+                    Returned("b", found("helo")),
+                    Assistant(says("Done.")),
+                ])
+            },
+            test("shows the model its instructions, its tools and the conversation") {
+                let done = edit(1, [User("Hi")]) given {
+                    impl Model {
+                        Generate(prompt) => {
+                            expect_equal(prompt.instructions, "You edit files.")
+                            expect_equal(list.map(prompt.tools, fn(t) { t.name }), ["Read", "Write"])
+                            expect_equal(prompt.messages, [User("Hi")])
+                            says("Hello.")
+                        }
+                    },
+                    Untouched
+                }
+                expect_equal(done.end, Answered("Hello."))
+            },
+            test("tells the model what a tool failed with") {
+                let done = edit(2, [User("Read x")]) given {
+                    Script([uses("1", "Read", [("path", Text("x"))]), says("Gone.")]),
+                    Notes
+                }
+                let missing = Gave(Object([("Err", Object([("Missing", Text("x"))]))]))
+                expect_equal(answers(done.messages), [("1", missing)])
+            },
+            test("refuses a call that fits no tool, and goes on") {
+                let script = [
+                    uses("1", "Delete", [("path", Text("notes"))]),
+                    uses("2", "Read", [("path", Integer(1))]),
+                    uses("3", "Read", []),
+                    says("Never mind."),
+                ]
+                let done = edit(4, [User("Try")]) given { Script(script), Untouched }
+                expect_equal(done.end, Answered("Never mind."))
+                expect_equal(answers(done.messages), [
+                    ("1", Refused("unknown operation Delete")),
+                    ("2", Refused("expected string")),
+                    ("3", Refused("missing field path")),
+                ])
+            },
+        ]),
+        suite("ends", [
+            test("out of turns, and goes on from there") {
+                let (first, second) = {
+                    let first = edit(1, [User("Read")])
+                    (first, edit(1, first.messages))
+                } given { Script([reads("1"), says("Read it.")]), Notes }
+                expect_equal(first.end, OutOfTurns)
+                expect_equal(answers(first.messages), [("1", found("helo"))])
+                expect_equal(second.end, Answered("Read it."))
+                expect_equal(list.length(second.messages), 4)
+            },
+            test("no turns at all") {
+                let done = edit(0, [User("Hi")]) given { Script([]), Untouched }
+                expect_equal(done, { messages: [User("Hi")], end: OutOfTurns })
+            },
+            test("the model fails") {
+                let done = edit(5, [User("Read")]) given { Script([reads("1")]), Notes }
+                expect_equal(done.end, Stopped("the script is over"))
+                expect_equal(list.length(done.messages), 3)
+            },
+            test("a call id is used again") {
+                let done = edit(5, [User("Read")]) given { Script([reads("1"), reads("1")]), Notes }
+                expect_equal(done.end, Stopped("call id 1 is used twice"))
+                expect_equal(list.length(done.messages), 3)
+            },
+            test("a call id is used twice in one reply") {
+                let both = { text: "", calls: [..reads("1").calls, ..reads("1").calls] }
+                let done = edit(5, [User("Read")]) given { Script([both]), Untouched }
+                expect_equal(done.end, Stopped("call id 1 is used twice"))
+            },
+        ]),
+        suite("ask", [
+            test("one agent asks another") {
+                let script = [asks_team("When?"), reads("1"), says("At noon."), says("It is at noon.")]
+                let answer = (lead("When is lunch?") given Researcher) given { Script(script), Notes }
+                expect_equal(answer, Ok("It is at noon."))
+            },
+            test("the other one can have another model") {
+                let settings = { instructions: "You lead.", turns: 5 }
+                let done = agent.run(settings, Protocol<Team>.request, [User("When?")]) given {
+                    impl Team {
+                        Research(question) => (Team.Research(question) given Researcher) given { Echo("small"), Notes }
+                    },
+                    Script([asks_team("Why?"), says("Because.")])
+                }
+                expect_equal(done.end, Answered("Because."))
+                expect_equal(answers(done.messages), [("1", Gave(Text("small: Why?")))])
+            },
+            test("says why there is no answer") {
+                let settings = { instructions: "", turns: 2 }
+                let answer = agent.ask(settings, Protocol<Files>.request, "Read") given {
+                    Script([reads("1"), reads("2")]),
+                    Notes
+                }
+                expect_equal(answer, Err(Unanswered("no answer after 2 turns")))
+            },
+        ]),
+        suite("with the rest of std", [
+            test("a retried model") {
+                let done = (edit(1, [User("Hi")]) given { Retried(up_to(spaced(1), 3)), Untouched }) given { Flaky(2), NoWaiting }
+                expect_equal(done.end, Answered("at last"))
+                let gave_up = (edit(1, [User("Hi")]) given { Retried(up_to(spaced(1), 2)), Untouched }) given { Flaky(2), NoWaiting }
+                expect_equal(gave_up.end, Stopped("overloaded"))
+            },
+            test("a chat that reads its inbox") {
+                let sizes = serve(chat, fn {
+                    (say("one"), say("two"))
+                }) given { Echo("me"), Untouched }
+                expect_equal(sizes, Ok((Ok(2), Ok(4))))
+            },
+        ]),
+    ]
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
+}
