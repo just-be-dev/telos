@@ -29,6 +29,7 @@ fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     let saved_env = c.enter_body(name, d.reqs, written, .Fn, .Some(d.body.span))
     let saved = std.mem.replace(mut c.scope, Scope.root())
     c.push_req_frame(req)
+    c.project(d.reqs, if d.ret is .Some(t) { full_rows_of(t) } else { [] }, d.body.span)
     let param_needs = c.decl_param_needs.lookup(name) ?? []
     for i in 0..params.len() { 
         c.define_value(d.params[i].name.name, params[i].clone(), fixed_needs(param_needs, i))

@@ -421,6 +421,8 @@ pub fn tail_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr, target: u64) -> u
         .Block(b) => lower_stmts(mut m, mut lw, b.stmts, b.span, target, false)
         .If(i) if i.view().otherwise.is_some() => lower_if(mut m, mut lw, i.view(), target)
         .Match(x) => lower_match(mut m, mut lw, x.view(), e.anchor(), target)
+        // The checker's own `given` around a whole body.
+        .With(w) if w.view().only.is_some() && w.view().body.kind is .Block(_) => lower_with(mut m, mut lw, w.view(), e.span, target)
         _ => completed(mut m, mut lw, e, target)
     }
 }
@@ -614,7 +616,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let b = lower_expr(mut m, mut lw, fallback.view())
             emit2(mut m, N_COALESCE, span, a, b)
         }
-        .With(w) => lower_with(mut m, mut lw, w.view(), span)
+        .With(w) => lower_with(mut m, mut lw, w.view(), span, T_NONE)
         .Provision(_) => unsupported(mut m, mut lw, "Provision list needs a checked installation plan", span)
         .Request(x, _) => lower_request(mut m, mut lw, x.view(), span)
         .Incoming { effect, slot } => lower_incoming(mut m, lw, effect.name, slot, span)

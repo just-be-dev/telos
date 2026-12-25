@@ -258,6 +258,13 @@ pub fn Reqs.release(mut r: Reqs, q: u64) {
 /// The names of a row, cell tokens included.
 pub fn Reqs.raw(r: Reqs, q: u64) -> Vec<str> { r.slots.at(q).names.clone() }
 
+/// Whether a row or one of its instances has `name`.
+pub fn Reqs.ever_has(r: Reqs, q: u64, name: str) -> bool {
+    if names_has(r.slots.at(q).names, name) { return true }
+    for i in r.slots.at(q).copies { if r.ever_has(i, name) { return true } }
+    false
+}
+
 /// The real effects of a row, sorted; lexical cell tokens are omitted.
 pub fn Reqs.effects(r: Reqs, q: u64) -> Vec<str> {
     let out: Vec<str> = []

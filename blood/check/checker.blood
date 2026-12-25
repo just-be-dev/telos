@@ -258,6 +258,14 @@ struct ReqFrame {
     body: u64
     sig: u64
     owned: Vec<str>
+    projected: Vec<Projection> = []
+}
+
+/// What the body at `at`, whose row is `row`, can ask a larger interface for.
+struct ProjectedBody {
+    at: core.Span
+    row: u64
+    projections: Vec<Projection>
 }
 
 /// An installation whose handler tasks forked in its body may reach.
@@ -278,6 +286,8 @@ struct Checker {
     fn_type_params: Vec<NamedTys> = []
     row_params: Vec<NamedRow> = []
     rigid_rows: Vec<u64> = []
+    /// Whether `Result<T, _>` can stand here, whose errors a body decides.
+    infers_errors: bool = false
     diags: Vec<core.Diagnostic> = []
     /// What errors in `diags`, by number, are about besides their own places (places.blood).
     points: Vec<(u64, Point)> = []
@@ -286,8 +296,6 @@ struct Checker {
     /// Declaration order of `decls`.
     order: Vec<str> = []
     effects: Map<str, EffectSig>
-    /// Whether `Result<T, _>` can stand here, whose errors a body decides.
-    infers_errors: bool = false
     globals: Map<str, Scheme>
     base: Vec<CtorSig> = []
     ctors: Vec<CtorSig> = []
@@ -402,6 +410,7 @@ struct Checker {
     /// The type parameters of the group being checked.
     generic: Set<u64>
     canonical_wraps: Vec<CanonicalWrap> = []
+    projected: Vec<ProjectedBody> = []
     /// The effects that the nearest evidence answers at a place, besides what `canonical_wraps` has for it.
     open_sites: Set<str>
     /// Requirements an inferred declaration leaves unresolved.

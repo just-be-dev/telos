@@ -2278,7 +2278,7 @@ function linkInstallation(l) {
 function $evidence(name, other) {
   const l = resolveLink(name);
   if (l === null) return other;
-  return (l.rec !== null ? l.cell : l.inst) ?? other;
+  return l.inst ?? l.cell ?? other;
 }
 function resolveDeferred(v) {
   if (!(v instanceof Cell)) return v;
@@ -2467,8 +2467,15 @@ function install(v0, body, env, alias, only, site) {
 }
 /** The context where `v`, which needs no installation, answers; null: it has to be installed. */
 function rebound(v, alias, only, site) {
-  // An explicit rebinding of a host receiver masks inner defaults.
-  if (v instanceof Effect && v.hostOnly) return link(null, only ?? v.name, M.ctx);
+  // An explicit rebinding of a host receiver masks inner defaults, also of the interfaces that it includes.
+  if (v instanceof Effect && v.hostOnly) {
+    let l = M.ctx;
+    for (const name of only !== null ? [only] : [v.name, ...v.includes]) {
+      l = link(null, name, l);
+      l.cell = v;
+    }
+    return l;
+  }
   if (v instanceof Installation) {
     if (!v.active) throw trap("inactive-installation", "Installation is no longer active", site);
     // Rebinding changes the default, not the owner of the continuation.
@@ -2635,7 +2642,15 @@ const describeDef = (def) => (def.machine ? theMachine(def.name) : theImpl(def.n
 /** Route a request: to its explicit `target`, else the nearest installation of its effect (or private `slot`), else the host. */
 function dispatch(effect, op, target, args, site, capture, slot) {
   let inst = target;
-  if (inst === null && !effect.hostOnly) inst = linkInstallation(resolveLink(slot ?? effect.name));
+  if (inst === null && !effect.hostOnly) {
+    const l = resolveLink(slot ?? effect.name);
+    inst = linkInstallation(l);
+    // The host answers as the interface that it was asked for, which can include this one.
+    if (inst === null && l?.cell instanceof Effect) {
+      op = opNamed(l.cell, effect.ops[op].name);
+      effect = l.cell;
+    }
+  }
   if (inst === null) {
     if (M.trace !== null) M.trace.asked = traceOp(effect, op, args, null, false);
     M.pending = { effect, op, args, capture };

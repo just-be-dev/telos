@@ -159,7 +159,11 @@ fn Checker.push_req_frame(mut c: Checker, sig: u64) {
 
 /// End the innermost frame, discharging its private cells.
 fn Checker.pop_req_frame(mut c: Checker) {
-    if (try c.req_frames.pop()).ok() is .Some(f) { c.store.reqs.edge(f.body, f.sig, names_of(f.owned)) }
+    if (try c.req_frames.pop()).ok() is .Some(f) {
+        let inside = names_of(f.owned)
+        for p in f.projected { let _ = names_add(mut inside, p.interface) }
+        c.store.reqs.edge(f.body, f.sig, inside)
+    }
 }
 
 /// The current body row.

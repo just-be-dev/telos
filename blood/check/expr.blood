@@ -657,6 +657,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     c.scope.enter()
     c.scope.depth += 1
     c.push_req_frame(req)
+    c.project(l.reqs, [], l.body.span)
     for i in 0..params.len() {
         let needs: Option<Needs> = if param_needs[i].clone() is .Some(n) { .Some(.Fixed(n.clone())) } else { .None }
         c.define_value(l.params[i].name.name, params[i].clone(), needs)

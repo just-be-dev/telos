@@ -50,6 +50,8 @@ struct SiteEnv {
     closure: Option<u64> = .None
     /// The instance of a generic effect that the call around the closure answers inside it, as `actor` does.
     served: Option<Inst> = .None
+    /// The interfaces that a larger declared one answers.
+    projected: Vec<str> = []
 }
 
 /// The generic requirements a function value carries to its calls.
@@ -191,6 +193,35 @@ fn Checker.enter_body(mut c: Checker, owner: str, reqs: Option<ast.Requires>, wr
     if !bound && kind == BodyKind.Fn { inferred = .Some(owner.clone()) }
     let env = SiteEnv { declared: requirements(reqs, written), inferred_owner: inferred, written: bound, kind, entry }
     std.mem.replace(mut c.site_env, move env)
+}
+
+/// Among the requirements of a body that starts at `at`, one that includes an interface answers it, when none names the
+/// interface and no other includes it (§5.6.5). Not beside a row variable, which can bring the interface too.
+fn Checker.project(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, at: core.Span) {
+    let .Some(r) = reqs else { return }
+    if !r.spreads.is_empty() || !full.is_empty() { return }
+    for e in r.effects ?? [] { if named_ty(c.type_params, e.name).is_some() { return } }
+    let listed = [d.name.clone() for d in c.site_env.declared]
+    let found: Vec<Projection> = []
+    for i in 0..listed.len() { for name in c.store.includes.lookup(listed[i]) ?? [] {
+        let others = [k for k in 0..listed.len() if k != i && c.offers(listed[k], name)]
+        if others.is_empty() && !c.generic_effect(name) { found.push(Projection { interface: name.clone(), provider: listed[i].clone() }) }
+    } }
+    if found.is_empty() { return }
+    let frame = c.req_frames.len() - 1
+    c.req_frames[frame].projected = found.clone()
+    c.site_env.projected = [p.interface.clone() for p in found]
+    c.projected.push(ProjectedBody { at, row: c.req_frames[frame].body, projections: move found })
+}
+
+/// The projections that a body needs, also for what a call gives it.
+fn Checker.projections(c: Checker) -> Map<core.Span, Vec<Projection>> {
+    let out: Map<core.Span, Vec<Projection>> = Map.new()
+    for b in c.projected {
+        let used = [p.clone() for p in b.projections if c.store.reqs.ever_has(b.row, p.interface)]
+        if !used.is_empty() { out.insert(b.at, used) }
+    }
+    out
 }
 
 /// Record a requirement of `effect<args>` at `span`, joining the current row unless a
@@ -680,6 +711,10 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
             return
         }
         c.dynamic(env, effect, args, start, .Incoming(d.slot), mut plan, mut leftover)
+        return
+    }
+    if list_has(env.projected, effect) {
+        c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover)
         return
     }
     // A key that mentions a hidden member becomes the need of the owner's row.
