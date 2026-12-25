@@ -120,6 +120,7 @@ fn put_value(mut out: Vec<u8>, value: embed.HostValue) fails { CodecError } {
                     .Option => out.push_byte('O')
                     .Error => out.push_byte('E')
                     .Named(name) => {
+                        if is_own_family(name) { fail CodecError { message: "no union is named $name" } }
                         out.push_byte('N')
                         put_text(mut out, name)
                     }
@@ -138,6 +139,10 @@ fn put_value(mut out: Vec<u8>, value: embed.HostValue) fails { CodecError } {
         }
     }
 }
+
+/// Whether `name` is what JavaScript calls a family with a letter of its own. No union has it, and
+/// a second spelling would be read as another value there.
+fn is_own_family(name: str) -> bool { name == "Result" || name == "Option" || name == "error" }
 
 /// The indices of `fields` in ascending order of their names; no name may come twice.
 fn field_order(fields: Vec<(str, embed.HostValue)>) -> Vec<u64> fails { CodecError } {
@@ -304,6 +309,7 @@ fn Reader.header(mut r: Reader, tag: u8) -> Frame fails { CodecError } {
     if tag == 'V' {
         let family = r.tag()?
         if family == 'R' { f.family = .Result } else if family == 'O' { f.family = .Option } else if family == 'E' { f.family = .Error } else if family == 'N' { f.family = .Named(r.text()?) } else { fail r.bad("unknown variant family") }
+        if f.family is .Named(name) && is_own_family(name) { fail r.bad("unknown variant family") }
         f.name = r.text()?
     }
     f.n = r.count()?

@@ -14,8 +14,23 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 const bad = (what: string): JournalError => new JournalError("codec", `journal codec: ${what}`);
 
-/** `text` between quotes, for a message. */
-export const quoted = (text: string): string => JSON.stringify(text);
+const ESCAPES: ReadonlyMap<string, string> = new Map([
+  ['"', '\\"'],
+  ["\\", "\\\\"],
+  ["\n", "\\n"],
+  ["\r", "\\r"],
+  ["\t", "\\t"],
+  ["\0", "\\0"],
+]);
+
+/** `text` between quotes, for a message: escaped as `debug` of blood/journal/id.blood does. */
+export const quoted = (text: string): string => {
+  const escaped = text.replaceAll(
+    /["\\\p{Cc}\p{Surrogate}]/gu,
+    (c) => ESCAPES.get(c) ?? `\\u{${c.charCodeAt(0).toString(16)}}`,
+  );
+  return `"${escaped}"`;
+};
 
 /** Whether `text` has a UTF-8 form: half a surrogate pair has none. */
 const LONE_SURROGATE = /\p{Surrogate}/u;
@@ -291,7 +306,8 @@ export class Reader {
       case "V": {
         const kind = this.tag();
         const family = kind === "N" ? this.text() : familyOf.get(kind);
-        if (family === undefined) throw this.#bad("unknown variant family");
+        if (family === undefined || (kind === "N" && families.has(family)))
+          throw this.#bad("unknown variant family");
         const name = this.text();
         return new Container(this.count(), ({ items }) => new Variant(family, name, items));
       }

@@ -36,7 +36,7 @@ FLOAT, RANGE = "D3ff8000000000000;", "G1;3;"
 hexed = lambda v: v if v == "?" else v.encode().hex()
 
 # Answers no operation below accepts, except by chance.
-ODD = ["?", integer(2**70), string("é😀"), FLOAT, RANGE, tuple_(UNIT, TRUE), record(a=UNIT), named("Door", "Open"), list_(), "I01;", ""]
+ODD = ["?", integer(2**70), string("é😀"), FLOAT, RANGE, tuple_(UNIT, TRUE), record(a=UNIT), named("Door", "Open"), named("Result", "Ok", UNIT), list_(), "I01;", ""]
 
 # --- programs -----------------------------------------------------------------------------------------
 
