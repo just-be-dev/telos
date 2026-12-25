@@ -5,6 +5,23 @@ namespace check
 /// The coverage family of a union's constructors.
 fn union_family(name: str) -> str { "union $name" }
 
+/// Whether `t` says what every program has as `Option` or `Result` (§2.3).
+fn restates_builtin(t: ast.TypeDecl) -> bool {
+    let .Union(alternatives) = t.body else { return false }
+    let cases: Vec<str> = []
+    for a in alternatives {
+        let .Ctor { name, fields, .. } = a else { return false }
+        cases.push("${name.name} ${std.text.join([plain_type_name(f.ty) ?? "?" for f in fields], " ")}")
+    }
+    let of = [p.name.clone() for p in t.params]
+    cases.sort()
+    match t.name.name {
+        "Option" => of.len() == 1 && cases == ["None ", "Some ${of[0]}"]
+        "Result" => of.len() == 2 && of[0] != of[1] && cases == ["Err ${of[1]}", "Ok ${of[0]}"]
+        _ => false
+    }
+}
+
 fn is_builtin_type(name: str) -> bool { list_has(["String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) || integer_type(name).is_some() }
 
 // --- declarations -----------------------------------------------------------------
@@ -15,9 +32,8 @@ fn Checker.declare_types(mut c: Checker, p: ast.Program) {
     for d in p.decls {
         if d is .Type(t) {
             let name = t.name.name.clone()
-            // `type Option<T> = | Some(T) | None` restates the built-in (§2.3).
-            if name == "Option" || name == "Result" { continue }
-            if c.types.contains(name) || is_builtin_type(name) {
+            if restates_builtin(t) { continue }
+            if c.types.contains(name) || is_builtin_type(name) || name == "Option" || name == "Result" {
                 let before = c.diags.len()
                 c.error(DUPLICATE_DECLARATION, "Duplicate type declaration $name", t.name.span)
                 if c.types.lookup(name) is .Some(first) { c.point(before, .At(first.name.span, "declared here")) }

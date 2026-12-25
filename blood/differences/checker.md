@@ -125,9 +125,11 @@ module only").
   When a module uses the prelude's `File`, the entry's effect `File` gets the id of the entry, as in `File@main`. Its function
   `seconds` keeps its name, and the module's `seconds` becomes `#seconds`.
 - That goes for the entry too, which can use the prelude without its names: `File.open` brings `PermissionDenied`, `Task.Delegate` brings
-  `Abandoned`, and `for` asks the prelude's `Iterate`. Its own declarations of these get its id. An effect `Iterate` or `Reverse` always does.
+  `Abandoned`, and `for` asks the prelude's `Iterate`. Its own declarations of these get its id. An effect `Iterate` or `Reverse` always does, and so
+  does a type `Float`, `List`, `Effect` or `Impl`.
 - A type leaves the prelude's functions of its name alone: `Task.scope` with a `type Task` beside it, in every module.
 - A type that no program can declare, as `String`, is reported where the entry declares it, not where another module uses it.
+  `Option` and `Result` are such types unless the declaration says what they are already, as `type Option<T> = Some(T) | None`.
 
 ## Requirements
 

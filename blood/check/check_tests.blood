@@ -107,6 +107,11 @@ test "an equation between a parameter and itself is not assumed" {
     assert verdict("${head}fn f<A>(x: Effect<C<A>, A>, y: A) -> A { match x { C.All => y\n _ => y } }\n").contains("Pattern C.All can never match")
 }
 
+test "a type of the program is no Option or Result unless it says the same" {
+    assert verdict("type Option<T> = Some(T) | None | Unasked\ntype Result = Int\n").starts_with("t:1:6: error[duplicate-declaration]: Duplicate type declaration Option; t:2:6: error[duplicate-declaration]: Duplicate type declaration Result")
+    assert status("type Option<A> = None | Some(A)\ntype Result<T, E> = Ok(T) | Err(E)\nerror Odd\nfn f(o: Option<Int>, r: Result<Int, Odd>) -> Result<Int?, Odd> { r! == 1 ? { o } ?? { Some(2) } }\nfn g(o: Int?) -> Result<Int?, Odd> { f(o, Ok(1)) }\n") == "verified"
+}
+
 test "summaries of recursive functions settle" {
     assert verdict("fn pair() { (next(), next()) }\nfn next() { (next(), pair()) }\n").contains("infinite type")
     let text = "effect Counter = | Next -> Int\nfn f15(k: fn(Int) -> Int) { k(1) + k(2) }\nimpl FixedA() for Counter { Next, k => f01(k) }\n"

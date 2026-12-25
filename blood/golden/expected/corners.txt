@@ -3318,11 +3318,13 @@ check: rejected
 :6:6: error[duplicate-declaration]: Duplicate type declaration Unit
 :7:6: error[duplicate-declaration]: Duplicate type declaration Never
 :8:6: error[duplicate-declaration]: Duplicate type declaration Bool
+:11:6: error[duplicate-declaration]: Duplicate type declaration Option
+:12:6: error[duplicate-declaration]: Duplicate type declaration Result
 :13:10: error[unknown-name]: Unknown name One
 :14:48: error[unknown-name]: Unknown name More
   f: fn() -> Never
   g: fn(Float, List<Int>) -> (Float, List<Int>, List<'a>, Float, ?unchecked)
-signatures 8424fa058c53
+signatures 4a8cff04158f
 format 55a3d886c828
 === blood/check/corners/data-duplicate-type.telos
 parse f8858b2b156d 8f40143a841c
@@ -3719,17 +3721,17 @@ parse 9f2b68bf3670 4f1aba8da0fe
 check: verified
   f: fn() -> Result<Int, None | Ok>
   main: fn() -> (Int?, List<Int>, (), Effect<Wait, ()>)
-signatures c8fc1cd9fd41
+signatures 876deff1def9
 format da455d50b9ac
-artifact v5 1270 72e401876b3d
-contract 84a32f79f8a7
-bindings refused 136b6aef19de refused
+artifact v5 1295 e05841c13c0b
+contract bcc19e308837
+bindings refused e08d582744b9 refused
 > {"call":"f","args":[]}
 < {"err":{"error":{"fields":[],"name":"None"}}} Err(None)
 > {"call":"main","args":[],"grant":["Wait"]}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
 > {"resume":"unit"}
-< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"List","fields":[{"int":"1"}],"tag":"Cons"}},"unit",{"opaque":"<request Wait.Sleep(2)>"}]} (Some(1), Cons(1), (), <request Wait.Sleep(2)>)
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"List@duplicate-shadow-prelude","fields":[{"int":"1"}],"tag":"Cons"}},"unit",{"opaque"... 264 characters 172c8dfa8868
 > {"call":"main","args":[],"grant":["Wait"]}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
 > {"cancel":true}
@@ -4892,14 +4894,13 @@ format a80b93ce5f47
 === blood/check/corners/expr-prelude-hidden.telos
 parse 1215e1c96c38 d03d80eccacc
 check: rejected
-:4:15: error[unknown-name]: List has no constructor each
 :5:16: error[unknown-operation]: Range has no operation by
-  a: fn() -> Never
+  a: fn() -> ()
   b: fn() -> Never
   c: fn() -> Result<Never, String>
   d: fn() -> List<'a>
   e: fn() -> Int
-signatures 7241dbbe0bcb
+signatures ceec335fde58
 format 3e2da397b020
 === blood/check/corners/expr-prelude-members.telos
 parse 57125e513344 a56681bf5a01

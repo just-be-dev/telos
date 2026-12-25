@@ -61,3 +61,11 @@ test "help is in names that the module can write" {
     assert told_first("fn same<A>(x: A, y: A) -> Bool requires {} { x == y }").ends_with("help: write `requires { equal.Equal<A> }` (import std/equal first)")
     assert told_first("fn show<A>(x: A) -> String requires {} { \"{x}\" }").ends_with("(import std/display first)")
 }
+
+test "a type of the program can be called List, Float, Effect or Impl, in every module" {
+    let own = "type List<T> = Nil | Cons(T, List<T>)\ntype Float = Up | Down\ntype Effect = Good | Bad\ntype Impl = Yes | No\nfn len(l: List<Int>) -> Int {\n    match l {\n        Nil => 0\n        Cons(_, r) => 1 + len(r)\n    }\n}\nfn same(f: Float, e: Effect, i: Impl) { (f == Up, e == Good, i == Yes) }\npub fn f() { (len(Cons(1, Nil)), same(Up, Good, No), 1.5, List.get([2], 0)) }\n"
+    assert verdict(own) == "verified"
+    assert verdict_of([Text { id: "main", text: "import lib\n${own}fn main() { (f(), lib.f()) }" }, Text { id: "lib", text: own.clone() }]) == "verified"
+    assert verdict("${own}fn g() { len([1]) }").contains("expected List<Int>, found the prelude's List<Int>")
+    assert verdict("${own}fn g() { same(1.0, Good, Yes) }").contains("expected Float, found the prelude's Float")
+}

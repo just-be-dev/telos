@@ -24,6 +24,8 @@ type Task = Todo(String) | Done
 
 type Entry = File(String) | Wait
 
+type List<T> = Nil | Cons(T, List<T>)
+
 effect Iterate = Tick -> Int
 
 impl Ticking for Iterate {
@@ -34,6 +36,13 @@ effect Office = Delegate(work: String) -> String
 
 impl Boss for Office {
     Delegate(work) => "{work} done"
+}
+
+fn size(list: List<Int>) -> Int {
+    match list {
+        Nil => 0
+        Cons(_, rest) => 1 + size(rest)
+    }
 }
 
 fn counted(order: Order) -> Int {
@@ -105,4 +114,10 @@ fn test_types() {
         _ => 0
     }
     (Todo("write"), Good == Resolution.Good, left)
+}
+
+// expect: (Cons(1, Cons(2, Nil)), 2, Some(4))
+fn test_list() {
+    let list = Cons(1, Cons(2, Nil))
+    (list, size(list), List.get([3, 4], 1))
 }
