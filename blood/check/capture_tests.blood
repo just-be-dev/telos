@@ -110,6 +110,16 @@ test "a loop passes on what its cells hold until nothing changes" {
     assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n ${chain.replace("out = three", "three()")}") == ""
 }
 
+test "an exit works only inside its boundary, however that gets its callback" {
+    let more = "}\nfn late(leave) {\n fn(n: Int) { leave(fn(_: Int) { () }) }\n}\nfn early(leave) {\n true ? { leave(5) }\n 6\n}\nfn wrap(work) { boundary(work)"
+    for call in ["boundary(late)", "wrap(late)", "late |> boundary", "boundary([late][0])", "boundary({ late })"] {
+        assert escapes("$call\n$more") == "1"
+        assert escapes("${call.replace("late", "early")}\n$more") == ""
+    }
+    assert escapes("let b = boundary\nb(late)\n$more") == "2"
+    assert escapes("mut out = fn(n: Int) { () }\nboundary(fn(leave: fn(Int) -> Never) { 1 })\nlet f = fn(leave: fn(Int) -> Never) {\n out = fn(n) { leave(n) }\n 1 }\nboundary(f)\nout(1)\n$more") == "6"
+}
+
 test "a function that gives a continuation back leaves it unused" {
     let ask = "effect Ask = | Num -> Int\nfn pass(f: fn(Int) -> Int) { f }\nfn more(f) { fn(n) { f(n + 1) } }\nfn used(f: fn(Int) -> Int) {\n f(1)\n f\n}\nfn main() { Ask.Num given Seven() }\nimpl Seven() for Ask { Num, resume =>"
     assert messages("$ask pass(resume)(7) }").is_empty()

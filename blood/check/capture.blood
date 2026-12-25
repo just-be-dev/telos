@@ -234,6 +234,16 @@ fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
     !types.is_empty()
 }
 
+/// Whether `e` is a function whose results are owned data.
+fn CheckedTypes.returns_owned(t: CheckedTypes, e: ast.Expr) -> bool {
+    let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
+    for i in types.view_of() { match t.store.prune(i) {
+        .Fn(_, out, _) => { if !t.store.owned_data(out.view()) { return false } }
+        _ => { return false }
+    } }
+    !types.is_empty()
+}
+
 /// `unions`: what is known of the unions without arguments.
 fn plain_type(s: Store, t: Ty, mut unions: Map<str, bool>) -> bool {
     let met: Set<str> = Set.new()
@@ -773,6 +783,7 @@ fn Analyzer.send(mut a: Analyzer, v: Val, to: Place, site: core.Span, what: str)
     if to.called is .Some(c) { a.call_held(c, v, site, "this callee"); return }
     if to.cell is .Some(c) { a.fill(c, v, site, what); return }
     if to.forked { if to.effect.is_none() { a.fork_checks(v, to.ctx, site) }; return }
+    if to.enters { a.enter(v, site); return }
     if to.effect.is_some() || to.instance.is_some() { a.request_arg(a.reached(to), to, v, site, what) } else { let _ = a.transfer(v, to.ctx, site, what) }
 }
 
@@ -826,6 +837,43 @@ fn Analyzer.request_arg(mut a: Analyzer, installed: Option<u64>, to: Place, v: V
     a.hidden = hidden
 }
 
+/// A `boundary` calls `f` with an exit, which works until `f` returns (§7.1).
+fn Analyzer.enter(mut a: Analyzer, f: Val, site: core.Span) {
+    if f.call is .Some(i) && !a.calls[i].declared {
+        let k = a.calls[i].clone()
+        // A lambda written in the call was checked with its exit.
+        if k.params.is_empty() || a.exit_roots.contains(k.params[0]) { return }
+        let exit = a.new_exit(a.roots[k.params[0]].name.clone())
+        let map: Vec<Argument> = [a.argument(k.params[0], exit)]
+        for q in k.keeps { if q.index == 0 && !q.result { a.send(exit, q.at, site, "What this callback keeps") } }
+        for g in k.gives { if g.index == 0 {
+            let given = substitute(mut a.calls, g.val, map)
+            let _ = a.transfer(given, a.ctx(), site, "The value given to the exit `${a.roots[k.params[0]].name}`")
+        } }
+        if !k.owned {
+            let result = substitute(mut a.calls, k.ret, map)
+            let _ = a.transfer(result, a.ctx(), site, "The result of this callback")
+        }
+        return
+    }
+    let place = Place { enters: true, ..anywhere() }
+    for r in f.roots {
+        if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a `boundary` calls") }
+        if a.live_param(r.root) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) { a.keep(own, r.root, place) } }
+    }
+    let exit = a.new_exit("exit")
+    for to in f.puts { a.send(exit, to, site, "What this callback keeps") }
+}
+
+/// An exit of a `boundary` that is called here.
+fn Analyzer.new_exit(mut a: Analyzer, name: str) -> Val {
+    let ctx = a.ctx()
+    ctx.frames.push(a.fresh_id())
+    let r = a.new_root(.Param(0), name, move ctx)
+    let _ = a.exit_roots.insert(r)
+    Val { puts: [Place { ctx: a.ctx(), exit: true }], ..Val.root(r) }
+}
+
 /// The contracts of the clauses for `op` of the handler installed at `i`, for what it was configured with.
 fn Analyzer.contracts(mut a: Analyzer, i: u64, op: str) -> Vec<Callable> {
     let known = a.clauses_of(a.withs[i].name.clone(), op)
@@ -841,7 +889,7 @@ fn Analyzer.contracts(mut a: Analyzer, i: u64, op: str) -> Vec<Callable> {
 
 /// `target`, which someone may call, is given `v`.
 fn Analyzer.feed(mut a: Analyzer, target: Val, v: Val, site: core.Span, who: str) {
-    if v.roots.is_empty() && v.puts.is_empty() { return }
+    if v.roots.is_empty() && v.puts.is_empty() && v.call.is_none() { return }
     let what = "What $who gives a callback, which keeps it,"
     for to in target.puts { a.send(v, to, site, what) }
     for r in a.reach(target) { match a.roots[r.root].kind {
@@ -899,13 +947,14 @@ fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span) {
     for r in a.reach(v) {
         if a.roots[r.root].kind is .Held(c) { a.bound(c, place, "What a callback is given") }
         // A parameter of a closure inside: whoever calls that closure gives it.
-        if a.of_param(r.root) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {
+        if a.of_param(r.root) && !a.exit_roots.contains(r.root) { if a.frame_index(a.roots[r.root].frame()) is .Some(own) && own > at {
             a.keep(own, r.root, place)
             continue
         } }
         rest.roots.push(r.clone())
     }
     if rest.roots.is_empty() && rest.puts.is_empty() { return }
+    rest.whole = v.whole && !rest.roots.is_empty()
     // A recursive function gives what its last analysis gave, too.
     let names = names_of([a.told(q.root) for q in rest.roots])
     for n in 0..a.frames[at].gives.len() {
@@ -1069,7 +1118,7 @@ fn Analyzer.lasting_root(mut a: Analyzer, r: u64) -> u64 {
 }
 
 fn Analyzer.left_val(mut a: Analyzer, v: Val, known: Vec<u64>) -> Val {
-    let out = Val { roots: v.roots.clone(), puts: left_places(a.lasting(v.puts), known) }
+    let out = Val { whole: v.whole, roots: v.roots.clone(), puts: left_places(a.lasting(v.puts), known) }
     if v.parts is .Some(parts) { out.parts = .Some([Part { name: p.name.clone(), val: a.left_val(p.val, known) } for p in parts]) }
     if v.call is .Some(i) { out.call = .Some(a.left(i, known)) }
     out
@@ -1395,6 +1444,7 @@ fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
         if n > 0 { a.frames[n - 1].raised.push(Raise { val: v.opaque(), at: e.anchor() }) }
     }
     if raises { a.fails() }
+    if v.call is .Some(i) { if !a.calls[i].owned && !a.calls[i].ret.roots.is_empty() && a.checked.returns_owned(e) { v.call = .Some(add_call(mut a.calls, Callable { owned: true, ..a.calls[i].clone() })) } }
     if v.roots.is_empty() && v.puts.is_empty() { return v }
     if a.checked.plain(e) { return Val {} }
     let cells: Vec<u64> = []
@@ -1625,6 +1675,7 @@ fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
     }
     let call = a.summary_of(name)
     if call is .Some(i) { return Val { call, puts: a.puts_of(i, []) } }
+    if syntax.inner_name(name) == "boundary" { return Val { puts: [Place { enters: true, ..anywhere() }] } }
     Val { puts: a.implementation(name) }
 }
 
@@ -1938,7 +1989,14 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     } } }
     if a.names_function(callee, "actor") && vals.len() == 2 { if args[0] is .Expr(x) { if vals[1] is .Some(f) { a.served(x, f, callee.span) } } }
     let out = a.apply(cv, cv.call, vals, args, open, "this callee")
-    if a.names_function(callee, "boundary") || a.names_function(callee, "actor") { return a.without_exits(out, vals) }
+    if cv.is_boundary() && args.len() == 1 { if args[0] is .Expr(x) { if vals[0] is .Some(f) {
+        // Nothing but the type tells what it returns.
+        let told = f.call.is_some() || a.checked.returns_owned(x)
+        for r in f.roots { if a.live_param(r.root) || a.roots[r.root].kind is .Held(_) { told = true } }
+        if !told { let _ = a.transfer(a.new_exit("exit"), a.ctx(), x.span, "The result of this callback") }
+        return a.without_exits(out, vals)
+    } } }
+    if a.names_function(callee, "actor") { return a.without_exits(out, vals) }
     out
 }
 
@@ -2041,7 +2099,7 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
     if known is .Some(k) { if k.declared { untold = true } } else { untold = true }
     // An exit calls nothing, and what it is given was checked above.
     for r in cv.roots { if a.exit_roots.contains(r.root) && r.path.is_empty() { untold = false } }
-    if untold { for i in 0..all.len() { for j in 0..all.len() { if i != j { a.feed(all[i], all[j], open, who) } else if i > 0 && !all[i].puts.is_empty() { a.feed(all[i], a.invoked(all[i]), open, who) } } } }
+    if untold { for i in 0..all.len() { for j in 0..all.len() { if j == 0 && cv.is_boundary() { continue }; if i != j { a.feed(all[i], all[j], open, who) } else if i > 0 && !all[i].puts.is_empty() { a.feed(all[i], a.invoked(all[i]), open, who) } } } }
     if untold && !partial {
         for to in a.tasks_of(cv) { a.fork_uses(to, open) }
         for i in 1..all.len() { if !(served && i == 2) { for to in a.tasks_of(all[i]) { a.fork_uses(to, open) } } }
@@ -2054,7 +2112,7 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
     }
     // The result may retain the callee and every argument. A resumed continuation
     // is consumed. Calling a parameter returns what invoking the argument returns.
-    let out = Val { puts: cv.puts.clone() }
+    let out = Val { puts: if cv.is_boundary() && !partial { [] } else { cv.puts.clone() } }
     for r in cv.roots {
         match a.roots[r.root].kind {
             _ if partial => root_add(mut out.roots, r.root, r.path)
@@ -2241,7 +2299,7 @@ fn Analyzer.operation_value(mut a: Analyzer, out: Val, object: ast.Expr, receive
     // The clause that gets the arguments may use them any number of times.
     let k = Callable { multi: [n for n in 0..holes.len()] }
     for to in a.receivers(object, receiver) { for n in 0..holes.len() { k.keeps.push(Keep { index: n, at: Place { op: op.clone(), arg: holes[n], ..to.clone() } }) } }
-    let made = out.clone()
+    let made = Val { whole: false, ..out.clone() }
     made.puts = places(out.puts, k.puts())
     made.call = .Some(add_call(mut a.calls, move k))
     made

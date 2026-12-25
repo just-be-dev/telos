@@ -53,6 +53,8 @@ struct Val {
     call: Option<u64> = .None
     /// Where invoking it, or something in it, may put what it is given. Known even when `call` is not.
     puts: Vec<Place> = []
+    /// It is what its only root stands for, not something that retains it.
+    whole: bool = false
 }
 
 /// An installation around a call, for the tasks that the call forks.
@@ -109,6 +111,8 @@ struct Place {
     state: bool = false
     /// Forked tasks use the implementation that is put here (§9.2).
     shares: bool = false
+    /// A `boundary` calls the callback that is put here with an exit (§7.1).
+    enters: bool = false
     op: str = ""
     arg: u64 = 0
 }
@@ -151,6 +155,8 @@ struct Callable {
     multi: Vec<u64> = []
     /// Parameters it only gives back, so that whoever calls it may still use them once.
     passes: Vec<u64> = []
+    /// Its result is owned data, which retains no exit (§6.3).
+    owned: bool = false
     /// Known from the declared type of a callback only: its result retains nothing.
     declared: bool = false
 }
@@ -223,8 +229,14 @@ fn part_set(mut parts: Vec<Part>, name: str, val: Val, keep: bool) {
     let _ = try parts.insert(at, Part { name: name.clone(), val: val.clone() })
 }
 
+/// Whether it is the prelude's `boundary`.
+fn Val.is_boundary(v: Val) -> bool {
+    for p in v.puts { if !p.enters { return false } }
+    v.call.is_none() && v.roots.is_empty() && !v.puts.is_empty()
+}
+
 /// A value reaching exactly `root`.
-fn Val.root(root: u64) -> Val { Val { roots: [RootPath { root, path: [] }] } }
+fn Val.root(root: u64) -> Val { Val { roots: [RootPath { root, path: [] }], whole: true } }
 
 /// A composite with known parts; its roots are theirs, each path prefixed with
 /// `prefix`, the part's name and `suffix`.
@@ -325,6 +337,7 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
     if p.itself { out.push(" itself") }
     if p.runs { out.push(" runs") }
     if p.shares { out.push(" shares") }
+    if p.enters { out.push(" enters") }
     if p.name != "" { out.push(" is ${p.name}") }
     for l in p.under {
         out.push(" under ${l.effect} ${l.name} ${l.state} ${l.actor} ${l.told} ${l.short} ${l.inside}")
@@ -493,7 +506,17 @@ fn called_in(x: Place, w: Place) -> Option<Place> {
 /// Replace roots by values (arguments for parameters), keeping paths readable.
 fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if map.is_empty() { return v.clone() }
-    let out = Val { puts: placed(v.puts, map) }
+    if v.whole { for a in map { if a.root == v.roots[0].root {
+        let out = a.val.clone()
+        out.roots = []
+        for q in a.val.roots {
+            let path = v.roots[0].path.clone()
+            for x in q.path { path.push(x.clone()) }
+            out.roots.push(RootPath { root: q.root, path: move path })
+        }
+        return out
+    } } }
+    let out = Val { puts: placed(v.puts, map), whole: v.whole }
     for r in v.roots {
         let found = false
         for a in map {

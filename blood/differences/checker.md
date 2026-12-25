@@ -224,7 +224,8 @@ it twice or using it after transfer is invalid."
 `exit-outlives-its-boundary`. Spec §7.1: "Reject storage beyond that lifetime".
 
 - Rust: an exit can be stored outside the callback or returned from it; calling it then fails at run time with `control`.
-- Blood: an exit is valid only inside its callback.
+- Blood: an exit is valid only inside its callback, also when that isn't written in the call: a function by its name, one in a variable or a
+  list, `boundary` itself by another name, or a callback that a function hands on to `boundary`.
 
 ### Errors raised in the middle of a function
 

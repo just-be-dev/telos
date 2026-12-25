@@ -100,7 +100,7 @@ fn Analyzer.implementation(a: Analyzer, name: str) -> Vec<Place> {
 
 /// `v` with what the type of `e` tells of the tasks that calling it makes.
 fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ast.Expr) -> Val {
-    if v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
+    if v.is_boundary() || v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
     let all = a.checked.tasks(e)
     if all.is_empty() { return v }
     // Of a parameter that is known where it's given, and an instance does nothing when it's used.
