@@ -225,6 +225,7 @@ let rejectedClean = 0;
 let fixtures = 0;
 let skipped = 0;
 let gapChecked = 0;
+let gapRejected = 0;
 const gaps = [];
 const telosTrees = telosParse(sources.map((s) => s.text));
 for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entries()) {
@@ -246,7 +247,7 @@ for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entr
     if (decls) {
       gapChecked++;
       if (err) gaps.push(name);
-    }
+    } else gapRejected++;
     continue;
   }
   if (!decls) {
@@ -464,7 +465,7 @@ console.log(
   `Telos parity: ${accepted} accepted by Telos and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`,
 );
 console.log(
-  `grammar gaps: ${gaps.length} of ${gapChecked} current example and conformance programs Telos accepts have ERROR or MISSING nodes${
+  `grammar gaps: ${gaps.length} of ${gapChecked} current example and conformance programs Telos accepts have ERROR or MISSING nodes, and ${gapRejected} it rejects are left out${
     gaps.length && process.env.VERBOSE ? `:\n  ${gaps.join("\n  ")}` : gaps.length ? " (VERBOSE=1 lists them)" : ""
   }`,
 );

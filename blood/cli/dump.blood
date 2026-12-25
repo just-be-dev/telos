@@ -1,7 +1,7 @@
 /// Parse Telos sources and print their trees: the protocol of crates/telos-syntax/examples/dump.rs.
 ///
 /// Reads sources from standard input, separated by NUL bytes. For each one it prints `ok <n>` and
-/// the `n` lines of its dump, or `error <line>:<col> <JSON message>`.
+/// the `n` lines of its dump, which leaves out imports, or `error <line>:<col> <JSON message>`.
 namespace telos.dump
 
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
@@ -31,13 +31,13 @@ fn report(move text: str, mut out: std.bytes.Bytes) {
         out.push_str("error - \"source too large\"\n")
         return
     }
-    let parsed = try syntax.parse(source)
+    let parsed = try syntax.parse_module(source)
     match parsed {
-        .Ok(program) => {
-            let tree = syntax.dump(program, source)
+        .Ok(module) => {
+            let tree = syntax.dump(module.program, source)
             // One line per declaration, and nothing in a line breaks it.
             out.push_str("ok ")
-            out.push_u64(program.decls.len())
+            out.push_u64(module.program.decls.len())
             out.push_str("\n")
             if !tree.is_empty() {
                 out.push_str(tree)
