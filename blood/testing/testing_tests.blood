@@ -119,5 +119,7 @@ test "a directory stands for the files below it" {
         for dir in ["p/b", "p/.git", "p/node_modules/x"] { std.sys.Fs.make_dir_all(dir)? }
         for file in ["p/z.telos", "p/b/a.telos", "p/b/notes.md", "p/.git/c.telos", "p/node_modules/x/d.telos"] { std.sys.Fs.write(file, std.bytes.of_str(""))? }
         assert std.text.join(["${f.path} ${f.named}" for f in discover(["p", "p/z.telos", "gone.telos"])?], ", ") == "gone.telos true, p/b/a.telos false, p/z.telos true"
+        // Whatever leads to a file, it is one.
+        assert std.text.join(["${f.path} ${f.named}" for f in discover(["p", "./p", "p/b/../z.telos"])?], ", ") == "./p/b/a.telos false, ./p/z.telos true"
     }
 }

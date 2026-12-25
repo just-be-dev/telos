@@ -10,7 +10,7 @@ namespace testing
 /// A path that cannot be read.
 pub struct Unreadable { pub path: str, pub reason: str }
 
-/// The files that `paths` stand for, sorted, each once: a file for itself, a directory for every `*.telos` below it. Below a
+/// The files that `paths` stand for, sorted, each once however it is spelled: a file for itself, a directory for every `*.telos` below it. Below a
 /// directory, names that start with `.`, `node_modules` and links to directories are passed over.
 pub fn discover(paths: Vec<str>) -> Vec<TestFile> needs { std.sys.Fs } fails { Unreadable } {
     let found: Vec<TestFile> = []
@@ -33,11 +33,23 @@ pub fn discover(paths: Vec<str>) -> Vec<TestFile> needs { std.sys.Fs } fails { U
     // A file that is named and also found below a directory stays a named one.
     found.sort_by { a, b => a.path.cmp(b.path) }
     let out: Vec<TestFile> = []
+    let places: Map<str, u64> = Map.new()
     for f in move found {
-        let last = out.len()
-        if last > 0 && out[last - 1].path == f.path { if f.named { out[last - 1].named = true } } else { out.push(f) }
+        let place = place_of(f.path)
+        if places.lookup(place) is .Some(i) { if f.named { out[i].named = true } } else {
+            places.insert(place, out.len())
+            out.push(f)
+        }
     }
     out
+}
+
+/// One spelling for `path`. The name of the file stays, because a link beside its file is a test file of its own.
+fn place_of(path: str) -> str needs { std.sys.Fs } {
+    let at = (try path.rfind("/")).ok()
+    let start = if at is .Some(i) { i + 1 } else { 0 }
+    let folder = std.sys.Fs.resolve(if start == 0 { "." } else { path[..start].clone() }) ?? { return path.clone() }
+    std.path.join(folder, path[start..].clone())
 }
 
 /// `named`: the user named it, so it must hold tests.
