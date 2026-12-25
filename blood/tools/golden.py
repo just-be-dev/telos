@@ -89,7 +89,8 @@ def group_of(path):
 
 
 def corpus(tmp):
-    """{group: (directory, {name: path in it})}. Saved programs are written out under `tmp`."""
+    """{group: (directory, {name: path in it})}. Saved programs, and conformance cases with modules (group `modules`), are
+    written out under `tmp`."""
     groups = collections.defaultdict(lambda: (ROOT, {}))
     skip = {"target", "node_modules", "out", ".blood", "crates"}  # what the crates hold is saved
     for d, dirs, files in os.walk(ROOT):
@@ -97,7 +98,13 @@ def corpus(tmp):
         for f in sorted(files):
             if f.endswith(".telos"):
                 path = os.path.relpath(os.path.join(d, f), ROOT)
-                groups[group_of(path)][1][path] = path
+                case = f[:-6] + ".json"
+                modules = json.loads(read(os.path.join(d, case))).get("modules") if group_of(path) == "conformance" and case in files else None
+                if not modules: groups[group_of(path)][1][path] = path; continue
+                # The command resolves an import by path, so a case with modules is laid out by their logical paths.
+                name = path[:-6]
+                for m, file in {"main": f, **modules}.items(): write(os.path.join(tmp, "modules", name, m + ".telos"), read(os.path.join(d, file)))
+                groups.setdefault("modules", (tmp, {}))[1][name] = os.path.join("modules", name, "main.telos")
     for f in sorted(glob.glob(GOLDEN + "/programs/*.txt")):
         group = os.path.basename(f)[:-4]
         names = {}

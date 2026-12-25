@@ -1,0 +1,552 @@
+Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== conformance/extensions/cases/modules/binding-collision
+parse 2dc829a21298
+check: rejected
+:2:13: error[duplicate-binding]: shown is bound twice in this module
+format same
+=== conformance/extensions/cases/modules/canonical-elsewhere
+parse fb6fc5acb347
+check: rejected
+modules/conformance/extensions/cases/modules/canonical-elsewhere/maths.telos:4:1: error[canonical]: A canonical implementation of Show for this type belongs in module show, which declares... 292 characters 88d97ef561b4
+format same
+=== conformance/extensions/cases/modules/canonical-of-type
+parse 1041bcf42f89
+check: verified
+  impl Show#340: impl Show#340 for show.Show
+  impl Show#494: impl Show#494 for show.Show
+  main: fn() -> (String, String)
+  deck.shown: fn() -> (String, String)
+signatures e967d57d0450
+format same
+artifact v5 1211 ff37f9d6aafb
+contract 59ad5e7d6941
+bindings b2341481aa41 cf564c7cd5cb c4f8a0d855aa
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"a number"},{"string":"a card"}]} (\"a number\", \"a card\")
+=== conformance/extensions/cases/modules/canonical-overlap-reversed
+parse 7676006d215c
+check: rejected
+:6:18: error[canonical]: 2 canonical implementations of lib.Show match this requirement; it is ambiguous (spec §5.6.3)
+modules/conformance/extensions/cases/modules/canonical-overlap-reversed/other.telos:5:1: error[canonical]: This canonical implementation of lib.Show overlaps an earlier one: both can match the same request (spec §5.6.3)
+  impl Show#194: impl Show#194 for lib.Show
+  impl Show#296: impl Show#296 for lib.Show
+  main: fn() -> String
+signatures 3f1887438e11
+format same
+=== conformance/extensions/cases/modules/canonical-overlap
+parse 0d828d1a5061
+check: rejected
+:6:18: error[canonical]: 2 canonical implementations of lib.Show match this requirement; it is ambiguous (spec §5.6.3)
+modules/conformance/extensions/cases/modules/canonical-overlap/other.telos:5:1: error[canonical]: This canonical implementation of lib.Show overlaps an earlier one: both can match the same request (spec §5.6.3)
+  impl Show#242: impl Show#242 for lib.Show
+  impl Show#339: impl Show#339 for lib.Show
+  main: fn() -> String
+signatures b69c4683fdcf
+format same
+=== conformance/extensions/cases/modules/dotted-cases
+parse d17c410fbe9b
+check: verified
+  shapes.grown: fn(shapes.Shape) -> Result<shapes.Shape, shapes.Flat>
+  main: fn() -> (Int, Int, String)
+  reason: fn() -> String
+  refused: fn() -> Result<Int, Circle>
+  size: fn(shapes.Shape) -> Int
+signatures 729510392a8b
+format same
+artifact v5 1802 4390bfb9e6aa
+contract 8e4ca0717689
+bindings 4d1344db7cf9 745c64dcc147 523568060c83
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"8"},{"int":"5"},{"string":"round"}]} (8, 5, \"round\")
+> {"call":"reason","args":[]}
+< {"string":"round"} \"round\"
+> {"call":"refused","args":[]}
+< {"err":{"error":{"fields":[{"string":"round"}],"name":"Circle"}}} Err(Circle(\"round\"))
+> {"call":"size","args":[{"variant":{"family":"Shape@shapes","tag":"Circle","fields":[{"int":"3"}]}}]}
+< {"int":"6"} 6
+> {"call":"size","args":[{"variant":{"family":"Shape@shapes","tag":"Square","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"size","args":[{"variant":{"family":"Shape@shapes","tag":"Circle","fields":[{"int":"1"}]}}]}
+< {"int":"2"} 2
+=== conformance/extensions/cases/modules/effect-identity-mismatch
+parse ba17ba77a778
+check: rejected
+:9:1: error[requirements]: main requires counters.Counter outside its declared requirements
+  other.Zero: other.Zero for other.Counter
+  main: fn() -> Int
+  next: fn() -> Int
+signatures b9bc07b3d49c
+format same
+=== conformance/extensions/cases/modules/effect-identity
+parse 1ec372d289e3
+check: verified
+  Hundred: Hundred for other.Counter
+  counters.One: counters.One for counters.Counter
+  both: fn() -> (Int, Int)
+  main: fn() -> (Int, Int)
+signatures 6c53bff3262a
+format same
+artifact v5 1190 934c3a8ffc22
+contract bb9ccdff237f
+bindings 952634fdf381 c08911053ea9 626edb6b4a7f
+> {"call":"both","args":[],"grant":["Counter@counters","Counter@other"]}
+< {"suspended":{"args":[],"effect":"Counter@counters","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Counter@other","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"0"},{"int":"1"}]} (0, 1)
+> {"call":"both","args":[],"grant":["Counter@counters","Counter@other"]}
+< {"suspended":{"args":[],"effect":"Counter@counters","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"100"}]} (1, 100)
+=== conformance/extensions/cases/modules/import-cycle
+parse 28a9b24e11ee
+check: rejected
+modules/conformance/extensions/cases/modules/import-cycle/b.telos:1:8: error[import-cycle]: import cycle: a -> b -> a
+format same
+=== conformance/extensions/cases/modules/import-paths
+parse 67f9d6f61b38
+check: rejected
+:4:8: error[unresolved-module]: cannot resolve module https://example.com/geo.telos: telos reads modules from files, not from URLs
+:5:8: error[unresolved-module]: cannot resolve module https://example.com/geo.telos?v=2: telos reads modules from files, not from URLs
+:6:8: error[unresolved-module]: cannot resolve module ../lines: telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`
+:7:8: error[unresolved-module]: cannot resolve module ../lines: telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`
+format 9ebb104b2da8
+=== conformance/extensions/cases/modules/import-unnamed
+check: rejected
+:2:8: error[syntax]: This module path does not end in a module name: say what to call the module with as
+=== conformance/extensions/cases/modules/library-machine
+parse 25ea72aaab73
+check: verified
+  switches.Cell: switches.Cell for switches.Store
+  switches.Doubling: switches.Doubling(switches.Store) for switches.Store
+  switches.Toggle: switches.Toggle for switches.Toggle
+  switches.described: fn() -> Int
+  switches.doubled: fn() -> Int
+  flipped: fn() -> (Bool, Bool)
+  main: fn() -> ((Bool, Bool), Int, Int)
+  switches.stored: fn(Effect<switches.Store, 'a>) -> Int
+signatures c8d1aab8d560
+format same
+artifact v5 2380 9f4f842645af
+contract 3787c4298fdf
+bindings aa1d3ad285c9 071d96c8fc21 ac64d0290b95
+> {"call":"flipped","args":[],"grant":["Toggle@switches"]}
+< {"suspended":{"args":[],"effect":"Toggle@switches","op":"Peek"}}
+> {"resume":{"bool":false}}
+< {"suspended":{"args":[],"effect":"Toggle@switches","op":"Flip"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Toggle@switches","op":"Peek"}}
+> {"resume":{"bool":false}}
+< {"tuple":[{"bool":false},{"bool":false}]} (false, false)
+> {"call":"flipped","args":[],"grant":["Toggle@switches"]}
+< {"suspended":{"args":[],"effect":"Toggle@switches","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"bool":false},{"bool":true}]},{"int":"4"},{"int":"42"}]} ((false, true), 4, 42)
+=== conformance/extensions/cases/modules/library
+parse 88d2c90128c8
+check: verified
+  at_least: fn(json.Json, Int) -> Bool
+  impl Iterate#3917: impl Iterate#3917 for Iterate
+  impl Iterate#4568: impl Iterate#4568 for Iterate
+  impl Iterate#5285: impl Iterate#5285 for Iterate
+  impl Iterate#6477: impl Iterate#6477 for Iterate
+  impl Iterate#7208: impl Iterate#7208 for Iterate
+  impl Iterate#7862: impl Iterate#7862 for Iterate
+  main: fn() -> (Int?, Bool, String)
+  and 37 imported 67dd55d20340
+signatures 35ca3e7f44f1
+format same
+artifact v5 3530 d07266f0c403
+contract b62ed5c3a92a
+bindings 34f4da8a3f74 a286931a5424 402605e26c07
+> {"call":"at_least","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}},{"int":"0"}]}
+< {"bool":false} false
+> {"call":"at_least","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}},{"int":"1"}]}
+< {"bool":false} false
+> {"call":"at_least","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}},{"int":"12"}]}
+< {"bool":false} false
+> {"call":"main","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"6"}],"tag":"Some"}},{"bool":true},{"string":"a+b"}]} (Some(6), true, \"a+b\")
+=== conformance/extensions/cases/modules/main-default-derived
+parse f8719555ee78
+check: rejected
+:6:1: error[canonical]: codec.Codec already has a default for shop.Money. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
+  impl Codec#1210: impl Codec#1210 for codec.Codec
+  impl Codec#1387: impl Codec#1387 for codec.Codec
+  impl Codec#1556: impl Codec#1556 for codec.Codec
+  impl Codec#1740: impl Codec#1740 for codec.Codec
+  impl Codec#191: impl Codec#191 for codec.Codec
+  impl Codec#1924: impl Codec#1924 for codec.Codec
+  impl Codec#2179: impl Codec#2179 for codec.Codec
+  impl Codec#2578: impl Codec#2578 for codec.Codec
+  impl Codec#3100: impl Codec#3100 for codec.Codec
+  impl Codec#3535: impl Codec#3535 for codec.Codec
+  impl Codec#5892: impl Codec#5892 for codec.Codec
+  impl Codec#6098: impl Codec#6098 for codec.Codec
+  impl Codec#6793: impl Codec#6793 for codec.Codec
+  impl Codec#6974#json_0.structJson: impl Codec#6974#json_0.structJson for codec.Codec
+  impl Codec#6974#json_1.structJson: impl Codec#6974#json_1.structJson for codec.Codec
+  impl Codec#6974#json_2.structJson: impl Codec#6974#json_2.structJson for codec.Codec
+  impl Codec#6974#json_3.structJson: impl Codec#6974#json_3.structJson for codec.Codec
+  impl Codec#6974#json_4.structJson: impl Codec#6974#json_4.structJson for codec.Codec
+  impl Codec#6974#json_5.structJson: impl Codec#6974#json_5.structJson for codec.Codec
+  impl Codec#6974#json_6.structJson: impl Codec#6974#json_6.structJson for codec.Codec
+  impl Codec#6974#shop_0.structMoney: impl Codec#6974#shop_0.structMoney for codec.Codec
+  impl Codec#6974#codec_0.structSchema: impl Codec#6974#codec_0.structSchema for codec.Codec
+  impl Codec#6974#codec_1.structSchema: impl Codec#6974#codec_1.structSchema for codec.Codec
+  impl Codec#6974#codec_10.structSchema: impl Codec#6974#codec_10.structSchema for codec.Codec
+  impl Codec#6974#codec_11.structSchema: impl Codec#6974#codec_11.structSchema for codec.Codec
+  impl Codec#6974#codec_2.structSchema: impl Codec#6974#codec_2.structSchema for codec.Codec
+  impl Codec#6974#codec_3.structSchema: impl Codec#6974#codec_3.structSchema for codec.Codec
+  impl Codec#6974#codec_4.structSchema: impl Codec#6974#codec_4.structSchema for codec.Codec
+  impl Codec#6974#codec_5.structSchema: impl Codec#6974#codec_5.structSchema for codec.Codec
+  impl Codec#6974#codec_6.structSchema: impl Codec#6974#codec_6.structSchema for codec.Codec
+  impl Codec#6974#codec_7.structSchema: impl Codec#6974#codec_7.structSchema for codec.Codec
+  impl Codec#6974#codec_8.structSchema: impl Codec#6974#codec_8.structSchema for codec.Codec
+  impl Codec#6974#codec_9.structSchema: impl Codec#6974#codec_9.structSchema for codec.Codec
+  impl Fields#5243: impl Fields#5243 for codec.Fields
+  impl Fields#5358: impl Fields#5358 for codec.Fields
+  main: fn() -> Int
+  and 5 imported 3ba3a5de5b23
+signatures 0141d98623c8
+format same
+=== conformance/extensions/cases/modules/main-default-imported
+parse b3135a468a84
+check: rejected
+modules/conformance/extensions/cases/modules/main-default-imported/app.telos:3:1: error[canonical]: A canonical implementation of Clock belongs in module clock, which declares Clock, or i... 264 characters 39f9ffefcdbe
+format same
+=== conformance/extensions/cases/modules/main-default-needs
+parse b10ba4f64606
+check: rejected
+:8:1: error[requirements]: This default for clock.Clock needs Host, which an imported module that uses clock.Clock doesn't allow (spec §5.6.3)
+  impl Clock#173: impl Clock#173 for clock.Clock
+  report.inferred: fn() -> Int
+  report.listed: fn() -> Int
+  main: fn() -> Int
+  report.pure: fn() -> Int
+signatures 07142882b40a
+format same
+=== conformance/extensions/cases/modules/main-default-of-type
+parse 7ee6455d887b
+check: rejected
+:4:1: error[canonical]: show.Show already has a default for Int. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
+  impl Show#133: impl Show#133 for show.Show
+  impl Show#264: impl Show#264 for show.Show
+  main: fn() -> String
+signatures 6487fc891f95
+format same
+=== conformance/extensions/cases/modules/main-default
+parse 46a38b709ec8
+check: verified
+  impl Clock#160: impl Clock#160 for clock.Clock
+  report.inferred: fn() -> Int
+  report.listed: fn() -> Int
+  main: fn() -> (Int, Int, Int, Int)
+  report.pure: fn() -> Int
+signatures 0ba9a7b9a2ef
+format same
+artifact v5 1203 2eb1e822b9d6
+contract 8050aef9538f
+bindings d8fd2970d7d2 64d6dcec2ffb 236036283031
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"12"},{"int":"12"},{"int":"12"},{"int":"12"}]} (12, 12, 12, 12)
+=== conformance/extensions/cases/modules/main-equal-added
+parse 5546df36cde9
+check: verified
+  impl Display#360: impl Display#360 for display.Display
+  impl Display#4090: impl Display#4090 for display.Display
+  impl Display#4136: impl Display#4136 for display.Display
+  impl Display#4184: impl Display#4184 for display.Display
+  impl Display#4229: impl Display#4229 for display.Display
+  impl Display#4276: impl Display#4276 for display.Display
+  impl Display#4327: impl Display#4327 for display.Display
+  impl Display#4540: impl Display#4540 for display.Display
+  impl Display#4826: impl Display#4826 for display.Display
+  impl Display#5079: impl Display#5079 for display.Display
+  impl Display#5406: impl Display#5406 for display.Display
+  impl Display#6473: impl Display#6473 for display.Display
+  impl Display#6522: impl Display#6522 for display.Display
+  impl Display#6825: impl Display#6825 for display.Display
+  impl Display#6878#tickets_0.structJob: impl Display#6878#tickets_0.structJob for display.Display
+  impl Display#7152: impl Display#7152 for display.Display
+  impl Display#7199: impl Display#7199 for display.Display
+  impl Display#7247: impl Display#7247 for display.Display
+  impl Display#7295: impl Display#7295 for display.Display
+  impl Display#7343: impl Display#7343 for display.Display
+  impl Display#7391: impl Display#7391 for display.Display
+  impl Display#7440: impl Display#7440 for display.Display
+  impl Display#7489: impl Display#7489 for display.Display
+  impl Equal#1364: impl Equal#1364 for equal.Equal
+  impl Equal#1410: impl Equal#1410 for equal.Equal
+  impl Equal#1458: impl Equal#1458 for equal.Equal
+  impl Equal#1507: impl Equal#1507 for equal.Equal
+  impl Equal#1554: impl Equal#1554 for equal.Equal
+  impl Equal#1600: impl Equal#1600 for equal.Equal
+  impl Equal#1782: impl Equal#1782 for equal.Equal
+  impl Equal#2058: impl Equal#2058 for equal.Equal
+  impl Equal#2243: impl Equal#2243 for equal.Equal
+  impl Equal#2478: impl Equal#2478 for equal.Equal
+  impl Equal#2765: impl Equal#2765 for equal.Equal
+  impl Equal#2809: impl Equal#2809 for equal.Equal
+  impl Equal#294: impl Equal#294 for equal.Equal
+  impl Equal#3043: impl Equal#3043 for equal.Equal
+  impl Equal#3090#tickets_0.structJob: impl Equal#3090#tickets_0.structJob for equal.Equal
+  impl Equal#3426: impl Equal#3426 for equal.Equal
+  impl Equal#3474: impl Equal#3474 for equal.Equal
+  impl Equal#3521: impl Equal#3521 for equal.Equal
+  impl Equal#3569: impl Equal#3569 for equal.Equal
+  impl Equal#3617: impl Equal#3617 for equal.Equal
+  impl Equal#3665: impl Equal#3665 for equal.Equal
+  impl Equal#3713: impl Equal#3713 for equal.Equal
+  impl Equal#3762: impl Equal#3762 for equal.Equal
+  impl Equal#3811: impl Equal#3811 for equal.Equal
+  impl Equal#499: impl Equal#499 for equal.Equal
+  impl Fields#6159: impl Fields#6159 for display.Fields
+  impl Fields#6203: impl Fields#6203 for display.Fields
+  main: fn() -> (Bool, Bool, Bool, String, Bool)
+  and 6 imported 88b8d18a4e22
+signatures b1c996e6f413
+format same
+artifact v5 3387 aeeedbf672b5
+contract f6d5d3a5cf24
+bindings adf9cc66f2e9 4213f24d9afc fb5d4b207da5
+> {"call":"main","args":[]}
+< {"tuple":[{"bool":true},{"bool":false},{"bool":true},{"string":"#1"},{"bool":true}]} (true, false, true, \"#1\", true)
+=== conformance/extensions/cases/modules/main-equal-of-module
+parse 743f3fe5edcc
+check: rejected
+:6:1: error[canonical]: Module tickets has an Equal of its own for tickets.Ticket. Delete this one (spec §2.3.11)
+:10:1: error[canonical]: Module tickets has a Display of its own for tickets.Ticket. Delete this one (spec §2.3.11)
+  impl Display#251: impl Display#251 for display.Display
+  impl Display#3676: impl Display#3676 for display.Display
+  impl Display#3722: impl Display#3722 for display.Display
+  impl Display#3770: impl Display#3770 for display.Display
+  impl Display#3815: impl Display#3815 for display.Display
+  impl Display#3862: impl Display#3862 for display.Display
+  impl Display#3913: impl Display#3913 for display.Display
+  impl Display#4126: impl Display#4126 for display.Display
+  impl Display#4412: impl Display#4412 for display.Display
+  impl Display#4665: impl Display#4665 for display.Display
+  impl Display#4992: impl Display#4992 for display.Display
+  impl Display#559: impl Display#559 for display.Display
+  impl Display#6059: impl Display#6059 for display.Display
+  impl Display#6108: impl Display#6108 for display.Display
+  impl Display#6411: impl Display#6411 for display.Display
+  impl Display#6738: impl Display#6738 for display.Display
+  impl Display#6785: impl Display#6785 for display.Display
+  impl Display#6833: impl Display#6833 for display.Display
+  impl Display#6881: impl Display#6881 for display.Display
+  impl Display#6929: impl Display#6929 for display.Display
+  impl Display#6977: impl Display#6977 for display.Display
+  impl Display#7026: impl Display#7026 for display.Display
+  impl Display#7075: impl Display#7075 for display.Display
+  impl Equal#1044: impl Equal#1044 for equal.Equal
+  impl Equal#1093: impl Equal#1093 for equal.Equal
+  impl Equal#1140: impl Equal#1140 for equal.Equal
+  impl Equal#1186: impl Equal#1186 for equal.Equal
+  impl Equal#1368: impl Equal#1368 for equal.Equal
+  impl Equal#1644: impl Equal#1644 for equal.Equal
+  impl Equal#1829: impl Equal#1829 for equal.Equal
+  impl Equal#203: impl Equal#203 for equal.Equal
+  impl Equal#2064: impl Equal#2064 for equal.Equal
+  impl Equal#2351: impl Equal#2351 for equal.Equal
+  impl Equal#2395: impl Equal#2395 for equal.Equal
+  impl Equal#2629: impl Equal#2629 for equal.Equal
+  impl Equal#3012: impl Equal#3012 for equal.Equal
+  impl Equal#3060: impl Equal#3060 for equal.Equal
+  impl Equal#3107: impl Equal#3107 for equal.Equal
+  impl Equal#3155: impl Equal#3155 for equal.Equal
+  impl Equal#3203: impl Equal#3203 for equal.Equal
+  impl Equal#3251: impl Equal#3251 for equal.Equal
+  impl Equal#3299: impl Equal#3299 for equal.Equal
+  impl Equal#3348: impl Equal#3348 for equal.Equal
+  impl Equal#3397: impl Equal#3397 for equal.Equal
+  impl Equal#493: impl Equal#493 for equal.Equal
+  impl Equal#950: impl Equal#950 for equal.Equal
+  impl Equal#996: impl Equal#996 for equal.Equal
+  impl Fields#5745: impl Fields#5745 for display.Fields
+  impl Fields#5789: impl Fields#5789 for display.Fields
+  main: fn() -> Bool
+  and 4 imported a974fde6a8ed
+signatures 934df65c609c
+format same
+=== conformance/extensions/cases/modules/main-equal-of-shape
+parse 07b777b54453
+check: rejected
+:6:1: error[canonical]: points.Point already has an Equal, which follows from its shape. Delete this one: only module points can write another (spec §2.3.11)
+:10:1: error[canonical]: points.Point already has a Display, which follows from its shape. Delete this one: only module points can write another (spec §2.3.11)
+  impl Display#255: impl Display#255 for display.Display
+  impl Display#3447: impl Display#3447 for display.Display
+  impl Display#3493: impl Display#3493 for display.Display
+  impl Display#3541: impl Display#3541 for display.Display
+  impl Display#3586: impl Display#3586 for display.Display
+  impl Display#3633: impl Display#3633 for display.Display
+  impl Display#3684: impl Display#3684 for display.Display
+  impl Display#3897: impl Display#3897 for display.Display
+  impl Display#4183: impl Display#4183 for display.Display
+  impl Display#4436: impl Display#4436 for display.Display
+  impl Display#4763: impl Display#4763 for display.Display
+  impl Display#5830: impl Display#5830 for display.Display
+  impl Display#5879: impl Display#5879 for display.Display
+  impl Display#6182: impl Display#6182 for display.Display
+  impl Display#6235#points_0.structPoint: impl Display#6235#points_0.structPoint for display.Display
+  impl Display#6509: impl Display#6509 for display.Display
+  impl Display#6556: impl Display#6556 for display.Display
+  impl Display#6604: impl Display#6604 for display.Display
+  impl Display#6652: impl Display#6652 for display.Display
+  impl Display#6700: impl Display#6700 for display.Display
+  impl Display#6748: impl Display#6748 for display.Display
+  impl Display#6797: impl Display#6797 for display.Display
+  impl Display#6846: impl Display#6846 for display.Display
+  impl Equal#1139: impl Equal#1139 for equal.Equal
+  impl Equal#1415: impl Equal#1415 for equal.Equal
+  impl Equal#1600: impl Equal#1600 for equal.Equal
+  impl Equal#1835: impl Equal#1835 for equal.Equal
+  impl Equal#186: impl Equal#186 for equal.Equal
+  impl Equal#2122: impl Equal#2122 for equal.Equal
+  impl Equal#2166: impl Equal#2166 for equal.Equal
+  impl Equal#2400: impl Equal#2400 for equal.Equal
+  impl Equal#2447#points_0.structPoint: impl Equal#2447#points_0.structPoint for equal.Equal
+  impl Equal#2783: impl Equal#2783 for equal.Equal
+  impl Equal#2831: impl Equal#2831 for equal.Equal
+  impl Equal#2878: impl Equal#2878 for equal.Equal
+  impl Equal#2926: impl Equal#2926 for equal.Equal
+  impl Equal#2974: impl Equal#2974 for equal.Equal
+  impl Equal#3022: impl Equal#3022 for equal.Equal
+  impl Equal#3070: impl Equal#3070 for equal.Equal
+  impl Equal#3119: impl Equal#3119 for equal.Equal
+  impl Equal#3168: impl Equal#3168 for equal.Equal
+  impl Equal#721: impl Equal#721 for equal.Equal
+  impl Equal#767: impl Equal#767 for equal.Equal
+  impl Equal#815: impl Equal#815 for equal.Equal
+  impl Equal#864: impl Equal#864 for equal.Equal
+  impl Equal#911: impl Equal#911 for equal.Equal
+  impl Equal#957: impl Equal#957 for equal.Equal
+  impl Fields#5516: impl Fields#5516 for display.Fields
+  impl Fields#5560: impl Fields#5560 for display.Fields
+  main: fn() -> Bool
+  and 3 imported b846b35058a5
+signatures bbd1e3e0305b
+format same
+=== conformance/extensions/cases/modules/opaque-construct
+parse 68b50393a2cc
+check: rejected
+:5:14: error[opaque-type]: UserId is opaque: only module ids constructs or matches it
+format same
+=== conformance/extensions/cases/modules/opaque-dotted
+parse 549fd592b7f1
+check: rejected
+:6:9: error[opaque-type]: ids.UserId is opaque: only module ids constructs or matches it
+:6:23: error[unknown-name]: Unknown name n
+:11:14: error[opaque-type]: ids.UserId is opaque: only module ids constructs or matches it
+  forged: fn() -> String
+  main: fn() -> Never
+  ids.make: fn(String) -> ids.UserId
+  ids.name: fn(ids.UserId) -> String
+  ids.same: fn(ids.UserId, ids.UserId) -> Bool
+signatures 4ed48f7102ee
+format same
+=== conformance/extensions/cases/modules/opaque-factory
+parse e5522e717c3d
+check: verified
+  main: fn() -> (String, Bool)
+  ids.make: fn(String) -> ids.UserId
+  ids.name: fn(ids.UserId) -> String
+  ids.same: fn(ids.UserId, ids.UserId) -> Bool
+signatures 0dea370aea68
+format same
+artifact v5 1154 b7edfe578607
+contract 107945e3e6c2
+bindings 0e5ab96819ee 0cbd31db927d 6fa79de2a79a
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"ada"},{"bool":true}]} (\"ada\", true)
+=== conformance/extensions/cases/modules/opaque-match
+parse e7ac4a42cffc
+check: rejected
+:6:9: error[opaque-type]: ids.UserId is opaque: only module ids constructs or matches it
+format same
+=== conformance/extensions/cases/modules/private-member
+parse 7d9116a49a1f
+check: rejected
+:2:13: error[private-member]: hidden is private to module lib
+:5:5: error[unknown-name]: hidden is not declared or imported in module main (it is declared in lib)
+format same
+=== conformance/extensions/cases/modules/private-qualified
+parse b41bca0fda82
+check: rejected
+:5:9: error[private-member]: hidden is private to module lib
+format same
+=== conformance/extensions/cases/modules/range-library
+parse 0cfa3334df73
+check: verified
+  Widening: Widening for spans.Pick
+  spans.bucket: fn(Int) -> String
+  buckets: fn() -> (String, String, String, String)
+  spans.length: fn(spans.Slice) -> Int
+  local_match: fn(Int) -> Int
+  spans.slice: fn(Int, Int) -> spans.Slice
+  slices: fn() -> (Int, Int)
+  sums: fn() -> (Int, Int, Int)
+  spans.total: fn(Range) -> Int
+  values: fn() -> (Range, Range, Bool, Bool)
+  widened: fn() -> Range
+  spans.window: fn(Int, Int) -> Range
+signatures 6b50a97bfcc5
+format same
+artifact v5 3109 d7818ef6642d
+contract 290dc568954c
+bindings 88d6923c7dfd 31e482f7d20f b90b279fb09c
+> {"call":"buckets","args":[]}
+< {"tuple":[{"string":"negative"},{"string":"zero"},{"string":"small"},{"string":"large"}]} (\"negative\", \"zero\", \"small\", \"large\")
+> {"call":"local_match","args":[{"int":"3"}]}
+< {"int":"1"} 1
+> {"call":"local_match","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"local_match","args":[{"int":"1"}]}
+< {"int":"0"} 0
+> {"call":"slices","args":[]}
+< {"tuple":[{"int":"7"},{"int":"0"}]} (7, 0)
+> {"call":"sums","args":[]}
+< {"tuple":[{"int":"10"},{"int":"0"},{"int":"0"}]} (10, 0, 0)
+> {"call":"values","args":[]}
+< {"tuple":[{"range":{"first":"1","last":"3"}},{"range":{"first":"4","last":"4"}},{"bool":true},{"bool":false}]} (1..3, 4..4, true, false)
+> {"call":"widened","args":[]}
+< {"range":{"first":"-2","last":"5"}} -2..5
+=== conformance/extensions/cases/modules/re-export
+parse 0c75ec571415
+check: verified
+  Ones: Ones for counters.Counter
+  main: fn() -> (Int, Int, Int, Int)
+signatures b4b080c568e3
+format same
+artifact v5 892 788268d6833a
+contract c900d72b634a
+bindings 21bc50a12bde fc7ff9436433 e558e6e6e8b9
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]} (1, 2, 3, 4)
+=== conformance/extensions/cases/modules/static-counter
+parse de2012fa1622
+check: verified
+  local.CountingFrom: local.CountingFrom(Int) for counters.Counter
+  main: fn() -> (Int, Int)
+  counters.pair: fn() -> (Int, Int)
+signatures fd345a564468
+format same
+artifact v5 1081 2dff0782dee3
+contract 46e28c0e6d93
+bindings 115d6540969e dec67427a40b ea0470ca0a85
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"10"},{"int":"11"}]} (10, 11)
+=== conformance/extensions/cases/modules/unknown-member
+parse 3fe0c6380332
+check: rejected
+:2:13: error[unknown-member]: module lib has no member absent
+format same
+=== conformance/extensions/cases/modules/wildcard
+check: rejected
+:2:8: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)
