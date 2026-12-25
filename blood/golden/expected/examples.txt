@@ -579,6 +579,38 @@ bindings c93308ad17ee a17e8bbdea95 f610132778fd
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Scanner","op":"Check"}}
 > {"resume":{"bool":false}}
 < {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"stop":1}
+< {"cancelled":true,"withdrawn":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":2,"with":"unit"}
+< {"err":{"error":{"fields":[],"name":"Expired"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Expired)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":0,"with":{"bool":false}}
+< {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} {"withdrawn":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]} Err(UnsafeArtifact)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":1,"with":{"string":"deny"}}
+< {"err":{"error":{"fields":[],"name":"Denied"}}} {"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]],[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]]} Err(Denied)
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":1,"with":{"string":"approve"}}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":0,"with":{"bool":true}}
+< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]]}
+> {"answer":3,"with":{"string":"receipt-review/0/0"}}
+< {"ok":{"string":"receipt-review/0/0"}} Ok(\"receipt-review/0/0\")
+> {"begin":"release","args":[{"string":"web@abc"}],"grant":["Scanner","Wait","Registry"]}
+< {"suspended":true,"waiting":[[0,"0.0 Scanner.Check",[{"string":"web@abc"}]],[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":0,"with":{"bool":true}}
+< {"suspended":true,"waiting":[[1,"0.1 Wait.Receive",[{"string":"web@abc"}]],[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":1,"with":{"string":"approve"}}
+< {"suspended":true,"waiting":[[3,"0 Registry.Publish",[{"string":"web@abc"}]]],"withdrawn":[[2,"0.1 Wait.Sleep",[{"int":"300"}]]]}
+> {"answer":3,"with":{"string":"receipt-publish/0/0"}}
+< {"ok":{"string":"receipt-publish/0/0"}} Ok(\"receipt-publish/0/0\")
 === examples/modules/plugin-loading.telos
 parse 7a775d0d415b
 check: verified

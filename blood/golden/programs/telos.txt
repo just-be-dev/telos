@@ -1,10 +1,4 @@
 Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
-=== artifacts-31f004f1
-fn add(a: Int, b: Int) -> Int { a + b }
-
-=== artifacts-324fbcf5
-fn main() -> Int { 1 }
-
 === artifacts-9c5a6ece
 effect Ask =
     | Question -> Int
@@ -26,83 +20,6 @@ fn deep() -> Int { 1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1
 === artifacts-d8cfdc11
 fn reversed(xs: List<Int>) -> Int { 0 }
 fn main() -> Int { reversed([]) }
-
-=== artifacts-e96d9bd9
-// The program behind tests/fixtures/v4.telosc, the pinned artifact of format
-// version 4 (tests/artifacts.rs). It touches each part of the format: errors,
-// unions, records, effects, a machine, handlers, patterns, ranges, lists, an
-// inferred completion, a capturing block and fixed-width integers.
-
-error NotFound(key: String)
-
-type Shape =
-    | Circle(Int)
-    | Square(Int)
-
-effect Ask =
-    | Question -> Int
-
-effect Tally =
-    | Add(n: Int) -> Int
-
-machine Adder for Tally {
-    state = Int
-    initial 0
-    n, Add(k) => (n + k, n + k)
-}
-
-fn area(side: Int) -> Int {
-    match Square(side) {
-        Circle(r) => 3 * r * r
-        Square(w) => w * w
-    }
-}
-
-fn find(key: String) -> Result<Int, NotFound> {
-    key == "a" ? Ok(1) ?? Err(NotFound(key))
-}
-
-fn count(key: String) -> Int {
-    match ({ find(key)! + 1 }) {
-        Ok(n) => n
-        Err(NotFound(_)) => 0
-    }
-}
-
-fn discard(enabled: Bool) -> Unit { 1 ?> enabled }
-
-fn total(xs: List<Int>) -> Int {
-    mut sum = 0
-    for x in xs { sum = sum + x }
-    sum
-}
-
-fn person() -> { name: String, age: Int } {
-    { name: "Ada", age: 36 }
-}
-
-fn main() -> Int requires Ask {
-    let n = Ask.Question
-    let counted = Tally.Add(n) given Adder
-    let ranged = total([1, 2, 3]) + area(counted) - 6 - counted * counted
-    ranged + n * n + 0 * person().age
-}
-
-fn checksum(bytes: List<UInt8>) -> UInt32 {
-    mut hash: UInt32 = 2166136261
-    for byte in bytes {
-        hash = UInt32.wrapping_mul(UInt32.bit_xor(hash, UInt32.from(byte)), 16777619)
-    }
-    hash
-}
-
-fn level(byte: UInt8) -> UInt8 {
-    match byte {
-        0..127 => byte + 1
-        128..255 => byte - 128
-    }
-}
-
 
 === artifacts-f393878b
 fn main( {
@@ -157,25 +74,6 @@ fn f(x, x) { x }
 === binding_patterns-f7f3344a
 fn f({ x }) requires x: E { x }
 
-=== callable_soundness-1549545f
-
-effect Read<T> = Get -> T
-impl Number(n: Int) for Read<Int> {{ Get => n }}
-impl Text for Read<String> {{ Get => "hello" }}
-error Bad
-type Other = | Missing(fn() -> Int requires Read<Int>)
-fn make() -> Result<(fn() -> Int requires Read<Int>)?, Bad> requires {{}} {{
-    let work = fn -> Int requires Read<Int> {{ Read.Get + 1 }}
-    {tail}
-}}
-fn main() -> (Int, Int) requires {{}} {{
-    match make() {{
-        Ok(Some(f)) => ({call}, f() given Number(8))
-        _ => (0, 0)
-    }}
-}}
-
-
 === callable_soundness-17e54241
 
 effect Choose = Value -> Int
@@ -198,10 +96,6 @@ fn main() -> Int { Choose.Value given Handler }
 effect Choose = Value -> Int
 fn first(f) { f() }
 fn second(f) { f() + f() }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 impl Handler for Choose {
     Value, k => {
         mut run = first
@@ -212,34 +106,12 @@ run = second
 fn main() -> Int { Choose.Value given Handler }
 
 
-=== callable_soundness-3e696eca
-
-effect Choose = Value -> Int
-fn first(f) {{ f() }}
-fn second(f) {{ f() + f() }}
-fn select() {{
-    let pick = false ? {{ return first }} ?? {{ first }}
-    return pick
-}}
-impl Handler for Choose {{
-    Value, k => {{
-        {binding}
-        run(fn {{ k(10) }})
-    }}
-}}
-fn main() -> Int {{ Choose.Value given Handler }}
-
-
 === callable_soundness-47845869
 
 effect Read<T> = Get -> T
 impl Number for Read<Int> { Get => 42 }
 fn first(f) { fn { 0 } }
 fn second(f) { f }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 fn main() -> Int {
     mut run = first
 run = second
@@ -254,10 +126,6 @@ effect Read<T> = Get -> T
 impl Number for Read<Int> { Get => 42 }
 fn first(f) { fn { 0 } }
 fn second(f) { f }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 fn main() -> Int {
     let run = false ? { first } ?? { [second][0] }
     let result = run(fn { reader.Get }) given Number() as reader
@@ -402,11 +270,6 @@ fn main() -> (Int, Int) requires {} {
 
 effect Choose = Value -> Int
 fn first(f) { f() }
-fn second(f) { f() + f() }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 impl Handler for Choose {
     Value, k => {
         let run = true ? { first } ?? { first }
@@ -438,11 +301,6 @@ fn main() -> Int { Choose.Value given Handler }
 
 effect Choose = Value -> Int
 fn first(f) { f() }
-fn second(f) { f() + f() }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 impl Handler for Choose {
     Value, k => {
         mut run = first
@@ -492,34 +350,12 @@ fn main() -> Int { Choose.Value given Handler }
 effect Read<T> = Get -> T
 impl Number for Read<Int> { Get => 42 }
 fn first(f) { fn { 0 } }
-fn second(f) { f }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 fn main() -> Int {
     mut run = first
 run = first
     let result = run(fn { reader.Get }) given Number() as reader
     result()
 }
-
-
-=== callable_soundness-c86394c9
-
-effect Read<T> = Get -> T
-impl Number for Read<Int> {{ Get => 42 }}
-fn first(f) {{ fn {{ 0 }} }}
-fn second(f) {{ f }}
-fn select() {{
-    let pick = false ? {{ return first }} ?? {{ first }}
-    return pick
-}}
-fn main() -> Int {{
-    {binding}
-    let result = run(fn {{ reader.Get }}) given Number() as reader
-    result()
-}}
 
 
 === callable_soundness-c869906d
@@ -546,11 +382,6 @@ fn main() -> (Int, Int) requires {} {
 effect Read<T> = Get -> T
 impl Number for Read<Int> { Get => 42 }
 fn first(f) { fn { 0 } }
-fn second(f) { f }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 fn main() -> Int {
     let run = true ? { first } ?? { first }
     let result = run(fn { reader.Get }) given Number() as reader
@@ -571,23 +402,6 @@ fn down(n: Int) -> Int requires Choose {
     n == 0 ? { Choose.Value + Choose.Value } ?? { down(n - 1) }
 }
 fn main() -> Int { down(10000) given AddOne }
-
-
-=== callable_soundness-da99bd30
-
-effect Choose = Value -> Int
-fn once(f) {{ f() }}
-fn twice(f) {{ f() + f() }}
-impl Handler for Choose {{
-    Value, k => {{
-        mut run = once
-        let snapshot = run
-        let later = fn {{ {callee}(fn {{ k(10) }}) }}
-        run = twice
-        later()
-    }}
-}}
-fn main() -> Int {{ Choose.Value given Handler }}
 
 
 === callable_soundness-dc2f303f
@@ -614,10 +428,6 @@ fn main() -> (Int, Int) requires {} {
 effect Choose = Value -> Int
 fn first(f) { f() }
 fn second(f) { f() + f() }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 impl Handler for Choose {
     Value, k => {
         let run = true ? { [second][0] } ?? { first }
@@ -651,10 +461,6 @@ fn main() -> (Int, Int) requires {} {
 effect Choose = Value -> Int
 fn first(f) { f() }
 fn second(f) { f() + f() }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 impl Handler for Choose {
     Value, k => {
         let run = false ? { first } ?? { [second][0] }
@@ -670,10 +476,6 @@ effect Read<T> = Get -> T
 impl Number for Read<Int> { Get => 42 }
 fn first(f) { fn { 0 } }
 fn second(f) { f }
-fn select() {
-    let pick = false ? { return first } ?? { first }
-    return pick
-}
 fn main() -> Int {
     let run = true ? { [second][0] } ?? { first }
     let result = run(fn { reader.Get }) given Number() as reader
@@ -706,14 +508,6 @@ fn main() { match x { n ?>true => n } }
 === conditional-0c05341d
 fn main() { true? 1 }
 
-=== conditional-0e7cdf9c
-error E
-fn save() -> Result<Int, E> {{ 1 }}
-fn main() -> Unit {{ {body} }}
-
-=== conditional-3377c530
-fn main() { match f() { Err(E)?> true => 1 } }
-
 === conditional-37e82533
 fn main() { match x { n?> true => n } }
 
@@ -738,12 +532,6 @@ fn main() { true ? 1??2 }
 === conditional-7b095377
 fn main() { true ? 1 ?> false }
 
-=== conditional-888e8f11
-fn main() {{ {expr} }}
-
-=== conditional-9f669dde
-fn main() { match f() { Err(E) when true => 1 } }
-
 === conditional-cf40650a
 fn main() { true ? false ? 3 }
 
@@ -765,9 +553,6 @@ fn main() { true ?1 }
 error E
 fn save() -> Result<Int, E> { 1 }
 fn main() -> Unit { true ? save() }
-
-=== conditional-e7ba6280
-fn main() { match f() { Err(E) ?>true => 1 } }
 
 === contextual-0230edfb
 type State = | Ready
@@ -852,16 +637,8 @@ fn main() {
 === contextual-63e8d768
 
 type Msg = | Select(Int) | ShowOpen(Bool) | Dismiss
-type Other = | Refresh
 effect View<M> = | Send(message: M) -> Unit
 fn click<M>(m: M) -> Unit requires View<M> { View.Send(m) }
-fn toggle<M>(f: fn(Bool) -> M) -> Unit requires View<M> { click(f(true)) }
-fn key<M>(f: fn(String) -> M?) -> Unit requires View<M> {
-    match f("Escape") {
-        Some(m) => click(m)
-        None => ()
-    }
-}
 fn draw() -> Unit requires View<Msg> { click(.Select(true)) }
 
 === contextual-7057ed22
@@ -870,13 +647,6 @@ type Msg = | Select(Int) | ShowOpen(Bool) | Dismiss
 type Other = | Refresh
 effect View<M> = | Send(message: M) -> Unit
 fn click<M>(m: M) -> Unit requires View<M> { View.Send(m) }
-fn toggle<M>(f: fn(Bool) -> M) -> Unit requires View<M> { click(f(true)) }
-fn key<M>(f: fn(String) -> M?) -> Unit requires View<M> {
-    match f("Escape") {
-        Some(m) => click(m)
-        None => ()
-    }
-}
 fn draw() -> Unit requires { View<Msg>, View<Other> } { click(.Select(1)) }
 
 === contextual-742f4bad
@@ -901,23 +671,11 @@ fn draw() -> Unit requires View<Msg> {
 fn main() { () }
 
 
-=== contextual-93d308ad
-type State = | Ready
-fn main() {{ {body} }}
-
 === contextual-9a35a290
 
 type Msg = | Select(Int) | ShowOpen(Bool) | Dismiss
-type Other = | Refresh
 effect View<M> = | Send(message: M) -> Unit
 fn click<M>(m: M) -> Unit requires View<M> { View.Send(m) }
-fn toggle<M>(f: fn(Bool) -> M) -> Unit requires View<M> { click(f(true)) }
-fn key<M>(f: fn(String) -> M?) -> Unit requires View<M> {
-    match f("Escape") {
-        Some(m) => click(m)
-        None => ()
-    }
-}
 fn draw() -> Unit requires View<Msg> { let x = .Dismiss
  click(x) }
 
@@ -945,13 +703,6 @@ type Msg = | Select(Int) | ShowOpen(Bool) | Dismiss
 type Other = | Refresh
 effect View<M> = | Send(message: M) -> Unit
 fn click<M>(m: M) -> Unit requires View<M> { View.Send(m) }
-fn toggle<M>(f: fn(Bool) -> M) -> Unit requires View<M> { click(f(true)) }
-fn key<M>(f: fn(String) -> M?) -> Unit requires View<M> {
-    match f("Escape") {
-        Some(m) => click(m)
-        None => ()
-    }
-}
 fn draw() -> Unit requires View<Msg> { click(.Refresh) }
 
 === contextual-f63d8d0f
@@ -1110,20 +861,9 @@ fn main() requires {} {
 }
 
 
-=== generics_rows-061ab649
-{INSTANCES}
-fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String requires Display<Int> {{ f }}
-
-fn main() {{ keep(fn(x: Int) {{ Display.Show(x) }})(1) given intd }}
-
-
 === generics_rows-07035c75
 
 effect Db = | Find(key: String) -> Int | Clear -> Unit
-type Reads = Effect<Db, Int>
-type Data<T> = | Value(T)
-type Text = Data<String>
-
 fn main() { describe Db.Clear }
 
 === generics_rows-08033ed1
@@ -1168,13 +908,7 @@ fn display<T>(value:T) -> String {
         }
     }
 }
-fn render<T>(value:T) -> String { Show.show(value) }
 fn apply(f, x) { f(x) }
-fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
-fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
-fn both(f,g,x,y) { (f(x),g(y)) }
-fn all<T>(xs:List<T>) { xs |> List.map(display) }
-
 impl<k,T,R> Show<{ [k](T), ..R }> {
     show(value) => apply(display,value)
 }
@@ -1190,10 +924,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -1255,10 +985,6 @@ impl Optd for Display<Int?> {
     Show(value) => "opt"
 }
 
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn f() -> String requires Display<Int> {
     let g = fn { Display.Show(1) }
     g() given Optd
@@ -1307,25 +1033,6 @@ fn main() requires {} {
     (invoke(make("x")), invoke(make(5))) given { Number(7), Text() }
 }
 
-
-=== generics_rows-14c2a87a
-{INSTANCES}
-fn f(n: Int) -> String requires {{ Display<Int>, Display<String> }} {{
-    n == 0 ? {{ Display.Show("s") }} ?? {{ g(n) }}
-}}
-fn g(n: Int) -> String requires {{ Display<String>, Display<Int> }} {{
-    n > 5 ? {{ f(0) }} ?? {{ Display.Show(n) }}
-}}
-fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
-
-
-=== generics_rows-1633c923
-{POLYMORPHIC}
-impl Local for Reader<String> {{ Read => "local" }}
-fn main() {{
-    let r: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    (execute(r), execute(r) given Local(), execute(r)) given word()
-}}
 
 === generics_rows-1640a9be
 
@@ -1378,24 +1085,9 @@ fn main() requires {} { both() given Strings() }
 
 
 === generics_rows-18ac6389
-type Job<F> = Request(Effect<F, String>)
-effect Model<F> = Generate -> Job<F>
 effect Workspace = Read(path: String) -> String
-effect Coding = ..Workspace | Count -> Int
 effect Reader<T> = Read -> T
 
-impl Project for Coding {
-    Read(path) => path
-    Count => 1
-}
-
-impl ModelImpl for Model<Coding> {
-    Generate => Request(Effect<Coding>.Read("notes"))
-}
-
-impl Number for Reader<Int> {
-    Read => 42
-}
 impl Word for Reader<String> {
     Read => "hello"
 }
@@ -1405,26 +1097,6 @@ fn execute<F, A>(request: Effect<F, A>) -> A requires F {
 }
 
 // The Model key determines F even when the abstract requirement comes first.
-fn agent<F>() -> String requires { F, Model<F> } {
-    match Model.Generate {
-        Request(request) => execute(request)
-    }
-}
-
-fn composed() {
-    agent() given { Project(), ModelImpl() }
-}
-
-fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
-    (execute(x), execute(y))
-}
-
-fn distinct() {
-    let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
-    let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { Word(), Number() }
-}
-
 impl Local for Reader<String> { Read => "local" }
 fn main() {
     let r: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
@@ -1467,11 +1139,6 @@ fn main() requires {} {
 === generics_rows-1dc3fbbf
 
 effect Store = | read(key: String) -> Int | reset -> Unit | count -> Int
-impl Db for Store {
-    read(key) => 42
-    reset => ()
-    count => 3
-}
 effect Codec<T> = | encode(x:T) -> String
 impl Codec<Int> { encode(i) => "{i}" }
 impl Codec<Unit> { encode(u) => "unit" }
@@ -1504,27 +1171,6 @@ fn main() requires {} {
 }
 
 
-=== generics_rows-1f008552
-{INSTANCES}
-fn f(n: Int) -> String requires {{ Display<String>, Display<Int> }} {{
-    n == 0 ? {{ Display.Show("s") }} ?? {{ g(n) }}
-}}
-fn g(n: Int) -> String {{
-    n < 5 ? {{ Display.Show(n) }} ?? {{ f(0) }}
-}}
-fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
-
-
-=== generics_rows-1f7b8a26
-{INSTANCES}
-fn two(a: Int, b: Int) -> String requires Display<Int> {{ Display.Show(a) }}
-
-fn main() {{
-    let p = [two(_, 1)]
-    p[0](2) given intd
-}}
-
-
 === generics_rows-1f7c8219
 
 effect Default<T> = | Value -> T
@@ -1538,10 +1184,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -1558,11 +1200,6 @@ fn main() { Pair.Both given {Intd, Strd} }
 === generics_rows-20d1c8cb
 effect Reader = Read(path: String) -> String
 effect Workspace = ..Reader | Write(value: String) -> Unit
-
-impl Approved for Workspace {
-    Read(path) => "read {path}"
-    Write(value) => ()
-}
 
 // The operation selects the encoder. The request itself carries no codec.
 fn perform_encoded<F, A>(request: Effect<F, A>, encode: fn(A) -> String) -> String requires F {
@@ -1584,11 +1221,6 @@ fn requests() -> List<Effect<Workspace>> requires {} {
     items
 }
 
-fn example() {
-    let items = requests()
-    (observe(items[0]), observe(items[1])) given Approved()
-}
-
 impl Narrow for Reader { Read(path) => path }
 fn main() requires {} { observe(requests()[0]) given Narrow() }
 
@@ -1599,14 +1231,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
 }
 
 fn mk() -> fn(Int) -> String requires Display<Int> {
@@ -1658,21 +1282,8 @@ fn main() { (Copy.copy(Alpha), Copy.copy(Jump(1,"abc")), Copy.copy(Zebra(3))) }
 type Job<F> = Request(Effect<F, String>)
 effect Model<F> = Generate -> Job<F>
 effect Workspace = Read(path: String) -> String
-effect Coding = ..Workspace | Count -> Int
 effect Reader<T> = Read -> T
 
-impl Project for Coding {
-    Read(path) => path
-    Count => 1
-}
-
-impl ModelImpl for Model<Coding> {
-    Generate => Request(Effect<Coding>.Read("notes"))
-}
-
-impl Number for Reader<Int> {
-    Read => 42
-}
 impl Word for Reader<String> {
     Read => "hello"
 }
@@ -1686,20 +1297,6 @@ fn agent<F>() -> String requires { F, Model<F> } {
     match Model.Generate {
         Request(request) => execute(request)
     }
-}
-
-fn composed() {
-    agent() given { Project(), ModelImpl() }
-}
-
-fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
-    (execute(x), execute(y))
-}
-
-fn distinct() {
-    let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
-    let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { Word(), Number() }
 }
 
 impl Reading for Model<Reader<String>> {
@@ -1747,14 +1344,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn two(a: Int, b: Int) -> String requires Display<Int> { Display.Show(a) }
 
 fn main() {
@@ -1762,12 +1351,6 @@ fn main() {
     p(2) given Intd
 }
 
-
-=== generics_rows-2c3080cc
-{INSTANCES}
-fn apply(f: fn(Int, String) -> String requires {{ Display<Int>, Display<String> }})
-    requires {{ Display<Int>, Display<String> }} {{
-    f(1, 
 
 === generics_rows-2d21c758
 error A
@@ -1801,10 +1384,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
@@ -1818,17 +1397,6 @@ fn g(n: Int) -> String {
 fn main() { (f(1), f(7), g(1), g(7)) given {Intd, Strd} }
 
 
-=== generics_rows-31a980f1
-{src}
-impl Denied for Workspace {{
-    Read(path) => "denied"
-    Write(value) => ()
-}}
-fn main() {{
-    let r = requests()[0]
-    (observe(r), observe(r) given Denied(), observe(r)) given approved()
-}}
-
 === generics_rows-31fc3f8f
 
 effect Display<T> =
@@ -1836,10 +1404,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -1865,14 +1429,6 @@ fn main() {
 
 effect Display<T> =
     | Show(value: T) -> String
-
-impl Intd for Display<Int> {
-    Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
 
 impl Strd for Display<String> {
     Show(value) => "str"
@@ -1931,15 +1487,6 @@ fn main() {
         }
     } given Count()
 }
-
-
-=== generics_rows-36af46de
-{INSTANCES}
-effect Pair = | Both -> (String,String)
-impl Pair requires {{ Display<Int>, Display<Int>, Display<String> }} {{
-    Both => (Display.Show(1), Display.Show("s"))
-}}
-fn main() {{ Pair.Both given {{intd, strd}} }}
 
 
 === generics_rows-36b08b3d
@@ -2040,32 +1587,6 @@ fn both() requires Show<String> {
 fn main() requires {} { both() given Strings() }
 
 
-=== generics_rows-3b78b1c6
-{INSTANCES}
-impl Intd2 for Display<Int> {{
-    Show(value) => "int2"
-}}
-
-fn show<T>(x: T) -> String requires Display<T> {{ Display.Show(x) }}
-
-fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> (String, String) requires Display<Int> {{
-    (f(x), {{ f(x) }} given Intd2)
-}}
-
-fn applys(f: fn(String) -> String requires Display<String>, x: String) -> String requires Display<String> {{
-    f(x)
-}}
-
-fn forward(g: fn(Int) -> String requires Display<Int>) -> (String, String) requires Display<Int> {{
-    apply(g, 2)
-}}
-
-fn main() {{
-    let c = fn(x: Int) {{ Display.Show(x) }}
-    ((apply(c, 1), apply(show, 1), applys(show, "s"), forward(fn(x: Int) {{ Display.Show(x) }})) given intd) given strd
-}}
-
-
 === generics_rows-3d800142
 
 effect Store = | read(key: String) -> Int | reset -> Unit
@@ -2100,16 +1621,6 @@ fn main() {
     } given Plus as d
 }
 
-=== generics_rows-403576a2
-{INSTANCES}
-fn shown() -> String requires Display<Int> {{ Display.Show(1) }}
-
-fn main() {{
-    let g = shown
-    g() given intd
-}}
-
-
 === generics_rows-407f0ba6
 
 effect Catalog<F> = | inspect(x: Effect<F>) -> String
@@ -2135,23 +1646,12 @@ fn display<T>(value:T) -> String {
         }
     }
 }
-fn render<T>(value:T) -> String { Show.show(value) }
-fn apply(f, x) { f(x) }
-fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
 fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
-fn both(f,g,x,y) { (f(x),g(y)) }
-fn all<T>(xs:List<T>) { xs |> List.map(display) }
-
 fn flip<A,B>(a:A,b:B) { pair(b,a) }
 fn main() requires {} {
     (flip(Count(1),End("a")), pair(Start(2),Message("b")) given Alt(),
      pair(Count(3),Count(4)))
 }
-
-
-=== generics_rows-4367b40a
-{INSTANCES}
-fn bad() requires {{ Display<Int>, Display<String> }} {{ Display.Show(true) }}
 
 
 === generics_rows-43bee7cb
@@ -2161,22 +1661,6 @@ impl Catalog<{ x: Int }> { inspect(x) => "empty" }
 fn main() requires {} { 1 }
 
 
-=== generics_rows-43fd22c7
-{INSTANCES}
-fn shown() -> String requires Display<Int> {{ Display.Show(1) }}
-
-fn inferred() {{ Display.Show(1) }}
-
-fn main() {{
-    (
-        ({{ Display.Show(1) }} given optd) given intd,
-        ({{ Display.Show(Some(1)) }} given optd) given intd,
-        ({{ shown() }} given optd) given intd,
-        ({{ inferred() }} given optd) given intd
-    )
-}}
-
-
 === generics_rows-44a3cc0b
 
 effect Display<T> =
@@ -2184,10 +1668,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -2246,16 +1726,11 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
 
 impl Boold for Display<Bool> { Show(value) => "bool" }
-impl Intd2 for Display<Int> { Show(value) => "INT" }
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
     let k = fn(m: Int) requires { Display<Bool>, Display<Int>, Display<String> } {
         let b = Display.Show(true)
@@ -2299,15 +1774,6 @@ fn main() {
 }
 
 
-=== generics_rows-496bea29
-{INSTANCES}
-fn mk() -> fn(Int) -> String requires Display<Int> {{
-    fn(x: Int) {{ Display.Show(x) }}
-}}
-
-fn main() {{ mk()(1) given intd }}
-
-
 === generics_rows-4ae571fd
 
 effect Db = | Find(key: String) -> Int | Clear -> Unit
@@ -2348,24 +1814,7 @@ impl Show<Int> { show(n) => "{n}" }
 impl Show<String> { show(s) => s }
 impl Alt for Show<Int> { show(n) => "override" }
 
-type Event = | Count(Int) | Message(String)
-type Other = | End(String) | Start(Int)
-
-fn display<T>(value:T) -> String {
-    match value {
-        [k](payload) => {
-            let text = Show.show(payload)
-            "{k}({text})"
-        }
-    }
-}
 fn render<T>(value:T) -> String { Show.show(value) }
-fn apply(f, x) { f(x) }
-fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
-fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
-fn both(f,g,x,y) { (f(x),g(y)) }
-fn all<T>(xs:List<T>) { xs |> List.map(display) }
-
 fn installed(f,x) { f(x) given Alt() }
 fn main() { installed(render,1) }
 
@@ -2396,14 +1845,6 @@ fn main() {
 effect Display<T> =
     | Show(value: T) -> String
 
-impl Intd for Display<Int> {
-    Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
@@ -2424,14 +1865,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
 }
 
 fn shown() -> String requires Display<Int> { Display.Show(1) }
@@ -2537,17 +1970,6 @@ impl<k,T,R> Show<{ [k](T), ..R }> { show(value) => match value { [tag](payload) 
 fn main() { (Show.show(Foo(2)),Show.show(Bar("hey")),Show.show(Foo(3)) given Special()) }
 
 
-=== generics_rows-5c208f59
-{INSTANCES}
-fn f(n: Int) -> String {{
-    n == 0 ? {{ Display.Show("s") }} ?? {{ g(n) }}
-}}
-fn g(n: Int) -> String {{
-    n > 5 ? {{ f(0) }} ?? {{ Display.Show(n) }}
-}}
-fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
-
-
 === generics_rows-5dfa36c7
 error A
 error B
@@ -2564,17 +1986,9 @@ fn pick<T>(v: T) -> Int {
 }
 
 
-=== generics_rows-614c60fa
-{POLYMORPHIC}
-fn main() requires {{}} {{ execute(Effect<Workspace>.Read("x")) }}
-
 === generics_rows-62b452de
 
 effect Db = | Find(key: String) -> Int | Clear -> Unit
-type Reads = Effect<Db, Int>
-type Data<T> = | Value(T)
-type Text = Data<String>
-
 fn main() { Option<Int>.Find }
 
 === generics_rows-63219f17
@@ -2596,14 +2010,6 @@ fn main() {
 }
 
 
-=== generics_rows-645298ff
-{INSTANCES}
-fn main() {{
-    let p = [Display<Int>.Show]
-    p[0](2) given intd
-}}
-
-
 === generics_rows-64ad42f9
 
 effect Db = | Find(key: String) -> Int | Clear -> Unit
@@ -2612,30 +2018,6 @@ type Data<T> = | Value(T)
 type Text = Data<String>
 
 fn main() { Reads.Clear }
-
-=== generics_rows-66b2741d
-{POLYMORPHIC}
-impl Reading for Model<Reader<String>> {{
-    Generate => Request(Effect<Reader<String>>.Read)
-}}
-fn main() {{ agent() given {{ word(), Reading() }} }}
-
-=== generics_rows-67049db3
-{INSTANCES}
-impl Sequence for Display<Int> {{
-    mut n = 0
-    Show(value) => {{
-        n += 1
-        "call {{n}}"
-    }}
-}}
-fn pair<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
-    (Display.Show(x), Display.Show(y))
-}}
-fn main() {{
-    (pair(1,2),pair("s",3)) given {{intd, strd, Sequence()}}
-}}
-
 
 === generics_rows-6852b6e1
 
@@ -2798,21 +2180,6 @@ impl<k,T,R> Copy<{ [k](T), ..R } as T> {
 fn main() { Copy.copy(Text("ok")) }
 
 
-=== generics_rows-6c63b3f8
-{INSTANCES}
-impl Intd2 for Display<Int> {{
-    Show(value) => "int2"
-}}
-
-fn main() {{
-    let f = fn(x: Int) {{ Display.Show(x) }}
-    let h = fn(s: String) {{ Display.Show(s) }}
-    let o = fn {{ Display.Show(Some(1)) }}
-    let g = fn(y: Int) {{ f(y) }}
-    (({{ (f(1), h("s"), o(), {{ f(1) }} given Intd2, {{ g(1) }} given Intd2) }} given intd) given strd) given optd
-}}
-
-
 === generics_rows-6e3a8f87
 
 type First = | A(Int)
@@ -2830,10 +2197,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -2858,24 +2221,10 @@ impl Show<Int> { show(n) => "{n}" }
 impl Show<String> { show(s) => s }
 impl Alt for Show<Int> { show(n) => "override" }
 
-type Event = | Count(Int) | Message(String)
-type Other = | End(String) | Start(Int)
-
-fn display<T>(value:T) -> String {
-    match value {
-        [k](payload) => {
-            let text = Show.show(payload)
-            "{k}({text})"
-        }
-    }
-}
 fn render<T>(value:T) -> String { Show.show(value) }
 fn apply(f, x) { f(x) }
 fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
-fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
 fn both(f,g,x,y) { (f(x),g(y)) }
-fn all<T>(xs:List<T>) { xs |> List.map(display) }
-
 fn ignore(f,x) { x }
 fn via<T>(x:T) { apply(render,x) }
 fn main() requires {} {
@@ -2925,18 +2274,6 @@ fn leak(r: Effect<Workspace>) { Effect.perform(r) }
 effect Display<T> =
     | Show(value: T) -> String
 
-impl Intd for Display<Int> {
-    Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn bad() requires { Display<Int>, Display<String> } { Display.Show(true) }
 
 
@@ -2945,8 +2282,6 @@ fn bad() requires { Display<Int>, Display<String> } { Display.Show(true) }
 effect Show<T> = | show(value: T) -> String
 impl Show<Int> { show(n) => "{n}" }
 impl Show<String> { show(s) => s }
-impl Alt for Show<Int> { show(n) => "override" }
-
 type Event = | Count(Int) | Message(String)
 type Other = | End(String) | Start(Int)
 
@@ -2958,13 +2293,7 @@ fn display<T>(value:T) -> String {
         }
     }
 }
-fn render<T>(value:T) -> String { Show.show(value) }
-fn apply(f, x) { f(x) }
-fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
 fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
-fn both(f,g,x,y) { (f(x),g(y)) }
-fn all<T>(xs:List<T>) { xs |> List.map(display) }
-
 fn mixed<T>(x:T) { (pair(x,Count(1)),pair(Count(2),x)) }
 fn main() requires {} { mixed(End("x")) }
 
@@ -2992,53 +2321,14 @@ type Text = Data<String>
 fn main() { Effect<Db>.Missing }
 
 === generics_rows-79865ade
-type Job<F> = Request(Effect<F, String>)
-effect Model<F> = Generate -> Job<F>
 effect Workspace = Read(path: String) -> String
-effect Coding = ..Workspace | Count -> Int
 effect Reader<T> = Read -> T
-
-impl Project for Coding {
-    Read(path) => path
-    Count => 1
-}
-
-impl ModelImpl for Model<Coding> {
-    Generate => Request(Effect<Coding>.Read("notes"))
-}
-
-impl Number for Reader<Int> {
-    Read => 42
-}
-impl Word for Reader<String> {
-    Read => "hello"
-}
 
 fn execute<F, A>(request: Effect<F, A>) -> A requires F {
     Effect.perform(request)
 }
 
 // The Model key determines F even when the abstract requirement comes first.
-fn agent<F>() -> String requires { F, Model<F> } {
-    match Model.Generate {
-        Request(request) => execute(request)
-    }
-}
-
-fn composed() {
-    agent() given { Project(), ModelImpl() }
-}
-
-fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
-    (execute(x), execute(y))
-}
-
-fn distinct() {
-    let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
-    let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { Word(), Number() }
-}
-
 fn main() requires {} { execute(Effect<Workspace>.Read("x")) }
 
 === generics_rows-79d4cc4a
@@ -3053,15 +2343,6 @@ fn main() {
 }
 
 
-=== generics_rows-7b2c26c0
-{INSTANCES}
-fn apply(f: fn(Int) -> String requires Display<Int>, x: Int) -> String requires Display<Int> {{ f(x) }}
-
-fn main() {{
-    (apply(fn(x: Int) {{ Display.Show("s") }}, 1) given intd) given strd
-}}
-
-
 === generics_rows-7b838b15
 
 effect Display<T> =
@@ -3069,10 +2350,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -3125,10 +2402,6 @@ impl Optd for Display<Int?> {
     Show(value) => "opt"
 }
 
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn shown() -> String requires Display<Int> { Display.Show(1) }
 
 fn inferred() { Display.Show(1) }
@@ -3177,16 +2450,11 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
 
 impl Boold for Display<Bool> { Show(value) => "bool" }
-impl Intd2 for Display<Int> { Show(value) => "INT" }
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
     let k = fn(m: Int) {
         let a = Display.Show("x")
@@ -3228,15 +2496,6 @@ impl<k,T,R> Copy<{ [k](T), ..R } as U> requires rest: Copy<R> {
 fn main() { (Copy.copy(Alpha), Copy.copy(Jump(1,"abc")), Copy.copy(Zebra(3))) }
 
 
-=== generics_rows-86079e2b
-,
-    );
-}
-
-#[test]
-fn inspecting_open_requests_does_not_grant_or_require_dispatch() {
-    let text = r#
-
 === generics_rows-8642ddcf
 
 effect Display<T> =
@@ -3244,10 +2503,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -3274,29 +2529,6 @@ fn dispatch<A>(e: Effect<DB, A>) -> A requires DB {
 fn main() { (dispatch(Effect<DB>.read("key")), dispatch(Effect<DB>.reset)) given Db() }
 
 
-=== generics_rows-894c6169
-{INSTANCES}
-impl Boold for Display<Bool> {{ Show(value) => "bool" }}
-impl Intd2 for Display<Int> {{ Show(value) => "INT" }}
-fn f(n: Int) -> String requires {{ Display<Int>, Display<String> }} {{
-    let k = {closure}
-    n == 0 ? {{ Display.Show("s") }} ?? {{ k(n) given Boold }}
-}}
-fn g(n: Int) -> String {{
-    n > 5 ? {{ f(0) }} ?? {{ Display.Show(n) }}
-}}
-fn main() {{ (f(1), f(7), g(1), g(7)) given {{intd, strd}} }}
-
-
-=== generics_rows-89dbc84b
-{INSTANCES}
-fn f(a: Int, b: String) -> String requires {{ Display<Int>, Display<String> }} {{
-    Display.Show(a)
-}}
-
-fn main() {{ (f(1, "s") given intd) given strd }}
-
-
 === generics_rows-8a2b5d80
 error A
 error B
@@ -3310,14 +2542,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
 }
 
 type Box = { f: fn(Int) -> String }
@@ -3369,16 +2593,6 @@ fn wrong(r: Effect<Workspace>) {
                 }
             }
 
-=== generics_rows-912ec513
-{INSTANCES}
-fn two(a: Int, b: Int) -> String requires Display<Int> {{ Display.Show(a) }}
-
-fn main() {{
-    let p = two(_, 1)
-    p(2) given intd
-}}
-
-
 === generics_rows-92df4e3f
 fn bad(x: Int) { match x { [k] => k } }
 
@@ -3408,25 +2622,6 @@ impl Wrong for Display<Int> { Show(value) => value }
 fn through<A, R>(work: fn() -> A ..R) -> A ..R { work()* }
 fn main() { let f = through
  1 }
-
-=== generics_rows-944e6897
-{INSTANCES}
-fn apply(f: fn(Int, String) -> (String, String) requires {{ Display<Int>, Display<String> }})
-    requires {{ Display<String>, Display<Int> }} {{
-    f(1, "s")
-}}
-fn reverse(i: Int, s: String) requires {{ Display<String>, Display<Int> }} {{
-    (Display.Show(s), Display.Show(i))
-}}
-fn main() {{
-    let f = fn(i: Int, s: String) {{ (Display.Show(s), Display.Show(i)) }}
-    (apply(f), apply(reverse)) given {{intd, strd}}
-}}
-
-
-=== generics_rows-94aa04e8
-{declarations}
-fn main() {{ {expr} }}
 
 === generics_rows-95842bfd
 
@@ -3517,11 +2712,6 @@ fn both() requires Show<String> {
 fn main() requires {} { both() given Strings() }
 
 
-=== generics_rows-9a56545d
-{src}
-impl Narrow for Reader {{ Read(path) => path }}
-fn main() requires {{}} {{ observe(requests()[0]) given Narrow() }}
-
 === generics_rows-9b296b23
 
 effect Display<T> =
@@ -3529,10 +2719,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -3558,10 +2744,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -3623,14 +2805,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn two(a: Int, b: Int) -> String requires Display<Int> { Display.Show(a) }
 
 fn main() {
@@ -3646,14 +2820,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
 }
 
 fn main() {
@@ -3707,10 +2873,6 @@ impl Optd for Display<Int?> {
     Show(value) => "opt"
 }
 
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn f() -> String requires Display<Int> {
     { Display.Show(1) } given Optd
 }
@@ -3729,16 +2891,11 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
 
 impl Boold for Display<Bool> { Show(value) => "bool" }
-impl Intd2 for Display<Int> { Show(value) => "INT" }
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
     let k = fn(m: Int) requires { Display<String>, Display<Int> } { g(m) }
     n == 0 ? { Display.Show("s") } ?? { k(n) given Boold }
@@ -3758,16 +2915,11 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
 
 impl Boold for Display<Bool> { Show(value) => "bool" }
-impl Intd2 for Display<Int> { Show(value) => "INT" }
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
     let k = fn(m: Int) { g(m) }
     n == 0 ? { Display.Show("s") } ?? { k(n) given Boold }
@@ -3796,22 +2948,6 @@ fn main() { Copy.copy(Text("ok")) }
 effect Fetch<T> = | get(id: Int) -> T
 fn main() requires {} { Fetch<String>.get(1) }
 
-
-=== generics_rows-a88c9885
-{POLYMORPHIC}
-fn main() {{
-    let run = execute
-    run(Effect<Workspace>.Read("local")) given project()
-}}
-
-=== generics_rows-a925a5ed
-{PLUS}
-fn main() {{
-    {{
-        let e = d
-        e.Show(1)
-    }} given plus as d
-}}
 
 === generics_rows-a9bc6379
 
@@ -3881,14 +3017,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn main() {
     let p = [Display<Int>.Show]
     p[0](2) given Intd
@@ -3904,10 +3032,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
@@ -3916,17 +3040,6 @@ fn main() {
     let f = fn(x: Int, s: String) { (Display.Show(x), Display.Show(s)) }
     (f(1, "s") given Intd) given Strd
 }
-
-
-=== generics_rows-ae56fdb4
-{CANONICAL}
-fn show<T>(value: T) -> String {{
-    Display.Show(value)
-}}
-
-fn main() {{
-    (show(1), show(1) given hexadecimal, show(Some(1)), show(Some(1)) given hexadecimal)
-}}
 
 
 === generics_rows-aea3be8f
@@ -4011,10 +3124,6 @@ impl<k, T, R> Size<{ [k](T), ..R } as U> requires { child: Size<T>, rest: Size<R
 fn main() requires {} { Size.size(More(More(Stop))) }
 
 
-=== generics_rows-b49837da
-{src}
-fn bad(r: Effect<Reader<String>>) {{ get(r) }}
-
 === generics_rows-b58eb30b
 
 effect Store<T> = | Get(key: String) -> T
@@ -4036,10 +3145,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -4111,8 +3216,6 @@ fn check(n: Int) -> Result<Int, Zero> { n == 0 ? { Zero } ?? { n } }
 fn concrete() -> Int { check(1)* }
 
 === generics_rows-b90d95f7
-type Job<F> = Request(Effect<F, String>)
-effect Model<F> = Generate -> Job<F>
 effect Workspace = Read(path: String) -> String
 effect Coding = ..Workspace | Count -> Int
 effect Reader<T> = Read -> T
@@ -4122,56 +3225,15 @@ impl Project for Coding {
     Count => 1
 }
 
-impl ModelImpl for Model<Coding> {
-    Generate => Request(Effect<Coding>.Read("notes"))
-}
-
-impl Number for Reader<Int> {
-    Read => 42
-}
-impl Word for Reader<String> {
-    Read => "hello"
-}
-
 fn execute<F, A>(request: Effect<F, A>) -> A requires F {
     Effect.perform(request)
 }
 
 // The Model key determines F even when the abstract requirement comes first.
-fn agent<F>() -> String requires { F, Model<F> } {
-    match Model.Generate {
-        Request(request) => execute(request)
-    }
-}
-
-fn composed() {
-    agent() given { Project(), ModelImpl() }
-}
-
-fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
-    (execute(x), execute(y))
-}
-
-fn distinct() {
-    let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
-    let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { Word(), Number() }
-}
-
 fn main() {
     let run = execute
     run(Effect<Workspace>.Read("local")) given Project()
 }
-
-=== generics_rows-b9132b97
-,
-    );
-}
-
-#[test]
-fn a_callback_may_need_a_subset_of_its_parameters_instances() {
-    let text = format!(
-        r#
 
 === generics_rows-b93f2d61
 
@@ -4213,16 +3275,6 @@ fn main() {
 === generics_rows-b9b9154a
 fn name<T>(x:T) { match x { [k] ?> false => k } }
 
-=== generics_rows-ba1342c0
-{INSTANCES}
-fn f() -> String requires Display<Int> {{
-    let g = fn {{ Display.Show(1) }}
-    g() given optd
-}}
-
-fn main() {{ f() given intd }}
-
-
 === generics_rows-bb6455a5
 effect Display<T> =
     | Show(value: T) -> String
@@ -4249,27 +3301,6 @@ fn cross<A,B>(a:A,b:B) -> String {
     match a { [i](x) => match b { [j](y) => Combine.combine(x,y) } }
 }
 fn main() requires {} { (cross(L(3),R(true)),cross(More("x"),R(false))) }
-
-
-=== generics_rows-bd1c3055
-{CANONICAL}
-fn fixed() -> String {{
-    Display.Show(7)
-}}
-
-fn main() {{
-    fixed() given hexadecimal
-}}
-
-
-=== generics_rows-be11c2c7
-{INSTANCES}
-type Box = {{ f: fn(Int) -> String }}
-
-fn main() {{
-    let b: Box = {{ f: fn(x: Int) {{ Display.Show(x) }} }}
-    b.f(1) given intd
-}}
 
 
 === generics_rows-c0e326e5
@@ -4302,17 +3333,6 @@ impl<k,T,R> Names<{ [k](T), ..R } as U> requires rest: Names<R> {
 }
 fn names<T>(x: T) -> String requires n: Names<T> { n.names }
 fn main() { names(Alpha) }
-
-
-=== generics_rows-c717146f
-{INSTANCES}
-fn f<T>(x: T) -> String requires Display<T> {{
-    Display.Show(x)
-}}
-
-fn main() {{
-    f(1) given strd
-}}
 
 
 === generics_rows-c73a19be
@@ -4348,15 +3368,6 @@ fn main() { match copy(Effect<Store>.read("ok")) {
 } }
 
 
-=== generics_rows-c8d0b667
-{INSTANCES}
-fn main() {{
-    let show = Display.Show
-    let again = Display.Show
-    ((show(1), again("s")) given intd) given strd
-}}
-
-
 === generics_rows-c9b27267
 
 effect Show<T> = | show(value: T) -> String
@@ -4364,49 +3375,16 @@ impl Show<Int> { show(n) => "{n}" }
 impl Show<String> { show(s) => s }
 impl Alt for Show<Int> { show(n) => "override" }
 
-type Event = | Count(Int) | Message(String)
-type Other = | End(String) | Start(Int)
-
-fn display<T>(value:T) -> String {
-    match value {
-        [k](payload) => {
-            let text = Show.show(payload)
-            "{k}({text})"
-        }
-    }
-}
 fn render<T>(value:T) -> String { Show.show(value) }
 fn apply(f, x) { f(x) }
 fn explicit<A,B,R>(f: fn(A) -> B requires R, x:A) -> B requires R { f(x) }
-fn pair<A,B>(a:A,b:B) { (display(a),display(b)) }
 fn both(f,g,x,y) { (f(x),g(y)) }
-fn all<T>(xs:List<T>) { xs |> List.map(display) }
-
 fn ignore(f,x) { x }
 fn via<T>(x:T) { apply(render,x) }
 fn main() requires {} {
     (apply(render,true), explicit(render,"hi"), via(2) given Alt(),
      both(render,render,3,"s"), ignore(render,4), List.map([5],render))
 }
-
-
-=== generics_rows-c9f3cc45
-{INSTANCES}
-fn f() -> String requires Display<Int> {{
-    {{ Display.Show(1) }} given optd
-}}
-
-fn main() {{
-    f() given intd
-}}
-
-
-=== generics_rows-cb31660a
-{INSTANCES}
-fn main() {{
-    mut f = fn(x: Int) {{ Display.Show(x) }}
-    f(1) given intd
-}}
 
 
 === generics_rows-cb4c9685
@@ -4423,18 +3401,6 @@ fn perform(e: Effect<Store>) -> String requires Store {
     }
 }
 fn main() { (perform(Effect<Store>.read("key")), perform(Effect<Store>.reset)) given Db() }
-
-
-=== generics_rows-ccb71ec0
-{INSTANCES}
-impl Display<Int> {{ Show(value) => "canonical" }}
-impl Display<String> {{ Show(value) => "text" }}
-fn pair<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
-    (Display.Show(x),Display.Show(y))
-}}
-fn main() {{
-    (pair(1,"s"),pair(1,"s") given strd,pair("s",1) given {{strd, intd}})
-}}
 
 
 === generics_rows-cce73160
@@ -4489,11 +3455,6 @@ fn requests() -> List<Effect<Workspace>> requires {} {
         Effect<Workspace>.Write("hello")
     ]
     items
-}
-
-fn example() {
-    let items = requests()
-    (observe(items[0]), observe(items[1])) given Approved()
 }
 
 impl Denied for Workspace {
@@ -4557,16 +3518,6 @@ impl Intd for Display<Int> {
 fn main() {
     Display.Show(Display.Show(1)) given Intd
 }
-
-
-=== generics_rows-d02f9902
-)
-}}
-fn only_text(i: Int, s: String) requires Display<String> {{ Display.Show(s) }}
-fn main() {{
-    let g = fn(i: Int, s: String) {{ Display.Show(s) }}
-    (apply(only_text), apply(g)) given {{intd, strd}}
-}}
 
 
 === generics_rows-d1a075ad
@@ -4645,16 +3596,11 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
 
 impl Boold for Display<Bool> { Show(value) => "bool" }
-impl Intd2 for Display<Int> { Show(value) => "INT" }
 fn f(n: Int) -> String requires { Display<Int>, Display<String> } {
     let k = fn(m: Int) requires { Display<Bool>, Display<String>, Display<Int> } {
         let b = Display.Show(true)
@@ -4752,13 +3698,6 @@ impl ModelImpl for Model<Coding> {
     Generate => Request(Effect<Coding>.Read("notes"))
 }
 
-impl Number for Reader<Int> {
-    Read => 42
-}
-impl Word for Reader<String> {
-    Read => "hello"
-}
-
 fn execute<F, A>(request: Effect<F, A>) -> A requires F {
     Effect.perform(request)
 }
@@ -4768,20 +3707,6 @@ fn agent<F>() -> String requires { F, Model<F> } {
     match Model.Generate {
         Request(request) => execute(request)
     }
-}
-
-fn composed() {
-    agent() given { Project(), ModelImpl() }
-}
-
-fn pair<F, G, A, B>(x: Effect<F, A>, y: Effect<G, B>) -> (A, B) requires { F, G } {
-    (execute(x), execute(y))
-}
-
-fn distinct() {
-    let x: Effect<Reader<Int>, Int> = Effect<Reader<Int>>.Read
-    let y: Effect<Reader<String>, String> = Effect<Reader<String>>.Read
-    pair(x, y) given { Word(), Number() }
 }
 
 impl Plain for Model<Workspace> {
@@ -4809,10 +3734,6 @@ effect Display<T> =
 
 impl Intd for Display<Int> {
     Show(value) => "int"
-}
-
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
 }
 
 impl Strd for Display<String> {
@@ -4895,22 +3816,6 @@ fn both() requires Show<String> {
 fn main() requires {} { both() given Strings() }
 
 
-=== generics_rows-e7681b7d
-);
-}
-
-#[test]
-fn packed_callbacks_keep_dispatch_and_per_answer_keys() {
-    let text = format!(
-        
-
-=== generics_rows-e837cb04
-{POLYMORPHIC}
-impl Plain for Model<Workspace> {{
-    Generate => Request(Effect<Workspace>.Read("x"))
-}}
-fn main() {{ agent() given {{ model(), Plain(), project() }} }}
-
 === generics_rows-e9423417
 
 effect Reader<T> = | read(key: T) -> T
@@ -4930,10 +3835,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
@@ -4944,12 +3845,6 @@ fn f(a: Int, b: String) -> String requires { Display<Int>, Display<String> } {
 
 fn main() { (f(1, "s") given Intd) given Strd }
 
-
-=== generics_rows-e9979c04
-{PLUS}
-fn main() {{
-    {{ {call} }} given plus as d
-}}
 
 === generics_rows-ea416a5f
 
@@ -5002,13 +3897,6 @@ effect Display<T> =
     | Show(value: T) -> String
 fn bad(value: Int) -> String requires Display { Display.Show(value) }
 
-=== generics_rows-eda82922
-{PLUS}
-fn show_through(r) {{ r.Show("s") }}
-fn main() {{
-    {{ show_through(d) }} given plus as d
-}}
-
 === generics_rows-ef91b502
 fn leak<T>(x:T) { match x { [k](p) => p } }
 
@@ -5033,20 +3921,7 @@ fn main() { match copy(Effect<Store>.read("ok")) {
 
 === generics_rows-f00b2b4a
 
-effect Db = | Find(key: String) -> Int | Clear -> Unit
-type Reads = Effect<Db, Int>
-type Data<T> = | Value(T)
-type Text = Data<String>
-
 fn main() { Option<Int>.Some(false) }
-
-=== generics_rows-f26a15ab
-s")` failed only at
-/// run time inside `plus`.
-#[test]
-fn a_receiver_alias_checks_the_instance_arguments() {
-    let ok = format!(
-        
 
 === generics_rows-f28d0a8d
 
@@ -5125,10 +4000,6 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
 impl Strd for Display<String> {
     Show(value) => "str"
 }
@@ -5149,25 +4020,9 @@ impl Intd for Display<Int> {
     Show(value) => "int"
 }
 
-impl Optd for Display<Int?> {
-    Show(value) => "opt"
-}
-
-impl Strd for Display<String> {
-    Show(value) => "str"
-}
-
 fn keep(f: fn(Int) -> String requires Display<Int>) -> fn(Int) -> String requires Display<Int> { f }
 
 fn main() { keep(fn(x: Int) { Display.Show(x) })(1) given Intd }
-
-
-=== generics_rows-fa919cea
-{INSTANCES}
-fn main() {{
-    let f = fn(x: Int, s: String) {{ (Display.Show(x), Display.Show(s)) }}
-    (f(1, "s") given intd) given strd
-}}
 
 
 === generics_rows-fb13cb1d
@@ -5192,36 +4047,6 @@ impl Text for Read<String> { Get => "hello" }
 
 fn make() { fn -> Int { Read<Int>.Get } }
 fn main() requires {} { make()() given Text() }
-
-
-=== generics_rows-fd8de899
-{INSTANCES}
-fn f<T>(x: T) -> String requires Display<T> {{
-    Display.Show(x)
-}}
-
-effect Log =
-    | Say(value: Int) -> Unit
-
-fn g() -> String requires Log {{
-    f(1) given strd
-}}
-
-fn main() {{ "x" }}
-
-
-=== generics_rows-fd8ef3d6
-{INSTANCES}
-fn pair<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
-    (Display.Show(x),Display.Show(y))
-}}
-fn swap<A,B>(x:A,y:B) requires {{ Display<A>, Display<B> }} {{
-    pair(y,x)
-}}
-fn inferred(x,y) {{ (Display.Show(x),Display.Show(y)) }}
-fn main() {{
-    (pair(1,"s"),swap(1,"s"),pair(1,2),inferred("s",1)) given {{intd, strd}}
-}}
 
 
 === generics_rows-feda3f03
@@ -5280,10 +4105,6 @@ impl Special for Show<Int> { show(x) => "overridden" }
 fn display<T>(x:T) -> String { match x { [k](p) => Show.show(p) } }
 
 
-=== member_sharing-3cda6555
-type F{i} = | C{i}(Int) | D{i}(String)
-
-
 === member_sharing-f5800922
 fn pair(f,g,a,b) { (f(a),g(b)) }
 
@@ -5307,9 +4128,6 @@ _ => 3 } }
 === predicate_match-d7cdfa01
 fn main() { match { _ => 1
 true => 2 } }
-
-=== predicate_match-e341b321
-fn main() {{ match {{ {arms} }} }}
 
 === provisions-8aff2468
 
@@ -5404,10 +4222,6 @@ fn h(n: Int) -> Int { n }
 fn g() -> Int { let _ = ({ f(1)! }, 1)
  1 }
 
-=== recovery-65ce6a2c
-fn h(n: Int) -> Int {{ n }}
-fn g() -> Int {{ {body} }}
-
 === recovery-84ffb3a6
 error A
 error B(n: Int)
@@ -5422,16 +4236,6 @@ fn f(n: Int) -> Result<Int, A | B | C> {
 }
 fn h(n: Int) -> Int { n }
 fn g() -> Int { h({ f(1)! }) }
-
-=== recovery-861b7d54
-,
-    );
-}
-
-#[test]
-fn only_a_block_that_fills_the_parentheses_captures() {
-    // The failure leaves each of these, so `g` has to declare it.
-    for body in [
 
 === recovery-8b0f2208
 error A
@@ -5475,17 +4279,6 @@ Err(_) => 0
 }
 
 === recovery-905dd69c
-error A
-error B(n: Int)
-error C
-fn f(n: Int) -> Result<Int, A | B | C> {
-    match n {
-        0 => A
-        1 => B(1)
-        2 => C
-        _ => n
-    }
-}
 fn g() -> Int { ({ 1 }) + 1 }
 
 === recovery-9577db56
@@ -5601,27 +4394,10 @@ Err(e) => e
 
 === recovery-c51ace98
 error A
-error B(n: Int)
-error C
-fn f(n: Int) -> Result<Int, A | B | C> {
-    match n {
-        0 => A
-        1 => B(1)
-        2 => C
-        _ => n
-    }
-}
 fn s() -> Result<Result<Int, A>, Never> { Ok(Ok(1)) }
 fn g() -> Int { match s() {
  Ok(Ok(v)) => v
  } }
-
-=== recovery-d3d46855
-fn g(n: Int) -> {result} {{
-    match f(n) {{
-{arms}
-    }}
-}}
 
 === recovery-d7e4ecb3
 error A

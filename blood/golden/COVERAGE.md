@@ -5,8 +5,8 @@ Every file with a `#[test]` in the Rust workspace, which is gone (`crates/` at `
 - **recorded**: the programs are in `golden/programs/` or the repository, and `tools/golden.py` checks what the port says about them: the
   tree with every span, the text of `check --types`, signatures, the artifact (completions and evidence included), the contract, bindings,
   the formatted text, and the runs. The programs and the calls of the runtime's tests were taken from a trace of the whole Rust test run, so
-  each call has its arguments, answers and limits. Those with the runtime's own API also run with a collection at every safe point and a
-  budget of 7 steps.
+  each call has its arguments, answers and limits. Copies of programs that are recorded elsewhere, and text in the trace that is no
+  program, are left out. Those with the runtime's own API also run with a collection at every safe point and a budget of 7 steps.
 - a `*_tests.blood` file: the same assertions there.
 - **elsewhere**: another part of the port, with its own tests: the command (`blood/cli`), Wasm (`blood/wasm`), the journal
   (`blood/journal`), the conformance runner (`blood/conformance`). Not judged here beyond the names of its tests.

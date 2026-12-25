@@ -57,16 +57,6 @@ contract 57105fde48ff
 bindings 256c7af25c63 4b70d2ed27f9 60e0a2d7fba1
 > {"call":"main","args":[]}
 < {"int":"12"} 12
-=== graph-0a863ea4
-parse aa755a3cee94
-check: rejected
-:2:17: error[private-member]: hidden is private to module lib
-format 4bc5cfb0c852
-=== graph-0edb8a38
-parse b1bb5c555779
-check: rejected
-:2:23: error[unknown-name]: NegativeExponent is not declared or imported in module graph-0edb8a38 (it is declared in std/int)
-format eea1096480e8
 === graph-1be797e1
 parse 725bfdf2566f
 check: verified
@@ -92,32 +82,6 @@ contract e171cf25d6ef
 bindings fca243f79169 c25f7949b4ca 85c61c8bbf28
 > {"call":"main","args":[]}
 < {"int":"7"} 7
-=== graph-1d3eeec6
-parse 19fbae98a270
-check: rejected
-:1:8: error[unresolved-module]: cannot resolve module opt: no file telos-modules/opt.telos
-:2:8: error[unresolved-module]: cannot resolve module bad: no file telos-modules/bad.telos
-format b03a1bfb4d79
-=== graph-1ecb50d0
-parse c9558730c5ef 525c245a8d16
-check: verified
-  unwrap_or: fn(Int, Int) -> Int
-signatures e5136ac24049
-format 1c99b7ca8f39
-artifact v5 601 9ae03c266fe0
-contract f216901aa020
-bindings 69fd5770270c 94f65784c255 54767a00c014
-> {"call":"unwrap_or","args":[{"int":"3"},{"int":"0"}]}
-< {"int":"99"} 99
-> {"call":"unwrap_or","args":[{"int":"0"},{"int":"1"}]}
-< {"int":"99"} 99
-> {"call":"unwrap_or","args":[{"int":"1"},{"int":"12"}]}
-< {"int":"99"} 99
-=== graph-255f29f8
-parse 020c3f3deadd
-check: rejected
-telos-modules/graph-255f29f8/lib.telos:1:13: error[syntax]: Expected ident but found '1'
-format 0432064cf232
 === graph-2ae7f657
 parse 16bf12541873
 check: rejected
@@ -135,56 +99,11 @@ contract 57105fde48ff
 bindings 256c7af25c63 4b70d2ed27f9 60e0a2d7fba1
 > {"call":"main","args":[]}
 < {"int":"12"} 12
-=== graph-2e57f5de
-parse 15b840906fac
-check: verified
-  a.One: a.One for a.Counter
-  main: fn() -> Int
-  b.next: fn() -> Int
-signatures 58e26d64aeee
-format ccd51451d1a7
-artifact v5 844 394d2cbd7d40
-contract 1e5ce3778592
-bindings 6a41c69dc71e 587c8229a738 3bd21a81306d
-> {"call":"main","args":[],"grant":["Counter@b"]}
-< {"suspended":{"args":[],"effect":"Counter@b","op":"Next"}}
-> {"resume":{"int":"0"}}
-< {"int":"0"} 0
-> {"call":"main","args":[],"grant":["Counter@b"]}
-< {"suspended":{"args":[],"effect":"Counter@b","op":"Next"}}
-> {"cancel":true}
-< {"cancelled":true}
-=== graph-2eba2a86
-parse daa89729eec2
-check: verified
-  local.CountingFrom: local.CountingFrom(Int) for counters.Counter
-  main: fn() -> (Int, Int)
-  counters.pair: fn() -> (Int, Int)
-signatures fd345a564468
-format same
-artifact v5 1068 31233e3598ef
-contract 46e28c0e6d93
-bindings 115d6540969e dec67427a40b ea0470ca0a85
-> {"call":"main","args":[]}
-< {"tuple":[{"int":"10"},{"int":"11"}]} (10, 11)
 === graph-31a61d51
 parse b7ae4b2a5bb1
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module nowhere: no file telos-modules/nowhere.telos
 format 4fd95e677f35
-=== graph-33986511
-parse f9e871437bc3
-check: rejected
-:1:8: error[unresolved-module]: cannot resolve module std/nothing: std/nothing is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 407 characters d5d0f03c9fe6
-format b4ef412dbbfd
-=== graph-36483f24
-parse 0daeca954d5a
-check: rejected
-telos-modules/graph-36483f24/lib.telos:1:19: error[type-mismatch]: f returns: expected Int, found String
-  lib.f: fn() -> Int
-  main: fn() -> Int
-signatures 6e71cd19a146
-format 92cc46b5aa08
 === graph-3f2e31dd
 parse 805c9e4d96f7
 check: verified
@@ -247,11 +166,6 @@ contract 46e28c0e6d93
 bindings 115d6540969e dec67427a40b ea0470ca0a85
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
-=== graph-534512e4
-parse c6377b68054b
-check: rejected
-:1:8: error[unresolved-module]: cannot resolve module std/extra: std/extra is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, std/di... 403 characters 6d6ca4f6afcc
-format 621e8bac9687
 === graph-5537b9f8
 parse ecea79dd421a
 check: rejected
@@ -286,9 +200,6 @@ contract 2a1633671eaf
 bindings 34cc171784de 9a064059893f 52246df55ef4
 > {"call":"main","args":[]}
 < {"string":"hi!!"} \"hi!!\"
-=== graph-5812d924
-check: rejected
-:1:2: error[syntax]: Unexpected character ';'
 === graph-5d3d93dd
 parse 5ae86c6f0fb6
 check: verified
@@ -302,11 +213,6 @@ contract d49fced291d0
 bindings 5e87f0f9d2f0 3c3cb8d2554d f53b63277d34
 > {"call":"main","args":[]}
 < {"string":"Secret"} \"Secret\"
-=== graph-600568d9
-parse f798f463da44
-check: rejected
-:1:30: error[private-member]: clamp_low is private to module util/numbers
-format 3be2e5af8f61
 === graph-60bcce79
 parse d5478cbacf27
 check: verified
@@ -348,11 +254,6 @@ parse 6b4ca14a2719
 check: rejected
 :2:17: error[unknown-member]: module lib has no member nope
 format 09071f09fcd8
-=== graph-71dd55cc
-parse 50727e44a7ca
-check: rejected
-telos-modules/graph-71dd55cc/b.telos:1:8: error[import-cycle]: import cycle: a -> b -> a
-format bf4e0fb297ef
 === graph-7abd8bad
 parse 973a102647bd
 check: rejected
@@ -363,17 +264,6 @@ parse ae4bf50e511e
 check: rejected
 :1:11: error[duplicate-binding]: f is bound twice in this module
 format 8f97cc145411
-=== graph-85f5659d
-parse 7eb1a13875db 88be52f15c76
-check: verified
-  x: fn() -> Int
-signatures 3784a8f8d2b0
-format 84f30d2d99a2
-artifact v5 532 27825be9d763
-contract 267055669b2d
-bindings b142ee77973b 5fb63fdd1a6e 9b2682f5deb9
-> {"call":"x","args":[]}
-< {"int":"1"} 1
 === graph-89758533
 parse 9d0878d508cc
 check: verified
@@ -388,37 +278,11 @@ contract 291bc9db0e8b
 bindings b403a5c2bcc1 1fe69763bba7 83162357cc7f
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"echo"},{"string":"missing"}]} (\"echo\", \"missing\")
-=== graph-8a2f31d8
-parse 861017d03f74
-check: verified
-  lib.hidden: fn() -> Int
-  main: fn() -> Int
-  lib.shown: fn() -> Int
-signatures 45116f51f839
-format 73114d5a339b
-artifact v5 667 6b923c683c26
-contract 7f2159734d81
-bindings fd95a6149093 406e517a84d5 df3d690c7d4b
-> {"call":"main","args":[]}
-< {"int":"1"} 1
 === graph-8b083692
 parse d30edf4f0937
 check: rejected
 :1:13: error[private-member]: hidden is private to module lib
 format d28a9afc734a
-=== graph-8b29ab8c
-parse 597bf61d7e41
-check: verified
-  local.CountingFrom: local.CountingFrom(Int) for counters.Counter
-  main: fn() -> (Int, Int)
-  counters.pair: fn() -> (Int, Int)
-signatures fd345a564468
-format 9fc55929d7a3
-artifact v5 1065 51881fd8c809
-contract 46e28c0e6d93
-bindings 115d6540969e dec67427a40b ea0470ca0a85
-> {"call":"main","args":[]}
-< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
 === graph-8e98adc1
 parse 55af41ed8353
 check: verified
@@ -435,14 +299,6 @@ contract 09f5c556e98b
 bindings 2628b392076b eb859eda3b79 a256de87a94c
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"-1"},{"int":"0"}]} (-1, 0)
-=== graph-a93a7079
-check: rejected
-:1:8: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)
-=== graph-adf1cc6e
-parse 66862fd13072
-check: rejected
-:1:8: error[unresolved-module]: cannot resolve module main: no file telos-modules/main.telos
-format 8d83ebdb37a4
 === graph-b3a43bf2
 parse 14b8e663089a
 check: verified
@@ -474,9 +330,6 @@ parse 1ff1e14fc697
 check: rejected
 :2:13: error[opaque-type]: UserId is opaque: only module users constructs or matches it
 format f19ad0e76cb8
-=== graph-d20a88f3
-check: rejected
-:9:1: error[syntax]: Unexpected character '#'
 === graph-d2823d3c
 parse dba983672a94
 check: verified
@@ -490,12 +343,6 @@ contract c2ff4fc585d5
 bindings ec7122778c6a 5cf2a6f66e2a 33d7df9c22e0
 > {"call":"main","args":[]}
 < {"string":"ada"} \"ada\"
-=== graph-d4f6ce44
-parse 31d02c9e72be
-check: rejected
-telos-modules/graph-d4f6ce44/a/entry.telos:1:8: error[unresolved-module]: cannot resolve module helper: no file telos-modules/graph-d4f6ce44/helper.telos
-telos-modules/graph-d4f6ce44/b/entry.telos:1:8: error[unresolved-module]: cannot resolve module helper: no file telos-modules/graph-d4f6ce44/helper.telos
-format ce7a10e1d2e8
 === graph-d77b5090
 parse 997327164c4e
 check: verified
@@ -508,11 +355,6 @@ contract 57105fde48ff
 bindings 256c7af25c63 4b70d2ed27f9 60e0a2d7fba1
 > {"call":"main","args":[]}
 < {"int":"12"} 12
-=== graph-dad231ea
-parse 9e65f7eed908
-check: rejected
-:2:8: error[unresolved-module]: cannot resolve module counters/local: no file telos-modules/graph-dad231ea/counters/local.telos
-format same
 === graph-ddfbe581
 parse 2443438c98c8
 check: rejected
@@ -548,11 +390,6 @@ parse f88842700111
 check: rejected
 :2:13: error[unknown-name]: Circle is not declared or imported in module main (it is declared in shapes)
 format c667a978bb09
-=== graph-e50185b0
-parse 8710fe7b8aee
-check: rejected
-:2:21: error[private-member]: clamp_low is private to module util/numbers
-format 09d197f1c77b
 === graph-e6e5f283
 parse d3ececa10785
 check: rejected
@@ -594,20 +431,6 @@ check: rejected
   and 6 imported 49919d0749ca
 signatures d1e587e954b8
 format 48745a763a75
-=== graph-e984783e
-parse 09b194413f4b aeb526c76c71
-check: verified
-  helper: fn() -> Int
-  main: fn() -> Int
-signatures 7ca4af6d093a
-format 8a6662746840
-artifact v5 604 b0e7d823b4d7
-contract 9a85041c5c83
-bindings 74739e62736e c3ed6424d94b 4d304751a765
-> {"call":"helper","args":[]}
-< {"int":"1"} 1
-> {"call":"main","args":[]}
-< {"int":"2"} 2
 === graph-eaaaa1a0
 parse 5615b7b35d39
 check: verified
@@ -627,27 +450,6 @@ parse f17dabe22d76
 check: rejected
 :2:11: error[duplicate-binding]: f is bound twice in this module
 format 34896ed7d40f
-=== graph-eef31426
-parse 0a1283429617
-check: verified
-  numbers.bounded: fn(Int, Int) -> Result<Int, numbers.TooBig>
-  numbers.clamp_low: fn(Int) -> Int
-  numbers.double: fn(Int) -> Int
-  main: fn() -> Int
-  numbers.max: fn(Int, Int) -> Int
-signatures d331e4f73e87
-format 36b903573741
-artifact v5 612 e7f9fa066a75
-contract 8b8792b3bb5e
-bindings 38d761819c97 8a8c4927ba66 761141b2cf3f
-> {"call":"main","args":[]}
-< {"int":"1"} 1
-=== graph-efda9f32
-parse bcffd9070efb
-check: rejected
-:1:8: error[unresolved-module]: cannot resolve module secrets: no file telos-modules/secrets.telos
-:2:8: error[unresolved-module]: cannot resolve module keys: no file telos-modules/keys.telos
-format 0500c014c6d0
 === graph-f0a96fab
 parse 1494328c9976
 check: rejected
@@ -848,9 +650,6 @@ bindings bc547c42b361 2419730831f5 eddc924e5d9e
 < {"suspended":true,"waiting":[[10,"0 Log.Ev",[{"string":"close"}]]]}
 > {"answer":10,"with":"unit"}
 < {"int":"4"} 4
-=== link-0de38e3f
-check: rejected
-:1:13: error[syntax]: Unexpected character ';'
 === link-1ace052b
 parse 2a0edc5bb883
 check: rejected
@@ -931,11 +730,6 @@ bindings 296a7949cefe d46deceb300d 0d207f49654b
 < {"int":"0"} 0
 > {"call":"shadow","args":[{"int":"1"}]}
 < {"int":"1"} 1
-=== link-5ff3c21d
-parse 634cac570070
-check: rejected
-:1:8: error[unresolved-module]: cannot resolve module lib: no file telos-modules/lib.telos
-format 0cbe1b550aec
 === link-608327a3
 parse 97f10d093429
 check: verified
@@ -963,9 +757,6 @@ bindings 9ac4ef027fbe 5d3bd7b653fd 01ad2921f3da
 < {"suspended":{"args":[],"effect":"Counter@counters","op":"Next"}}
 > {"cancel":true}
 < {"cancelled":true}
-=== link-6d69fdf3
-check: rejected
-:1:2: error[syntax]: Unexpected character ';'
 === link-83f9d3b0
 parse 72bdae3283e7
 check: verified

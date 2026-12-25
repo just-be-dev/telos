@@ -570,6 +570,78 @@ bindings f3c6ec6d00b6 b901c63d1f4f 9b1ecb797c5a
 < {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
 > {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
 < {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}}]} (Err(BankError), Err(NotAuthenticated))
+> {"call":"attempt","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"auth_failure_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"ok":"unit"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}},{"ok":"unit"},{"err":{"error":{"fields":[],"name":"BankError"}}}]} (Err(BankError), Ok((1, 12)), Ok(()), Err(BankError))
+> {"call":"auth_failure_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"locked_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"err":{"error":{"name":"NotAuthenticated","fields":[]}}}}
+< {"suspended":{"args":[],"effect":"ATM","op":"Logout"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"6"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"12"},{"int":"3"}]}}}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"7"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"0"},{"int":"1"}]}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"NotAuthenticated"}}},{"ok":{"tuple":[{"int":"12"},{"int":"3"}]}},{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int"... 274 characters 8394f013c21c
+> {"call":"locked_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"ATM","op":"Withdraw"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"Bank","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"nested_flow","args":[],"grant":["ATM","Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"nested_flow","args":[],"grant":["ATM","Bank"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"refused_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"refused_flow","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"BankError"}}} Err(BankError)
+> {"call":"session","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"1234"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
+< {"suspended":{"args":[{"int":"50"}],"effect":"ATM","op":"Withdraw"}}
+> {"resume":{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"BankError"}}},{"ok":{"tuple":[{"int":"1"},{"int":"12"}]}}]} (Err(BankError), Ok((1, 12)))
+> {"call":"wrong_pin","args":[],"grant":["ATM"]}
+< {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
+> {"cancel":true}
+< {"cancelled":true}
 === conformance/cases/machines/dispatch.telos
 parse 5c9c60c66116 7cad5363555e
 check: verified
@@ -2271,6 +2343,18 @@ bindings 3b6aaa86e8df 0c25a4a433eb b15f6d5fa84d
 < {"tuple":[{"int":"0"},{"int":"1"},{"int":"2"}]} (0, 1, 2)
 > {"call":"side","args":[{"variant":{"family":"All","tag":"Left","fields":[]}}]}
 < {"failed":{"code":"host","kind":"host","message":"No constructor Left in All","span":null}}
+> {"call":"side","args":[{"variant":{"family":"Pair","tag":"Left","fields":[]}}]}
+< {"int":"1"} 1
+> {"call":"side","args":[{"variant":{"family":"Pair","tag":"Right","fields":[]}}]}
+< {"int":"2"} 2
+> {"call":"side","args":[{"variant":{"family":"Pair","tag":"Neither","fields":[]}}]}
+< {"int":"3"} 3
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Text","fields":[{"string":"ab"}]}}]}
+< {"int":"1"} 1
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Number","fields":[{"int":"0"}]}}]}
+< {"int":"0"} 0
+> {"call":"weight","args":[{"variant":{"family":"Answer","tag":"Nothing","fields":[]}}]}
+< {"int":"0"} 0
 === conformance/extensions/cases/declarations/doubled-alternative-bar.telos
 check: rejected
 :1:17: error[syntax]: Expected upper but found '|'
@@ -5402,6 +5486,10 @@ bindings f0edd440b12a 24f563a3d8bd 10cf24ebf046
 < {"suspended":{"args":[{"string":"inbox"}],"effect":"Wait","op":"Receive"}}
 > {"resume":{"string":"late"}}
 < {"variant":{"family":"Next","fields":[{"string":"late"}],"tag":"Received"}} Received(\"late\")
+> {"begin":"main","args":[],"grant":["Wait"]}
+< {"suspended":true,"waiting":[[0,"0 Wait.Receive",[{"string":"inbox"}]],[1,"0 Wait.Sleep",[{"int":"5"}]]]}
+> {"answer":0,"with":{"string":"hi"}}
+< {"variant":{"family":"Next","fields":[{"string":"hi"}],"tag":"Received"}} {"withdrawn":[[1,"0 Wait.Sleep",[{"int":"5"}]]]} Received(\"hi\")
 === conformance/extensions/pending/control/recursion-limit.telos
 parse 6744108c1e7b f616fd088b8e
 check: verified

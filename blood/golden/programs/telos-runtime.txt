@@ -1,15 +1,4 @@
 Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in the text's SHA-1.
-=== builtins-e9b72711
- => var.fields().first(),
-        _ => None,
-    }
-}
-
-/// The payload of `Ok(x)`, if `v` is one.
-fn ok_payload(v: &Value) -> Option<&Value> {
-    match v {
-        Value::Variant(var) if v.is_result() && var.tag() == 
-
 === checkers-dfb2dcae
 // Checkers (American / English draughts) for two players at one terminal.
 //
@@ -539,84 +528,6 @@ fn main() {
 }
 
 
-=== cleanup-70c8c72b
-
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Question -> Int
-error Boom
-error Closing
-
-fn open(acq: String, rel: String, body) {
-    bracket(fn { Log.Ev(acq) }, fn(_) { Log.Ev(rel) }, body)
-}
-
-impl Abort for Ask {
-    Question, resume => 0
-}
-
-fn waiting() {
-    open("acq a", "rel a", fn(_) { open("acq b", "rel b", fn(_) { Ask.Question }) })
-}
-
-fn releasing() {
-    open("acq a", "rel a", fn(_) { 1 })
-}
-
-fn release_fails_after_failure() {
-    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { Boom })
-}
-
-fn release_fails_after_success() {
-    bracket(fn { 0 }, fn(_) { Closing }, fn(_) { 7 })
-}
-
-fn nest(n: Int) {
-    n == 0 ? { Ask.Question } ?? { bracket(fn { n }, fn(_) { () }, fn(_) { nest(n - 1) }) }
-}
-
-fn deep_discard(n: Int) {
-    nest(n) given Abort()
-}
-
-fn go(k: Int, on_release) {
-    k == 0 ? { Ask.Question } ?? {
-        bracket(fn { k }, fn(_) { on_release() }, fn(_) { go(k - 1, on_release) })
-    }
-}
-
-fn down(n: Int) -> Int {
-    1 + down(n + 1)
-}
-
-fn limited() {
-    open("acq a", "rel a", fn(_) { down(0) })
-}
-
-fn divides() {
-    open("acq a", "rel a", fn(_) { 1 / 0 })
-}
-
-fn release_defects_too() {
-    bracket(fn { 0 }, fn(_) { down(0) }, fn(_) { 1 / 0 })
-}
-
-impl Fails for Ask {
-    Question, resume => 1 / 0
-}
-
-fn clause_defect() {
-    open("acq a", "rel a", fn(_) { Ask.Question }) given Fails()
-}
-
-fn count_releases(n: Int) {
-    mut released = 0
-    let r = go(n, fn { released = released + 1 }) given Abort()
-    (r, released)
-}
-
-
 === cleanup_typed-a4c6d506
 
 effect Log =
@@ -696,23 +607,6 @@ fn count_releases(n: Int) {
 }
 
 
-=== corpus-0062e08e
-
-effect Choose =
-    | Value -> Int
-
-impl AddOne for Choose {
-    Value, resume => {
-        let answer = resume(10)
-        answer + 1
-    }
-}
-
-fn main() -> Int {
-    Choose.Value * 2 given AddOne
-}
-
-
 === corpus-02800e55
 fn main() {
   mut x = 1
@@ -781,14 +675,6 @@ fn main() { 1 }
 === corpus-0c96face
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Seeded(a: Int, b: Int) for Counter {
   let base = a * b
   mut n = base
@@ -983,21 +869,6 @@ fn main() {
   (g, h(10))
 }
 
-=== corpus-36d931bb
-
-effect Directory =
-    | Find(id: Int) -> String
-
-impl MockDirectory for Directory {
-    Find(42) => "alice"
-    Find(_) => "nobody"
-}
-
-fn main() -> (String, String) {
-    (Directory.Find(42), Directory.Find(7)) given MockDirectory
-}
-
-
 === corpus-3b5a3c4d
 fn main() { true && 1 }
 
@@ -1023,14 +894,6 @@ fn main() { ((Counter.Next, Counter.Next) given Trace) given CountingFrom(1) }
 === corpus-3d405170
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 error Stop
 impl Failing for Counter {
   Next, resume => Stop
@@ -1254,9 +1117,6 @@ fn main() { f(_, _)(1) }
 === corpus-6842ab63
 fn main() { (1 == 1, "a" != "b", (1, "x") == (1, "x"), () == (), true == false) }
 
-=== corpus-68f942f6
-error internal 
-
 === corpus-6aa6b45a
 
 effect Grade =
@@ -1278,44 +1138,6 @@ fn main() {
     }
     (Grade.Of(70), Grade.Of(10), label(Ok("x"))) given Grading()
 }
-
-
-=== corpus-6b76945e
-error NotAuthenticated
-
-effect ATM =
-    | Authenticate(pin: String) -> Result<Unit, BankError>
-    | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
-    | Logout -> Unit
-
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
-
-    initial Locked
-
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
-    }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
-}
-
-fn session() {
-    ATM.Authenticate("1234")!
-    let receipt = ATM.Withdraw(50)!
-    ATM.Logout
-    receipt
-}
-
-fn main() { (session() given Atm()) given bank(connection) }
 
 
 === corpus-6cf7bb46
@@ -1370,9 +1192,6 @@ error E
 fn h() { let e = Err(E)
  7 }
 fn main() { h() }
-
-=== corpus-7c7d5658
-error requirements 
 
 === corpus-7d0028a2
 fn main() { (1, (2), ()) }
@@ -1443,22 +1262,6 @@ fn main() {
 === corpus-88f25e7a
 fn main() { fn(x) { x } }
 
-=== corpus-8bca0046
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-fn main() {
-  let r = { c } given CountingFrom(0) as c
-  1 given r
-}
-
 === corpus-8cd37c10
 fn main() { (1, -2, "a\"b\n", true, (), (3, (4, 5))) }
 
@@ -1475,12 +1278,6 @@ fn main() { 1 |> (mk()) }
 
 === corpus-90623930
 fn main() { a ? { 1 }
-}
-
-=== corpus-91933b89
-fn main() {
-  let x = 1
-  x = 2
 }
 
 === corpus-924087ea
@@ -1541,11 +1338,6 @@ fn main() {
   let bound = Log.Info(_)
   ((info("a"), bound("b"), info) given Count, info, Log)
 }
-
-=== corpus-9e69a520
-fn f() { 1 }
-fn f() { 2 }
-fn main() { f() }
 
 === corpus-9e954263
 error E(a: Int)
@@ -1660,20 +1452,9 @@ impl Ones for Only {
 }
 fn main() { (Only.Get(1), Only.Get(2)) given Ones }
 
-=== corpus-aefa7bb6
-error runtime 5:5 "Unknown constructor Some in a pattern"
-
 === corpus-b01b60cc
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Later for Counter {
   Next, resume => {
     let k = resume
@@ -1785,14 +1566,6 @@ fn main() {
 === corpus-c19f8758
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 fn main() { Counter.Prev }
 
 === corpus-c1f49204
@@ -1839,9 +1612,6 @@ fn main() { f(_) }
 
 === corpus-c54686c0
 fn main() { (1, fn { 2 }) != (1, 2) }
-
-=== corpus-c603647e
-error host 
 
 === corpus-c794f6c8
 fn f(a, b) { (a, b) }
@@ -1972,14 +1742,6 @@ fn main() { false || 1 }
 === corpus-ddbd678c
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Twice for Counter {
   Next, resume => {
     let a = resume(1)
@@ -2019,14 +1781,6 @@ fn main() {
 === corpus-e4dd2fe7
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Stop for Counter {
   Next, resume => 0
 }
@@ -2062,19 +1816,6 @@ error NotFound(name: String)
 fn find(n) { n == 0 ? { NotFound("zero") } ?? { n } }
 fn main() { (find(0), find(3)) }
 
-=== corpus-e86a4d8e
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-fn main() { 1 given 2 }
-
 === corpus-eb64144a
 error E
 fn f() { fn { E } }
@@ -2083,14 +1824,6 @@ fn main() { (f(), f()()) }
 === corpus-eb90bb01
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Fixed(value: Int) for Counter {
   Next, resume => resume(value)
 }
@@ -2135,14 +1868,6 @@ fn main() { (check(2), check(3), twice(2), twice(1), Err(Odd(3)) == Err(Odd(3)))
 === corpus-fa0d3539
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Grab for Counter {
   Next, resume => resume
 }
@@ -2176,176 +1901,6 @@ fn main() {
   (r, t)
 }
 
-=== corpus-ffffe40d
-// grammar-only
-// Machines (spec 6.5): the prototype interpreter does not implement them yet.
-error BankError
-error NotAuthenticated
-error IllegalMove(reason: String)
-error GameOver
-error InProgress
-
-effect ATM =
-    | Authenticate(pin: String) -> Result<Unit, BankError>
-    | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
-    | Logout -> Unit
-
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
-
-    initial Locked
-
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
-    }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
-}
-
-fn session() {
-    ATM.Authenticate("1234")!
-    let receipt = ATM.Withdraw(50)!
-    ATM.Logout
-    receipt
-}
-
-fn main() { (session() given Atm()) given bank(connection) }
-
-effect Game =
-    | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
-    | Resign -> Unit
-    | Winner -> Result<Player, InProgress>
-
-machine GameMachine for Game {
-    state =
-        | Choosing(player: Player)
-        | Jumping(player: Player, piece: Square)
-        | Over(winner: Player)
-
-    initial Choosing(Black)
-
-    Choosing(player), Move(from, to) => {
-        check_move(player, None, from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Jumping(player, piece), Move(from, to) => {
-        check_move(player, Some(piece), from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Over(_), Move(_, _) => GameOver
-
-    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
-    Over(winner), Resign => Over(winner)
-
-    Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => InProgress
-}
-
-// Setup statements between `state` and `initial`, and a requires row.
-machine Ledger(limit: Int) for Account requires { Clock, Audit } {
-    state = Int
-
-    let opening = Clock.Now
-    mut checks = 0
-    (opening, limit)
-
-    initial 0
-
-    balance, Deposit(amount) => balance + amount
-    balance, Balance => (balance, balance)
-}
-
-// Inline effect: the machine declares `Toggle` itself.
-machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
-
-    state =
-        | Off
-        | On
-
-    initial Off
-
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
-}
-
-// A live reference shared through `as`.
-fn shared() {
-    let a = ATM.Logout given Atm() as machine_ref
-    ATM.Logout given machine_ref
-}
-
-// Grouped clauses, aliases and mixed layouts.
-machine Grouped for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
-
-    initial Locked
-
-    Locked, Authenticate(pin) => Authenticated(Bank.Authenticate(pin)!)
-    Authenticated(account) as s {
-        Withdraw(amount) => (s, Bank.Withdraw(account, amount)!)
-        Logout => Locked
-    }
-    (Locked | Authenticated(_)) as s, Authenticate(_) => s
-    Locked as s {
-        Withdraw(_) => NotAuthenticated
-        Logout => s
-    }
-    Over(winner) as s, Winner => (s, winner)
-    Choosing(p) | Jumping(p, _) as s, Resign => s
-}
-
-fn aliases(x) {
-    match x {
-        Some(Pair(a, b) as p) => p
-        1 | 2 as n => n
-        (1 | 2) as n => n
-        _ as other => other
-    }
-}
-
-impl Handler for ATM {
-    Withdraw(amount as a) => a
-    Logout => 1
-}
-
-effect G =
-    | Op(m: Int) -> Unit
-    | Winner -> Unit
-
-// Aliases in arguments and on `_`/parenthesised or-patterns; not on operation heads.
-machine Wild for G {
-    state = | A | B
-    initial A
-    A, Op(Money(n) as m) => A
-    A {
-        Op(_ as x) => A
-    }
-    (A | B) as e, Winner => e
-    A as e | B as e, Winner => e
-}
-
-
 === doc-62bd171b
 fn add(a, b) { a + b }
 fn main() { 1 |> add(2) }
@@ -2369,14 +1924,6 @@ fn repeat(n, acc) { n == 0 ? { acc } ?? { repeat(n - 1, acc + (Counter.Next give
 
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Fixed(value: Int) for Counter {
             Next, resume => resume(value) + 0
          }
@@ -2385,49 +1932,15 @@ impl Fixed(value: Int) for Counter {
 
 === effects-1ad8e144
 
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 effect Ask =
             | Who -> { name: String, age: Int }
             | Any -> { name: String, ..R }
          fn main() { (Ask.Who, Ask.Any) }
 
-=== effects-1b1426a1
-{CHURN}
-         impl Churny for Counter {{
-            Next, resume => {{
-                churn(50000)
-                resume(1)
-            }}
-         }}
-         fn main() {{
-            {{
-                let a = 5
-                let g = fn {{ a }}
-                Counter.Next + g()
-            }} given Churny
-         }}
-
 === effects-2f40f7a0
 
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 impl Fixed(value: Int) for Counter {
             Next, resume => resume(value) + 0
          }
@@ -2452,42 +1965,10 @@ fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
 
          fn main() { (Counter.Next, churn(50000), Counter.Next) given CountingFrom(3) }
 
-=== effects-50988128
-
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-fn main() {
-            {
-                let a = Counter.Next
-                let middle = (Counter.Next, first.Next, second.Next) given CountingFrom(50) as second
-                (a, middle, Counter.Next)
-            } given CountingFrom(10) as first
-         }
-
-=== effects-593a1bfc
-{CHURN}
-         fn main() {{ (Counter.Next, churn(50000), Counter.Next) given counting_from(3) }}
-
 === effects-71a7f689
 
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 
 fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
  churn(n - 1) } }
@@ -2630,16 +2111,6 @@ effect Ask =
 
 === effects-ebdffb66
 
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 effect Ask =
             | Get(n: Int) -> Int
          fn main() { Ask.Get(1) + Ask.Get(2) * 10 }
@@ -2664,20 +2135,6 @@ impl Relay for Counter {
          }
          fn nest(n) { n == 0 ? { Counter.Next } ?? { nest(n - 1) given Relay() } }
          fn main() { (nest(100000) given Stop, nest(1000) given CountingFrom(0)) }
-
-=== effects-ff4fae5f
-{CHURN}
-         effect Ask =
-            | Get -> Int
-         fn main() {{
-            {{
-                let a = Counter.Next
-                churn(30000)
-                let b = Ask.Get
-                churn(30000)
-                (a, b, Counter.Next)
-            }} given counting_from(7)
-         }}
 
 === eval-158113a5
 fn build(n, acc) { n == 0 ? { acc } ?? { build(n - 1, (n, acc)) } }
@@ -2848,200 +2305,6 @@ fn build(n: Int, acc: Nest) -> Nest { n == 0 ? { acc } ?? { build(n - 1, Pair(n,
 fn main() { build(300000, End) == build(300000, End) }
 
 
-=== eval_typed-96ca6f3b
-fn sum(items) { mut t = 0
- for x in items { x < 0 ? { continue }
- t = t + x }
- t }
-fn first_big(items) { for x in items { x > 9 ? { return Some(x) } }
- None }
-fn count() { mut i = 0
- while i < 100000 { i = i + 1 }
- i }
-fn find() { loop { break 42 } }
-fn greet(name: String) { "hi {name}, \{ok}" }
-fn nums() { (7 / 2, -7 / 2, -7 % 2, 7 % -2, 1.5 * 2.0, 1.0 / 4.0) }
-fn zero(n) { 1 / n }
-fn fzero() { 1.0 / 0.0 }
-fn mapped() { List.map([1, 2, 3], fn(x) { x * 10 }) }
-fn early() { boundary(fn(exit) { List.each([1, 2, 3], fn(x) { x == 2 ? { exit(x) } })
- 0 }) }
-fn big() { 100000000000000000000 / 3 }
-fn sums() { (sum([1, -5, 2, 3]), first_big([1, 12, 30]), first_big([1])) }
-
-=== fast-3952e33a
-machine call: builtin {b:?}
-
-=== fast-47e3c5f8
-machine call: closure
-
-=== fast-84f519d3
-machine call: handle
-
-=== fast-8bb5b634
-machine call: partial
-
-=== fast-907885bb
-machine call: global closure
-
-=== fast-91814ef7
-),
-                _ => {}
-            }
-        }
-        for name in scan.names.iter().chain(&scan.lambda_names) {
-            if names.iter().any(|(n, _)| n == name) {
-                continue;
-            }
-            if let Some(l) = self.local(name) {
-                names.push((Rc::clone(&l.name), l.reg));
-            }
-        }
-        Ok(names.into_boxed_slice())
-    }
-
-    fn loop_(
-        &mut self,
-        node: NodeId,
-        kind: &LoopNode,
-        body: NodeId,
-        dst: Reg,
-    ) -> Result<(), Reject> {
-        let res = self.alloc()?;
-        let saved = (self.locals.len(), self.next);
-        match kind {
-            LoopNode::Loop => {
-                let top = self.here();
-                self.loops.push(LoopCtx {
-                    res,
-                    breaks: Vec::new(),
-                    cont: Some(top),
-                    conts: Vec::new(),
-                });
-                self.discard(body)?;
-                self.emit(Op::Jump { to: top });
-                self.end_loop(None)?;
-            }
-            // Rotated: the test once before the first iteration and then at the
-            // bottom of each, as often and in the same order as at the top.
-            LoopNode::While(cond) if self.compares(*cond) => {
-                let exit = self.cond(*cond, node)?;
-                let top = self.here();
-                self.loops.push(LoopCtx { res, breaks: Vec::new(), cont: None, conts: Vec::new() });
-                self.discard(body)?;
-                let test = self.here();
-                if let Some(l) = self.loops.last_mut() {
-                    l.cont = Some(test);
-                }
-                self.loop_test(*cond, top)?;
-                self.end_loop(Some(exit))?;
-            }
-            LoopNode::While(cond) => {
-                let top = self.here();
-                let exit = self.cond(*cond, node)?;
-                self.loops.push(LoopCtx {
-                    res,
-                    breaks: Vec::new(),
-                    cont: Some(top),
-                    conts: Vec::new(),
-                });
-                self.discard(body)?;
-                self.emit(Op::Jump { to: top });
-                self.end_loop(Some(exit))?;
-            }
-            LoopNode::For { binder, items, traversal: None } => {
-                let src = self.alloc()?;
-                self.expr(*items, src, CAP_NO)?;
-                let slot = self.alloc_n(3)?;
-                self.emit(Op::ForStart { slot, src, node });
-                let top = self.here();
-                let item = self.alloc()?;
-                let exit = self.emit(Op::ForNext { slot, dst: item, to: 0 });
-                self.loops.push(LoopCtx {
-                    res,
-                    breaks: Vec::new(),
-                    cont: Some(top),
-                    conts: Vec::new(),
-                });
-                self.binder(binder, item, node)?;
-                self.discard(body)?;
-                self.emit(Op::Jump { to: top });
-                self.end_loop(Some(exit))?;
-            }
-            LoopNode::For { binder, items, traversal: Some((start, next)) } => {
-                let source = self.alloc()?;
-                self.expr(*items, source, CAP_NO)?;
-                self.locals.push(Local {
-                    name: TRAVERSAL_SOURCE.into(),
-                    reg: source,
-                    mutable: false,
-                    may_err: false,
-                });
-                let state = self.alloc()?;
-                self.expr(*start, state, CAP_NO)?;
-                self.locals.push(Local {
-                    name: TRAVERSAL_STATE.into(),
-                    reg: state,
-                    mutable: false,
-                    may_err: false,
-                });
-                let top = self.here();
-                let answer = self.alloc()?;
-                self.expr(*next, answer, CAP_NO)?;
-                let item = self.alloc()?;
-                let exit = self.emit(Op::Stepped { src: answer, item, state, to: 0, node });
-                self.loops.push(LoopCtx {
-                    res,
-                    breaks: Vec::new(),
-                    cont: Some(top),
-                    conts: Vec::new(),
-                });
-                self.binder(binder, item, node)?;
-                self.discard(body)?;
-                self.emit(Op::Jump { to: top });
-                self.end_loop(Some(exit))?;
-            }
-        }
-        self.restore(saved);
-        self.emit(Op::Move { dst, src: res });
-        Ok(())
-    }
-
-    /// Bind a `for` binder to the item in `item`.
-    fn binder(&mut self, binder: &Pat, item: Reg, node: NodeId) -> Result<(), Reject> {
-        match binder {
-            Pat::Wild => {}
-            Pat::Bind(name) => self.locals.push(Local {
-                name: Rc::clone(name),
-                reg: item,
-                mutable: false,
-                may_err: true,
-            }),
-            pattern => {
-                let mut names = Vec::new();
-                pattern.names(&mut names);
-                let mut binds = Vec::new();
-                for n in names {
-                    let r = self.alloc()?;
-                    binds.push((Rc::clone(&n), r));
-                    self.locals.push(Local { name: n, reg: r, mutable: false, may_err: true });
-                }
-                let aux = self
-                    .aux(Aux::Bind { names: binds.into_boxed_slice(), at: PatAt::For { node } });
-                self.emit(Op::Bind { src: item, aux });
-            }
-        }
-        Ok(())
-    }
-
-    /// Close the innermost loop: the normal exit (from `exit`) yields `()`, `break`
-    /// jumps past it with its value.
-    fn end_loop(&mut self, exit: Option<usize>) -> Result<(), Reject> {
-        let l = self.loops.pop().ok_or(
-
-=== fast-e90d2579
-machine call: othe
-
 === fast_path-00080fdb
 fn f(n) { match n {
  x ?> x => 1
@@ -3117,26 +2380,6 @@ fn main(n: Int) -> Int { f(n) }
 fn f(o) { o ?? 9 }
 fn main() { (f(Some(1)), f(None)) }
 
-=== fast_path-0b71510e
-effect Log =
-    | Ev(n: Int) -> Int
-fn work(k: Int) -> Int requires Log {
-    mut t = 0
-    mut i = 0
-    while i < 4 {
-        t = t + Log.Ev(k * 10 + i) * k
-        i = i + 1
-    }
-    t
-}
-fn main() -> Int requires Log {
-    Task.scope(fn {
-        let a = Task.Fork(fn { work(1) })
-        let b = Task.Fork(fn { work(2) })
-        work(3) + a.Join + b.Join
-    })
-}
-
 === fast_path-0b9a21fe
 effect Log =
     | Ev(n: Int) -> Int
@@ -3202,9 +2445,6 @@ fn main() { (f(Some((1, Some(2)))), f(Some((3, None))), f(None)) }
 fn g(a) { a }
 fn main() { g(1, 2, 3) }
 
-=== fast_path-1b5ee459
-fn main() { false || 3 }
-
 === fast_path-1dcd047f
 fn f(n: Int, xs: List<Int>) -> Int { n == 0 ? { 0 } ?? { let g = fn { n }
  g() + f(n - 1, xs) } }
@@ -3249,13 +2489,6 @@ impl Dividing for Div {
     }
 }
 fn main() -> Int { (Div.By(5) + Div.By(0)) given Dividing() }
-
-=== fast_path-25cd7720
-effect Ask =
-    | Get -> Int
-fn main() -> Int requires Ask { mut t = 0
- for i in 1..5 { t = t + Ask.Get() * i }
- t }
 
 === fast_path-288381fe
 fn main() { let x = 7
@@ -3360,14 +2593,6 @@ fn main(n: Int) -> Int requires Ask { f(n) }
 === fast_path-40ce95ef
 fn x(p) { p.x }
 fn main() { (x({ x: 1 }), x({ a: 0, x: 2 }), x({ a: 0, b: 0, x: 3, z: 9 }), x({ x: 4, y: 5 })) }
-
-=== fast_path-41e971d8
-effect Log =
-    | Ev(n: Int) -> Int
-fn body(a: Int) -> Int requires Log { mut t = a
- for i in 1..3 { t = t + Log.Ev(i * 10) }
- t }
-fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, body) }
 
 === fast_path-43c1b6b1
 fn main() { let x = 7
@@ -3485,14 +2710,6 @@ fn f(n: Int) -> Int requires Ask { n == 0 ? { Ask.Get(0) } ?? { let g = fn { n }
  a + b + g() } }
 fn main(n: Int) -> Int requires Ask { f(n) }
 
-=== fast_path-699ef6bd
-effect Log =
-    | Ev(n: Int) -> Int
-fn body(a: Int) -> Int requires Log { mut t = a
- for i in 1..3 { t = t + Log.Ev(i * 10) }
- t / 0 }
-fn main() -> Int requires Log { bracket(fn { Log.Ev(1) }, fn(_) { Log.Ev(2) }, body) }
-
 === fast_path-6bb464e1
 fn main() { let n = 3
  mut r = { a: fn(u) { u }, b: fn(u) { n } }
@@ -3597,17 +2814,6 @@ fn f(v) { match v {
  (a, b) => a * b
  } }
 fn main() { (f((1, 5)), f((7, 1)), f((3, 4))) }
-
-=== fast_path-86841c87
-effect Log =
-    | Ev(n: Int) -> Int
-fn g(n: Int) -> Int requires Log { mut t = 0
- mut i = 0
- while i < n { t = t + Log.Ev(i)
- i = i + 1 }
- t / 0 }
-fn main() -> Int requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })
- g(5) + a.Join }) }
 
 === fast_path-874d8ed4
 error Oops
@@ -3819,11 +3025,6 @@ fn main() { mut t = 0
  t = t + x }
  t }
 
-=== fast_path-c4931c3e
-fn main() { let a = DEEPTUP
- let b = DEEPTUP
- (a == b, a != (0, 0), Some(a) == Some(b)) }
-
 === fast_path-c502c09b
 fn mk(n) { fn(x) { x + n } }
 fn main() { let f = mk(10)
@@ -3838,10 +3039,6 @@ fn main() { mut ps = [(1, 2), (3, 4)]
 === fast_path-c6631cd7
 fn s(n: Int, a: Int) -> Int { n == 0 ? { a } ?? { s(n - 1, a + n) } }
 fn main() -> Int { s(200000, 9223372036854775000) }
-
-=== fast_path-cbd19bdb
-fn x(p) { p.x }
-fn main() { (x({ x: 1 }), x({ y: 2 })) }
 
 === fast_path-cd4cf57d
 error Oops
@@ -3870,10 +3067,6 @@ impl Once for Log {
 }
 fn f() -> Int requires Log { Log.Ev(1) + 1 }
 fn main() -> Int { f() given Once() }
-
-=== fast_path-d4575af5
-fn x(p) { p.x }
-fn main() { (x({ x: 1 }), x(3)) }
 
 === fast_path-d5b1cce7
 fn f(n) { match n {
@@ -3982,14 +3175,6 @@ fn main() { let g = fn { 2 }
 fn count(n, acc) { n == 0 ? { acc } ?? { None ?? count(n - 1, acc + 1) } }
 fn main() { count(200000, 0) }
 
-=== fast_path-e619e3dc
-fn f(v) { match v {
- DEEPPAT => x
- _ => 0
- } }
-fn wrap(v, n) { n == 0 ? { v } ?? { wrap(Some(v), n - 1) } }
-fn main() { (f(wrap(1, 40)), f(wrap(1, 39)), f(Some(1))) }
-
 === fast_path-e6de5be2
 fn c(v) { match v {
  { kind: "pt", x, ..rest } => (x, rest)
@@ -4001,17 +3186,6 @@ fn main() { (c({ kind: "pt", x: 3, y: 4 }), c({ kind: "other" })) }
 fn churn(n, acc) { n == 0 ? { acc } ?? { let f = fn(x) { x + n }
  churn(n - 1, f(acc) - n + 1) } }
 fn main() { churn(30000, 0) }
-
-=== fast_path-e8876a2c
-effect Log =
-    | Ev(n: Int) -> Int
-impl Esc for Log {
-    Ev(n), k => n > 2 ? { n } ?? { k(n) }
-}
-fn f() -> Int requires Log { bracket(fn { 0 }, fn(_) { Log.Ev(100) }, fn(_) { mut i = 0
- loop { i = i + 1
- Log.Ev(i) } }) }
-fn main() -> Int requires Log { f() given Esc() }
 
 === fast_path-e93b70c4
 fn main() { mut n = 0
@@ -4025,13 +3199,6 @@ fn main() { mut n = 0
 fn main() { mut i = 5
  while i < 3 { i = i + 1 }
  i }
-
-=== fast_path-efd30265
-fn main() { mut n = 0
- let bump = fn { n = n + 1 }
- bump()
- bump()
- n }
 
 === fast_path-f7292d80
 fn f(x) { x(1) }
@@ -4057,20 +3224,6 @@ fn f(v) { match v {
  None => (0, None)
  } }
 fn main() { (f(Some(2)), f(None)) }
-
-=== fast_path-fcff32ae
-effect Log =
-    | Ev(n: Int) -> Int
-impl Twice for Log {
-    Ev(n), k => k(n) + k(n + 1)
-}
-fn f() -> Int requires Log { mut t = 0
- for i in 1..2 { t = t + Log.Ev(i) }
- t }
-fn main() -> Int { f() given Twice() }
-
-=== fast_path-fee305c6
-fn main() { (Ok(1), Err(2), Some(3), None, Some(None) == Some(None), Ok(Some(1)) == Ok(Some(1))) }
 
 === fast_path_typed-108ef1ad
 effect Log =
@@ -4102,12 +3255,6 @@ fn g(n: Int) -> Int requires Log { mut t = 0
  t / 0 }
 fn main() -> Result<Int, Never> requires Log { Task.scope(fn { let a = Task.Fork(fn { g(3) })
  g(5) + a.Join }) }
-
-=== fast_path_typed-3912d5c2
-fn main() { let n = 3
- let sq = n * n
- let t = (n, [n])
- "n = {n}, sq = {sq}, t = {sq}" }
 
 === fast_path_typed-3f71dfaf
 effect Log =
@@ -4211,40 +3358,6 @@ fn main() -> Int requires Ask { pick(1) + pick(200) }
 fn x(p) { p.x }
 fn main() { (x({ x: 1 }), x({ x: 2, y: 2 })) }
 
-=== handlers-c86115a4
-,
-                                show(error),
-                                op = decl.name
-                            ),
-                            site,
-                        ));
-                    }
-                    let capture = reinstate(m, k);
-                    m.give_checked(Value::err(error.clone()), capture);
-                    Ok(true)
-                }
-                ClauseKind::Explicit { cell, ctx, .. } => match cell.take() {
-                    Some(k) if has_cleanup(&k) => {
-                        discard(m, k, Next::Fail(error.clone()));
-                        Ok(true)
-                    }
-                    k => {
-                        drop(k);
-                        m.handlers.ctx = ctx;
-                        Ok(false)
-                    }
-                },
-            }
-        }
-    }
-}
-
-/// The object of a member is known.
-fn member(m: &mut Machine, node: NodeId, object: Value) -> Result<(), Diagnostic> {
-    let code = Rc::clone(&m.code);
-    let Node::Handler(HandlerNode::Member { name, construct, .. }) = code.node(node) else {
-        return Err(internal(
-
 === machines-0bded116
 effect E =
             | Get -> Int
@@ -4254,14 +3367,6 @@ effect E =
             n, Get => n
          }
          fn main() { E.Get given M() }
-
-=== machines-151ccd8a
-{CHECKERS}
-        fn scenario() requires Terminal {{
-            mut board = empty_board()
-            {setup}
-            play_game() given game({first}, board)
-        }}
 
 === machines-416e0f86
 error Empty
@@ -4405,10 +3510,6 @@ fn main() -> Int requires Log { mut t = 0
 fn main() { let r = { x: 1, y: 2 }
  r.x + r.y }
 
-=== optimizer-12a58251
-fn main() -> Int { while true { }
- 0 }
-
 === optimizer-13470a17
 fn sq(x: Int) -> Int { x * x }
 fn f(n: Int) -> Int { n == 0 ? { sq(2) } ?? { 1 + f(n - 1) } }
@@ -4417,11 +3518,6 @@ fn main(n: Int) -> Int { f(n) }
 === optimizer-1c50a76b
 fn sq(x: Int) -> Int { x * x }
 fn main() -> Int { sq(3037000500) + sq(sq(3037000500)) }
-
-=== optimizer-1cdc593f
-fn main() { mut i = 10
- while i < 5 { i = i + 1 }
- i }
 
 === optimizer-1fc937b9
 fn sum(n: Int, acc: Int) -> Int { n == 0 ? { acc } ?? { sum(n - 1, acc + n) } }
@@ -4444,10 +3540,6 @@ fn main() { let a = 5
 === optimizer-3212d9fd
 fn both(a: Bool, b: Bool) -> Bool { a && b }
 fn main() -> (Bool, Bool) { (both(true, false), both(true, true)) }
-
-=== optimizer-4a3af48c
-fn main() { let x = 1
- x && true }
 
 === optimizer-4a825b28
 fn main() { let t = (1, 2)
@@ -4486,10 +3578,6 @@ fn main() { let xs = [1, 2, 3]
 fn half(x: Int) -> Int { 10 / x }
 fn main() -> Int { half(5) + half(0) }
 
-=== optimizer-8a6cbd6f
-fn main() { let x = true
- x + 1 }
-
 === optimizer-8d2075b7
 fn sum(n: Int, acc: Int) -> Int { n == 0 ? { acc } ?? { sum(n - 1, acc + n) } }
 fn main() -> Int { sum(1000, 0) }
@@ -4518,10 +3606,6 @@ fn main() { mut t = 0
  t = t * 10 + r.a }
  t }
 
-=== optimizer-a6379149
-fn main() { let x = 1
- x ? { 1 } ?? { 2 } }
-
 === optimizer-ab91e42a
 fn main() { mut i = 0
  while i < 5 { i = i + 1 }
@@ -4548,12 +3632,6 @@ fn main() { let n = 1000
  while i < n { s = s + i * 2
  i = i + 1 }
  s }
-
-=== optimizer-c7eb572c
-fn main() -> Int { let t = true
- mut i = 0
- while t { i = i + 1 }
- i }
 
 === optimizer-c9a8aced
 fn main() { let a = 4611686018427387904
@@ -4999,22 +4077,6 @@ fn main() {
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn main() {
     Task.scope(fn {
@@ -5029,24 +4091,6 @@ fn main() {
 
 === tasks-1710df65
 
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn main() {
     Task.scope(fn(tasks) {
@@ -5063,20 +4107,6 @@ effect Log =
     | Ev(label: String) -> Unit
 effect Ask =
     | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn main() {
     Task.scope(fn {
@@ -5093,21 +4123,6 @@ fn main() {
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 error Boom
 
 effect Store =
@@ -5138,22 +4153,6 @@ fn main() {
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 effect Store =
     | Put(x: Int) -> Unit
@@ -5182,15 +4181,8 @@ fn main() {
 
 === tasks-3d84e960
 
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
 impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
@@ -5199,7 +4191,6 @@ impl CountingFrom(start: Int) for Counter {
         value
     }
 }
-error Boom
 
 fn main() {
     actor(CountingFrom(5), fn {
@@ -5214,15 +4205,8 @@ fn main() {
 
 === tasks-65605756
 
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
 impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
@@ -5231,7 +4215,6 @@ impl CountingFrom(start: Int) for Counter {
         value
     }
 }
-error Boom
 
 fn main() {
     Task.scope(fn(tasks) {
@@ -5243,40 +4226,10 @@ fn main() {
 }
 
 
-=== tasks-691fc232
-{STORE}
-fn main() {{
-    actor(store(), fn {{
-        Task.scope(fn {{
-            let a = Task.Fork(fn {{ Store.Put(1) }})
-            let b = Task.Fork(fn {{ Store.Put(2) }})
-            a.Join
-            b.Join
-            Store.All
-        }})!
-    }})
-}}
-
-
 === tasks-936201eb
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 error Boom
 
 fn main() {
@@ -5292,21 +4245,6 @@ fn main() {
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 error Boom
 
 effect Ignored =
@@ -5326,45 +4264,12 @@ fn main() {
 
 === tasks-b9b5190b
 
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 fn main() { Task.Fork(fn { 1 }) }
 
 === tasks-c444a728
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
 error Boom
 
 fn main() {
@@ -5381,15 +4286,8 @@ fn main() {
 
 === tasks-c86624cb
 
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
 impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
@@ -5398,7 +4296,6 @@ impl CountingFrom(start: Int) for Counter {
         value
     }
 }
-error Boom
 
 fn main() {
     let next = actor(CountingFrom(100), fn {
@@ -5411,24 +4308,8 @@ fn main() {
 
 === tasks-d7b507d4
 
-effect Log =
-    | Ev(label: String) -> Unit
 effect Ask =
     | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn main() {
     Task.scope(fn {
@@ -5440,24 +4321,11 @@ fn main() {
 
 === tasks-db813353
 
-effect Log =
-    | Ev(label: String) -> Unit
 effect Ask =
     | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
 impl Resuming for Ask {
     Get(_), resume => resume(1)
 }
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn kid() {
     Task.scope(fn { Task.Fork(fn { Ask.Get("y") }).Join })
@@ -5467,40 +4335,10 @@ fn run_kid() {
 }
 
 
-=== tasks-e248a4c5
-{STORE}
-fn main() {{
-    actor(store(), fn {{
-        let r = Task.scope(fn {{
-            let a = Task.Fork(fn {{ Store.Put(1) }})
-            let b = Task.Fork(fn {{ Boom }})
-            b.Join!
-        }})
-        (r, Store.All)
-    }})
-}}
-
-
 === tasks-e34a5c17
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 effect Ignored =
     | Nothing -> Unit
@@ -5520,22 +4358,6 @@ fn main() {
 
 effect Log =
     | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn deep(n: Int) -> Int { deep(n + 1) + 1 }
 fn main() {
@@ -5553,15 +4375,8 @@ fn main() {
 
 === tasks-ee424efd
 
-effect Log =
-    | Ev(label: String) -> Unit
-effect Ask =
-    | Get(label: String) -> Int
 effect Counter =
     | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
 impl CountingFrom(start: Int) for Counter {
     mut current = start
     Next => {
@@ -5570,7 +4385,6 @@ impl CountingFrom(start: Int) for Counter {
         value
     }
 }
-error Boom
 
 fn main() {
     {
@@ -5585,24 +4399,8 @@ fn main() {
 
 === tasks-fa46ee66
 
-effect Log =
-    | Ev(label: String) -> Unit
 effect Ask =
     | Get(label: String) -> Int
-effect Counter =
-    | Next -> Int
-impl Resuming for Ask {
-    Get(_), resume => resume(1)
-}
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-error Boom
 
 fn main() {
     Task.scope(fn {
@@ -5625,15 +4423,6 @@ impl CountingFrom(start: Int) for Counter {
         value
     }
 }
-effect Approval =
-    | Wait(n: Int) -> Bool
-effect Tick =
-    | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
-}
 fn early(n) {
             {
                 { Counter.Next + n > 5 ? { return Counter.Next * 1000 }
@@ -5652,23 +4441,6 @@ fn early(n) {
 
 effect Counter =
     | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-effect Approval =
-    | Wait(n: Int) -> Bool
-effect Tick =
-    | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
-}
 impl FirstEven for Counter {
             Next, resume => {
                 mut found = 0
@@ -5701,13 +4473,6 @@ impl CountingFrom(start: Int) for Counter {
 }
 effect Approval =
     | Wait(n: Int) -> Bool
-effect Tick =
-    | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
-}
 fn approve() -> (Int, Int) {
             {
                 mut approved = 0
@@ -5727,25 +4492,6 @@ fn approve() -> (Int, Int) {
 
 === transfers-b2f41e3f
 
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-effect Approval =
-    | Wait(n: Int) -> Bool
-effect Tick =
-    | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
-}
 fn late() {
             let saved = boundary(fn(exit) { exit })
             saved(1)
@@ -5762,15 +4508,6 @@ impl CountingFrom(start: Int) for Counter {
         current = current + 1
         value
     }
-}
-effect Approval =
-    | Wait(n: Int) -> Bool
-effect Tick =
-    | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
 }
 fn broken() {
             {
@@ -5805,18 +4542,6 @@ fn broken() {
 
 === transfers-e94a09f8
 
-effect Counter =
-    | Next -> Int
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-effect Approval =
-    | Wait(n: Int) -> Bool
 effect Tick =
     | Tick -> Int
 machine Ticks for Tick {
@@ -5853,15 +4578,6 @@ impl CountingFrom(start: Int) for Counter {
         value
     }
 }
-effect Approval =
-    | Wait(n: Int) -> Bool
-effect Tick =
-    | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
-}
 impl Exiting(exit) for Counter {
             Next, resume => exit(-1)
          }
@@ -5884,120 +4600,6 @@ impl Exiting(exit) for Counter {
             } given CountingFrom(5)
          }
 
-=== value-2acc7512
-);
-}
-
-/// Push `items` and `close` so that they print in order, separated by `, `.
-fn push_items<'a>(stack: &mut Vec<Piece<'a>>, items: &'a [Value], close: &'static str) {
-    stack.push(Piece::Text(close));
-    for (i, item) in items.iter().enumerate().rev() {
-        stack.push(Piece::Value(item));
-        if i > 0 {
-            stack.push(Piece::Text(
-
-=== value-5f4e9b6f
-);
-            write_json_string(out, text);
-            out.push(')');
-        }
-    }
-}
-
-/// How a float prints and displays (provisional: audit decision P9): Rust's shortest
-/// round-trip form, always with a fraction or exponent (`3.0`, `0.1`, `1e100`).
-#[must_use]
-pub fn format_float(x: f64) -> String {
-    format!(
-
-=== value-75ca17e9
-`, `()`, `(1, 2)`, `Ok(3)`, `NotFound`,
-/// `<fn name>`, `<closure>`, `<partial>`, `<constructor Ok>`.
-#[must_use]
-pub fn format_value(value: &Value) -> String {
-    let mut out = String::new();
-    let mut stack = vec![Piece::Value(value)];
-    while let Some(piece) = stack.pop() {
-        let v = match piece {
-            Piece::Text(t) => {
-                out.push_str(t);
-                continue;
-            }
-            Piece::Label(t) => {
-                out.push_str(t);
-                out.push_str(
-
-=== value-a2aaf698
-));
-        }
-    }
-}
-
-impl fmt::Display for Value {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&format_value(self))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_like_the_reference() {
-        let v = Value::tuple(vec![
-            Value::int(1),
-            Value::str(
-
-=== value-e25abab1
-),
-            Value::Handler(h) => out.push_str(&crate::handlers::format_value(h)),
-        }
-    }
-    out
-}
-
-fn push_range(out: &mut String, r: &IntRange) {
-    out.push_str(&r.first.to_string());
-    out.push_str(
-
-=== value-ee3ce1c9
-');
-}
-
-enum Piece<'a> {
-    Value(&'a Value),
-    Text(&'static str),
-    Label(&'a str),
-}
-
-/// A declaration's name as its module wrote it: a module graph links the names of
-/// imported modules as `name@module` (crate `telos-modules`), and values print
-/// without the suffix.
-/// A name as written: without its module (`map@std/iterate`), and without the `#`
-/// of a prelude constructor no program can write (`#reversed` prints as the call
-/// that builds it, `reversed(1..8)`).
-fn source_name(name: &str) -> &str {
-    let name = name.strip_prefix('#').unwrap_or(name);
-    name.split_once('@').map_or(name, |(written, _)| written)
-}
-
-/// The reference's `formatValue`: `42`, `
-
-=== value-f1feb656
-)`.
-fn format_view(out: &mut String, view: &View) {
-    let stepped = |out: &mut String, range: &IntRange, step: &Int| {
-        out.push_str(
-
-=== value-f6a99d9e
-)
-}
-
-/// Push `items` and a closing `)` so that they print in order, separated by `, `.
-fn push_list<'a>(stack: &mut Vec<Piece<'a>>, items: &'a [Value]) {
-    push_items(stack, items, 
-
 === wait-22f0efca
 
 effect Log =
@@ -6016,163 +4618,6 @@ fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
     Effect<Wait>.Choose([message, timeout])
 }
 fn main() { Effect.perform(Effect<Wait>.Sleep(seconds(2))) }
-
-=== wait-2d9e225b
-
-effect Log =
-    | Ev(label: String) -> Unit
-error Boom
-type Next =
-    | Received(String)
-    | TimedOut
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) {
-        Log.Ev("timeout transform")
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-
-fn main() {
-    Task.scope(fn {
-        let w = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("a"))) })
-        let f = Task.Fork(fn {
-            Log.Ev("fail")
-            Boom
-        })
-        (f.Join!, w.Join)
-    })!
-}
-
-
-=== wait-463bfd93
-
-effect Log =
-    | Ev(label: String) -> Unit
-error Boom
-type Next =
-    | Received(String)
-    | TimedOut
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) {
-        Log.Ev("timeout transform")
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-
-fn main() {
-    let a = Effect<Wait>.Map(Effect<Wait>.Receive("a"), fn(s) { 1 })
-    let b = Effect<Wait>.Map(Effect<Wait>.Receive("b"), fn(s) { 2 })
-    let inner = Effect<Wait>.Map(Effect<Wait>.Choose([a, b]), fn(n) { n * 10 })
-    let late = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(1)), fn(u) { 0 })
-    Effect.perform(Effect<Wait>.Choose([inner, late]))
-}
-
-
-=== wait-85b9694b
-
-effect Log =
-    | Ev(label: String) -> Unit
-error Boom
-type Next =
-    | Received(String)
-    | TimedOut
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) {
-        Log.Ev("timeout transform")
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-
-impl Local for Wait {
-    Sleep(_) => ()
-    Receive(_) => "local"
-}
-fn main() {
-    Effect.perform(next(Effect<Wait>.Receive("a"))) given Local()
-}
-
-
-=== wait-a4b01e50
-
-effect Log =
-    | Ev(label: String) -> Unit
-error Boom
-type Next =
-    | Received(String)
-    | TimedOut
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) {
-        Log.Ev("timeout transform")
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-
-fn main() {
-    Task.scope(fn {
-        let w = Task.Fork(fn { Effect.perform(Effect<Wait>.Choose([])) })
-        let f = Task.Fork(fn { Boom })
-        (f.Join!, w.Join)
-    })!
-}
-
-
-=== wait-d42f07f1
-
-effect Log =
-    | Ev(label: String) -> Unit
-error Boom
-type Next =
-    | Received(String)
-    | TimedOut
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) {
-        Log.Ev("timeout transform")
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-
-fn main() {
-    Task.scope(fn {
-        let a = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("a"))) })
-        let b = Task.Fork(fn { Effect.perform(next(Effect<Wait>.Receive("b"))) })
-        (a.Join, b.Join)
-    })
-}
-
-
-=== wait-d592997c
-
-effect Log =
-    | Ev(label: String) -> Unit
-error Boom
-type Next =
-    | Received(String)
-    | TimedOut
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let delay = Effect<Wait>.Sleep(seconds(5))
-    let timeout = Effect<Wait>.Map(delay, fn(unit) {
-        Log.Ev("timeout transform")
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-fn main() { Effect.perform(next(Effect<Wait>.Receive("inbox"))) }
 
 === wait_pure-54b3c01c
 

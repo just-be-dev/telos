@@ -1,7 +1,4 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
-=== builtins-e9b72711
-check: rejected
-:7:18: error[syntax]: Unexpected character '&'
 === checkers-dfb2dcae
 parse 0929c86d5cd3 d780443879e6
 check: verified
@@ -246,28 +243,6 @@ bindings 319dda0d6c11 543ff54eaab8 38d176a4c3cb
 < {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"clause"}]]]}
 > {"answer":2,"with":"unit","budget":7}
 < {"int":"7"} 7
-=== cleanup-70c8c72b
-parse 5d5c69175b43 a6de73b6d8c6
-check: rejected
-:60:23: error[type-mismatch]: The release of bracket: expected (), found Int
-  Abort: Abort for Ask
-  Fails: Fails for Ask
-  clause_defect: fn() -> Int
-  count_releases: fn(Int) -> (Int, Int)
-  deep_discard: fn(Int) -> Int
-  divides: fn() -> Int
-  down: fn(Int) -> Int
-  go: fn(Int, fn() -> ()) -> Int
-  limited: fn() -> Int
-  nest: fn(Int) -> Int
-  open: fn(String, String, fn(()) -> 'a) -> 'a
-  release_defects_too: fn() -> Int
-  release_fails_after_failure: fn() -> Result<Never, Boom | Closing>
-  release_fails_after_success: fn() -> Result<Int, Closing>
-  releasing: fn() -> Int
-  waiting: fn() -> Int
-signatures 0ff865b7586c
-format 108c62528c04
 === cleanup_typed-a4c6d506
 parse 4cc863117fda e0fcee66b7df
 check: verified
@@ -376,18 +351,6 @@ bindings f44fe31ba3d3 4422297069ba 7e9f2c68e6b5
 < {"cancelled":true}
 > {"answer":0,"with":{"int":"0"},"budget":7}
 < {"refused":"This suspension token was already resumed; a token is one-shot"}
-=== corpus-0062e08e
-parse 161b30d59622 e9389e2c106d
-check: verified
-  AddOne: AddOne for Choose
-  main: fn() -> Int
-signatures 0efa2185f397
-format aec23dbf9cfd
-artifact v5 797 87625aea684c
-contract b6a56cd19b8a
-bindings e7d12d57d60a 8b38ddcace79 223d64e66608
-> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"21"} 21
 === corpus-02800e55
 parse 463305ea9fc6 66021126cfcc
 check: verified
@@ -462,14 +425,13 @@ check: rejected
 signatures 91394ac7d939
 format 1c7e8549640a
 === corpus-0c96face
-parse e8f12dc57eb5 d34acb1d463d
+parse 1637347c62dc 5dadeaff840f
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Seeded: Seeded(Int, Int) for Counter
   main: fn() -> (Int, Int)
-signatures fd1aa382a450
-format 2e88632db212
-artifact v5 943 6eceea89781b
+signatures f8ce89d24d96
+format b8b6914d9f5f
+artifact v5 916 99a6e768a557
 contract b7ae003d33f8
 bindings 0f1a83044c5c c6883e5db70b dfacd6864402
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
@@ -615,18 +577,6 @@ contract 95b37eba9d7f
 bindings refused ac85800c9d83 refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"opaque":"<partial>"},{"int":"9"}]} (<partial>, 9)
-=== corpus-36d931bb
-parse c0d8068b2f95 6b01f3498b21
-check: verified
-  MockDirectory: MockDirectory for Directory
-  main: fn() -> (String, String)
-signatures 6de07a9b76da
-format 31b616a53b1e
-artifact v5 878 e631e7435447
-contract f82151653bc3
-bindings b5c9eef1b263 92d9263f4d4b 61920308e162
-> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
-< {"tuple":[{"string":"alice"},{"string":"nobody"}]} (\"alice\", \"nobody\")
 === corpus-3b5a3c4d
 parse dccd4ffd84af c95fedd2f0c3
 check: rejected
@@ -644,15 +594,14 @@ check: rejected
 signatures 596c6cd12922
 format 6f40a691be01
 === corpus-3d405170
-parse 86fa1394c674 1e6c9370ffc7
+parse 3370f64441e6 a23fde275c79
 check: incomplete
-:13:19: incomplete[unchecked]: A failure in the Next clause with an explicit continuation propagates to the function that installs Failing; that destination is not checked
-  CountingFrom: CountingFrom(Int) for Counter
+:5:19: incomplete[unchecked]: A failure in the Next clause with an explicit continuation propagates to the function that installs Failing; that destination is not checked
   Failing: Failing for Counter
   f: fn() -> Int
   main: fn() -> Int
-signatures 0a0b68a861d8
-format a4735a080095
+signatures e77cf55a087b
+format 9cdd07b7f9d1
 === corpus-3ded1063
 parse de1c2e6bb22f 7a434d236170
 check: verified
@@ -872,9 +821,6 @@ contract bd3f87ff2da4
 bindings ca1b747cfcce d58f8e7b8f27 d5298c61b129
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"bool":true},{"bool":true},{"bool":true},{"bool":true},{"bool":false}]} (true, true, true, true, false)
-=== corpus-68f942f6
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'error'
 === corpus-6aa6b45a
 parse bd3c8d81005e f74a7990b738
 check: verified
@@ -887,23 +833,6 @@ contract 604412151026
 bindings 0f74567638b7 d988952883ea 120642b969c5
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"string":"pass"},{"string":"fail"},{"string":"x"}]} (\"pass\", \"fail\", \"x\")
-=== corpus-6b76945e
-parse 38d6c340b586 15010d2ae5f8
-check: rejected
-:4:7: error[error-type-position]: The error set of a Result names declared errors; BankError is not an error
-:5:7: error[unknown-type]: Unknown type Money
-:5:7: error[unknown-type]: Unknown type Receipt
-:5:7: error[error-type-position]: The error set of a Result names declared errors; BankError is not an error
-:8:1: error[unknown-type]: Unknown type Account
-:16:23: error[unknown-name]: Unknown name Bank
-:20:23: error[unknown-name]: Unknown name Bank
-:35:43: error[unknown-name]: Unknown name bank
-:35:48: error[unknown-name]: Unknown name connection
-  Atm: Atm for ATM
-  main: fn() -> Result<Never, NotAuthenticated>
-  session: fn() -> Result<Never, NotAuthenticated>
-signatures 4b01c15f0db6
-format 47c44d11f5bd
 === corpus-6cf7bb46
 parse 6744399bafa6 818d4111dbf3
 check: verified
@@ -987,9 +916,6 @@ contract 9cd31fe7db33
 bindings 32f56a3a14b9 d6f650e7bbe5 a1a7df9723e0
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"7"} 7
-=== corpus-7c7d5658
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'error'
 === corpus-7d0028a2
 parse cb2abdbd9240 b1e582d79416
 check: verified
@@ -1095,14 +1021,6 @@ contract 4727eef9b701
 bindings refused 24f9759d26df refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"opaque":"<closure>"} <closure>
-=== corpus-8bca0046
-parse e531d21ecd6e 03edd500377e
-check: rejected
-:12:17: error[capture]: The result of this `given` retains `c`, but `c` is valid only inside its installation `given ... as c` (§6.3)
-  CountingFrom: CountingFrom(Int) for Counter
-  main: fn() -> Int
-signatures 6168ece38810
-format 3147cd02abc8
 === corpus-8cd37c10
 parse 29f451adc310 c256c1eec191
 check: verified
@@ -1145,13 +1063,6 @@ check: rejected
   main: fn() -> Int?
 signatures 62559a559785
 format a7be23326063
-=== corpus-91933b89
-parse 76d83238c6ed 2ec364ef4515
-check: rejected
-:3:3: error[immutable-assign]: Cannot assign to immutable binding x
-  main: fn() -> ()
-signatures 4d0667c34071
-format d2c366cf2537
 === corpus-924087ea
 parse 4f1ce69778c5 b97a1dab7415
 check: verified
@@ -1238,14 +1149,6 @@ contract de9253c6b230
 bindings refused bc05a937a79a refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"tuple":[{"int":"1"},{"int":"1"},{"opaque":"<op constructor Log.Info>"}]},{"opaque":"<op constructor Log.Info>"},{"opaque":"<effect Log>"}]} ((1, 1, <op constructor Log.Info>), <op constructor Log.Info>, <effect Log>)
-=== corpus-9e69a520
-parse e033004945f0 616d9d788504
-check: rejected
-:2:1: error[duplicate-declaration]: Duplicate declaration f
-  f: fn() -> Int
-  main: fn() -> Int
-signatures 2e1548a3a711
-format 589336b8d8fd
 === corpus-9e954263
 parse e5f87642f432 6337d04c031b
 check: rejected
@@ -1452,18 +1355,14 @@ contract 7541724abf45
 bindings 041aa8f86820 d3317aae83bb 9c6325ec85ea
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"failed":{"code":"no-clause","kind":"runtime","message":"No clause of impl Ones matched <op Only.Get(2)>","span":[108,109]}}
-=== corpus-aefa7bb6
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'error'
 === corpus-b01b60cc
-parse 55e2bdd3dac7 440666541f0e
+parse a3015a4b7d2b a09297cf520c
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Later: Later for Counter
   main: fn() -> Int
-signatures 996db88b8e3a
-format ecfbbaef85b4
-artifact v5 805 d2a750ec26aa
+signatures 8fb96c38ee04
+format 927064b98f3f
+artifact v5 784 f6744bc97f0a
 contract fb59c56ca1ae
 bindings 98b825f0dce4 028ce479abcc 4e3ecc0bcf23
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
@@ -1548,13 +1447,12 @@ bindings b65063f1732d a3669a00a10c b80b963fb205
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"string":"one"},{"int":"2"}]} (\"one\", 2)
 === corpus-c19f8758
-parse a538ebd5225b c454fbd76541
+parse f0435ff26a19 4e08dca86d9d
 check: rejected
-:11:21: error[unknown-operation]: Counter has no operation Prev
-  CountingFrom: CountingFrom(Int) for Counter
+:3:21: error[unknown-operation]: Counter has no operation Prev
   main: fn() -> Never
-signatures 410c22cc62a1
-format a6a333834086
+signatures 2bbc282ff05f
+format 1278bc1d629d
 === corpus-c1f49204
 parse 1140e7eb26a6 79d8e95cc664
 check: rejected
@@ -1603,9 +1501,6 @@ check: rejected
   main: fn() -> Bool
 signatures e62d4b30a3e0
 format d49afa17559f
-=== corpus-c603647e
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found 'error'
 === corpus-c794f6c8
 parse 14ca24a7a7c3 96a49410765d
 check: verified
@@ -1758,14 +1653,13 @@ check: rejected
 signatures e62d4b30a3e0
 format 60b229395438
 === corpus-ddbd678c
-parse 1fcbabd10108 880a420bae45
+parse 79f016979271 1f79e1b33c30
 check: rejected
-:14:19: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
-  CountingFrom: CountingFrom(Int) for Counter
+:6:19: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
   Twice: Twice for Counter
   main: fn() -> Int
-signatures 9dbbe40f1108
-format 58d4ff4c79b3
+signatures e8775b38c1a0
+format 1e3949eb54fd
 === corpus-de5a2f5f
 parse 9076a175e184 c80184e140b8
 check: verified
@@ -1806,14 +1700,13 @@ bindings 19f925bbc180 34e65f1ac8dd ba8e88d8a16b
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"-2"} -2
 === corpus-e4dd2fe7
-parse d2610227e3f3 abc82db63010
+parse 10860afb0536 720ad3512d0c
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Stop: Stop for Counter
   main: fn() -> Int
-signatures a33744357095
-format 35fdb5b83c5e
-artifact v5 752 70bdbbd0e98c
+signatures e17555c83612
+format e70174fd45f5
+artifact v5 727 d57309885f99
 contract 6967192d2586
 bindings 75773c829c36 bb62a40bfcea 4c676326a182
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
@@ -1858,14 +1751,6 @@ contract a3030771af21
 bindings 0ef8e18ed2d1 0a9a9c3965ba abf30ab72e53
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"err":{"error":{"fields":[{"string":"zero"}],"name":"NotFound"}}},{"ok":{"int":"3"}}]} (Err(NotFound(\"zero\")), Ok(3))
-=== corpus-e86a4d8e
-parse 7c4593d8aca6 ef274e53c4e6
-check: rejected
-:11:21: error[handler]: given expects a configured implementation or live reference, got Int
-  CountingFrom: CountingFrom(Int) for Counter
-  main: fn() -> Int
-signatures 6168ece38810
-format bfc7ad903aa0
 === corpus-eb64144a
 parse 9c96f7560844 70d002eb6569
 check: verified
@@ -1879,14 +1764,13 @@ bindings refused 0972ce999510 refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"opaque":"<closure>"},{"err":{"error":{"fields":[],"name":"E"}}}]} (<closure>, Err(E))
 === corpus-eb90bb01
-parse 4c33b4646508 c7f42ba00208
+parse 43ec46b62409 48da0b2dfe5c
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Fixed: Fixed(Int) for Counter
   main: fn() -> (Int, Int)
-signatures 78170eb04ab5
-format 7f6114deb432
-artifact v5 802 77f775524278
+signatures 9f1eaa42cfe0
+format ea0b70107a21
+artifact v5 779 b896caf195c8
 contract ed39cd1441b6
 bindings a034718bcaa2 d0f42cdaf331 bca3a024b282
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
@@ -1948,16 +1832,15 @@ bindings 9eb513a18844 e52c7ea24419 eec5b32da42f
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"ok":{"int":"12"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"bool":true}]} (Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)
 === corpus-fa0d3539
-parse 1e78305b9ffd 52f1465f5741
+parse 0a3a1972c39f e3fc9fb77ce7
 check: rejected
-:12:19: error[type-mismatch]: The Next clause: a value would need an infinite type
-:12:19: error[affine]: The answer of this clause retains the continuation `resume` beyond its clause; a continuation may only be resumed or discarded there (§7)
-:16:8: error[not-callable]: Int is not callable
-  CountingFrom: CountingFrom(Int) for Counter
+:4:19: error[type-mismatch]: The Next clause: a value would need an infinite type
+:4:19: error[affine]: The answer of this clause retains the continuation `resume` beyond its clause; a continuation may only be resumed or discarded there (§7)
+:8:8: error[not-callable]: Int is not callable
   Grab: Grab for Counter
   main: fn() -> (Int, ?unchecked)
-signatures 7d6bb4f81bc4
-format 040f01bc856a
+signatures 310447e439e5
+format 912a5ff7af28
 === corpus-fa0e2c1b
 parse b5ef533057b3 5aa4f54c5eff
 check: verified
@@ -1999,53 +1882,6 @@ contract 56d80320da92
 bindings a7fa109af9df 69846db7a2eb c0cf5d2f4030
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"tuple":[{"int":"1"},{"int":"5"},{"int":"4"}]},{"int":"1234"}]} ((1, 5, 4), 1234)
-=== corpus-ffffe40d
-parse b11aaf1963b1 ce544dae0de3
-check: rejected
-:11:7: error[unknown-type]: Unknown type Money
-:11:7: error[unknown-type]: Unknown type Receipt
-:14:1: error[unknown-type]: Unknown type Account
-:22:23: error[unknown-name]: Unknown name Bank
-:26:23: error[unknown-name]: Unknown name Bank
-:41:43: error[unknown-name]: Unknown name bank
-:41:48: error[unknown-name]: Unknown name connection
-:44:7: error[unknown-type]: Unknown type Square
-:46:7: error[unknown-type]: Unknown type Player
-:48:1: error[unknown-type]: Unknown type Player
-:48:1: error[unknown-type]: Unknown type Square
-:54:22: error[unknown-name]: Unknown name Black
-:57:9: error[unknown-name]: Unknown name check_move
-:58:15: error[unknown-name]: Unknown name apply_move
-:59:13: error[pattern]: Unknown constructor Again in a pattern
-:59:42: error[unknown-name]: Unknown name at
-:60:13: error[pattern]: Unknown constructor Ended in a pattern
-:60:31: error[unknown-name]: Unknown name opponent
-:64:9: error[unknown-name]: Unknown name check_move
-:65:15: error[unknown-name]: Unknown name apply_move
-:66:13: error[pattern]: Unknown constructor Again in a pattern
-:66:42: error[unknown-name]: Unknown name at
-:67:13: error[pattern]: Unknown constructor Ended in a pattern
-:67:31: error[unknown-name]: Unknown name opponent
-:72:59: error[unknown-name]: Unknown name opponent
-:80:1: error[unknown-effect]: machine Ledger is for unknown effect Account
-:80:51: error[requirements]: requires names Clock, which is not an effect
-:80:58: error[requirements]: requires names Audit, which is not an effect
-:83:19: error[unknown-name]: Unknown name Clock
-:114:22: error[unknown-name]: Unknown name machine_ref
-and 14 more f32e8583c4aa
-  Atm: Atm for ATM
-  GameMachine: GameMachine for Game
-  Grouped: Grouped for ATM
-  Handler: Handler for ATM
-  Ledger: Ledger(Int) for Account
-  Toggle: Toggle for Toggle
-  Wild: Wild for G
-  aliases: fn('a?) -> 'a?
-  main: fn() -> Result<Never, BankError | NotAuthenticated>
-  session: fn() -> Result<Never, BankError | NotAuthenticated>
-  shared: fn() -> ()
-signatures 2ae2ef259715
-format 297df64bf233
 === doc-62bd171b
 parse 01b75bb55884 afe30005b791
 check: verified
@@ -2074,46 +1910,40 @@ bindings 2fdb44ab97ee 5a8fe27204c9 3bca6d20e579
 > {"begin":"main","args":[],"grant":[],"scopes":20000}
 < {"int":"5000050000"} 5000050000
 === effects-0ff6a0e7
-parse ef82a29d811a ccda645a4207
+parse 50c1263e991a 0aaef686ffa2
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Fixed: Fixed(Int) for Counter
   main: fn() -> Int
   sum: fn(Int) -> Int
-signatures 768f480ba183
-format 76bc30a9a1bb
-artifact v5 961 d48ec963e7d8
+signatures 4ba9e8abb0f7
+format 16e789c9a993
+artifact v5 944 1c8386bf4ccf
 contract c5c35673303f
 bindings e595944ed169 8c8f535c98ef 680d11cebde0
 > {"call":"main","args":[]}
 < {"int":"200000"} 200000
 === effects-1ad8e144
-parse 24f50e2d3c32 7de53100de47
+parse cf29839d185e 3f3b3f364e97
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   main: fn() -> ({ age: Int, name: String }, { name: String, ..'a })
-signatures 835a12951d5e
-format 27b5e46fd198
-artifact v5 763 2fc9d26ae6a4
+signatures 153d8a0f73ce
+format bf453df3ea4c
+artifact v5 700 307446a7b56d
 contract 9ab3ba23c535
 bindings refused a4d1543f8f07 refused
 > {"begin":"main","args":[],"grant":["Ask"],"collect":true,"budget":7}
 < {"suspended":true,"waiting":[[0,"0 Ask.Who",[]]]}
 > {"answer":0,"with":{"int":"1"},"budget":7}
 < {"refused":"Expected a record for answer to Ask.Who, got 1"}
-=== effects-1b1426a1
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === effects-2f40f7a0
-parse c0df4835acdc 65c0727d3684
+parse 3f72377fdf6d efdf6e89390e
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Fixed: Fixed(Int) for Counter
   main: fn() -> Int
   sum: fn(Int) -> Int
-signatures 768f480ba183
-format c0c9c59703e5
-artifact v5 962 f53539730f84
+signatures 4ba9e8abb0f7
+format 2830d9c12ddb
+artifact v5 945 8d5a25b96118
 contract 626f6c49dc90
 bindings 49f63340de6c ebad5aed2006 0a864b837dc6
 > {"call":"main","args":[]}
@@ -2133,31 +1963,15 @@ contract 06662b75d176
 bindings 6ee8b80d3b52 ef821b02dfe3 1ddb2ad81043
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"3"},{"int":"0"},{"int":"4"}]} (3, 0, 4)
-=== effects-50988128
-parse 1449cbaf9a3e 9e47fd2d50c4
-check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  main: fn() -> (Int, (Int, Int, Int), Int)
-signatures a641e7e23ef3
-format 8d8e058e75e1
-artifact v5 1086 86850f85b56c
-contract 12d2221d2f70
-bindings 0b1001c7fe8f b191569ae19c 84d1f23f700f
-> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
-< {"tuple":[{"int":"10"},{"tuple":[{"int":"50"},{"int":"11"},{"int":"51"}]},{"int":"12"}]} (10, (50, 11, 51), 12)
-=== effects-593a1bfc
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === effects-71a7f689
-parse 19b86d2e043a b5c3e0d5a5e1
+parse 59f508d417e6 7888d3583ae1
 check: verified
   Churny: Churny for Counter
-  CountingFrom: CountingFrom(Int) for Counter
   churn: fn(Int) -> Int
   main: fn() -> Int
-signatures bbd523f8d257
-format 4287df345072
-artifact v5 1031 aeb516c1a8bb
+signatures a817ebf6e6b2
+format c34548c2860a
+artifact v5 999 899d6e636bd7
 contract 5d0853db6b2f
 bindings 68b22170ccdd 3e43bede399a c80b7d32d6fa
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
@@ -2267,13 +2081,12 @@ bindings 4cea34a1b104 8107dc9b9ce5 91b55d4c9bfc
 > {"answer":0,"with":{"int":"100"}}
 < {"int":"105"} 105
 === effects-ebdffb66
-parse 295c82680ca1 b0e69fd06f44
+parse 268394696a40 680d3c0a0594
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   main: fn() -> Int
-signatures e1596df08ca8
-format 46e672d74db5
-artifact v5 753 2e6f36ca62e6
+signatures df7aeb88e873
+format eeb3e1b599c1
+artifact v5 680 fb41c7d262bd
 contract e1044e1ab68a
 bindings efe62dddad76 e16b98f9e14d 112e3d5885d4
 > {"begin":"main","args":[],"grant":["Ask"],"collect":true,"budget":7}
@@ -2301,9 +2114,6 @@ contract 7a0f2037e203
 bindings 6936814fb4fc 2f36955355a7 a822f814745d
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"0"},{"int":"1000"}]} (0, 1000)
-=== effects-ff4fae5f
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === eval-158113a5
 parse 9249614a2750 0b891f5fb54f
 check: rejected
@@ -2364,7 +2174,7 @@ check: verified
   zero: fn(Int) -> Int
 signatures f76a05d7b53a
 format dc3749df993e
-artifact v5 2928 c249c3aa7709
+artifact v5 2928 dff6644ff580
 contract 417bd56688b7
 bindings 88b357cc2222 b8cf3b91b15a dc5f890ad0ec
 > {"call":"big","args":[]}
@@ -2389,6 +2199,24 @@ bindings 88b357cc2222 b8cf3b91b15a dc5f890ad0ec
 < {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[372,373]}}
 > {"call":"zero","args":[{"int":"1"}]}
 < {"int":"1"} 1
+> {"begin":"sums","args":[],"grant":[],"collect":true,"budget":7}
+< {"tuple":[{"int":"6"},{"variant":{"family":"Option","fields":[{"int":"12"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (6, Some(12), None)
+> {"begin":"count","args":[],"grant":[],"collect":true,"budget":7}
+< {"int":"100000"} 100000
+> {"begin":"find","args":[],"grant":[],"collect":true,"budget":7}
+< {"int":"42"} 42
+> {"begin":"nums","args":[],"grant":[],"collect":true,"budget":7}
+< {"tuple":[{"int":"3"},{"int":"-3"},{"int":"-1"},{"int":"1"},{"float":"3.0"},{"float":"0.25"}]} (3, -3, -1, 1, 3.0, 0.25)
+> {"begin":"zero","args":[{"int":"0"}],"grant":[],"collect":true,"budget":7}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[372,373]}}
+> {"begin":"fzero","args":[],"grant":[],"collect":true,"budget":7}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[395,396]}}
+> {"begin":"mapped","args":[],"grant":[],"collect":true,"budget":7}
+< {"list":[{"int":"10"},{"int":"20"},{"int":"30"}]} [10, 20, 30]
+> {"begin":"early","args":[],"grant":[],"collect":true,"budget":7}
+< {"int":"2"} 2
+> {"begin":"big","args":[],"grant":[],"collect":true,"budget":7}
+< {"int":"33333333333333333333"} 33333333333333333333
 === eval-61fc3a57
 parse dd360fd09ee6 5ebb211a389e
 check: verified
@@ -2582,67 +2410,6 @@ contract e63dee435c3f
 bindings d62e9f3c432e f51fcaefca7d 594c3e600314
 > {"call":"main","args":[]}
 < {"bool":true} true
-=== eval_typed-96ca6f3b
-parse f20f3b66e14c 16597ad77a83
-check: verified
-  big: fn() -> Int
-  count: fn() -> Int
-  early: fn() -> Int
-  find: fn() -> Int
-  first_big: fn('a) -> Int?
-  fzero: fn() -> Float
-  greet: fn(String) -> String
-  mapped: fn() -> List<Int>
-  nums: fn() -> (Int, Int, Int, Int, Float, Float)
-  sum: fn('a) -> Int
-  sums: fn() -> (Int, Int?, Int?)
-  zero: fn(Int) -> Int
-signatures c07fc25985fe
-format cb6ba358e7cf
-artifact v5 2674 efeda34b11e0
-contract 78b96146aba3
-bindings c59c157d99eb dab822590976 9da4f2e2c7a5
-> {"begin":"sums","args":[],"grant":[],"collect":true,"budget":7}
-< {"tuple":[{"int":"6"},{"variant":{"family":"Option","fields":[{"int":"12"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (6, Some(12), None)
-> {"begin":"count","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"100000"} 100000
-> {"begin":"find","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"42"} 42
-> {"begin":"greet","args":[{"string":"ann"}],"grant":[],"collect":true,"budget":7}
-< {"string":"hi ann, {ok}"} \"hi ann, {ok}\"
-> {"begin":"nums","args":[],"grant":[],"collect":true,"budget":7}
-< {"tuple":[{"int":"3"},{"int":"-3"},{"int":"-1"},{"int":"1"},{"float":"3.0"},{"float":"0.25"}]} (3, -3, -1, 1, 3.0, 0.25)
-> {"begin":"zero","args":[{"int":"0"}],"grant":[],"collect":true,"budget":7}
-< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[380,381]}}
-> {"begin":"fzero","args":[],"grant":[],"collect":true,"budget":7}
-< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[403,404]}}
-> {"begin":"mapped","args":[],"grant":[],"collect":true,"budget":7}
-< {"list":[{"int":"10"},{"int":"20"},{"int":"30"}]} [10, 20, 30]
-> {"begin":"early","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"2"} 2
-> {"begin":"big","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"33333333333333333333"} 33333333333333333333
-=== fast-3952e33a
-check: rejected
-:1:13: error[syntax]: Expected { but found ':'
-=== fast-47e3c5f8
-check: rejected
-:1:13: error[syntax]: Expected { but found ':'
-=== fast-84f519d3
-check: rejected
-:1:13: error[syntax]: Expected { but found ':'
-=== fast-8bb5b634
-check: rejected
-:1:13: error[syntax]: Expected { but found ':'
-=== fast-907885bb
-check: rejected
-:1:13: error[syntax]: Expected { but found ':'
-=== fast-91814ef7
-check: rejected
-:5:45: error[syntax]: Unexpected character '&'
-=== fast-e90d2579
-check: rejected
-:1:13: error[syntax]: Expected { but found ':'
 === fast_path-00080fdb
 parse 18ad3240c28b 0f3cace4bbd4
 check: rejected
@@ -2759,14 +2526,6 @@ contract 6351f6c7c0b6
 bindings 698dc20ad3de 8e897c82e6ba b10a6657b758
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"1"},{"int":"9"}]} (1, 9)
-=== fast_path-0b71510e
-parse de101266c9a1 b86176dae80f
-check: rejected
-:12:31: error[type-mismatch]: main returns: expected Int, found Result<Int, Never>
-  main: fn() -> Int
-  work: fn(Int) -> Int
-signatures a21174b6ae6c
-format 2b56c940679f
 === fast_path-0b9a21fe
 parse 1e142d6a4eb7 978a7aba1ca8
 check: verified
@@ -2956,13 +2715,6 @@ check: rejected
   main: fn() -> Never
 signatures 6e4b88703dce
 format f3a0b0a591c5
-=== fast_path-1b5ee459
-parse 5bb11237a3ea 57c0f5babf9e
-check: rejected
-:1:22: error[type-mismatch]: || operand: expected Bool, found Int
-  main: fn() -> Bool
-signatures e62d4b30a3e0
-format f18b1bde99f5
 === fast_path-1dcd047f
 parse 489b44e1b0ea 389876e2f2ca
 check: verified
@@ -3018,13 +2770,6 @@ contract 87046b5b6bb9
 bindings 203481bb9eb6 b0493cf61231 fc8d12afb416
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[95,96]}}
-=== fast_path-25cd7720
-parse 12f72a4038dd a6cf8aa7f4fd
-check: rejected
-:4:33: error[not-callable]: Int is not callable
-  main: fn() -> Int
-signatures f5e8705975a7
-format bcfce4464087
 === fast_path-288381fe
 parse 510146b055c3 0982cc6bb4f4
 check: verified
@@ -3330,14 +3075,6 @@ contract 6ee091b050d5
 bindings refused bfea63752a4d refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]} (1, 2, 3, 4)
-=== fast_path-41e971d8
-parse 1f30a6c8771e d0613b638974
-check: rejected
-:6:59: error[type-mismatch]: The release of bracket: expected (), found Int
-  body: fn(Int) -> Int
-  main: fn() -> Int
-signatures 877c31d840a8
-format db1e73845dce
 === fast_path-43c1b6b1
 parse cf34864cb110 a9d3632ce121
 check: verified
@@ -3432,10 +3169,12 @@ check: verified
   main: fn() -> String
 signatures 325b2f91298c
 format a19b5a65654f
-artifact v5 2870 9a421986ec62
+artifact v5 2285 9c0a4b5ff817
 contract 42599b6e6b38
 bindings 1f42b5325057 51e75476da45 5674a6a1dbab
 > {"call":"main","args":[]}
+< {"string":"n = 3, sq = 9, t = (3, [3])"} \"n = 3, sq = 9, t = (3, [3])\"
+> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"string":"n = 3, sq = 9, t = (3, [3])"} \"n = 3, sq = 9, t = (3, [3])\"
 === fast_path-54cc01e8
 parse 94e7d7bba697 829e6628fa03
@@ -3687,14 +3426,6 @@ bindings 3d14f862be35 6e9ceb4545bf 8ed366de0613
 < {"suspended":true,"waiting":[[38,"0 Ask.Get",[{"int":"82"}]]]}
 > {"answer":38,"with":{"int":"83"},"budget":7}
 < {"suspended":true,"waiting":[[39,"0 Ask.Get",[{"int":"81"}]]]}
-=== fast_path-699ef6bd
-parse 54dfd4b54a24 798db806154c
-check: rejected
-:6:59: error[type-mismatch]: The release of bracket: expected (), found Int
-  body: fn(Int) -> Int
-  main: fn() -> Int
-signatures 877c31d840a8
-format d588b01751f4
 === fast_path-6bb464e1
 parse 036fa635189b d5a075cbe39a
 check: verified
@@ -3891,14 +3622,6 @@ contract d8aa7c758f00
 bindings 8981f0d36655 8c1de72d9f2f 59efe07ec9bd
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"5"},{"int":"7"},{"int":"12"}]} (5, 7, 12)
-=== fast_path-86841c87
-parse 4b3f2b885e3e 0461d212ba2b
-check: rejected
-:8:31: error[type-mismatch]: main returns: expected Int, found Result<Int, Never>
-  g: fn(Int) -> Int
-  main: fn() -> Int
-signatures e7d917030bf0
-format d9486438154f
 === fast_path-874d8ed4
 parse 2fae50805e97 848aca0837f8
 check: verified
@@ -4376,14 +4099,6 @@ contract b48ba1dc6e4b
 bindings 15808759bc08 fea79224e1e3 999c278958e3
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"9"} 9
-=== fast_path-c4931c3e
-parse 952e67d583cb b8e4602fbfea
-check: rejected
-:1:21: error[unknown-name]: Unknown name DEEPTUP
-:2:10: error[unknown-name]: Unknown name DEEPTUP
-  main: fn() -> (Bool, Bool, Bool)
-signatures 498f93b9ecee
-format 140597073fe6
 === fast_path-c502c09b
 parse 2a31851a0174 337268d51e01
 check: verified
@@ -4419,14 +4134,6 @@ contract 407b0328e99c
 bindings 61608c185ada 5a7dff7369c9 45ed574ed849
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"9223372056854875000"} 9223372056854875000
-=== fast_path-cbd19bdb
-parse b83a58545050 24b3d69d3ad5
-check: rejected
-:2:29: error[type-mismatch]: Argument 1 of x: field x is missing (expected { x: 'a, ..'b }, found { y: Int })
-  main: fn() -> (Int, 'a)
-  x: fn({ x: 'a, ..'b }) -> 'a
-signatures f8eecf09e323
-format 5a8539a44143
 === fast_path-cd4cf57d
 parse 2dd83385a985 eb344cddd5d9
 check: verified
@@ -4460,14 +4167,6 @@ check: rejected
   main: fn() -> Int
 signatures eb5724fc80e2
 format b1cff47880ad
-=== fast_path-d4575af5
-parse 5b5bee3c8fc2 b89c19b67eff
-check: rejected
-:2:29: error[type-mismatch]: Argument 1 of x: expected { x: 'a, ..'b }, found Int
-  main: fn() -> (Int, 'a)
-  x: fn({ x: 'a, ..'b }) -> 'a
-signatures f8eecf09e323
-format fc418fd5542e
 === fast_path-d5b1cce7
 parse dc71cd9784e1 e280a37110e2
 check: verified
@@ -4638,17 +4337,6 @@ contract 695cfefecc52
 bindings 268624840f31 958e8523723e a708920dbf11
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"200000"} 200000
-=== fast_path-e619e3dc
-parse 8a75f708f930 a1f06650e1a9
-check: rejected
-:2:2: error[pattern]: Unknown constructor DEEPPAT in a pattern
-:2:13: error[unknown-name]: Unknown name x
-:5:46: error[type-mismatch]: Argument 1 of wrap: a value would need an infinite type
-  f: fn('a) -> Int
-  main: fn() -> (Int, Int, Int)
-  wrap: fn('a, Int) -> 'a
-signatures fb53f060b20d
-format 80f3b889152f
 === fast_path-e6de5be2
 parse bb960f9e9583 36e3986b78c7
 check: rejected
@@ -4670,15 +4358,6 @@ contract 9b8e60fa869c
 bindings c4968ab5fcfc 3b15347ea602 b5527d218ce5
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"30000"} 30000
-=== fast_path-e8876a2c
-parse 97f162d93b03 49e2689c4d40
-check: rejected
-:6:48: error[type-mismatch]: The release of bracket: expected (), found Int
-  Esc: Esc for Log
-  f: fn() -> Int
-  main: fn() -> Int
-signatures 0476547baa9c
-format fdcfc0f89358
 === fast_path-e93b70c4
 parse c74667cb5226 19b9aaa55c14
 check: verified
@@ -4701,17 +4380,6 @@ contract 59185aa4d33a
 bindings cfa89d2bdf6e 5722d4badbba fd35931f33e9
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"5"} 5
-=== fast_path-efd30265
-parse 726db5c6d509 c1b4327cdb44
-check: verified
-  main: fn() -> Int
-signatures 055ddd335e68
-format 2f5d9e5237f2
-artifact v5 643 4abd20076f0d
-contract f15630981b0e
-bindings 03d416a51f83 5f7811e77b0f 872f57d13f12
-> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"2"} 2
 === fast_path-f7292d80
 parse db746605cdeb c05197f3e676
 check: rejected
@@ -4765,22 +4433,6 @@ contract dab28bfb0aff
 bindings a0708f45dbed a75af28606a0 f36d5922cd9e
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"tuple":[{"int":"2"},{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}}]},{"tuple":[{"int":"0"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]}]} ((2, Some(2)), (0, None))
-=== fast_path-fcff32ae
-parse 3e857752fcd8 ee4fa6ceb3ea
-check: rejected
-:4:25: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
-  Twice: Twice for Log
-  f: fn() -> Int
-  main: fn() -> Int
-signatures 9b76fc617782
-format aea254d724de
-=== fast_path-fee305c6
-parse 70a6672f139f 0ace50a00323
-check: rejected
-:1:25: error[err-operand]: Err expects an error construction or a bound error, not a computation
-  main: fn() -> (Result<Int, Never>, Result<'a, Never>, Int?, 'b?, Bool, Bool)
-signatures e11ad1e35379
-format c1bd6d90c532
 === fast_path_typed-108ef1ad
 parse aea5c2b5a6f1 b3ac2730f2eb
 check: verified
@@ -4875,17 +4527,6 @@ bindings e0b2dff73c59 2979ead7c4d1 88d65af758e1
 < {"suspended":true,"waiting":[[5,"0.0 Log.Ev",[{"int":"2"}]],[6,"0 Log.Ev",[{"int":"3"}]]]}
 > {"answer":5,"with":{"int":"3"},"budget":7}
 < {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[142,143]},"withdrawn":[[6,"0 Log.Ev",[{"int":"3"}]]]}
-=== fast_path_typed-3912d5c2
-parse ca88260770c2 ca1139ed4b64
-check: verified
-  main: fn() -> String
-signatures 5e0b608c2517
-format 02a70753b28d
-artifact v5 663 12ab57be479a
-contract d5e3d374f2be
-bindings 65a29eb614b6 5069936c0e89 e246ce9ef779
-> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
-< {"string":"n = 3, sq = 9, t = 9"} \"n = 3, sq = 9, t = 9\"
 === fast_path_typed-3f71dfaf
 parse a249a7ff55b9 9776991f454f
 check: verified
@@ -5157,9 +4798,6 @@ contract e2beef37599d
 bindings refused 338a634be2f3 refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
-=== handlers-c86115a4
-check: rejected
-:6:27: error[syntax]: Unexpected character ';'
 === machines-0bded116
 parse 629ddc466188 f360f4340177
 check: rejected
@@ -5168,9 +4806,6 @@ check: rejected
   main: fn() -> Int
 signatures 26d0cf41c5ec
 format 78cc0ccb7c66
-=== machines-151ccd8a
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === machines-416e0f86
 parse 67eab42a6061 412facd9e6b3
 check: verified
@@ -5324,15 +4959,6 @@ contract 02cbb29f86af
 bindings f06f63d65bcb 89d17027b7ad ac0e30dcb269
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"3"} 3
-=== optimizer-12a58251
-parse 6efe05b9755d 6a75c6f5e4e6
-check: verified
-  main: fn() -> Int
-signatures 9594fae59826
-format b4ea9cd50a45
-artifact v5 566 9b685e664402
-contract 2a8b2d495d7c
-bindings bf14944a91f9 a36e436696b4 6d665976eed6
 === optimizer-13470a17
 parse 3d0cdac05b09 d66911c60f1a
 check: verified
@@ -5374,17 +5000,6 @@ contract 63b7d911808e
 bindings 16a4eadda902 faf12ce42020 72703e077838
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"85070591732918141064241872099500250000"} 85070591732918141064241872099500250000
-=== optimizer-1cdc593f
-parse 5a967fadf983 9d42e2e6b025
-check: verified
-  main: fn() -> Int
-signatures 055ddd335e68
-format bc2708daf1ac
-artifact v5 612 95e51102be77
-contract fd4c9d882603
-bindings e7ba85a76218 605aaa8ef964 3ba8531f2e13
-> {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
-< {"int":"10"} 10
 === optimizer-1fc937b9
 parse 0b42b18b51d4 ae9a6f23f357
 check: verified
@@ -5441,13 +5056,6 @@ contract a5c639e3def5
 bindings a14bcff26da4 a554fc41e482 4895fb95df44
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"bool":false},{"bool":true}]} (false, true)
-=== optimizer-4a3af48c
-parse ef20f5df8d1c c2d9b5f3d983
-check: rejected
-:2:2: error[type-mismatch]: && operand: expected Bool, found Int
-  main: fn() -> Bool
-signatures e62d4b30a3e0
-format 14a319b9cc2c
 === optimizer-4a825b28
 parse 0040235b4634 18664b2ab269
 check: verified
@@ -5564,13 +5172,6 @@ contract e0b91b2ff151
 bindings 86c0842496c0 e4e5d2268529 cfd374698b37
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[28,29]}}
-=== optimizer-8a6cbd6f
-parse d498d976fe05 6485ce18d545
-check: rejected
-:2:2: error[type-mismatch]: + operand: expected Int, found Bool
-  main: fn() -> Int
-signatures 055ddd335e68
-format 3b984ea3e670
 === optimizer-8d2075b7
 parse fb3424038a5e 6788ffb4658b
 check: verified
@@ -5642,13 +5243,6 @@ contract 0f1c77d3489d
 bindings 42d6130fbde9 0577f17a1b04 469308f9d524
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"1234"} 1234
-=== optimizer-a6379149
-parse d22ab1d85e29 ac7e78cd0352
-check: rejected
-:2:2: error[type-mismatch]: conditional predicate: expected Bool, found Int
-  main: fn() -> Int
-signatures 055ddd335e68
-format 4b8c8edca791
 === optimizer-ab91e42a
 parse 4448fca6a92d 56e5b3b0f3b2
 check: verified
@@ -5705,15 +5299,6 @@ contract b22138bd2de5
 bindings f929a472e0bd b70afdd72c5a 4373c124ccfe
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"999000"} 999000
-=== optimizer-c7eb572c
-parse f34435d2614a 9e469429cbdf
-check: verified
-  main: fn() -> Int
-signatures 9594fae59826
-format a7050a4c42b0
-artifact v5 626 cb9df2c6e169
-contract bb68a93a1274
-bindings dbca15858c2f 5b381a260d63 27ce6ffeba91
 === optimizer-c9a8aced
 parse e8e03e785176 521752e75894
 check: verified
@@ -6341,14 +5926,12 @@ bindings 9d09c8de3420 67884720ec08 64922a44d024
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"200000"} 200000
 === tasks-027d6168
-parse aa8af44c38f8 ca20af755735
+parse 17e4a048a7f0 cbd6e1dd1613
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<(), Never>
-signatures b8433434f910
-format b199dfa64c1d
-artifact v5 1198 ccca03f7fbed
+signatures 0d6e7c2a3ee2
+format a07f89887436
+artifact v5 1067 b58c8d8cbcae
 contract 4cfb598b8b12
 bindings b256520632d9 4bbdc066f0a6 62d570e06109
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
@@ -6359,28 +5942,32 @@ bindings b256520632d9 4bbdc066f0a6 62d570e06109
 < {"suspended":true,"waiting":[[3,"0.0 Log.Ev",[{"string":"a released"}]]]}
 > {"answer":3,"with":"unit","budget":7}
 < {"cancelled":true}
+> {"begin":"main","args":[],"grant":["Log"]}
+< {"suspended":true,"waiting":[[0,"0 Log.Ev",[{"string":"root"}]],[1,"0.0 Log.Ev",[{"string":"a"}]]]}
+> {"stop":0}
+< {"suspended":true,"waiting":[[2,"0 Log.Ev",[{"string":"root released"}]],[3,"0.0 Log.Ev",[{"string":"a released"}]]],"withdrawn":[[1,"0.0 Log.Ev",[{"string":"a"}]]]}
+> {"answer":2,"with":"unit"}
+< {"suspended":true,"waiting":[[3,"0.0 Log.Ev",[{"string":"a released"}]]]}
+> {"answer":3,"with":"unit"}
+< {"cancelled":true}
 === tasks-1710df65
-parse f43b1fb68235 4fb516e14386
+parse e8fe351ce660 e3b57134bca6
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<Int, Never>
-signatures d6dc7f0ac720
-format f5ddb151e672
-artifact v5 954 cd9fe24fd340
+signatures 58581ba550f5
+format 4ec348f1b510
+artifact v5 749 7315d5781925
 contract 8eb99925e014
 bindings b4a0c1732328 ad32845ea472 e684caff6463
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"ok":{"int":"3"}} Ok(3)
 === tasks-2581b8a4
-parse b960030a63df da6360ff4611
+parse 177459fbf562 2b994801bc21
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<((), Int), Never>
-signatures e359394a12f9
-format 9bc74fe0974b
-artifact v5 1137 c718dc7871c9
+signatures 7d568f806be6
+format 694e43d47e31
+artifact v5 1075 c64c0c252756
 contract 0aba10b0399e
 bindings 7a438a39ca62 87f0e9dfeab1 d6001d21a277
 > {"begin":"main","args":[],"grant":["Ask","Log"],"collect":true,"budget":7}
@@ -6390,15 +5977,13 @@ bindings 7a438a39ca62 87f0e9dfeab1 d6001d21a277
 > {"answer":0,"with":"unit","budget":7}
 < {"suspended":true,"waiting":[[1,"0.1 Ask.Get",[{"string":"b"}]],[2,"0.0 Log.Ev",[{"string":"a released"}]]]}
 === tasks-2a268d07
-parse 295426829126 6c84d5ff12e2
+parse dbfb7a955a7e a70855de0486
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   StoreImpl: StoreImpl for Store
   main: fn() -> (Result<Never, Boom>, Int)
-signatures 348334c8d3a6
-format 99b8ddfc04c8
-artifact v5 1368 1db05ddfc577
+signatures 8121c2f453e3
+format f7e60021fde5
+artifact v5 1255 2c022d3f6b74
 contract 62a208efd08a
 bindings ec0e428ebeb4 85a279d7518c 1defbc1e9ede
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
@@ -6406,15 +5991,13 @@ bindings ec0e428ebeb4 85a279d7518c 1defbc1e9ede
 > {"answer":0,"with":"unit","budget":7}
 < {"tuple":[{"err":{"error":{"fields":[],"name":"Boom"}}},{"int":"1"}]} {"causes":[{"error":{"fields":[],"name":"Boom"}}]} (Err(Boom), 1)
 === tasks-39fba767
-parse 7929da0822eb de88f4b2d56c
+parse b938075f36b0 078a03999824
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   StoreImpl: StoreImpl for Store
   main: fn() -> Int
-signatures 7237eebb5b51
-format 59d6ec6ad5a6
-artifact v5 1402 4e331af5deb6
+signatures d3f17e7ba165
+format 4ba2659188a9
+artifact v5 1277 ceff317a374f
 contract 75968e341f49
 bindings 877260d9aab7 f818a0462922 2aa4fdace6b7
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
@@ -6424,76 +6007,63 @@ bindings 877260d9aab7 f818a0462922 2aa4fdace6b7
 > {"answer":1,"with":"unit","budget":7}
 < {"int":"12"} 12
 === tasks-3d84e960
-parse 5b74fb075f1d 2c91796ece37
+parse 32dfa507648a 56736537a8fa
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Int
-signatures 68f3294d0443
-format 0ae5a626f09f
-artifact v5 1302 326067e20971
+signatures 6168ece38810
+format 4eefe3e25b5c
+artifact v5 1160 951165e0eb15
 contract 35181f7e11df
 bindings 90a957e80584 0025b8a0881e 9f278315407a
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"18"} 18
 === tasks-65605756
-parse 53780b209e71 a486d69d674b
+parse 65c0aa5ff1b5 2b42f9f2ff9b
 check: rejected
-:24:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
+:16:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
   CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<Int, Never>
-signatures d6dc7f0ac720
-format 49b5cc606a76
-=== tasks-691fc232
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
+signatures 6f9ce8017984
+format 33a4633fcd6d
 === tasks-936201eb
-parse 3b3e8b1e202c d29dd17900b4
+parse 2e7f80814061 caec4433c826
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<Never, Boom>
-signatures 9f95b669edd0
-format 50574681f5f4
-artifact v5 986 329aaa3c5ead
+signatures 675ec2ed0fa1
+format 58b9d5d3e252
+artifact v5 862 ba770dca1b27
 contract 6a973f23c1e5
 bindings ca121eec8d9b a43cc7a07e84 8303513075b2
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} {"causes":[{"error":{"fields":[],"name":"Boom"}}],"withdrawn":[[0,"0.0 Log.Ev",[{"string":"b"}]]]} Err(Boom)
 === tasks-b2157f2b
-parse 4c1e49d7f565 9878aa2f4bff
+parse 16526c6ef152 7ae76e28330b
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   Strict: Strict(Int) for Ignored
   checked: fn(Int) -> Result<Int, Boom>
   main: fn() -> Result<(), Boom>
-signatures a2d96b140e90
-format f54c027b64da
-artifact v5 1172 d4f161ed6d32
+signatures a03e4973ccd3
+format 33d6cc38a0c8
+artifact v5 1059 c1305d615948
 contract 34a5283fe360
 bindings 6f1f701925d5 74af99e8212b 71f936194f65
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
 === tasks-b9b5190b
-parse fe8a6714d6ea d8e4ac3f048b
+parse dd0c9df6a49b ab0b9c745bda
 check: rejected
-:20:22: error[control]: Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
+:2:22: error[control]: Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)
   main: fn() -> Task<Int>
-signatures 9817b318cfb1
-format 4fa362f39169
+signatures da941e71366c
+format 770c35fefbbb
 === tasks-c444a728
-parse ba9fbe3e9349 bfc57d0e273f
+parse ddaf5c2566e6 07c805976b0a
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<Never, Boom>
-signatures 9f95b669edd0
-format 713758e5b832
-artifact v5 1150 9fc0c6b9e9a7
+signatures 675ec2ed0fa1
+format 88ae139debe5
+artifact v5 1033 297901a83d71
 contract 32afcae40b30
 bindings 7cf4193e63e3 382fb545def2 c6653b68db8f
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
@@ -6503,27 +6073,24 @@ bindings 7cf4193e63e3 382fb545def2 c6653b68db8f
 > {"answer":2,"with":"unit","budget":7}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} {"causes":[{"error":{"fields":[],"name":"Boom"}}]} Err(Boom)
 === tasks-c86624cb
-parse 457b2b7852e8 fe2e42161cc4
+parse 150361fb3461 bf5d734ab84c
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Int
-signatures 68f3294d0443
-format 4b347ebdfb4a
-artifact v5 1146 fe59ca5c455d
+signatures 6168ece38810
+format c8bc9c6b2e36
+artifact v5 1004 a34389e2ad6e
 contract 8bfcdb02ab7b
 bindings 073c53355e72 29ca1a2fcd82 7a9bc0c205c4
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"5"} 5
 === tasks-d7b507d4
-parse 6f93cfd3ece0 f859c96b80a2
+parse d8bb09757324 36e7da903cdf
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<Int, Never>
-signatures 629e11af3663
-format 80907a035b22
-artifact v5 862 497b43a85d5d
+signatures 5b5a7a67f54f
+format 044097f2d178
+artifact v5 726 13839d354986
 contract 0abcdf69a4ab
 bindings 944929eae070 4665089b1b49 52581914c70d
 > {"begin":"main","args":[],"grant":["Ask"],"collect":true,"budget":7}
@@ -6531,32 +6098,26 @@ bindings 944929eae070 4665089b1b49 52581914c70d
 > {"answer":0,"with":{"int":"1"},"budget":7}
 < {"ok":{"int":"7"}} Ok(7)
 === tasks-db813353
-parse e20c300bc6b9 73ec9ea2e078
+parse 6cc16cab21a0 5411e389e09d
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Resuming: Resuming for Ask
   kid: fn() -> Result<Int, Never>
   run_kid: fn() -> Result<Int, Never>
-signatures 31812c3ec7aa
-format 7596bc906402
-artifact v5 1030 7ad28e63bd1f
+signatures 588b946c8268
+format 77dc80783cb7
+artifact v5 904 31720009b5a0
 contract 1f2d9d985bbd
 bindings e38a8b9d70d0 68fba9ca5450 151862aacb29
 > {"begin":"run_kid","args":[],"grant":[],"collect":true,"budget":7}
 < {"unsupported":"impl Resuming resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)"}
-=== tasks-e248a4c5
-check: rejected
-:1:1: error[syntax]: Expected a declaration (effect, error, impl, machine or fn) but found '{'
 === tasks-e34a5c17
-parse 7dcb6d503470 882e2263f41a
+parse c9cb9ff2aaf1 a338566452c0
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Guarded: Guarded for Ignored
-  Resuming: Resuming for Ask
   main: fn() -> Int
-signatures 607672cbd1bc
-format 4808a5182852
-artifact v5 1104 a9f815bd1374
+signatures 2305d7d4769d
+format bfccc5744ec9
+artifact v5 985 86a08cd7c5fe
 contract f989e27b6c7d
 bindings 5ecbe23ae800 27972631f212 0b47f20f5124
 > {"begin":"main","args":[],"grant":["Log"],"collect":true,"budget":7}
@@ -6564,15 +6125,13 @@ bindings 5ecbe23ae800 27972631f212 0b47f20f5124
 > {"answer":0,"with":"unit","budget":7}
 < {"int":"7"} 7
 === tasks-e5d44ebe
-parse 25509d0c1ae4 fe8035a559ca
+parse 85559ddfe923 73997aa852c3
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   deep: fn(Int) -> Int
   main: fn() -> Result<(Int, ()), Never>
-signatures 37b3596e2e60
-format c21550e1520b
-artifact v5 1383 0d66b7fc533e
+signatures 804addd4228f
+format 9cdcda3e324d
+artifact v5 1241 41276664d1f8
 contract b0dd72744aac
 bindings d60c61b42617 6f049c8d0945 c72f6d9f4083
 > {"begin":"main","args":[],"grant":["Log"]}
@@ -6588,23 +6147,20 @@ bindings d60c61b42617 6f049c8d0945 c72f6d9f4083
 > {"answer":2,"with":"unit"}
 < {"failed":{"code":"frame-limit","kind":"runtime","message":"Recursion too deep: the run exceeded its limit of 2000 frames","span":null}}
 === tasks-ee424efd
-parse 94ceb4c52e63 f09a1848a6f9
+parse 8197479d5406 204939159033
 check: rejected
-:28:25: error[capture]: CountingFrom keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
+:20:25: error[capture]: CountingFrom keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
   CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<(Int, Int), Never>
-signatures 07e114a41613
-format d4d70c0018b6
+signatures 613c3dfdc8f2
+format 299173b49839
 === tasks-fa46ee66
-parse 237cbf0781b6 20727974a7e3
+parse fddf40044afd 19445a96416c
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  Resuming: Resuming for Ask
   main: fn() -> Result<Int, Never>
-signatures 629e11af3663
-format 406d791aeb49
-artifact v5 1018 7811b6e2bb83
+signatures 5b5a7a67f54f
+format c5e9d90aab70
+artifact v5 883 f76f18278500
 contract c6a0425318c0
 bindings e694544da62d 160fe9d7ace6 b5a907236c5f
 > {"begin":"main","args":[],"grant":["Ask"],"collect":true,"budget":7}
@@ -6614,16 +6170,15 @@ bindings e694544da62d 160fe9d7ace6 b5a907236c5f
 > {"answer":0,"with":{"int":"1"},"budget":7}
 < {"ok":{"int":"12"}} Ok(12)
 === transfers-20927552
-parse 42d9dc1d2d26 0e716cf65cfa
+parse 74dbde3db3e7 5a67de4f69f4
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
-  Ticks: Ticks for Tick
   early: fn(Int) -> Int
   found: fn() -> Int
   outer: fn() -> ((Int, Int), Int)
-signatures 047a7819ed32
-format 14d840faaabe
-artifact v5 1543 0cb5856ac2ec
+signatures 15ff884fa882
+format 2a8ce1d9bfe3
+artifact v5 1435 37e669a76813
 contract d0f184cec8ba
 bindings 10d6c4a61bec b5b557a4003f 5159f4854b6e
 > {"begin":"outer","args":[],"grant":[],"collect":true,"budget":7}
@@ -6631,30 +6186,27 @@ bindings 10d6c4a61bec b5b557a4003f 5159f4854b6e
 > {"begin":"found","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"6"} 6
 === transfers-50b90d90
-parse d40cb8e9f152 093c8c2b2943
+parse 4397757e1db7 903ae74c69a5
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   FirstEven: FirstEven for Counter
   Looping: Looping for Counter
-  Ticks: Ticks for Tick
   main: fn() -> (Int, Int)
-signatures 7b48b618159b
-format 6593aa3fd0ce
-artifact v5 1292 e97d22ede062
+signatures a22f0def076f
+format 657c2ce21fa4
+artifact v5 1173 65b8ec5b9c2a
 contract fb0641b3e0c9
 bindings a13a9aa29e33 2c06f1546f87 77e2313e107c
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"8"},{"int":"3"}]} (8, 3)
 === transfers-78aaf3aa
-parse 206b3270f913 38c327f603d9
+parse dab5e66f4874 3b2c7a1e3af1
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
-  Ticks: Ticks for Tick
   approve: fn() -> (Int, Int)
   first: fn() -> Int
-signatures 9afe6d8f1868
-format 6b0fb5e14939
-artifact v5 1608 b76bf6347867
+signatures 4ae555c0bb72
+format 256b99b483b7
+artifact v5 1567 a1f92cc7aed3
 contract ff6104f90083
 bindings c7b5cd2f05fd 290ae8bda793 83ff6ef7f8a4
 > {"begin":"approve","args":[],"grant":["Approval"],"collect":true,"budget":7}
@@ -6672,26 +6224,23 @@ bindings c7b5cd2f05fd 290ae8bda793 83ff6ef7f8a4
 > {"answer":1,"with":{"bool":true},"budget":7}
 < {"int":"8"} 8
 === transfers-b2f41e3f
-parse f2f99e79630c 119422d56181
+parse 8afbe724fd3a 31fab852dbc2
 check: rejected
-:22:34: error[type-mismatch]: Argument 1 of boundary: a value would need an infinite type (expected fn(fn('a) -> Never) -> 'a, found fn(fn('a) -> Never) -> fn('a) -> Never)
-:22:34: error[capture]: The result of this closure retains the exit `exit`, which is valid only inside its `boundary` (§7.1)
-  CountingFrom: CountingFrom(Int) for Counter
-  Ticks: Ticks for Tick
+:3:34: error[type-mismatch]: Argument 1 of boundary: a value would need an infinite type (expected fn(fn('a) -> Never) -> 'a, found fn(fn('a) -> Never) -> fn('a) -> Never)
+:3:34: error[capture]: The result of this closure retains the exit `exit`, which is valid only inside its `boundary` (§7.1)
   late: fn() -> 'a
-signatures 2a9ca28fa8dc
-format fcf3db3fe3aa
+signatures ef84c87c9ca5
+format 796cc7bc86f4
 === transfers-bc6197c5
-parse e69ff0f09883 501c3771f1ff
+parse 0ffc9610a9bb acafd5ffcf54
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
-  Ticks: Ticks for Tick
   broken: fn() -> (Int, Int)
   continued: fn() -> (Int, Int)
   in_while: fn() -> (Int, Int)
-signatures c129a87f5d6a
-format 3001466721ff
-artifact v5 1935 8abf2d692ffb
+signatures a70eae1f425d
+format dacd8443b177
+artifact v5 1827 14c6252bc8ed
 contract 2e2b48a292e4
 bindings 920c1ffe5529 ac28c351aace 93a852cbc601
 > {"begin":"broken","args":[],"grant":[],"collect":true,"budget":7}
@@ -6701,15 +6250,14 @@ bindings 920c1ffe5529 ac28c351aace 93a852cbc601
 > {"begin":"in_while","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"2"},{"int":"100"}]} (2, 100)
 === transfers-e94a09f8
-parse 7bf47e553099 3584388011fe
+parse f25c4dde8635 ab3ad3dc3abb
 check: verified
-  CountingFrom: CountingFrom(Int) for Counter
   Ticks: Ticks for Tick
   main: fn() -> (Int, Int)
   returned: fn() -> Int
-signatures 2a7d8d5d1527
-format 67211d9b02a3
-artifact v5 1227 7f70a53bb6d8
+signatures 6b86dfb5f680
+format 73c9144c940d
+artifact v5 1097 425de4bedd2d
 contract a757186336d7
 bindings 9cf4f3aa5616 4881dff5b3ad 958c819a413b
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
@@ -6717,46 +6265,21 @@ bindings 9cf4f3aa5616 4881dff5b3ad 958c819a413b
 > {"begin":"returned","args":[],"grant":[],"collect":true,"budget":7}
 < {"int":"30"} 30
 === transfers-ed659fbf
-parse b8f87f6e7d52 4efd6997d365
+parse 51e744df55ce 6372c3495e27
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   Exiting: Exiting(fn(Int) -> 'a) for Counter
-  Ticks: Ticks for Tick
   implicit: fn() -> (Int, Int)
   main: fn() -> (Int, Int)
-signatures c3edeb2a6ab0
-format be422f8a92f6
-artifact v5 1736 3673f13343be
+signatures f55dbf2cf464
+format fed0768dabc1
+artifact v5 1628 1b5fed665d8a
 contract 5f750e810318
 bindings ee010093bdb4 7a940c9eefa4 20ddaf03aade
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"-1"},{"int":"5"}]} (-1, 5)
 > {"begin":"implicit","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"int":"2"},{"int":"5"}]} (2, 5)
-=== value-2acc7512
-check: rejected
-:1:2: error[syntax]: Unexpected character ';'
-=== value-5f4e9b6f
-check: rejected
-:1:2: error[syntax]: Unexpected character ';'
-=== value-75ca17e9
-check: rejected
-:1:1: error[syntax]: Unexpected character '`'
-=== value-a2aaf698
-check: rejected
-:1:3: error[syntax]: Unexpected character ';'
-=== value-e25abab1
-check: rejected
-:2:47: error[syntax]: Unexpected character '&'
-=== value-ee3ce1c9
-check: rejected
-:1:1: error[syntax]: Unexpected character '''
-=== value-f1feb656
-check: rejected
-:1:2: error[syntax]: Unexpected character '`'
-=== value-f6a99d9e
-check: rejected
-:5:14: error[syntax]: Unexpected character '''
 === wait-22f0efca
 parse b0b818cabf45 97d4bf072061
 check: rejected
@@ -6765,55 +6288,6 @@ check: rejected
   next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
 signatures 18f77695d892
 format ebec370e3ae4
-=== wait-2d9e225b
-parse 97ac8669569a 22cfcde6b3eb
-check: rejected
-:11:43: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
-  main: fn() -> Result<Never, Boom>
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures 77422af5c730
-format 6318a2629885
-=== wait-463bfd93
-parse 4c1a3baa79a8 b97c51d62bd1
-check: rejected
-:11:43: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
-  main: fn() -> Int
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures 71c82e0a8938
-format 0bacc5d77244
-=== wait-85b9694b
-parse 468a70c59c28 f4c9e7376df9
-check: rejected
-:11:43: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
-  Local: Local for Wait
-  main: fn() -> Next
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures 3773ab2d59f9
-format 26b0a178dfe1
-=== wait-a4b01e50
-parse 134ae7d18b08 4d72ce117fd6
-check: rejected
-:11:43: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
-  main: fn() -> Result<Never, Boom>
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures a0dc0acae409
-format 95dfecdfd39f
-=== wait-d42f07f1
-parse 2433611a014a 4604917a230c
-check: rejected
-:11:43: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
-  main: fn() -> Result<(Next, Next), Never>
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures 952abb6335f6
-format 8c4bcb867541
-=== wait-d592997c
-parse eb51914918f9 e06f8df92274
-check: rejected
-:11:43: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
-  main: fn() -> Next
-  next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
-signatures fb36794ba222
-format d65e6c1ab56a
 === wait_pure-54b3c01c
 parse bfe662d3f637 f2138bbd9740
 check: verified
