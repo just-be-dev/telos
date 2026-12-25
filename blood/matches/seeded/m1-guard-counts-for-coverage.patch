@@ -1,22 +1,20 @@
 Found as: unreachable
 diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
-index 5fef611..380f808 100644
 --- a/blood/check/coverage.blood
 +++ b/blood/check/coverage.blood
-@@ -450,7 +450,7 @@ fn analyze(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo
+@@ -636,7 +636,7 @@
+     let covering: Vec<Vec<Norm>> = []
      for i in 0..rows.len() {
-         let row = normalize_all(ctors, widths, rows[i])
-         if (useful(ctors, covering, row, reach)?).is_none() { unreachable.push(i) }
--        if i >= guarded.len() || !guarded[i] { covering.push(row) }
-+        covering.push(row)
+         if (useful(f, covering, rows[i], reach)?).is_none() { unreachable.push(i) }
+-        if i >= guarded.len() || !guarded[i] { covering.push(rows[i].clone()) }
++        covering.push(rows[i].clone())
      }
      let width: u64 = if rows.is_empty() { 0 } else { rows[0].len() }
      let missing: Option<Vec<str>> = .None
 diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
-index 63784e7..7345b0f 100644
 --- a/blood/runtime/coverage.blood
 +++ b/blood/runtime/coverage.blood
-@@ -451,7 +451,7 @@ fn analyze(rows: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, ctors: Vec<NamedInfo
+@@ -558,7 +558,7 @@
      for i in 0..rows.len() {
          let row = normalize_all(ctors, widths, rows[i])
          if (useful(ctors, covering, row, reach)?).is_none() { unreachable.push(i) }

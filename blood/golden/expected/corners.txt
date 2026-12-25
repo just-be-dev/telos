@@ -2890,12 +2890,9 @@ format ef3a8ee2dc79
 === blood/check/corners/coverage-empty-cases.telos
 parse 3187d45d8a28 ae2f843c8f89
 check: rejected
-:14:42: error[non-exhaustive]: This match does not cover Err(_); add an arm for it or a catch-all _
-:16:49: error[non-exhaustive]: This match does not cover (Err(_), _); add an arm for it or a catch-all _
-:18:38: error[non-exhaustive]: This match does not cover { a: Err(_) }; add an arm for it or a catch-all _
+:14:42: error[non-exhaustive]: This match does not cover Ok(Err(_)); add an arm for it or a catch-all _
+:16:49: error[non-exhaustive]: This match does not cover (Ok(_), Err(_)); add an arm for it or a catch-all _
 :25:31: error[non-exhaustive]: This match does not cover Ok(_); add an arm for it or a catch-all _
-:27:40: error[non-exhaustive]: This match does not cover Ok(Ok(_)); add an arm for it or a catch-all _
-:31:36: error[non-exhaustive]: This match does not cover Full(Err(_)); add an arm for it or a catch-all _
   a: fn(Result<Int, Never>) -> Int
   b: fn(Result<Never, E>) -> Int
   c: fn(Result<Never, E>) -> Int
@@ -2914,6 +2911,42 @@ check: rejected
   p: fn(Result<Int, Never>) -> Int
 signatures 51a579b81bba
 format 1d9c91f3ea13
+=== blood/check/corners/coverage-empty-parts.telos
+parse e0014189ff1e 92a7399500a0
+check: verified
+  Sum: Sum for Log
+  both: fn() -> (Int, Int)
+  deep: fn(Result<Result<Int, Never>, Down>) -> Int
+  main: fn() -> (Int, Int, Int, Int, Int)
+  pair: fn(Result<Int, Down>, Result<Int, Never>) -> Int
+  two: fn(Result<Result<Int, Down>, Down | Up>) -> Int
+signatures 01ecb975dd19
+format 0a72bd28160a
+artifact v5 2189 f876d3f2e5f4
+contract 91cf2f17e181
+bindings 28c278c4b0a7 411e99f44c96 72cd6c0d41ae
+> {"call":"both","args":[]}
+< {"tuple":[{"int":"3"},{"int":"2"}]} (3, 2)
+> {"call":"deep","args":[{"ok":{"ok":{"int":"3"}}}]}
+< {"int":"3"} 3
+> {"call":"deep","args":[{"err":{"error":{"name":"Down","fields":[]}}}]}
+< {"int":"0"} 0
+> {"call":"deep","args":[{"ok":{"ok":{"int":"1"}}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"tuple":[{"int":"3"},{"int":"5"},{"int":"0"},{"int":"1"},{"int":"3"}]} (3, 5, 0, 1, 3)
+> {"call":"pair","args":[{"ok":{"int":"3"}},{"ok":{"int":"0"}}]}
+< {"int":"3"} 3
+> {"call":"pair","args":[{"err":{"error":{"name":"Down","fields":[]}}},{"ok":{"int":"1"}}]}
+< {"int":"1"} 1
+> {"call":"pair","args":[{"ok":{"int":"1"}},{"ok":{"int":"12"}}]}
+< {"int":"13"} 13
+> {"call":"two","args":[{"ok":{"ok":{"int":"3"}}}]}
+< {"int":"3"} 3
+> {"call":"two","args":[{"err":{"error":{"name":"Up","fields":[]}}}]}
+< {"int":"3"} 3
+> {"call":"two","args":[{"ok":{"ok":{"int":"1"}}}]}
+< {"int":"1"} 1
 === blood/check/corners/coverage-guards.telos
 parse c5a57ca67ba3 d90ac6b34ce4
 check: rejected
@@ -3065,12 +3098,9 @@ format 851d2cd0bcd5
 === blood/check/corners/coverage-several-error-sets.telos
 parse 6df6c5e66555 0f4eb0d5d2b0
 check: rejected
-:4:45: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
-:8:38: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
-:17:36: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
-:21:14: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
+:17:36: error[non-exhaustive]: This match does not cover Full(Err(F)); add an arm for it or a catch-all _
 :24:11: error[non-exhaustive]: This match does not cover Err(G(_)); add an arm for it or a catch-all _
-:38:38: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
+:38:38: error[non-exhaustive]: This match does not cover { r: Err(F) }; add an arm for it or a catch-all _
   a: fn((Result<Int, E>, Result<Int, F>)) -> Int
   b: fn(Result<Result<Int, E>, F>) -> Int
   c: fn(Result<Int, E>) -> Int
@@ -3150,14 +3180,14 @@ check: rejected
 :26:16: error[unknown-name]: Unknown name zzz
 :30:10: error[pattern]: Patterns of different kinds in one position: Ok and None
 :30:16: error[unknown-name]: Unknown name zzz
-:33:10: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
+:33:10: incomplete[unchecked]: These patterns name errors where the error set is not known; whether every error is handled is not checked
 :33:10: error[pattern]: Patterns of different kinds in one position: E and None
 :33:16: error[unknown-name]: Unknown name zzz
 :36:10: error[pattern]: Patterns of different kinds in one position: R.Read and A
 :36:16: error[unknown-name]: Unknown name zzz
 :40:10: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
 :40:16: error[unknown-name]: Unknown name zzz
-:43:10: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
+:43:10: incomplete[unchecked]: These patterns name errors where the error set is not known; whether every error is handled is not checked
 :43:10: error[non-exhaustive]: This match does not cover (Ok(_), _); add an arm for it or a catch-all _
 :43:17: error[unknown-name]: Unknown name zzz
 :46:14: error[pattern]: Patterns of different kinds in one position: 1 and "a"
@@ -6161,11 +6191,8 @@ check: rejected
 :12:11: error[non-exhaustive]: This match does not cover E(_); add an arm for it or a catch-all _
 :19:15: error[undeclared-error]: Argument 1 of d: G is not in the declared error set E | F (expected Result<'a, E | F>, found Result<'a, G>)
 :26:5: error[unreachable]: This match arm Err(y) is unreachable; earlier arms match first
-:28:38: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
-:32:45: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
 :36:28: error[non-exhaustive]: This match does not cover Some(Err(E(_))); add an arm for it or a catch-all _
 :41:5: error[pattern]: Pattern E(1) cannot match: expected error E, found List<Result<Int, E>>
-:46:34: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
   a: fn(Result<Int, E>) -> Int
   b: fn(Result<Int, E>) -> Int
   c: fn(error E | F) -> Int
@@ -7928,7 +7955,6 @@ format 0b1594a20978
 === blood/check/corners/types-union-fields-each.telos
 parse ea5fe5523011 1983e4c75db0
 check: rejected
-:4:27: incomplete[unchecked]: These patterns name errors from several error sets; whether every error is handled is not checked
 :14:5: error[unreachable]: This match arm B(r) is unreachable; earlier arms match first
 :14:15: error[record]: { a: Int, b: Int } has no field c
 :20:22: error[type-mismatch]: List item: expected Int, found String (expected T<Int, 'a>, found T<String, 'a>)

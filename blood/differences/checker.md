@@ -76,8 +76,7 @@ subject supplies a pattern's family", "Existing bare names retain their meaning"
 - Rust: `check` accepts two unions whose cases share a name with different payloads, and `run` refuses the program (exit status 70). The coverage
   check knows a case only by its name, so a union inside another that has a case of that name gives "Patterns of different kinds in one position".
   The state of a machine or an error of that name hides the case.
-- Blood: patterns find the case by the matched type, in the checker, its coverage and the runtime. A missing case of such a name is shown as
-  `Union.Case`.
+- Blood: patterns find the case by the matched type, in the checker, its coverage and the runtime.
 
 ### Cases of two modules
 

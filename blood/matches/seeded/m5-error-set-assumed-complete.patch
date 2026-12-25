@@ -1,14 +1,13 @@
 Found as: unsound: 
 diff --git a/blood/check/pattern.blood b/blood/check/pattern.blood
-index a5716d4..f636716 100644
 --- a/blood/check/pattern.blood
 +++ b/blood/check/pattern.blood
-@@ -381,7 +381,7 @@ fn Checker.covers(mut c: Checker, q: CoverageInput, impossible: Vec<str>) -> Cov
-     }
-     let result = analyze(q.rows, q.guarded, closed, c.widths, q.literals_complete, true)?
-     if c.store.row_fixed(row) { return result }
--    let open = analyze(q.rows, q.guarded, ctors, c.widths, q.literals_complete, false)?
-+    let open = analyze(q.rows, q.guarded, ctors, c.widths, q.literals_complete, true)?
-     // Exhaustive only over the errors written or already known: no other error may reach
-     // this match.
-     if result.missing.is_none() && open.missing.is_some() { c.store.fix_row(row) }
+@@ -309,7 +309,7 @@
+     let closed = analyze(rows, q.guarded, f, q.literals_complete, [])?
+     let inferred = [r for r in f.rows if !c.store.row_fixed(r)]
+     if inferred.is_empty() { return closed }
+-    let open = analyze(rows, q.guarded, f, q.literals_complete, inferred)?
++    let open = analyze(rows, q.guarded, f, q.literals_complete, [])?
+     if closed.missing.is_none() && open.missing.is_some() {
+         // Exhaustive only over the errors written or already known: no other error may reach
+         // this match.

@@ -11,9 +11,7 @@ test "random matches on a written type" (seed: u64) {
         let wrong = judge(t, arms)
         if wrong == "" { wrong = judge_alone(t, arms) }
         d.show("wrong", wrong)
-        // Known: the checker leaves out patterns that name errors of a result inside a result.
-        let nested = if t is .Result(ok, _) { ok[0] is .Result(_, _) } else { false }
-        wrong == "" || nested && wrong == LEFT_OUT
+        wrong == ""
     }
     assert found(r) == ""
 }

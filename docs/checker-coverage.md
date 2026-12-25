@@ -51,7 +51,8 @@ The checker (`blood/check/`) checks a parsed program without running it.
 - `==`/`!=` on a type that stays generic.
 - `.Op` on a receiver of unknown type when several effects declare `Op`.
 - `given` over a value of generic type.
-- Error patterns mixing several error sets in one match.
+- Error patterns on a value whose type only the operation matched beside it tells, as in
+  `(Store.Get, Err(E))` on an `(Effect<Store, A>, A)`.
 - A declaration whose type stays partly unknown without a reported error.
 
 Error coverage closes an error family only when the scrutinee's error set is known
