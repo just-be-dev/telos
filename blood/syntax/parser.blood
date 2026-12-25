@@ -421,13 +421,13 @@ pub fn Parser.expect_kw(mut p: Parser, keyword: Keyword) -> core.Span fails { co
 pub fn Parser.ident_of(p: Parser, token: Token) -> ast.Ident { ast.Ident { name: p.text(token), span: token.span } }
 
 pub fn Parser.expect_ident(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
-    if !p.is_ident() { fail p.expected("ident") }
+    if !p.is_ident() { fail p.expected(if p.is_upper_at(0) { "a name that starts with a lowercase letter" } else { "a name" }) }
     let token = p.next()
     p.ident_of(token)
 }
 
 pub fn Parser.expect_upper(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
-    if !p.is_upper_at(0) { fail p.expected("upper") }
+    if !p.is_upper_at(0) { fail p.expected("a name that starts with a capital letter") }
     let token = p.next()
     p.ident_of(token)
 }
@@ -540,7 +540,7 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
         if public is .Some(span) {
             if p.is_word("opaque") {
                 let opaque_span = p.next().span
-                if !(p.is_word("type") && p.is_upper_at(1)) { fail p.expected("type") }
+                if !p.is_word("type") { fail p.expected("type") }
                 vis = .Opaque { span: span.cover(opaque_span) }
             } else { vis = .Public { span } }
         } else if p.is_word("opaque") && p.is_word_at("type", 1) {
@@ -564,14 +564,14 @@ fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails
     if p.is_kw(.Impl) { return .Impl(p.impl_decl()?) }
     if p.is_kw(.Let) && p.is_kw_at(.Impl, 3) { return .Impl(p.let_decl()?) }
     if p.is_kw(.Fn) { return .Fn(p.fn_decl()?) }
-    if p.is_word("error") && p.is_upper_at(1) {
+    if p.is_word("error") {
         let ErrorDecls { members, decl } = p.error_decl()?
         for m in move members { decls.push(.Error(move m)) }
         return decl
     }
     if p.is_word("machine") { return .Machine(p.machine_decl()?) }
-    if p.is_word("type") && p.is_upper_at(1) { return .Type(p.type_decl()?) }
-    fail p.error_here("Expected a declaration (effect, error, impl, machine or fn) but found ${p.found()}")
+    if p.is_word("type") { return .Type(p.type_decl()?) }
+    fail p.error_here("Expected a declaration (effect, error, impl, machine, type or fn) but found ${p.found()}")
 }
 
 /// `import a/b`, `import a/b as c`, `import a/b {x, Y as Z}`, at `import`; `public` is the `pub` before it.

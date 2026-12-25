@@ -404,7 +404,7 @@ fn Parser.type_args_inner(mut p: Parser, may_alias: bool, mut alias: Option<ast.
 
 pub fn Parser.binding_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
     if p.peek().kind is .Keyword(kw) {
-        if kw != Keyword.True && kw != Keyword.False { fail p.error_here("Expected ident but found ${p.found()}") }
+        if kw != Keyword.True && kw != Keyword.False { fail p.expected("a name") }
     }
     p.pattern()?
 }

@@ -112,7 +112,7 @@ test "opaque types are constructed and matched only at home" {
 test "a name bound twice, a cycle and unloadable modules are reported" {
     assert outcome([Text { id: "main", text: "import a\nfn a() { 1 }" }, Text { id: "a", text: "" }]) == "main.telos:1:8: error[duplicate-binding]: a is bound twice in this module"
     assert outcome([Text { id: "main", text: "import a" }, Text { id: "a", text: "import b/c" }, Text { id: "b/c", text: "import a" }]) == "b/c.telos:1:8: error[import-cycle]: import cycle: a -> b/c -> a"
-    assert outcome([Text { id: "main", text: "import nope\nimport bad" }, Text { id: "bad", text: "fn (" }]) == "bad.telos:1:4: error[syntax]: Expected ident but found '('\nmain.telos:1:8: error[unresolved-module]: cannot resolve module nope: not found"
+    assert outcome([Text { id: "main", text: "import nope\nimport bad" }, Text { id: "bad", text: "fn (" }]) == "bad.telos:1:4: error[syntax]: Expected a name but found '('\nmain.telos:1:8: error[unresolved-module]: cannot resolve module nope: not found"
     let missing = "import std/nope"
     assert outcome([Text { id: "main", text: missing }]).starts_with("main.telos:1:8: error[unresolved-module]: cannot resolve module std/nope: std/nope is not a standard module (std/ is reserved for the standard library $STD_VERSION: std/cache, ")
     // Never the host's, which might have one.

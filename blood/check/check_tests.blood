@@ -91,7 +91,7 @@ test "the load gate sums up why it refused a program" {
     let cause = "c returns a value of a generic type here; whether it is wrapped or forwarded is not decided, annotate the return type"
     assert refusal(open, .RequireVerified) == "1 | Type check incomplete: 1 part(s) not checked; first: $cause | t:1:12: incomplete[unchecked]: $cause"
     assert refusal(open, .AllowIncomplete) == "loaded incomplete"
-    assert refusal("fn f( {\n", .RequireVerified) == "1 | Type check failed with 1 error(s); first: Expected ident but found end of input | t:2:1: error[syntax]: Expected ident but found end of input"
+    assert refusal("fn f( {\n", .RequireVerified) == "1 | Type check failed with 1 error(s); first: Expected a name but found end of input | t:2:1: error[syntax]: Expected a name but found end of input"
 }
 
 /// The intended differences from Rust (differences/checker.md), one check each; the programs beside
