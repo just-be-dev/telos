@@ -104,6 +104,12 @@ test "a function that keeps what a callback returns" {
     assert escapes("{\n { let make = [fn { c.Next }][0]\n keep(make) } given Fixed(1) as c\n} given Runs()\n}\neffect Run = | It2(n: Int) -> Unit\nimpl Runs() for Run { It2(n) => () }\nfn keep(make) { Run.It2(make())") == ""
 }
 
+test "a loop passes on what its cells hold until nothing changes" {
+    let chain = "for i in 0..9 {\n out = three\n three = two\n two = one\n one = fn { c.Next }\n } } given Fixed(1) as c\nout()"
+    assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n $chain") == "6"
+    assert escapes("mut out = fn { 0 }\n{ mut three = fn { 0 }\n mut two = fn { 0 }\n mut one = fn { 0 }\n ${chain.replace("out = three", "three()")}") == ""
+}
+
 test "a closure reads what a cell holds when it runs" {
     assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given Fixed(1) as c") == "5"
 }

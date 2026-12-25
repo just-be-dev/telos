@@ -881,6 +881,10 @@ fn Analyzer.call_held(mut a: Analyzer, c: u64, v: Val, site: core.Span, who: str
 /// What someone outside its body can tell of a root: a lasting one, or its kind and name.
 fn Analyzer.told(a: Analyzer, root: u64) -> str {
     if a.frame_index(a.roots[root].frame()).is_some() { return "$root" }
+    a.looks(root)
+}
+
+fn Analyzer.looks(a: Analyzer, root: u64) -> str {
     let kind = match a.roots[root].kind { .Incoming => "requirement", .Instance => if a.stateful_instances.contains(root) { "state" } else { "instance" }, .Handle => "task", .Cell => "cell", .Held(_) => "held", .Continuation => "continuation", .Param(_) => if a.exit_roots.contains(root) { "exit" } else { "parameter" }, .ParamResult(_) => "result" }
     "$kind ${a.roots[root].name}"
 }
@@ -1673,10 +1677,14 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     if l.kind is .For { items, .. } { item = a.expr(items).opaque().via("an item") }
     let start = a.state.clone()
     a.loops.push(LoopEntry { frame: a.here(), ctx: a.ctx(), breaks: [], continues: [] })
-    // Two passes: the second starts from every state that can begin an iteration, so a use
-    // in one iteration conflicts with a use in the next.
+    // At least two passes: the second starts from every state that can begin an iteration, so a use
+    // in one iteration conflicts with a use in the next. What one cell gets from another moves on by one cell in each.
     let end = start.clone()
-    for _ in 0u64..2 {
+    let held = ""
+    let pass: u64 = 0
+    while pass < 2 || held != a.cells_key() {
+        held = a.cells_key()
+        pass += 1
         a.state = start.clone()
         // A `break` or `continue` in the condition leaves to the loop around this one.
         if l.kind is .While(cond) { if (try a.loops.pop()).ok() is .Some(own) {
@@ -1695,6 +1703,23 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     if (try a.loops.pop()).ok() is .Some(done) { out = done.breaks.clone() }
     if l.kind is .Loop { if out.is_empty() { out.push(PathVal { state: Paths { diverged: true }, val: Val {} }) } } else { out.push(PathVal { state: if l.kind is .While(_) { end } else { start }, val: Val {} }) }
     a.join_paths(out)
+}
+
+/// What the cells in scope hold, apart from the ids of roots: each pass over a loop makes its own.
+fn Analyzer.cells_key(a: Analyzer) -> str {
+    let out: Vec<str> = []
+    for e in a.scopes { if e.held is .Cell(c) { if a.contents.get_view(c) is .Some(v) {
+        for r in v.roots { out.push("$c ${a.looks(r.root)} ${a.roots[r.root].ctx.frames.len()} ${a.roots[r.root].ctx.withs.len()}") }
+        for p in v.puts {
+            let names = KeyRoots { made: 0, results: [], seen: Map.new() }
+            let one = "$c ${p.ctx.frames.len()} ${p.ctx.withs.len()}"
+            if p.cell is .Some(q) { one.push(" in ${a.looks(q)}") }
+            if p.called is .Some(q) { one.push(" called ${a.looks(q)}") }
+            write_place_key(p, mut names, mut one)
+            out.push(one)
+        }
+    } } }
+    std.text.join(names_of(out), "\n")
 }
 
 /// The declaration an implementation expression names: `CountingFrom(1)` or `Log`.
