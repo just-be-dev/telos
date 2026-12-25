@@ -9,7 +9,7 @@
 // keeps a list of definition sources and rebuilds the program from them on every
 // input:
 //
-//   - a definition input (starts with effect/error/impl/machine/fn/type/import) is
+//   - a definition input (starts with effect/error/impl/machine/fn/type/import or pub) is
 //     split into declarations (the module's `outline`) and imports; each replaces an
 //     earlier one of the same name and the whole session is loaded to validate it (an
 //     invalid input is rejected and the session is unchanged);
@@ -77,6 +77,8 @@ export const REPL_LIMITS = {
  */
 export const LONGEST_TEXT = 100_000;
 const PREFIX = `fn ${ENTRY}() { `;
+/** The name of a definition, or of an import, that takes `ENTRY`. */
+const TAKEN = new RegExp(`\\b${ENTRY}\\b`);
 
 export interface Definition {
   readonly name: string;
@@ -140,7 +142,7 @@ export type Outcome =
   | { readonly type: "error"; readonly error: ReplError };
 
 const DEFINITION_START =
-  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z]|import\s)/;
+  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z]|import\s|pub[ \t]+[a-z])/;
 
 /** Remove leading blank lines and `//` comments, to see what the input starts with. */
 function firstCode(input: string): string {
@@ -159,6 +161,9 @@ export const isBlank = (input: string): boolean => firstCode(input) === "";
 
 const lineCount = (s: string): number => s.split("\n").length;
 
+/** The start of an import, and the text that names its module (spec §11.5). */
+const IMPORT = /^(?:pub[ \t]+)?import\s+("(?:[^"\\]|\\.)*"|[^\s{]*)/;
+
 /**
  * The imports of `input`, each a definition named by what it imports
  * (`std/iterate {first}`), and the input with their lines blanked (so positions stay).
@@ -170,21 +175,28 @@ function splitImports(input: string): {
 } {
   const lines = input.split("\n");
   const imports: Array<Definition & { readonly line: number }> = [];
+  const uncommented = (line: string) => line.replace(/\/\/.*/, "");
+  const open = (t: string) => (t.match(/\{/g) ?? []).length - (t.match(/\}/g) ?? []).length;
   for (let i = 0; i < lines.length; i++) {
-    if (!/^import\s/.test(lines[i] ?? "")) continue;
-    let end = i;
-    let text = lines[i] ?? "";
-    const open = (t: string) => (t.match(/\{/g) ?? []).length - (t.match(/\}/g) ?? []).length;
-    while (open(text) > 0 && end + 1 < lines.length) text += `\n${lines[++end] ?? ""}`;
+    const line = lines[i] ?? "";
+    const [start, path] = IMPORT.exec(line) ?? [];
+    if (start === undefined || path === undefined) continue;
     // `//` inside a path, as in `https://`, starts no comment.
-    const source = text.replace(/(?:\s+|(?<=\}))\/\/[^\n]*$/, "").trimEnd();
-    const name = source
-      .replace(/^import\s+/, "")
+    let after = uncommented(line.slice(start.length));
+    let end = i;
+    while (open(after) > 0 && end + 1 < lines.length)
+      after += `\n${uncommented(lines[++end] ?? "")}`;
+    const name = `${path}${after}`
+      .trimEnd()
       .replace(/\s+/g, " ")
-      .replace(/\.?\s*\{\s*/g, " {")
-      .replace(/\s*\}/g, "}");
+      .replace(/\.? ?\{ ?/, " {")
+      .replace(/,? ?\}/, "}");
+    const source = lines
+      .slice(i, end + 1)
+      .join("\n")
+      .trimEnd();
     imports.push({ name, kind: "import", source, line: i + 1 });
-    for (let j = i; j <= end; j++) lines[j] = "";
+    lines.fill("", i, end + 1);
     i = end;
   }
   return { imports, rest: lines.join("\n") };
@@ -458,6 +470,10 @@ export class ReplEngine {
         { start: 1, lines: lineCount(input), owner: null, inputLine: 1, colShift: 0 },
       ];
       throw new Located(e, { source: input, input, segments });
+    }
+    if (chunks.some((c) => TAKEN.test(c.name))) {
+      const message = `The REPL runs expressions as a function named ${ENTRY}; choose another name`;
+      return { type: "error", error: { kind: "check", message } };
     }
     // A definition replaces an earlier one of the same name, including a standalone
     // error that a new error group now declares.

@@ -89,6 +89,42 @@ describe("REPL engine", () => {
     expect(e.line).toBe(1);
   });
 
+  it("takes exported definitions and imports", async () => {
+    const repl = newEngine();
+    await repl.submit("fn triple(n: Int) -> Int { n * 2 }");
+    for (const [input, name] of [
+      ["pub fn triple(n: Int) -> Int { n * 3 }", "triple"],
+      ["// Shades.\npub type Shade = Dark | Light", "Shade"],
+      ["pub opaque type Key = K(Int)", "Key"],
+      ["pub import std/list {map}", "std/list {map}"],
+    ] as const) {
+      expect(await repl.submit(input)).toEqual({ type: "defined", names: [name] });
+    }
+    expect(text(await repl.submit("map([1, 2], triple)"))).toBe("[3, 6]");
+  });
+
+  it("reads the list of an import without its comments", async () => {
+    const repl = newEngine();
+    const names = ["std/list {map, sort_by}", "two"];
+    for (const comment of ["see }", "see {"]) {
+      expect(
+        await repl.submit(
+          `import std/list {\n    map, // ${comment}\n    sort_by,\n} // done\nfn two() { 2 }`,
+        ),
+      ).toEqual({ type: "defined", names });
+    }
+    expect(repl.definitions().map((d) => d.name)).toEqual(names);
+    expect(text(await repl.submit("map([two()], fn(x) { x + 1 })"))).toBe("[3]");
+  });
+
+  it("refuses a definition with the name of the function it runs expressions in", async () => {
+    const repl = newEngine();
+    for (const input of ["fn __it() { 3 }", "import std/list {map as __it}"]) {
+      expect(errorOf(await repl.submit(input)).message).toMatch(/named __it; choose another name/);
+    }
+    expect(text(await repl.submit("1"))).toBe("1");
+  });
+
   it("compares and shows a session's own types with their own impls", async () => {
     const repl = newEngine();
     await repl.submit("import std/equal.{Equal}\nimport std/display.{Display}");
@@ -646,6 +682,7 @@ describe("classification", () => {
     expect(isDefinition("error")).toBe(false);
     expect(isDefinition("let fn_x = 1\nfn_x")).toBe(false);
     expect(isDefinition("match x { _ => 1 }")).toBe(false);
+    expect(isDefinition("pub + 1")).toBe(false);
   });
 });
 

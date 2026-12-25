@@ -90,6 +90,15 @@ test "a refused definition leaves the session as it was" {
     }
 }
 
+test "a definition cannot take the name of the function expressions run in" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        assert value(mut s, "fn __it() { 3 }") == "<input>:1:4: error[duplicate-declaration]: The REPL runs expressions as a function named __it; choose another name"
+        assert value(mut s, "import std/list {map as __it}").starts_with("<input>:1:25: error[")
+        assert value(mut s, "1") == "1 : Int"
+    }
+}
+
 test "errors are located in the input, or in the definition they are about" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")
@@ -195,6 +204,7 @@ test "an answer is read as the type the operation expects" {
             ("Age", "test", "Host.Age expects an Int, like 42; got `test`")
             ("Age", "4.5", "Host.Age expects an Int, like 42; 4.5 is a Float")
             ("Age", "\"42\"", "Host.Age expects an Int, like 42; got the String \"42\"")
+            ("Pair", "(Ada, \"4\\\"2\", 3)", "Expected an Int, like 42, got the String \"4\\\"2\" at position 7 of the answer")
             ("Small", "300", "Expected UInt8 (0 to 255) for answer to Host.Small, got 300")
             ("Flag", "false", "false : Bool")
             ("Flag", "maybe", "Host.Flag expects a Bool, like true; got `maybe`")

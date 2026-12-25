@@ -19,12 +19,17 @@ export const UNTYPED_HINT: AnswerHint = {
   help: "Type a Telos value: plain text is a String, 42 an Int, 1.5 a Float, true a Bool.",
 };
 
-/** The answer field's placeholder and help line for a request. */
+/** What a request offers to press (true and false for a `Bool`), or its field's placeholder and help line. */
 export const answerPrompt = (
   expects: AnswerHint | undefined,
-): { readonly placeholder: string; readonly help: string } => {
+): {
+  readonly choices: ReadonlyArray<string>;
+  readonly placeholder: string;
+  readonly help: string;
+} => {
   const hint = expects ?? UNTYPED_HINT;
   return {
+    choices: expects?.type === "Bool" ? ["true", "false"] : [],
     placeholder: `e.g. ${hint.example}`,
     help: expects ? `Expects ${expects.type}. ${hint.help}` : hint.help,
   };
