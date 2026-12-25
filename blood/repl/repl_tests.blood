@@ -118,7 +118,7 @@ test "imports name the standard library and files beside the session" {
         std.sys.Fs.make_dir_all("app/util")?
         std.sys.Fs.write("app/util/text.telos", std.bytes.of_str("pub effect Ask = | Name -> String\npub fn hello() { Ask.Name }\npub fn bad() { 1 / 0 }\n"))?
         let s = Session.new("app")
-        assert value(mut s, "import std/list.{sort}\nimport std/iterate.{ first }\nimport std/option") == "defined std/list.{sort}, std/iterate.{first}, std/option"
+        assert value(mut s, "import std/list {sort}\nimport std/iterate { first }\nimport std/option") == "defined std/list {sort}, std/iterate {first}, std/option"
         assert value(mut s, "option.unwrap_or(first(sort([3, 1, 2])), 0)") == "1 : Int"
         assert value(mut s, "import std/option") == "defined std/option"
         assert s.definitions.len() == 3
@@ -153,7 +153,7 @@ test "a default of the session replaces the imported one" {
         std.sys.Fs.make_dir_all("app")?
         std.sys.Fs.write("app/clock.telos", std.bytes.of_str("pub effect Clock =\n    | Now -> Int\nimpl Clock { Now => 1000 }\npub fn stamp() { Clock.Now }\n"))?
         let s = Session.new("app")
-        assert value(mut s, "import clock.{Clock, stamp}") == "defined clock.{Clock, stamp}"
+        assert value(mut s, "import clock {Clock, stamp}") == "defined clock {Clock, stamp}"
         assert value(mut s, "stamp()") == "1000 : Int"
         assert value(mut s, "impl Clock { Now => 1 }") == "defined impl Clock"
         assert value(mut s, "stamp()") == "1 : Int"

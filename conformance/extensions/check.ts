@@ -84,8 +84,9 @@ const caseProblems = (id: string, c: Fixture.Case): Array<string> => {
   if (!existsSync(join(CASES, dirname(id), c.source))) out.push(`missing source ${c.source}`);
   const name = id.split("/").at(-1);
   for (const [path, file] of Object.entries(c.modules ?? {})) {
-    if (file !== `${name}/${path}.telos`)
-      out.push(`module ${path} should be ${name}/${path}.telos`);
+    const plain = /^[a-z_][A-Za-z0-9_]*(\/[a-z_][A-Za-z0-9_]*)*$/.test(path);
+    if (plain ? file !== `${name}/${path}.telos` : !file.startsWith(`${name}/`))
+      out.push(`module ${path} should be ${name}/${plain ? path : "..."}.telos`);
     if (!existsSync(join(CASES, dirname(id), file))) out.push(`missing module ${file}`);
   }
   if (c.tier !== "normative") out.push("extension cases are normative");

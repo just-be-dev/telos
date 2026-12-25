@@ -87,6 +87,7 @@ describe("REPL, hostile programs", () => {
       `effect ${payload} = A`,
       `type T = | ${payload}`,
       `import std/${payload}.{first}`,
+      `import "${payload}" {first}`,
       `{ ${payload}: 1 }`,
       `1 }\nfn more() { ${payload}`,
     ]) {

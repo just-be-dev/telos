@@ -26,6 +26,8 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
 - Give implementations and machines capital names, `CountingFrom` for the older
   `counting_from`, and leave out their empty parentheses (`blood/modules/respell.blood`).
   Keep a name where the capital one is taken. The Telos program doesn't do this part.
+- Put a space between the path of an import and its braces, `import std/list {map}`,
+  in place of the older dot.
 - Write alternatives (`type`, `effect`, `error` and machine `state`) on one line
   without a leading `|`: `type T = A(Int) | B`. When a later alternative starts a
   line, put the first one on its own line too, each with its `|`. Keep the `|` of

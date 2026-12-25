@@ -5,7 +5,7 @@ module ([agent.telos](agent.telos)), and everything else about an agent is ordin
 
 ```telos
 import agent
-import std/protocol.{Protocol}
+import std/protocol {Protocol}
 
 effect Files =
     | Read(path: String) -> String

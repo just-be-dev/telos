@@ -4,7 +4,7 @@ namespace lsp
 
 /// What the server knows of one document since its last change.
 pub struct Analysis {
-    /// The URIs its graph imports, open or not.
+    /// The URIs its graph imports, open or not, without escapes.
     pub dependencies: Vec<str>
     pub diagnostics: Vec<Diagnostic>
     /// The places of the document that name a declaration, by its linked name.
@@ -110,14 +110,15 @@ fn load(w: Workspace, entry: str, mut dependencies: Vec<str>) -> modules.ModuleG
                 .Resolve { ticket, importer, specifier, .. } => {
                     if importer.is_none() { answered = try graph.resolved(ticket, specifier) } else if root is .Some(r) {
                         let uri = "$r/$specifier.telos"
-                        if uri == entry { answered = try graph.resolved(ticket, entry) } else {
-                            if !dependencies.contains(uri) { dependencies.push(uri.clone()) }
-                            if w.text(uri).is_some() { answered = try graph.resolved(ticket, specifier) } else { answered = try graph.failed(ticket, "open $uri in this editor session") }
+                        let open = w.spelled(uri)
+                        if open == Option.Some(entry.clone()) { answered = try graph.resolved(ticket, entry) } else {
+                            if !dependencies.contains(unescaped(uri)) { dependencies.push(unescaped(uri)) }
+                            if open.is_some() { answered = try graph.resolved(ticket, specifier) } else { answered = try graph.failed(ticket, "open $uri in this editor session") }
                         }
                     } else { answered = try graph.failed(ticket, "no entry directory") }
                 }
                 .Load { ticket, id } => {
-                    let uri = if id == entry { entry.clone() } else { "${root ?? ""}/$id.telos" }
+                    let uri = if id == entry { entry.clone() } else { w.spelled("${root ?? ""}/$id.telos") ?? "" }
                     if w.text(uri) is .Some(text) { answered = try graph.loaded(ticket, uri.clone(), text.to_owned()) } else { answered = try graph.failed(ticket, "document closed") }
                 }
             }

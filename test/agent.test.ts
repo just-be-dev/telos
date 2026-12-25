@@ -23,7 +23,7 @@ const SUITE = readFileSync(new URL("../lib/agent/agent_test.telos", import.meta.
 
 const program = load(`
 import agent
-import std/protocol.{Protocol}
+import std/protocol {Protocol}
 
 type Scale = Celsius | Fahrenheit
 type Place = City(String) | At(Float, Float)

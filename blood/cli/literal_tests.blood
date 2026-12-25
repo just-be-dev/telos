@@ -92,6 +92,8 @@ fn told(declared: Vec<str>, spelling: str) -> str { match (try grant(declared, s
 test "a grant's spelling selects one declared effect, and none implicitly" {
     let declared: Vec<str> = ["Ask", "Module", "Ask@io", "Log@a/util", "Log@b/util", "Tick@counters/local"]
     for t in [("Ask", "Ask"), ("Module", "Module"), ("io.Ask", "Ask@io"), ("a/util.Log", "Log@a/util"), ("counters/local.Tick", "Tick@counters/local"), ("local.Tick", "Tick@counters/local"), ("Tick@counters/local", "Tick@counters/local"), ("Ask@io", "Ask@io")] { assert told(declared, t.0) == t.1 }
+    // The name that an import of the module gives.
+    assert told(["Ask@web/geo.shapes"], "shapes.Ask") == "Ask@web/geo.shapes" && told(["Ask@web/geo.shapes"], "geo.shapes.Ask") == "Ask@web/geo.shapes"
     assert told(declared, "Tick") == "Capability Tick is not an effect declared by the script; an imported effect is granted as counters/local.Tick"
     assert told(declared, "util.Log") == "Capability util.Log is ambiguous: it could be a/util.Log or b/util.Log; write the module path"
     for s in ["Tick@local", "Ask@main", "io.Nope", "main.Ask", "counters.Tick", "Nope", "x/util.Log", ""] { assert told(declared, s) == "Capability $s is not an effect declared by the script" }

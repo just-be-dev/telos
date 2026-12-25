@@ -91,9 +91,16 @@ struct CallbackArg {
     input: u64
 }
 
+/// An argument that holds functions: their rows, and those of the parameter's functions.
+struct StoredArg {
+    slots: Vec<u64>
+    inputs: Vec<u64>
+    span: core.Span
+}
+
 /// What is decided at the end of the group, in the order it was checked.
 enum Pending {
-    Callbacks { values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv }
+    Callbacks { values: Vec<CallbackArg>, stored: Vec<StoredArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv }
     Site(Site)
     Operator(OperatorSite)
     /// A call of a closure: its requirements are resolved here like a named callee's.
@@ -278,6 +285,8 @@ fn SlotCount.take_next(mut s: SlotCount, name: str) -> u64 {
     n
 }
 
+const WRAP_STORED: str = "Put a closure there that calls it, like fn(x) { f(x) } (spec §5.6.1)"
+
 /// Match after ordinary argument inference. The parameter and its argument may enumerate
 /// the same keys in different orders, or use only a subset.
 fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: core.Span, arity: u64) {
@@ -345,7 +354,7 @@ fn Checker.decide_sites(mut c: Checker) {
             .Operator(o) => { if !c.decide_operator(o, false) { undecided.push(o.clone()) } }
             .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i], true) } }
             .Invoke { needs, row, span, env, routed } => c.decide_group(sites_of(c.value_instances(needs), row, span, env), routed)
-            .Callbacks { values, callee, direct, row, span, env } => c.decide_callbacks(values, callee, direct, row, span, env)
+            .Callbacks { values, stored, callee, direct, row, span, env } => c.decide_callbacks(values, stored, callee, direct, row, span, env)
             .Store { needs, slot, arity, span } => {
                 let declared = c.store.reqs.layout(slot) ?? []
                 if declared.is_empty() {
@@ -361,7 +370,7 @@ fn Checker.decide_sites(mut c: Checker) {
 
 /// The callback bodies have now been checked. Resolve their slots and the callee's own
 /// slots in one plan at the invocation.
-fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) {
+fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Vec<StoredArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) {
     let group = sites_of(direct, row, span, env)
     for i in 0..values.len() {
         let v = values[i]
@@ -381,7 +390,38 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, callee: u6
         }
         if !mapping.is_empty() { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
     }
+    c.decide_stored(stored, callee, direct, row, span, env, mut group)
     c.decide_group(group, true)
+}
+
+/// A function inside an argument can't be adapted, so it asks for its instances by the slots that it was made with. One
+/// call can answer each slot with one instance only.
+fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv, mut group: Vec<Site>) {
+    let taken: Map<str, Inst> = Map.new()
+    let generic = c.generic_effects()
+    let own = SlotCount { next: Map.new() }
+    for n in direct { taken.insert(slot_name(n.name, own.take_next(n.name)), n.clone()) }
+    for a in stored { for q in a.slots {
+        let slots = SlotCount { next: Map.new() }
+        for n in c.store.reqs.layout(q) ?? [] {
+            let j = slots.take_next(n.name)
+            let crosses = false
+            for i in a.inputs { if c.store.reqs.shadowed(i, callee, n.name, generic) { crosses = true } }
+            if crosses {
+                c.error(CANONICAL, "A function in this argument needs ${c.fmt_instance(n.name, n.args)}, but the call puts it under another handler or call of ${n.name}, or in a fork. $WRAP_STORED", a.span)
+                return
+            }
+            let slot = slot_name(n.name, j)
+            if taken.lookup(slot) is .Some(t) {
+                if c.store.same_first(t.args, n.args, c.keys_of(n.name, n.args.len())) { continue }
+                c.error(CANONICAL, "This call needs both ${c.fmt_instance(n.name, t.args)} and ${c.fmt_instance(n.name, n.args)}, and a function in this argument can't tell them apart. $WRAP_STORED", a.span)
+                return
+            }
+            taken.insert(slot.clone(), n.clone())
+            let destination: Option<str> = if j == 0 { .None } else { .Some(slot) }
+            group.push(Site { destination, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() })
+        }
+    } }
 }
 
 /// Decide the sites of one call or request. `routed`: evidence can be rebound around it.

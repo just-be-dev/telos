@@ -42,7 +42,7 @@ fn g() -> Int { 2 }
 fn with_lib(main: str) -> str { outcome([Text { id: "main", text: "import lib\n$main\n" }, Text { id: "lib", text: LIB }]) }
 
 test "declarations are renamed after their module, dependencies first" {
-    let l = expect_linked([Text { id: "main", text: "import a/lib\nimport a/lib.{f as h}\nfn main() { (lib.f(), h()) }\n" }, Text { id: "a/lib", text: "pub fn f() { g() }\nfn g() { 1 }\n" }])
+    let l = expect_linked([Text { id: "main", text: "import a/lib\nimport a/lib {f as h}\nfn main() { (lib.f(), h()) }\n" }, Text { id: "a/lib", text: "pub fn f() { g() }\nfn g() { 1 }\n" }])
     let names: Vec<str> = []
     for d in l.declarations { names.push(d.linked.clone()) }
     assert std.text.join(names, " ") == "f@a/lib g@a/lib main"
@@ -80,7 +80,7 @@ fn with_installers(main: str) -> str { outcome([Text { id: "main", text: "$main\
 test "machines and implementations are imported like other names" {
     assert with_installers("import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.One, lib.Door } }") == ""
     // The machine and its inline effect come together.
-    assert with_installers("import lib.{Ask, One as Same, Door as Gate}\nfn main() { (Ask.Get + Gate.Open) given { Same, Gate } }") == ""
+    assert with_installers("import lib {Ask, One as Same, Door as Gate}\nfn main() { (Ask.Get + Gate.Open) given { Same, Gate } }") == ""
     assert with_installers("import lib\nfn main() { lib.Ask.Get given lib.Hidden }") == "main.telos:2:35: error[private-member]: Hidden is private to module lib"
 }
 
@@ -90,11 +90,11 @@ fn with_older(main: str) -> str { outcome([Text { id: "main", text: "$main\n" },
 
 test "machines and implementations are found under either spelling of their name" {
     // A program and a module from before the names had capitals, together and with a newer one.
-    for main in ["import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.one(), lib.door() } }", "import lib.{Ask, one, door as gate, Door}\nfn main() { (Ask.Get + Door.Open) given { one(), gate() } }"] {
+    for main in ["import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.one(), lib.door() } }", "import lib {Ask, one, door as gate, Door}\nfn main() { (Ask.Get + Door.Open) given { one(), gate() } }"] {
         assert with_older(main) == ""
         assert with_installers(main) == ""
     }
-    for main in ["import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.One, lib.Door } }", "import lib.{Ask, One, Door as Gate}\nfn main() { (Ask.Get + Gate.Open) given { One, Gate } }"] { assert with_older(main) == "" }
+    for main in ["import lib\nfn main() { (lib.Ask.Get + lib.Door.Open) given { lib.One, lib.Door } }", "import lib {Ask, One, Door as Gate}\nfn main() { (Ask.Get + Gate.Open) given { One, Gate } }"] { assert with_older(main) == "" }
     assert with_installers("import std/cache\nfn main() { cache.memory() }") == ""
     // Only behind an import, and only theirs.
     assert outcome([Text { id: "main", text: "effect E = Go\nimpl One for E { Go => () }\nfn main() { E.Go given one() }" }]) == ""
@@ -115,6 +115,8 @@ test "a name bound twice, a cycle and unloadable modules are reported" {
     assert outcome([Text { id: "main", text: "import nope\nimport bad" }, Text { id: "bad", text: "fn (" }]) == "bad.telos:1:4: error[syntax]: Expected ident but found '('\nmain.telos:1:8: error[unresolved-module]: cannot resolve module nope: not found"
     let missing = "import std/nope"
     assert outcome([Text { id: "main", text: missing }]).starts_with("main.telos:1:8: error[unresolved-module]: cannot resolve module std/nope: std/nope is not a standard module (std/ is reserved for the standard library $STD_VERSION: std/cache, ")
+    // Never the host's, which might have one.
+    assert outcome([Text { id: "main", text: "import std.list" }, Text { id: "std.list", text: "" }]).starts_with("main.telos:1:8: error[unresolved-module]: cannot resolve module std.list: std.list is not a standard module (")
     assert outcome([]) == "<program>: error[unresolved-module]: cannot resolve the entry module main: not found"
 }
 
@@ -127,7 +129,7 @@ impl Show<Int> { Show(n) => "" }
 """
 
 const CARD: str = """
-import show.{Show}
+import show {Show}
 pub type Card = Card(Int)
 type Same = Card
 impl Show<Same> { Show(c) => "" }
@@ -166,7 +168,7 @@ test "the main file's default for an effect replaces the imported one, in every 
 }
 
 test "std/module keeps plain names, the library modules do not" {
-    let l = expect_linked([Text { id: "main", text: "import std/module.{LoadError}\nimport std/pair\n" }])
+    let l = expect_linked([Text { id: "main", text: "import std/module {LoadError}\nimport std/pair\n" }])
     assert l.declarations[0].linked == "LoadError" && l.declarations[0].role == Role.Builtin
     let last = l.declarations.len() - 1
     assert l.declarations[last].linked.ends_with("@std/pair") && l.declarations[last].role == Role.Import
@@ -264,7 +266,7 @@ fn told(l: Linked, at: u64, text: str, guess: bool) -> Vec<core.Help> {
 }
 
 test "help names things as the module writes them" {
-    let l = expect_linked([Text { id: "main", text: "import a/lib\nimport a/lib.{E as F}\nimport a/far\nfn main() { far.g() }\n" }, Text { id: "a/lib", text: "pub effect E = | Go -> Int\neffect P = | Go -> Int\npub fn f() { 1 }\n" }, Text { id: "a/far", text: "import a/lib\npub fn g() { 1 }\n" }])
+    let l = expect_linked([Text { id: "main", text: "import a/lib\nimport a/lib {E as F}\nimport a/far\nfn main() { far.g() }\n" }, Text { id: "a/lib", text: "pub effect E = | Go -> Int\neffect P = | Go -> Int\npub fn f() { 1 }\n" }, Text { id: "a/far", text: "import a/lib\npub fn g() { 1 }\n" }])
     let at = l.sources.files[0].source.text.find("far.g()") ?? 0
     assert told(l, at, "E@a/lib", false)[0].message == "F"
     assert told(l, at, "f@a/lib", true)[0].message == "lib.f"
@@ -305,15 +307,15 @@ test "only the names of the program's modules are respelled" {
 test "a module's id can be anything the host calls it" {
     let ids: Vec<str> = ["main", "https://example.com/geo.telos", "https://esm.sh/geo@1.2/mod.telos", "my shapes/geo", "https://example.com/geo"]
     for t in [
-        ("expected Shape@https://example.com/geo.telos, found Int", "expected geo.telos.Shape, found Int")
-        ("got f@https://esm.sh/geo@1.2/mod.telos", "got mod.telos.f")
+        ("expected Shape@https://example.com/geo.telos, found Int", "expected geo.Shape, found Int")
+        ("got f@https://esm.sh/geo@1.2/mod.telos", "got mod.f")
         ("Shape@my shapes/geo or Shape@https://example.com/geo", "geo.Shape or geo.Shape")
     ] { assert source_names(t.0, "main", ids) == t.1 }
 }
 
 test "an imported module leaves the operators of another module's type alone" {
     let library = Text { id: "lib", text: "pub type Money = Money(Int)\n" }
-    let added = "import lib.{Money}\nimport std/equal.{Equal}\nimpl Equal<Money> { equal(a, b) => true }\n"
+    let added = "import lib {Money}\nimport std/equal {Equal}\nimpl Equal<Money> { equal(a, b) => true }\n"
     assert outcome([Text { id: "main", text: "import between" }, Text { id: "between", text: added.clone() }, library.clone()]).contains("belongs in module std/equal, which declares Equal, or module lib, which declares Money. Wrap the value in a type of this module")
     // Whether the type has one already is for the checker to say.
     assert !outcome([Text { id: "main", text: added }, library]).contains("error")

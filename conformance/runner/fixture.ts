@@ -195,8 +195,8 @@ export const CheckExpect = Schema.Struct({
 }).annotate({ identifier: "CheckExpect" });
 export interface CheckExpect extends Schema.Schema.Type<typeof CheckExpect> {}
 
-/** A logical module path: lower-case identifiers separated by `/`, never `main`. */
-const ModulePath = /^(?!main$)[a-z_][A-Za-z0-9_]*(\/[a-z_][A-Za-z0-9_]*)*$/;
+/** What an `import` names (spec §11.5): any text but `main`, the entry. */
+const ModulePath = /^(?!main$)[^]+$/;
 
 export const Case = Schema.Struct({
   format: Schema.Literal(FORMAT),

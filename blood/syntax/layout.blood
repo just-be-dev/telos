@@ -57,7 +57,7 @@ fn push_token(mut out: Vec<LayoutToken>, text: str, previous: u64, start: u64, e
     out.push(LayoutToken { text: text[start..end].clone(), role, breaks, adjacent: previous == start })
 }
 
-/// Verify a rewrite of whitespace, optional closure parentheses and the optional bar before a first
+/// Verify a rewrite of whitespace, the older dot of an import, optional closure parentheses and the optional bar before a first
 /// alternative. All other lexemes and comments must survive verbatim. Reparses with the candidate's
 /// newline flags and the original spans, then compares the entire tree.
 pub fn preserves(original: core.Source, candidate: core.Source) -> bool {
@@ -76,6 +76,19 @@ fn preserves_text(original: core.Source, move text: str, candidate: core.Source)
 fn preserves_laid(original: core.Source, candidate: core.Source, move before: Laid, after: Laid) -> bool {
     let count = before.roles.len()
     let same_roles = before.roles == after.roles
+    // The dot that older programs have before the braces of an import, which a space can take the place of.
+    if !same_roles && before.roles.contains(.ImportDot) {
+        let text: str = ""
+        let start: u64 = 0
+        for i in 0..count {
+            if before.roles[i] != LayoutRole.ImportDot { continue }
+            text.push(original.text[start..before.tokens.list[i].span.start.to_u64()])
+            text.push(" ")
+            start = before.tokens.list[i].span.end.to_u64()
+        }
+        text.push(original.text[start..original.text.len()])
+        return preserves_text(original, move text, candidate)
+    }
     // Normalize only parser-designated empty argument lists. Reparse the shortened text so call
     // anchors and all following offsets match before applying the ordinary full-tree and trivia checks.
     if !same_roles && before.roles.contains(.ClosureParen) {

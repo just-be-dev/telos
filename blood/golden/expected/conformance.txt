@@ -2697,7 +2697,7 @@ bindings refused 0ed8d546640c 5b52d3ede41d
 > {"call":"closures","args":[]}
 < {"int":"6"} 6
 === conformance/extensions/cases/generics/named-equal.telos
-parse 320eb20d58e4
+parse f680943e1b87
 check: rejected
 :5:1: error[canonical]: A type has one Equal, so that == means the same wherever its values go. Write `impl Equal<..>` without a name, or wrap the value in a type of its own (spec §2.3.11)
   Parity: Parity for equal.Equal
@@ -2736,7 +2736,7 @@ check: rejected
 signatures 735bdfea3239
 format same
 === conformance/extensions/cases/generics/own-equal.telos
-parse 7577c30813a8
+parse 9d7ed432f4c5
 check: verified
   generic: fn() -> Bool
   has: fn(List<'a>, 'a) -> Bool
@@ -2823,6 +2823,43 @@ check: rejected
   add: fn('a, 'a) -> 'a
 signatures 605e4f580670
 format same
+=== conformance/extensions/cases/generics/stored-callables-conflict.telos
+parse 2b40ccf0dd8d dc5963d92ca7
+check: rejected
+:15:10: error[canonical]: This call needs both Display<Bool> and Display<Int>, and a function in this argument can't tell them apart. Put a closure there that calls it, like fn(x) { f(x) } (spec §5.6.1)
+  bad: fn() -> (String, String)
+  both: fn({ show: fn(Int) -> String }) -> (String, String)
+  impl Display#45: impl Display#45 for Display
+  impl Display#92: impl Display#92 for Display
+signatures 32a5dce2889b
+format same
+=== conformance/extensions/cases/generics/stored-callables.telos
+parse 604f1a6f92b9 316f462cddcd
+check: verified
+  Loud: Loud for Display
+  both: fn({ bool: fn(Bool) -> String, int: fn(Int) -> String }) -> (String, String)
+  collections: fn() -> (List<String>, String, String)
+  each: fn(List<fn(Int) -> String>) -> List<String>
+  field: fn({ show: fn(Int) -> String }) -> String
+  impl Display#281: impl Display#281 for Display
+  impl Display#329: impl Display#329 for Display
+  keys: fn() -> (String, String)
+  made: fn() -> { show: fn(Int) -> String }
+  maybe: fn((Int, fn(Int) -> String)?) -> String
+  records: fn() -> (String, String, String)
+signatures a9970fc2f9a6
+format same
+artifact v5 5414 1c108e4383d4
+contract 9e46e8283c41
+bindings refused a67e3966b676 refused
+> {"call":"collections","args":[]}
+< {"tuple":[{"list":[{"string":"int"},{"string":"own"}]},{"string":"int"},{"string":"none"}]} ([\"int\", \"own\"], \"int\", \"none\")
+> {"call":"keys","args":[]}
+< {"tuple":[{"string":"int"},{"string":"bool"}]} (\"int\", \"bool\")
+> {"call":"made","args":[]}
+< {"opaque":"{ show: <op constructor Display.Show> }"} { show: <op constructor Display.Show> }
+> {"call":"records","args":[]}
+< {"tuple":[{"string":"int"},{"string":"LOUD"},{"string":"int"}]} (\"int\", \"LOUD\", \"int\")
 === conformance/extensions/cases/generics/undetermined-instance.telos
 parse 8e06282e6963 eb1c17d524bf
 check: rejected
@@ -3455,7 +3492,7 @@ bindings a8a0a712b781 577e0806255e 77c2daa4cc2a
 > {"call":"main","args":[]}
 < {"string":"{name: Ada, tags: [a, b]} Circle(2)"} \"{name: Ada, tags: [a, b]} Circle(2)\"
 === conformance/extensions/cases/iteration/consumer-inferred-caller.telos
-parse e9c89e4b7723
+parse 7a46faacca94
 check: rejected
 :10:12: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   caller: fn() -> Int
@@ -3471,7 +3508,7 @@ check: rejected
 signatures 55a109aff7e6
 format same
 === conformance/extensions/cases/iteration/consumer-item-mismatch.telos
-parse 4bdeae36b87f
+parse 483c777b3c86
 check: rejected
 :3:29: error[type-mismatch]: first_large returns: expected String, found Int (expected String?, found Int?)
 :4:9: error[type-mismatch]: The canonical implementation for Iterate<Scalars> determines Item = String, but this request needs Item = Int: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
@@ -3486,7 +3523,7 @@ check: rejected
 signatures 16b44933830c
 format same
 === conformance/extensions/cases/iteration/consumer-names.telos
-parse df55bd9318a5
+parse 8b0ae0fa48fa
 check: verified
   Any: Any for Iterate
   count: fn(String) -> String
@@ -3509,7 +3546,7 @@ bindings 55c44af4cd25 c67f801c988c e9da3c1ed048
 > {"call":"named_evidence","args":[]}
 < {"int":"30"} 30
 === conformance/extensions/cases/iteration/consumer-no-implementation.telos
-parse e38dff7d8956
+parse eb3cc6d69d2a
 check: rejected
 :3:1: error[requirements]: sizes requires Iterate outside its declared requirements
 :4:10: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
@@ -3524,7 +3561,7 @@ check: rejected
 signatures 4460d2b7668b
 format same
 === conformance/extensions/cases/iteration/consumer-row.telos
-parse 06f1e3c748a9
+parse dae4c9553c6d
 check: rejected
 :6:1: error[requirements]: noisy requires Log outside its declared requirements
   impl Iterate#3668: impl Iterate#3668 for Iterate
@@ -3538,7 +3575,7 @@ check: rejected
 signatures 71c6951ef5ab
 format same
 === conformance/extensions/cases/iteration/consumers.telos
-parse 563c62916132
+parse 4b54aabe1766
 check: verified
   average: fn('a) -> Int
   collected: fn() -> (List<Int>, List<Int>, List<String>)
@@ -3582,7 +3619,7 @@ bindings f7b72a8eba89 cdd6c07c4349 33a537c7d023
 > {"call":"forwarded","args":[]}
 < {"tuple":[{"int":"5"},{"int":"3"},{"int":"0"}]} (5, 3, 0)
 === conformance/extensions/cases/iteration/effectful-consumers.telos
-parse 34cd816242aa
+parse 9e2067fc2ad8
 check: verified
   Backwards: Backwards for Iterate
   all_logged: fn() -> Bool
@@ -3658,7 +3695,7 @@ bindings e30d9517e7f8 9a0bc31d3c96 0391791d4cbc
 > {"call":"scoped","args":[]}
 < {"tuple":[{"list":[{"int":"3"},{"int":"2"},{"int":"1"}]},{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]}]} ([3, 2, 1], Some(3), [1, 2, 3])
 === conformance/extensions/cases/iteration/independent-misses.telos
-parse a80bd8393de6
+parse 6eb65a803eaf
 check: rejected
 :7:11: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
 :7:21: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
@@ -3718,7 +3755,7 @@ bindings 413904c11bbd 9125264d9522 e708bc518b28
 > {"call":"canonical","args":[]}
 < {"tuple":[{"int":"123"},{"int":"123"}]} (123, 123)
 === conformance/extensions/cases/iteration/scoped-sources.telos
-parse 2c0eb7586a05
+parse d51642a7405f
 check: verified
   Evens: Evens for Iterate
   OneScalar: OneScalar for Iterate
@@ -3736,7 +3773,7 @@ check: verified
   sum_range: fn() -> Int
   and 32 imported 199c9ecc519f
 signatures dc070b9be936
-format 1918134d3126
+format 0a809d323265
 artifact v5 20851 b9e5832c1663
 contract 12aeeb1d7219
 bindings ad9086e37a26 a150f06d2db5 f0ca2fc565d8
@@ -3828,7 +3865,7 @@ bindings 81c008cbb59d 833f02ea8634 b8739820de48
 > {"call":"counts","args":[]}
 < {"tuple":[{"int":"4"},{"int":"2"},{"int":"10"},{"int":"2"}]} (4, 2, 10, 2)
 === conformance/extensions/cases/iteration/view-impure-callback.telos
-parse b41d94206f7a
+parse 201e5954aa38
 check: rejected
 :8:1: error[requirements]: noisy requires Log outside its declared requirements
   impl Iterate#3884: impl Iterate#3884 for Iterate
@@ -3842,7 +3879,7 @@ check: rejected
 signatures 05a8c6ce69ba
 format same
 === conformance/extensions/cases/iteration/view-no-implementation.telos
-parse 0b21f005a110
+parse 06899ad76efb
 check: rejected
 :7:5: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   firsts: fn() -> Int
@@ -3856,7 +3893,7 @@ check: rejected
 signatures f0a39052c513
 format same
 === conformance/extensions/cases/iteration/views.telos
-parse cac8268b0f00
+parse ff22e36521ca
 check: verified
   composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
   counts: fn() -> (Int, Int, Int)
@@ -3878,7 +3915,7 @@ check: verified
   windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
   and 32 imported 199c9ecc519f
 signatures 007d51c5c099
-format 18fcffb60042
+format d44d9af67b1e
 artifact v5 27689 a0bf34f20ada
 contract bf7b2b68d915
 bindings 05e952787d61 5bae6e37f030 54af9f5015e9
@@ -3913,7 +3950,7 @@ bindings 05e952787d61 5bae6e37f030 54af9f5015e9
 > {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a"}]}}}
 < {"list":[{"tuple":[{"int":"1"},{"string":"a"}]}]} [(1, \"a\")]
 === conformance/extensions/cases/iteration/zip-sources.telos
-parse 5fdfbe391b2a
+parse 09bcaded3521
 check: verified
   Evens: Evens for Iterate
   both_user: fn() -> List<(Int, Int)>
@@ -3948,41 +3985,41 @@ bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 > {"call":"given_second","args":[]}
 < {"list":[{"tuple":[{"string":"a"},{"int":"0"}]},{"tuple":[{"string":"b"},{"int":"2"}]},{"tuple":[{"string":"c"},{"int":"4"}]}]} [(\"a\", 0), (\"b\", 2), (\"c\", 4)]
 === conformance/extensions/cases/modules/binding-collision.telos
-parse aed3eaf40c33
+parse 2dc829a21298
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 format same
 === conformance/extensions/cases/modules/canonical-elsewhere.telos
-parse f3020186b8bd
+parse fb6fc5acb347
 check: rejected
 :3:8: error[unresolved-module]: cannot resolve module show: no file conformance/extensions/cases/modules/show.telos
 :4:8: error[unresolved-module]: cannot resolve module cards: no file conformance/extensions/cases/modules/cards.telos
 :5:8: error[unresolved-module]: cannot resolve module maths: no file conformance/extensions/cases/modules/maths.telos
 format same
 === conformance/extensions/cases/modules/canonical-of-type.telos
-parse e9884da843c9
+parse 1041bcf42f89
 check: rejected
 :3:8: error[unresolved-module]: cannot resolve module deck: no file conformance/extensions/cases/modules/deck.telos
 format same
 === conformance/extensions/cases/modules/canonical-overlap-reversed.telos
-parse 4ca649614896
+parse 7676006d215c
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
 :3:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 format same
 === conformance/extensions/cases/modules/canonical-overlap.telos
-parse 8fae2300e728
+parse 0d828d1a5061
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 :3:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
 format same
 === conformance/extensions/cases/modules/dotted-cases.telos
-parse 29e11fc43dfc
+parse d17c410fbe9b
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module shapes: no file conformance/extensions/cases/modules/shapes.telos
 format same
 === conformance/extensions/cases/modules/dynamic-fixture.telos
-parse 348c036513ef
+parse 4c1f4652688a
 check: verified
   Fixture: Fixture for Module
   absent: fn() -> Result<String, LoadError>
@@ -3998,72 +4035,85 @@ bindings refused 31c9cdd14bb1 refused
 > {"call":"absent","args":[]}
 < {"err":{"error":{"fields":[{"string":"absent"},{"string":"missing"}],"name":"LoadError"}}} Err(LoadError(\"absent\", \"missing\"))
 === conformance/extensions/cases/modules/effect-identity-mismatch.telos
-parse 4bf6f137aad0
+parse ba17ba77a778
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
 :3:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
 format same
 === conformance/extensions/cases/modules/effect-identity.telos
-parse e0fae53420d3
+parse 1ec372d289e3
 check: rejected
 :3:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
 :4:8: error[unresolved-module]: cannot resolve module other: no file conformance/extensions/cases/modules/other.telos
 format same
 === conformance/extensions/cases/modules/import-cycle.telos
-parse bebdc60471d5
+parse 28a9b24e11ee
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module a: no file conformance/extensions/cases/modules/a.telos
 format same
+=== conformance/extensions/cases/modules/import-paths.telos
+parse 67f9d6f61b38
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module geo.shapes: no file conformance/extensions/cases/modules/geo.shapes.telos
+:3:8: error[unresolved-module]: cannot resolve module my shapes/circle: no file conformance/extensions/cases/modules/my shapes/circle.telos
+:4:8: error[unresolved-module]: cannot resolve module https://example.com/geo.telos: telos reads modules from files, not from URLs
+:5:8: error[unresolved-module]: cannot resolve module https://example.com/geo.telos?v=2: telos reads modules from files, not from URLs
+:6:8: error[unresolved-module]: cannot resolve module ../lines: telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`
+:7:8: error[unresolved-module]: cannot resolve module ../lines: telos looks for modules from the folder of the main file, so a path has names between slashes and no `.` or `..`
+format 9ebb104b2da8
+=== conformance/extensions/cases/modules/import-unnamed.telos
+check: rejected
+:2:8: error[syntax]: This module path does not end in a module name: say what to call the module with as
 === conformance/extensions/cases/modules/library-machine.telos
-parse daccb29fe6d6
+parse 25ea72aaab73
 check: rejected
 :3:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 :4:8: error[unresolved-module]: cannot resolve module switches: no file conformance/extensions/cases/modules/switches.telos
 format same
 === conformance/extensions/cases/modules/main-default-derived.telos
-parse 85ab3b67f25a
+parse f8719555ee78
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module shop: no file conformance/extensions/cases/modules/shop.telos
 format same
 === conformance/extensions/cases/modules/main-default-imported.telos
-parse 0f0ad78a34ba
+parse b3135a468a84
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module app: no file conformance/extensions/cases/modules/app.telos
 format same
 === conformance/extensions/cases/modules/main-default-needs.telos
-parse 88a24dcf7c93
+parse b10ba4f64606
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
 :3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
 format same
 === conformance/extensions/cases/modules/main-default-of-type.telos
-parse 008128e5f363
+parse 7ee6455d887b
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module show: no file conformance/extensions/cases/modules/show.telos
 format same
 === conformance/extensions/cases/modules/main-default.telos
-parse 8ea03ae4cf63
+parse 46a38b709ec8
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module clock: no file conformance/extensions/cases/modules/clock.telos
 :3:8: error[unresolved-module]: cannot resolve module report: no file conformance/extensions/cases/modules/report.telos
 format same
 === conformance/extensions/cases/modules/main-equal-added.telos
-parse d41163c45439
+parse 5546df36cde9
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module tickets: no file conformance/extensions/cases/modules/tickets.telos
 format same
 === conformance/extensions/cases/modules/main-equal-of-module.telos
-parse c946e096414c
+parse 743f3fe5edcc
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module tickets: no file conformance/extensions/cases/modules/tickets.telos
 format same
 === conformance/extensions/cases/modules/main-equal-of-shape.telos
-parse 394965da071d
+parse 07b777b54453
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module points: no file conformance/extensions/cases/modules/points.telos
 format same
 === conformance/extensions/cases/modules/missing-loader.telos
-parse 0b4051636e74
+parse 829cbd58f4df
 check: rejected
 :15:1: error[requirements]: main requires Module outside its declared requirements
   apply: fn(String, String) -> Result<String, LoadError>
@@ -4071,67 +4121,67 @@ check: rejected
 signatures 77224394fd47
 format same
 === conformance/extensions/cases/modules/opaque-construct.telos
-parse 543228a0efaa
+parse 68b50393a2cc
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
 format same
 === conformance/extensions/cases/modules/opaque-dotted.telos
-parse 4cec1ac6a006
+parse 549fd592b7f1
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
 format same
 === conformance/extensions/cases/modules/opaque-factory.telos
-parse cc71d24f4938
+parse e5522e717c3d
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
 format same
 === conformance/extensions/cases/modules/opaque-match.telos
-parse 81153733b4f8
+parse e7ac4a42cffc
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ids: no file conformance/extensions/cases/modules/ids.telos
 format same
 === conformance/extensions/cases/modules/private-member.telos
-parse a292362b02ae
+parse 7d9116a49a1f
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 format same
 === conformance/extensions/cases/modules/private-qualified.telos
-parse 27e7a785782f
+parse b41bca0fda82
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 format same
 === conformance/extensions/cases/modules/range-library.telos
-parse de925571ee3f
+parse 0cfa3334df73
 check: rejected
 :4:8: error[unresolved-module]: cannot resolve module spans: no file conformance/extensions/cases/modules/spans.telos
 :5:8: error[unresolved-module]: cannot resolve module spans: no file conformance/extensions/cases/modules/spans.telos
 format same
 === conformance/extensions/cases/modules/re-export.telos
-parse a9caea5ae48a
+parse 0c75ec571415
 check: rejected
 :3:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
 :4:8: error[unresolved-module]: cannot resolve module facade: no file conformance/extensions/cases/modules/facade.telos
 :5:8: error[unresolved-module]: cannot resolve module facade: no file conformance/extensions/cases/modules/facade.telos
 format same
 === conformance/extensions/cases/modules/static-counter.telos
-parse 093e8a6c6cd1
+parse de2012fa1622
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/counters.telos
 :3:8: error[unresolved-module]: cannot resolve module counters/local: no file conformance/extensions/cases/modules/counters/local.telos
 format same
 === conformance/extensions/cases/modules/unknown-member.telos
-parse 2cf4d2414c8f
+parse 3fe0c6380332
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib: no file conformance/extensions/cases/modules/lib.telos
 format same
 === conformance/extensions/cases/modules/unresolved-module.telos
-parse b9be58539a3d
+parse 0776fe7394a3
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib/nothing: no file conformance/extensions/cases/modules/lib/nothing.telos
 format same
 === conformance/extensions/cases/modules/wildcard.telos
 check: rejected
-:2:12: error[syntax]: Wildcard imports are not supported: list the names, import a.{x, y} (spec §11.5)
+:2:8: error[syntax]: Wildcard imports are not supported: list the names, import a {x, y} (spec §11.5)
 === conformance/extensions/cases/modules/binding-collision/lib.telos
 parse 56d3f57038e0 97cfb8ce0391
 check: verified
@@ -4151,7 +4201,7 @@ format same
 artifact v5 2828 5c1ec790c7d0
 contract ac8a31158b03
 === conformance/extensions/cases/modules/canonical-elsewhere/maths.telos
-parse f62558238b42
+parse 1c160638b8a2
 check: verified
   double: fn(Int) -> Int
   impl Show#40: impl Show#40 for show.Show
@@ -4174,7 +4224,7 @@ format same
 artifact v5 2858 90d4685dd0f8
 contract fabecb795712
 === conformance/extensions/cases/modules/canonical-of-type/cards.telos
-parse 5a6797689c2b
+parse aabc515343d3
 check: verified
   impl Show#104: impl Show#104 for show.Show
   impl Show#206: impl Show#206 for show.Show
@@ -4183,7 +4233,7 @@ format same
 artifact v5 3159 0ca056a01806
 contract 31903403e46f
 === conformance/extensions/cases/modules/canonical-of-type/deck.telos
-parse 1b8e898535a3
+parse 357c532fdfdc
 check: verified
   impl Show#152: impl Show#152 for show.Show
   impl Show#306: impl Show#306 for show.Show
@@ -4212,7 +4262,7 @@ format same
 artifact v5 2963 1fe9cfdab5de
 contract 2ca5dd72aefc
 === conformance/extensions/cases/modules/canonical-overlap/other.telos
-parse d8475a18055a
+parse b6ca01d98745
 check: rejected
 :5:1: error[canonical]: lib.Show already has a default for Card. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
   impl Show#148: impl Show#148 for lib.Show
@@ -4228,7 +4278,7 @@ format same
 artifact v5 2963 1fe9cfdab5de
 contract 2ca5dd72aefc
 === conformance/extensions/cases/modules/canonical-overlap-reversed/other.telos
-parse d8475a18055a
+parse b6ca01d98745
 check: rejected
 :5:1: error[canonical]: lib.Show already has a default for Card. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
   impl Show#148: impl Show#148 for lib.Show
@@ -4281,15 +4331,104 @@ format same
 artifact v5 2896 66ce3cd8a3a8
 contract 8f4135217d38
 === conformance/extensions/cases/modules/import-cycle/a.telos
-parse 35f79e1676b7
+parse 2fddb091eca8
 check: rejected
 conformance/extensions/cases/modules/import-cycle/b.telos:1:8: error[import-cycle]: import cycle: a -> b -> a
 format same
 === conformance/extensions/cases/modules/import-cycle/b.telos
-parse 73462d207e6a
+parse 23b0a22050f1
 check: rejected
 conformance/extensions/cases/modules/import-cycle/a.telos:1:8: error[import-cycle]: import cycle: b -> a -> b
 format same
+=== conformance/extensions/cases/modules/import-paths/circle.telos
+parse 6fb7f893b2e6 7e1acec00a74
+check: verified
+  sides: fn() -> Int
+signatures e2a6e5ed4a43
+format same
+artifact v5 2825 b84501344257
+contract 7d883e50cab6
+bindings 218b82726978 ec191b217b7c 834d88b60821
+> {"call":"sides","args":[]}
+< {"int":"1"} 1
+=== conformance/extensions/cases/modules/import-paths/geo.telos
+parse 8405ea26c75b 0c55d119217a
+check: verified
+  area: fn(Int) -> Int
+signatures 6ffb4dee3b35
+format same
+artifact v5 2863 40a37f62970a
+contract ef711a3b05bd
+bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
+> {"call":"area","args":[{"int":"3"}]}
+< {"int":"9"} 9
+> {"call":"area","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"area","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== conformance/extensions/cases/modules/import-paths/geo2.telos
+parse 8632eaaf2176 d4e1688fa617
+check: verified
+  area: fn(Int) -> Int
+signatures 6ffb4dee3b35
+format same
+artifact v5 2866 a2c494b161fb
+contract fe9713834db1
+bindings 7ebf1e9eed7a 5cd2efa2c000 bad083679611
+> {"call":"area","args":[{"int":"3"}]}
+< {"int":"-9"} -9
+> {"call":"area","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"area","args":[{"int":"1"}]}
+< {"int":"-1"} -1
+=== conformance/extensions/cases/modules/import-paths/lines.telos
+parse d3195e54ce10 c35e6b322c60
+check: verified
+  half: fn(Int) -> Int
+  length: fn(Int) -> Int
+signatures 96c5a7c674e4
+format same
+artifact v5 2911 2eab52f2e684
+contract 4682f8bf59b5
+bindings 3cd74a6b9f7a d53f43ecd484 eaf6f50e0cfe
+> {"call":"half","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"half","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"half","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"length","args":[{"int":"3"}]}
+< {"int":"6"} 6
+> {"call":"length","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"length","args":[{"int":"1"}]}
+< {"int":"2"} 2
+=== conformance/extensions/cases/modules/import-paths/shapes.telos
+parse 550bbcd194d9 15eedce06b42
+check: verified
+  sides: fn() -> Int
+signatures e2a6e5ed4a43
+format same
+artifact v5 2825 b0ef9909fa54
+contract edef90f8658a
+bindings 17efa4642541 21982bac4bce cc460d033d29
+> {"call":"sides","args":[]}
+< {"int":"4"} 4
+=== conformance/extensions/cases/modules/import-unnamed/geo.telos
+parse 8405ea26c75b 0c55d119217a
+check: verified
+  area: fn(Int) -> Int
+signatures 6ffb4dee3b35
+format same
+artifact v5 2863 40a37f62970a
+contract ef711a3b05bd
+bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
+> {"call":"area","args":[{"int":"3"}]}
+< {"int":"9"} 9
+> {"call":"area","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"area","args":[{"int":"1"}]}
+< {"int":"1"} 1
 === conformance/extensions/cases/modules/library-machine/switches.telos
 parse 89316f010b88 1b4d85d1c97b
 check: verified
@@ -4317,7 +4456,7 @@ format same
 artifact v5 2907 bd1d3e272049
 contract ae236d82146f
 === conformance/extensions/cases/modules/main-default/report.telos
-parse 5565118874bc
+parse d4bd24a64e9c
 check: verified
   impl Clock#205: impl Clock#205 for clock.Clock
   inferred: fn() -> Int
@@ -4348,7 +4487,7 @@ format same
 artifact v5 2830 afc903696140
 contract 148e51c388e8
 === conformance/extensions/cases/modules/main-default-imported/app.telos
-parse d8323472d1b4
+parse c3133a539e5b
 check: verified
   impl Clock#22: impl Clock#22 for clock.Clock
   now: fn() -> Int
@@ -4376,7 +4515,7 @@ format same
 artifact v5 2907 bd1d3e272049
 contract ae236d82146f
 === conformance/extensions/cases/modules/main-default-needs/report.telos
-parse 5565118874bc
+parse d4bd24a64e9c
 check: verified
   impl Clock#205: impl Clock#205 for clock.Clock
   inferred: fn() -> Int
@@ -4437,7 +4576,7 @@ bindings a068ee8bcf90 bc2ff917638a b7b2bc2bd9d3
 > {"call":"ticket","args":[{"int":"1"},{"string":"ab"}]}
 < {"variant":{"family":"Ticket","fields":[{"int":"1"},{"string":"ab"}],"tag":"Ticket"}} Ticket(1, \"ab\")
 === conformance/extensions/cases/modules/main-equal-of-module/tickets.telos
-parse 1529c35c8a21
+parse d1d722eb76c4
 check: verified
   impl Display#210: impl Display#210 for display.Display
   impl Display#3327: impl Display#3327 for display.Display
@@ -4701,7 +4840,7 @@ format same
 artifact v5 2831 59ca7bd2974d
 contract ca0a54cfa0d8
 === conformance/extensions/cases/modules/re-export/facade.telos
-parse 36b28fda1e10
+parse 08adf7ea31e3
 check: verified
 signatures 3d6c9596c606
 format same
@@ -4727,7 +4866,7 @@ bindings ed18ac6580ff fbb46e6cef13 b0eb24b80d7b
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/modules/static-counter/counters/local.telos
-parse deca5b6aa39c
+parse 7fd09578fcfe
 check: rejected
 :1:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/static-counter/counters/counters.telos
 format same

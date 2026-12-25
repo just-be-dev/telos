@@ -13,7 +13,7 @@
 //     split into declarations (the module's `outline`) and imports; each replaces an
 //     earlier one of the same name and the whole session is loaded to validate it (an
 //     invalid input is rejected and the session is unchanged);
-//   - imports name the standard library (`import std/iterate.{first}`): a session with
+//   - imports name the standard library (`import std/iterate {first}`): a session with
 //     imports loads as a module graph whose only module of its own is the session,
 //     and the Wasm module answers `std/...` from the library compiled into it. Any
 //     other path is refused: the REPL has no files to import.
@@ -168,7 +168,7 @@ const lineCount = (s: string): number => s.split("\n").length;
 
 /**
  * The imports of `input`, each a definition named by what it imports
- * (`std/iterate.{first}`), and the input with their lines blanked (so positions stay).
+ * (`std/iterate {first}`), and the input with their lines blanked (so positions stay).
  * An import starts a line and runs to the line where its braces close.
  */
 function splitImports(input: string): {
@@ -183,12 +183,13 @@ function splitImports(input: string): {
     let text = lines[i] ?? "";
     const open = (t: string) => (t.match(/\{/g) ?? []).length - (t.match(/\}/g) ?? []).length;
     while (open(text) > 0 && end + 1 < lines.length) text += `\n${lines[++end] ?? ""}`;
-    const source = text.replace(/\s*\/\/[^\n]*$/, "").trimEnd();
+    // `//` inside a path, as in `https://`, starts no comment.
+    const source = text.replace(/(?:\s+|(?<=\}))\/\/[^\n]*$/, "").trimEnd();
     const name = source
       .replace(/^import\s+/, "")
       .replace(/\s+/g, " ")
-      .replace(/\{ /g, "{")
-      .replace(/ \}/g, "}");
+      .replace(/\.?\s*\{\s*/g, " {")
+      .replace(/\s*\}/g, "}");
     imports.push({ name, kind: "import", source, line: i + 1 });
     for (let j = i; j <= end; j++) lines[j] = "";
     i = end;
