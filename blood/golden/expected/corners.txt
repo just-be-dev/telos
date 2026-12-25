@@ -451,7 +451,7 @@ signatures 2eb3961865cb
 format 5b45d3ce8117
 === blood/check/corners/body-machine-group-heads.telos
 check: rejected
-:8:14: error[syntax]: Expected ident but found '}'
+:8:14: error[syntax]: Expected a name but found '}'
 === blood/check/corners/body-machine-group-unreachable.telos
 parse 113d25ec5615 46ea24a5e395
 check: rejected
@@ -656,7 +656,7 @@ format a7669e00166d
 === blood/check/corners/body-missing-clause.telos
 parse e7d893ec6971 e5e2b601fb31
 check: rejected
-:2:1: error[handler]: impl One has no clause for Two.Nil; performing it under this implementation fails at run time
+:2:1: error[handler]: impl One has no clause for Two.Nil
   One: One for Two
   main: fn() -> Int
 signatures 3bf21c8e8884
@@ -936,8 +936,8 @@ format c5ac32b0c4ee
 === blood/check/corners/canonical-decrease-determined.telos
 parse a1c0c89a0fc4 a064f2cf04f5
 check: rejected
-:4:60: error[type-mismatch]: The a clause of the implementation of It answers returns: expected A, found Int
-:5:72: error[type-mismatch]: The b clause of the implementation of Back answers returns: expected A, found Int
+:4:60: error[type-mismatch]: The a clause of the implementation of It answers: expected A, found Int
+:5:72: error[type-mismatch]: The b clause of the implementation of Back answers: expected A, found Int
 :6:1: error[canonical]: Resolving It through this canonical implementation does not terminate in general: its prerequisite It can lead back to It but is not structurally smaller than the head (spec §5.6.3)
   impl Back#166: impl Back#166 for Back
   impl It#103: impl It#103 for It
@@ -975,7 +975,7 @@ parse 9269a2b97840 79dadf0dcb01
 check: rejected
 :2:1: error[canonical]: This canonical implementation of Pick does not determine T, R: Pick determines A from S, so each type variable of a determined argument must occur in the key Int or be determined by a prerequisite whose key does (spec §5.6.6)
 :2:25: error[canonical]: A field label must be selected by an implementation key
-:2:60: error[type-mismatch]: The pick clause of the implementation of Pick answers returns: expected { [k]: T, ..R }, found Int
+:2:60: error[type-mismatch]: The pick clause of the implementation of Pick answers: expected { [k]: T, ..R }, found Int
   impl Pick#45: impl Pick#45 for Pick
 signatures 4cc1e59349de
 format 27544edaa6cb
@@ -1136,9 +1136,9 @@ check: rejected
 :8:1: error[canonical]: This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)
 :9:1: error[canonical]: This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)
 :11:1: error[canonical]: This canonical implementation of Iter overlaps an earlier one: both select on List<Int>, and Iter determines A, B from S, so a key has at most one canonical imple... 334 characters 4cc5494f5c1a
-:12:54: error[type-mismatch]: The first clause of the implementation of Iter answers returns: expected (A, S), found fn(S) -> A
+:12:54: error[type-mismatch]: The first clause of the implementation of Iter answers: expected (A, S), found fn(S) -> A
 :13:1: error[canonical]: This canonical implementation of Iter overlaps an earlier one: both select on fn(Int) -> 'a, and Iter determines A, B from S, so a key has at most one canonical i... 338 characters 37650fb80079
-:13:58: error[type-mismatch]: The first clause of the implementation of Iter answers returns: expected (A, Int), found fn(Int) -> A
+:13:58: error[type-mismatch]: The first clause of the implementation of Iter answers: expected (A, Int), found fn(Int) -> A
   impl Iter#431: impl Iter#431 for Iter
   impl Iter#497: impl Iter#497 for Iter
   impl Iter#564: impl Iter#564 for Iter
@@ -1167,7 +1167,7 @@ check: rejected
 :3:1: error[canonical]: This canonical implementation of E does not determine F: E determines A from F, so each type variable of a determined argument must occur in the key 'a or be determined by a prerequisite whose key does (spec §5.6.6)
 :3:9: error[duplicate-declaration]: This implementation of E declares type parameter F twice
 :3:17: error[unknown-type]: F is an effect parameter and cannot be used as a value type
-:3:38: error[type-mismatch]: The ask clause of the implementation of E answers returns: expected F, found Effect<F>
+:3:38: error[type-mismatch]: The ask clause of the implementation of E answers: expected F, found Effect<F>
 :4:1: error[canonical]: This canonical implementation of E does not determine T: E determines A from F, so each type variable of a determined argument must occur in the key Db or be determined by a prerequisite whose key does (spec §5.6.6)
 :4:1: error[canonical]: This canonical implementation of E overlaps an earlier one: both select on Db, and E determines A from F, so a key has at most one canonical implementation whateve... 314 characters 75b846a798f5
 :4:9: error[duplicate-declaration]: This implementation of E declares type parameter T twice
@@ -1263,7 +1263,7 @@ check: rejected
 :4:68: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
 :6:1: error[canonical]: This canonical implementation of E does not determine A: E determines A from S, so each type variable of a determined argument must occur in the key Int or be determined by a prerequisite whose key does (spec §5.6.6)
 :6:50: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
-:6:69: error[type-mismatch]: The ask clause of the implementation of E answers returns: expected A, found Int (expected fn() -> A, found fn() -> Int)
+:6:69: error[type-mismatch]: The ask clause of the implementation of E answers: expected A, found Int (expected fn() -> A, found fn() -> Int)
 :7:1: error[requirements]: ..Nope spreads a requirement row; declare it as a type parameter (spec §5.8)
 :7:63: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
 :7:71: error[canonical]: A forwarded requirement row must be the whole row of a callable in the implementation key
@@ -1647,7 +1647,7 @@ signatures 9ec12d085b46
 format 87dbb0dcebda
 === blood/check/corners/capture-continuation-named-like-effect.telos
 check: rejected
-:4:11: error[syntax]: Expected ident but found 'Sink'
+:4:11: error[syntax]: Expected a name that starts with a lowercase letter but found 'Sink'
 === blood/check/corners/capture-continuation-operation-argument.telos
 parse 7a13f4959577 f69a5c1ca42d
 check: rejected
@@ -2105,7 +2105,7 @@ signatures 5d7fa8fe1034
 format 6caa2d269acf
 === blood/check/corners/capture-lowercase-effect-receiver.telos
 check: rejected
-:1:8: error[syntax]: Expected upper but found 'sink'
+:1:8: error[syntax]: Expected a name that starts with a capital letter but found 'sink'
 === blood/check/corners/capture-machine-clause-return.telos
 parse 0b9f82d9217c 7833f50c8ea5
 check: rejected
@@ -3257,9 +3257,9 @@ format 6f3f13177dcf
 === blood/check/corners/data-ambiguous-three.telos
 parse e845524ceda0 4fe6b0174217
 check: rejected
-:4:10: error[type-declaration]: X is declared by A and B and C; write A.X (§2.3.3)
+:4:10: error[type-declaration]: X is declared by A and B and C (§2.3.3)
 :5:15: error[type-declaration]: X is declared by A and B and C; the matched type must say which (§2.3.3)
-:7:14: error[type-declaration]: X is declared by A and B and C; write A.X (§2.3.3)
+:7:14: error[type-declaration]: X is declared by A and B and C (§2.3.3)
   f: fn() -> Never
   g: fn('a) -> 'a
   h: fn() -> List<C>
@@ -3788,8 +3788,8 @@ format 00fdae2d8d7f
 parse b629cda028d0 18d23b92902d
 check: rejected
 :9:28: error[type-mismatch]: Argument 1 of operation Show: expected Int, found String
-:9:36: incomplete[unchecked]: This reference to the generic effect Display does not say which instance it is; this prototype checks Show through a reference only on the alias a `with ... as` binds
-:9:54: incomplete[unchecked]: This reference to the generic effect Display does not say which instance it is; this prototype checks Any through a reference only on the alias a `with ... as` binds
+:9:36: incomplete[unchecked]: This reference to the generic effect Display does not say which instance it is; this prototype checks Show through a reference only on the alias a `given ... as` binds
+:9:54: incomplete[unchecked]: This reference to the generic effect Display does not say which instance it is; this prototype checks Any through a reference only on the alias a `given ... as` binds
   Intd: Intd for Display
   captured: fn() -> Int
   main: fn() -> (String, String, String, Int, 'a, (String, Int))
@@ -4588,16 +4588,16 @@ format 5d38055fbc96
 === blood/check/corners/expr-live-generic.telos
 parse 102aaf361f5a d0f4358c0a8c
 check: rejected
-:5:1: error[unknown-type]: Unknown type Cell
-:6:1: error[unknown-type]: Unknown type Cell
+:5:9: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
+:6:9: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
 :8:19: error[type-mismatch]: Argument 1 of operation Put: expected Int, found String
 :9:13: error[capture]: The result of this `given` retains `c` (through the operation `Put`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :11:13: error[ambiguous]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
-:12:13: incomplete[unchecked]: This reference to the generic effect Cell does not say which instance it is; this prototype checks Put through a reference only on the alias a `with ... as` binds
-:14:7: incomplete[unchecked]: This reference to the generic effect Cell does not say which instance it is; this prototype checks Get through a reference only on the alias a `with ... as` binds
-:15:1: error[unknown-type]: Unknown type Cell
+:12:13: incomplete[unchecked]: This reference to the generic effect Cell does not say which instance it is; this prototype checks Put through a reference only on the alias a `given ... as` binds
+:14:7: incomplete[unchecked]: This reference to the generic effect Cell does not say which instance it is; this prototype checks Get through a reference only on the alias a `given ... as` binds
+:15:15: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
 :15:35: error[ambiguous]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
-:19:1: error[unknown-type]: Unknown type Cell
+:19:19: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
   CellImpl: CellImpl(Int) for Cell
   a: fn(?unchecked) -> Never
   b: fn(?unchecked) -> Never
@@ -4983,9 +4983,10 @@ format 0843e1bee826
 === blood/check/corners/expr-provision-live.telos
 parse 0305d8257601 aad849e308dd
 check: rejected
-:17:1: error[unknown-type]: Unknown type Cell
+:17:9: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
 :17:39: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
-:18:1: error[unknown-type]: Unknown type Cell
+:18:9: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
+:18:23: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
 :18:53: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
 :18:56: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
 :19:21: error[handler]: Overlapping effect projections in a provision are not supported yet; use explicit nesting
@@ -5047,7 +5048,7 @@ check: rejected
 :28:15: error[ambiguous]: Several keys of Cell match this request. Annotate the argument or result type to select one (spec §5.6.1)
 :31:30: error[handler]: Two entries of this provision install Cell<Int>, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)
 :32:35: error[handler]: Two entries of this provision install Cell<Int>, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)
-:33:1: error[unknown-type]: Unknown type Cell
+:33:9: error[unknown-type]: Cell is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Cell<Int> }`
 :33:40: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
   C: C('a) for Cell
   E2: E2(Int) for E
@@ -5705,14 +5706,14 @@ format ee188252127b
 === blood/check/corners/lift-spread-not-parameter.telos
 parse b2e49e5bbc59 41453f8cf2f0
 check: rejected
-:2:1: error[handler]: impl A has no clause for Db.get; performing it under this implementation fails at run time
-:2:1: error[handler]: impl A has no clause for Db.put; performing it under this implementation fails at run time
+:2:1: error[handler]: impl A has no clause for Db.get
+:2:1: error[handler]: impl A has no clause for Db.put
 :2:29: error[unknown-name]: ..other spreads other, which is not a parameter of A
-:5:1: error[handler]: impl D has no clause for Db.get; performing it under this implementation fails at run time
-:5:1: error[handler]: impl D has no clause for Db.put; performing it under this implementation fails at run time
+:5:1: error[handler]: impl D has no clause for Db.get
+:5:1: error[handler]: impl D has no clause for Db.put
 :7:7: error[unknown-name]: ..other spreads other, which is not a parameter of D
-:9:26: error[handler]: This implementation of Db has no clause for Db.get; performing it under this implementation fails at run time
-:9:26: error[handler]: This implementation of Db has no clause for Db.put; performing it under this implementation fails at run time
+:9:26: error[handler]: This implementation of Db has no clause for Db.get
+:9:26: error[handler]: This implementation of Db has no clause for Db.put
 :9:38: error[unknown-name]: ..missing spreads missing, which is not a parameter of impl Db
   A: A(Db) for Db
   B: B(Db) for Db
@@ -5725,10 +5726,10 @@ format adaf5326aa3a
 === blood/check/corners/lift-spread-twice.telos
 parse c7ac19470522 fbd6c6a48563
 check: rejected
-:2:1: error[handler]: impl A has no clause for Db.put; performing it under this implementation fails at run time
+:2:1: error[handler]: impl A has no clause for Db.put
 :4:7: error[handler]: A spreads more than one source; only one spread is supported by this implementation
-:7:1: error[handler]: impl B has no clause for Db.get; performing it under this implementation fails at run time
-:7:1: error[handler]: impl B has no clause for Db.put; performing it under this implementation fails at run time
+:7:1: error[handler]: impl B has no clause for Db.get
+:7:1: error[handler]: impl B has no clause for Db.put
 :9:7: error[handler]: B spreads more than one source; only one spread is supported by this implementation
   A: A(Db, Db) for Db
   B: B(Db) for Db
@@ -7271,7 +7272,7 @@ signatures fa4bed897caa
 format 9e2e3d8605da
 === blood/check/corners/types-error-set-spread.telos
 check: rejected
-:5:16: error[syntax]: Row spreads are not supported by this prototype
+:5:16: error[syntax]: `..All` extends a row, as in `E | ..All`. Alone it is no type argument
 === blood/check/corners/types-error-sets-differ.telos
 parse 18ccf91b9cf5 dc5bc1e3b47c
 check: rejected
@@ -8373,10 +8374,10 @@ signatures 47e2bf8510b4
 format 0b63ac825abe
 === blood/check/corners/uncovered-label-payload-literal.telos
 check: rejected
-:2:38: error[syntax]: Expected ident but found '('
+:2:38: error[syntax]: Expected a name but found '('
 === blood/check/corners/uncovered-label-payload-pattern.telos
 check: rejected
-:2:35: error[syntax]: Expected ident but found '_'
+:2:35: error[syntax]: Expected a name but found '_'
 === blood/check/corners/uncovered-live-keys.telos
 parse e30f0c93f5d2 ae0cdf1010d8
 check: verified
@@ -8439,7 +8440,7 @@ bindings refused 112dcfe04447 refused
 parse e29648226cee b14eaa0682e3
 check: rejected
 :3:1: error[type-mismatch]: expected A, found Int
-:3:82: error[type-mismatch]: The out clause of the implementation of Out answers returns: expected A, found Int (expected (A, T), found (Int, T))
+:3:82: error[type-mismatch]: The out clause of the implementation of Out answers: expected A, found Int (expected (A, T), found (Int, T))
 :4:1: error[type-mismatch]: expected List<A>, found A
 :4:54: error[type-mismatch]: An earlier prerequisite for It<'a> determines A = 'a, but this request needs A = List<'a>: It determines A from its key, so no other implementation is tried (spec §5.6.6)
 :4:88: error[unknown-name]: Unknown name out
@@ -8696,7 +8697,6 @@ parse 29461b4afd94 1f11d40f6136
 check: rejected
 :2:13: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 0
 :3:13: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 2
-:4:13: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 1
 :4:33: error[handler]: A request constructor needs every argument
   main: fn() -> ()
 signatures 4d0667c34071
@@ -8724,9 +8724,7 @@ check: rejected
 :2:13: error[arity]: Wait.Map takes 2 argument(s) but the constructor received 1
 :2:34: error[type-mismatch]: + operand: expected Int, found String
 :3:13: error[arity]: Wait.Map takes 2 argument(s) but the constructor received 3
-:4:13: error[arity]: Wait.Map takes 2 argument(s) but the constructor received 2
 :4:30: error[handler]: A request constructor needs every argument
-:5:13: error[arity]: Wait.Map takes 2 argument(s) but the constructor received 2
 :5:53: error[handler]: A request constructor needs every argument
   main: fn() -> ()
 signatures 4d0667c34071

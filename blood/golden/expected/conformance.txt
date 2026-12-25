@@ -30,7 +30,7 @@ check: rejected
 signatures 804c37748a5b
 format same
 === conformance/cases/aliases/pattern-aliases.telos
-parse 2f8469fe3fa8 8a5b448d5238
+parse 2f8469fe3fa8 2d0c392f1baf
 check: verified
   Counting: Counting(Int) for Counter
   StoreImpl: StoreImpl for Store
@@ -47,8 +47,8 @@ check: verified
   whole: fn(Result<Int, NotFound>) -> (Result<Int, NotFound>, Int)
   wildcard_and_name_aliases: fn() -> (Int, Int, Int)
 signatures c0641621d829
-format 3f12b96a4273
-artifact v5 3493 822c5fe74eda
+format e18182380d49
+artifact v5 3493 b5a73ec89691
 contract e0fade57584f
 bindings eb576ca63f15 668255f8efa2 288c18c3637a
 > {"call":"aliases_bind_whole_and_parts","args":[]}
@@ -191,7 +191,7 @@ format 1a4088abb4aa
 === conformance/cases/checker/impl-answer-mismatch.telos
 parse 7619b1f530f6 34cea16e7926
 check: rejected
-:5:9: error[type-mismatch]: The Get clause of impl X answers returns: expected Int, found String
+:5:9: error[type-mismatch]: The Get clause of impl X answers: expected Int, found String
   X: X(String) for Ask
 signatures 42a2d5fd8d12
 format b49f5299e970
@@ -205,7 +205,7 @@ format 3a645a0cc2bd
 === conformance/cases/checker/impl-missing-clause.telos
 parse 426be03fbddd 73c8083937eb
 check: rejected
-:4:1: error[handler]: impl X has no clause for Ask.Put; performing it under this implementation fails at run time
+:4:1: error[handler]: impl X has no clause for Ask.Put
   X: X for Ask
 signatures ffdea31c4231
 format 4d9a8dfa4850
@@ -414,7 +414,7 @@ format 646b7d643640
 parse 8ec82f86d3c8 493648330c96
 check: rejected
 :59:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
-:94:1: error[handler]: impl OnlyA has no clause for Two.B; performing it under this implementation fails at run time
+:94:1: error[handler]: impl OnlyA has no clause for Two.B
 :99:41: error[not-callable]: Int is not callable
 :102:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   AddOne: AddOne for Choose
@@ -1479,7 +1479,7 @@ bindings 212ba73d0df9 bdd8a0bd92c7 1cd60155eeb0
 < {"list":[{"list":[{"int":"1"}]},{"list":[]},{"list":[{"int":"2"},{"int":"3"}]}]} [[1], [], [2, 3]]
 === conformance/extensions/cases/control/reserved-keyword.telos
 check: rejected
-:2:9: error[syntax]: Expected ident but found 'while'
+:2:9: error[syntax]: Expected a name but found 'while'
 === conformance/extensions/cases/control/return-targets.telos
 parse 50d54df4fa61 1ad0c9d9313c
 check: verified
@@ -1549,7 +1549,7 @@ format same
 === conformance/extensions/cases/data/ambiguous-constructor.telos
 parse b462b65f1a92 b1181954ff02
 check: rejected
-:10:5: error[type-declaration]: Open is declared by DoorState and ConnectionState; write DoorState.Open (§2.3.3)
+:10:5: error[type-declaration]: Open is declared by DoorState and ConnectionState (§2.3.3)
   f: fn() -> Never
 signatures ca2e7160c516
 format same
@@ -2467,7 +2467,7 @@ bindings 3b6aaa86e8df 0c25a4a433eb b15f6d5fa84d
 < {"int":"0"} 0
 === conformance/extensions/cases/declarations/doubled-alternative-bar.telos
 check: rejected
-:1:17: error[syntax]: Expected upper but found '|'
+:1:17: error[syntax]: Expected a name that starts with a capital letter but found '|'
 === conformance/extensions/cases/declarations/doubled-leading-pipe.telos
 check: rejected
 :1:14: error[syntax]: Expected a member name but found '|'
@@ -3163,7 +3163,7 @@ bindings c44a0d8f689d 0417bf29cba0 1f99f3abdac4
 === conformance/extensions/cases/handlers/missing-clause.telos
 parse cc4f964ca4bd 6b3122a8f191
 check: rejected
-:7:1: error[handler]: impl H has no clause for C.B; performing it under this implementation fails at run time
+:7:1: error[handler]: impl H has no clause for C.B
   H: H for C
   main: fn() -> Int
 signatures 571901b3fa33
@@ -5928,7 +5928,7 @@ format bc91a452e6c3
 === conformance/spec/cases/effects/handlers/missing-clause.telos
 parse d214ca954a4c 20051ea965b3
 check: rejected
-:94:1: error[handler]: impl OnlyA has no clause for Two.B; performing it under this implementation fails at run time
+:94:1: error[handler]: impl OnlyA has no clause for Two.B
   AddOne: AddOne for Choose
   CountingFrom: CountingFrom(Int) for Counter
   Fixed: Fixed(Int) for Counter
