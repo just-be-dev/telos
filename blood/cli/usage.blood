@@ -12,6 +12,7 @@ usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
        telos bind --list-targets
        telos test [-k TEXT] [--update] [PATH...]
        telos debug [--entry NAME] [--grant EFFECT]... FILE [ARG...]
+       telos debug --replay RECORDING [FILE]
        telos repl [-e EXPR | --type EXPR]...
        telos workflow start [--entry NAME] DIR ID FILE [ARG...]
        telos workflow tick | list DIR [ID]
@@ -83,7 +84,9 @@ test   Find the test files in each PATH (default: the working directory) and run
 debug  Run FILE as run does, and stop before its first statement. Commands from
        standard input step through the run, forward and back, and show what the
        variables hold, which calls led here, what answers each effect and what
-       every task waits for (docs/debugging.md). help lists them.
+       every task waits for (docs/debugging.md). help lists them. --replay goes
+       through a run that another host recorded, with the answers it gave
+       (docs/devtools.md), or through what FILE does with those answers.
 repl   Evaluate expressions and keep definitions, in the terminal. -e evaluates
        EXPR and --type shows its type, in the order given, and then it ends.
 workflow

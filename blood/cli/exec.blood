@@ -74,7 +74,7 @@ pub fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.origin is .Som
 /// Load `file`: an artifact by its magic, otherwise a script through the checker, whose warnings are printed. The
 /// file is read once: it may be a pipe. `files` gets what was read, unless `cache` had the program. A program for a debugger
 /// needs its source, and no cache has it.
-fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+pub fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     if file == telos.load.STDIN {
         let text = telos.load.read_stdin() catch { telos.load.Unread { reason } => fail unread(telos.load.STDIN_NAME, reason) }
         return script(file, text, cache, mut files, debugging)?
@@ -97,6 +97,18 @@ fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, deb
 
 fn unread(file: str, reason: str) -> telos.front.Stop { telos.front.refusal(file, "read", reason, telos.front.REJECTED) }
 
+/// The program of `front` for a debugger.
+pub fn debuggable(front: telos.front.Front) -> Script needs { std.sys.Stdio } fails { telos.front.Stop } {
+    let m = rt.Machine.new()
+    rt.debugged(mut m)
+    let program = telos.compile.from_front(mut m, front)?
+    let .Checked(c) = front else { fail telos.front.Stop { text: "", status: telos.front.INTERNAL } }
+    telos.front.err(telos.front.render(c))?
+    let s = Script { program: embed.Program.of_loaded(move m, program), name: c.name.clone(), origin: .Some(.Linked(c.linked.clone())), shown: c.shown }
+    telos.debug.hide_library(mut s)
+    s
+}
+
 /// The program of the script `file`, whose contents are `text`, from the cache if it has it.
 fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let shown = telos.front.Screen.shown(2)
@@ -109,8 +121,8 @@ fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files
         }
     }
     let front = telos.front.load_text(file, move text, mut files, shown)
+    if debugging { return debuggable(front)? }
     let m = rt.Machine.new()
-    if debugging { rt.debugged(mut m) }
     let program = telos.compile.from_front(mut m, front)?
     if slot is .Some(s) { telos.compile.keep(s, front, program) }
     match move front {
@@ -139,7 +151,7 @@ pub struct Job { pub script: Script, pub execution: embed.Execution }
 /// Load the program and start its entry, which runs nothing yet. `files` gets what was read, unless `cache` had it.
 pub fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Job needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let s = load(o.file, cache, mut files, debugging)?
-    if debugging { telos.debug.hide_library(mut s) } else { telos.native.allow(mut s.program) }
+    if !debugging { telos.native.allow(mut s.program) }
     // Arguments are read once the program is loaded, whose declarations their constructors name.
     let values: Vec<embed.HostValue> = []
     for i in 0..o.args.len() { values.push(literal(s.program, "argument ${i + 1}", o.args[i]) catch { BadName { message } => fail telos.front.usage(message) }) }
@@ -153,7 +165,7 @@ pub fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.File
 }
 
 /// What to print of a run that failed, and the status.
-fn stopped(s: Script, e: embed.CallError) -> telos.front.Stop {
+pub fn stopped(s: Script, e: embed.CallError) -> telos.front.Stop {
     match e {
         .Host(d) => telos.front.Stop { text: "${s.render(d)}\n", status: telos.front.USAGE }
         .Failed(d) => telos.front.Stop { text: "${s.render(d)}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.DEFECT } }

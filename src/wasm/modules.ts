@@ -22,6 +22,7 @@
 
 import { TelosError } from "../errors.ts";
 import type { Diagnostic, Program, TelosWasm } from "./runtime.ts";
+import { watcher, type LoadedModules } from "./watch.ts";
 
 /** Where an import is written: the span in its importer's own source. */
 export interface ImportSite {
@@ -198,12 +199,15 @@ export class ModuleGraph {
   readonly #telos: TelosWasm;
   #id: number | null;
   #pending: ReadonlyArray<ModuleRequest>;
+  /** What was answered, for a watcher (watch.ts). */
+  readonly #answered: Array<readonly [ModuleRequest, ModuleAnswer]> | undefined;
 
   /** @internal Use `TelosWasm#beginModules`. */
   constructor(telos: TelosWasm, id: number, pending: ReadonlyArray<ModuleRequest>) {
     this.#telos = telos;
     this.#id = id;
     this.#pending = freezeRequests(pending);
+    this.#answered = watcher() === undefined ? undefined : [];
     telos.track(this, "graph_drop", "graph", id);
   }
 
@@ -234,6 +238,10 @@ export class ModuleGraph {
       "graph_answer",
       { graph: this.#handle, answers },
     );
+    for (const answer of this.#answered === undefined ? [] : answers) {
+      const request = this.#pending.find((r) => r.ticket === answer.ticket);
+      if (request !== undefined) this.#answered?.push([request, answer]);
+    }
     this.#pending = freezeRequests(pending);
     return this.#pending;
   }
@@ -251,7 +259,9 @@ export class ModuleGraph {
     this.#id = null;
     this.#pending = Object.freeze([]);
     const linked = this.#telos.request<LinkedInfo>("graph_link", { graph });
-    return this.#telos.adopt(linked.program, linked);
+    const program = this.#telos.adopt(linked.program, linked);
+    if (this.#answered !== undefined) watcher()?.loaded(program, modulesOf(this.#answered));
+    return program;
   }
 
   /** Free the graph; `true` if it was still open. */
@@ -268,6 +278,22 @@ export class ModuleGraph {
   [Symbol.dispose](): void {
     this.dispose();
   }
+}
+
+/** The modules of a graph, from what its host answered. */
+function modulesOf(answered: ReadonlyArray<readonly [ModuleRequest, ModuleAnswer]>): LoadedModules {
+  let entry = "";
+  const imports: Array<readonly [string, string, string]> = [];
+  const sources: Array<LoadedModules["sources"][number]> = [];
+  for (const [request, answer] of answered) {
+    if (request.kind === "resolve" && "module" in answer) {
+      if (request.importer === null) entry = answer.module;
+      else imports.push([request.importer, request.specifier, answer.module]);
+    } else if (request.kind === "load" && "text" in answer) {
+      sources.push({ id: request.module, origin: answer.origin, text: answer.text });
+    }
+  }
+  return { entry, imports, sources };
 }
 
 const freezeRequests = (requests: ReadonlyArray<ModuleRequest>): ReadonlyArray<ModuleRequest> =>
