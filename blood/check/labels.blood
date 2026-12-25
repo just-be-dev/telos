@@ -3,10 +3,10 @@
 /// field.
 namespace check
 
-fn LabelUse.specialized(u: LabelUse) -> str { "${u.owner}#field#${u.field}" }
+/// Between the name of a declaration and what it was specialized for.
+const SPECIALIZED: str = "#field#"
 
-/// The declaration that `name` was specialized from, or `name` itself.
-fn unspecialized(name: str) -> str { name[0..name.find("#field#") ?? name.len()].clone() }
+fn LabelUse.specialized(u: LabelUse) -> str { "${u.owner}$SPECIALIZED${u.field}" }
 
 struct OwnerField {
     owner: str

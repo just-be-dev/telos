@@ -272,7 +272,16 @@ fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<c
 // --- deciding ---------------------------------------------------------------------
 
 /// Slot zero is the ordinary default. Other slots are private to elaborated code.
-fn slot_name(effect: str, index: u64) -> str { if index == 0 { effect.clone() } else { "$effect#slot$index" } }
+fn slot_name(effect: str, index: u64) -> str { if index == 0 { effect.clone() } else { "$effect$SLOT$index" } }
+
+/// How `Checker.open_sites` names `effect` at `span`.
+fn open_site(span: core.Span, effect: str) -> str { "${span.start} $effect" }
+
+/// Between the name of an effect and the number of a slot for it.
+const SLOT: str = "#slot"
+
+/// `name` up to `mark`.
+fn before(name: str, mark: str) -> str { name[0..name.find(mark) ?? name.len()].clone() }
 
 /// Names used so far, to number the slots of each interface.
 struct SlotCount {
@@ -483,7 +492,6 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
             for i in c.store.reqs.layout(q) ?? [] { let _ = names_add(mut typed, i.name) }
             c.store.reqs.edge(q, site.row, typed)
         }
-        if !leftover.is_empty() { let _ = c.open_sites.insert(span) }
         for l in leftover { c.store.reqs.ask(l.row ?? site.row, l.effect, span, .Some(Inst { name: l.effect.clone(), args: l.args.clone() })) }
     }
     if plan.failed { return }
@@ -970,6 +978,7 @@ fn Checker.route(mut c: Checker, env: SiteEnv, span: core.Span, mut plan: SitePl
         let first: Option<u64> = .None
         for i in r.start..plan.layers.len() { if first.is_none() && c.offers(plan.provides[i], r.effect) { first = .Some(i) } }
         let expected: Option<u64> = if r.goal is .Layer(l) { .Some(l) } else { r.rebind }
+        if expected.is_none() { let _ = c.open_sites.insert(open_site(span, r.effect)) }
         if first != expected {
             c.unroutable("The installations selected for this requirement would answer each other's requests of ${r.effect} with the wrong instance; this prototype rejects the program rather than misroute it (spec §5.6.1)", span, mut plan)
             return

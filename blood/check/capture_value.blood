@@ -55,6 +55,8 @@ struct Val {
     puts: Vec<Place> = []
     /// It is what its only root stands for, not something that retains it.
     whole: bool = false
+    /// It's a function whose results are owned data, which retains no exit (§6.3).
+    owned: bool = false
 }
 
 /// An installation around a call, for the tasks that the call forks.
@@ -159,8 +161,6 @@ struct Callable {
     multi: Vec<u64> = []
     /// Parameters it only gives back, so that whoever calls it may still use them once.
     passes: Vec<u64> = []
-    /// Its result is owned data, which retains no exit (§6.3).
-    owned: bool = false
     /// Known from the declared type of a callback only: its result retains nothing.
     declared: bool = false
 }
@@ -215,6 +215,11 @@ fn root_add(mut roots: Vec<RootPath>, root: u64, path: Vec<str>) {
         if roots[at].root == root { return }
     }
     let _ = try roots.insert(at, RootPath { root, path: path.clone() })
+}
+
+fn has_root(roots: Vec<RootPath>, root: u64) -> bool {
+    for r in roots { if r.root == root { return true } }
+    false
 }
 
 fn part_of(parts: Vec<Part>, name: str) -> Option<Val> {
@@ -334,23 +339,21 @@ fn write_key(calls: Vec<Callable>, v: Val, mut names: KeyRoots, mut out: str) {
 
 /// Where no body is left to look into, frames, installations and cells tell nothing.
 fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
-    out.push(if p.forked { " forked" } else if p.exit { " exit" } else { " to" })
-    if p.callback is .Some(f) { out.push(" "); names.write(f, mut out) }
-    if p.effect is .Some(e) { out.push(" $e.${p.op}.${p.arg}") }
-    if p.gets is .Some(r) { out.push(" gets "); names.write(r, mut out) }
-    if p.itself { out.push(" itself") }
-    if p.runs { out.push(" runs") }
-    if p.shares { out.push(" shares") }
-    if p.enters { out.push(" enters") }
-    if p.asks { out.push(" asks") }
-    if p.answer { out.push(" answer") }
-    if p.name != "" { out.push(" is ${p.name}") }
+    write_flags([p.forked, p.exit, p.itself, p.runs, p.shares, p.enters, p.asks, p.answer], mut out)
+    for q in [p.callback, p.gets] {
+        if q is .Some(r) { names.write(r, mut out) }
+        out.push(" ")
+    }
+    out.push("${p.effect ?? ""}.${p.op}.${p.arg} ${p.name}")
     for l in p.under {
-        out.push(" under ${l.effect} ${l.name} ${l.state} ${l.actor} ${l.told} ${l.short} ${l.inside}")
+        out.push(" under ${l.effect} ${l.name} ")
+        write_flags([l.state, l.actor, l.told, l.short, l.inside], mut out)
         for r in l.holds { out.push(" "); names.write(r, mut out) }
     }
     out.push(",")
 }
+
+fn write_flags(all: Vec<bool>, mut out: str) { for b in all { out.push(if b { "+" } else { "-" }) } }
 
 fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: str) {
     out.push("fn(")
@@ -433,7 +436,7 @@ fn add_call(mut calls: Vec<Callable>, move k: Callable) -> u64 {
 /// The same value without `drop` (escapes already reported).
 fn without(mut calls: Vec<Callable>, v: Val, drop: Vec<u64>) -> Val {
     if drop.is_empty() { return v.clone() }
-    let out = Val { puts: v.puts.clone() }
+    let out = Val { puts: v.puts.clone(), owned: v.owned }
     for r in v.roots { if !drop.contains(r.root) { out.roots.push(r.clone()) } }
     if v.parts is .Some(parts) {
         let kept: Vec<Part> = []
@@ -514,15 +517,12 @@ fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if map.is_empty() { return v.clone() }
     if v.whole { for a in map { if a.root == v.roots[0].root {
         let out = a.val.clone()
-        out.roots = []
-        for q in a.val.roots {
-            let path = v.roots[0].path.clone()
-            for x in q.path { path.push(x.clone()) }
-            out.roots.push(RootPath { root: q.root, path: move path })
-        }
+        let path = v.roots[0].path.clone()
+        path.reverse()
+        for x in path { out = out.via(x) }
         return out
     } } }
-    let out = Val { puts: placed(v.puts, map), whole: v.whole }
+    let out = Val { puts: placed(v.puts, map), whole: v.whole, owned: v.owned }
     for r in v.roots {
         let found = false
         for a in map {

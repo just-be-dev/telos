@@ -203,3 +203,18 @@ test "the order of the declarations changes nothing" {
         assert found.len() == 2 && found == want
     }
 }
+
+test "a request goes to the instance of its effect that its types choose" {
+    let box = "}\neffect Box<A> = Set(v: A) -> Unit | Take -> A\nimpl Keeps<A>(first: A) for Box<A> {\n mut held = first\n Set(v) => { held = v }\n Take => held\n}\nimpl Drops for Box<Int> { Set(v) => ()\n Take => 0 }\nimpl Forgets for Box<fn() -> Int> { Set(v) => ()\n Take => fn { 0 } }\nfn put(f: fn() -> Int) -> Unit { Box.Set(f) }\nfn both(f: fn() -> Int) -> Unit requires { Box<Int>, Box<fn() -> Int> } {\n Box.Set(1)\n Box.Set(f)\n}\nfn with(g, x) { g(x)"
+    for call in ["Box.Set(fn { c.Next })", "put(fn { c.Next })", "both(fn { c.Next })", "with(put, fn { c.Next })", "Effect.perform(Effect<Box<fn() -> Int>>.Set(fn { c.Next }))"] {
+        assert escapes("{\n { { $call } given Drops } given Fixed(1) as c\n let f: fn() -> Int = Box.Take\n f() } given Keeps(fn { 0 })\n$box") == "2"
+        assert escapes("{\n { { $call } given Forgets } given Fixed(1) as c\n 1 } given Keeps(0)\n$box") == ""
+    }
+}
+
+test "a request goes to the implementation that its types choose" {
+    let keep = "}\neffect Keep<A> = K(a: A) -> Unit\ntype Bag = Bag(fn() -> Int)\nimpl Ints for Keep<Int> { K(a) => () }\nimpl Keep<Bag> requires Store { K(b) => match b { Bag(f) => Store.Put(f) }"
+    let body = "{\n { { Keep.K(Bag(fn { c.Next })) } given Ints } given Fixed(1) as c\n Store.Get } given Held()\n"
+    assert escapes("$body$keep") == "2"
+    assert escapes("$body${keep.replace("Store.Put(f)", "()")}") == ""
+}
