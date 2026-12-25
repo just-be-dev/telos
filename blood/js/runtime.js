@@ -2808,10 +2808,19 @@ function* framesOf(k0) {
     }
   }
 }
-/** Whether discarding `k` must run code. So it must when a cancellation waits for an acquire in it. */
+/**
+ * Whether discarding `k` must run code, as it must to end tasks and actors. So it must when a cancellation waits for an
+ * acquire in it.
+ */
 function needsCleanup(k) {
   for (const f of framesOf(k))
-    if (f.kind === BRACKET || f.kind === RELEASE || (f.kind === ACQUIRE && M.cancel_requested))
+    if (
+      f.kind === BRACKET ||
+      f.kind === RELEASE ||
+      f.kind === TASK_SCOPE ||
+      f.kind === ACTOR ||
+      (f.kind === ACQUIRE && M.cancel_requested)
+    )
       return true;
   return false;
 }
@@ -3111,10 +3120,8 @@ class Task {
     this.state = TS_READY;
     this.decision = null;
     this.forks = 0;
-    /** The open scopes it owns, innermost last, actors' included. */
+    /** The open scopes it owns, in the order they were opened, actors' included. */
     this.scopes = [];
-    /** Its open `Task.scope`s, innermost last. */
-    this.forking = [];
     this.cancel = CN_NONE;
     this.resume = null;
     this.exit = EX_NONE;
@@ -3283,13 +3290,12 @@ function forkInto(scope, fiber) {
   return task;
 }
 /**
- * Close the current task's innermost scope: what its children failed with. Null: some are still live, and the owner
+ * Close the innermost scope of the current task's stack: what its children failed with. Null: some are still live, and the owner
  * waits for the last to exit.
  */
 function closeScope(scope) {
   const owner = currentTask();
-  if (!scope.open || owner.scopes[owner.scopes.length - 1] !== scope)
-    throw misuse("NotInnermostScope");
+  if (!scope.open || scope.owner !== owner) throw misuse("NotScopeOwner");
   if (scope.live > 0) {
     const d = new Decision(owner);
     owner.decision = d;
@@ -3307,7 +3313,8 @@ function closeScope(scope) {
   }
   scope.open = false;
   scope.children = [];
-  owner.scopes.pop();
+  // A continuation that the task has resumed can have older ones that are further in.
+  owner.scopes.splice(owner.scopes.lastIndexOf(scope), 1);
   return scope.failures;
 }
 
@@ -3695,8 +3702,10 @@ function joined(w, site) {
     return transfer(TR_CANCEL, $U, 0);
   }
   // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
-  for (const s of M.sched.current.forking)
-    if (s.failures.length > 0) return transfer(TR_SCOPE, $U, s);
+  let failed = null;
+  for (let f = findScope(M.k); f !== null; f = findScope(f.b))
+    if (f.scope.failures.length > 0) failed = f.scope;
+  if (failed !== null) return transfer(TR_SCOPE, $U, failed);
   // The host gave up on that task, and both belong to an acquire (§9.7): this one can't go on either.
   if (!within(M.k, RELEASE)) {
     M.sched.current.cancel = CN_DELIVERED;
@@ -3708,7 +3717,6 @@ function joined(w, site) {
 function taskScope(f, site) {
   ensureTasks();
   const scope = openScope(false);
-  M.sched.current.forking.push(scope);
   push({ kind: TASK_SCOPE, scope, closing: false, next: null });
   call(
     f,
@@ -3718,19 +3726,27 @@ function taskScope(f, site) {
   );
 }
 
+/** The first `TASK_SCOPE` frame from `top` down, or null. */
+function findScope(top) {
+  let f = top;
+  while (f !== null && f.kind !== TASK_SCOPE) f = f.b;
+  return f;
+}
 /** The open scope of the current task that `target` is, or the innermost one if it is -1. */
 function scopeNamed(target, member, site) {
-  const own = M.sched === null ? [] : M.sched.current.forking;
-  const scope = target === -1 ? own[own.length - 1] : target;
-  if (scope === undefined)
-    throw trap("control", `Task.${member} outside a Task.scope of the current task`, site);
-  if (!own.includes(scope))
+  if (target === -1) {
+    const f = findScope(M.k);
+    if (f === null)
+      throw trap("control", `Task.${member} outside a Task.scope of the current task`, site);
+    return f.scope;
+  }
+  if (!target.open || target.owner !== M.sched.current)
     throw trap(
       "control",
       `tasks.${member} on a scope that has closed or belongs to another task`,
       site,
     );
-  return scope;
+  return target;
 }
 
 /** `Task.Fork(f)`, in the innermost scope if `target` is -1. */
@@ -3789,7 +3805,6 @@ function closeTasks(scope, next) {
     push({ kind: TASK_SCOPE, scope, closing: true, next });
     return parkRegisters(task);
   }
-  task.forking.pop();
   // The first failure of a child is the scope's result; the others are secondary causes.
   const result = next.kind === NX_VALUE && !failed && failures.length > 0;
   M.causes.push(...(result ? failures.slice(1) : failures));
@@ -3801,7 +3816,6 @@ function closeTasks(scope, next) {
 const exitTask = (v) =>
   isVariantOf(v, C_ERR) ? endTask(EX_FAILURE, v._0) : endTask(EX_SUCCESS, v);
 function endTask(exit, v) {
-  currentTask().forking = [];
   exitCurrent(exit, v);
   clearRegisters();
 }

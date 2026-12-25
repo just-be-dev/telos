@@ -155,8 +155,14 @@ fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
         return transfer(mut m, TR_CANCEL, 0, 0)
     }
     // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
-    let scopes = m.sched.tasks[m.sched.current].fiber.scopes.clone()
-    for s in scopes { if !m.sched.scopes[s].failures.is_empty() { return transfer(mut m, TR_SCOPE, 0, s) } }
+    let failed: Option<u64> = .None
+    let f = find_scope(m, m.k)
+    while f != 0 {
+        let s = field(m, f, 1) >> 3
+        if !m.sched.scopes[s].failures.is_empty() { failed = .Some(s) }
+        f = find_scope(m, at(m, f, 0))
+    }
+    if failed is .Some(s) { return transfer(mut m, TR_SCOPE, 0, s) }
     // The host gave up on that task, and both belong to an acquire (§9.7): this one can't go on either.
     if !within(m, m.k, F_RELEASE) {
         m.sched.tasks[m.sched.current].cancel = CN_DELIVERED
@@ -169,7 +175,6 @@ fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
 fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
     ensure_tasks(mut m)?
     let scope = open_scope(mut m, false)?
-    m.sched.tasks[m.sched.current].fiber.scopes.push(scope)
     let i = push(mut m, F_TASK_SCOPE, 0, 6)
     m.heap[i] = raw(scope)
     for j in 1..6 { m.heap[i + j] = 0 }
@@ -179,13 +184,22 @@ fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
     apply(mut m, f, site, true)?
 }
 
+/// The first `F_TASK_SCOPE` frame from `top` down, or 0.
+fn find_scope(m: Machine, top: u64) -> u64 {
+    let f = top
+    while f != 0 && kind_of(m, f) != F_TASK_SCOPE { f = at(m, f, 0) }
+    f
+}
+
 /// The open scope of the current task that `target` names: 0 is the innermost one, else the scope's id + 1.
 fn scope_named(mut m: Machine, target: u64, member: str, site: u64) -> u64 fails { Trap } {
-    let scope = target - (if target == 0 { 0 } else { 1 })
-    let n: u64 = if m.sched.forked { m.sched.tasks[m.sched.current].fiber.scopes.len() } else { 0 }
-    if target == 0 && n > 0 { scope = m.sched.tasks[m.sched.current].fiber.scopes[n - 1] }
-    if !m.sched.forked || (target == 0 && n == 0) { fail trap(mut m, "control", "Task.$member outside a Task.scope of the current task", site) }
-    if !m.sched.tasks[m.sched.current].fiber.scopes.contains(scope) {
+    if target == 0 {
+        let f = find_scope(m, m.k)
+        if f == 0 { fail trap(mut m, "control", "Task.$member outside a Task.scope of the current task", site) }
+        return field(m, f, 1) >> 3
+    }
+    let scope = target - 1
+    if !m.sched.scopes[scope].open || m.sched.scopes[scope].owner != m.sched.current {
         fail trap(mut m, "control", "tasks.$member on a scope that has closed or belongs to another task", site)
     }
     scope
@@ -275,7 +289,6 @@ fn close_tasks(mut m: Machine, scope: u64, kind: u64, a: u64, b: u64, c: u64) fa
         m.heap[i + 5] = c
         return park_registers(mut m, id)
     }
-    let _ = (try m.sched.tasks[id].fiber.scopes.pop()).ok()
     // The first failure of a child is the scope's result; the others are secondary causes.
     let result = kind == NX_VALUE && !failed && failures.len() > 0
     let from: u64 = if result { 1 } else { 0 }
@@ -291,8 +304,6 @@ fn exit_task(mut m: Machine, v: u64) fails { Trap } {
 }
 
 fn end_task(mut m: Machine, exit: u64, v: u64) fails { Trap } {
-    let id = current_task(mut m)?
-    m.sched.tasks[id].fiber.scopes.clear()
     exit_current(mut m, exit, v)?
     clear_registers(mut m)
 }

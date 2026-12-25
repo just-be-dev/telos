@@ -574,8 +574,8 @@ fn still_held(m: Machine, f: u64) -> u64 {
 }
 
 /// Whether a frame of `k`, or of a continuation a clause in it holds, is a
-/// `bracket` scope or a running release: discarding it must then run code. So must an acquire that a
-/// cancellation waits for. With `drop`, end the installations in it instead.
+/// `bracket` scope, a running release, a task scope or an actor: discarding it must then run code. So must an acquire that
+/// a cancellation waits for. With `drop`, end the installations in it instead.
 fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
     let work: Vec<u64> = [k0]
     while (try work.pop()).ok() is .Some(k) {
@@ -586,7 +586,7 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
             if kind == F_CLAUSE {
                 let inner = still_held(m, f)
                 if inner != 0 { work.push(inner) }
-            } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE || (kind == F_ACQUIRE && m.cancel_requested) { return true }
+            } else if drop { if kind == F_OWNER { put(mut m, field(m, f, 1), IN_ACTIVE, 0) } } else if kind == F_BRACKET || kind == F_RELEASE || kind == F_TASK_SCOPE || kind == F_ACTOR || (kind == F_ACQUIRE && m.cancel_requested) { return true }
             if f == bottom { break }
             f = at(m, f, 0)
         }

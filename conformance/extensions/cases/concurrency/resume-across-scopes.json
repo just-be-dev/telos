@@ -1,0 +1,77 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A continuation takes its task scopes and actors along",
+  "source": "resume-across-scopes.telos",
+  "tier": "normative",
+  "spec": ["§7", "§9"],
+  "note": "Provisional task API (§9.1: Task.scope, Task.Fork, Join).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a scope inside the clause's scope",
+      "mode": "call",
+      "entry": "scope_in_scope",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "22"
+        }
+      }
+    },
+    {
+      "name": "an actor inside the clause's scope",
+      "mode": "call",
+      "entry": "actor_in_scope",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "22"
+        }
+      }
+    },
+    {
+      "name": "after the resumption, Task.Fork forks into the resumed scope",
+      "mode": "call",
+      "entry": "fork_into_resumed",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "200"
+        }
+      }
+    },
+    {
+      "name": "a failure in a scope that the continuation holds isn't that of the clause's scope",
+      "mode": "call",
+      "entry": "join_beside_held_failure",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "101"
+        }
+      }
+    },
+    {
+      "name": "a dropped continuation ends the tasks of its scope",
+      "mode": "call",
+      "entry": "dropped_scope",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    },
+    {
+      "name": "a dropped continuation ends its actor",
+      "mode": "call",
+      "entry": "dropped_actor",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "5"
+        }
+      }
+    }
+  ]
+}

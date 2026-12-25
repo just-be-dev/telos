@@ -1,0 +1,129 @@
+// §7, §9: a continuation takes along the task scopes and actors that were open
+// at the request. A clause that resumes inside a scope of its own puts them
+// inside that one, and a clause that drops the continuation ends them.
+effect Quiz =
+    | Next -> Int
+
+effect Counter =
+    | Up -> Int
+
+error Wrong
+
+impl FromZero for Counter {
+    mut current = 0
+    Up => {
+        current = current + 1
+        current
+    }
+}
+
+impl InScope for Quiz {
+    Next, k => {
+        let inner = Task.scope(fn { k(10) })
+        match inner {
+            Ok(n) => n * 2
+            Err(_) => 0
+        }
+    }
+}
+
+impl AfterFailure for Quiz {
+    Next, k => {
+        let inner = Task.scope(fn {
+            let (never, _) = Task.Delegate
+            let waits = Task.Fork(fn { never.Join })
+            Task.Fork(fn { wrong()! })
+            let _ = waits.Join
+            1
+        })
+        match inner {
+            Ok(n) => k(n)
+            Err(_) => k(7) + 1
+        }
+    }
+}
+
+impl Dropped for Quiz {
+    Next, k => 5
+}
+
+fn wrong() -> Result<Int, Wrong> {
+    Err(Wrong)
+}
+
+fn asked_in_scope() -> Int requires Quiz {
+    let r = Task.scope(fn {
+        let q = Quiz.Next
+        q + 1
+    })
+    match r {
+        Ok(n) => n
+        Err(_) => -1
+    }
+}
+
+fn asked_in_actor() -> Int requires Quiz {
+    actor(FromZero, fn {
+        let q = Quiz.Next
+        q + Counter.Up
+    })
+}
+
+fn fork_after() -> Int requires Quiz {
+    let r = Task.scope(fn {
+        let q = Quiz.Next
+        Task.Fork(fn { wrong()! })
+        q
+    })
+    match r {
+        Ok(n) => n
+        Err(Wrong) => 100
+    }
+}
+
+fn asked_beside_a_child() -> Int requires Quiz {
+    let r = Task.scope(fn {
+        let (never, _) = Task.Delegate
+        Task.Fork(fn { never.Join })
+        Quiz.Next
+    })
+    match r {
+        Ok(n) => n
+        Err(_) => -1
+    }
+}
+
+fn failed_beside() -> Int requires Quiz {
+    let r = Task.scope(fn {
+        Task.Fork(fn { wrong()! })
+        Quiz.Next
+    })
+    match r {
+        Ok(n) => n
+        Err(Wrong) => 100
+    }
+}
+
+fn scope_in_scope() -> Int {
+    asked_in_scope() given InScope
+}
+
+fn actor_in_scope() -> Int {
+    asked_in_actor() given InScope
+}
+
+fn fork_into_resumed() -> Int {
+    fork_after() given InScope
+}
+
+fn join_beside_held_failure() -> Int {
+    failed_beside() given AfterFailure
+}
+
+fn dropped_scope() -> Int {
+    Task.scope(fn { asked_beside_a_child() given Dropped })!
+}
+
+fn dropped_actor() -> Int {
+    Task.scope(fn { asked_in_actor() given Dropped })!
+}
