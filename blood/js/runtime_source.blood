@@ -2989,7 +2989,7 @@ else if (f.kind === PROMPT) leavePrompt(f);
 else if (f.kind === CLAUSE) {
 if (M.trace !== null) traceAbandon(f);
 const k = f.explicit ? takeKont(f.k) : f.k;
-const ctx = f.explicit ? f.ctx : k.bottom !== null ? k.bottom.ctx : f.inst.outer;
+const ctx = f.explicit ? f.ctx : k.bottom !== null ? k.bottom.ctx : k.ctx;
 pop();
 if (k !== null) {
 if (needsCleanup(k)) {
