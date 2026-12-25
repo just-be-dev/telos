@@ -484,36 +484,6 @@ bindings 0fcded54a98b 0625c7ce0fbc 2bbe80b924e8
 < {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
 > {"answer":2,"with":"unit","budget":3}
 < {"cancelled":true}
-=== machine-returns
-parse e02c0426cc41 8bf0f171a708
-check: verified
-  M: M(Int) for Gate
-  Quiet: Quiet for Log
-  go: fn() -> (Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int)
-  main: fn() -> (Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int)
-signatures df9860955cc1
-format 547021dc759f
-artifact v5 2308 fce3daffe8dc
-contract 8ddc66f62c0c
-bindings 98841ed36172 30e60b4ec8c1 93ffef515167
-> {"call":"go","args":[],"grant":["Gate"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Gate","op":"Open"}}
-> {"resume":{"err":{"error":{"name":"Nope","fields":[]}}}}
-< {"suspended":{"args":[],"effect":"Gate","op":"Tick"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[{"int":"2"}],"effect":"Gate","op":"Open"}}
-> {"resume":{"ok":{"int":"12"}}}
-< {"suspended":{"args":[],"effect":"Gate","op":"Tick"}}
-> {"resume":{"int":"3"}}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Gate","op":"Open"}}
-> {"resume":{"ok":{"int":"0"}}}
-< {"suspended":{"args":[],"effect":"Gate","op":"Tick"}}
-> {"call":"go","args":[],"grant":["Gate"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Gate","op":"Open"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"main","args":[]}
-< {"tuple":[{"ok":{"int":"11"}},{"int":"11"},{"err":{"error":{"fields":[],"name":"Nope"}}},{"int":"11"},{"ok":{"int":"3"}},{"int":"14"},{"ok":{"int":"8"}},{"int":"16"},{"ok":{"int":"-1"}}... 307 characters 09b302f26efc
 === host-types
 parse 24efe8f5daed fade746735e3
 check: verified
@@ -553,3 +523,33 @@ bindings refused f2eb51ae6992 7b55915c5fcb
 < {"tuple":[{"int":"5"},{"string":"a"}]} (5, \"a\")
 > {"call":"never","args":[{"int":"5"}]}
 < {"failed":{"code":"host","kind":"host","message":"Expected fn(Int) -> Int for argument f of never, got 5","span":null}}
+=== machine-returns
+parse e02c0426cc41 8bf0f171a708
+check: verified
+  M: M(Int) for Gate
+  Quiet: Quiet for Log
+  go: fn() -> (Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int)
+  main: fn() -> (Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int, Result<Int, Nope>, Int)
+signatures df9860955cc1
+format 547021dc759f
+artifact v5 2308 fce3daffe8dc
+contract 8ddc66f62c0c
+bindings 98841ed36172 30e60b4ec8c1 93ffef515167
+> {"call":"go","args":[],"grant":["Gate"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Gate","op":"Open"}}
+> {"resume":{"err":{"error":{"name":"Nope","fields":[]}}}}
+< {"suspended":{"args":[],"effect":"Gate","op":"Tick"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"Gate","op":"Open"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"suspended":{"args":[],"effect":"Gate","op":"Tick"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Gate","op":"Open"}}
+> {"resume":{"ok":{"int":"0"}}}
+< {"suspended":{"args":[],"effect":"Gate","op":"Tick"}}
+> {"call":"go","args":[],"grant":["Gate"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Gate","op":"Open"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[]}
+< {"tuple":[{"ok":{"int":"11"}},{"int":"11"},{"err":{"error":{"fields":[],"name":"Nope"}}},{"int":"11"},{"ok":{"int":"3"}},{"int":"14"},{"ok":{"int":"8"}},{"int":"16"},{"ok":{"int":"-1"}}... 307 characters 09b302f26efc
