@@ -746,7 +746,14 @@ fn library_member(owner: str, name: str) -> Option<u64> {
         if name == "length" { return .Some(B_LIST_LENGTH) }
     }
     if owner == "Range" && name == "by" { return .Some(B_RANGE_BY) }
-    if owner == "String" && name == "scalars" { return .Some(B_SCALARS) }
+    if owner == "String" {
+        if name == "scalars" { return .Some(B_SCALARS) }
+        if name == "length" { return .Some(B_STR_LENGTH) }
+        if name == "find" { return .Some(B_STR_FIND) }
+        if name == "slice" { return .Some(B_STR_SLICE) }
+        if name == "split" { return .Some(B_STR_SPLIT) }
+        if name == "join" { return .Some(B_STR_JOIN) }
+    }
     if owner == "Effect" && name == "perform" { return .Some(B_EFFECT_PERFORM) }
     if owner == "Task" {
         if name == "scope" { return .Some(B_TASK_SCOPE) }

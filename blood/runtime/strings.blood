@@ -1,0 +1,94 @@
+/// Functions of `String` that the runtime implements. Lengths and positions count Unicode scalar values.
+namespace rt
+
+/// How many scalar values start before byte `end` of `s`: a byte `10xxxxxx` goes on with one.
+fn scalars_before(s: str, end: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..end { if s.byte(i) & 0xC0 != 0x80 { n += 1 } }
+    n
+}
+
+/// The byte where the scalar value `count` places after the one at byte `from` starts, or the end of `s`.
+fn byte_after(s: str, from: u64, count: u64) -> u64 {
+    let i = from
+    let left = count
+    let n = s.len()
+    while left > 0 && i < n {
+        let b = s.byte(i)
+        i += if b < 0x80 { 1 } else if b < 0xE0 { 2 } else if b < 0xF0 { 3 } else { 4 }
+        left -= 1
+    }
+    i
+}
+
+/// Position `v` in a text, where one before its start is 0 and one past any text a very large number.
+fn text_position(m: Machine, v: u64) -> u64 { if int_is_negative(m, v) { 0 } else if v & 7 != 0 { std.u64.MAX } else { v >> 3 } }
+
+fn string_function(mut m: Machine, b: u64, site: u64) -> u64 fails { Trap } {
+    let a = m.args[0]
+    if b == B_STR_JOIN { return join_texts(mut m, a, m.args[1], site)? }
+    if !is_str(a) { fail trap(mut m, "type-mismatch", "${builtin_name(b)} expects a String, got ${show_value(m, a)}", site) }
+    if b == B_STR_LENGTH { return raw(scalars_before(m.strs[a >> 3], m.strs[a >> 3].len())) }
+    if b == B_STR_SLICE {
+        let v = m.args[1]
+        let w = m.args[2]
+        if !is_int(v) || !is_int(w) { fail trap(mut m, "type-mismatch", "String.slice expects two Int positions, got ${show_value(m, v)} and ${show_value(m, w)}", site) }
+        let first = text_position(m, v)
+        let last = text_position(m, w)
+        if last <= first { return text_value(mut m, "") }
+        let from = byte_after(m.strs[a >> 3], 0, first)
+        let to = byte_after(m.strs[a >> 3], from, last - first)
+        return substring(mut m, a, from, to)
+    }
+    let part = m.args[1]
+    if !is_str(part) { fail trap(mut m, "type-mismatch", "${builtin_name(b)} expects a String, got ${show_value(m, part)}", site) }
+    if b == B_STR_FIND {
+        let .Some(at) = (try m.strs[a >> 3].find(m.strs[part >> 3])).ok() else { return NONE }
+        let n = scalars_before(m.strs[a >> 3], at)
+        return some_value(mut m, raw(n))
+    }
+    split_text(mut m, a, part, site)?
+}
+
+fn split_text(mut m: Machine, text: u64, separator: u64, site: u64) -> u64 fails { Trap } {
+    let cuts: Vec<u64> = []
+    let step = m.strs[separator >> 3].len()
+    if step > 0 {
+        let from: u64 = 0
+        while (try m.strs[text >> 3].find_from(m.strs[separator >> 3], from)).ok() is .Some(at) {
+            cuts.push(at)
+            from = at + step
+        }
+    }
+    let n = cuts.len() + 1
+    if n > m.limits.max_list_items { fail trap(mut m, "list-limit", "String.split gives $n pieces, more than the run's limit of ${m.limits.max_list_items} list items", site) }
+    let l = list_new(mut m, n)
+    let start: u64 = 0
+    for i in 0..n {
+        let end = if i < n - 1 { cuts[i] } else { m.strs[text >> 3].len() }
+        let piece = substring(mut m, text, start, end)
+        m.heap[(l >> 3) + 2 + i] = piece
+        start = end + step
+    }
+    l
+}
+
+fn join_texts(mut m: Machine, list: u64, separator: u64, site: u64) -> u64 fails { Trap } {
+    if !is_obj(m, list, O_LIST) || !is_str(separator) {
+        fail trap(mut m, "type-mismatch", "String.join expects a List and a String, got ${show_value(m, list)} and ${show_value(m, separator)}", site)
+    }
+    let n = list_len(m, list)
+    let size: u64 = 0
+    for i in 0..n {
+        let part = list_item(m, list, i)
+        if !is_str(part) { fail trap(mut m, "type-mismatch", "String.join expects a List of String, got ${show_value(m, part)} in it", site) }
+        size += m.strs[part >> 3].len() + m.strs[separator >> 3].len()
+    }
+    let out: str = ""
+    out.reserve(size)
+    for i in 0..n {
+        if i > 0 { out.push(m.strs[separator >> 3]) }
+        out.push(m.strs[list_item(m, list, i) >> 3])
+    }
+    str_new(mut m, move out)
+}

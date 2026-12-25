@@ -2347,6 +2347,32 @@ bindings refused 97fd7e305627 refused
 < {"tuple":[{"string":"Cy"},{"int":"3"}]} (\"Cy\", 3)
 > {"call":"update","args":[]}
 < {"tuple":[{"int":"2"},{"int":"1"}]} (2, 1)
+=== conformance/extensions/cases/data/string-functions.telos
+parse ff3b40c1ccc2 0c04de496dec
+check: verified
+  finds: fn() -> (Int?, Int?, Int?, Int?, Int?, Int?)
+  joins: fn() -> List<String>
+  lengths: fn() -> (Int, Int, Int)
+  passed: fn() -> List<Int>
+  slices: fn() -> List<String>
+  splits: fn() -> List<List<String>>
+signatures 4f05e1c41ebf
+format same
+artifact v5 2393 8bc37bda39f1
+contract 86fc6888e10b
+bindings 703e1a31c2d8 e060a97153f4 7dff0136459a
+> {"call":"finds","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"variant":{"family":"Option","fields":... 448 characters b9afa0fb8973
+> {"call":"joins","args":[]}
+< {"list":[{"string":"日🙂語"},{"string":""},{"string":"solo"},{"string":"-"}]} [\"日🙂語\", \"\", \"solo\", \"-\"]
+> {"call":"lengths","args":[]}
+< {"tuple":[{"int":"0"},{"int":"3"},{"int":"2"}]} (0, 3, 2)
+> {"call":"passed","args":[]}
+< {"list":[{"int":"3"},{"int":"3"}]} [3, 3]
+> {"call":"slices","args":[]}
+< {"list":[{"string":"🙂"},{"string":"el"},{"string":"telos"},{"string":""},{"string":""},{"string":"te"}]} [\"🙂\", \"el\", \"telos\", \"\", \"\", \"te\"]
+> {"call":"splits","args":[]}
+< {"list":[{"list":[{"string":"a"},{"string":""},{"string":"b"}]},{"list":[{"string":""},{"string":"a"},{"string":""}]},{"list":[{"string":""}]},{"list":[{"string":""},{"string":"a"}]},{"... 349 characters c0f52d951159
 === conformance/extensions/cases/data/string-order.telos
 parse 5a49f7eddb73 29f4322637cf
 check: verified
@@ -2361,6 +2387,20 @@ bindings 0cfe262b738c f77320452e2c a87e0e7a0e9a
 < {"bool":true} true
 > {"call":"main","args":[]}
 < {"bool":true} true
+=== conformance/extensions/cases/data/string-split-int.telos
+parse 15836e5c1fa9 3b0a73cf623f
+check: rejected
+:3:25: error[type-mismatch]: Argument 2 of operation split: expected String, found Int
+  main: fn() -> List<String>
+signatures 539d245232d8
+format same
+=== conformance/extensions/cases/data/string-unknown-function.telos
+parse 15df86b10070 9706ca119b16
+check: rejected
+:3:12: error[unknown-name]: String has no function trim; it has scalars, length, find, slice, split and join
+  main: fn() -> Never
+signatures 57cba95cfde2
+format same
 === conformance/extensions/cases/data/tagged-unions.telos
 parse 30cd0f883e4f 652458316b75
 check: verified
@@ -3634,13 +3674,13 @@ format same
 parse 26a742e6caf6 f9d4dedcbfdf
 check: verified
   generic: fn() -> String
-  impl Display#3939#structShape_0: impl Display#3939#structShape_0 for display.Display
-  impl Display#3939#structShape_1: impl Display#3939#structShape_1 for display.Display
+  impl Display#3415#structShape_0: impl Display#3415#structShape_0 for display.Display
+  impl Display#3415#structShape_1: impl Display#3415#structShape_1 for display.Display
   main: fn() -> String
   show: fn('a) -> String
-signatures 62338915c087
+signatures 86de0deae991
 format same
-artifact v5 7029 ffed8ab6e422
+artifact v5 6473 fbe529d600c3
 contract 438c4be7fc6e
 bindings 3ff78d6bd852 e69ab70e67fc a4e6445f8637
 > {"call":"generic","args":[]}
@@ -4420,10 +4460,10 @@ bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
 parse 14da801b6709
 check: verified
   joined: fn(List<String>) -> String
-  and 42 imported 50a56f1c64b8
-signatures 4dd15086e6d8
+  and 38 imported 87ceebd81785
+signatures a1a514b97eaf
 format same
-artifact v5 1647 278a4239a05f
+artifact v5 851 a14aa70c5b75
 contract 60f50e7c8656
 bindings cd5a224cd269 62e989f7cf11 7e81c331f950
 > {"call":"joined","args":[{"list":[{"string":"ab"},{"string":""}]}]}
@@ -4589,20 +4629,20 @@ check: verified
   impl Display#3513: impl Display#3513 for display.Display
   impl Display#3564: impl Display#3564 for display.Display
   impl Display#3777: impl Display#3777 for display.Display
-  impl Display#4571: impl Display#4571 for display.Display
-  impl Display#4824: impl Display#4824 for display.Display
-  impl Display#5151: impl Display#5151 for display.Display
-  impl Display#6218: impl Display#6218 for display.Display
-  impl Display#6267: impl Display#6267 for display.Display
-  impl Display#6570: impl Display#6570 for display.Display
-  impl Display#6897: impl Display#6897 for display.Display
-  impl Display#6944: impl Display#6944 for display.Display
-  impl Display#6992: impl Display#6992 for display.Display
-  impl Display#7040: impl Display#7040 for display.Display
-  impl Display#7088: impl Display#7088 for display.Display
-  impl Display#7136: impl Display#7136 for display.Display
-  impl Display#7185: impl Display#7185 for display.Display
-  impl Display#7234: impl Display#7234 for display.Display
+  impl Display#4047: impl Display#4047 for display.Display
+  impl Display#4300: impl Display#4300 for display.Display
+  impl Display#4627: impl Display#4627 for display.Display
+  impl Display#5694: impl Display#5694 for display.Display
+  impl Display#5743: impl Display#5743 for display.Display
+  impl Display#6046: impl Display#6046 for display.Display
+  impl Display#6373: impl Display#6373 for display.Display
+  impl Display#6420: impl Display#6420 for display.Display
+  impl Display#6468: impl Display#6468 for display.Display
+  impl Display#6516: impl Display#6516 for display.Display
+  impl Display#6564: impl Display#6564 for display.Display
+  impl Display#6612: impl Display#6612 for display.Display
+  impl Display#6661: impl Display#6661 for display.Display
+  impl Display#6710: impl Display#6710 for display.Display
   impl Equal#1019: impl Equal#1019 for equal.Equal
   impl Equal#1295: impl Equal#1295 for equal.Equal
   impl Equal#144: impl Equal#144 for equal.Equal
@@ -4626,13 +4666,13 @@ check: verified
   impl Equal#744: impl Equal#744 for equal.Equal
   impl Equal#791: impl Equal#791 for equal.Equal
   impl Equal#837: impl Equal#837 for equal.Equal
-  impl Fields#5904: impl Fields#5904 for display.Fields
-  impl Fields#5948: impl Fields#5948 for display.Fields
+  impl Fields#5380: impl Fields#5380 for display.Fields
+  impl Fields#5424: impl Fields#5424 for display.Fields
   ticket: fn(Int) -> Ticket
-  and 4 imported 612cb990ef68
-signatures b445c819bcb2
+  and 3 imported b846b35058a5
+signatures e5d18278bc70
 format same
-artifact v5 930 2fd48f9fe604
+artifact v5 930 0f4628220f1b
 contract a89e6533980b
 bindings 37f0ef40a81e ac8a971fcd49 917d7e939749
 > {"call":"ticket","args":[{"int":"3"}]}

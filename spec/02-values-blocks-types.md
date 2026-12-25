@@ -742,6 +742,47 @@ fn main() {
 
 **Order.** `<`, `<=`, `>` and `>=` order integers, `Float` and `String`. Strings order by the Unicode scalar values of their text, from the start: a string comes before every longer one that begins with it. This is the order of their UTF-8 bytes, and it is the same on every target, also where strings are stored as UTF-16. It is not an alphabetical order for people, which depends on a language. No other type has an order.
 
+#### 2.3.12 Functions of `String`
+
+**Proposed.** Five prelude functions measure, search, cut and join text without a traversal:
+
+```telos nofmt (signatures only)
+String.length(text: String) -> Int
+String.find(text: String, part: String) -> Int?
+String.slice(text: String, start: Int, end: Int) -> String
+String.split(text: String, separator: String) -> List<String>
+String.join(parts: List<String>, separator: String) -> String
+```
+
+A length or a position counts Unicode scalar values, the items of `String.scalars(text)` (§2.3.8), from 0. No function counts bytes, UTF-16 units or grapheme clusters, so every target gives the same numbers (§2.4). Nothing is normalized: `find` compares scalar by scalar, as `==` does.
+
+**Length.** `String.length(text)` is the number of scalars, `0` for `""`.
+
+**Find.** `String.find(text, part)` is the position of the first `part` in `text`, or `None`. `""` is at position 0 of every string.
+
+**Slice.** `String.slice(text, start, end)` is the scalars from position `start` up to `end`, which is not included. It never fails: a position before the first scalar or after the last one is taken as that end of the string, and an `end` that is not after `start` gives `""`.
+
+**Split and join.** `String.split(text, separator)` is the pieces between one separator and the next, so one more than there are separators. The separators are found from the left and do not overlap. An empty separator separates nothing and gives `[text]`. `String.join(parts, separator)` is the parts with `separator` between each two, and `""` for no parts. Joining what `split` gave with the same separator gives the text again. A split that would exceed the run's limit on list items is the `list-limit` defect at the call, as for `List.filled` (§5.3.1).
+
+The functions are available while no binding or declaration named `String` hides the prelude name, and each is an ordinary function value.
+
+```telos
+fn fields(line: String) -> List<(String, String)> {
+    mut found: List<(String, String)> = []
+    for field in String.split(line, "; ") {
+        match String.find(field, "=") {
+            Some(at) => {
+                let name = String.slice(field, 0, at)
+                let value = String.slice(field, at + 1, String.length(field))
+                found = [..found, (name, value)]
+            }
+            None => {}
+        }
+    }
+    found // fields("name=Ada; theme=dark") is [("name", "Ada"), ("theme", "dark")]
+}
+```
+
 ### 2.4 Deterministic execution
 
 **Core.** Given the same program and dependency versions, language semantics, initial values and ordered sequence of host inputs at the same logical delivery points, execution must produce the same observable trace. The trace includes the order and arguments of external requests, script-visible state changes, scope cleanup and the eventual result, failure or suspension. Compare fresh identities by their creation and alias relationships. Physical addresses, elapsed time, allocation counts and collector activity are outside the trace.

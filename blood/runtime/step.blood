@@ -74,6 +74,7 @@ fn is_plain(f: u64) -> bool {
     if !is_imm(f, IMM_BUILTIN) { return false }
     match (f >> 8) & 63 {
         B_LIST_FILLED | B_LIST_GET | B_LIST_LENGTH | B_RANGE_BY | B_SCALARS | B_ITER_START | B_ITER_STEP | B_REV_START | B_REV_STEP | B_CAUSED_BY | B_SECONDS | B_FIXED => true
+        B_STR_LENGTH | B_STR_FIND | B_STR_SLICE | B_STR_SPLIT | B_STR_JOIN => true
         _ => false
     }
 }

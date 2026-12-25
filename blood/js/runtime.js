@@ -1628,6 +1628,11 @@ const $b = {
   length: new Builtin("length", "List.length", 1),
   by: new Builtin("by", "Range.by", 2),
   scalars: new Builtin("scalars", "String.scalars", 1),
+  str_length: new Builtin("str_length", "String.length", 1),
+  str_find: new Builtin("str_find", "String.find", 2),
+  str_slice: new Builtin("str_slice", "String.slice", 3),
+  str_split: new Builtin("str_split", "String.split", 2),
+  str_join: new Builtin("str_join", "String.join", 2),
   iterate_start: new Builtin("iterate_start", "iterate_start", 1),
   iterate_step: new Builtin("iterate_step", "iterate_step", 2),
   reverse_start: new Builtin("reverse_start", "reverse_start", 1),
@@ -1816,6 +1821,28 @@ function builtin(d, f, args, site, capture) {
         throw trap("type-mismatch", `String.scalars expects a String, got ${show(a)}`, site);
       return new $Scalars(a);
     //#end
+    //#if $b.str_length
+    case "str_length":
+      return $strLength($strText(f, a, site), a.length);
+    //#end
+    //#if $b.str_find
+    case "str_find": {
+      const at = $strText(f, a, site).indexOf($strText(f, b, site));
+      return at < 0 ? $NONE : $Some($strLength(a, at));
+    }
+    //#end
+    //#if $b.str_slice
+    case "str_slice":
+      return $strSlice($strText(f, a, site), b, args[2], site);
+    //#end
+    //#if $b.str_split
+    case "str_split":
+      return $strSplit($strText(f, a, site), $strText(f, b, site), site);
+    //#end
+    //#if $b.str_join
+    case "str_join":
+      return $strJoin(a, b, site);
+    //#end
     //#if $b.iterate_start
     case "iterate_start":
       return traversalStart(a, site);
@@ -1886,6 +1913,69 @@ function builtin(d, f, args, site, capture) {
     //#end
   }
   throw internal("an unknown builtin");
+}
+
+/** `a` as the text that the function `f` of `String` expects. */
+function $strText(f, a, site) {
+  if (typeof a !== "string")
+    throw trap("type-mismatch", `${f.name} expects a String, got ${show(a)}`, site);
+  return a;
+}
+/** How many scalar values start before UTF-16 unit `end` of `s`. */
+function $strLength(s, end) {
+  let n = end;
+  for (let i = 1; i < end; i++) {
+    const u = s.charCodeAt(i);
+    if (u >= 0xdc00 && u <= 0xdfff && s.charCodeAt(i - 1) >>> 10 === 0x36) n--;
+  }
+  return n;
+}
+/** The scalar values of `s` from position `from` up to `to`. */
+function $strSlice(s, from, to, site) {
+  if (!$isInt(from) || !$isInt(to))
+    throw trap(
+      "type-mismatch",
+      `String.slice expects two Int positions, got ${show(from)} and ${show(to)}`,
+      site,
+    );
+  const n = s.length;
+  const after = (i, count) => {
+    for (; count > 0 && i < n; count--)
+      i += s.charCodeAt(i) >>> 10 === 0x36 && s.charCodeAt(i + 1) >>> 10 === 0x37 ? 2 : 1;
+    return i;
+  };
+  const first = from < 0 ? 0 : Number(from);
+  const last = to < 0 ? 0 : Number(to);
+  if (last <= first) return "";
+  const start = after(0, first);
+  return s.slice(start, after(start, last - first));
+}
+
+function $strSplit(s, separator, site) {
+  const pieces = separator === "" ? [s] : s.split(separator);
+  if (pieces.length > M.max_items)
+    throw trap(
+      "list-limit",
+      `String.split gives ${pieces.length} pieces, more than the run's limit of ${M.max_items} list items`,
+      site,
+    );
+  return new $List(pieces, 0);
+}
+function $strJoin(parts, separator, site) {
+  if (!(parts instanceof $List) || typeof separator !== "string")
+    throw trap(
+      "type-mismatch",
+      `String.join expects a List and a String, got ${show(parts)} and ${show(separator)}`,
+      site,
+    );
+  for (const part of parts.a)
+    if (typeof part !== "string")
+      throw trap(
+        "type-mismatch",
+        `String.join expects a List of String, got ${show(part)} in it`,
+        site,
+      );
+  return parts.a.join(separator);
 }
 
 function $length(a, site) {

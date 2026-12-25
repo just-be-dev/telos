@@ -37,23 +37,8 @@ impl<T> Display<List<T>> requires item: Display<T> {
         for x in values {
             parts = [..parts, item.display(x)]
         }
-        let text = listed(parts, 0, List.length(parts))
+        let text = String.join(parts, ", ")
         "[{text}]"
-    }
-}
-
-// `parts[start]` up to `parts[end - 1]`, as `string.join` joins them. A program that only writes
-// `"{value}"` gets this module without its imports, so it has none.
-fn listed(parts: List<String>, start: Int, end: Int) -> String {
-    match end - start {
-        0 => ""
-        1 => parts[start]
-        count => {
-            let middle = start + count / 2
-            let front = listed(parts, start, middle)
-            let back = listed(parts, middle, end)
-            "{front}, {back}"
-        }
     }
 }
 
