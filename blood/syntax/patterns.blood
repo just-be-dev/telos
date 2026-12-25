@@ -216,22 +216,19 @@ fn Parser.effect_type_params(mut p: Parser) -> (Vec<ast.Ident>, u64) fails { cor
     if !p.is_sym(.Lt) { return (move out, 0) }
     let _ = p.next_as(.GenericOpen)
     let keys: Option<u64> = .None
+    if p.is_sym(.Arrow) { fail p.error_here("Determined type parameters need at least one key parameter before `->` (spec §5.6.6)") }
     loop {
-        if p.is_sym(.Arrow) {
-            let arrow = p.next().span
-            if keys.is_some() {
-                fail syntax_error("An effect's type parameters have at most one `->` between its key and its determined parameters (spec §5.6.6)", arrow)
-            }
-            if out.len() == 0 { fail syntax_error("Determined type parameters need at least one key parameter before `->` (spec §5.6.6)", arrow) }
-            keys = .Some(out.len())
-        }
         out.push(p.expect_upper()?)
         if p.is_sym(.Comma) {
             let _ = p.next()
             continue
         }
-        if p.is_sym(.Arrow) { continue }
-        break
+        if !p.is_sym(.Arrow) { break }
+        let arrow = p.next().span
+        if keys.is_some() {
+            fail syntax_error("An effect's type parameters have at most one `->` between its key and its determined parameters (spec §5.6.6)", arrow)
+        }
+        keys = .Some(out.len())
     }
     let _ = p.expect_as(.Gt, .GenericClose)?
     let count = keys ?? out.len()
@@ -561,7 +558,7 @@ fn Parser.type_union(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
     let first = p.type_row_item()?
     if !p.is_sym(.Bar) {
         // A row spread extends a row (`E | ..R`); alone it is no type argument.
-        if first.kind is .Spread(_) { fail syntax_error("Row spreads are not supported by this prototype", first.span) }
+        if first.kind is .Spread(name) { fail syntax_error("`..${name.name}` extends a row, as in `E | ..${name.name}`. Alone it is no type argument", first.span) }
         return first
     }
     let items: Vec<ast.Type> = []
