@@ -93,6 +93,11 @@ test "a clause is given only when it can be written" {
     assert out.contains("help: list Build in the signature with the type it is used at, or handle it inside f")
 }
 
+test "a hole in a request of Wait is one error" {
+    assert explained("fn main() {\n    let c = Effect<Wait>.Choose(_)\n    let d = Effect<Wait>.Map(_, fn(x) { x })\n}\n") == "t:2:33: error[handler]: A request constructor needs every argument\nt:3:30: error[handler]: A request constructor needs every argument\n"
+    assert explained("fn main() { let c = Effect<Wait>.Choose() }\n") == "t:1:21: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 0\n"
+}
+
 test "an unknown name, field or operation suggests a close one" {
     assert explained("fn stamp() { 1 }\nfn f() { stmap() }\n") == "t:2:10: error[unknown-name]: Unknown name stmap\n    help: did you mean `stamp`?\n"
     assert explained("fn f(count: Int) { coutn }\n").contains("did you mean `count`?")

@@ -202,8 +202,8 @@ fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: co
         }
     }
     let want: u64 = if name == "Choose" { 1 } else { 2 }
+    if args.len() != want { c.error(ARITY, "Wait.$name takes $want argument(s) but the constructor received ${args.len()}", at) }
     if given.len() != want || args.len() != want {
-        c.error(ARITY, "Wait.$name takes $want argument(s) but the constructor received ${args.len()}", at)
         for x in given { let _ = c.expr(x) }
         return .Unknown
     }
