@@ -183,7 +183,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             let h = b.view()
             params = h.params.clone()
             what = h.name.clone()
-            ret = .Config(Box.new(HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args: h.args.clone(), params: [], answer: h.answer.clone(), input: h.input.clone(), deps: h.deps }))
+            ret = .Config(Box.new(HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args: h.args.clone(), params: [], answer: h.answer.clone(), input: h.input.clone(), resumes: h.resumes, fails: h.fails, deps: h.deps }))
         }
         _ => {
             c.error(NOT_CALLABLE, "${c.fmt(f)} is not callable", at)

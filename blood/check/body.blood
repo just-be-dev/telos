@@ -78,7 +78,7 @@ fn Checker.enter_type_params(mut c: Checker, name: str) {
 
 fn handler_of(sig: Ty) -> HandlerTy {
     if sig is .Handler(h) { return h.view().to_owned() }
-    HandlerTy { name: "", effect: "", args: [], params: [], answer: .None, input: .None, deps: 0 }
+    HandlerTy { name: "", effect: "", args: [], params: [], answer: .None, input: .None, resumes: false, fails: 0, deps: 0 }
 }
 
 fn handler_scope(params: Vec<ast.Param>, h: HandlerTy) -> Scope {
@@ -88,16 +88,11 @@ fn handler_scope(params: Vec<ast.Param>, h: HandlerTy) -> Scope {
 }
 
 /// The setup statements of an `impl` or machine: their failures go to the function that
-/// installs it (§6.1.8), so they are collected in the declaration's setup failure set.
-fn Checker.setup(mut c: Checker, stmts: Vec<ast.Stmt>, name: str) {
-    c.push_setup_boundary(name)
+/// installs it (§6.1.8), so they are collected in `fails`, which its type has.
+fn Checker.setup(mut c: Checker, stmts: Vec<ast.Stmt>, fails: u64) {
+    c.boundaries.push(Boundary { row: fails })
     for s in stmts { let _ = c.stmt(s, false) }
     let _ = c.pop_boundary()
-}
-
-fn Checker.push_setup_boundary(mut c: Checker, name: str) {
-    let row = c.setup_fails.lookup(name) ?? c.store.open_row()
-    c.boundaries.push(Boundary { row })
 }
 
 /// `shown` is the implementation or machine; `lone` one that names nothing but `effect`.
@@ -158,7 +153,7 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     let kind: BodyKind = if d.kind == ast.ImplKind.Canonical { .Canonical } else { .Installer }
     let saved_env = c.enter_body(name, d.reqs, prereqs, kind, .None)
     if infer_members { c.site_env.inferred_owner = .Some(name.clone()) }
-    c.setup(d.init, name)
+    c.setup(d.init, h.fails)
     if effect is .Some(e) { c.impl_clauses(d, h, e) }
     c.selected_effect = .None
     c.site_env.entry = .None
@@ -298,7 +293,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
     let saved_env = c.enter_body(name, d.reqs, [], .Installer, .None)
     c.push_req_frame(h.deps)
-    c.setup(d.init, name)
+    c.setup(d.init, h.fails)
     let state: Ty = .State(name.clone())
     if d.state is .Type(t) { state = c.resolve_at(d.span, t) }
     let ctors = c.base.clone()
@@ -320,7 +315,7 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
         }
     }
     let saved_ctors = std.mem.replace(mut c.ctors, move ctors)
-    c.push_setup_boundary(name)
+    c.boundaries.push(Boundary { row: h.fails })
     c.context = c.literal_context(state)
     let initial = c.expr(d.initial)
     let _ = c.pop_boundary()

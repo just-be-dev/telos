@@ -943,11 +943,13 @@ fn Checker.list_function(mut c: Checker, name: str, at: core.Span) -> Ty {
 
 // --- installations ----------------------------------------------------------------
 
-/// Installing `name` runs its setup here: its failures propagate from this point (§6.1.8).
-fn Checker.install_fails(mut c: Checker, name: str, at: core.Span) {
-    let .Some(row) = c.setup_fails.lookup(name) else { return }
+/// Installing `h` runs its setup here: its failures propagate from this point (§6.1.8).
+fn Checker.install_fails(mut c: Checker, h: HandlerTy, at: core.Span) {
+    let row = h.fails
+    // The errors of a callback which the setup runs.
+    if c.from_callers(row) { return c.fail_at(row, at) }
     let names = c.store.row_names(row)
-    c.deferred_rows.push(DeferredRow { row, names: names.clone(), message: "A failure in the setup of $name propagates to the function that installs it; that destination is not checked", at })
+    c.deferred_rows.push(DeferredRow { row, names: names.clone(), message: "A failure in the setup of ${h.name} propagates to the function that installs it; that destination is not checked", at })
     if !names.is_empty() {
         let fixed = c.store.row(names, true)
         c.fail_at(fixed, at)
@@ -970,7 +972,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
         .Config(b) | .Handler(b) => {
             let h = b.view()
             c.require_row(h.deps, .Some(w.implementation.span))
-            c.install_fails(h.name, at)
+            c.install_fails(h, at)
             if !configured && !h.params.is_empty() {
                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
             }

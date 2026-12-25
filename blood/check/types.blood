@@ -63,6 +63,10 @@ pub struct HandlerTy {
     pub params: Vec<Ty>
     pub answer: Option<Ty>
     pub input: Option<Ty>
+    /// It has a clause with an explicit continuation or a completion clause.
+    pub resumes: bool
+    /// The errors of its setup, which go to whoever installs it.
+    pub fails: u64
     pub deps: u64
 }
 
@@ -161,10 +165,12 @@ pub struct Store {
     pub includes: Map<str, Vec<str>>
     /// The unions with an `Equal` of their own (operators.blood).
     pub own_equal: Set<str>
+    /// The effects with an implementation that `resumes` under a type that does not say so.
+    pub resumes_unseen: Set<str>
 }
 
 pub fn Store.new() -> Store {
-    Store { vars: undo.Table.new(), rows: undo.Table.new(), reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new(), own_equal: Set.new() }
+    Store { vars: undo.Table.new(), rows: undo.Table.new(), reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new(), own_equal: Set.new(), resumes_unseen: Set.new() }
 }
 
 /// Try something: what follows changes the store until the trial ends.
@@ -640,13 +646,13 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
             let x = xb.view()
             let y = yb.view()
             if !same_handler(x, y) { fail s.mismatch(a, e) }
-            s.relate_handlers(x, y, a, e)?
+            s.relate_handlers(x, y, mode, a, e)?
         }
         (.Config(xb), .Config(yb)) => {
             let x = xb.view()
             let y = yb.view()
             if !same_handler(x, y) { fail s.mismatch(a, e) }
-            s.relate_handlers(x, y, a, e)?
+            s.relate_handlers(x, y, mode, a, e)?
         }
         _ => fail s.mismatch(a, e)
     }
@@ -662,12 +668,45 @@ fn same_handler(x: HandlerTy, y: HandlerTy) -> bool {
     x.name == y.name || (anonymous(x.name) || anonymous(y.name)) && x.effect == y.effect && x.params.len() == y.params.len() && x.args.len() == y.args.len()
 }
 
-fn Store.relate_handlers(mut s: Store, x: HandlerTy, y: HandlerTy, a: Ty, e: Ty) fails { Mismatch } {
+fn Store.relate_handlers(mut s: Store, x: HandlerTy, y: HandlerTy, mode: Mode, a: Ty, e: Ty) fails { Mismatch } {
     s.relate_all(x.params, y.params, .Unify, a, e)?
     s.relate_all(x.args, y.args, .Unify, a, e)?
-    if x.answer is .Some(p) { if y.answer is .Some(q) { s.relate_in(p, q, .Unify, a, e)? } }
-    if x.input is .Some(p) { if y.input is .Some(q) { s.relate_in(p, q, .Unify, a, e)? } }
+    if x.answer is .Some(p) && y.answer is .Some(q) {
+        s.relate_in(p, q, .Unify, a, e)?
+        // Without a completion clause the handled expression has the type of the answer.
+        s.relate_in(x.input ?? p, y.input ?? q, .Unify, a, e)?
+    } else if x.name != y.name && (x.answer.is_some() || y.answer.is_some()) {
+        let which = if x.answer.is_some() { ", which" } else { "; the first" }
+        fail shape_error("expected ${s.format(e)}, found ${s.format(a)}$which answers with a type of its own and not that of the expression it handles (§6.1.8)")
+    }
+    if x.resumes != y.resumes { let _ = s.resumes_unseen.insert(x.effect.clone()) }
+    let rows = if mode == Mode.Flow { try s.flow_row(x.fails, y.fails) } else { try s.unify_rows(x.fails, y.fails) }
+    if rows.is_err() {
+        let found = !names_minus(s.row_names(x.fails), s.row_names(y.fails)).is_empty()
+        let which = if found { ", whose" } else { "; the first's" }
+        let failing = if found { x.clone() } else { y.clone() }
+        failing.name = ""
+        fail shape_error("expected ${s.format(e)}, found ${s.format(a)}$which setup can fail with ${s.format_row(failing.fails)}; ${s.format(.Handler(Box.new(move failing)))} says so (§6.1.8)")
+    }
     s.reqs.equate(x.deps, y.deps)
+}
+
+/// `t`, if it is an implementation that keeps the answer of what it handles, with the answer type of `other`, which has one.
+fn answering(t: Ty, other: Ty) -> Ty {
+    match (t, other) {
+        (.Handler(x), .Handler(y)) => .Handler(Box.new(answering_as(x.view(), y.view())))
+        (.Config(x), .Config(y)) => .Config(Box.new(answering_as(x.view(), y.view())))
+        _ => t.clone()
+    }
+}
+
+fn answering_as(x: HandlerTy, y: HandlerTy) -> HandlerTy {
+    let out = x.clone()
+    if x.answer.is_none() && y.answer.is_some() {
+        out.answer = y.answer.clone()
+        out.resumes = y.resumes
+    }
+    out
 }
 
 /// The declared family of a member row and its depth: `F#row2`.
@@ -766,6 +805,11 @@ pub fn Store.join(mut s: Store, a: Ty, b: Ty) -> Ty fails { Mismatch } {
         if !s.rows.at(ry).fixed { s.unify_rows(ry, merged)? }
         return .Result(xo.clone(), merged)
     } }
+    if x is .Handler(_) | .Config(_) {
+        let one = answering(x, y)
+        s.unify(one, answering(y, x))?
+        return one
+    }
     s.unify(x, y)?
     x
 }
@@ -850,7 +894,8 @@ fn Store.copy_handler(mut s: Store, h: HandlerTy, level: u32, mut m: Maps) -> Ha
     let input = s.copy_opt(h.input, level, mut m)
     let at = s.level
     let deps = s.reqs.copy_row(h.deps, level, at, mut m.qmap)
-    HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args, params, answer, input, deps }
+    let fails = s.copy_error_row(h.fails, level, mut m.rmap)
+    HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args, params, answer, input, resumes: h.resumes, fails, deps }
 }
 
 fn Store.copy_ty(mut s: Store, t: Ty, level: u32, mut m: Maps) -> Ty {
