@@ -567,6 +567,7 @@ fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, v
         return .Unknown
     }
     c.touch(cell, root.span)
+    c.guard_keeps(root.name, span)
     let current = cell.ty.clone()
     let place = root.name.clone()
     for s in path {

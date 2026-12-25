@@ -142,6 +142,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
                 let before = c.diags.len()
                 if cell.mutable {
                     c.touch(cell, name.span)
+                    c.guard_keeps(name.name, s.span)
                     let _ = c.flow(TYPE_MISMATCH, s.span, "Assignment to ${name.name}", t, cell.ty)
                 } else { c.error(IMMUTABLE_ASSIGN, "Cannot assign to immutable binding ${name.name}", s.span) }
                 c.point_binding(before, cell)
@@ -328,7 +329,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Loop(l) => c.loop_(l.view())
         .Break(value) => c.break_(value, e.span)
         .Continue => {
-            if c.loops.is_empty() { c.error(CONTROL, "continue outside a loop", e.span) }
+            if c.loops.is_empty() { c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot continue a loop outside it" } else { "continue outside a loop" }, e.span) }
             .Never
         }
         .Return(value) => c.return_(value, e.span)
@@ -468,7 +469,7 @@ fn Checker.break_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span)
     }
     let n = c.loops.len()
     if n == 0 {
-        c.error(CONTROL, "break outside a loop", span)
+        c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot break out of a loop" } else { "break outside a loop" }, span)
         return .Never
     }
     if value.is_some() && !c.loops[n - 1].carries_value {
@@ -491,8 +492,16 @@ fn Checker.transfer_boundary(c: Checker) -> Option<u64> {
     .None
 }
 
-/// `return` or `return value`: completes the innermost function or closure like a tail of
-/// its body (§2.2, §8.3.2).
+/// In a match guard: how many bindings are in scope where it starts.
+fn Checker.guard_start(c: Checker) -> Option<u64> { if c.transfer_boundary() is .Some(i) { c.boundaries[i].guard } else { .None } }
+
+/// A guard may assign only to bindings of its own. `name` is assigned to at `at`.
+fn Checker.guard_keeps(mut c: Checker, name: str, at: core.Span) {
+    if c.guard_start() is .Some(n) && c.scope.among_first(n, name) { c.error(CONTROL, "A guard must be pure; it cannot assign to $name, which is declared outside it", at) }
+}
+
+/// `return` or `return value`: completes the innermost function, closure or transition like a
+/// tail of its body (§2.2, §6.5, §8.3.2).
 fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span) -> Ty {
     let b = c.transfer_boundary()
     let t: Ty = .Unit
@@ -505,7 +514,7 @@ fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span
     if b is .Some(i) && c.boundaries[i].returns {
         let tail = Tail { span: at, ty: t, sites: [], equations: c.store.in_force() }
         c.boundaries[i].tails.push(move tail)
-    } else { c.error(CONTROL, "return outside a function", span) }
+    } else { c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot return; it is a Bool" } else { "return outside a function" }, span) }
     .Never
 }
 
@@ -1212,8 +1221,10 @@ fn Checker.guard(mut c: Checker, g: ast.Expr) {
     let level = c.store.level
     let inner = c.store.reqs.at_most([EQUAL], Origin { span: g.span, owner: "This guard" }, level)
     if outer.is_some() { c.set_req(inner) }
-    c.boundaries.push(Boundary { row, no_layer: .Some("A guard must be a pure, infallible Bool; it cannot fail") })
+    c.boundaries.push(Boundary { row, no_layer: .Some("A guard must be a pure, infallible Bool; it cannot fail"), guard: .Some(c.scope.bindings.len()) })
+    let loops = std.mem.replace(mut c.loops, [])
     let t = c.expr(g)
+    c.loops = move loops
     let _ = c.pop_boundary()
     if outer is .Some(o) {
         c.set_req(o)

@@ -235,3 +235,18 @@ test "a wrong pattern still binds its names" {
     }
     assert verdict("fn f(p: (Int, Int)) {\n  let (a, a) = p\n  a\n}\n").split("error[").len() == 2
 }
+
+/// What the checker says of `guard` on an arm for `k` in a loop, with a `mut n` outside.
+fn guarded(guard: str) -> str { verdict("fn f(xs: List<Int>) -> Int {\n  mut n = 0\n  mut p = { a: 1 }\n  for x in xs {\n    match x {\n      k ?> $guard => ()\n      _ => ()\n    }\n  }\n  n + p.a\n}\n") }
+
+test "a guard changes nothing and goes nowhere" {
+    for g in ["{\n n = 9\n k > 5\n }", "{\n n += 1\n true\n }", "({\n n = 9\n k\n }) == Ok(1)"] { assert guarded(g).contains("error[control]: A guard must be pure; it cannot assign to n, which is declared outside it") }
+    assert guarded("{\n p.a = 9\n true\n }").contains("it cannot assign to p")
+    assert guarded("(k > 3 ? { break } ?? { false })").contains("error[control]: A guard cannot break out of a loop")
+    assert guarded("(k > 3 ? { continue } ?? { false })").contains("error[control]: A guard cannot continue a loop outside it")
+    assert guarded("(k > 3 ? { return 7 } ?? { false })").contains("error[control]: A guard cannot return")
+    // What it declares itself is its own, and so are its loops and closures.
+    let own = "{\n mut n = 1\n for i in 0..k { i == 3 ? { break }\n n += i }\n let big = fn(i: Int) { i > 3 ? { return true }\n false }\n big(n)\n }"
+    assert guarded(own).ends_with("; verified")
+    assert guarded("n > k").ends_with("; verified")
+}
