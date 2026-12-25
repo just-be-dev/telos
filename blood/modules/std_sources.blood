@@ -1604,14 +1604,27 @@ impl<T> Display<T?> requires item: Display<T> {
 
 impl<T> Display<List<T>> requires item: Display<T> {
     display(values) => {
-        mut text = "["
-        mut sep = ""
+        mut parts: List<String> = []
         for x in values {
-            let part = item.display(x)
-            text = "{text}{sep}{part}"
-            sep = ", "
+            parts = [..parts, item.display(x)]
         }
-        "{text}]"
+        let text = listed(parts, 0, List.length(parts))
+        "[{text}]"
+    }
+}
+
+// `parts[start]` up to `parts[end - 1]`, as `string.join` joins them. A program that only writes
+// `"{value}"` gets this module without its imports, so it has none.
+fn listed(parts: List<String>, start: Int, end: Int) -> String {
+    match end - start {
+        0 => ""
+        1 => parts[start]
+        count => {
+            let middle = start + count / 2
+            let front = listed(parts, start, middle)
+            let back = listed(parts, middle, end)
+            "{front}, {back}"
+        }
     }
 }
 
@@ -3382,17 +3395,7 @@ pub fn is_empty(s: String) -> Bool {
 // `parts` with `separator` between each two: `join(["a", "b"], ", ") == "a, b"`.
 // An empty list gives `""`.
 pub fn join(parts: List<String>, separator: String) -> String {
-    mut out = ""
-    mut started = false
-    for part in parts {
-        started ? {
-            out = "{out}{separator}{part}"
-        } ?? {
-            out = part
-            started = true
-        }
-    }
-    out
+    joined(parts, separator, 0, list.length(parts))
 }
 
 // `parts` one after another.
@@ -3403,6 +3406,21 @@ pub fn concat(parts: List<String>) -> String {
 // `count` copies of `s`. A negative count is the same defect as for `list.filled`.
 pub fn repeat(s: String, count: Int) -> String {
     concat(list.filled(count, s))
+}
+
+// `parts[start]` up to `parts[end - 1]`. It joins the two halves, because adding one part
+// at a time copies all the text before it again for each.
+fn joined(parts: List<String>, separator: String, start: Int, end: Int) -> String {
+    match end - start {
+        0 => ""
+        1 => parts[start]
+        count => {
+            let middle = start + count / 2
+            let front = joined(parts, separator, start, middle)
+            let back = joined(parts, separator, middle, end)
+            "{front}{separator}{back}"
+        }
+    }
 }
 "#
 

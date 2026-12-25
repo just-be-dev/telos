@@ -1,5 +1,6 @@
 // Tests for std/string: `mise run std:test string`.
 
+import std/list
 import std/string
 
 // A space or a zero-width space (U+200B) is not empty.
@@ -18,6 +19,14 @@ fn test_join() {
 // expect: ("日本 → 語", "é·é", "👩‍💻👩‍💻")
 fn test_join_unicode() {
     (string.join(["日本", "語"], " → "), string.join(["é", "é"], "·"), string.concat(["👩‍💻", "👩‍💻"]))
+}
+
+// Enough parts to see each in its place when halves are joined.
+// expect: "1-2-3-4-5-6-7-8-9-10-11"
+fn test_join_many() {
+    string.join(list.map(1..11, fn(n: Int) {
+        "{n}"
+    }), "-")
 }
 
 // expect: ("abc", "", "x")

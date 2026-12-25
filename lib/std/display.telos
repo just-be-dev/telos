@@ -33,14 +33,27 @@ impl<T> Display<T?> requires item: Display<T> {
 
 impl<T> Display<List<T>> requires item: Display<T> {
     display(values) => {
-        mut text = "["
-        mut sep = ""
+        mut parts: List<String> = []
         for x in values {
-            let part = item.display(x)
-            text = "{text}{sep}{part}"
-            sep = ", "
+            parts = [..parts, item.display(x)]
         }
-        "{text}]"
+        let text = listed(parts, 0, List.length(parts))
+        "[{text}]"
+    }
+}
+
+// `parts[start]` up to `parts[end - 1]`, as `string.join` joins them. A program that only writes
+// `"{value}"` gets this module without its imports, so it has none.
+fn listed(parts: List<String>, start: Int, end: Int) -> String {
+    match end - start {
+        0 => ""
+        1 => parts[start]
+        count => {
+            let middle = start + count / 2
+            let front = listed(parts, start, middle)
+            let back = listed(parts, middle, end)
+            "{front}, {back}"
+        }
     }
 }
 

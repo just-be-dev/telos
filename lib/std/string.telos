@@ -13,17 +13,7 @@ pub fn is_empty(s: String) -> Bool {
 // `parts` with `separator` between each two: `join(["a", "b"], ", ") == "a, b"`.
 // An empty list gives `""`.
 pub fn join(parts: List<String>, separator: String) -> String {
-    mut out = ""
-    mut started = false
-    for part in parts {
-        started ? {
-            out = "{out}{separator}{part}"
-        } ?? {
-            out = part
-            started = true
-        }
-    }
-    out
+    joined(parts, separator, 0, list.length(parts))
 }
 
 // `parts` one after another.
@@ -34,4 +24,19 @@ pub fn concat(parts: List<String>) -> String {
 // `count` copies of `s`. A negative count is the same defect as for `list.filled`.
 pub fn repeat(s: String, count: Int) -> String {
     concat(list.filled(count, s))
+}
+
+// `parts[start]` up to `parts[end - 1]`. It joins the two halves, because adding one part
+// at a time copies all the text before it again for each.
+fn joined(parts: List<String>, separator: String, start: Int, end: Int) -> String {
+    match end - start {
+        0 => ""
+        1 => parts[start]
+        count => {
+            let middle = start + count / 2
+            let front = joined(parts, separator, start, middle)
+            let back = joined(parts, separator, middle, end)
+            "{front}{separator}{back}"
+        }
+    }
 }
