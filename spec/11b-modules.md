@@ -160,7 +160,8 @@ fn main() {
 An import of `std` brings into the graph only the standard modules that the file names: the
 members in its list, or those the file writes after the import's name and a dot. So it takes
 part in §5.6 selection, and costs, what imports of those modules would. A `pub import std`
-gives other modules every member, so it brings them all.
+gives other modules every member. It brings the ones that any file of the graph writes after
+a dot.
 
 Declarations and imports are private by default. Prefix a declaration with `pub` to
 export it. A re-export such as `pub import counters/local {CountingFrom}` also binds

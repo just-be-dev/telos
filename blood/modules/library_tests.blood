@@ -49,12 +49,26 @@ test "two files name different parts of the library" {
     assert all.contains("std/int") && all.contains("std/string") && !all.contains("std/json")
 }
 
-test "a file that re-exports the library gives all of it" {
+test "a file that re-exports the library gives what other files name of it" {
     let list: Vec<Text> = [
         Text { id: "main", text: "import base\nfn main() { base.std.int.max(1, 2) }\n" }
         Text { id: "base", text: "pub import std\n" }
     ]
-    assert loaded(list).split(" ").len() == std_paths().len()
+    let one = loaded(main_with("import std\nfn main() { std.int.max(1, 2) }\n"))
+    assert loaded(list) == one
+    for (use, item) in [("import base {std}", "std.int"), ("import base {std as s}", "s.int"), ("import base as b", "b.std.int")] {
+        list[0].text = "$use\nfn main() { $item.max(1, 2) }\n"
+        assert loaded(list) == one
+    }
+    // A name with no dot before it loads nothing, and neither does giving on a part of the library.
+    list[0].text = "import base\nfn main(json: Int) { base.std.int.max(json, 2) }\n"
+    assert loaded(list) == one
+    list[1].text = "pub import std {int}\n"
+    list[0].text = "import base {int}\nfn main(x: { json: Int }) { int.max(x.json, 2) }\n"
+    assert loaded(list) == one
+    list[1].text = "pub import std\n"
+    list[0].text = "import base\nfn main() { base.std.lst.max(1, 2) }\n"
+    assert loaded(list).contains("module std has no member lst")
 }
 
 test "what the library does not have" {

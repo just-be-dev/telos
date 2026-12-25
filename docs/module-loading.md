@@ -68,7 +68,9 @@ The core adds what the host cannot be trusted to do alone:
   the host. The CLI and the Wasm module therefore load the same library.
 - **`import std`**: one module with every standard module as a member. The core finds the
   members that the importing file names (`std.list`) before anything is linked, and loads
-  only those, so it costs what `import std/list` does. `pub import std` loads them all.
+  only those, so it costs what `import std/list` does. Other files can reach
+  any member through a `pub import std`, so with one of those the core loads the members that
+  any file of the graph writes after a dot.
 
 ## Linking
 

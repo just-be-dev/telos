@@ -111,6 +111,8 @@ pub struct ModuleGraph {
     next_ticket: u32
     /// The node of the library `std`, once a module imports it.
     library: Option<u64> = .None
+    /// Whether a module gives the whole library on (`pub import std`).
+    given_on: bool = false
     /// Where the next source lies if they are laid out as they come, which holds until a host answers later.
     next_base: u32
 }
@@ -201,6 +203,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
         rejected.diagnostics.push(failure(MODULE_LOAD_FAILED, "the module graph is incomplete: ${g.pending.len()} requests unanswered", .None))
         fail rejected
     }
+    if g.given_on { g.load_named() }
     let entry: u64 = 0
     match g.resolutions.lookup(resolution_key(.None, g.entry)) {
         .Some(.Module(node)) => entry = node
@@ -379,9 +382,31 @@ fn ModuleGraph.use_library(mut g: ModuleGraph, importer: u64, members: Vec<str>)
         if g.nodes[library].state is .Loaded { source, imports } {
             let more = imports.clone()
             more.push(move path)
+            // Not in the order that the files which name them came in.
+            more.sort()
             g.nodes[library].state = .Loaded { source: source.clone(), imports: move more }
         }
     }
+}
+
+/// A module that imports one which gives the library on can use any member of it, but has to write its name after a dot to
+/// do so. So the library gets each member that a file of the graph has there, whatever it means in that file.
+fn ModuleGraph.load_named(mut g: ModuleGraph) {
+    let .Some(library) = g.library else { return }
+    let members = std_members()
+    let named: Vec<str> = []
+    for n in g.nodes {
+        if std_reserved(n.id) { continue }
+        if n.state is .Loaded { source, .. } && (try syntax.tokenize(source)) is .Ok(tokens) {
+            let t = tokens.list
+            for k in 1..t.len() {
+                if t[k].kind != syntax.TokenKind.Ident || t[k - 1].kind != syntax.TokenKind.Symbol(.Dot) { continue }
+                let name = t[k].span.of(source.text)
+                if members.contains(name) && !named.contains(name) { named.push(move name) }
+            }
+        }
+    }
+    g.use_library(library, named)
 }
 
 /// What a loaded node imports.
@@ -421,6 +446,7 @@ fn ModuleGraph.accept(mut g: ModuleGraph, node: u64, move source: core.Source) {
         for i in m.imports {
             let specifier = i.path.clone()
             let at = i.place
+            if specifier == STD && i.public.is_some() && i.items.is_none() { g.given_on = true }
             if specifier == STD { g.use_library(node, std_named(source.text, i)) } else { g.request_resolve(.Some(node), specifier, .Some(core.Span.new(at.start - base, at.end - base))) }
             imports.push(move specifier)
         }
