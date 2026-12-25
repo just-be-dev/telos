@@ -5,6 +5,9 @@ namespace embed
 /// The place of each mark, by number.
 pub fn Program.marks(p: Program) -> Vec<core.Span> { [rt.mark_span(p.machine, i) ?? core.Span.empty(0) for i in 0..p.machine.debug.marks.len()] }
 
+/// What the code at `at_` is part of, as `impl Memory` or `total`, or "" if nobody wrote that.
+pub fn Program.owner_of(p: Program, at_: core.Span) -> str { rt.owner_name(p.machine, at_.start) }
+
 /// Let the runs started from now on pass these marks as if they weren't there.
 pub fn Program.hide_marks(mut p: Program, move hidden: Vec<bool>) { p.machine.debug.hidden = move hidden }
 
