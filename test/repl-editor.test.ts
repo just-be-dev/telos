@@ -47,6 +47,12 @@ describe("REPL editor tokenizer", () => {
     expect(tokens("import std")).toEqual(["import:keyword", "std:variableName"]);
   });
 
+  it("highlights loop, break, continue and return", () => {
+    for (const word of ["loop", "break", "continue", "return"]) {
+      expect(tokens(word)).toEqual([`${word}:keyword`]);
+    }
+  });
+
   it("reads the path of an import as one text", () => {
     expect(tokens("import https://a.b/c-d?e=1 {in as x} // f")).toEqual([
       "import:keyword",
