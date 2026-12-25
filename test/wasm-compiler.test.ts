@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll } from "vitest";
 import { compiled } from "telos-js/compiled";
 import { TelosWasm, TelosWasmError } from "telos-js/wasm";
@@ -83,6 +84,7 @@ describe("the module that compiles to JavaScript", () => {
       program.compile({ entries: ["sorted"] }).length,
     );
     assert.throws(() => program.compile({ entries: ["nope"] }), /No function named nope/);
+    assert.throws(() => program.entrypoints(["half", "nope"]), /No function named nope/);
     for (const [request, message] of [
       ['{"program":1,"metered":1}', "metered must be a boolean"],
       ['{"program":1,"entries":"half"}', "entries must be an array of strings"],
@@ -91,7 +93,40 @@ describe("the module that compiles to JavaScript", () => {
       const fresh = TelosWasm.instantiateSync(COMPILER);
       fresh.load("fn half() { 1 }");
       assert.include(fresh.raw("compile", request), message);
+      assert.include(fresh.raw("entrypoints", request), message);
     }
+  });
+
+  it("writes a module for each entry, with what they share in one", async () => {
+    const program = load("app.telos");
+    const { shared, modules } = program.entrypoints(["half", "main", "sorted"]);
+    assert.deepStrictEqual(Object.keys(modules).toSorted(), ["half", "main", "sorted"]);
+    // Only `sorted` needs the library.
+    assert.include(modules["sorted"], "function sort");
+    assert.notInclude(shared, "function sort");
+    writeFileSync(join(folder, "shared.js"), shared);
+    for (const [name, text] of Object.entries(modules))
+      writeFileSync(join(folder, `${name}.js`), text);
+    writeFileSync(join(folder, "package.json"), `{ "type": "module" }`);
+
+    const from = (name: string) =>
+      import(/* @vite-ignore */ pathToFileURL(join(folder, `${name}.js`)).href);
+    const whole = compiled(await from("shared"));
+    assert.throws(() => whole.call("half", 5n), /half/);
+    await from("half");
+    assert.strictEqual(whole.call("half", 5n), 2n);
+    // Places are still those of the source.
+    try {
+      whole.call("half", 0n);
+      assert.fail("10 / 0 has an answer");
+    } catch (error) {
+      if (!(error instanceof TelosWasmError)) throw error;
+      assert.deepStrictEqual(error.loc, { line: 7, col: 8 });
+    }
+    await from("main");
+    await from("sorted");
+    assert.strictEqual(await whole.run("main", [], { Ask: { Name: () => "Ada" } }), "Hello, Ada!");
+    assert.deepStrictEqual(whole.call("sorted"), [1n, 2n, 3n]);
   });
 
   it("checks as the full module does, and has nothing to run a program with", () => {
@@ -174,6 +209,7 @@ describe("the module that compiles to JavaScript", () => {
     const full = TelosWasm.instantiateSync(readWasm(process.env["TELOS_WASM"]));
     assert.isFalse(full.compilerOnly || full.supports("compile"));
     assert.throws(() => full.load("fn main() { 1 }").compile(), /build:wasm:compiler/);
+    assert.throws(() => full.load("fn main() { 1 }").entrypoints(["main"]), /build:wasm:compiler/);
     assert.isFalse(full.supports("draw"));
     assert.throws(
       () => full.draw({ severity: "error", code: "a", message: "b", related: [] }, []),

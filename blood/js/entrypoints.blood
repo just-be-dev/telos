@@ -1,0 +1,81 @@
+/// A program in several modules: one for each entry, and one that they share. A page that starts one entry doesn't load
+/// what only the others use.
+namespace js
+
+pub struct Entrypoints {
+    /// The runtime, what more than one entry uses, and the program that hosts have: the text of `./shared.js`.
+    pub shared: str
+    /// For each entry its name, and the module that has the rest of it. Importing that adds the entry to the program.
+    pub modules: Vec<(str, str)>
+}
+
+/// The program `p`, which `m` has loaded, cut by its entries.
+pub fn compile_entrypoints(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Entrypoints fails { core.Diagnostic } {
+    let own = own_parts(m, p, o)?
+    let places: Map<str, u64> = Map.new()
+    for i in 0..own.declarations.len() { places.insert(declared(own.declarations[i]), i) }
+    let uses = [used(d, places) for d in own.declarations]
+    let reached = [reached_from(used(e, places), uses) for e in own.listed]
+    let common = [count(reached, i) != 1 for i in 0..uses.len()]
+    let all: str = std.text.join(own.declarations, "")
+    for e in own.listed { all.push(e) }
+    let runtime = runtime_for("$all${own.after}")
+    let names: Set<str> = Set.new()
+    names.insert("P")
+    // `$b.map` is a member of `$b`, which is what a module can give.
+    for name in RUNTIME_NAMES.split(" ") { if name.starts_with("$") && !name.contains(".") { names.insert(name.clone()) } }
+
+    // What the modules of the entries import, in the order that they do.
+    let given: Vec<str> = []
+    let modules: Vec<(str, str)> = []
+    for e in 0..own.listed.len() {
+        let body: str = ""
+        for i in 0..uses.len() { if !common[i] && reached[e][i] { body.push(own.declarations[i]) } }
+        body.push("Object.assign(P.entries, { ${own.listed[e]} });\n")
+        let imports: Vec<str> = []
+        for w in words_of(body) {
+            let there = names.contains(w) || if places.lookup(w) is .Some(i) { common[i] } else { false }
+            if there && !imports.contains(w) { imports.push(w.clone()) }
+        }
+        for w in imports { if !given.contains(w) { given.push(w.clone()) } }
+        modules.push((own.entries[e].name.name.clone(), "import { ${std.text.join(imports, ", ")} } from \"./shared.js\";\n$body"))
+    }
+
+    let shared: str = runtime
+    for i in 0..uses.len() { if common[i] { shared.push(own.declarations[i]) } }
+    shared.push("${own.before}\n${own.after}${exports([])}")
+    shared.push("export { ${std.text.join(given, ", ")} };\n")
+    Entrypoints { shared, modules: move modules }
+}
+
+/// The name that `declaration` declares: its second word.
+fn declared(declaration: str) -> str {
+    let words = words_of(declaration)
+    if words.len() > 1 { words[1].clone() } else { "" }
+}
+
+/// The declarations that `text` mentions.
+fn used(text: str, places: Map<str, u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let there: Set<u64> = Set.new()
+    for w in words_of(text) { if places.lookup(w) is .Some(i) { if there.insert(i) { out.push(i) } } }
+    out
+}
+
+/// Whether each declaration is one of `from`, or used by one that is.
+fn reached_from(from: Vec<u64>, uses: Vec<Vec<u64>>) -> Vec<bool> {
+    let out: Vec<bool> = [false for _ in 0..uses.len()]
+    let todo = from.clone()
+    loop {
+        let .Some(i) = (try todo.pop()).ok() else { return out }
+        if out[i] { continue }
+        out[i] = true
+        for u in uses[i] { todo.push(u) }
+    }
+}
+
+fn count(reached: Vec<Vec<bool>>, i: u64) -> u64 {
+    let n: u64 = 0
+    for r in reached { if r[i] { n += 1 } }
+    n
+}

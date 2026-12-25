@@ -112,3 +112,33 @@ test "a member of the runtime is there if the program has it" {
     // Names of the program's own are not the runtime's.
     assert runtime_for("map(taskScope, startActor)") == runtime_for("")
 }
+
+fn wrong(message: str) -> Entrypoints { Entrypoints { shared: message.clone(), modules: [] } }
+
+/// `text` as a module for each of `entries`; what is wrong with it as the shared one.
+fn cut(text: str, entries: Vec<str>) -> Entrypoints {
+    let source = core.Source.new("a.telos", text.clone()) catch { _ => return wrong("too large") }
+    let loaded = check.load(source, .RequireVerified) catch { e => return wrong(e.render(source)) }
+    let program = check.compile(loaded.program, loaded.report)
+    let m = rt.Machine.new()
+    rt.load(mut m, program) catch { d => return wrong(d.message.clone()) }
+    compile_entrypoints(m, program, Options { entries: entries.clone() }) catch { d => return wrong(d.message.clone()) }
+}
+
+test "a module for each entry has what only that entry uses" {
+    let text = "fn a(n: Int) { shared(n) + 1 }\nfn b(n: Int) { shared(n) * only_b(n) }\nfn shared(n: Int) { n - 1 }\nfn only_b(n: Int) { n + 7 }\n"
+    let p = cut(text, ["a", "b"])
+    assert p.modules.len() == 2
+    let a = p.modules[0].1.clone()
+    let b = p.modules[1].1.clone()
+    assert p.modules[0].0 == "a" && p.modules[1].0 == "b"
+    // What both use is in the module they share.
+    assert p.shared.contains("\nfunction shared$$") && !a.contains("function shared$$") && !b.contains("function shared$$")
+    assert b.contains("\nfunction only_b$$") && !p.shared.contains("only_b") && !a.contains("only_b")
+    // An entry is there once its module is.
+    assert p.shared.contains("entries: {\n},") && a.contains("Object.assign(P.entries, { \"a\": { f: ") && !a.contains("\"b\": ")
+    for module in [a, b] { assert module.starts_with("import { ") && module.contains("$$isErr") }
+    // One entry alone shares only the runtime.
+    let alone = cut(text, ["a"])
+    assert alone.modules.len() == 1 && !alone.shared.contains("function shared$$")
+}

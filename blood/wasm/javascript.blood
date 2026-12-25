@@ -1,5 +1,5 @@
-/// The module that compiles to JavaScript: the compile side's messages, and `compile`, which writes a loaded
-/// program as `telos compile --js` does (docs/compiled-js.md), and `draw`, for the pages it is made for (drawing.blood). It runs nothing itself, so the interpreter isn't in it.
+/// The module that compiles to JavaScript: the compile side's messages, `compile`, which writes a loaded
+/// program as `telos compile --js` does (docs/compiled-js.md), `entrypoints`, which writes it in several modules, and `draw`, for the pages it is made for (drawing.blood). It runs nothing itself, so the interpreter isn't in it.
 namespace wasm.javascript
 
 /// Answer `op`.
@@ -10,14 +10,18 @@ pub fn answer(mut s: wasm.Session, op: str, input: [u8]) -> str {
 
 fn run(mut s: wasm.Session, op: str, input: [u8]) -> str fails { wasm.Failure } {
     let r = wasm.request(input)?
-    if op == "compile" { return compile(s, r)? }
+    if op == "compile" { return compile(s, r, .One)? }
+    if op == "entrypoints" { return compile(s, r, .Entrypoints)? }
     if op == "draw" { return drawing(r)? }
     if wasm.compiler.compile_side(mut s, op, r, true)? is .Some(out) { return out }
     if s.shared(op, r)? is .Some(out) { return out }
     fail wasm.unknown_operation(op)
 }
 
-fn compile(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+/// The program as one module, or as one for each entry.
+enum Shape { One, Entrypoints }
+
+fn compile(s: wasm.Session, r: wasm.Json, shape: Shape) -> str fails { wasm.Failure } {
     let i = s.program(r)?
     let entries = wasm.strings_field(r, "entries")? ?? []
     let metered = if r.get("metered") is .Some(v) { if v is .Bool(b) { b } else { fail wasm.refused("metered must be a boolean") } } else { false }
@@ -26,11 +30,23 @@ fn compile(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
     let text = try {
         let m = rt.Machine.new()
         rt.load(mut m, program)?
-        js.compile(m, program, js.Options { entries, metered, sources: source_map(s.located(sources)) })?
+        let o = js.Options { entries, metered, sources: source_map(s.located(sources)) }
+        match shape {
+            .One => "{\"module\":${json(js.compile(m, program, o)?)}}"
+            .Entrypoints => entrypoints(js.compile_entrypoints(m, program, o)?)
+        }
     } catch { d => fail wasm.Failure { sources, ..wasm.runtime_failure(d) } }
-    let out: str = "{\"module\":"
+    text
+}
+
+fn entrypoints(e: js.Entrypoints) -> str {
+    let modules = ["${json(x.0)}:${json(x.1)}" for x in e.modules]
+    "{\"shared\":${json(e.shared)},\"modules\":{${std.text.join(modules, ",")}}}"
+}
+
+fn json(text: str) -> str {
+    let out: str = ""
     rt.push_json(mut out, text)
-    out.push("}")
     out
 }
 
@@ -79,6 +95,9 @@ pub fn telos_graph_drop(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe
 @export("telos_compile")
 pub fn telos_compile(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("compile", len) } }
 
+@export("telos_entrypoints")
+pub fn telos_entrypoints(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("entrypoints", len) } }
+
 @export("telos_draw")
 pub fn telos_draw(len: u32) -> u32 { provide { wasm.abi.Memory, std.Unsafe } { respond("draw", len) } }
 
@@ -112,6 +131,7 @@ pub fn compiler(n: u32) -> u32 {
         14 => telos_drop_program(0)
         15 => telos_stats(0)
         16 => telos_draw(0)
+        17 => telos_entrypoints(0)
         _ => 0
     }
 }
