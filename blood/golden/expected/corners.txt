@@ -786,7 +786,7 @@ check: rejected
 :3:19: error[type-mismatch]: The callable type's declared instance for Iter<Int> determines A = String, but this request needs A = Int: Iter determines A from its key, so no other implementation is tried (spec §5.6.6)
   apply: fn(fn(Int) -> String, Int) -> String
   main: fn() -> String
-signatures ef6ec887bcce
+signatures 8cd2b73e06fc
 format 6a3e72e25478
 === blood/check/corners/canonical-callable-not-declared.telos
 parse 69e7f3f65520 5a4ef9efb4b1
@@ -795,7 +795,7 @@ check: rejected
 :4:19: error[canonical]: This function value needs Read<String>, which its destination does not declare (spec §5.6.1)
   apply: fn(fn(Int) -> String, Int) -> String
   main: fn() -> String
-signatures e42e577154af
+signatures b59a316163db
 format 552b8aa5b975
 === blood/check/corners/canonical-callable-one-option.telos
 parse e739c4de3b7b e56cb07ba741
@@ -804,7 +804,7 @@ check: rejected
   apply: fn(fn(Int) -> String, Int) -> String
   main: fn() -> (String, String)
   shows: fn(Int) -> String
-signatures 54e98b01fbb7
+signatures ff68aeba359f
 format 76f205e31cd3
 === blood/check/corners/canonical-callable-other-options.telos
 parse e1839f6bd614 7212cf661bba
@@ -812,7 +812,7 @@ check: rejected
 :3:20: error[canonical]: This function value needs Display<String>, but its destination declares Display<Int> | Display<Bool> (spec §5.6.1)
   apply: fn(fn(Int) -> String, Int) -> String
   main: fn() -> (String, String)
-signatures 7796edbe4341
+signatures bd266d3fdcb4
 format 9c7d6a7b9bfd
 === blood/check/corners/canonical-callback-crosses-handler-twice.telos
 parse 31a8fd089c03 775509d39e63
@@ -1022,7 +1022,7 @@ check: rejected
 :2:52: error[ambiguous]: Cannot determine the effect argument here. Supply a typed request or declare the effect parameter in requires
   execute: fn(Effect<'a, 'b>) -> 'b
   run: fn(Effect<?unchecked, Int>) -> Int
-signatures b322055592cb
+signatures c3da8c100eff
 format af0721e58d44
 === blood/check/corners/canonical-effect-argument-value-interface.telos
 parse 1d140b629fce cd1115be9b02
@@ -1033,7 +1033,7 @@ check: rejected
 :3:26: error[type-mismatch]: Argument 2 of execute: expected Bool, found Db (expected Effect<Bool, 'a>, found Effect<Db, Int>)
   execute: fn('a, Effect<'a, 'b>) -> 'b
   run: fn() -> 'a
-signatures cf17b3efd844
+signatures 9e43e5084cd4
 format b6f189affe7e
 === blood/check/corners/canonical-effect-argument-value.telos
 parse 5e1d5867f3fb cc763bc8b4b6
@@ -1044,7 +1044,7 @@ check: rejected
 :3:45: error[unknown-type]: Expected an effect argument
   execute: fn(Effect<'a, 'b>, 'a) -> 'b
   run: fn(Effect<?unchecked, Int>) -> Int
-signatures cb5810d1dd49
+signatures 41caccc9744c
 format 9967853ee946
 === blood/check/corners/canonical-expression-requests.telos
 parse 3e534fee46d0 47dbfe40af55
@@ -1289,7 +1289,7 @@ check: rejected
 :4:20: error[canonical]: This function value needs Read<String>, which its destination does not declare (spec §5.6.1)
 :4:83: error[canonical]: This function value needs Display<String>, but its destination declares Display<Int> (spec §5.6.1)
   main: fn() -> (Action, Action, Action)
-signatures 431cd2b69ed0
+signatures 92c046e4fc02
 format f8e4f333bb49
 === blood/check/corners/canonical-undeclared-prerequisite-other.telos
 parse 21606a30d305 02dbbf21adbf
@@ -1876,7 +1876,7 @@ check: rejected
   Own: Own for Count
   main: fn() -> Result<Int, Never>
   with_count: fn(fn() -> 'a) -> 'a
-signatures b22dd976ec3f
+signatures aeaef104fb69
 format same
 === blood/check/corners/capture-fork-in-loop.telos
 parse 199d385e3002 76f1395415ad
@@ -3806,7 +3806,7 @@ check: rejected
   named: fn(Effect<'a, 'b>) -> 'b
   row: fn(fn() -> Int) -> Int
   unknown: fn() -> Never
-signatures e96076842dcb
+signatures 52805c6f51fb
 format e0d068315ab2
 === blood/check/corners/evidence-named-requirement.telos
 parse b9cd7eed1bbc c797f37ecaf5
@@ -4068,7 +4068,7 @@ check: rejected
   o: fn() -> Int
   run: fn(fn() -> Int) -> Int
   thunk: fn(fn() -> 'a) -> fn() -> 'a
-signatures 62b49a51bebe
+signatures a0436b79eaff
 format a62378fd9bfa
 === blood/check/corners/expr-calls.telos
 parse b8ff9384e0c6 27631979eb6e
@@ -4697,7 +4697,7 @@ check: rejected
   o: fn() -> String
   p: fn() -> Int
   q: fn() -> String
-signatures 750c97b2c349
+signatures 07d6e09f9569
 format 9a364ec5531a
 === blood/check/corners/expr-never-values.telos
 parse 176f51dfffbc 95ad4570dfce
@@ -4792,7 +4792,7 @@ check: rejected
   d: fn() -> (List<Effect<E>>, List<Effect<E>>)
   e: fn() -> (List<Effect<E>>, List<Effect<E>>)
   g: fn() -> List<Effect<Cell<Int>>>
-signatures 3ba910ed9ca1
+signatures b33ed646c760
 format afc6f5f138c7
 === blood/check/corners/expr-partial-requests.telos
 parse 42b2704a93e8 8bd564623030
@@ -5439,10 +5439,10 @@ check: verified
   main: fn() -> (Result<Int, Never>, Result<List<Int>, Never>)
   with_log: fn(fn() -> 'a) -> 'a
   with_mail: fn('a, fn() -> 'b) -> 'b
-signatures 029e5149c8b3
+signatures a0349ca210d7
 format same
-artifact v5 1915 d982558bb8f5
-contract 46c0fca028bc
+artifact v5 1911 89042baed656
+contract ad87b67a5ea0
 bindings 67cc28071401 ec3dc30a8c5a dd2ca7119fe3
 > {"call":"main","args":[]}
 < {"tuple":[{"ok":{"int":"3"}},{"ok":{"list":[{"int":"1"},{"int":"2"}]}}]} (Ok(3), Ok([1, 2]))
@@ -5472,7 +5472,7 @@ check: rejected
 :2:67: error[requirements]: T is a value type and cannot be used as a requirement
   mixed: fn('a, fn() -> 'a) -> 'a
   needs: fn('a) -> Int
-signatures 8f7ac7cfb27b
+signatures 61ce18b5cade
 format c85b0fed09df
 === blood/check/corners/kind-value-spread.telos
 parse 7cdf94f756ce dbe4ad30e2b7
@@ -5743,7 +5743,7 @@ check: rejected
   bound: fn(Effect<'a>) -> String
   closed: fn(Effect<'a>) -> String
   perform_encoded: fn(Effect<'a>) -> String
-signatures dfd0b9cd9fb4
+signatures afcf89547516
 format d0318415c73a
 === blood/check/corners/member-bound-cannot-discharge.telos
 parse 8d9b738f76f7 1e30b0f9982d
@@ -7084,7 +7084,7 @@ check: rejected
   j: fn(W<Int>) -> List<fn() -> Int>
   k: fn() -> (W<'a>, W<Int>)
   l: fn(W<Int>, W<String>) -> List<W<Int>>
-signatures f3a027f5629f
+signatures da69c2c7f5c3
 format 36408532d877
 === blood/check/corners/types-callable-requirements.telos
 parse dc2b49a8f128 d62be0d4d1fd
@@ -7099,7 +7099,7 @@ check: rejected
   d: fn(fn() -> Int, fn() -> Int) -> List<fn() -> Int>
   e: fn(fn() -> Int) -> fn() -> Int
   h: fn(List<fn() -> Int>) -> List<fn() -> Int>
-signatures 9346124c2bf6
+signatures c464d61ae042
 format 193d88f3d230
 === blood/check/corners/types-callable-violations.telos
 parse 5289e7803eed a5b3e48f0f95
@@ -7220,7 +7220,7 @@ check: rejected
 :2:63: error[requirements]: An effect parameter is already applied
   execute: fn(Effect<'a, 'b>) -> 'b
   twice: fn(Effect<'a, 'b>, fn() -> 'b) -> 'b
-signatures 3fd9ac20584a
+signatures c64d410f0785
 format 342589ac216c
 === blood/check/corners/types-effect-parameter-twice.telos
 parse 339bae987b96 4db684911709
@@ -7886,7 +7886,7 @@ check: rejected
   one: fn(fn() -> ?unchecked) -> 'a
   three: fn() -> Int
   two: fn(fn() -> 'a) -> ?unchecked
-signatures 42853c180eea
+signatures ca03af11c0b1
 format a691f85fe537
 === blood/check/corners/types-rows-unify.telos
 parse 21246ea4ec54 09b65c7578c6
@@ -8201,7 +8201,7 @@ check: rejected
   i: fn('a) -> 'b
   j: fn() -> 'a
   k: fn(Bool) -> Int
-signatures 5fcdb41b16c1
+signatures 6dc8c57069cb
 format c002fb13bcd8
 === blood/check/corners/uncovered-inclusion-diamonds-unions.telos
 parse 81ac3774ee02 f28347f9e2bb
@@ -8285,8 +8285,8 @@ check: verified
 signatures b2a1ef90bf68
 format 915988751fdf
 artifact v5 22160 4e3b4d6c5738
-contract 1beb58f92e07
-bindings refused dc59fca853df refused
+contract 4a78a75d9432
+bindings 9d5b547dc2b2 075ac5e6f31b e83fc61401d4
 > {"call":"main","args":[]}
 < {"string":"u"} \"u\"
 > {"call":"typed","args":[{"variant":{"family":"Event","tag":"Foo","fields":[{"float":"1.5"}]}}]}
@@ -8517,7 +8517,7 @@ check: rejected
   b: fn('a) -> Int
   c: fn('a) -> Int
   d: fn('a, fn('a) -> Int) -> Int
-signatures 9cf4c741d77f
+signatures dc6b319112ee
 format c51d6ec02281
 === blood/check/corners/uncovered-second-site-after-failure.telos
 parse 2ee53d33a722 12384fa43a17
@@ -8612,10 +8612,10 @@ check: verified
   main: fn() -> (String, Int)
   open_: fn(Effect<Reader<'a>>) -> (String, Bool)
   run: fn(Effect<'a>, 'b) -> (String, 'b)
-signatures 1c8322a66a08
+signatures dd3ed95f188e
 format 2057c2040123
 artifact v5 1721 7954be7c68cb
-contract 8058d16edef7
+contract 1b260f0f9bcd
 bindings 982f402dbbee 43ff7a843896 bfd8f06b8132
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"read"},{"int":"1"}]} (\"read\", 1)
@@ -8627,10 +8627,10 @@ check: verified
   left: fn() -> String
   main: fn() -> String
   run: fn(Effect<'a>) -> String
-signatures d4903090018b
+signatures dbd7766d3b94
 format e86d5c5fa10d
 artifact v5 2073 b2cc737aa0e5
-contract 264f9cb1fa9e
+contract 784874dc73cf
 bindings refused d58b6a6d5435 refused
 > {"call":"left","args":[],"grant":["Db","Named"]}
 < {"suspended":{"args":[],"effect":"Db","op":"clear"}}
@@ -8680,7 +8680,7 @@ check: rejected
   e: fn(fn(Int) -> Int) -> Int
   g: fn() -> Int
   impl Show#88: impl Show#88 for Show
-signatures c8b8ec372e1d
+signatures dbdc0689c881
 format 93088eed1b42
 === blood/check/corners/wait-choose-answers-differ.telos
 parse 349368de707b 60e6f5fd45df
