@@ -40,6 +40,13 @@ test "a run creates, updates and removes its own files and leaves others alone" 
     }
 }
 
+test "a directory above one that is missing may be made on the way" {
+    provide { std.sys.MemFs } {
+        plan("new/../gen", .Outline, sample(), Options { settings: [] }, files([("a.ts", "1")]))?.apply()?
+        assert text("gen/a.ts") == "1"
+    }
+}
+
 test "an edited or foreign file stops the run unless it is forced, and an edited stale one is kept" {
     provide { std.sys.MemFs } {
         let _ = run(files([("a.ts", "1"), ("b.ts", "2")]), false)?

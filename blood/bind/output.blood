@@ -191,7 +191,8 @@ fn make_dirs(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let dir = trimmed(path)
     if dir.is_empty() || kind_behind(dir)? is .Some(.Dir) { return }
     make_dirs(parent_of(dir))?
-    std.sys.Fs.create_dir_mode(dir, 0o777)?
+    // `new/..` is there once `new` is.
+    if !(kind_behind(dir)? is .Some(.Dir)) { std.sys.Fs.create_dir_mode(dir, 0o777)? }
 }
 
 fn write(out: str, path: str, contents: str) needs { std.sys.Fs } fails { std.sys.IoError } {
