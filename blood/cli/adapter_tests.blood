@@ -81,6 +81,12 @@ stopped in thread 1: end, The run ends after this
     }
 }
 
+test "an editor stops at a breakpoint on the first statement" {
+    provide { std.os.Libc } {
+        assert edited([("/w/d.telos", PRICES)], LAUNCH, [break_at("{\"line\":13}"), RUN]).ends_with("stopped in thread 1: breakpoint")
+    }
+}
+
 test "an editor with a box for answers is told what to ask" {
     provide { std.os.Libc } {
         let seen = edited([("/w/d.telos", PRICES)], "{\"program\":\"/w/d.telos\",\"askInEvent\":true,\"stopAtEnd\":false}", [RUN, ("telosAnswer", "{\"answer\":\"why\"}"), ("telosAnswer", "{\"answer\":\"80\"}"), ("telosAnswer", "{\"answer\":\"50\"}"), ("telosAnswer", "{\"answer\":\"1\"}")])

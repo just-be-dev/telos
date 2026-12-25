@@ -252,7 +252,7 @@ fn Adapter.arrive(mut a: Adapter) needs { std.sys.Stdio } fails { lsp.Broken } {
         if a.wishes.only_run || !a.wishes.at_end || failed { return a.end(e)? }
         reason = "end"
         about = "The run ends after this"
-    } else if a.d.session.at() <= 1 && a.way != "pause" {
+    } else if a.d.session.at() <= 1 && a.way != "pause" && a.way != "continue" {
         reason = "entry"
         about = "The run starts here"
     }
