@@ -492,6 +492,50 @@ bindings refused f746c2ccde0c refused
 < {"list":[{"string":"0"},{"string":"1"}]} [\"0\", \"1\"]
 > {"call":"texts","args":[{"list":[]}]}
 < {"list":[]} []
+=== examples/islands/app.telos
+parse 60ec222636a8
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module http: no file examples/islands/http.telos
+:3:8: error[unresolved-module]: cannot resolve module http: no file examples/islands/http.telos
+:4:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
+:5:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
+examples/islands/islands/choose.telos:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
+examples/islands/islands/comments.telos:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
+examples/islands/islands/comments.telos:3:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
+examples/islands/islands/likes.telos:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
+format same
+=== examples/islands/posts.telos
+parse 1ae5202f2595 0c09e925075c
+check: verified
+  all: fn() -> List<{ days: Int, likes: Int, slug: String, summary: String, text: List<String>, title: String }>
+  comments: fn() -> List<{ by: String, text: String }>
+signatures a750911aee64
+format same
+artifact v5 1986 52894ee36fed
+contract 905ef43d9e51
+bindings e59f773fc325 c272d144668f a1f694bedeec
+> {"call":"all","args":[]}
+< {"list":[{"opaque":"{ days: 2, likes: 12, slug: \"rye\", summary: \"Two days, most of them waiting.\", text: [\"Mix the starter on Friday evening. It should smell sharp in the morning, ... 1825 characters cc1ca498188c
+> {"call":"comments","args":[]}
+< {"list":[{"opaque":"{ by: \"Mina\", text: \"Mine needed another hour, but my oven is old.\" }"},{"opaque":"{ by: \"Tomás\", text: \"Caraway!\" }"}]} [{ by: \"Mina\", text: \"Mine needed... 265 characters bf95db2fe241
+=== examples/islands/islands/choose.telos
+parse 705156d0312b
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
+:3:8: error[unresolved-module]: cannot resolve module posts: no file examples/islands/islands/posts.telos
+format same
+=== examples/islands/islands/comments.telos
+parse 54020069d405
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
+:3:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
+:4:8: error[unresolved-module]: cannot resolve module posts: no file examples/islands/islands/posts.telos
+format same
+=== examples/islands/islands/likes.telos
+parse fb323505a454
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
+format same
 === examples/journal/order.telos
 parse 1aaef5c41a29 2264743c7ba1
 check: verified

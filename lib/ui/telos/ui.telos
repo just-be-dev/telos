@@ -12,7 +12,11 @@
 // (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
 // update and view all stay inside Telos; only data crosses. See ../README.md.
 //
-// On a server the same views make HTML: `page` draws a whole document.
+// On a server the same views make HTML: `page` draws a whole document, and `island`
+// puts a component in it that the browser wakes up by itself.
+
+import std/codec {Codec}
+import std/json {Json}
 
 // --- views -----------------------------------------------------------------
 //
@@ -64,6 +68,7 @@ pub type Node<M> =
     | Text(String)
     | El(Element<M>)
     | Fragment(List<Node<M>>)
+    | Placed(Island)
 
 // What a view's statements ask of the element they are in.
 pub effect View<M> =
@@ -415,6 +420,7 @@ pub type HostElement = {
 pub type HostNode =
     | HostText(String)
     | HostEl(HostElement)
+    | HostIsland(Island)
 
 pub effect Dom =
     | Render(nodes: List<HostNode>) -> Unit
@@ -431,6 +437,9 @@ fn lower<M>(nodes: List<Node<M>>, handlers: List<Handler<M>>, first: Int) -> Low
         match node {
             Text(content) => {
                 out = [..out, HostText(content)]
+            }
+            Placed(island) => {
+                out = [..out, HostIsland(island)]
             }
             Fragment(inner) => {
                 let lowered = lower(inner, numbered, first)
@@ -524,19 +533,61 @@ pub fn local<S>(start: S, draw: fn(S) -> Unit requires View<S>) -> Unit requires
     mount(set(start), replace, draw)
 }
 
-// --- pages -------------------------------------------------------------------
+// --- pages and islands -------------------------------------------------------
 //
-// A page is a view that sends no messages, so it draws once, on a server, and needs no code in the
-// browser:
+// A page is a view that sends no messages, so it draws once, on the server, and needs no code in the
+// browser. `island` puts a component in it. The server draws that too, and the browser loads its code and
+// goes on from what is there:
 //
 //     ui.page(head) {
 //         ui.h1 { ui.text(post.title) }
+//         ui.island("likes", likes.main, post.likes)
 //     }
+
+// When the browser loads the code of an island: right away, once it's near the part of the page that is
+// seen, or once somebody uses it. What they did before the code was there isn't lost in any of them.
+pub type Load =
+    | Now
+    | Seen
+    | Used
+
+// An island as the page has it: what it's started with, and what it drew on the server.
+pub type Island = { name: String, props: Json, load: Load, drawn: List<HostNode> }
 
 pub type Head = { title: String, description: String, language: String, styles: List<String> }
 
 pub effect Page =
     | Html(head: Head, body: List<HostNode>) -> String
+
+// Stands in for the browser until a program waits for the first event, and gives what it drew.
+impl FirstDrawing for Dom {
+    mut drawn: List<HostNode> = []
+
+    Render(nodes) => {
+        drawn = nodes
+    }
+    Perform(_) => ()
+    Next, _ => drawn
+    return(_) => drawn
+}
+
+// What `start` draws first. It doesn't go on from there.
+pub fn first_drawing<R>(start: fn() -> Unit requires { Dom, R }) -> List<HostNode> requires R {
+    start() given FirstDrawing
+}
+
+// Puts the program `start` in a page, from the file islands/`name`.telos. The browser calls it again with the same
+// `props`, so they have to be data. Its code is loaded once it's seen.
+pub fn island<P, R>(name: String, start: fn(P) -> Unit requires { Dom, R }, props: P) -> Unit requires { View<Never>, codec: Codec<P>, R } {
+    island_when(Seen, name, start, props)
+}
+
+pub fn island_when<P, R>(load: Load, name: String, start: fn(P) -> Unit requires { Dom, R }, props: P) -> Unit requires { View<Never>, codec: Codec<P>, R } {
+    let drawn = first_drawing {
+        start(props)
+    }
+    View.Child(Placed({ name, props: codec.encode(props), load, drawn }))
+}
 
 // The HTML of a whole page. Statements in `body` that aren't in an element are its content.
 pub fn page(head: Head, body: fn() -> Unit requires View<Never>) -> String requires Page {

@@ -14,6 +14,7 @@ mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
 npx vitest run test/ui-pages.test.ts   # pages as HTML
+npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
 blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 ```
 
@@ -35,6 +36,8 @@ blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 | `host/nodes.ts`                 | What may be drawn, for the browser and for a server                       |
 | `host/renderer.ts`              | The browser port: keyed reconciliation, delegated events                 |
 | `host/html.ts`                  | A page as HTML (`telos-js/ui`)                                            |
+| `host/build.ts`, `decoders.ts`  | Compiles the islands of a site for the browser (`telos-js/ui/build`)      |
+| `host/islands.ts`, `wake.ts`    | What wakes an island in the browser                                       |
 | `host/main.ts`                  | Browser entry: fetch and check the runtime, link the modules, mount       |
 | `host/testing.ts`               | A headless `DomPort` for tests (`Page`)                                   |
 | `build.ts`, `serve.ts`, `e2e.ts`| Bundle, loopback server, browser smoke test                               |
@@ -162,6 +165,100 @@ The host prints it, by the same list of tags and attributes as the browser's ren
 anything else in it is refused, and nothing of the page is sent. `ui.link(to)` and `ui.image(source, shows)` take a path or an
 address for `http`, `https`, `mailto` or `tel`. Any other address, say `javascript:` in what a visitor wrote, is left out and the
 rest is drawn.
+
+## Islands
+
+An island is a component in a page that comes alive in the browser. The rest of the page stays HTML, and only the islands bring
+code. [`examples/islands`](../../examples/islands/README.md) is a small site with three.
+
+An island is a file in `islands/`. Its `main` takes what it starts with:
+
+```telos nofmt (the file islands/likes.telos)
+import ui
+
+pub fn main(likes: Int) {
+    ui.local(likes) fn(count) {
+        ui.button {
+            ui.on_click(count + 1)
+            ui.text("{count} likes")
+        }
+    }
+}
+```
+
+The page imports it and says where it goes:
+
+```telos nofmt (part of a program)
+import islands/likes
+
+ui.island("likes", likes.main, post.likes)
+```
+
+The server runs `main` up to its first wait and puts what it drew in the page, so there's something to read before any code comes,
+or if none ever does. The browser calls `main` again with the same value and goes on from the elements that are there. That value
+travels as JSON, so it has to be data: the checker asks for a [`Codec`](../std/README.md), and the build refuses a function.
+Whoever gets the page can read it.
+
+`buildIslands` compiles them, and `pages` needs what it gives back to find them:
+
+```ts
+import { buildIslands, uiModules } from "telos-js/ui/build";
+
+await buildIslands("site", { out: "site/public/islands" }); // also writes site/islands.js
+```
+
+```ts
+import { pages } from "telos-js/ui";
+import { manifest } from "./islands.js";
+
+const html = await program.run("home", [posts], pages(manifest));
+```
+
+It runs `bun build`. The islands are one program, checked together, and each gets a file with what only it uses. What they share
+is in a file of its own. The names have a hash in them, so they can be cached for good.
+
+### When an island loads
+
+`ui.island` loads the code of an island once it's within 200 pixels of what the visitor sees. `ui.island_when(load, ...)` takes
+another moment:
+
+| `load` | The code comes | For |
+| --- | --- | --- |
+| `Now` | with the page | what most visitors use at once |
+| `Seen` | when it's nearly in view | nearly everything |
+| `Used` | when someone points at it, focuses it or clicks | what few visitors touch |
+
+What a visitor does before the code is there isn't lost, whichever it is: clicks, a sent form and what they typed reach the
+program in order once it runs.
+
+Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 times slower), for a page with a button and a form:
+
+| | `Now` | `Seen` | `Used` |
+| --- | --- | --- | --- |
+| Loaded for a visitor who touches nothing, islands in view | 41 KB | 41 KB | 3 KB |
+| The same, islands further down | 41 KB | 3 KB | 3 KB |
+| From a tap to the answer, one second after the page | 8 ms | 12 ms | 375 ms |
+| From a tap to the answer, right after scrolling to it | 17 ms | 415 ms | 396 ms |
+
+### What it weighs
+
+Minified and gzipped, for the example. A page has the first two rows only if there's an island on it:
+
+| | KB |
+| --- | --- |
+| What wakes them | 0.6 |
+| What they share: the Telos runtime, `ui`, the renderer | 30.7 |
+| `likes`, a button that counts | 1.4 |
+| `choose`, a list with a filter | 3.3 |
+| `comments`, a form with rules | 4.9 |
+
+### Limits
+
+- The browser answers only `Dom`. An island that needs another effect is refused when it's built, so it can't ask a server for
+  anything yet.
+- Two islands can't talk to each other, and one can't have another in it.
+- The name in `ui.island("likes", ...)` is a string, and a wrong one is an error when the page is drawn.
+- Tried in Chromium only.
 
 ## Children with private state
 

@@ -1,5 +1,6 @@
 // What a Telos view is on the host: nodes as plain data, and the rules for what may be drawn. The browser's
-// renderer and the server's printer both go by them. Nothing here needs Effect.
+// renderer and the server's printer both go by them, so an island looks the same to either. Nothing here needs Effect,
+// because it all goes to the browser with the first island.
 import { sourceName } from "../../../src/values.ts";
 
 export interface Attr {
@@ -30,6 +31,18 @@ export type HostNode =
   | { readonly _tag: "HostText"; readonly value: string }
   | { readonly _tag: "HostEl"; readonly value: HostElement };
 
+/** A component in a page that a server draws: `ui.island`. */
+export interface HostIsland {
+  readonly _tag: "HostIsland";
+  readonly value: {
+    readonly name: string;
+    /** What it's started with, as JSON text. */
+    readonly props: string;
+    readonly load: { readonly _tag: string };
+    readonly drawn: ReadonlyArray<HostNode>;
+  };
+}
+
 /** A DOM event as the host reports it to `Dom.Next`. */
 export interface DomEvent {
   readonly handler: number;
@@ -45,21 +58,24 @@ export class UnsafeTree extends Error {
 
 /**
  * Telos values as plain data: a constructor becomes `{ _tag, value }` (one field)
- * or `{ _tag }` (none), a record an object, an Int a number. It goes by
- * the shape of a value and not by its class, since each compiled program brings its own classes.
+ * or `{ _tag }` (none), a record an object, an Int a number. It goes by the shape of a value and not by
+ * its class, since each compiled program brings its own classes. What `special` gives for a value is taken instead.
  */
-export const toPlain = (v: unknown): unknown => {
+export const toPlain = (v: unknown, special: (v: object) => unknown = () => undefined): unknown => {
+  const plain = (field: unknown): unknown => toPlain(field, special);
   if (typeof v === "bigint") return Number(v);
-  if (Array.isArray(v)) return v.map(toPlain);
+  if (Array.isArray(v)) return v.map(plain);
   if (typeof v !== "object" || v === null || !("fields" in v)) return v;
+  const taken = special(v);
+  if (taken !== undefined) return taken;
   if ("tag" in v && Array.isArray(v.fields)) {
     const _tag = sourceName(String(v.tag));
     if (v.fields.length === 0) return { _tag };
-    if (v.fields.length === 1) return { _tag, value: toPlain(v.fields[0]) };
-    return { _tag, values: v.fields.map(toPlain) };
+    if (v.fields.length === 1) return { _tag, value: plain(v.fields[0]) };
+    return { _tag, values: v.fields.map(plain) };
   }
   return Object.fromEntries(
-    Object.entries(v.fields ?? {}).map(([name, field]) => [name, toPlain(field)]),
+    Object.entries(v.fields ?? {}).map(([name, field]) => [name, plain(field)]),
   );
 };
 
@@ -95,10 +111,15 @@ const isSafe = (address: string): boolean => {
 export const attrsOf = (e: HostElement): ReadonlyArray<Attr> =>
   e.attrs.filter((a) => !(a.name in ADDRESSES) || isSafe(a.value));
 
-/** Throws `UnsafeTree` if any element in `nodes` breaks the rules above. */
-export const audit = (nodes: ReadonlyArray<HostNode>): void => {
+/** Throws `UnsafeTree` if any element in `nodes` breaks the rules above. Only a page has islands. */
+export const audit = (nodes: ReadonlyArray<HostNode | HostIsland>, page = false): void => {
   for (const node of nodes) {
     if (node._tag === "HostText") continue;
+    if (node._tag === "HostIsland") {
+      if (!page) throw new UnsafeTree("an island can't have another in it");
+      audit(node.value.drawn);
+      continue;
+    }
     const e = node.value;
     if (!TAGS.has(e.tag)) throw new UnsafeTree(`tag <${e.tag}> is not drawn`);
     if (VOID.has(e.tag) && e.children.length > 0)
@@ -114,6 +135,6 @@ export const audit = (nodes: ReadonlyArray<HostNode>): void => {
     for (const l of e.listeners) {
       if (!EVENTS.has(l.event)) throw new UnsafeTree(`event ${l.event} is not handled`);
     }
-    audit(e.children);
+    audit(e.children, page);
   }
 };

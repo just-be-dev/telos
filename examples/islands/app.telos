@@ -1,0 +1,81 @@
+// A small site. Its pages are drawn here, on the server, and only what is in islands/ goes to the browser as code.
+import http
+import http {Request, Response}
+import ui
+import ui {Page, View}
+import posts
+import posts {Post}
+import islands/choose
+import islands/comments
+import islands/likes
+
+fn fetch(request: Request) -> Response requires Page {
+    match request.path {
+        "/" => shown("Notes from a small kitchen", home)
+        "/about" => shown("About", about)
+        path => match post_at(path) {
+            Some(post) => shown(post.title) {
+                article(post)
+            }
+            None => shown("Not here", missing) |> http.status(404)
+        }
+    }
+}
+
+fn post_at(path: String) -> Post? {
+    for post in posts.all() {
+        path == "/posts/{post.slug}" ? {
+            return Some(post)
+        }
+    }
+    None
+}
+
+fn shown(title: String, content: fn() -> Unit requires View<Never>) -> Response requires Page {
+    let head = { title, description: "", language: "en", styles: ["/style.css"] }
+    http.html(ui.page(head) {
+        ui.header {
+            ui.link("/") {
+                ui.text("Small kitchen")
+            }
+            ui.link("/about") {
+                ui.text("About")
+            }
+        }
+        ui.main {
+            ui.h1 {
+                ui.text(title)
+            }
+            content()
+        }
+    })
+}
+
+fn home() -> Unit requires View<Never> {
+    ui.island("choose", choose.main, posts.all())
+}
+
+// No islands, so this page has no JavaScript at all.
+fn about() -> Unit requires View<Never> {
+    ui.p {
+        ui.text("Things I cooked more than once. This page is only HTML.")
+    }
+}
+
+fn article(post: Post) -> Unit requires View<Never> {
+    for paragraph in post.text {
+        ui.p {
+            ui.text(paragraph)
+        }
+    }
+    ui.island("likes", likes.main, post.likes)
+    ui.section {
+        ui.island("comments", comments.main, posts.comments())
+    }
+}
+
+fn missing() -> Unit requires View<Never> {
+    ui.p {
+        ui.text("There's nothing at this address.")
+    }
+}
