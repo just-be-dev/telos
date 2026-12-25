@@ -342,5 +342,6 @@ test "an error within a bracket shows where it opens" {
     assert explained("fn f() {\n    [1].g {\n        1\n")? == "test.telos:4:1: error[syntax]: Unterminated block\n    2:11  {  opened here"
     // Every bracket is right, or the error is at none.
     assert explained("fn f() {\n    g(1, let)\n}\n")? == rendered("fn f() {\n    g(1, let)\n}\n")?
+    assert explained("fn f() { 1 + 2) }\n")? == rendered("fn f() { 1 + 2) }\n")?
     assert explained("fn f() { 1 } }\n")? == rendered("fn f() { 1 } }\n")?
 }

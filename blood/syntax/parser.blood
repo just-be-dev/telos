@@ -155,15 +155,16 @@ fn Parser.about_brackets(p: Parser, d: core.Diagnostic) -> core.Diagnostic {
     let open: Vec<(Symbol, core.Span)> = []
     for t in p.tokens.list {
         if t.span.start >= at.start {
-            let wrong = match t.kind {
-                .Eof => true
-                .Symbol(.RParen) => !open.is_empty() && open[open.len() - 1].0 != Symbol.LParen
-                .Symbol(.RBracket) => !open.is_empty() && open[open.len() - 1].0 != Symbol.LBracket
-                .Symbol(.RBrace) => !open.is_empty() && open[open.len() - 1].0 != Symbol.LBrace
-                // A line of its own is not what an open list goes on with.
-                _ => t.newline_before && !open.is_empty() && open[open.len() - 1].0 != Symbol.LBrace
+            if t.span.start != at.start || open.is_empty() { return out }
+            let last = open[open.len() - 1].0
+            // A closing bracket is wrong for the last one when its own is further out. Without one it is too many.
+            let closes: Option<Symbol> = match t.kind { .Symbol(.RParen) => .Some(.LParen), .Symbol(.RBracket) => .Some(.LBracket), .Symbol(.RBrace) => .Some(.LBrace), _ => .None }
+            let further = false
+            for o in open { if closes == Option.Some(o.0) { further = true } }
+            // A line of its own is not what an open list goes on with.
+            if t.kind == TokenKind.Eof || closes is .Some(s) && s != last && further || closes.is_none() && t.newline_before && last != Symbol.LBrace {
+                out.advise(core.Advice { related: [core.Related { span: open[open.len() - 1].1, message: "opened here" }], ..d.advice() })
             }
-            if t.span.start == at.start && wrong && !open.is_empty() { out.advise(core.Advice { related: [core.Related { span: open[open.len() - 1].1, message: "opened here" }], ..d.advice() }) }
             return out
         }
         match t.kind {
