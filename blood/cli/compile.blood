@@ -40,6 +40,8 @@ struct Options {
     js: bool
     /// With `js`: count steps, for a host that bounds them.
     metered: bool
+    /// With `js`: the functions a host may call, or none for all of the file's. What only the others use is left out.
+    entries: Vec<str>
     no_cache: bool
 }
 
@@ -50,6 +52,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let standalone = false
     let js = false
     let metered = false
+    let entries: Vec<str> = []
     let no_cache = false
     let flags = true
     let i: u64 = 0
@@ -64,13 +67,22 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
             }
             if path.is_empty() { fail telos.front.usage("--out needs a PATH") }
             out = .Some(path)
+        } else if flags && (a == "--entry" || a.starts_with("--entry=")) {
+            let name: str = ""
+            if a.starts_with("--entry=") { name = a[8..a.len()].clone() } else if i < args.len() {
+                name = args[i].clone()
+                i += 1
+            }
+            if name.is_empty() { fail telos.front.usage("--entry needs a NAME") }
+            entries.push(name)
         } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for compile") } else if file.is_some() { fail telos.front.usage("compile takes one FILE") } else { file = .Some(a) }
     }
     let .Some(file) = file else { fail telos.front.usage("compile needs a FILE") }
     if file == telos.load.STDIN && out.is_none() { fail telos.front.usage("compile reads standard input only with --out") }
     if js && standalone { fail telos.front.usage("--js and --standalone don't go together") }
     if metered && !js { fail telos.front.usage("--metered goes with --js") }
-    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { beside(file, if standalone { "" } else if js { ".js" } else { ".telosc" }) }, standalone, js, metered, no_cache }
+    if !entries.is_empty() && !js { fail telos.front.usage("--entry goes with --js") }
+    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { beside(file, if standalone { "" } else if js { ".js" } else { ".telosc" }) }, standalone, js, metered, entries, no_cache }
 }
 
 /// FILE with `extension` in place of its own (Rust: `Path::with_extension`).
@@ -130,7 +142,9 @@ fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.E
 
 /// The JavaScript of `program`, which `m` has loaded and whose bytes are `artifact`.
 fn javascript(o: Options, m: rt.Machine, program: ir.CheckedProgram, artifact: [u8], move sources: Option<core.SourceMap>) -> Vec<u8> fails { telos.front.Stop } {
-    let text = js.compile(m, program, js.Options { metered: o.metered, sources, artifact: journal.Digest.of(artifact).show() }) catch { d => fail telos.front.refusal(o.file, d.code, d.message, telos.front.UNSUPPORTED) }
+    // A part of the program isn't what the artifact holds, and it stays the same when only the rest changes.
+    let digest: str = if o.entries.is_empty() { journal.Digest.of(artifact).show() } else { "" }
+    let text = js.compile(m, program, js.Options { entries: o.entries.clone(), metered: o.metered, sources, artifact: digest }) catch { d => fail telos.front.refusal(o.file, d.code, d.message, telos.front.UNSUPPORTED) }
     let bytes: [u8] = text
     bytes.to_vec()
 }

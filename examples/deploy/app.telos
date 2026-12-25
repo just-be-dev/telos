@@ -1,0 +1,37 @@
+// The whole app in one file: the worker's code, what it needs from the cloud, and the deploy.
+import cloudflare {Bundler, bucket, bucket_props, on_cloudflare, worker}
+import deploy {Later, Stack, deploy, destroy, plan}
+
+effect Files =
+    | Get(key: String) -> String?
+    | Put(key: String, text: String) -> ()
+
+// What runs in the cloud. It never says which bucket, only that it needs one.
+fn site(path: String) -> String requires Files {
+    match Files.Get(path) {
+        Some(text) => text
+        None => {
+            Files.Put(path, "{path}, now with a visitor")
+            "{path} is new here"
+        }
+    }
+}
+
+// What the cloud has to have.
+fn stack() -> Later<String> requires { Stack, Bundler } {
+    let uploads = bucket("uploads", { ..bucket_props(), location: Some("enam") })
+    let site = worker("site", { run: "site", buckets: [("Files", uploads)] })
+    site.url
+}
+
+fn preview() {
+    on_cloudflare { plan(stack) }
+}
+
+fn up() {
+    on_cloudflare { deploy("demo", stack) }
+}
+
+fn down() {
+    on_cloudflare { destroy("demo") }
+}

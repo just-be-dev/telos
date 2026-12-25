@@ -29,13 +29,13 @@ test "usage errors" {
             (["run"], "run needs a FILE"), (["run", "--entry"], "--entry needs a NAME"), (["run", "--entry=", "a"], "--entry needs a NAME"), (["run", "--grant"], "--grant needs an EFFECT"), (["run", "--grant=", "a"], "--grant needs an EFFECT")
             (["run", "--grant", "A", "-"], "standard input (-) cannot be both the script and the host's answers"), (["run", "-x", "a"], "unknown flag `-x` for run"), (["run", "--watch", "-"], telos.watch.NO_STDIN), (["run", "--entry", "", "a"], "--entry needs a NAME")
             (["compile"], "compile needs a FILE"), (["compile", "a", "b"], "compile takes one FILE"), (["compile", "--out"], "--out needs a PATH"), (["compile", "--out=", "a"], "--out needs a PATH"), (["compile", "--fast", "a"], "unknown flag `--fast` for compile")
-            (["compile", "--metered", "a"], "--metered goes with --js"), (["compile", "--js", "--standalone", "a"], "--js and --standalone don't go together"), (["compile", "-"], "compile reads standard input only with --out"), (["compile", "a.telosc"], "compile would overwrite FILE; name another --out"), (["inspect"], "inspect needs a FILE"), (["inspect", "--entry"], "--entry needs a NAME")
+            (["compile", "--metered", "a"], "--metered goes with --js"), (["compile", "--entry", "f", "a"], "--entry goes with --js"), (["compile", "--js", "--entry"], "--entry needs a NAME"), (["compile", "--js", "--standalone", "a"], "--js and --standalone don't go together"), (["compile", "-"], "compile reads standard input only with --out"), (["compile", "a.telosc"], "compile would overwrite FILE; name another --out"), (["inspect"], "inspect needs a FILE"), (["inspect", "--entry"], "--entry needs a NAME")
             (["inspect", "a", "b"], "inspect takes one FILE"), (["inspect", "-q"], "unknown flag `-q` for inspect"), (["fmt"], "fmt needs at least one FILE"), (["fmt", "--check", "--write", "a"], "--check and --write do not go together")
             (["fmt", "a", "b"], "fmt prints one FILE; use --check or --write for multiple files"), (["fmt", "--write", "-"], "fmt --write cannot write standard input"), (["fmt", "--check", "-", "-"], stdin), (["bind"], "bind needs --target TARGET (telos bind --list-targets)")]
         for c in cases {
             let r = play([("a.telosc", "")], c.0, "")
             assert r.status == 64 && r.out == ""
-            assert r.err == "telos: ${c.1}\nusage: telos check [--types] [--allow-incomplete] [--watch] FILE...\n       telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]\n       telos compile [--standalone | --js [--metered]] [--out PATH] FILE\n       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE\nRun `telos help` for more.\n"
+            assert r.err == "telos: ${c.1}\nusage: telos check [--types] [--allow-incomplete] [--watch] FILE...\n       telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]\n       telos compile [--standalone | --js [--entry NAME]... [--metered]] [--out PATH] FILE\n       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE\nRun `telos help` for more.\n"
         }
     }
 }

@@ -1,0 +1,142 @@
+// The engine against a cloud in memory: `telos test examples/deploy`.
+import deploy {Action, Change, Create, Depends, Finish, Keep, Later, Now, Of, Plan, Provider, Refused, Remove, Replace, Row, Stack, State, Step, Swap, Update, declare, deploy, destroy, plan, read}
+import std/json {Object, Text}
+import std/list
+import std/test {Suite, expect_equal, expect_err, suite, test}
+
+impl Rows for State {
+    mut rows: List<Row> = []
+    All => rows
+    Save(row) => {
+        rows = [..except(rows, row.id), row]
+    }
+    Drop(id) => {
+        rows = except(rows, id)
+    }
+}
+
+fn except(rows: List<Row>, id: String) -> List<Row> {
+    let (_, others) = list.partition(rows) fn(row: Row) { row.id == id }
+    others
+}
+
+effect Cloud =
+    | Add(name: String) -> ()
+    | Take(name: String) -> ()
+    | There -> List<String>
+
+impl Room for Cloud {
+    mut names: List<String> = []
+    Add(name) => {
+        names = [..others(names, name), name]
+    }
+    Take(name) => {
+        names = others(names, name)
+    }
+    There => names
+}
+
+fn others(names: List<String>, name: String) -> List<String> {
+    let (_, left) = list.partition(names) fn(n: String) { n == name }
+    left
+}
+
+// A `fixed` box can't change, so another one takes its place. A `bad` one is refused.
+impl Boxes for Provider requires Cloud {
+    Compare(kind, _, _) => kind == "fixed" ? Replace ?? Update([])
+    Put(kind, name, _, _) => {
+        kind == "bad" ? { Refused("no room") }
+        Cloud.Add(name)
+        Object([("name", Text(name))])
+    }
+    Delete(_, name, _) => {
+        Cloud.Take(name)
+    }
+}
+
+fn within<A, R>(body: fn() -> A requires { Provider, State, Cloud, R }) -> A requires R {
+    actor(Room, fn {
+        actor(Rows, fn { body() given Boxes })
+    })
+}
+
+fn name(id: String) -> Later<String> {
+    Of(id, "name")
+}
+
+// `b` uses `a`.
+fn two(kind: String, size: Int) -> Later<String> requires Stack {
+    declare(kind, "a", { size: size })
+    declare("box", "b", { of: name("a") })
+    name("b")
+}
+
+fn actions(planned: Result<Plan, Refused>) -> List<(String, Action)> {
+    match planned {
+        Ok(p) => List.map(p.steps, fn(s: Step) { (s.id, s.action) })
+        Err(_) => []
+    }
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("deploy", [
+            test("creates what is declared, then keeps it") {
+                within {
+                    expect_equal(actions(plan(fn { two("box", 1) })), [("a", Create), ("b", Create)])
+                    expect_equal(deploy("s", fn { two("box", 1) }), Ok("s-b"))
+                    expect_equal(actions(plan(fn { two("box", 1) })), [("a", Keep), ("b", Keep)])
+                    expect_equal(Cloud.There, ["s-a", "s-b"])
+                }
+            },
+            test("leaves alone what an update doesn't touch") {
+                within {
+                    let _ = deploy("s", fn { two("box", 1) })
+                    expect_equal(actions(plan(fn { two("box", 2) })), [("a", Change), ("b", Keep)])
+                }
+            },
+            test("makes the new one before it deletes the old one") {
+                within {
+                    let _ = deploy("s", fn { two("fixed", 1) })
+                    expect_equal(actions(plan(fn { two("fixed", 2) })), [("a", Swap), ("b", Depends)])
+                    let _ = deploy("s", fn { two("fixed", 2) })
+                    expect_equal(Cloud.There, ["s-a-2", "s-b"])
+                }
+            },
+            test("deletes what is no longer declared") {
+                within {
+                    let _ = deploy("s", fn { two("box", 1) })
+                    let _ = destroy("s")
+                    expect_equal(Cloud.There, [])
+                    expect_equal(List.length(State.All), 0)
+                }
+            },
+            test("a refusal holds back only what depends on it, and the next deploy goes on") {
+                within {
+                    let first = deploy("s", fn {
+                        declare("box", "c", {})
+                        two("bad", 1)
+                    })
+                    expect_err(first)
+                    expect_equal(Cloud.There, ["s-c"])
+                    expect_equal(actions(plan(fn { two("box", 1) })), [("a", Finish), ("b", Create), ("c", Remove)])
+                }
+            },
+            test("a stack can go by a real value, and a plan says where it stops") {
+                within {
+                    let stack = fn {
+                        declare("box", "a", { size: 1 })
+                        read(name("a")) == "s-a" ? declare("box", "only-then", {}) ?? ()
+                        Now(1)
+                    }
+                    match plan(stack) {
+                        Ok(p) => expect_equal(p.until, Some("a.name"))
+                        Err(_) => ()
+                    }
+                    let _ = deploy("s", stack)
+                    expect_equal(Cloud.There, ["s-a", "s-only-then"])
+                }
+            }
+        ])
+    ]
+}

@@ -190,11 +190,12 @@ quiet = true
 run = "'{{config_root}}/blood/out/telos' bind"
 
 [tasks."bind:examples"]
-description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, test/fixtures/bind)"
+description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, examples/deploy/host/bindings, test/fixtures/bind)"
 depends = ["build:telos"]
 run = """
 set -e
 bind() { blood/out/telos bind --target "$1" --out "$3/$1" "$2"; }
+blood/out/telos bind --target effect-ts --out examples/deploy/host/bindings --entry preview --entry up --entry down --entry stack examples/deploy/app.telos
 for t in typescript effect-ts; do
   bind $t examples/checkers/checkers.telos examples/checkers/bindings
   bind $t test/fixtures/contract/inventory/main.telos test/fixtures/bind/inventory

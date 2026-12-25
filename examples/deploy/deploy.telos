@@ -1,0 +1,418 @@
+// A deploy engine. A stack is an ordinary function that declares resources, and it runs twice: `plan`
+// answers it from what is on record and changes nothing, `deploy` does the work. What a cloud can do
+// comes from Provider, and what is there already from State. The README.md says how it all fits.
+import std/codec {Codec, DecodeError, decode, encode}
+import std/equal
+import std/iterate
+import std/json {Array, Json, Object, Text}
+import std/list
+import std/task
+
+// --- what a stack is written with ------------------------------------------------------
+
+// A value that may not be there before the deploy.
+pub type Later<T> =
+    | Now(T)
+    | Of(id: String, field: String)
+
+pub type Resource = { kind: String, id: String, props: Json }
+
+pub effect Stack =
+    | Declare(resource: Resource) -> ()
+    | Read(id: String, field: String) -> Json
+    | Broken(reason: String) -> Never
+
+// Adds a resource. Its props can hold attributes of the resources before it.
+pub fn declare<P>(kind: String, id: String, props: P) requires { Stack, Codec<P> } {
+    Stack.Declare({ kind, id, props: encode(props) })
+}
+
+// The value itself, for a stack that has to decide something by it. A deploy waits until it is
+// there. A plan that can't know it yet ends here and says so.
+pub fn read<T>(value: Later<T>) -> T requires { Stack, Codec<T> } {
+    match value {
+        Now(x) => x
+        Of(id, field) => match decode(Stack.Read(id, field)) {
+            Ok(x) => x
+            Err(DecodeError(reason)) => Stack.Broken("{id}.{field}: {reason}")
+        }
+    }
+}
+
+// In props an attribute travels as its address, and `filled` puts the value in its place.
+impl<T> Codec<Later<T>> requires item: Codec<T> {
+    encode(value) => match value {
+        Now(x) => item.encode(x)
+        Of(id, field) => Object([("$of", Array([Text(id), Text(field)]))])
+    }
+    decode(json) => match json {
+        Object([("$of", Array([Text(id), Text(field)]))]) => Of(id, field)
+        _ => {
+            let x = item.decode(json)!
+            Now(x)
+        }
+    }
+    schema(depth) => item.schema(depth)
+}
+
+// --- what a cloud and a store have to offer ----------------------------------------------
+
+pub error Refused(reason: String)
+
+// How a resource gets from one set of props to another. `Update` names the attributes that can
+// change with it, so that whatever uses the others is left alone.
+pub type Change =
+    | Update(moves: List<String>)
+    | Replace
+
+pub effect Provider =
+    | Compare(kind: String, before: Json, after: Json) -> Change
+    // Makes the resource called `name` be as `props` say, whether or not it is there, and answers
+    // with its attributes. `made` is what was on record. It may be out of date, so look first.
+    | Put(kind: String, name: String, props: Json, made: Json?) -> Result<Json, Refused>
+    // Fine if there is nothing to delete.
+    | Delete(kind: String, name: String, made: Json?) -> Result<(), Refused>
+
+// One resource on record. It is written before the cloud is asked for anything, with `settled` false,
+// and again when the answer is there. So a row that is not settled may or may not have happened.
+pub type Row = {
+    id: String,
+    kind: String,
+    name: String,
+    generation: Int,
+    settled: Bool,
+    props: Json,
+    made: Json?,
+    needs: List<String>,
+    replaced: List<Replaced>
+}
+
+pub type Replaced = { name: String, made: Json? }
+
+pub effect State =
+    | All -> List<Row>
+    | Save(row: Row) -> ()
+    | Drop(id: String) -> ()
+
+// --- planning ------------------------------------------------------------------------------
+
+pub type Action = Create | Finish | Change | Swap | Remove | Keep | Depends
+
+pub type Step = { id: String, kind: String, action: Action }
+
+// `until` is the value that the plan stopped at, because only the deploy can know it.
+pub type Plan = { steps: List<Step>, until: String? }
+
+// What `program` would do, as far as that can be known.
+pub fn plan<A, R>(program: fn() -> Later<A> requires { Stack, R }) -> Result<Plan, Refused>
+    requires { Provider, State, R } {
+    program() given Planning(State.All)
+}
+
+impl Planning(rows: List<Row>) for Stack requires Provider {
+    mut steps: List<Step> = []
+    mut known: Attributes = []
+    Declare(resource) => {
+        let (action, attributes) = foresee(row_of(rows, resource.id), resource, known)
+        steps = [..steps, { id: resource.id, kind: resource.kind, action: action }]
+        known = [..known, (resource.id, attributes)]
+    }
+    Read(id, field), resume => match attribute(known, id, field) {
+        Some(value) => resume(value)
+        None => Ok({ steps: steps, until: Some("{id}.{field}") })
+    }
+    Broken(reason), _ => Err(Refused(reason))
+    return(_) => {
+        let gone = undeclared(rows, List.map(steps, fn(s: Step) { s.id }))
+        let removed = List.map(gone, fn(row: Row) { { id: row.id, kind: row.kind, action: Remove } })
+        Ok({ steps: [..steps, ..removed], until: None })
+    }
+}
+
+// What would happen to `resource`, and the attributes that are sure to hold afterwards.
+fn foresee(row: Row?, resource: Resource, known: Attributes) -> (Action, Json) requires Provider {
+    match row {
+        None => (Create, Object([]))
+        Some(row) => match filled(resource.props, known) {
+            None => (Depends, Object([]))
+            Some(props) => match decide(row, props) {
+                Leave => (Keep, row.made ?? Object([]))
+                Go(Replace) => (Swap, Object([]))
+                Go(Update(moves)) => match row.settled {
+                    true => (Change, without(row.made ?? Object([]), moves))
+                    false => (Finish, Object([]))
+                }
+            }
+        }
+    }
+}
+
+type Decision = Leave | Go(Change)
+
+// The one place that says whether a resource on record needs work. A plan and a deploy both ask it.
+fn decide(row: Row, props: Json) -> Decision requires Provider {
+    match (row.settled, equal.equal(row.props, props)) {
+        (true, true) => Leave
+        (false, true) => Go(Update([]))
+        _ => Go(Provider.Compare(row.kind, row.props, props))
+    }
+}
+
+// --- deploying -----------------------------------------------------------------------------
+
+pub type Failure = { id: String, reason: String }
+
+// Everything that could be done was done and is on record, so the next deploy goes on from there.
+pub error Unfinished(failures: List<Failure>)
+
+// Carries out `program` for the stack `name` and answers with its value.
+pub fn deploy<A, R>(name: String, program: fn() -> Later<A> requires { Stack, R }) -> Result<A, Unfinished>
+    requires { Provider, State, Codec<A>, R } {
+    // The value is read inside, so it waits like any other.
+    fn { read(program()) }() given Deploying(name, State.All)
+}
+
+// Deletes all that is on record.
+pub fn destroy(name: String) -> Result<(), Unfinished> requires { Provider, State } {
+    deploy(name) { Now(()) }
+}
+
+impl Deploying(stack: String, rows: List<Row>) for Stack requires { Provider, State } {
+    mut seen: List<String> = []
+    // Declared, and nothing has needed them yet. They start together, at the next `Read` or the end.
+    mut waiting: List<Resource> = []
+    mut made: Attributes = []
+    Declare(resource) => {
+        seen = [..seen, resource.id]
+        waiting = [..waiting, resource]
+    }
+    Read(id, field), resume => {
+        let done = carry_out(stack, rows, waiting, made)
+        waiting = []
+        made = done.made
+        match (done.failures, attribute(made, id, field)) {
+            ([], Some(value)) => resume(value)
+            ([], None) => Err(Unfinished([{ id: id, reason: "it has no {field}" }]))
+            (failures, _) => Err(Unfinished(failures))
+        }
+    }
+    Broken(reason), _ => Err(Unfinished([{ id: stack, reason: reason }]))
+    return(value) => {
+        let done = carry_out(stack, rows, waiting, made)
+        match done.failures {
+            [] => match clean_up(State.All, seen) {
+                Ok(_) => Ok(value)
+                Err(e) => Err(e)
+            }
+            failures => Err(Unfinished(failures))
+        }
+    }
+}
+
+// Makes the resources of `waiting`, each as soon as those it uses are there. One that is refused
+// holds back only what depends on it.
+fn carry_out(stack: String, rows: List<Row>, waiting: List<Resource>, made: Attributes) -> Done
+    requires { Provider, State } {
+    mut made = made
+    mut left = waiting
+    mut failures: List<Failure> = []
+    loop {
+        let found = made
+        let (ready, later) = list.partition(left) fn(r: Resource) { has_all(found, r.props) }
+        List.length(ready) == 0 ? { break }
+        let answers = task.map(ready, 8) fn(r: Resource) {
+            (r.id, put(stack, row_of(rows, r.id), r, filled(r.props, found) ?? r.props))
+        }
+        for (id, answer) in answers {
+            match answer {
+                Ok(attributes) => {
+                    made = [..made, (id, attributes)]
+                }
+                Err(Refused(reason)) => {
+                    failures = [..failures, { id: id, reason: reason }]
+                }
+            }
+        }
+        left = later
+    }
+    for r in left {
+        failures = [..failures, { id: r.id, reason: "not tried, because it uses something that isn't there" }]
+    }
+    { made: made, failures: failures }
+}
+
+type Done = { made: Attributes, failures: List<Failure> }
+
+// One resource: write down what is about to happen, do it, write down the answer.
+fn put(stack: String, row: Row?, resource: Resource, props: Json) -> Result<Json, Refused>
+    requires { Provider, State } {
+    let fresh = {
+        id: resource.id,
+        kind: resource.kind,
+        name: named(stack, resource.id, 1),
+        generation: 1,
+        settled: false,
+        props: props,
+        made: None,
+        needs: uses(resource.props),
+        replaced: []
+    }
+    let next: Row = match row {
+        None => fresh
+        Some(row) => match decide(row, props) {
+            Leave => return Ok(row.made ?? Object([]))
+            Go(Update(_)) => { ..fresh, name: row.name, generation: row.generation, made: row.made, replaced: row.replaced }
+            Go(Replace) => {
+                ..fresh,
+                name: named(stack, row.id, row.generation + 1),
+                generation: row.generation + 1,
+                replaced: [..row.replaced, { name: row.name, made: row.made }]
+            }
+        }
+    }
+    State.Save(next)
+    let attributes = Provider.Put(next.kind, next.name, props, next.made)!
+    State.Save({ ..next, settled: true, made: Some(attributes) })
+    attributes
+}
+
+// Deletes what is no longer declared, users before what they use, and then what was replaced.
+fn clean_up(rows: List<Row>, seen: List<String>) -> Result<(), Unfinished> requires { Provider, State } {
+    mut failures: List<Failure> = []
+    mut left = undeclared(rows, seen)
+    loop {
+        let all = left
+        let (free, used) = list.partition(left) fn(row: Row) {
+            iterate.any(all, fn(other: Row) { contains(other.needs, row.id) }) == false
+        }
+        List.length(free) == 0 ? { break }
+        for row in free {
+            State.Save({ ..row, settled: false })
+            match Provider.Delete(row.kind, row.name, row.made) {
+                Ok(_) => {
+                    let kept = drop_replaced(row)
+                    failures = [..failures, ..kept]
+                    List.length(kept) == 0 ? State.Drop(row.id) ?? ()
+                }
+                Err(Refused(reason)) => {
+                    failures = [..failures, { id: row.id, reason: reason }]
+                }
+            }
+        }
+        left = used
+    }
+    for row in rows {
+        contains(seen, row.id) && List.length(row.replaced) > 0 ? {
+            let kept = drop_replaced(row)
+            List.length(kept) == 0 ? State.Save({ ..row, replaced: [] }) ?? {
+                failures = [..failures, ..kept]
+            }
+        }
+    }
+    List.length(failures) == 0 ? () ?? Unfinished(failures)
+}
+
+// Deletes the resources that `row` took the place of, and answers with those that are still there.
+fn drop_replaced(row: Row) -> List<Failure> requires Provider {
+    mut failures: List<Failure> = []
+    for old in row.replaced {
+        match Provider.Delete(row.kind, old.name, old.made) {
+            Ok(_) => ()
+            Err(Refused(reason)) => {
+                failures = [..failures, { id: row.id, reason: "its old {old.name} is still there: {reason}" }]
+            }
+        }
+    }
+    failures
+}
+
+// --- the small print -------------------------------------------------------------------------
+
+// The attributes of each resource by its id.
+type Attributes = List<(String, Json)>
+
+fn named(stack: String, id: String, generation: Int) -> String {
+    generation == 1 ? "{stack}-{id}" ?? "{stack}-{id}-{generation}"
+}
+
+fn row_of(rows: List<Row>, id: String) -> Row? {
+    iterate.find(rows) fn(row: Row) { row.id == id }
+}
+
+fn undeclared(rows: List<Row>, seen: List<String>) -> List<Row> requires {} {
+    let (_, gone) = list.partition(rows) fn(row: Row) { contains(seen, row.id) }
+    gone
+}
+
+fn contains(items: List<String>, wanted: String) -> Bool {
+    iterate.any(items) fn(item: String) { item == wanted }
+}
+
+fn entry(entries: List<(String, Json)>, name: String) -> Json? {
+    for (key, value) in entries {
+        key == name ? { return Some(value) }
+    }
+    None
+}
+
+fn attribute(made: Attributes, id: String, field: String) -> Json? {
+    match entry(made, id)? {
+        Object(fields) => entry(fields, field)
+        _ => None
+    }
+}
+
+fn without(attributes: Json, moves: List<String>) -> Json {
+    match attributes {
+        Object(fields) => {
+            let (_, kept) = list.partition(fields) fn(field: (String, Json)) {
+                let (name, _) = field
+                contains(moves, name)
+            }
+            Object(kept)
+        }
+        other => other
+    }
+}
+
+// `props` with the value of every attribute in it, or `None` when one isn't known.
+fn filled(props: Json, made: Attributes) -> Json? {
+    match props {
+        Object([("$of", Array([Text(id), Text(field)]))]) => attribute(made, id, field)
+        Object(fields) => {
+            mut out: List<(String, Json)> = []
+            for (name, value) in fields {
+                out = [..out, (name, filled(value, made)?)]
+            }
+            Some(Object(out))
+        }
+        Array(items) => {
+            mut out: List<Json> = []
+            for item in items {
+                out = [..out, filled(item, made)?]
+            }
+            Some(Array(out))
+        }
+        other => Some(other)
+    }
+}
+
+fn has_all(made: Attributes, props: Json) -> Bool {
+    match filled(props, made) {
+        Some(_) => true
+        None => false
+    }
+}
+
+// The resources whose attributes `props` uses.
+fn uses(props: Json) -> List<String> {
+    match props {
+        Object([("$of", Array([Text(id), Text(_)]))]) => [id]
+        Object(fields) => list.flatten(List.map(fields, fn(field: (String, Json)) {
+            let (_, value) = field
+            uses(value)
+        }))
+        Array(items) => list.flatten(List.map(items, uses))
+        _ => []
+    }
+}
