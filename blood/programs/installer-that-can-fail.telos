@@ -1,0 +1,56 @@
+// `Impl<Result<E, F>>` is an implementation whose setup can fail (spec 6.1.8); the failure goes to whoever installs it.
+effect Clock =
+    | Now -> Int
+
+error Broken(why: String)
+
+fn boot(n: Int) -> Result<Int, Broken> {
+    n == 0 ? { Broken("no battery") } ?? { n }
+}
+
+impl Wall(n: Int) for Clock {
+    let start = boot(n)!
+    Now => start
+}
+
+impl Fixed(n: Int) for Clock {
+    Now => n
+}
+
+fn read(clock: Impl<Int, Result<Clock, Broken>>, n: Int) -> Result<Int, Broken> {
+    Clock.Now + 1 given clock(n)
+}
+
+// expect: (Err(Broken("no battery")), Ok(5), Ok(1))
+fn test_setup() {
+    (read(Wall, 0), read(Wall, 4), read(Fixed, 0))
+}
+
+// A setup fails with the errors of the function that it is given.
+impl From(f) for Clock {
+    let start = f()!
+    Now => start
+}
+
+fn through(f) {
+    Clock.Now given From(f)
+}
+
+// expect: (Err(Broken("no battery")), Ok(3))
+fn test_given_a_function() {
+    (through(fn { boot(0) }), through(fn { boot(3) }))
+}
+
+// What `k` answers is what the handled expression answers, so this is an `Impl<Clock>`.
+impl Twice for Clock {
+    Now, k => k(2)
+}
+
+fn twice(clock: Impl<Clock>) {
+    (Clock.Now given clock, "text" given clock)
+}
+
+// expect: (2, "text")
+fn test_keeps_the_answer() {
+    twice(Twice)
+}

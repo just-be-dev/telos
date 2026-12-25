@@ -328,10 +328,28 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.group_tracked = Map.new()
     for k in 0..group.len() {
         if p.decls[group[k]] is .Fn(d) { c.export_requirements(d, sigs[k]) }
+        if c.keeps_answer(sigs[k]) is .Some(h) { sigs[k] = .Handler(Box.new(h.clone())) }
         c.globals.insert(p.decls[group[k]].name().name.clone(), Scheme { level: 0, ty: sigs[k].clone() })
     }
     for shared in c.group_alias.values() { let _ = c.inferred_exports.remove(shared) }
     c.group_alias = Map.new()
+}
+
+/// The implementation `sig`, if what it answers is always what the handled expression answers, as with `Op, k => k(1)`
+/// and `return(x) => x`: it fits every `Impl<..>` of its effect (§6.1.8).
+fn Checker.keeps_answer(c: Checker, sig: Ty) -> Option<HandlerTy> {
+    let .Handler(b) = sig else { return .None }
+    let h = b.view().to_owned()
+    let .Some(answer) = h.answer.clone() else { return .None }
+    let .Var(v) = c.store.prune(answer) else { return .None }
+    if h.input is .Some(i) && c.store.prune(i) != Ty.Var(v) { return .None }
+    let used: Set<u64> = Set.new()
+    for t in h.params { c.store.free_vars(t, mut used) }
+    for t in h.args { c.store.free_vars(t, mut used) }
+    if used.contains(v) { return .None }
+    h.answer = .None
+    h.input = .None
+    .Some(move h)
 }
 
 /// What the members of the group write in their `requires` clauses, and the layout the
@@ -423,7 +441,6 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             c.effect_args_here.push(Inst { name: i.effect.name.clone(), args })
             let params = c.param_types(i.params)
             c.param_needs_here = []
-            c.setup_fails.insert(name.clone(), c.store.open_row())
             let resumes = false
             for k in i.clauses { if k.resume.is_some() { resumes = true } }
             // A completion clause gives the installation its own answer type.
@@ -435,16 +452,15 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             let n = c.clauses.len()
             if n > 0 && c.clauses[n - 1].owner == i.span { c.clauses[n - 1].answers = written_type(ast.Type { kind: .Name { name: i.effect.clone(), args: i.effect_args.clone() }, span: i.span }) }
             // The header's own arguments are first.
-            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, deps }))
+            sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, resumes: resumes || i.completion.is_some(), fails: c.store.open_row(), deps }))
         }
         .Machine(m) => {
             let name = m.name.name.clone()
             c.type_param_scope(name, [])
             let params = c.param_types(m.params)
             c.param_needs_here = []
-            c.setup_fails.insert(name.clone(), c.store.open_row())
             let deps = c.declared_row(m.reqs, core.the_machine(name), m.span)
-            sig = .Handler(Box.new(HandlerTy { name, effect: m.effect.name.clone(), args: [], params, answer: .None, input: .None, deps }))
+            sig = .Handler(Box.new(HandlerTy { name, effect: m.effect.name.clone(), args: [], params, answer: .None, input: .None, resumes: false, fails: c.store.open_row(), deps }))
         }
         _ => {}
     }
@@ -490,6 +506,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     c.collect_canonicals(p)
     c.check_groups(p)
     c.validate_provisions()
+    c.check_unnamed_actors()
     c.report_consequential()
     let types: Vec<DeclType> = []
     let signatures: Map<str, Signature> = Map.new()

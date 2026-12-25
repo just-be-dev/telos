@@ -888,6 +888,37 @@ bindings b8836359fc18 cdfcaa10a086 42f1d978041d
 < {"suspended":{"args":[{"string":"home"}],"effect":"Site","op":"Record"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== blood/programs/installer-that-can-fail.telos
+parse 076aa6a024bf 28018405b788
+check: verified
+  Fixed: Fixed(Int) for Clock
+  From: From(fn() -> Result<Int, Never>) for Clock
+  Twice: Twice for Clock
+  Wall: Wall(Int) for Clock
+  boot: fn(Int) -> Result<Int, Broken>
+  read: fn(Impl<Int, Result<Clock, Broken>>, Int) -> Result<Int, Broken>
+  test_given_a_function: fn() -> (Result<Int, Broken>, Result<Int, Broken>)
+  test_keeps_the_answer: fn() -> (Int, String)
+  test_setup: fn() -> (Result<Int, Broken>, Result<Int, Broken>, Result<Int, Broken>)
+  through: fn(fn() -> Result<Int, Never>) -> Result<Int, Never>
+  twice: fn(Impl<Clock>) -> (Int, String)
+signatures 9b948682c607
+format same
+artifact v5 2115 124c430df722
+contract 4856e440ae2e
+bindings 5898a660f629 f8227e632ee5 4254b2f4ac14
+> {"call":"boot","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"boot","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"string":"no battery"}],"name":"Broken"}}} Err(Broken(\"no battery\"))
+> {"call":"boot","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"test_given_a_function","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"no battery"}],"name":"Broken"}}},{"ok":{"int":"3"}}]} (Err(Broken(\"no battery\")), Ok(3))
+> {"call":"test_keeps_the_answer","args":[]}
+< {"tuple":[{"int":"2"},{"string":"text"}]} (2, \"text\")
+> {"call":"test_setup","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"string":"no battery"}],"name":"Broken"}}},{"ok":{"int":"5"}},{"ok":{"int":"1"}}]} (Err(Broken(\"no battery\")), Ok(5), Ok(1))
 === blood/programs/prelude-names.telos
 parse 058fc75ed034
 check: verified

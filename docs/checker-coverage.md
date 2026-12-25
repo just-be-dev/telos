@@ -44,8 +44,12 @@ The checker (`blood/check/`) checks a parsed program without running it.
 
 ## Reported as incomplete (`unchecked`)
 
-- A failure in `impl`/machine setup, `initial` or an explicit continuation clause: its
-  destination is the installing function, known only at run time.
+- A failure in an explicit continuation or completion clause: its destination is the
+  installing function, known only at run time. A failure in `impl`/machine setup or
+  `initial` is part of the implementation's type and goes to whoever installs it. It is
+  reported only where the setup's errors are still being inferred.
+- `actor` on an implementation of type `Impl<E>` when another implementation of `E` with an
+  explicit continuation or completion clause is also given that type.
 - An inferred return whose tail has a generic type while other tails need a
   wrapper: wrapping cannot be decided statically (§8.3.3 asks for an annotation).
 - `==`/`!=` on a type that stays generic.
@@ -83,6 +87,8 @@ features, including [answer contracts](../../docs/answer-contracts.md).
   lifetime and one-shot checks (§6.4.1, §7).
 - Mutable capture escape is decided per frame, conservatively: any capture that may leave the
   frame counts, without alias analysis.
+- `Impl<...>` with `requires` or several effects. What an implementation needs is inferred
+  through its `Impl<E>` parameter.
 - Impl completeness beyond clause coverage, typed coverage of records and user
   generics.
 - Reporting more than one missing case per match.

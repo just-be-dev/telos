@@ -7429,7 +7429,7 @@ check: rejected
 :6:58: error[type-mismatch]: List item: expected Int, found String (expected impl(Int) for E, found impl(String) for E)
 :7:38: error[type-mismatch]: List item: expected Int, found String (expected impl(Int) for E, found impl(String) for E)
 :8:39: error[type-mismatch]: List item: expected Int, found String (expected the implementation of E for E, found the implementation of E for E)
-:10:23: error[type-mismatch]: List item: a value would need an infinite type (expected the implementation of E for E, found the implementation of E for E)
+:10:23: error[type-mismatch]: List item: expected the implementation of E for E, found the implementation of E for E, which answers with a type of its own and not that of the expression it handles (§6.1.8)
 :13:12: error[pattern]: The completion pattern of the implementation of E must be irrefutable, but 1 does not match _
 :13:23: error[type-mismatch]: List item: expected Int, found String (expected the implementation of E for E, found the implementation of E for E)
 :14:12: error[pattern]: The completion pattern of the implementation of E must be irrefutable, but "a" does not match _
@@ -7577,8 +7577,8 @@ parse 39eed0f4b7e9 4de6c8da78ba
 check: rejected
 :4:1: error[unknown-type]: Impl<...> names at least the implemented effect
 :5:1: error[unknown-type]: Impl<...> names at least the implemented effect
-:6:1: error[unknown-type]: Installation contracts with failures or requirements inside Impl<...> are not supported by this prototype
-:7:1: error[unknown-type]: Installation contracts with failures or requirements inside Impl<...> are not supported by this prototype
+:6:1: error[unknown-type]: The last argument of Impl<...> must name an effect, or give one and the errors of installing it, as in Impl<Result<Clock, Broken>>
+:7:1: error[unknown-type]: The last argument of Impl<...> must name an effect, or give one and the errors of installing it, as in Impl<Result<Clock, Broken>>
 :8:1: error[unknown-type]: The last argument of Impl<...> must name an effect; Int is not one
 :9:1: error[unknown-type]: The last argument of Impl<...> must name an effect; NotAnEffect is not one
 :10:1: error[unknown-type]: Unknown type Nope
@@ -7928,6 +7928,7 @@ check: rejected
 :11:24: error[type-mismatch]: List item: expected F, found E
 :12:14: error[type-mismatch]: List item: expected effect E, found effect F
 :15:21: error[type-mismatch]: List item: expected Ans for E, found One for E
+:16:32: error[type-mismatch]: List item: expected Done(Int) for E, found Impl<Int, E>; the first answers with a type of its own and not that of the expression it handles (§6.1.8)
 :18:17: error[type-mismatch]: k returns: expected F, found E
 :19:12: error[not-comparable]: effect E values cannot be compared with ==
 :20:13: incomplete[unchecked]: Cannot tell which effect's Op this selects; annotate the receiver with its effect

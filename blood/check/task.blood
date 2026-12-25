@@ -156,13 +156,13 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
         .Config(b) | .Handler(b) => {
             let h = b.view()
             c.require_row(h.deps, .Some(config.span))
-            c.install_fails(h.name, cat)
+            c.install_fails(h, cat)
             if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", cat) }
             effect = .Some(h.effect.clone())
             within = .Some(WithFrame { anchor: at, effect: h.effect.clone(), args: .Some(h.args.clone()), outer: c.current_req(), inside: true })
-            if h.answer.is_some() || h.input.is_some() {
+            if h.resumes {
                 c.error(HANDLER, "actor runs implementations whose clauses return their answers; ${h.name} has an explicit continuation or completion clause (§9.4.2)", cat)
-            }
+            } else if anonymous(h.name) { c.unnamed_actors.push((h.effect.clone(), cat)) }
         }
         .Never | .Unknown => {}
         _ => c.error(HANDLER, "actor expects a configured implementation, got ${c.fmt(q)}", cat)
@@ -175,6 +175,13 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let done = c.task_callback(body, [], "The callback of actor", at, within)
     c.leave_install(outer, inner, effect, .None, .None, cat)
     done.ret.clone()
+}
+
+/// An implementation that `actor` can't run has the type of one that it gets.
+fn Checker.check_unnamed_actors(mut c: Checker) {
+    for a in std.mem.replace(mut c.unnamed_actors, []) {
+        if c.store.resumes_unseen.contains(a.0) { c.incomplete("actor runs implementations whose clauses return their answers. Another ${a.0} implementation of the type given here has an explicit continuation or completion clause; whether this is that one is not checked (§9.4.2)", a.1) }
+    }
 }
 
 /// Whether `effect` is the prelude `Wait` (the program declares none).

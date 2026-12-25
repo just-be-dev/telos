@@ -120,15 +120,20 @@ fn Checker.merge_same_key(mut c: Checker, mark: u64, effect: str, args: Vec<Ty>,
 }
 
 /// `Impl<A, B, E>` (spec §6.1.8): an installer of effect `E` configured with arguments of
-/// types `A` and `B`.
+/// types `A` and `B`. `Impl<Result<E, F>>` is one whose installation can fail with `F`.
 fn Checker.resolve_installer(mut c: Checker, args: Vec<ast.Type>, span: core.Span) -> Ty {
     if args.is_empty() {
         c.error(UNKNOWN_TYPE, "Impl<...> names at least the implemented effect", span)
         return .Unknown
     }
-    let last = args[args.len() - 1]
+    let last = args[args.len() - 1].clone()
+    let errors: Vec<str> = []
+    if last.kind is .Name { name, args: given } && name.name == "Result" && given.len() == 2 {
+        c.visit_error_set(given[1], mut errors)
+        last = given[0].clone()
+    }
     let .Name { name, args: given } = last.kind else {
-        c.error(UNKNOWN_TYPE, "Installation contracts with failures or requirements inside Impl<...> are not supported by this prototype", span)
+        c.error(UNKNOWN_TYPE, "The last argument of Impl<...> must name an effect, or give one and the errors of installing it, as in Impl<Result<Clock, Broken>>", span)
         return .Unknown
     }
     if !c.is_effect(name.name) {
@@ -139,5 +144,5 @@ fn Checker.resolve_installer(mut c: Checker, args: Vec<ast.Type>, span: core.Spa
     let params: Vec<Ty> = []
     for i in 0..args.len() - 1 { params.push(c.resolve(args[i])) }
     let deps = c.store.req()
-    .Handler(Box.new(HandlerTy { name: "", effect: name.name.clone(), args: effect_args, params, answer: .None, input: .None, deps }))
+    .Handler(Box.new(HandlerTy { name: "", effect: name.name.clone(), args: effect_args, params, answer: .None, input: .None, resumes: false, fails: c.store.row(errors, true), deps }))
 }

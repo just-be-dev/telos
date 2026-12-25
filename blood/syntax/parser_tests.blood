@@ -109,6 +109,8 @@ test "rejected syntax reports a syntax diagnostic" {
     assert_rejected("fn main() { { a: 1 b: 2 } }", "Expected , but found 'b'", 1, 20)?
     assert_rejected("effect E = | A(..R)", "Expected upper but found '..'", 1, 16)?
     assert_rejected("effect E = | A\neffect F = | B(x: List<..R>)", "Row spreads are not supported by this prototype", 2, 24)?
+    assert_rejected("fn f(l: Impl<Log requires Clock>) { 1 }", "`requires` inside Impl<...> is not supported yet (§6.1.8); leave it out, and what the implementation needs is inferred", 1, 18)?
+    assert_rejected("fn f(l: Impl<{ Clock, Log }>) { 1 }", "Impl<{ A, B }>, one implementation of several effects, is not supported yet (§6.1.8); take one Impl<...> for each effect", 1, 14)?
     assert_rejected("impl H for E {\n  A ?> true => 1\n}", "Guards are allowed on match arms only, not on operation clauses", 2, 5)?
     assert_rejected("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", 2, 7)?
     assert_rejected("fn main() { for 1 xs { } }", "Expected in but found 'xs'", 1, 19)?

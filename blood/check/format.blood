@@ -152,7 +152,10 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
                     s.write(q, mut names, mut out)
                     out.push(", ")
                 }
+                let failing = !s.row_names(h.fails).is_empty()
+                if failing { out.push("Result<") }
                 out.push(h.effect)
+                if failing { out.push(", ${s.format_row(h.fails)}>") }
                 out.push(">")
             } else {
                 out.push(core.written_name(h.name))

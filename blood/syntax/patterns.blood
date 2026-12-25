@@ -389,7 +389,9 @@ fn Parser.type_args_inner(mut p: Parser, may_alias: bool, mut alias: Option<ast.
     if !p.is_sym(.Lt) { return args }
     let _ = p.next_as(.GenericOpen)
     while !p.is_sym(.Gt) {
+        if p.is_sym(.LBrace) && p.is_upper_at(1) { fail p.error_here("Impl<{ A, B }>, one implementation of several effects, is not supported yet (§6.1.8); take one Impl<...> for each effect") }
         args.push(p.type_union()?)
+        if p.is_kw(.Requires) { fail p.error_here("`requires` inside Impl<...> is not supported yet (§6.1.8); leave it out, and what the implementation needs is inferred") }
         if may_alias && alias.is_none() && p.is_kw(.As) {
             let _ = p.next()
             alias = .Some(p.expect_upper()?)

@@ -37,6 +37,43 @@ test "a completion clause may use a function that stands below it" {
     assert verdict("effect S = Go -> ()\nimpl D for S {\n Go => ()\n return(n) => pick(n)\n}\nfn pick(n: Int) -> String { \"{n}\" }\nfn main() -> String { 1 given D }\n") == "D: D for S; main: fn() -> String; pick: fn(Int) -> String; verified"
 }
 
+const CLOCK_TYPES: str = "effect Clock = Now -> Int\nerror Broken\nfn boot() -> Result<Int, Broken> { Broken }\nimpl Wall for Clock {\n let start = boot()!\n Now => start\n}\nimpl Text for Clock {\n Now => 1\n return(x) => \"done\"\n}\nimpl Keep for Clock { Now, k => k(2) }\nfn read(c: Impl<Clock>) -> Int { Clock.Now given c }\n"
+
+fn installs(main: str) -> str { verdict("$CLOCK_TYPES$main\n") }
+
+test "an implementation that can fail or changes the answer is no plain Impl" {
+    assert installs("fn main() -> Int { read(Wall) }").contains("error[type-mismatch]: Argument 1 of read: expected Impl<Clock>, found Wall for Clock, whose setup can fail with Broken; Impl<Result<Clock, Broken>> says so")
+    let changes = "found Text for Clock, which answers with a type of its own"
+    assert installs("fn main() -> Int { read(Text) }").contains(changes)
+    assert installs("fn main() { let all: List<Impl<Clock>> = [Text]\n all }").contains(changes)
+    assert installs("fn main() -> Int { read(Keep) }").ends_with("; verified")
+    assert installs("fn main() { let k = Keep\n (read(k), true given k, \"\" given k) }").ends_with("; verified")
+    let failing = "fn may(c: Impl<Result<Clock, Broken>>)"
+    assert installs("$failing -> Result<Int, Broken> { Clock.Now given c }\nfn main() { (may(Wall), may(Keep)) }").ends_with("; verified")
+    assert installs("$failing -> Int { Clock.Now given c }").contains("error[no-error-layer]: may fails")
+}
+
+test "a conditional implementation fails and answers like either branch" {
+    let ok = "impl Clock { Now => 1 }"
+    let main = "fn pick(b: Bool) { b ? { $ok } ?? { impl Clock"
+    assert installs("$main { let n = boot()!\n Now => n } } }\nfn main() -> Int { Clock.Now given pick(true) }").contains("(fails with Broken)")
+    assert installs("$main { Now, _ => \"x\" } } }\nfn main() -> Int { Clock.Now given pick(true) }").contains("expected String, found Int")
+    assert installs("$main { Now, _ => \"x\" } } }\nfn main() -> String { { let n = Clock.Now\n \"{n}\" } given pick(true) }").ends_with("; verified")
+}
+
+test "the errors of a callback in a setup are its caller's" {
+    let head = "impl From(f) for Clock {\n let n = f()!\n Now => n\n}\n"
+    assert installs("${head}fn main() -> Int { Clock.Now given From(boot) }").contains("(fails with Broken)")
+    assert installs("${head}fn by(f) { Clock.Now given From(f) }\nfn main() -> Result<Int, Broken> { by(boot) }").ends_with("; verified")
+    assert installs("${head}fn by(f) { read(From(f)) }\nfn main() { by(boot) }").contains("error[")
+}
+
+test "an actor says when its implementation may have an explicit continuation" {
+    let serve = "impl One for Clock { Now => 1 }\nfn serve(c: Impl<Clock>) { actor(c, fn { Clock.Now }) }\n"
+    assert installs("${serve}fn main() { serve(One) }").ends_with("; verified")
+    assert installs("${serve}fn main() { serve(Keep) }").contains("incomplete[unchecked]: actor runs implementations")
+}
+
 fn refusal(text: str, policy: LoadPolicy) -> str {
     let made = try core.Source.new("t", text.clone())
     let .Ok(source) = made else { return "too large" }
