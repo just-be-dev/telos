@@ -2444,6 +2444,58 @@ check: rejected
 :9:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 :10:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 format same
+=== lib/worker/http.telos
+parse 6fc6d654cd1a a6d30b91f2bd
+check: verified
+  find: fn(List<(String, String)>, String) -> String?
+  header: fn({ body: String, headers: List<(String, String)>, status: Int }, String, String) -> { body: String, headers: List<(String, String)>, status: Int }
+  html: fn(String) -> { body: String, headers: List<(String, String)>, status: Int }
+  json: fn(String) -> { body: String, headers: List<(String, String)>, status: Int }
+  redirect: fn(String) -> { body: String, headers: List<(String, String)>, status: Int }
+  status: fn({ body: String, headers: List<(String, String)>, status: Int }, Int) -> { body: String, headers: List<(String, String)>, status: Int }
+  text: fn(String) -> { body: String, headers: List<(String, String)>, status: Int }
+  typed: fn(String, String) -> { body: String, headers: List<(String, String)>, status: Int }
+signatures c5cdbd8bb5e2
+format same
+artifact v5 2317 521e4c5b9487
+contract 9a90a63e230a
+bindings 985dfc11e778 4b1eb8ce4bc7 8731d83e375e
+> {"call":"find","args":[{"list":[{"tuple":[{"string":"ab"},{"string":""}]},{"tuple":[{"string":""},{"string":"a é\n"}]}]},{"string":""}]}
+< {"variant":{"family":"Option","fields":[{"string":"a é\n"}],"tag":"Some"}} Some(\"a é\\n\")
+> {"call":"find","args":[{"list":[{"tuple":[{"string":""},{"string":"a é\n"}]},{"tuple":[{"string":"a é\n"},{"string":"ab"}]}]},{"string":"a é\n"}]}
+< {"variant":{"family":"Option","fields":[{"string":"ab"}],"tag":"Some"}} Some(\"ab\")
+> {"call":"find","args":[{"list":[]},{"string":"ab"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"html","args":[{"string":"ab"}]}
+< {"opaque":"{ body: \"ab\", headers: [(\"content-type\", \"text/html; charset=utf-8\")], status: 200 }"} { body: \"ab\", headers: [(\"content-type\", \"text/html; charset=utf-8\")], status: 200 }
+> {"call":"html","args":[{"string":""}]}
+< {"opaque":"{ body: \"\", headers: [(\"content-type\", \"text/html; charset=utf-8\")], status: 200 }"} { body: \"\", headers: [(\"content-type\", \"text/html; charset=utf-8\")], status: 200 }
+> {"call":"html","args":[{"string":"a é\n"}]}
+< {"opaque":"{ body: \"a é\\n\", headers: [(\"content-type\", \"text/html; charset=utf-8\")], status: 200 }"} { body: \"a é\\n\", headers: [(\"content-type\", \"text/html; charset=utf-8\")], status: 200 }
+> {"call":"json","args":[{"string":"ab"}]}
+< {"opaque":"{ body: \"ab\", headers: [(\"content-type\", \"application/json\")], status: 200 }"} { body: \"ab\", headers: [(\"content-type\", \"application/json\")], status: 200 }
+> {"call":"json","args":[{"string":""}]}
+< {"opaque":"{ body: \"\", headers: [(\"content-type\", \"application/json\")], status: 200 }"} { body: \"\", headers: [(\"content-type\", \"application/json\")], status: 200 }
+> {"call":"json","args":[{"string":"a é\n"}]}
+< {"opaque":"{ body: \"a é\\n\", headers: [(\"content-type\", \"application/json\")], status: 200 }"} { body: \"a é\\n\", headers: [(\"content-type\", \"application/json\")], status: 200 }
+> {"call":"redirect","args":[{"string":"ab"}]}
+< {"opaque":"{ body: \"\", headers: [(\"location\", \"ab\")], status: 303 }"} { body: \"\", headers: [(\"location\", \"ab\")], status: 303 }
+> {"call":"redirect","args":[{"string":""}]}
+< {"opaque":"{ body: \"\", headers: [(\"location\", \"\")], status: 303 }"} { body: \"\", headers: [(\"location\", \"\")], status: 303 }
+> {"call":"redirect","args":[{"string":"a é\n"}]}
+< {"opaque":"{ body: \"\", headers: [(\"location\", \"a é\\n\")], status: 303 }"} { body: \"\", headers: [(\"location\", \"a é\\n\")], status: 303 }
+> {"call":"text","args":[{"string":"ab"}]}
+< {"opaque":"{ body: \"ab\", headers: [(\"content-type\", \"text/plain; charset=utf-8\")], status: 200 }"} { body: \"ab\", headers: [(\"content-type\", \"text/plain; charset=utf-8\")], status: 200 }
+> {"call":"text","args":[{"string":""}]}
+< {"opaque":"{ body: \"\", headers: [(\"content-type\", \"text/plain; charset=utf-8\")], status: 200 }"} { body: \"\", headers: [(\"content-type\", \"text/plain; charset=utf-8\")], status: 200 }
+> {"call":"text","args":[{"string":"a é\n"}]}
+< {"opaque":"{ body: \"a é\\n\", headers: [(\"content-type\", \"text/plain; charset=utf-8\")], status: 200 }"} { body: \"a é\\n\", headers: [(\"content-type\", \"text/plain; charset=utf-8\")], status: 200 }
+> {"call":"typed","args":[{"string":"ab"},{"string":""}]}
+< {"opaque":"{ body: \"\", headers: [(\"content-type\", \"ab\")], status: 200 }"} { body: \"\", headers: [(\"content-type\", \"ab\")], status: 200 }
+> {"call":"typed","args":[{"string":""},{"string":"a é\n"}]}
+< {"opaque":"{ body: \"a é\\n\", headers: [(\"content-type\", \"\")], status: 200 }"} { body: \"a é\\n\", headers: [(\"content-type\", \"\")], status: 200 }
+> {"call":"typed","args":[{"string":"a é\n"},{"string":"ab"}]}
+< {"opaque":"{ body: \"ab\", headers: [(\"content-type\", \"a é\\n\")], status: 200 }"} { body: \"ab\", headers: [(\"content-type\", \"a é\\n\")], status: 200 }
 === tools/formatter.telos
 parse ad60df904b7b 1722676b014f
 check: verified
