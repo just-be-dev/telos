@@ -101,8 +101,29 @@ fn same_type(a: ast.Type, b: ast.Type) -> bool {
         for i in 0..fields.len() { if fields[i].name.name != others[i].name.name || !same_type(fields[i].ty, others[i].ty) { return false } }
         return true
     } }
+    if a.kind is .Fn { params, ret, reqs } { if b.kind is .Fn { params: others, ret: other, reqs: needs } {
+        let answers = match ret {
+            .Some(x) => if other is .Some(y) { same_type(x.view(), y.view()) } else { false }
+            .None => other.is_none()
+        }
+        return answers && same_types(params, others) && same_requires(reqs, needs)
+    } }
     // Unresolved holes and computation rows stay distinct.
     a == b
+}
+
+fn same_names(a: Vec<ast.Ident>, b: Vec<ast.Ident>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].name != b[i].name { return false } }
+    true
+}
+
+fn same_requires(a: Option<ast.Requires>, b: Option<ast.Requires>) -> bool {
+    let .Some(x) = a else { return b.is_none() }
+    let .Some(y) = b else { return false }
+    if x.effects.is_some() != y.effects.is_some() || x.args.len() != y.args.len() { return false }
+    for i in 0..x.args.len() { if !same_types(x.args[i], y.args[i]) { return false } }
+    same_names(x.effects ?? [], y.effects ?? []) && same_names(x.spreads, y.spreads)
 }
 
 /// Whether two paths reach the same operation. Both must start at the same declaration;

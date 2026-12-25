@@ -34,6 +34,14 @@ test "a mutable binding is not captured" {
     assert out.errors[0].message.starts_with("impl Log captures the mutable binding m;")
 }
 
+/// How many errors there are when `Src` is included at `left` and at `right`.
+fn diamond(left: str, right: str) -> u64 { lift(parsed("effect Log = Say -> Unit\neffect Src<T> = Pull -> T\neffect Left = ..Src<$left>\neffect Right = ..Src<$right>\neffect Both =\n    | ..Left\n    | ..Right\n")).errors.len() }
+
+test "an effect reached by two paths is included once" {
+    for t in ["fn(String) -> Int", "fn()", "fn(Int) -> Int requires Log"] { assert diamond(t, t) == 0 }
+    for t in ["fn(Int) -> Int", "fn(String) -> Bool", "fn(String) -> Int requires Log"] { assert diamond("fn(String) -> Int", t) == 1 }
+}
+
 test "the effect of a machine is one like any other" {
     let lamp = "machine Lamp {\n    effect = Toggle(times: Int) -> Int | Read -> Int\n    state = Int\n    initial 5\n    n, Toggle(t) => (n + t, n)\n    n, Read => (n, n)\n}\n"
     for use in ["fn name_of<F>(request: Effect<F>) -> String { match request { [op] => op } }\nfn main() { name_of(Effect<Lamp>.Toggle(2)) }\n"
