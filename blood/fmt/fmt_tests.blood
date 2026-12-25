@@ -27,10 +27,10 @@ fn tree(text: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
     out.finish()
 }
 
-/// The tokens and comments formatting must keep: all but the parentheses and first bars it may drop or add.
+/// The tokens and comments formatting must keep: all but the parentheses, the dots of imports and the first bars it may drop or add.
 fn spellings(text: str) -> Vec<str> fails { core.SourceTooLarge, core.Diagnostic } {
     let out: Vec<str> = []
-    for t in syntax.layout_tokens(src(text)?)? { if t.role != .ClosureParen && t.role != .VariantFirst { out.push(t.text.clone()) } }
+    for t in syntax.layout_tokens(src(text)?)? { if t.role != .ClosureParen && t.role != .VariantFirst && t.role != .ImportDot { out.push(t.text.clone()) } }
     out
 }
 
@@ -140,14 +140,14 @@ test "names from another module are those it will have" {
     let cases = [
         ("import lib\nfn f() { lib.Ask.Get given lib.one() }", "import lib\nfn f() {\n    lib.Ask.Get given lib.One\n}\n")
         ("import lib\nfn f() { lib.Door.Open given { lib.door(), lib.ask(), lib.made() } }", "import lib\nfn f() {\n    lib.Door.Open given { lib.Door, lib.ask(), lib.made() }\n}\n")
-        ("import lib.{one, made}\nfn f() { a() given one()\n a() given made() }", "import lib.{One, made}\nfn f() {\n    a() given One\n    a() given made()\n}\n")
-        ("import lib.{one as uno, ask as other}\nfn f() { a() given { uno(), other() } }", "import lib.{One as Uno, ask as other}\nfn f() {\n    a() given { Uno, other() }\n}\n")
+        ("import lib.{one, made}\nfn f() { a() given one()\n a() given made() }", "import lib {One, made}\nfn f() {\n    a() given One\n    a() given made()\n}\n")
+        ("import lib.{one as uno, ask as other}\nfn f() { a() given { uno(), other() } }", "import lib {One as Uno, ask as other}\nfn f() {\n    a() given { Uno, other() }\n}\n")
         // The two become one name.
-        ("import lib.{door, Door}\nfn f() { Door.Open given door() }", "import lib.{Door}\nfn f() {\n    Door.Open given Door\n}\n")
-        ("import lib.{Door, door}\nfn f() { Door.Open given door() }", "import lib.{Door}\nfn f() {\n    Door.Open given Door\n}\n")
+        ("import lib.{door, Door}\nfn f() { Door.Open given door() }", "import lib {Door}\nfn f() {\n    Door.Open given Door\n}\n")
+        ("import lib.{Door, door}\nfn f() { Door.Open given door() }", "import lib {Door}\nfn f() {\n    Door.Open given Door\n}\n")
         // The capital means something else here.
-        ("import lib.{one}\ntype One = X\nfn f() { a() given one() }", "import lib.{one}\ntype One = X\nfn f() {\n    a() given one()\n}\n")
-        ("import std/cache\nimport std/cache.{memory}\nfn f() { a() given { memory(), cache.cached<Users>(60) } }", "import std/cache\nimport std/cache.{Memory}\nfn f() {\n    a() given { Memory, cache.Cached<Users>(60) }\n}\n")
+        ("import lib.{one}\ntype One = X\nfn f() { a() given one() }", "import lib {one}\ntype One = X\nfn f() {\n    a() given one()\n}\n")
+        ("import std/cache\nimport std/cache.{memory}\nfn f() { a() given { memory(), cache.cached<Users>(60) } }", "import std/cache\nimport std/cache {Memory}\nfn f() {\n    a() given { Memory, cache.Cached<Users>(60) }\n}\n")
     ]
     for c in cases {
         // Whether or not the other module is formatted already.
@@ -157,7 +157,7 @@ test "names from another module are those it will have" {
         }
     }
     // A module that is not known, and might have a function of that name.
-    let text = "import lib\nimport lib.{one}\nfn f() {\n    a() given { one(), lib.one() }\n}\n"
+    let text = "import lib\nimport lib {one}\nfn f() {\n    a() given { one(), lib.one() }\n}\n"
     becomes(text, text)?
 }
 
@@ -292,13 +292,14 @@ test "layout, one case at a time" {
         ("fn f(){let g=fn{1}\napply() fn(x){x+g()}}", "fn f() {\n    let g = fn { 1 }\n    apply fn(x) { x + g() }\n}\n")
         ("fn f(x:Int?){(x?>0 ? -1 ?? x?, 7 ?> x? > 1)}", "fn f(x: Int?) {\n    (x? > 0 ? -1 ?? x?, 7 ?> x? > 1)\n}\n")
         ("\n\tfn main ( ) { 1+2 }\n\n", "fn main() {\n    1 + 2\n}\n")
-        ("import missing/module .{a,B}\neffect E<T> =\n    |get(x:T)->Int\n", "import missing/module.{a, B}\neffect E<T> =\n    | get(x: T) -> Int\n")
+        ("import missing/module .{a,B}\neffect E<T> =\n    |get(x:T)->Int\n", "import missing/module {a, B}\neffect E<T> =\n    | get(x: T) -> Int\n")
         ("fn main(){\nmut n= - 5\nn+=2\nn<0 ? { n..-1 } ?? {1..n}\n}", "fn main() {\n    mut n = -5\n    n += 2\n    n < 0 ? { n..-1 } ?? { 1..n }\n}\n")
         ("fn f(x:List<List<Int>>) -> Int\nrequires E< Int >{\nlet y={a: [1,2],b: x [0]}\nProtocol<Int>.request(\"a\") ?? x?.a\n}", "fn f(x: List<List<Int>>) -> Int\n    requires E<Int> {\n    let y = { a: [1, 2], b: x[0] }\n    Protocol<Int>.request(\"a\") ?? x?.a\n}\n")
         (" // heading\r\nfn f(){// inside\r\n\"// \\{x} {name}\"  // café\r\n}\r\n\r\n// tail", "// heading\nfn f() { // inside\n    \"// \\{x} {name}\" // café\n}\n\n// tail\n")
         ("fn f(x: Int)\n-> Int\nrequires E\n{\nx\n}\nfn g()\n-> Int {\n1\n}", "fn f(x: Int)\n    -> Int\n    requires E\n{\n    x\n}\nfn g()\n    -> Int {\n    1\n}\n")
         ("machine M for E {\nstate =\n| A\n| B(n: Int)\ninitial A\nA, Go => B(1)\n}", "machine M for E {\n    state =\n        | A\n        | B(n: Int)\n    initial A\n    A, Go => B(1)\n}\n")
         ("fn f() {\nlet a = g()\n<- retry(3)\nh()\ngiven c()\n}", "fn f() {\n    let a = g()\n        <- retry(3)\n    h()\n        given c()\n}\n")
+        ("import a/b.{x} // c\nimport ) as  p\nimport = as q\nimport .. {y}\nimport ..{y as z ,}\nimport  \"a {b}\".{ c }\nimport https://a.b/c?d=//{e}\npub  import a", "import a/b {x} // c\nimport ) as p\nimport = as q\nimport .. {y}\nimport .. {y as z,}\nimport \"a {b}\" {c}\nimport https://a.b/c?d=// {e}\npub import a\n")
         ("  \r\n\t", "")
         (" // only comment", "// only comment\n")
     ]

@@ -27,10 +27,10 @@ fn assert_rejected(text: str, message: str, line: u32, column: u32) fails { core
 }
 
 test "a module keeps imports and visibility and a script refuses them" {
-    let s = src("import a/b.{x, Y as Z}\npub fn f() { 1 }\npub opaque type T = Int\nfn g() { 2 }\npub import c as d")?
+    let s = src("import a/b {x, Y as Z}\npub fn f() { 1 }\npub opaque type T = Int\nfn g() { 2 }\npub import c as d")?
     let m = parse_module(s)?
     assert m.imports.len() == 2
-    assert m.imports[0].path[1].name == "b"
+    assert m.imports[0].path == "a/b"
     assert m.imports[1].public.is_some()
     assert m.visibility.len() == 3
     assert m.visibility[0] is .Public { .. }
@@ -244,7 +244,8 @@ test "lossless trivia and parser roles" {
     }
     let want: Vec<str> = [
         "// 한글 Comment"
-        "/ PathSeparator"
+        "std/iterate ModulePath"
+        ". ImportDot"
         "{ ImportOpen"
         "} ImportClose"
         "< GenericOpen"

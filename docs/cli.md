@@ -74,6 +74,9 @@ those above it. Files can be formatted one at a time and in any order, since
 either spelling works behind an import. A name stays as it is where the capital
 one is taken, as in `impl counter() for Counter`.
 
+It also takes out the dot that older programs have in `import a/b.{x}`, which is now
+written `import a/b {x}`. Both run.
+
 See [the formatter guide](../tools/README.md) for the style.
 
 ```sh

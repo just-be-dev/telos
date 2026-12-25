@@ -118,7 +118,7 @@ describe("loadModulesSync", () => {
       memoryModules({
         main: [
           "import util/spans",
-          "import util/spans.{Window, Pick}",
+          "import util/spans {Window, Pick}",
           "fn total(r: Window) -> Int { spans.total(r) }",
           "fn span(a: Int, b: Int) -> spans.Window { spans.window(a, b) }",
           "fn kind(n: Int) -> String { spans.bucket(n) }",
@@ -510,7 +510,7 @@ describe("the Effect API", () => {
             "main",
             TelosWasmEffect.syncLoader(
               memoryModules({
-                main: "import ask.{Ask, twice}\nfn main() requires Ask { twice() }\n",
+                main: "import ask {Ask, twice}\nfn main() requires Ask { twice() }\n",
                 ask: "pub effect Ask =\n    | Number -> Int\npub fn twice() requires Ask { Ask.Number + Ask.Number }\n",
               }),
             ),
@@ -622,8 +622,8 @@ describe("the bundled standard library", () => {
   const MAIN = [
     "import std/option",
     "import std/result",
-    "import std/iterate.{first}",
-    "import std/int.{pow, NegativeExponent}",
+    "import std/iterate {first}",
+    "import std/int {pow, NegativeExponent}",
     "",
     "fn map() -> Int { 0 }",
     "",

@@ -12,7 +12,7 @@ export const testing: ReadonlyArray<Section> = [
         { name: "adult", values: ["4", "5"] },
         { name: "child", values: ["2", "3"] },
       ],
-      code: `import std/test.{expect_equal, run, suite, test}
+      code: `import std/test {expect_equal, run, suite, test}
 
 fn fare(age: Int) -> Int {
     age < 12 ? 2 ?? 4
@@ -34,7 +34,7 @@ run([
     text: "Checks whose names start with `require` end the case when they fail. `require_some` also unwraps the optional value, so the lines after it can use what was inside. `require_equal` and `require` are the stricter versions of the checks above.",
     example: {
       inputs: [{ name: "queue", values: ['["Ada", "Bo"]', '["Bo"]', "[]"] }],
-      code: `import std/test.{expect_equal, require_some, run, suite, test}
+      code: `import std/test {expect_equal, require_some, run, suite, test}
 
 run([
     suite("queue", [
@@ -52,7 +52,7 @@ run([
     text: "`expect_err` passes when a call returned an error, which is how you test that bad input is refused. Its opposite is `require_ok`, which gives you the value of a call that worked and ends the case if it didn’t. You can’t use `!` in a test body.",
     example: {
       inputs: [{ name: "id", values: ["2", "1"] }],
-      code: `import std/test.{expect_err, run, suite, test}
+      code: `import std/test {expect_err, run, suite, test}
 
 error Missing
 
@@ -75,7 +75,7 @@ run([
     text: "`Fixed` in the program above only gives an answer. A handler can also check the arguments it receives. This one is written in place, with no name, and no mail is sent. A test body has to handle every effect its code uses. Leave the handler out and Telos rejects the program, so a test can’t reach the real thing by accident.",
     example: {
       inputs: [{ name: "hour", values: ["8", "9"] }],
-      code: `import std/test.{expect_equal, run, suite, test}
+      code: `import std/test {expect_equal, run, suite, test}
 
 effect Mail =
     | Send(to: String, text: String) -> Unit

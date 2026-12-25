@@ -102,7 +102,7 @@ write("lib/a.telos", """effect Ask = | Name(n: Int) -> Int
 pub fn f() -> Int { 1 }
 pub fn bad(n: Int) -> Int { 10 / n }
 """)
-write("main.telos", """import lib/a.{f, bad}
+write("main.telos", """import lib/a {f, bad}
 import std/list
 effect Log = | Ev(label: String) -> Int
 error Lost(key: String)
@@ -119,14 +119,14 @@ impl X for Ask {
 }
 fn main() -> Int { 1 }
 """)
-write("rejected.telos", "import lib/a.{f}\nfn main() -> String { f() }\n")
+write("rejected.telos", "import lib/a {f}\nfn main() -> String { f() }\n")
 write("syntax.telos", "fn main( {\n")
-write("missing.telos", "import lib/none.{f}\nfn main() -> Int { f() }\n")
+write("missing.telos", "import lib/none {f}\nfn main() -> Int { f() }\n")
 write("bytes.telos", b"fn main() { \"\xff\" }\n")
-write("app.telos", """import std/cli.{Output}
+write("app.telos", """import std/cli {Output}
 fn main(args: List<String>) -> Output { { code: 3, stdout: "out", stderr: "err" } }
 """)
-write("t/sums.telos", """import std/test.{Suite, expect_equal, suite, test}
+write("t/sums.telos", """import std/test {Suite, expect_equal, suite, test}
 import near
 pub fn tests() -> List<Suite> {
     [suite("sums", [test("good") { expect_equal(near.one(), 1) }, test("bad") { expect_equal(near.one(), 2) }, test("defect") { expect_equal(near.zero() / near.zero(), 1) }])]
@@ -151,8 +151,8 @@ same("an error value", ["run", "--entry", "lost", "main.telos", '"x"'])
 same("a grant that is missing", ["run", "--entry", "asks", "main.telos"])
 same("an answer, after a refused one", ["run", "--entry", "asks", "--grant", "Log", "main.telos"], '"x"\n(\n41\n')
 same("the end of input", ["run", "--entry", "asks", "--grant", "Log", "main.telos"], "")
-same("standard input", ["run", "-"], "import lib/a.{f}\nfn main() -> Int { f() }\n")
-same("check of standard input", ["check", "-"], "import lib/a.{f}\nfn main() -> Int { f() }\n")
+same("standard input", ["run", "-"], "import lib/a {f}\nfn main() -> Int { f() }\n")
+same("check of standard input", ["check", "-"], "import lib/a {f}\nfn main() -> Int { f() }\n")
 same("compile", ["compile", "--out", "o.telosc", "main.telos"])
 same("compile with warnings", ["compile", "--out", "o.telosc", "warns.telos"])
 same("compile to standard output", ["compile", "-o", "-", "main.telos"])
@@ -179,7 +179,7 @@ answered("another spelling of the file", ["check", "./main.telos"], "./main.telo
 
 F = "pub fn f() -> Int { %s }\n"
 forget()
-write("p/main.telos", "import lib/b.{f}\nfn main() -> Int { f() }\n")
+write("p/main.telos", "import lib/b {f}\nfn main() -> Int { f() }\n")
 write("p/lib/b.telos", F % 1)
 RUN = ["run", "p/main.telos"]
 answered("first", RUN, "1\n", hit=False)
@@ -188,7 +188,7 @@ write("p/lib/b.telos", F % 2)
 answered("an import that changed", RUN, "2\n", hit=False)
 write("p/lib/b.telos", F % '"x"')
 answered("an import that is refused now", RUN, "", hit=True)
-write("p/lib/b.telos", "import c.{g}\n" + F % "g()")
+write("p/lib/b.telos", "import c {g}\n" + F % "g()")
 write("p/c.telos", "pub fn g() -> Int { 3 }\n")
 answered("an import with an import", RUN, "3\n", hit=False)
 write("p/c.telos", "pub fn g() -> Int { 4 }\n")
@@ -208,7 +208,7 @@ os.remove(os.path.join(work, "p/c.telos"))
 write("p/d.telos", "pub fn g() -> Int { 4 }\n")
 os.symlink("d.telos", os.path.join(work, "p/c.telos"))
 answered("a link to the same text within it", RUN, "4\n", hit=True)
-write("p/main.telos", "import lib/b.{f}\nfn main() -> Int { f() + 1 }\n")
+write("p/main.telos", "import lib/b {f}\nfn main() -> Int { f() + 1 }\n")
 answered("the entry changed", RUN, "5\n", hit=False)
 if os.geteuid() != 0:
     os.chmod(os.path.join(work, "p/d.telos"), 0)

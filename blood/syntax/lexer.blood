@@ -176,6 +176,8 @@ pub enum TokenKind {
     Str
     /// `Tokens.interps[value]`.
     Interp
+    /// What follows `import`, as one text: `Tokens.texts[value]`, without quotes and escapes.
+    Path
     Eof
 }
 
@@ -279,6 +281,8 @@ pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
     let out = Tokens { list: [], ints: [], texts: [], interps: [] }
     let i: u64 = 0
     let newline = true
+    // How many brackets are open: an import stands in none.
+    let open: u64 = 0
     while i < n {
         let b = text.byte(i)
         if b == '\n' {
@@ -312,8 +316,19 @@ pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
         } else if is_lower(b) || is_upper(b) || (b == '_' && is_word_byte(byte_or_nul(text, i + 1))) {
             while i < n && is_word_byte(text.byte(i)) { i += 1 }
             kind = if is_upper(b) { .Upper } else if Keyword.from_word(text[start..i]) is .Some(k) { .Keyword(k) } else { .Ident }
+            if open == 0 && text[start..i] == "import" && (newline || after_pub(text, out.list)) {
+                if module_path(text, i)? is .Some(read) {
+                    out.list.push(Token { kind, span: at(start, i), newline_before: newline })
+                    kind = .Path
+                    value = out.texts.len()
+                    out.texts.push(read.text.clone())
+                    start = read.start
+                    i = read.end
+                    newline = false
+                }
+            }
         } else if b == '"' {
-            let read = string(text, start)?
+            let read = string(text, start, true)?
             i = read.end
             if read.pieces.len() == 0 {
                 kind = .Str
@@ -327,6 +342,11 @@ pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
         } else if symbol_at(text, i, b) is .Some(symbol) {
             i += symbol.width()
             kind = .Symbol(symbol)
+            match symbol {
+                .LParen | .LBrace | .LBracket => open += 1
+                .RParen | .RBrace | .RBracket => { if open > 0 { open -= 1 } }
+                _ => {}
+            }
         } else {
             let end = char_end(text, i)
             fail syntax_error("Unexpected character '${text[i..end]}'", at(i, end))
@@ -338,6 +358,42 @@ pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
     out
 }
 
+/// Whether the last of `tokens` is a `pub` that starts a line.
+fn after_pub(text: str, tokens: Vec<Token>) -> bool {
+    if tokens.is_empty() { return false }
+    let last = tokens[tokens.len() - 1]
+    last.newline_before && text[last.span.start.to_u64()..last.span.end.to_u64()] == "pub"
+}
+
+struct PathToken {
+    text: str
+    start: u64
+    end: u64
+}
+
+/// What an `import` that ends at `from` names (spec §11.5): the text up to white space or a `{`, or a string literal
+/// without interpolation. `.None` when the line has neither.
+fn module_path(text: str, from: u64) -> Option<PathToken> fails { core.Diagnostic } {
+    let start = from
+    while byte_or_nul(text, start) == ' ' || byte_or_nul(text, start) == '\t' { start += 1 }
+    if byte_or_nul(text, start) == '"' {
+        let read = string(text, start, false)?
+        return .Some(PathToken { text: read.text.clone(), start, end: read.end })
+    }
+    if start == from || byte_or_nul(text, start) == '/' && byte_or_nul(text, start + 1) == '/' { return .None }
+    let end = start
+    while end < text.len() && !ends_path(text.byte(end)) {
+        if text.byte(end) == '"' { fail syntax_error("A module path with a quote in it is written as a string, as in import \"a \\\"b\\\"\"", at(end, end + 1)) }
+        end += 1
+    }
+    // `std/list.{map}` is the older spelling of `std/list {map}`: its dot is no part of the path. That of `..` is.
+    if byte_or_nul(text, end) == '{' && end > start + 1 && text.byte(end - 1) == '.' && text.byte(end - 2) != '.' { end -= 1 }
+    if end == start { return .None }
+    .Some(PathToken { text: text[start..end].clone(), start, end })
+}
+
+fn ends_path(b: u8) -> bool { b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == '{' }
+
 struct StringToken {
     /// The whole literal when `pieces` is empty.
     text: str
@@ -346,8 +402,8 @@ struct StringToken {
 }
 
 /// The string literal whose `"` is at `start`. A `{` starts an interpolation: a name or a field
-/// path without spaces, closed by `}`; `\{` is a literal brace.
-fn string(text: str, start: u64) -> StringToken fails { core.Diagnostic } {
+/// path without spaces, closed by `}`; `\{` is a literal brace. Without `interpolates`, `{` is a character like any other.
+fn string(text: str, start: u64, interpolates: bool) -> StringToken fails { core.Diagnostic } {
     let n = text.len()
     let pieces: Vec<InterpPiece> = []
     let value: str = ""
@@ -362,7 +418,7 @@ fn string(text: str, start: u64) -> StringToken fails { core.Diagnostic } {
             return StringToken { text: move value, pieces: move pieces, end: here + 1 }
         }
         if c == '\n' { fail syntax_error("Unterminated string literal", at(start, here)) }
-        if c == '{' {
+        if c == '{' && interpolates {
             value.push(text[run..here])
             let path: Vec<PathName> = []
             let j = here + 1

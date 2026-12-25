@@ -198,9 +198,9 @@ test "numbers and other values in a wrong form are refused" {
 test "rule violations are refused" {
     let edits: Vec<(str, str, str)> = [
         ("$$.source: the source path is empty", "\"t.telos\"", "\"\"")
-        ("$$.modules.A/b: a module path is lower-case identifiers separated by /", r#""load": "ok""#, r#""load": "ok", "modules": { "A/b": "x" }"#)
+        ("$$.modules.: the module path is empty", r#""load": "ok""#, r#""load": "ok", "modules": { "": "x" }"#)
         ("$$.modules.main: the entry is the module main", r#""load": "ok""#, r#""load": "ok", "modules": { "main": "x" }"#)
-        ("$$.modules.a: the module's file path is empty; $$.modules.b/: a module path is lower-case identifiers separated by /", r#""load": "ok""#, r#""load": "ok", "modules": { "b/": "x", "a": "" }"#)
+        ("$$.modules.a: the module's file path is empty; $$.modules.main: the entry is the module main", r#""load": "ok""#, r#""load": "ok", "modules": { "main": "x", "a": "" }"#)
         ("$$.runs[0].script: a call has no script", r#""entry": "f""#, r#""entry": "f", "script": []"#)
         ("$$.runs[0].capabilities: a call has no capabilities", r#""entry": "f""#, r#""entry": "f", "capabilities": []"#)
         ("$$.runs[0].expect: a call completes or fails", FIRST_EXPECT, r#"{ "cancelled": true }"#)

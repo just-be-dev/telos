@@ -5,8 +5,8 @@
 /// an effect of the script that has the name of a prelude effect which an imported module uses:
 ///
 /// - `counters/local.Ask`, the module path the command resolves, which is always unambiguous,
-/// - `local.Ask`, the path's last segment, as diagnostics print it, when exactly one imported module with that
-///   last segment declares `Ask`, or
+/// - `local.Ask`, the module's name as an import gives it and as diagnostics print it, or the path's last segment, when
+///   exactly one imported module of that name declares `Ask`, or
 /// - for a grant, `Ask@counters/local`, the linked name itself.
 ///
 /// Nothing is granted implicitly: a plain `Ask` never selects an imported effect, and a last segment that names
@@ -25,8 +25,8 @@ fn written(linked: str) -> str { if parts(linked) is .Some(p) { p.0.clone() } el
 /// `linked` as a grant spells it: `Ask`, or `counters/local.Ask`.
 pub fn spell(linked: str) -> str { if parts(linked) is .Some(p) { "${p.1}.${p.0}" } else { linked.clone() } }
 
-/// Whether `module`, a path or its last segment, names the module `id`.
-fn names_module(module: str, id: str) -> bool { id == module || !module.contains("/") && id.ends_with("/$module") }
+/// Whether `module`, a path, its last segment or the name it gives, means the module `id`.
+fn names_module(module: str, id: str) -> bool { id == module || !module.contains("/") && (id.ends_with("/$module") || modules.short_name(id) == module) }
 
 /// Those of `declared` that `module.name` may mean: the one of that path, or else all with that last segment.
 fn imported(declared: Vec<str>, module: str, name: str) -> Vec<str> {
