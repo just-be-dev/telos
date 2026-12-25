@@ -9,9 +9,7 @@ fn written(text: str, o: Options) -> str {
     let program = check.compile(loaded.program, loaded.report)
     let m = rt.Machine.new()
     rt.load(mut m, program) catch { d => return d.message.clone() }
-    let out = compile(m, program, o) catch { d => return "refused: ${d.message}" }
-    assert out.starts_with(RUNTIME)
-    out[RUNTIME.len()..out.len()].clone()
+    own_code(m, program, o) catch { d => return "refused: ${d.message}" }
 }
 
 test "a function whose calls can't wait is a plain function" {
@@ -89,4 +87,28 @@ test "only a program that delegates tasks says what its frames may still read" {
     let out = written(text, Options {})
     assert out.contains("[$$s, n, answer, resolve, told, got, $$1, $$2]") && out.contains("r.l = [null, [1], [1], [2], [4]];")
     assert !written("fn main() {\n    Task.scope(fn { Task.Fork(fn { 1 }).Join })\n}\n", Options {}).contains("r.l = ")
+}
+
+/// Whether the runtime `text` declares `name`.
+fn declares(text: str, name: str) -> bool { text.contains("\nfunction $name(") || text.contains("\nclass $name {\nconstructor") }
+
+test "the runtime comes without the parts that a program can't use" {
+    let none = runtime_for("")
+    for name in ["Program", "Live", "begin", "drive"] { assert declares(none, name) || none.contains("\nclass $name ") }
+    for name in ["$$given", "taskScope", "switchTask", "startActor", "taskDelegate", "leaveBracket", "$$fixed", "$$join"] { assert !declares(none, name) }
+    // Asked for, and never made.
+    assert none.contains("\nclass Installation {}\n")
+    let handlers = runtime_for("$$given(")
+    assert declares(handlers, "Installation") && handlers.contains("case CLAUSE:") && !declares(handlers, "taskScope") && !none.contains("case CLAUSE:")
+    let tasks = runtime_for("$$b.scope")
+    assert declares(tasks, "switchTask") && !declares(tasks, "startActor") && !declares(tasks, "taskDelegate")
+    let actors = runtime_for("$$b.actor")
+    for name in ["startActor", "callActor", "switchTask", "Installation"] { assert declares(actors, name) }
+}
+
+test "a member of the runtime is there if the program has it" {
+    assert runtime_for("$$b.map").contains("\nmap: new Builtin") && !runtime_for("$$b.map").contains("\neach: new Builtin")
+    assert runtime_for("$$.lt(").contains("\nlt(a, b, site)") && !runtime_for("$$.lt(").contains("\ngt(a, b, site)")
+    // Names of the program's own are not the runtime's.
+    assert runtime_for("map(taskScope, startActor)") == runtime_for("")
 }

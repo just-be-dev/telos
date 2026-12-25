@@ -1333,7 +1333,9 @@ function drive() {
       place(M.frames);
       M.defect = e;
       if (!unwindsDefect(e)) {
+        //#if new Sched
         keepPrimary();
+        //#end
         return FAILED;
       }
       // A defect inside cleanup scopes unwinds them first.
@@ -1357,11 +1359,13 @@ function burst() {
       case RETURN: {
         const f = M.k;
         if (f === null) {
+          //#if new Sched
           if (M.sched !== null && M.sched.failing !== null) {
             const d = M.sched.failing;
             M.sched.failing = null;
             throw M.defects[d];
           }
+          //#end
           return M.cancelled ? CANCELLED : DONE;
         }
         if (isUnit(f)) enter(M.val, 0);
@@ -1381,7 +1385,8 @@ function burst() {
         break;
       default:
         if (!betweenTurns()) throw internal("the run has ended");
-        if (!switchTask() && !abandonTasks()) {
+        //#if new Sched
+        if (!switchTask() && !abandoned()) {
           if (M.sched.host.length > 0) return SUSPENDED;
           const dead = trap(
             "control",
@@ -1394,10 +1399,13 @@ function burst() {
           M.defects.push(dead);
           failTasks(M.defects.length - 1);
         }
+      //#end
     }
     if (M.pending !== null) {
       if (M.sched === null) return SUSPENDED;
+      //#if new Sched
       suspendTask();
+      //#end
     }
     if (M.paused || (M.trace !== null && M.trace.events.length > 0)) {
       M.paused = false;
@@ -1436,20 +1444,32 @@ function unwind() {
       }
       return enter(M.val, SIG_RAISE);
     }
+    //#if kind BRACKET
     if (f.kind === BRACKET) return leaveBracket({ kind: NX_FAIL, a: M.val, b: M.t_to });
+    //#end
+    //#if kind TASK_SCOPE
     if (f.kind === TASK_SCOPE) {
       pop();
       return closeTasks(f.scope, { kind: NX_FAIL, a: M.val, b: M.t_to });
     }
+    //#end
+    //#if kind ACTOR
     if (f.kind === ACTOR) return leaveActor({ kind: NX_FAIL, a: M.val, b: M.t_to });
+    //#end
+    //#if kind SETUP | kind REBIND | kind OWNER | kind PROMPT | kind CLAUSE | kind COMPLETION
     if (isHandling(f)) {
       if (unwindHandler(f)) return;
-    } else {
-      pop();
-      // An actor's setup failed on its owner task: the owner's exit.
-      if (f.kind === TASK_BASE) return exitTask($Err(M.val));
-      if ((f.kind === ACQUIRE || f.kind === RELEASE) && endMask()) return;
+      continue;
     }
+    //#end
+    pop();
+    //#if kind TASK_BASE
+    // An actor's setup failed on its owner task: the owner's exit.
+    if (f.kind === TASK_BASE) return exitTask($Err(M.val));
+    //#end
+    //#if kind ACQUIRE | kind RELEASE
+    if ((f.kind === ACQUIRE || f.kind === RELEASE) && endMask()) return;
+    //#end
   }
   throw internal("an expected error escaped its function");
 }
@@ -1466,10 +1486,13 @@ function leave() {
         return enter(M.t_val, 0);
       }
     }
+    //#if kind UNWOUND
     if (f.kind === UNWOUND && t === TR_DISCARD) {
       pop();
       return proceed(f.next);
     }
+    //#end
+    //#if kind TASK_SCOPE | kind ACTOR
     // A defect that waited here for tasks to end stays the outcome when a cancellation overtakes it.
     if (
       t === TR_CANCEL &&
@@ -1481,7 +1504,11 @@ function leave() {
         continue;
       }
     }
+    //#end
+    //#if kind BRACKET
     if (f.kind === BRACKET) return leaveBracket(going());
+    //#end
+    //#if kind TASK_SCOPE
     if (f.kind === TASK_SCOPE) {
       pop();
       // The child's failure is the scope's result, whatever the callback would have given.
@@ -1489,7 +1516,11 @@ function leave() {
         return closeTasks(f.scope, { kind: NX_VALUE, a: $U });
       return closeTasks(f.scope, going());
     }
+    //#end
+    //#if kind ACTOR
     if (f.kind === ACTOR) return leaveActor(going());
+    //#end
+    //#if kind TASK_BASE
     if (f.kind === TASK_BASE) {
       pop();
       if (t === TR_CANCEL) return endTask(EX_CANCELLED, $U);
@@ -1507,6 +1538,8 @@ function leave() {
         -1,
       );
     }
+    //#end
+    //#if kind RELEASE
     if (f.kind === RELEASE) {
       pop();
       // A transfer out of a release supersedes where the release was going, except a cancellation and the first defect.
@@ -1519,11 +1552,14 @@ function leave() {
       if (M.t_kind !== TR_DEFECT) endMask();
       continue;
     }
+    //#end
+    //#if kind ACQUIRE
     if (f.kind === ACQUIRE) {
       pop();
       if (t !== TR_DEFECT) endMask();
       continue;
     }
+    //#end
     if (f.kind === FUN && t === TR_RETURN && M.t_to === null) {
       pop();
       const v = M.t_val;
@@ -1532,14 +1568,18 @@ function leave() {
       if (f.capture === undefined) return enter(v, SIG_ERROR);
       return failWith(v);
     }
+    //#if kind BOUNDARY
     if (f.kind === BOUNDARY && t === TR_EXIT && f.id === M.t_id) {
       pop();
       return give(M.t_val);
     }
+    //#end
+    //#if kind SETUP | kind REBIND | kind OWNER | kind PROMPT | kind CLAUSE | kind COMPLETION
     if (isHandling(f)) {
-      if (abandon(f)) return;
+      if (abandonHandler(f)) return;
       continue;
     }
+    //#end
     pop();
   }
   const t = M.t_kind;
@@ -1651,11 +1691,14 @@ function $call(d, f, args, site, capture) {
   }
   if (f instanceof Ctor) return $ret(construct(f, args, site));
   if (f instanceof Builtin) return builtin(d, f, args, site, capture);
+  //#if new Def
   if (f instanceof Def) {
     if (args.length !== f.params)
       throw trap("arity-mismatch", `${f.name} expects ${f.params} configuration argument(s)`, site);
     return new Config(f, args);
   }
+  //#end
+  //#if new OpRef
   if (f instanceof OpRef) {
     const op = f.effect.ops[f.op];
     if (args.length !== op.n)
@@ -1667,7 +1710,10 @@ function $call(d, f, args, site, capture) {
     if (f.build) return new Request(f.effect, f.op, args);
     return ask(d, f.effect, f.op, f.target, args, site, capture);
   }
+  //#end
+  //#if new Resume
   if (f instanceof Resume) return wait(() => resumeKont(f, args, site, capture));
+  //#end
   throw trap("not-callable", `${show(f)} is not callable`, site);
 }
 /** Call `f` on the whole stack. */
@@ -1719,19 +1765,30 @@ function builtin(d, f, args, site, capture) {
     throw trap("arity-mismatch", `${f.name} expects ${f.n} argument(s), got ${args.length}`, site);
   const [a, b] = args;
   switch (f.what) {
+    //#if $b.each | $b.map
     case "each":
     case "map":
       if (!(a instanceof $List))
         throw trap("type-mismatch", `${f.name} expects a List, got ${show(a)}`, site);
       return eachOf(d, b, a.a, f.what === "map" ? [] : null);
+    //#end
+    //#if $fixedFn
     case "fixed":
       return $fixed(f.type, f.name, a, b, site);
+    //#end
+    //#if $b.filled
     case "filled":
       return $filled(a, b, site);
+    //#end
+    //#if $b.get
     case "get":
       return $get(a, b, site);
+    //#end
+    //#if $b.length
     case "length":
       return $length(a, site);
+    //#end
+    //#if $b.by
     case "by":
       if (!(a instanceof $Range) || !$isInt(b))
         throw trap(
@@ -1746,48 +1803,81 @@ function builtin(d, f, args, site, capture) {
           site,
         );
       return new $Stepped(a._0, a._1, b);
+    //#end
+    //#if $b.scalars
     case "scalars":
       if (typeof a !== "string")
         throw trap("type-mismatch", `String.scalars expects a String, got ${show(a)}`, site);
       return new $Scalars(a);
+    //#end
+    //#if $b.iterate_start
     case "iterate_start":
       return traversalStart(a, site);
+    //#end
+    //#if $b.iterate_step
     case "iterate_step":
       return traversalStep(a, b, site);
+    //#end
+    //#if $b.reverse_start
     case "reverse_start":
       return reverseStart(a, site);
+    //#end
+    //#if $b.reverse_step
     case "reverse_step":
       return reverseStep(a, b, site);
+    //#end
+    //#if $b.boundary
     case "boundary":
       return wait(() => {
         const id = ++M.boundaries;
         push({ kind: BOUNDARY, id });
         call(a, [new Builtin("exit", "exit", 1, id)], site, false);
       });
+    //#end
+    //#if $b.effect_perform | $b.perform
     case "perform":
       return wait(() => perform(a, site, capture, f.id));
+    //#end
+    //#if $b.bracket
     case "bracket":
       return wait(() => {
         push({ kind: ACQUIRE, release: b, body: args[2] });
         call(a, [], site, true);
       });
+    //#end
+    //#if Builtin exit
     case "exit":
       return wait(() => transfer(TR_EXIT, a, f.id));
+    //#end
+    //#if $b.caused_by
     case "caused_by":
       return $ret(a);
+    //#end
+    //#if $b.seconds
     case "seconds":
       if (!$isInt(a)) throw trap("type-mismatch", `seconds expects an Int, got ${show(a)}`, site);
       return a;
+    //#end
+    //#if $b.scope
     case "scope":
       return wait(() => taskScope(a, site));
+    //#end
+    //#if $b.fork | Builtin fork
     case "fork":
       return wait(() => taskFork(f.id, a, site));
+    //#end
+    //#if $b.delegate | Builtin delegate
     case "delegate":
       return taskDelegate(f.id, a, b, site);
+    //#end
+    //#if Builtin resolve
     case "resolve":
       return wait(() => resolveDelegated(f.id, a, site));
+    //#end
+    //#if $b.actor
     case "actor":
       return wait(() => startActor(a, b, site));
+    //#end
   }
   throw internal("an unknown builtin");
 }
@@ -1864,12 +1954,17 @@ function leaveBracket(next) {
 function resumeBuiltin(f) {
   const v = M.val;
   switch (f.kind) {
+    //#if kind EACH
     case EACH:
       if (f.out !== null) f.out.push(v);
       return each(f);
+    //#end
+    //#if kind BOUNDARY
     case BOUNDARY:
       pop();
       return;
+    //#end
+    //#if kind ACQUIRE
     case ACQUIRE: {
       pop();
       // A failed acquire runs neither use nor release.
@@ -1884,38 +1979,61 @@ function resumeBuiltin(f) {
       if (endMask()) return;
       return call(f.body, [resource], -1, true);
     }
+    //#end
+    //#if kind BRACKET
     case BRACKET:
       return leaveBracket({ kind: NX_VALUE, a: v });
+    //#end
+    //#if kind RELEASE
     case RELEASE:
       return released(f, v);
+    //#end
+    //#if kind UNWOUND
     case UNWOUND:
       pop();
       return proceed(f.next);
+    //#end
+    //#if kind ACTOR_CALL
     case ACTOR_CALL:
       pop();
       return giveChecked(v, f.capture);
+    //#end
+    //#if kind WAIT_MAP
     case WAIT_MAP:
       pop();
       return call(f.f, [v], -1, true);
+    //#end
+    //#if kind TASK_START
     case TASK_START:
       pop();
       return call(f.f, [], -1, true);
+    //#end
+    //#if kind TASK_BASE
     case TASK_BASE:
       pop();
       return exitTask(v);
+    //#end
+    //#if kind TASK_SCOPE
     case TASK_SCOPE:
       pop();
       return closeTasks(f.scope, f.closing ? f.next : { kind: NX_VALUE, a: v });
+    //#end
+    //#if kind ACTOR
     case ACTOR:
       return leaveActor({ kind: NX_VALUE, a: v });
+    //#end
+    //#if kind ACTOR_START
     case ACTOR_START:
       pop();
       push({ kind: SETUP, site: -1, body: null, service: f.service, def: configDef(f.config) });
       return runSetup(f.config);
+    //#end
+    //#if kind ACTOR_REPLY
     case ACTOR_REPLY:
       pop();
       if (f.to !== null && settleWait(f.to, { kind: W_VALUE, branch: 0, value: v })) flush();
       return serve(f.service);
+    //#end
   }
   throw internal(`a frame of kind ${f.kind} received a value`);
 }
@@ -1948,8 +2066,10 @@ class Effect {
     this.wait = wait;
   }
 }
-const $effect = (name, ops, includes, hostOnly, wait) =>
-  new Effect(name, ops, includes, hostOnly, wait);
+const $effect = (name, ops, includes, hostOnly) => new Effect(name, ops, includes, hostOnly, false);
+/** The prelude's `Wait`. */
+const $waitEffect = (name, ops, includes, hostOnly) =>
+  new Effect(name, ops, includes, hostOnly, true);
 const opNamed = (effect, name) => effect.ops.findIndex((o) => o.name === name);
 
 /** An `impl` or a `machine`: `clauses` holds the code for each operation. */
@@ -2267,7 +2387,9 @@ function installed(f, ready) {
   };
   push(p);
   M.prompt = p;
+  //#if kind ACTOR_START
   if (f.service !== undefined) return actorReady(f.service);
+  //#end
   fillSlots(inst, f.alias);
   enterBody(f.body, f.env, inst);
 }
@@ -2292,8 +2414,10 @@ const enterBody = (body, env, v) => settle(body(0, env, v), false, false);
 
 /** Select operation `name` of `v`, and perform it if it takes no arguments. `build`: describe it instead. */
 function $member(d, v0, name, build, site) {
+  //#if Builtin task | Builtin task scope | Builtin resolve
   if (v0 instanceof Builtin && ["task", "task scope", "resolve"].includes(v0.what))
     return taskMember(v0, name, site);
+  //#end
   const v = resolveDeferred(v0);
   let effect;
   let target = null;
@@ -2310,6 +2434,8 @@ function $member(d, v0, name, build, site) {
   if (effect.ops[op].n === 0 && !build) return ask(d, effect, op, target, [], site, true);
   return new OpRef(effect, op, target, build);
 }
+/** `tasks.Delegate` of a scope. */
+const $delegateMember = $member;
 /** A read of `name` that can be a field or an operation. */
 const $select = (d, v, name, site) =>
   isHandler(v) ? $member(d, v, name, false, site) : $field(v, name, site);
@@ -2322,6 +2448,7 @@ const $perform = (d, effect, op, args, site, capture) =>
  * JavaScript stack, above whoever asks, until something waits.
  */
 function ask(d, effect, op, target, args, site, capture) {
+  //#if new Installation
   let inst = null;
   let p = M.prompt;
   if (d < $D && M.trace === null) {
@@ -2334,33 +2461,36 @@ function ask(d, effect, op, target, args, site, capture) {
       } else inst = null;
     }
   }
-  if (inst === null) return wait(() => dispatch(effect, op, target, args, site, capture, null));
-  const { ctx, prompt, frames } = M;
-  const { def } = inst;
-  // A clause runs in the context outside its installation.
-  M.ctx = inst.outer;
-  if (p !== null) M.prompt = p.below;
-  let r;
-  try {
-    r = def.clauses[op](d + 3, inst, ...args, { inst, op, site });
-    if (def.machine && r !== $S) {
-      const t = transition(inst, op, r);
-      inst.state = t[0];
-      r = t[1];
+  if (inst !== null) {
+    const { ctx, prompt, frames } = M;
+    const { def } = inst;
+    // A clause runs in the context outside its installation.
+    M.ctx = inst.outer;
+    if (p !== null) M.prompt = p.below;
+    let r;
+    try {
+      r = def.clauses[op](d + 3, inst, ...args, { inst, op, site });
+      if (def.machine && r !== $S) {
+        const t = transition(inst, op, r);
+        inst.state = t[0];
+        r = t[1];
+      }
+    } catch (e) {
+      M.ctx = ctx;
+      M.prompt = prompt;
+      frames.push(new Answering(inst, p, op, args, site, capture));
+      throw e;
     }
-  } catch (e) {
     M.ctx = ctx;
     M.prompt = prompt;
-    frames.push(new Answering(inst, p, op, args, site, capture));
-    throw e;
+    if (r === $S) return later(new Answering(inst, p, op, args, site, capture));
+    if (capture || typeof r !== "object" || !$isErr(r)) return r;
+    M.sig = SIG_RAISE;
+    M.val = r;
+    return $S;
   }
-  M.ctx = ctx;
-  M.prompt = prompt;
-  if (r === $S) return later(new Answering(inst, p, op, args, site, capture));
-  if (capture || typeof r !== "object" || !$isErr(r)) return r;
-  M.sig = SIG_RAISE;
-  M.val = r;
-  return $S;
+  //#end
+  return wait(() => dispatch(effect, op, target, args, site, capture, null));
 }
 
 function describe(effect, op, args) {
@@ -2378,6 +2508,7 @@ function dispatch(effect, op, target, args, site, capture, slot) {
     M.mode = STOPPED;
     return;
   }
+  //#if new Installation
   // A request of an included interface: the same operation, by name.
   const { def } = inst;
   if (def.effect !== effect && def.effect.name !== effect.name) {
@@ -2397,10 +2528,12 @@ function dispatch(effect, op, target, args, site, capture, slot) {
       );
     throw trap("inactive-installation", `Installation of ${def.name} is no longer active`, site);
   }
+  //#if kind ACTOR
   if (inst.calls !== null) {
     if (M.trace !== null) M.trace.asked = traceOp(effect, op, args, def, true);
     return callActor(inst.calls, effect, op, args, site, capture);
   }
+  //#end
   let p = M.prompt;
   while (p !== null && p.inst !== inst) p = p.below;
   // A forked task's stack holds no prompt of the installations it inherited: their clauses run in place, as those
@@ -2414,6 +2547,7 @@ function dispatch(effect, op, target, args, site, capture, slot) {
   }
   const f = openClause(inst, p, op, args, site, capture);
   settle(def.clauses[op](0, inst, ...args, f), false, false);
+  //#end
 }
 function inOwnClause(inst) {
   for (let f = M.k; f !== null; f = f.b) if (f.kind === CLAUSE && f.inst === inst) return true;
@@ -2701,14 +2835,21 @@ function dropTop() {
 function resumeHandler(f) {
   const v = M.val;
   switch (f.kind) {
+    //#if kind SETUP
     case SETUP:
       return installed(f, v);
+    //#end
+    //#if kind REBIND
     case REBIND:
       M.ctx = f.ctx;
       pop();
       return;
+    //#end
+    //#if kind OWNER
     case OWNER:
       return dropTop();
+    //#end
+    //#if kind PROMPT
     case PROMPT: {
       M.ctx = f.ctx;
       dropTop();
@@ -2718,9 +2859,13 @@ function resumeHandler(f) {
       push({ kind: COMPLETION, capture: f.capture });
       return settle(def.done(0, env, v), false, false);
     }
+    //#end
+    //#if kind COMPLETION
     case COMPLETION:
       pop();
       return giveChecked(v, f.capture);
+    //#end
+    //#if kind CLAUSE
     case CLAUSE: {
       const span = M.trace === null ? 0 : clauseSpan(f);
       pop();
@@ -2741,15 +2886,18 @@ function resumeHandler(f) {
         traceEnd(span, "abandoned");
         M.trace.span = f.around;
       }
+      //#if new Resume
       if (left !== null) {
         if (needsCleanup(left))
           return discard(left, { kind: NX_GIVE, a: v, b: f.capture, c: f.ctx });
         if (M.trace !== null) traceDropped(left);
         dropKont(left);
       }
+      //#end
       M.ctx = f.ctx;
       return giveChecked(v, f.capture);
     }
+    //#end
   }
 }
 
@@ -2760,7 +2908,7 @@ function leavePrompt(f) {
 }
 
 /** The handler frame `f` on top is left by the control transfer. `true`: a continuation it held is discarded first. */
-function abandon(f) {
+function abandonHandler(f) {
   if (f.kind === REBIND) M.ctx = f.ctx;
   else if (f.kind === PROMPT) leavePrompt(f);
   else if (f.kind === CLAUSE) {
@@ -2876,7 +3024,9 @@ function perform(request, site, capture, slot) {
       site,
     );
   const { effect, op, args } = request;
+  //#if $waitEffect
   if (effect.wait && op >= WAIT_CHOOSE) return invokeWait(request, site);
+  //#end
   dispatch(effect, op, null, args, site, capture, slot);
 }
 
@@ -3030,7 +3180,9 @@ function requestCancel(root, now = false) {
   while (work.length > 0) {
     const task = work.pop();
     const atOnce = now && task === root;
+    //#if $b.delegate | Builtin delegate
     if (task.state === TS_DELEGATED) resolveTask(task, EX_CANCELLED, $U);
+    //#end
     if (task.state >= TS_DONE || (task.cancel !== CN_NONE && !atOnce)) continue;
     task.cancel = CN_REQUESTED;
     if (!atOnce && masks(stackOf(task))) {
@@ -3186,6 +3338,14 @@ function resolveTask(task, exit, value) {
   task.joiners = [];
   M.sched.delegated.delete(task);
   for (const [d, branch] of joiners) settleWait(d, { kind: W_JOINED, branch, value, exit });
+}
+/** Whether somebody waited for a task that nobody can resolve any more, and goes on now. */
+function abandoned() {
+  let any = false;
+  //#if $b.delegate | Builtin delegate
+  any = abandonTasks();
+  //#end
+  return any;
 }
 /**
  * No task can run: answer who waits for a task that nobody else can resolve any more. False: there is none.
@@ -3405,20 +3565,29 @@ function switchTask() {
     case W_VALUE:
       forgetWaits(task);
       if (M.trace !== null) traceAsked(w.value);
-      if (top !== null && top.kind === WAIT) wakeWait(top, w.branch, w.value);
-      else if (M.pending !== null) answer(w.value);
+      //#if kind WAIT
+      if (top !== null && top.kind === WAIT) {
+        wakeWait(top, w.branch, w.value);
+        break;
+      }
+      //#end
+      if (M.pending !== null) answer(w.value);
       // An actor's reply.
       else give(w.value);
       break;
     case W_RECEIVED:
     case W_JOINED:
+      //#if kind ACTOR
       if (
         top !== null &&
         (top.kind === ACTOR_SERVE || (top.kind === ACTOR && top.phase === PH_STARTING))
-      )
+      ) {
         wakeActor(w);
-      else if (w.kind === W_JOINED) joined(w, -1);
-      else throw internal("unexpected mailbox delivery");
+        break;
+      }
+      //#end
+      if (w.kind !== W_JOINED) throw internal("unexpected mailbox delivery");
+      joined(w, -1);
       break;
     case W_SETTLED:
       give($U);
@@ -3550,8 +3719,10 @@ function forkedFiber(start) {
 function taskMember(v, name, site) {
   if (v.what === "task" && name === "Join") return wait(() => joinTask(v.id, site));
   if (v.what === "task scope" && name === "Fork") return new Builtin("fork", "Task.Fork", 1, v.id);
+  //#if $delegateMember
   if (v.what === "task scope" && name === "#Delegate")
     return new Builtin("delegate", "Task.Delegate", 2, v.id);
+  //#end
   if (v.what === "resolve" && name === "Waiting") return v.id.state === TS_DELEGATED;
   throw trap("unknown-operation", `A ${v.name} has no member ${name}`, site);
 }
@@ -4721,6 +4892,7 @@ class Live {
 
 function answerRequest(id, v) {
   if (M.sched === null) return answer(v);
+  //#if new Sched
   const s = M.sched;
   const w = s.host.find((x) => x.id === id);
   if (w === undefined) return;
@@ -4728,6 +4900,7 @@ function answerRequest(id, v) {
   for (const x of s.host) if (x.decision === w.decision && x !== w) s.withdrawn.push(x.id);
   s.host = s.host.filter((x) => x.decision !== w.decision);
   s.inbox.push({ decision: w.decision, branch: w.branch, value: v });
+  //#end
 }
 /**
  * Cancel the run at request `id`. False: the request stays, for an acquire, a release or an actor that may still serve
@@ -4744,6 +4917,7 @@ function cancelRequest(id, failed) {
     transfer(TR_CANCEL, $U, 0);
     return true;
   }
+  //#if new Sched
   const w = M.sched.host.find((x) => x.id === id);
   if (w === undefined) return false;
   const { task } = w.decision;
@@ -4753,6 +4927,7 @@ function cancelRequest(id, failed) {
   if (masks(task.fiber.k)) return false;
   for (let { scope } = task; scope !== null; { scope } = scope.owner)
     if (scope.masked) return false;
+  //#end
   return true;
 }
 /**
@@ -4788,31 +4963,39 @@ function giveUp(asker) {
 }
 /** Cancel a run that is busy, between two steps. False: not here, so go on and try again. */
 function interrupt() {
+  //#if new Sched
   const cancelled = { decision: null };
   if (M.sched !== null && M.sched.host.some((w) => masks(w.decision.task.fiber.k))) return false;
   if (betweenTurns()) {
     M.sched.inbox.push(cancelled);
     return true;
   }
+  //#end
   if (M.mode !== RUN && M.mode !== RETURN) return false;
+  //#if new Sched
   if (M.sched !== null) {
     const task = M.sched.current;
     requestCancel(M.sched.root);
     flush();
     if (takeCancellation(task)) cancelCurrent(task);
-  } else if (masks(M.k)) M.cancel_requested = true;
+    return true;
+  }
+  //#end
+  if (masks(M.k)) M.cancel_requested = true;
   else transfer(TR_CANCEL, $U, 0);
   return true;
 }
 /** End the run with the defect `d` for request `id`, which the host does not serve. */
 function refuseRequest(id, d) {
   M.defects.push(d);
+  //#if new Sched
   if (M.sched !== null) {
     const w = M.sched.host.find((x) => x.id === id);
     if (w !== undefined) giveUp(w.decision.task);
     M.sched.host = M.sched.host.filter((x) => x.id !== id);
     return failTasks(M.defects.length - 1);
   }
+  //#end
   if (M.trace !== null) traceUnasked(TO_DEFECT, d.code);
   M.pending = null;
   transfer(TR_DEFECT, $U, M.defects.length - 1);
