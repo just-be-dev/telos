@@ -315,3 +315,17 @@ a.telos: 0 passed, 1 failed, 0 skipped, 1 total
 """
     }
 }
+
+test "a host and a grant name an effect alike" {
+    let util = "pub effect Log = Say(text: String) -> Int\npub fn hi() -> Int requires Log { Log.Say(\"x\") }\n"
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("d/a/b/util.telos", util)?
+        put("d/m.telos", "import a/b/util\nfn main() -> Int { util.hi() }\n")?
+        for name in ["a/b/util.Log", "util.Log"] {
+            assert printed(["inspect", "--host", "h=$name", "d/m.telos"]) == "0 main   h\n"
+            assert told(["run", "--grant", name.clone(), "d/m.telos"]).starts_with("5 ")
+        }
+        assert printed(["inspect", "--host", "h=b/util.Log", "d/m.telos"]) == "1 d/m.telos: note: host h provides b/util.Log, which this program does not declare\nmain   nowhere: h has no a/b/util.Log\n"
+        assert told(["run", "--grant", "b/util.Log", "d/m.telos"]).starts_with("64 ")
+    }
+}

@@ -25,9 +25,6 @@ pub fn parse(value: str, already: Vec<Named>) -> Named fails { telos.front.Stop 
     Named { name: name.clone(), effects }
 }
 
-/// `effect` (a linked name) as `--grant` spells it: `Ask`, or `counters/local.Ask`.
-pub fn spell(effect: str) -> str { if (try effect.find("@")) is .Ok(at) { "${effect[at + 1..effect.len()]}.${effect[0..at]}" } else { effect.clone() } }
-
 /// What a spelling names among the effects of a program.
 enum Found {
     Effect(str)
@@ -37,22 +34,15 @@ enum Found {
     Unclear(str)
 }
 
-/// The linked name of the effect `spelling` names, by the rules of `--grant` (crates/telos-cli/src/grants.rs):
+/// The linked name of the effect `spelling` names, by the rules of `--grant` (cli/grants.blood):
 /// `Ask` for the program's own, `counters/local.Ask`, `local.Ask` or `Ask@counters/local` for an imported one.
 fn find(declared: Vec<str>, spelling: str) -> Found {
     if check.list_has(declared, spelling) { return .Effect(spelling.clone()) }
     if spelling.contains("@") { return .Undeclared }
     let dot = (try spelling.rfind(".")).ok()
-    let module: str = if dot is .Some(i) { spelling[0..i].clone() } else { "" }
-    let name: str = if dot is .Some(i) { spelling[i + 1..spelling.len()].clone() } else { spelling.clone() }
-    let imported: Vec<str> = []
-    for d in declared {
-        if !d.starts_with("$name@") { continue }
-        if dot.is_some() && d == "$name@$module" { return .Effect(d.clone()) }
-        if dot.is_none() || d.ends_with("/$module") || modules.short_name(d[name.len() + 1..d.len()]) == module { imported.push(d.clone()) }
-    }
+    let imported = if dot is .Some(i) { telos.exec.imported(declared, spelling[0..i], spelling[i + 1..spelling.len()]) } else { [d.clone() for d in declared if d.starts_with("$spelling@")] }
     if imported.is_empty() { return .Undeclared }
-    let full = std.text.join([spell(d) for d in imported], " or ")
+    let full = std.text.join([telos.exec.spell(d) for d in imported], " or ")
     if dot.is_none() { return .Unclear("$spelling is not an effect of the program itself; an imported effect is named $full") }
     if imported.len() == 1 { .Effect(imported[0].clone()) } else { .Unclear("$spelling is ambiguous: it could be $full; write the module path") }
 }
@@ -83,7 +73,7 @@ fn resolve(declared: Vec<str>, named: Vec<Named>) -> Resolved fails { telos.fron
 fn line(p: contract.Placement) -> str {
     if !p.fits.is_empty() { return std.text.join(p.fits, ", ") }
     let missing: Vec<str> = []
-    for l in p.lacks { missing.push("${l.host} has no ${std.text.join([spell(e) for e in l.effects], " or ")}") }
+    for l in p.lacks { missing.push("${l.host} has no ${std.text.join([telos.exec.spell(e) for e in l.effects], " or ")}") }
     "nowhere: ${std.text.join(missing, ", ")}"
 }
 
