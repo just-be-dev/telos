@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Check the programs of differences/checker/, on which Blood answers otherwise than Rust did, on purpose.
 
-    blood build telos.main -o out/telos && blood build telos.run.main -o out/telos-run
+    blood build telos.main -o out/telos
     python3 tools/check_differences.py [--update] [NAME...]
 
 `NAME.expected` holds what Blood prints for `NAME.telos`: for each command, a line `$ check`,
-`$ verdict` (`check` without the types) or `$ run`, the output and `[exit N]`. `run` calls `main`; its value is shown as `telos run` prints it. It fails too
-when differences/checker.md does not name the program. `--update` writes the files.
+`$ verdict` (`check` without the types) or `$ run`, the output and `[exit N]`. It fails too when differences/checker.md does not name the program. `--update` writes the files.
 """
-import argparse, glob, json, os, re, resource, subprocess, sys
+import argparse, glob, os, re, resource, subprocess, sys
 
 # Both in Rust's words: differences/messages.md.
 os.environ["TELOS_AS_RUST"] = "1"
@@ -19,7 +18,7 @@ DIR = os.path.join(BLOOD, "differences/checker")
 COMMANDS = {
     "check": [BLOOD + "/out/telos", "check", "--types"],
     "verdict": [BLOOD + "/out/telos", "check"],
-    "run": [BLOOD + "/out/telos-run"],
+    "run": [BLOOD + "/out/telos", "run"],
 }
 
 
@@ -31,14 +30,8 @@ def limit():
 
 def output(command, name):
     try:
-        call = b'{"call": "main", "args": []}\n'
-        r = subprocess.run([*command, name + ".telos"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, input=call, cwd=DIR, timeout=20, preexec_fn=limit)
-        text = r.stdout.decode(errors="replace")
-        # The event of tools/RUN-PROTOCOL.md.
-        event = json.loads(text) if text.startswith("{") else {}
-        if "refused" in event: text = event["refused"].rstrip("\n") + "\n"
-        if "display" in event: text = event["display"] + "\n"
-        return text + f"[exit {r.returncode}]\n"
+        r = subprocess.run([*command, name + ".telos"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=DIR, timeout=20, preexec_fn=limit)
+        return r.stdout.decode(errors="replace") + f"[exit {r.returncode}]\n"
     except subprocess.TimeoutExpired:
         return "[timeout]\n"
 

@@ -1,6 +1,6 @@
 # Notes on the runtime port (crates/telos-runtime to blood/runtime)
 
-Entry `telos.run.main` in cli/run.blood; protocol tools/RUN-PROTOCOL.md. Blood 0.0.19.
+Blood 0.0.19.
 Everything the Rust runtime does for a checked artifact is ported, tasks and actors included, on one engine.
 
 ## The engine
@@ -48,8 +48,8 @@ collected by copying (heap.blood). Consequences:
 - **Frames** are linked heap objects. Capturing or resuming a continuation relinks its two ends;
   popping the newest frame gives its words back, so ordinary evaluation runs like a stack.
 - **Collection** runs only between transitions, when no Blood local holds a word. The compiler
-  does not check that rule. `TELOS_COLLECT=always` collects after every transition and is how
-  it was tested.
+  does not check that rule. `Program.collect_always` collects after every transition and is how
+  it is tested.
 - **`Rc::make_mut`** (in-place `xs[i] = v`) becomes a token shared by a `mut` variable and the list it last wrote.
   Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
   parameter does not end it (scope.blood, `is_lent`).
@@ -152,7 +152,7 @@ interpreter still does.
 ## Checks
 
 Against telos-run-ref (Rust) before the Rust command was removed; `fuzz-run.py`, `load-errors.py`, `fuzz_integers.py` and every
-`gen-*.py` but `gen-tasks.py` went with it and are at d20b3f1. Comparing code, message, span and displayed value. `gc`: also with
+`gen-*.py` but `gen-tasks.py` went with it and are at d20b3f1. `telos-run` and `conformance.py` are at 66c7cd5a. Comparing code, message, span and displayed value. `gc`: also with
 `TELOS_COLLECT=always`, which collects before every allocation and after every transition.
 
 | command | result |

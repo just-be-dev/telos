@@ -39,7 +39,6 @@ their evidence and their tails: `tools/parity_compile.py` compared them through 
     python3 tools/parity_compile.py --inspect        # the host contract of `telos inspect`
     python3 tools/fuzz_check.py --artifacts --completions 0.5 --count 3000 FILE...   # mutated programs
     python3 tools/fuzz_complete.py --count 1500      # programs generated for completions (§8.3.2)
-    python3 -I tools/conformance.py --source --bin out/telos-run                     # runs, from source
 
 `tools/bench_check.py` times both checkers.
 

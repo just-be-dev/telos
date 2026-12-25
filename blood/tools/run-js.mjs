@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs a program that `telos compile --js` made, as `telos-run` runs an artifact: commands come on stdin and events go
-// to stdout, a JSON line each (tools/RUN-PROTOCOL.md, golden/session.blood).
+// Runs a program that `telos compile --js` made, as cli/run.blood runs an artifact: commands come on stdin and events
+// go to stdout, a JSON line each (tools/RUN-PROTOCOL.md, golden/session.blood).
 //   run-js.mjs MODULE.mjs
 //   run-js.mjs --batch FILE    the commands of many programs at once: FILE holds [{module, commands}], and the events of
 //                              each are a line of stdout. tools/check_js.py uses it.
@@ -98,7 +98,6 @@ export function session(m) {
       id = program.start(c.call, args, { capabilities: c.grant });
       return step();
     }
-    if (c.signature !== undefined) return { signature: program.signature(c.signature) };
     if (c.reuse !== undefined) {
       if (c.reuse === "cancel") program.execution(id).cancel(used);
       else program.execution(id).complete(used, into(c.resume));
