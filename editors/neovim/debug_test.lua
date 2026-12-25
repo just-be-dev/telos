@@ -86,6 +86,11 @@ press("c")
 at(13, "returns 120")
 press("c")
 assert(vim.wait(5000, function() return panel():find("The run is over", 1, true) end, 10), panel())
+told = {}
+press("e")
+press("p")
+local over = "The run is over. r starts it again."
+assert(vim.deep_equal(told, { over, over }), vim.inspect(told))
 press("q")
 assert(#vim.api.nvim_list_wins() == 1 and #vim.api.nvim_buf_get_extmarks(0, here, 0, -1, {}) == 0, "the panel stays")
 

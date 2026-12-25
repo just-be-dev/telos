@@ -24,6 +24,8 @@ local function tell(text, level)
   vim.notify(text, level or vim.log.levels.INFO, { title = "Telos" })
 end
 
+local OVER = "The run is over. r starts it again."
+
 -- Breakpoints --------------------------------------------------------------------------------------------------------
 
 ---The lines with a breakpoint in a buffer. They move with the text.
@@ -238,7 +240,7 @@ function Session:clear()
 end
 
 function Session:move(command)
-  if self.over then return tell("The run is over. r starts it again.") end
+  if self.over then return tell(OVER) end
   if self.running then return tell("The run goes on. p pauses it.") end
   if self.question and command ~= "stepBack" and command ~= "reverseContinue" then return self:ask() end
   self.running = true
@@ -399,9 +401,13 @@ function Session:open_panel()
   for lhs, command in pairs({ n = "next", s = "stepIn", o = "stepOut", c = "continue", N = "stepBack", C = "reverseContinue" }) do
     key(lhs, command, function() self:move(command) end)
   end
-  key("p", "pause", function() self:request("pause", { threadId = self.thread or 1 }) end)
+  key("p", "pause", function()
+    if self.over then return tell(OVER) end
+    self:request("pause", { threadId = self.thread or 1 })
+  end)
   key("a", "answer what the run asks", function() self:ask() end)
   key("e", "ask for a value, or type help", function()
+    if self.over then return tell(OVER) end
     vim.ui.input({ prompt = "telos> " }, function(text)
       if text and text ~= "" then self:evaluate(text) end
     end)
