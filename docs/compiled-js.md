@@ -7,7 +7,11 @@ nothing, and there's no WebAssembly in it.
 ```sh
 telos compile --js app.telos                 # writes app.js
 telos compile --js -o app.mjs app.telosc     # from an artifact
+telos compile --js --entry main app.telos    # only main, and what it uses
 ```
+
+With `--entry` (you can repeat it) a host can only call those functions, and everything they don't use is left out. The
+module doesn't name its artifact then, so [durable runs](#durable-runs) need a `source` of yours.
 
 It goes through the same checker and the same load as `telos run`, and takes the same programs. A compiled program gives
 the same answers, asks its host for the same operations in the same order, and fails with the same codes and messages.
