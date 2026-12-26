@@ -9,7 +9,8 @@
 // loaded every step answers with that error: there is no other compiler.
 import type { CompiledModule } from "../src/compiled.ts";
 import { ReplEngine, type Definition, type Outcome } from "./engine.ts";
-import type { FromWorker, ToWorker } from "./protocol.ts";
+import type { ToWorker } from "./protocol.ts";
+import type { Reply } from "./schema.ts";
 
 /** Set by repl/build.ts: the module's file name (beside worker.js) and its SHA-256. */
 declare const TELOS_WASM_FILE: string;
@@ -47,7 +48,7 @@ const engine = loadEngine();
 // Definitions the page restored, so a failed load does not make the page forget them.
 let restored: ReadonlyArray<Definition> = [];
 
-const reply = (message: FromWorker): void => self.postMessage(message, {});
+const reply = (message: Reply): void => self.postMessage(message, {});
 
 const unavailable = (error: unknown): Outcome => ({
   type: "error",
