@@ -65,11 +65,12 @@ fn publish_report(topic: String)
     -> Result<String?, ModelError | PublishError> requires { Model, Approval, Reports }
 {
     let text = Model.Draft(topic)!
-    Approval.Wait(text) ? {
-        let url = Reports.Publish(text)!
-        Some(url)
-    } ?? {
-        None
+    match {
+        Approval.Wait(text) => {
+            let url = Reports.Publish(text)!
+            Some(url)
+        }
+        _ => None
     }
 }
 ```

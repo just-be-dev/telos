@@ -59,10 +59,9 @@ impl Flipping for Toggle {
 }
 
 impl Flags for Codec<Bool> {
-    encode(value) => value ? {
-        Text("on")
-    } ?? {
-        Text("off")
+    encode(value) => match {
+        value => Text("on")
+        _ => Text("off")
     }
     decode(value) => match value {
         Text("on") => Ok(true)

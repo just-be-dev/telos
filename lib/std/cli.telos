@@ -347,19 +347,22 @@ fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, Usage
     let total = list.length(args)
     while index < total {
         let arg = args[index]
-        literal ? {
-            state = positional(state, arg)
-            index = index + 1
-        } ?? {
-            match read(state, args, index) {
-                Continue(next, used) => {
-                    state = next
-                    index = index + used
-                }
-                Finish(resolved) => return resolved
-                Wrong(message, at) => return usage_error(at, message)
+        match {
+            literal => {
+                state = positional(state, arg)
+                index = index + 1
             }
-            literal = arg == "--"
+            _ => {
+                match read(state, args, index) {
+                    Continue(next, used) => {
+                        state = next
+                        index = index + used
+                    }
+                    Finish(resolved) => return resolved
+                    Wrong(message, at) => return usage_error(at, message)
+                }
+                literal = arg == "--"
+            }
         }
     }
     finish(state)
@@ -512,7 +515,7 @@ fn help_text<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> String
         lines = [..lines, "", "Arguments:", ..table(list.map(positionals, argument_row))]
     }
     mut rows = [..list.map(scope, option_row), ("-h, --help", "Print help")]
-    info.version == "" ? () ?? {
+    info.version != "" ? {
         rows = [..rows, ("    --version", "Print version")]
     }
     lines = [..lines, "", "Options:", ..table(rows)]
@@ -618,12 +621,13 @@ fn table(rows: List<(String, String)>) -> List<String> {
 fn read<A>(state: State<A>, args: List<String>, index: Int) -> Step<A> {
     let arg = args[index]
     let next = list.get(args, index + 1)
-    arg == "--" ? Continue(state, 1) ?? {
-        string.starts_with(arg, "--") ? long_option(state, string.drop(arg, 2), next) ?? {
-            string.starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? {
-                short_options(state, string.drop(arg, 1), next)
-            } ?? read_word(state, arg)
+    match {
+        arg == "--" => Continue(state, 1)
+        string.starts_with(arg, "--") => long_option(state, string.drop(arg, 2), next)
+        string.starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false => {
+            short_options(state, string.drop(arg, 1), next)
         }
+        _ => read_word(state, arg)
     }
 }
 
@@ -633,27 +637,27 @@ fn long_option<A>(state: State<A>, body: String, next: String?) -> Step<A> {
         Some((name, value)) => (name, Some(value))
         None => (body, None)
     }
-    name == "help" ? Finish(HelpText(help_text(state.current, state.path, state.scope))) ?? {
-        name == "version" && info_of(state.current).version != "" && list.length(state.path) == 1 ? {
+    match {
+        name == "help" => Finish(HelpText(help_text(state.current, state.path, state.scope)))
+        name == "version" && info_of(state.current).version != "" && list.length(state.path) == 1 => {
             let info = info_of(state.current)
             Finish(VersionText("{info.name} {info.version}\n"))
-        } ?? {
-            match long_param(state.scope, name) {
-                None => {
-                    let hint = suggest_among(name, "--", list.map(state.scope, fn(p: Param) { p.name }))
-                    Wrong("unexpected option '--{name}'{hint}", state)
+        }
+        _ => match long_param(state.scope, name) {
+            None => {
+                let hint = suggest_among(name, "--", list.map(state.scope, fn(p: Param) { p.name }))
+                Wrong("unexpected option '--{name}'{hint}", state)
+            }
+            Some(p) => match p.kind {
+                Switch => match inline {
+                    Some(_) => Wrong("the flag '--{name}' does not take a value", state)
+                    None => record(state, p, "", 1)
                 }
-                Some(p) => match p.kind {
-                    Switch => match inline {
-                        Some(_) => Wrong("the flag '--{name}' does not take a value", state)
-                        None => record(state, p, "", 1)
-                    }
-                    _ => match inline {
-                        Some(value) => record(state, p, value, 1)
-                        None => match value_after(next) {
-                            Some(value) => record(state, p, value, 2)
-                            None => Wrong("the option '--{name} <{p.value_name}>' needs a value", state)
-                        }
+                _ => match inline {
+                    Some(value) => record(state, p, value, 1)
+                    None => match value_after(next) {
+                        Some(value) => record(state, p, value, 2)
+                        None => Wrong("the option '--{name} <{p.value_name}>' needs a value", state)
                     }
                 }
             }
@@ -668,10 +672,9 @@ fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
     for letter in scalars(body) {
         i = i + 1
         match short_param(current.scope, letter) {
-            None => return letter == "h" ? {
-                Finish(HelpText(help_text(current.current, current.path, current.scope)))
-            } ?? {
-                Wrong("unexpected option '-{letter}'", current)
+            None => return match {
+                letter == "h" => Finish(HelpText(help_text(current.current, current.path, current.scope)))
+                _ => Wrong("unexpected option '-{letter}'", current)
             }
             Some(p) => match p.kind {
                 Switch => match record(current, p, "", 1) {
@@ -721,10 +724,11 @@ fn positional<A>(state: State<A>, arg: String) -> State<A> {
 
 // Converts `raw` for `p` and records it; `used` is how many arguments it took.
 fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
-    p.repeated == false && p.role == Named && count_named(state.values, p.name) > 0 ? {
-        Wrong("the option '--{p.name}' was supplied more than once", state)
-    } ?? {
-        match convert(p, raw) {
+    match {
+        p.repeated == false && p.role == Named && count_named(state.values, p.name) > 0 => {
+            Wrong("the option '--{p.name}' was supplied more than once", state)
+        }
+        _ => match convert(p, raw) {
             Ok(value) => {
                 mut next = state
                 next.values = [..state.values, { name: p.name, value }]
@@ -748,10 +752,13 @@ fn convert(p: Param, raw: String) -> Result<Value, ConversionFailed> {
                 Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected a whole number"))
             }
         }
-        Choice(words) => list_has(words, raw) ? Ok(Word(raw)) ?? {
-            let shown = label(p)
-            let listed = string.join(words, ", ")
-            Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
+        Choice(words) => match {
+            list_has(words, raw) => Ok(Word(raw))
+            _ => {
+                let shown = label(p)
+                let listed = string.join(words, ", ")
+                Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
+            }
         }
     }
 }
@@ -774,15 +781,19 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
             let supplied = state.positionals
             let total = list.length(supplied)
             for p in list_positionals(state.current) {
-                p.role == Rest ? {
-                    for raw in iterate.drop(supplied, index) {
-                        current = keep(current, p, raw)!
+                match {
+                    p.role == Rest => {
+                        for raw in iterate.drop(supplied, index) {
+                            current = keep(current, p, raw)!
+                        }
+                        index = total
                     }
-                    index = total
-                } ?? index < total ? {
-                    current = keep(current, p, supplied[index])!
-                    index = index + 1
-                } ?? ()
+                    index < total => {
+                        current = keep(current, p, supplied[index])!
+                        index = index + 1
+                    }
+                    _ => ()
+                }
             }
             index < total ? {
                 let extra = supplied[index]
@@ -795,11 +806,14 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
                         Some(raw) => {
                             current = keep(current, p, raw)!
                         }
-                        None => p.required ? {
-                            let shown = label(p)
-                            let what = p.role == Named ? "option" ?? "argument"
-                            return usage_error(current, "the {what} '{shown}' is required")
-                        } ?? ()
+                        None => match {
+                            p.required => {
+                                let shown = label(p)
+                                let what = p.role == Named ? "option" ?? "argument"
+                                return usage_error(current, "the {what} '{shown}' is required")
+                            }
+                            _ => ()
+                        }
                     }
                 }
             }
@@ -866,7 +880,7 @@ fn merge(outer: List<Param>, inner: List<Param>) -> List<Param> {
     mut kept: List<Param> = []
     for p in outer {
         let shadowed = long_param(inner, p.name) != None || (p.short != "" && short_param(inner, p.short) != None)
-        shadowed ? () ?? {
+        shadowed == false ? {
             kept = [..kept, p]
         }
     }

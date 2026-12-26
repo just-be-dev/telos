@@ -24,10 +24,9 @@ let b = later() // Draw again.
 
 ```telos
 fn sum(n: Int, acc: Int) -> Int {
-    n == 0 ? {
-        acc
-    } ?? {
-        sum(n - 1, acc + n)
+    match {
+        n == 0 => acc
+        _ => sum(n - 1, acc + n)
     }
 }
 ```

@@ -18,10 +18,9 @@ impl Counting(start: Int) for Counter {
 error Negative(n: Int)
 
 fn checked(n: Int) -> Result<Int, Negative> {
-    n < 0 ? {
-        Err(Negative(n))
-    } ?? {
-        Ok(n)
+    match {
+        n < 0 => Err(Negative(n))
+        _ => Ok(n)
     }
 }
 
@@ -101,10 +100,9 @@ fn test_map_failing_callback() {
 // expect: (Some(2), None, None)
 fn test_and_then() {
     let half = fn(n: Int) {
-        n % 2 == 0 ? {
-            Some(n / 2)
-        } ?? {
-            None
+        match {
+            n % 2 == 0 => Some(n / 2)
+            _ => None
         }
     }
     (option.and_then(Some(4), half), option.and_then(Some(3), half), option.and_then(None, half))
@@ -168,10 +166,9 @@ fn test_values() {
 // expect: (Some([2, 4, 6]), None, Some([]))
 fn test_traverse() {
     let double_positive = fn(n: Int) {
-        n > 0 ? {
-            Some(n * 2)
-        } ?? {
-            None
+        match {
+            n > 0 => Some(n * 2)
+            _ => None
         }
     }
     let empty: List<Int> = []
@@ -185,10 +182,9 @@ fn test_traverse_stops_early() {
     {
         let r = option.traverse([1, 0, 5], fn(n: Int) {
             let ticket = Counter.Next
-            n == 0 ? {
-                None
-            } ?? {
-                Some(ticket)
+            match {
+                n == 0 => None
+                _ => Some(ticket)
             }
         })
         (r, Counter.Next)

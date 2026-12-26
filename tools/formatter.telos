@@ -55,10 +55,14 @@ fn leads(tokens: List<Token>) -> List<Lead> {
             multiline = true
         }
         token.role == VariantFirst ? {
-            leads[n] = token.breaks > 0 ? Kept ?? multiline ? Broken ?? {
-                // Without its bar, a name on the next line would not parse.
-                let next = tokens[n + 1]
-                next.breaks > 0 || next.role == Comment ? Kept ?? Dropped
+            leads[n] = match {
+                token.breaks > 0 => Kept
+                multiline => Broken
+                _ => {
+                    // Without its bar, a name on the next line would not parse.
+                    let next = tokens[n + 1]
+                    next.breaks > 0 || next.role == Comment ? Kept ?? Dropped
+                }
             }
             multiline = false
         }
@@ -213,55 +217,54 @@ pub fn format(tokens: List<Token>) -> String {
             closing(token) && depth > 0 ? {
                 depth -= 1
             }
-            line_break ? {
-                let base = depth == 0 ? {
-                    0
-                } ?? {
-                    anchors[depth - 1] + 1
+            match {
+                line_break => {
+                    let base = match {
+                        depth == 0 => 0
+                        _ => anchors[depth - 1] + 1
+                    }
+                    let closing_level = match {
+                        closing(token) => anchors[depth]
+                        _ => base
+                    }
+                    let signature = token.text == "requires" || token.text == "->"
+                    let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given"
+                    let variant = token.role == Variant || token.role == VariantFirst || token.role == VariantOnly
+                    let continuation = variant || signature || operator || previous.role != ModulePath && (previous.text == "=" || previous.text == "=>" || previous.text == "->")
+                    line_level = match {
+                        continuation && closing(token) == false => closing_level + 1
+                        _ => closing_level
+                    }
+                    // A body following a wrapped return type or requires clause
+                    // belongs to the declaration, not to the continuation indentation.
+                    body_level = match {
+                        closing(token) => bases[depth]
+                        signature => base
+                        _ => line_level
+                    }
+                    let padding = indent(line_level)
+                    separator = match {
+                        token.breaks > 1 => "\n\n{padding}"
+                        _ => "\n{padding}"
+                    }
                 }
-                let closing_level = closing(token) ? {
-                    anchors[depth]
-                } ?? {
-                    base
+                _ => {
+                    closing(token) ? {
+                        body_level = bases[depth]
+                    }
+                    match {
+                        tight(previous, token) == false => {
+                            separator = " "
+                        }
+                        _ => ()
+                    }
                 }
-                let signature = token.text == "requires" || token.text == "->"
-                let operator = token.text == "|>" || token.text == "<|" || token.text == "<-" || token.text == "given"
-                let variant = token.role == Variant || token.role == VariantFirst || token.role == VariantOnly
-                let continuation = variant || signature || operator || previous.role != ModulePath && (previous.text == "=" || previous.text == "=>" || previous.text == "->")
-                line_level = continuation && closing(token) == false ? {
-                    closing_level + 1
-                } ?? {
-                    closing_level
-                }
-                // A body following a wrapped return type or requires clause
-                // belongs to the declaration, not to the continuation indentation.
-                body_level = closing(token) ? {
-                    bases[depth]
-                } ?? signature ? {
-                    base
-                } ?? {
-                    line_level
-                }
-                let padding = indent(line_level)
-                separator = token.breaks > 1 ? {
-                    "\n\n{padding}"
-                } ?? {
-                    "\n{padding}"
-                }
-            } ?? {
-                closing(token) ? {
-                    body_level = bases[depth]
-                }
-                tight(previous, token) == false ? {
-                    separator = " "
-                } ?? ()
             }
         }
         opening(token) ? {
-            anchors[depth] = token.role == BlockOpen ? {
-                body_level
-            } ?? {
-                line_level
+            anchors[depth] = match {
+                token.role == BlockOpen => body_level
+                _ => line_level
             }
             bases[depth] = body_level
             depth += 1

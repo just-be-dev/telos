@@ -182,10 +182,9 @@ type Countdown = Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        n <= 0 ? {
-            None
-        } ?? {
-            (n, n - 1)
+        match {
+            n <= 0 => None
+            _ => (n, n - 1)
         }
     }
 }

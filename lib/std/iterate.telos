@@ -145,10 +145,9 @@ pub fn take<S>(source: S, count: Int) -> Taken<S> requires {} {
 impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
     Start(Taken(inner, count)) => (count, Iterate.Start(inner))
     Next(Taken(inner, _), (left, state)) => {
-        left <= 0 ? {
-            None
-        } ?? {
-            match Iterate.Next(inner, state) {
+        match {
+            left <= 0 => None
+            _ => match Iterate.Next(inner, state) {
                 Some((item, next)) => (item, (left - 1, next))
                 None => None
             }
@@ -174,12 +173,15 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
         while searching {
             match Iterate.Next(inner, current) {
                 Some((item, next)) => {
-                    skip > 0 ? {
-                        skip -= 1
-                        current = next
-                    } ?? {
-                        answer = Some((item, (0, next)))
-                        searching = false
+                    match {
+                        skip > 0 => {
+                            skip -= 1
+                            current = next
+                        }
+                        _ => {
+                            answer = Some((item, (0, next)))
+                            searching = false
+                        }
                     }
                 }
                 None => {
@@ -248,11 +250,14 @@ impl<S, T, St, R> Iterate<Filtered<S, fn(T) -> Bool requires R>, T, St>
         while searching {
             match Iterate.Next(inner, current) {
                 Some((item, next)) => {
-                    keep(item) ? {
-                        answer = Some((item, next))
-                        searching = false
-                    } ?? {
-                        current = next
+                    match {
+                        keep(item) => {
+                            answer = Some((item, next))
+                            searching = false
+                        }
+                        _ => {
+                            current = next
+                        }
                     }
                 }
                 None => {

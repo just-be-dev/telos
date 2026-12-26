@@ -35,10 +35,9 @@ fn shape() -> Shape requires Draw {
 }
 
 fn tree(depth: Int) -> Tree requires Draw {
-    depth == 0 || Draw.Pick(3) == 0 ? {
-        Leaf(small())
-    } ?? {
-        Node(list_of(3) {
+    match {
+        depth == 0 || Draw.Pick(3) == 0 => Leaf(small())
+        _ => Node(list_of(3) {
             tree(depth - 1)
         })
     }

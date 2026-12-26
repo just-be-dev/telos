@@ -87,28 +87,25 @@ pub fn require(ok: Bool, message: String) requires Assert {
 
 // `actual == expected`; a failure shows both.
 pub fn expect_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
-    actual == expected ? {
-        Assert.Pass
-    } ?? {
-        Assert.Fail(differs("{expected}", "{actual}"))
+    match {
+        actual == expected => Assert.Pass
+        _ => Assert.Fail(differs("{expected}", "{actual}"))
     }
 }
 
 // Like `expect_equal`, but a failure ends the case.
 pub fn require_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
-    actual == expected ? {
-        Assert.Pass
-    } ?? {
-        Assert.Stop(differs("{expected}", "{actual}"))
+    match {
+        actual == expected => Assert.Pass
+        _ => Assert.Stop(differs("{expected}", "{actual}"))
     }
 }
 
 // `actual != unexpected`.
 pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { Equal<T>, Display<T>, Assert } {
-    actual == unexpected ? {
-        Assert.Fail("expected a value other than {actual}")
-    } ?? {
-        Assert.Pass
+    match {
+        actual == unexpected => Assert.Fail("expected a value other than {actual}")
+        _ => Assert.Pass
     }
 }
 
@@ -215,12 +212,13 @@ fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
 
 // Runs one case of `suite`.
 pub fn run_test(suite: String, case: Test) -> Outcome {
-    case.skip ? {
-        { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
-    } ?? {
-        let { checks, failures } = trace(case.body)
-        let status = List.length(failures) == 0 ? Passed ?? Failed
-        { suite, name: case.name, status, checks, failures }
+    match {
+        case.skip => { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
+        _ => {
+            let { checks, failures } = trace(case.body)
+            let status = List.length(failures) == 0 ? Passed ?? Failed
+            { suite, name: case.name, status, checks, failures }
+        }
     }
 }
 

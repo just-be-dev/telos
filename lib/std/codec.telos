@@ -117,10 +117,9 @@ impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
         Array([x, y]) => (first.decode(x)!, second.decode(y)!)
         _ => DecodeError("expected an array of length 2")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        STuple([first.schema(depth - 1), second.schema(depth - 1)])
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => STuple([first.schema(depth - 1), second.schema(depth - 1)])
     }
 }
 
@@ -130,10 +129,9 @@ impl<A, B, C> Codec<(A, B, C)> requires { first: Codec<A>, second: Codec<B>, thi
         Array([x, y, z]) => (first.decode(x)!, second.decode(y)!, third.decode(z)!)
         _ => DecodeError("expected an array of length 3")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        STuple([first.schema(depth - 1), second.schema(depth - 1), third.schema(depth - 1)])
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => STuple([first.schema(depth - 1), second.schema(depth - 1), third.schema(depth - 1)])
     }
 }
 
@@ -144,15 +142,16 @@ fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeErr
     mut found = None
     mut others: Members = []
     for (name, value) in fields {
-        name == key ? {
-            match found {
+        match {
+            name == key => match found {
                 Some(_) => DecodeError("duplicate field {key}")
                 None => {
                     found = Some(value)
                 }
             }
-        } ?? {
-            others = [..others, (name, value)]
+            _ => {
+                others = [..others, (name, value)]
+            }
         }
     }
     (found ?? DecodeError("missing field {key}"), others)
@@ -225,11 +224,12 @@ impl<k, T, R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R>
         }
         _ => DecodeError("expected object")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        let entry = (k, field.schema(depth - 1))
-        SObject([entry, ..rest.describe_fields(depth - 1)])
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => {
+            let entry = (k, field.schema(depth - 1))
+            SObject([entry, ..rest.describe_fields(depth - 1)])
+        }
     }
 }
 
@@ -246,18 +246,18 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         ..other => rest.encode(other)
     }
     decode(v) => match v {
-        Object([(tag, part)]) => tag == k ? {
-            let x = payload.decode(part)!
-            U.[k](x)
-        } ?? {
-            rest.decode(v)
+        Object([(tag, part)]) => match {
+            tag == k => {
+                let x = payload.decode(part)!
+                U.[k](x)
+            }
+            _ => rest.decode(v)
         }
         _ => DecodeError("expected a single tagged property")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        match rest.schema(depth) {
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => match rest.schema(depth) {
             SUnion(tags) => SUnion([(k, payload.schema(depth - 1)), ..tags])
             _ => Truncated
         }

@@ -12,10 +12,9 @@ fn checked(n: Int) {
 }
 
 fn choose<T>(x: T, keep: Bool) {
-    keep ? {
-        x
-    } ?? {
-        None
+    match {
+        keep => x
+        _ => None
     }
 }
 
@@ -84,10 +83,9 @@ fn test_data() {
 }
 
 fn mixed(choose_missing: Bool) {
-    choose_missing ? {
-        declared(None)
-    } ?? {
-        42
+    match {
+        choose_missing => declared(None)
+        _ => 42
     }
 }
 

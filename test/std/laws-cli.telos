@@ -74,10 +74,9 @@ fn main() -> Result<String, TestsFailed> {
             test("any command line runs or explains itself") {
                 check(5, 400) {
                     let args = list_of(5) {
-                        bool() ? {
-                            text(5)
-                        } ?? {
-                            one_of(["-l", "-s", "--size", "--size=", "--name", "--", "-", "-x", "--=", "-=", "--loud=1", "-s=4", "-ls3", "--naem", "-h"])
+                        match {
+                            bool() => text(5)
+                            _ => one_of(["-l", "-s", "--size", "--size=", "--name", "--", "-", "-x", "--=", "-=", "--loud=1", "-s=4", "-ls3", "--naem", "-h"])
                         }
                     } |> named("args")
                     let out = cli.run(root(), args)

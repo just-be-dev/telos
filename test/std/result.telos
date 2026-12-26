@@ -21,18 +21,16 @@ error Negative(n: Int)
 error TooBig(n: Int)
 
 fn non_negative(n: Int) -> Result<Int, Negative> {
-    n < 0 ? {
-        Err(Negative(n))
-    } ?? {
-        Ok(n)
+    match {
+        n < 0 => Err(Negative(n))
+        _ => Ok(n)
     }
 }
 
 fn small(n: Int) -> Result<Int, TooBig> {
-    n > 10 ? {
-        Err(TooBig(n))
-    } ?? {
-        Ok(n)
+    match {
+        n > 10 => Err(TooBig(n))
+        _ => Ok(n)
     }
 }
 

@@ -971,10 +971,9 @@ Put the simplest case at 0. A recursive generator needs a depth that counts down
 
 ```telos nofmt (two functions of a larger program)
 fn tree(depth: Int) -> Tree requires Draw {
-    depth == 0 || Draw.Pick(3) == 0 ? {
-        Leaf(int_in(-20, 20))
-    } ?? {
-        Node(list_of(3) {
+    match {
+        depth == 0 || Draw.Pick(3) == 0 => Leaf(int_in(-20, 20))
+        _ => Node(list_of(3) {
             tree(depth - 1)
         })
     }

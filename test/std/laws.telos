@@ -53,12 +53,13 @@ fn ints_suite() {
                 let a = int_in(-60, 60) |> named("a")
                 let b = int_in(-60, 60) |> named("b")
                 let g = int.gcd(a, b)
-                g == 0 ? {
-                    expect_equal((a, b), (0, 0))
-                } ?? {
-                    expect_equal((a % g, b % g), (0, 0))
-                    for d in g + 1..60 {
-                        expect(a % d != 0 || b % d != 0, "{d} divides both")
+                match {
+                    g == 0 => expect_equal((a, b), (0, 0))
+                    _ => {
+                        expect_equal((a % g, b % g), (0, 0))
+                        for d in g + 1..60 {
+                            expect(a % d != 0 || b % d != 0, "{d} divides both")
+                        }
                     }
                 }
             }

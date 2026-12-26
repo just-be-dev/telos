@@ -26,10 +26,9 @@ impl Counting(start: Int) for Counter {
 fn sign(n) {
     match n {
         0 => "zero"
-        n => n > 0 ? {
-            "positive"
-        } ?? {
-            "negative"
+        n => match {
+            n > 0 => "positive"
+            _ => "negative"
         }
     }
 }
@@ -49,12 +48,10 @@ fn unit() {
 }
 
 fn lookup(id) {
-    id == 1 ? {
-        Ok("Ada")
-    } ?? id == 2 ? {
-        Err(NotFound(id))
-    } ?? {
-        Err(Unavailable("down"))
+    match {
+        id == 1 => Ok("Ada")
+        id == 2 => Err(NotFound(id))
+        _ => Err(Unavailable("down"))
     }
 }
 
@@ -78,10 +75,9 @@ fn scrutinee_once() {
 }
 
 fn find(id) {
-    id > 0 ? {
-        Ok(id * 10)
-    } ?? {
-        Err(Unavailable("offline"))
+    match {
+        id > 0 => Ok(id * 10)
+        _ => Err(Unavailable("offline"))
     }
 }
 
@@ -113,10 +109,9 @@ fn nested() {
 }
 
 fn forward(flag) {
-    flag ? {
-        NotFound(2)
-    } ?? {
-        Ok(3)
+    match {
+        flag => NotFound(2)
+        _ => Ok(3)
     }
 }
 

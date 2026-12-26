@@ -132,18 +132,17 @@ effect Game =
     | Winner -> Result<String, InProgress>
 
 fn opponent(player) {
-    player == "black" ? {
-        "white"
-    } ?? {
-        "black"
+    match {
+        player == "black" => "white"
+        _ => "black"
     }
 }
 
 fn check_move(piece, from, to) {
-    from == to ? {
-        IllegalMove("no move")
-    } ?? piece != -1 && piece != from ? {
-        IllegalMove("continue the jump")
+    match {
+        from == to => IllegalMove("no move")
+        piece != -1 && piece != from => IllegalMove("continue the jump")
+        _ => ()
     }
 }
 
@@ -157,18 +156,16 @@ machine Checkers for Game {
 
     Choosing(player), Move(from, to) => {
         check_move(-1, from, to)!
-        Board.Apply(from, to) ? {
-            Jumping(player, to)
-        } ?? {
-            Choosing(opponent(player))
+        match {
+            Board.Apply(from, to) => Jumping(player, to)
+            _ => Choosing(opponent(player))
         }
     }
     Jumping(player, piece), Move(from, to) => {
         check_move(piece, from, to)!
-        Board.Apply(from, to) ? {
-            Jumping(player, to)
-        } ?? {
-            Choosing(opponent(player))
+        match {
+            Board.Apply(from, to) => Jumping(player, to)
+            _ => Choosing(opponent(player))
         }
     }
     Over(_), Move(_, _) => GameOver
@@ -426,10 +423,9 @@ machine BackDoor for Hinge {
 error Odd(n: Int)
 
 fn check(n) {
-    n == 3 ? {
-        Odd(n)
-    } ?? {
-        n * 2
+    match {
+        n == 3 => Odd(n)
+        _ => n * 2
     }
 }
 
