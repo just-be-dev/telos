@@ -1,0 +1,43 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A task uses the installation for its own type arguments",
+  "source": "per-type-installations.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§9.2"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "beside one that keeps state for another type",
+      "mode": "call",
+      "entry": "beside_state",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "string": "a"
+              }
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "inside one for another type",
+      "mode": "call",
+      "entry": "inside_another",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "string": "b"
+          }
+        }
+      }
+    }
+  ]
+}

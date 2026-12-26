@@ -186,7 +186,7 @@ fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option
         let _ = names_add(mut except, h)
         if c.store.includes.lookup(h) is .Some(all) { for e in all { let _ = names_add(mut except, e) } }
         for e in except.clone() { let _ = names_add(mut except, "$FORKED$e") }
-        if name is .Some(n) { c.shared_installs.push(SharedInstall { row: inner, outer, deps, effect: h.clone(), name: n.clone(), at }) }
+        if name is .Some(n) { c.shared_installs.push(SharedInstall { row: inner, outer, deps, effect: h.clone(), args: args.clone(), name: n.clone(), at }) }
     }
     c.store.reqs.edge(inner, outer, except)
     if handled is .Some(h) { if args is .Some(a) { if c.generic_effect(h) && except.len() == 2 { c.store.reqs.binds(inner, outer, [Inst { name: h.clone(), args: a.clone() }]) } } }
@@ -212,7 +212,14 @@ fn Checker.touch(mut c: Checker, binding: Binding, at: core.Span) {
 }
 
 /// The effect of `s`, or one it includes, that tasks forked in its body perform.
-fn Checker.shared_effect(c: Checker, s: SharedInstall) -> Option<str> {
+fn Checker.shared_effect(c: Checker, s: SharedInstall, performed: PerformedRows) -> Option<str> {
+    if c.generic_effect(s.effect) { if s.args is .Some(a) {
+        let here = Inst { name: s.effect.clone(), args: a.clone() }
+        let forked = performed.at(s.row)
+        if forked.any({ n => c.same_instance(n, here) }) { return .Some(s.effect.clone()) }
+        // Those are for others.
+        if forked.any({ n => n.name == s.effect }) { return .None }
+    } }
     let raw = c.store.reqs.raw(s.row)
     if names_has(raw, "$FORKED${s.effect}") { return .Some(s.effect.clone()) }
     for e in c.store.includes.lookup(s.effect) ?? [] { if names_has(raw, "$FORKED$e") { return .Some(e.clone()) } }
@@ -223,26 +230,32 @@ fn Checker.shared_effect(c: Checker, s: SharedInstall) -> Option<str> {
 /// that perform its effect (§9.2).
 fn Checker.report_shared_installs(mut c: Checker) {
     let installs = std.mem.replace(mut c.shared_installs, [])
+    let performed = c.performed()
+    c.follow(mut performed)
     // A clause runs on the task that performs the request, so what it requires is performed there too.
     let changed = true
+    let seen: Set<core.Span> = Set.new()
     while changed {
         changed = false
         for s in installs {
             let .Some(deps) = s.deps else { continue }
-            if c.shared_effect(s).is_none() { continue }
+            if c.shared_effect(s, performed).is_none() || !seen.insert(s.at) { continue }
+            changed = true
+            for n in c.store.reqs.layout(deps) ?? [] { performed.work.push(Performed { row: s.outer, inst: Inst { name: before(n.name, SLOT), args: n.args.clone() }, forked: true }) }
+            c.follow(mut performed)
             let known = c.store.reqs.raw(s.outer)
-            for e in c.store.reqs.effects(deps) {
-                if !names_has(known, e) || names_has(known, "$FORKED$e") { continue }
-                c.store.reqs.add(s.outer, ["$FORKED$e"])
-                changed = true
-            }
+            for e in c.store.reqs.effects(deps) { if names_has(known, e) && !names_has(known, "$FORKED$e") { c.store.reqs.add(s.outer, ["$FORKED$e"]) } }
         }
     }
     for s in installs {
-        let .Some(effect) = c.shared_effect(s) else { continue }
+        let .Some(effect) = c.shared_effect(s, performed) else {
+            if performed.at(s.row).any({ n => n.name == s.effect }) { let _ = c.spared_installs.insert(s.at) }
+            continue
+        }
         let _ = c.forked_installs.insert(s.at)
         if c.stateful.contains(s.name) {
             c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform $effect and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
         }
     }
+    c.keep_performed(performed)
 }

@@ -1,0 +1,29 @@
+// §5.6.1, §9.2: a task uses the installation for its own type arguments, so state in one for others is no concern of it.
+effect Place<S> =
+    | Get -> S
+
+impl Cell<S>(first: S) for Place<S> {
+    Get => first
+}
+
+impl Counting(start: Int) for Place<Int> {
+    mut current = start
+    Get => {
+        current = current + 1
+        current
+    }
+}
+
+fn name_from_a_task() {
+    Task.scope(fn {
+        Task.Fork(fn { Place<String>.Get }).Join
+    })
+}
+
+fn beside_state() -> (Result<String, Never>, Int) requires {} {
+    ((name_from_a_task(), Place<Int>.Get) given Counting(1)) given Cell("a")
+}
+
+fn inside_another() -> Result<String, Never> requires {} {
+    (name_from_a_task() given Cell(1)) given Cell("b")
+}

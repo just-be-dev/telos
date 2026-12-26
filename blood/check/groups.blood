@@ -244,6 +244,8 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
 
 fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.store.level = 1
+    c.group_rows = c.store.reqs.slots.len()
+    c.group_asked = c.store.reqs.trail.asked.len()
     c.deferred_compare = []
     c.deferred_generic = []
     c.deferred_receivers = []
@@ -547,7 +549,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let routes: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
     let installs: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
     for w in c.canonical_wraps { if w.installs.is_some() { installs.insert(w.span, w.layers.clone()) } else if !(w.layers[0] is .Adapter { .. }) { routes.insert(w.span, w.layers.clone()) } }
-    let checked = CheckedTypes { routes: move routes, installs: move installs, open_sites: std.mem.replace(mut c.open_sites, Set.new()), store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
+    let checked = CheckedTypes { routes: move routes, installs: move installs, open_sites: std.mem.replace(mut c.open_sites, Set.new()), store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), spared: std.mem.replace(mut c.spared_installs, Set.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
     let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
     for d in owned {
         let o = d.clone()

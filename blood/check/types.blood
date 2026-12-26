@@ -964,6 +964,11 @@ fn Store.copy_needs(mut s: Store, level: u32, mut m: Maps) {
             s.copy_contract(mut c, level, mut m)
             s.reqs.set_contract(copy, c)
         }
+        if copy != old && !s.reqs.slots.at(old).forks.is_empty() {
+            let forks = s.reqs.slots.at(old).forks.clone()
+            s.copy_insts(mut forks, level, mut m)
+            s.reqs.slots.edit(copy) { mut r => r.forks = forks.clone() }
+        }
         if copy != old { for i in 0..s.reqs.slots.at(copy).out.len() {
             let bound = s.reqs.slots.at(copy).out[i].binds.clone() ?? []
             if bound.is_empty() { continue }

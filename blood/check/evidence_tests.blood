@@ -134,3 +134,20 @@ test "a callback that outlives its call keeps its instance" {
     assert of_cells("${forks}fn main() { forks(fn { Place<Int>.Get })() given Cell(1) }").ends_with("; verified")
     assert of_cells("${forks}fn main() { forks(fn { Place<Int>.Get })() given Counted }").contains("Counted keeps `mut` state")
 }
+
+test "forked tasks share the installation for their type arguments" {
+    // `Count` keeps state and `Cell` doesn't. Every body runs `asks`, which reads the `Place<String>` in a task.
+    let defs = "impl Count for Place<Int> { mut n = 0\n Get => { n = n + 1\n n } }\nimpl Last(first: String) for Place<String> { mut s = first\n Get => { s = \"{s}!\"\n s } }\nfn settled(r: Result<String, Never>) -> String { match r { Ok(v) => v } }\nfn asks() { Task.scope(fn { let t = Task.Fork(fn { Place<String>.Get })\n t.Join }) |> settled }\n"
+    for (body, shared) in [("asks() given Last(\"a\")", "Last")
+        ("(asks() given Cell(1)) given Last(\"a\")", "Last"), ("(asks() given Count) given Last(\"a\")", "Last"), ("(asks() given Count) given Cell(\"a\")", "")
+        ("(asks() given Cell(\"b\")) given Last(\"a\")", ""), ("inner() given Last(\"a\")", "Last"), ("inner() given Cell(\"a\")", "")
+        ("(Task.scope(fn { let t = Task.Fork(fn { Place<String>.Get })\n t.Join }) |> settled) given { Cell(1), Last(\"a\") }", "Last")
+        // A clause runs in the task that asks.
+        ("(tells() given Lengths) given { Count, Last(\"a\") }", "Last"), ("(tells() given Lengths) given { Count, Cell(\"a\") }", "")
+        ("actor(Last(\"a\"), fn { asks() given Cell(1) })", "")] {
+        let more = "fn inner() { asks() given Cell(1) }\nfn tells() { Task.scope(fn { let t = Task.Fork(fn { let n = Clock.Now\n \"{n}\" })\n t.Join }) |> settled }\n"
+        let got = of_cells("$defs${more}fn main() { $body }")
+        let good = if shared == "" { got.ends_with("; verified") } else { got.contains("$shared keeps `mut` state") && !got.contains("Count keeps") }
+        assert (if good { "" } else { "$body: $got" }) == ""
+    }
+}

@@ -207,6 +207,8 @@ struct CheckedTypes {
     exprs: Map<ExprKey, Vec<Ty>>
     /// The implementations of installations that forked tasks use.
     forked: Set<core.Span>
+    /// Those of generic effects whose tasks use only other instances.
+    spared: Set<core.Span>
     /// What `plain` found.
     plain_exprs: Map<ExprKey, bool>
     plain_unions: Map<str, bool>
@@ -1897,7 +1899,7 @@ fn Analyzer.install(mut a: Analyzer, e: ast.Expr, config: Val, planned: Option<s
         if planned.is_none() { entry.effect = .Some(effect) }
     }
     let effect = if entry.effect is .Some(x) { x.clone() } else { a.checked.handled(e) ?? "" }
-    entry.layer = Layer { effect, needs: a.checked.needs_of(e), told: a.checked.forked.contains(e.anchor()) || a.checked.forked.contains(e.span) }
+    entry.layer = Layer { effect, needs: a.checked.needs_of(e), told: a.checked.forked.contains(e.anchor()) || a.checked.forked.contains(e.span), spared: a.checked.spared.contains(e.anchor()) }
     if entry.name != "" { entry.layer.name = entry.name.clone(); entry.layer.state = a.stateful.contains(entry.name) }
     for p in config.puts { if p.name != "" && !entry.layer.state { entry.layer.name = p.name.clone(); entry.layer.state = p.state } }
     entry.layer.holds = [r.root for r in a.reach(config)]

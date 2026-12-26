@@ -1,0 +1,25 @@
+// §5.6.1, §9.2: the installation of `Place<Int>` in between doesn't answer the task, so the one that keeps state does.
+effect Place<S> =
+    | Get -> S
+
+impl Cell(first: Int) for Place<Int> {
+    Get => first
+}
+
+impl Growing(first: String) for Place<String> {
+    mut current = first
+    Get => {
+        current = "{current}!"
+        current
+    }
+}
+
+fn name_from_a_task() {
+    Task.scope(fn {
+        Task.Fork(fn { Place<String>.Get }).Join
+    })
+}
+
+fn shared() {
+    (name_from_a_task() given Cell(1)) given Growing("a")
+}
