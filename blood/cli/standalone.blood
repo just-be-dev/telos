@@ -91,7 +91,7 @@ fn call(artifact: [u8], move args: Vec<str>, native: u32) -> Output needs { rt.C
     let list: Vec<embed.HostValue> = []
     for a in args { list.push(.String(a.clone())) }
     let value = program.call_with("main", [.List(move list)]) catch {
-        embed.CallError.Failed(d) => fail Stop { message: d.message.clone(), status: telos.front.DEFECT }
+        embed.CallError.Failed(d) | embed.CallError.Limit(d) => fail Stop { message: d.message.clone(), status: telos.front.DEFECT }
         embed.CallError.Host(d) => fail Stop { message: d.message.clone(), status: telos.front.INTERNAL }
     }
     output_of(value)?

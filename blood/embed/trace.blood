@@ -67,7 +67,13 @@ fn outcome_named(o: u64) -> SpanOutcome {
 /// `false`: nothing happened since the last time.
 fn Execution.sync_events(mut x: Execution) -> bool {
     if x.machine.trace.events.is_empty() { return false }
-    for e in std.mem.take(mut x.machine.trace.events) { x.events.push(event_of(x.machine, e)) }
+    // Too large for the host, they end the run, and the events come without them.
+    let fits = may_leave(mut x.machine, x.machine.trace.words.clone())
+    let events = std.mem.take(mut x.machine.trace.events)
+    for e in mut events {
+        if !fits { e.count = 0 }
+        x.events.push(event_of(x.machine, e))
+    }
     x.machine.trace.words.clear()
     true
 }

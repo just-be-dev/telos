@@ -1,0 +1,65 @@
+/// Programs that take as much as they can get, each in its own way, and what a run in the meantime really has.
+namespace memory
+
+const TREE: str = "type Tree = | Leaf | Two(l: Tree, r: Tree)\nfn grown() -> Tree {\n  mut t = Leaf\n  for i in 1..60 { t = Two(t, t) }\n  t\n}\n"
+
+/// Each ends with its limit, and never has more than what `end_of` allows.
+fn attack(text: str) needs { std.test.Asserts, rt.Code, std.Unsafe } {
+    let (m, refused) = loaded(text)
+    assert refused == ""
+    for limit in [100000u64, 4000000] {
+        assert end_of(mut m, "main", limit, .Hosted, 1000).said == "limit"
+        let quick = m.clone()
+        rt.use_native(mut quick, 1)
+        let said = end_of(mut quick, "main", limit, .Hosted, 1000).said
+        rt.drop_native(mut quick)
+        assert said == "limit"
+    }
+}
+
+fn attack_main(body: str) needs { std.test.Asserts, rt.Code, std.Unsafe } { attack("fn main() {\n$body\n}\n") }
+
+test "texts that double, grow and pile up end at the limit" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    attack_main("  mut s = \"ab\"\n  for i in 1..60 { s = \"{s}{s}\" }\n  String.length(s)")
+    attack_main("  mut s = \"ab\"\n  for i in 1..60 { s = String.join([s, s, s], \",\") }\n  String.length(s)")
+    attack_main("  let more = String.join(List.filled(1000, \"x\"), \"\")\n  mut s = \"\"\n  for i in 1..100000 { s = \"{s}{more}\" }\n  String.length(s)")
+    attack_main("  mut s = \"a,\"\n  for i in 1..17 { s = \"{s}{s}\" }\n  List.length(String.split(s, \",\"))")
+    attack_main("  mut xs: List<String> = []\n  for i in 1..10000000 { xs = [..xs, \"number {i} of many\"] }\n  List.length(xs)")
+} } }
+
+test "big integers and their digits end at the limit" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    attack_main("  mut n = 7\n  for i in 1..24 { n = n * n }\n  n > 3")
+    attack_main("  mut xs = [1]\n  mut n = 7\n  for i in 1..12 { n = n * n }\n  for i in 1..1000000 { xs = [..xs, n + i] }\n  List.length(xs)")
+} } }
+
+test "lists that are filled, doubled, grown, mapped and copied end at the limit" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    attack_main("  List.length(List.filled(16000000, 0))")
+    attack_main("  mut xs = [1]\n  for i in 1..24 { xs = [..xs, ..xs] }\n  List.length(xs)")
+    attack_main("  mut xs = [1]\n  for i in 1..16000000 { xs = [..xs, i] }\n  List.length(xs)")
+    attack_main("  let xs = List.filled(5000, 1)\n  mut all: List<List<Int>> = []\n  for i in 0..1000000 {\n    mut ys = xs\n    ys[0] = i\n    all = [..all, ys]\n  }\n  List.length(all)")
+    attack_main("  let xs = List.map(List.filled(10000, 1), fn(x) { List.map(List.filled(1000, 1), fn(y) { x + y }) })\n  List.length(xs)")
+} } }
+
+test "frames, closures and tasks end at the limit" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    attack("fn deep(n: Int) -> Int { 1 + deep(n + 1) }\nfn main() { deep(0) }\n")
+    attack("fn keep(n: Int, f: fn() -> Int) -> Int {\n  match {\n    n == 0 => f()\n    _ => keep(n - 1, fn { f() + n })\n  }\n}\nfn main() { keep(100000000, fn { 0 }) }\n")
+    attack_main("  Task.scope(fn(t) {\n    for i in 0..10000000 { t.Fork(fn { i }) }\n    1\n  })")
+    attack("fn down(n: Int) {\n  n == 0 ? { return () }\n  Task.scope(fn(t) {\n    t.Fork(fn { down(n - 1) })\n    ()\n  })!\n  ()\n}\nfn main() {\n  down(200000)\n  1\n}\n")
+} } }
+
+/// A value of sixty words that is `2^60` when it's written out.
+test "a value that holds itself many times prints and waits within the limit" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    attack("${TREE}fn main() {\n  let t = grown()\n  String.length(\"{t}\")\n}\n")
+    attack("fn main() requires Wait {\n  mut w = Effect<Wait>.Sleep(1)\n  for i in 1..60 { w = Effect<Wait>.Choose([w, w]) }\n  Effect.perform(w)\n  1\n}\n")
+} } }
+
+/// What a script makes over and over and lets go is no reason to end it.
+test "garbage never ends a run" { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+    let (m, refused) = loaded("fn main() {\n  mut n = 0\n  mut s = \"\"\n  for i in 1..3000 {\n    s = String.join(List.filled(1000, \"abc\"), \"-\")\n    n += List.length(List.filled(2000, i)) + String.length(s)\n  }\n  n\n}\n")
+    assert refused == ""
+    for native in [false, true] {
+        if native { rt.use_native(mut m, 1) }
+        assert end_of(mut m, "main", 65536, .Hosted, 1000).said == "17997000"
+    }
+    rt.drop_native(mut m)
+} } }

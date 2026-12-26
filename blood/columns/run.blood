@@ -27,6 +27,9 @@ pub fn Script.run(mut s: Script, f: u64, mut t: Table, arguments: [Value]) needs
     t.keep(move w)
 }
 
+/// Hold every call for a row to `bytes` of memory: one that needs more fails for that row (runtime/limit.blood).
+pub fn Script.limit_memory(mut s: Script, bytes: u64) { s.machine.limits.max_bytes = bytes }
+
 /// `run` without keeping anything yet, for a host that runs `f` on several tables and wants all of it or nothing.
 pub fn Script.compute(mut s: Script, f: u64, mut t: Table, arguments: [Value]) -> Written needs { rt.Code } fails { Failed } {
     let name = s.functions[f].name.clone()

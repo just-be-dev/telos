@@ -1,0 +1,149 @@
+/// Running the programs of language.blood with limits on their memory, around what each of them needs.
+namespace memory
+
+/// How many programs are checked together.
+const SHEET: u64 = 50
+
+/// How runs of a program went: how many, how many a limit ended, and the first that went wrong.
+struct Tried { programs: u64 = 0, ran: u64 = 0, ended: u64 = 0, wrong: str = "" }
+
+/// The machine that holds the program `text`, and what kept it from loading.
+fn loaded(text: str) -> (rt.Machine, str) {
+    let m = rt.Machine.new()
+    let source = core.Source.new("t", text.clone()) catch { _ => return (move m, "too large") }
+    let l = check.load(source) catch { e => return (move m, e.render(source)) }
+    let said = try { rt.load(mut m, check.compile(l.program, l.report))?; "" } catch { core.Diagnostic { message, .. } => message.clone() }
+    (move m, said)
+}
+
+/// How a run holds to its limit.
+enum Way {
+    /// As a host's run does.
+    Hosted
+    /// With a collection before every transition, no room for lists to grow in and nothing over the limit for garbage. So it goes on as long
+    /// as what's live and what's asked for fit, and that's what "needs" means here.
+    Strict
+}
+
+/// What a run used at most when it stood still, and what it came to: a value, or "limit".
+struct End { said: str, live: u64, collections: u64 }
+
+/// The bytes that `m` really has: both halves of its heap, every text and integer in its tables, and its tasks.
+fn real_bytes(m: rt.Machine) -> u64 {
+    let n = 8 * (m.heap.len() + m.to.len())
+    for i in m.str_pinned..m.strs.len() { n += m.strs[i].len() }
+    for i in m.big_pinned..m.bigs.len() { n += m.bigs[i].bit_len() / 8 }
+    n + m.sched.tasks.len() * std.mem.size_of<rt.Task>()
+}
+
+/// What one transition may take without asking.
+const ONE_TRANSITION: u64 = 4096
+
+/// Run `name` with `limit` bytes, or as many as it likes, `budget` steps at a time; `Strict` takes one.
+fn end_of(mut m: rt.Machine, name: str, limit: u64, way: Way, budget: u64) -> End needs { rt.Code } {
+    rt.reset(mut m)
+    m.args.clear()
+    // Of the run before.
+    m.heap.truncate(std.num.min(m.heap.len(), m.pinned + 65536))
+    m.to = []
+    m.limits.collect_always = way is .Strict
+    m.limits.max_bytes = std.u64.MAX
+    rt.limit_memory(mut m, limit)
+    if way is .Strict { m.most = limit }
+    let end = End { said: "", live: 0, collections: 0 }
+    let fine = try { rt.start(mut m, name)?; true } catch { rt.Trap {} => false }
+    if !fine {
+        end.said = "does not start"
+        return end
+    }
+    let from = m.collections
+    loop {
+        let out = rt.run_with(mut m, if way is .Strict { 1 } else { budget })
+        if way is .Strict && out == rt.OUT_PAUSED {
+            rt.collect_tight(mut m)
+            end.live = std.num.max(end.live, rt.used_bytes(m))
+        }
+        if limit != std.u64.MAX && way is .Hosted {
+            // The two halves of the heap, its program's objects in both, and texts.
+            let most = 2 * (m.most + 8 * m.pinned + 65536 * 8) + m.most
+            let real = real_bytes(m)
+            if real > most { end.said = "takes $real bytes, over $most" }
+            if rt.used_bytes(m) > m.most + ONE_TRANSITION { end.said = "has ${rt.used_bytes(m)} bytes in use, over ${m.most}" }
+        }
+        if end.said != "" { return end }
+        if out == rt.OUT_PAUSED { continue }
+        end.collections = m.collections - from
+        end.said = if out == rt.OUT_DONE { rt.show_value(m, m.val) } else if out == rt.OUT_LIMIT { "limit" } else { "ended with $out: ${if m.defect is .Some(d) { d.message.clone() } else { "" }}" }
+        return end
+    }
+    end
+}
+
+/// The least limit, to within 2 KiB, with which the program `name` never needs more.
+fn need_of(mut m: rt.Machine, name: str, value: str) -> u64 needs { rt.Code } {
+    let no: u64 = 0
+    let yes: u64 = 65536
+    while end_of(mut m, name, yes, .Strict, 1).said != value {
+        no = yes
+        yes = yes * 2
+        if yes > 1 << 30 { return 0 }
+    }
+    while yes - no > 2048 {
+        let half = (no + yes) / 2
+        if end_of(mut m, name, half, .Strict, 1).said == value { yes = half } else { no = half }
+    }
+    yes
+}
+
+/// The most that a run with `limit` may be charged (runtime/limit.blood).
+fn most_of(limit: u64) -> u64 { limit + std.num.max(limit / 8, 65536) }
+
+fn try_all(k: Kind, ps: Vec<Vec<u8>>) -> Tried needs { rt.Code, std.Unsafe } {
+    let g = Tried {}
+    let from: u64 = 0
+    while from < ps.len() && g.wrong == "" {
+        let to = std.num.min(from + SHEET, ps.len())
+        let text: str = TOP.clone()
+        for i in from..to { text.push(source(k, ps[i], "p$i")) }
+        let (m, refused) = loaded(text)
+        if refused != "" {
+            g.wrong = refused
+            return g
+        }
+        let quick = m.clone()
+        rt.use_native(mut quick, 1)
+        for i in from..to {
+            let name = "p$i"
+            let shown = source(k, ps[i], name)
+            g.programs += 1
+            let free = end_of(mut m, name, std.u64.MAX, .Hosted, std.u64.MAX)
+            let value = free.said
+            let need = need_of(mut m, name, value)
+            let live = end_of(mut m, name, std.u64.MAX, .Strict, 1).live
+            let fault = ""
+            if value.starts_with("ended") || need == 0 { fault = "without a limit: $value" }
+            // Around what it needs, and far below.
+            for limit in [need, need + need / 16, need + need / 2, need - need / 16, need - need / 6, need / 2, need / 10, 0] {
+                let ends: Vec<(str, End)> = [
+                    ("the loop", end_of(mut m, name, limit, .Hosted, std.u64.MAX)), ("the loop with pauses", end_of(mut m, name, limit, .Hosted, 97)), ("machine code", end_of(mut quick, name, limit, .Hosted, std.u64.MAX))
+                ]
+                for e in ends {
+                    g.ran += 1
+                    let said = e.1.said
+                    if said == "limit" {
+                        g.ended += 1
+                        if limit >= need { fault = "${e.0} ends it with $limit bytes, and it needs $need" }
+                    } else if said != value { fault = "${e.0} gives $said with $limit bytes, not $value" } else if live > most_of(limit) { fault = "${e.0} lets it have $live bytes with a limit of $limit" }
+                }
+                // A pause is invisible, so the limit is as well at the same place.
+                if ends[0].1.said != ends[1].1.said || ends[0].1.collections != ends[1].1.collections { fault = "a pause changes what a limit of $limit does" }
+            }
+            // The machine is as good as before.
+            for x in [end_of(mut m, name, std.u64.MAX, .Hosted, std.u64.MAX), end_of(mut quick, name, std.u64.MAX, .Hosted, std.u64.MAX)] { if x.said != value { fault = "gives ${x.said} after a limit ended it, not $value" } }
+            if fault != "" && g.wrong == "" { g.wrong = "$fault\n$shown" }
+        }
+        rt.drop_native(mut quick)
+        from = to
+    }
+    g
+}

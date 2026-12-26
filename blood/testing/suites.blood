@@ -125,7 +125,7 @@ fn refused(path: str) -> NotRun needs { std.sys.Fs, std.sys.Stdio, telos.front.S
 }
 
 /// The defect that ended a run, at its place in the source.
-fn defect(o: telos.cache.Origin, e: embed.CallError, shown: telos.front.Shown) -> str { match e { .Failed(d) | .Host(d) => o.show(d, shown) } }
+fn defect(o: telos.cache.Origin, e: embed.CallError, shown: telos.front.Shown) -> str { match e { .Failed(d) | .Host(d) | .Limit(d) => o.show(d, shown) } }
 
 /// Run case `i` to its end, answering its requests.
 fn run_case(origin: telos.cache.Origin, program: embed.Program, i: u64, suite: str, name: str, mut snapshots: Snapshots) -> Outcome needs { std.sys.Fs, rt.Code, telos.front.Screen } {

@@ -60,7 +60,7 @@ pub fn Session.new() -> Session { Session { programs: Table.new(), executions: T
 
 /// Why an operation failed.
 pub struct Failure {
-    /// `syntax`, `rejected`, `module`, `runtime`, `unsupported`, `artifact`, `host` or `failed`.
+    /// `syntax`, `rejected`, `module`, `runtime`, `unsupported`, `artifact`, `host`, `failed` or `limit`.
     pub reason: str
     /// Whether a limitation of this implementation is the cause, not the program.
     pub limitation: bool
@@ -90,6 +90,7 @@ fn call_failure(e: embed.CallError, sources: u32) -> Failure {
             let limitation = d.code == "unsupported"
             Failure { limitation, ..single(if limitation { "unsupported" } else { "failed" }, d.clone()) }
         }
+        .Limit(d) => single("limit", d.clone())
     }
     f.sources = sources
     f
@@ -466,7 +467,7 @@ fn args_of(r: Json) -> Vec<embed.HostValue> fails { Failure } {
 
 /// The bounds a request sets; 0 is one.
 fn limits_of(r: Json) -> embed.Limits fails { Failure } {
-    let limits = embed.Limits { max_frames: std.u64.MAX, max_scopes: std.u64.MAX, max_list_items: std.u64.MAX, exact: true }
+    let limits = embed.Limits { max_frames: std.u64.MAX, max_scopes: std.u64.MAX, max_list_items: std.u64.MAX, max_bytes: std.u64.MAX, exact: true }
     let .Some(v) = r.get("limits") else { return limits }
     let .Object(members) = v else { fail refused("limits must be an object") }
     for m in members {
@@ -476,6 +477,7 @@ fn limits_of(r: Json) -> embed.Limits fails { Failure } {
             "maxFrames" => limits.max_frames = n
             "maxScopes" => limits.max_scopes = n
             "maxListItems" => limits.max_list_items = n
+            "maxBytes" => limits.max_bytes = n
             _ => fail refused("Unknown limit ${quote(m.key)}")
         }
     }

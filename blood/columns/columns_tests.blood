@@ -126,6 +126,18 @@ test "a rule without an end" {
     assert e.message() == "spin, row 0: it went on for more than 1000000 steps"
 }
 
+test "a rule that takes too much memory" {
+    let s = script("type A = { n: Int }\npub fn fill(a: A) -> A { { n: List.length(List.filled(a.n, 0)) } }")
+    let t = counted(s, ["A"], 3)
+    t.columns[0].ints[1] = 1000000
+    s.limit_memory(200000)
+    let .Err(e) = (provide { rt.Code.None } { try s.run(0, mut t, []) }) else { assert false; return }
+    assert e.row == 1 && e.why.contains("Out of memory: the run needs more than its limit of 200000 bytes")
+    t.columns[0].ints[1] = 5
+    provide { rt.Code.None } { s.run(0, mut t, [])? }
+    assert t.columns[0].ints[1] == 5
+}
+
 /// Why `body` runs as calls. It has to run either way.
 fn slow(body: str) -> str {
     let text = "import std/int\ntype A = { x: Float, n: Int, t: Bool }\nfn half(x: Float) -> Float? { match { x > 0.0 => Some(x)\n_ => None } }\nfn down(n: Int) -> Int { match { n > 0 => down(n - 1)\n_ => 0 } }\npub fn f(a: A) -> A { $body }"

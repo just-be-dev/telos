@@ -689,7 +689,8 @@ class Worker:
             rng.shuffle(granted)
             if rng.random() < 0.95: request["capabilities"] = granted
             if rng.random() < 0.1:
-                names = {"maxFrames": [0, 1, 3, 10, 50, 1000], "maxScopes": [0, 1, 2, 5], "maxListItems": [0, 1, 3, 100]}
+                names = {"maxFrames": [0, 1, 3, 10, 50, 1000], "maxScopes": [0, 1, 2, 5], "maxListItems": [0, 1, 3, 100],
+                         "maxBytes": [0, 2000, 20000, 200000]}
                 limits = {k: rng.choice(names[k]) for k in rng.sample(sorted(names), rng.randint(1, 2))}
                 request["limits"] = limits
             if rng.random() < 0.02: request = garble(rng, request, keep=("limits",))

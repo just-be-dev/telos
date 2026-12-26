@@ -400,6 +400,9 @@ pub fn reset(mut m: Machine) {
     m.causes.clear()
     m.defects.clear()
     m.defect = .None
+    m.short = SHORT_NO
+    m.halted = false
+    m.tidy = false
     m.work.clear()
     m.rec.clear()
     m.sched = Sched.new()
@@ -479,7 +482,7 @@ pub fn refuse_request(mut m: Machine, id: u64, move d: core.Diagnostic) {
     if !m.sched.forked { return fail_run(mut m, move d) }
     if host_wait(m, id) is .Some(w) { let _ = give_up(mut m, w.task) }
     m.sched.host.retain { x => x.id != id }
-    m.defects.push(move d)
+    add_defect(mut m, move d)
     fail_tasks(mut m, m.defects.len() - 1)
 }
 
@@ -530,7 +533,7 @@ pub fn fail_run(mut m: Machine, move d: core.Diagnostic) {
     trace_unasked(mut m, TO_DEFECT, d.code)
     m.pending = false
     m.pend_args.clear()
-    m.defects.push(move d)
+    add_defect(mut m, move d)
     transfer(mut m, TR_DEFECT, 0, m.defects.len() - 1)
 }
 

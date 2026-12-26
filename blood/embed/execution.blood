@@ -68,8 +68,9 @@ fn Execution.advance(mut x: Execution, budget: u64) -> Progress needs { rt.Code 
     loop {
         let out = rt.run_with(mut x.machine, budget)
         let _ = x.sync_events()
-        let over = out == rt.OUT_DONE || out == rt.OUT_CANCELLED || out == rt.OUT_FAILED
+        let over = out == rt.OUT_DONE || out == rt.OUT_CANCELLED || out == rt.OUT_FAILED || out == rt.OUT_LIMIT
         let refused = x.sync(over)
+        if out == rt.OUT_LIMIT || x.machine.halted || (over && !may_leave(mut x.machine, x.machine.causes.clone())) { return x.stop()? }
         if refused is .Some(d) {
             if !over { continue }
             if out != rt.OUT_FAILED {
@@ -80,6 +81,7 @@ fn Execution.advance(mut x: Execution, budget: u64) -> Progress needs { rt.Code 
         match out {
             rt.OUT_PAUSED => return .Paused
             rt.OUT_DONE => {
+                if !may_leave(mut x.machine, [x.machine.val]) { return x.stop()? }
                 let v = value_of(x.machine, x.machine.val)
                 x.finish()
                 return .Done(move v)
@@ -108,6 +110,8 @@ fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
     let refused: Option<core.Diagnostic> = .None
     if x.machine.sched.forked || x.pending.is_empty() {
         for r in rt.take_issued(mut x.machine) {
+            // The run is over then, and nobody hears of the rest.
+            if !may_leave(mut x.machine, r.args) { break }
             let request = Request { effect: x.machine.effect_name(r.effect).to_owned(), op: x.machine.op_name(r.effect, r.op).to_owned(), args: [value_of(x.machine, a) for a in r.args] }
             if !x.granted.contains(request.effect) {
                 let d = host_diagnostic("Unhandled operation ${request.effect}.${request.op}: the host does not provide ${request.effect}")
@@ -125,6 +129,20 @@ fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
     }
     x.sync_withdrawn()
     refused
+}
+
+/// The run needs more memory than its limit: end it here (runtime/limit.blood).
+fn Execution.stop(mut x: Execution) -> Progress fails { CallError } {
+    let e = defect_of(x.machine)
+    // Nothing of its secondary causes, which may be what is too much.
+    x.machine.causes = []
+    x.finish()
+    fail e
+}
+
+/// Whether the run can take answers of `bytes`. If not, whatever they answer is done with, and the next step says that the run is over.
+fn Execution.has_room(mut x: Execution, bytes: u64) -> bool {
+    x.machine.most == std.u64.MAX || rt.admit(mut x.machine, bytes)
 }
 
 /// Retire the requests the runtime withdrew, in the order it did.
@@ -206,8 +224,10 @@ fn Execution.drop_pending(mut x: Execution, index: u64) { x.pending.retain { w =
 /// type before the token is consumed: a refused answer changes nothing.
 pub fn Execution.complete(mut x: Execution, token: Token, answer: HostValue) fails { CallError } {
     let i = x.find(token)?
-    let v = x.check_answer(i, answer)?
-    rt.answer_request(mut x.machine, x.pending[i].id, v)
+    if x.has_room(weight(answer)) {
+        let v = x.check_answer(i, answer)?
+        rt.answer_request(mut x.machine, x.pending[i].id, v)
+    }
     x.drop_pending(token.index)
     x.sync_withdrawn()
 }
@@ -218,9 +238,12 @@ pub fn Execution.complete(mut x: Execution, token: Token, answer: HostValue) fai
 pub fn Execution.complete_together(mut x: Execution, answers: Vec<(Token, HostValue)>) -> Vec<Token> fails { CallError } {
     let words: Vec<u64> = []
     let ids: Vec<u64> = []
+    let bytes: u64 = 0
+    for a in answers { bytes += weight(a.1) }
+    let fits = x.has_room(bytes)
     for a in answers {
         let i = x.find(a.0)?
-        words.push(x.check_answer(i, a.1)?)
+        words.push(if fits { x.check_answer(i, a.1)? } else { rt.UNIT })
         ids.push(x.pending[i].id)
     }
     for i in 0..ids.len() { for j in 0..i { if ids[i] == ids[j] { fail host("A token appears twice in one delivery") } } }
@@ -279,4 +302,4 @@ pub fn Execution.abandon(mut x: Execution) {
 pub fn Execution.is_ended(x: Execution) -> bool { x.ended }
 
 /// The defects and errors that cleanup raised beside the result (§9.1).
-pub fn Execution.secondary_causes(x: Execution) -> Vec<HostValue> { if x.ended { x.causes.clone() } else { [value_of(x.machine, w) for w in x.machine.causes] } }
+pub fn Execution.secondary_causes(x: Execution) -> Vec<HostValue> { if x.ended { x.causes.clone() } else if !leaves(x.machine, x.machine.causes) { [] } else { [value_of(x.machine, w) for w in x.machine.causes] } }

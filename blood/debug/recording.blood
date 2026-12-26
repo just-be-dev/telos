@@ -45,7 +45,7 @@ pub fn Recording.read(text: str) -> Recording fails { Unreadable } {
         entry: move entry
         args: [value(a)? for a in wasm.list_in(j, "args") ?? []]
         capabilities: move capabilities
-        limits: embed.Limits { max_frames: wasm.number_in(limits, "maxFrames") ?? 0, max_scopes: wasm.number_in(limits, "maxScopes") ?? 0, max_list_items: wasm.number_in(limits, "maxListItems") ?? 0 }
+        limits: embed.Limits { max_frames: wasm.number_in(limits, "maxFrames") ?? 0, max_scopes: wasm.number_in(limits, "maxScopes") ?? 0, max_list_items: wasm.number_in(limits, "maxListItems") ?? 0, max_bytes: wasm.number_in(limits, "maxBytes") ?? 0 }
         deliveries: move deliveries
         modules: if j.get("modules") is .Some(m) { .Some(modules_of(m)?) } else { .None }
     }

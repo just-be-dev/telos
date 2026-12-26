@@ -1,0 +1,13 @@
+Found as: 
+diff --git a/blood/runtime/heap.blood b/blood/runtime/heap.blood
+index 5c5836a9..30d65d18 100644
+--- a/blood/runtime/heap.blood
++++ b/blood/runtime/heap.blood
+@@ -230,7 +230,6 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
+     m.t_to = move_word(mut m, m.t_to)
+     for i in 0..m.pend_args.len() { m.pend_args[i] = move_word(mut m, m.pend_args[i]) }
+     for i in 0..m.causes.len() { m.causes[i] = move_word(mut m, m.causes[i]) }
+-    if m.short == SHORT_CALL { for i in 0..m.args.len() { m.args[i] = move_word(mut m, m.args[i]) } }
+     if m.sched.forked { move_tasks(mut m) }
+     for i in 0..m.trace.words.len() { m.trace.words[i] = move_word(mut m, m.trace.words[i]) }
+     let scan = m.pinned

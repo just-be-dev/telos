@@ -19,6 +19,11 @@ export type JournalErrorKind =
   | "refused"
   /** The journal is empty, or isn't. */
   | "journal"
+  /**
+   * The run needed more memory than the program's `limits.maxBytes`. The journal is as it was, so
+   * the run can be recovered with a higher limit.
+   */
+  | "limit"
   /** An append failed before, so this worker can't go on: recover the run from the store. */
   | "poisoned";
 

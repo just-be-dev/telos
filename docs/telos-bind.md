@@ -298,6 +298,10 @@ host provides `rt.Code.None`.
 **Many things at once.** To run a function on thousands of rows in every frame, or to load types that weren't known when the host was
 built, see [functions over columns](columns.md).
 
+**Memory.** `Program.limit_memory(bytes)`, before `bind`, holds every call to that much
+([a memory limit](embedding.md#a-memory-limit)). One that needs more ends with `embed.CallError.Limit`, without
+its cleanup, and the next one starts afresh.
+
 **Depending on Telos.** The generated code uses the package in `blood/`. Blood takes it from a folder in
 the same workspace, so have a checkout of Telos (a Git submodule, say) beside the host's package:
 

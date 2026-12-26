@@ -89,7 +89,7 @@ test "the host's services answer the effects" {
         let what = try { "${s.find("lost")?}" } catch {
             fixtures.crossing.Full {} => "full"
             fixtures.crossing.Lost { at } => "lost at ${at.x}"
-            embed.CallError.Host(d) | embed.CallError.Failed(d) => d.message.clone()
+            embed.CallError.Host(d) | embed.CallError.Failed(d) | embed.CallError.Limit(d) => d.message.clone()
         }
         assert what == "lost at 2.5"
         assert s.held("full")? == 0
@@ -110,6 +110,19 @@ test "a service that stops ends the run, once what is open is released" {
         b.noted.set(0)
         assert failure(try s.crash(0)).starts_with("Division by zero") && b.noted.get() == 12
         assert s.crash(1)? == 1
+    }
+}
+
+test "a memory limit ends one call, and the next starts afresh" {
+    provide { std.sys.SystemFs, rt.Code.None } {
+        let p = Program.open(SCRIPT)?
+        p.limit_memory(200000)
+        let s = fixtures.crossing.bind(move p)?
+        for _ in 0..3 {
+            let end = try s.chain(1000000)
+            assert end is .Err(.Limit(d)) && d.code == "memory-limit"
+            assert s.chain(2)? == .Link(1, .Link(0, .End))
+        }
     }
 }
 

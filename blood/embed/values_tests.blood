@@ -6,7 +6,7 @@ fn variant(union: str, tag: str, move fields: Vec<HostValue>) -> HostValue { Hos
 /// `v` as text; a variant of a union with the union that declares it.
 fn told(v: HostValue) -> str { if v is .Variant { family: .Named(name), .. } { "$name.${v.display()}" } else { v.display() } }
 
-fn told_by(p: Program, entry: str, v: HostValue) -> str { match (try p.call(entry, [v.clone()])) { .Ok(r) => told(r), .Err(.Host(d)) => d.message, .Err(.Failed(d)) => "failed: ${d.message}" } }
+fn told_by(p: Program, entry: str, v: HostValue) -> str { match (try p.call(entry, [v.clone()])) { .Ok(r) => told(r), .Err(.Host(d)) => d.message, .Err(.Failed(d)) | .Err(.Limit(d)) => "failed: ${d.message}" } }
 
 const DATA: str = """
 type Shape =

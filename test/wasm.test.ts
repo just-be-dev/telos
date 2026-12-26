@@ -586,6 +586,80 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
+  it("limits.maxBytes ends a run that needs more, and only that one", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      [
+        "effect Log = Ev(label: String) -> Unit",
+        "fn held(n: Int) requires Log {",
+        '  bracket(fn { Log.Ev("open") }, fn(_) { Log.Ev("close") }, fn(_) {',
+        "    mut xs = [1]",
+        "    for i in 1..n { xs = [..xs, ..xs] }",
+        "    List.length(xs)",
+        "  })",
+        "}",
+      ].join("\n"),
+    );
+    const said: Array<string> = [];
+    const run = async (n: bigint, maxBytes?: number): Promise<unknown> => {
+      said.length = 0;
+      const limits = maxBytes === undefined ? {} : { maxBytes };
+      const execution = program.open("held", [n], { capabilities: ["Log"], limits });
+      const answer = ({ args }: { readonly args: ReadonlyArray<Value> }): Value => {
+        said.push(String(args[0]));
+        return UNIT;
+      };
+      try {
+        const end = await execution.drive(answer);
+        return end.status === "done" ? end.value : end.status;
+      } catch (error) {
+        return error;
+      }
+    };
+    const before = telos.linearMemoryBytes;
+    // 2^40 items.
+    const error = await run(40n, 4 << 20);
+    if (!(error instanceof TelosWasmError)) assert.fail("it should have ended");
+    assert.strictEqual(error.failure, "limit");
+    assert.strictEqual(error.code, "memory-limit");
+    assert.strictEqual(error.kind, "runtime");
+    // Nothing of the program runs any more, a release neither.
+    assert.deepStrictEqual(said, ["open"]);
+    assert.isBelow(telos.linearMemoryBytes - before, 16 << 20);
+    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
+    // The module goes on, and another run has another limit, or none.
+    assert.strictEqual(await run(16n, 4 << 20), 65536n);
+    assert.deepStrictEqual(said, ["open", "close"]);
+    assert.instanceOf(await run(16n, 1 << 18), TelosWasmError);
+    assert.strictEqual(await run(20n), 1048576n);
+  });
+
+  it("limits.maxBytes counts what the host passes in and gets back", async () => {
+    const telos = await fresh();
+    const program = telos.load(
+      "type Tree = Leaf | Two(Tree, Tree)\nfn id(x) { x }\nfn tree() {\n  mut t = Leaf\n  for i in 1..60 { t = Two(t, t) }\n  t\n}",
+    );
+    const limits = { maxBytes: 100_000 };
+    const failure = (f: () => unknown): unknown => {
+      const error = catching(f);
+      return error instanceof TelosWasmError ? error.failure : error;
+    };
+    const long = "x".repeat(200_000);
+    assert.strictEqual(
+      failure(() => program.open("id", [long], { limits })),
+      "limit",
+    );
+    assert.deepStrictEqual(program.open("id", ["x"], { limits }).run(), {
+      status: "done",
+      value: "x",
+    });
+    // Sixty values that are 2^60 once each stands alone.
+    assert.strictEqual(
+      failure(() => program.open("tree", [], { limits }).run()),
+      "limit",
+    );
+  });
+
   it("run answers host operations with async JS functions", async () => {
     const telos = await fresh();
     const program = telos.load(ATM);

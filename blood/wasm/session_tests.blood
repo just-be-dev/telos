@@ -516,6 +516,26 @@ test "a limit of 0 is a limit" {
     > start {"program":1,"entry":"row","args":[{"t":"int","v":"1"}],"limits":{"maxListItems":0}}
     > step {"execution":2}
     . error.message List.filled(1, ...) exceeds the run's limit of 0 list items
+    > start {"program":1,"entry":"row","args":[{"t":"int","v":"100"}],"limits":{"maxBytes":0}}
+    > step {"execution":3}
+    . error.code memory-limit
+    """)
+}
+
+test "a run over its memory limit fails as no other does" {
+    play(mut wasm.Session.new(), """
+    > load {"source":${wasm.quote(LIMITED)}}
+    > start {"program":1,"entry":"row","args":[{"t":"int","v":"1000000"}],"limits":{"maxBytes":100000}}
+    > start {"program":1,"entry":"row","args":[{"t":"int","v":"2"}],"limits":{"maxBytes":100000}}
+    > step {"execution":1}
+    . error.reason limit
+    . error.kind runtime
+    . error.code memory-limit
+    . error.message Out of memory: the run needs more than its limit of 100000 bytes
+    > step {"execution":2}
+    . ok.status done
+    > start {"program":1,"entry":"row","args":[{"t":"int","v":"1"}],"limits":{"maxBytes":-1}}
+    . error.message limits.maxBytes must be a non-negative integer
     """)
 }
 

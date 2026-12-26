@@ -391,7 +391,7 @@ fn Session.define(mut s: Session, input: str) -> Vec<str> needs { std.sys.Fs } f
 pub fn Run.failure(r: Run, e: embed.CallError) -> Failure {
     match e {
         .Host(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: telos.front.USAGE }
-        .Failed(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: telos.front.DEFECT }
+        .Failed(d) | .Limit(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: telos.front.DEFECT }
     }
 }
 

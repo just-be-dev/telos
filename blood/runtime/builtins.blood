@@ -118,6 +118,18 @@ fn goal(m: Machine) -> u64 { if m.t_to != 0 { m.t_to } else { raw(m.t_id) } }
 
 /// Call the builtin `f` with `m.args`.
 fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } {
+    run_builtin(mut m, f, site, capture) catch { Trap {} => {
+        // Whatever led here is done, so only the call is done again (`make_way`). One further in has said so already.
+        if m.short == SHORT_STEP {
+            m.short = SHORT_CALL
+            m.again = Again { f, site, capture }
+        }
+        fail Trap {}
+    } }
+}
+
+/// The same. If it finds no room (`fit`) it has changed nothing.
+fn run_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } {
     let b = (f >> 8) & 63
     let want = builtin_arity(f >> 8)
     if m.args.len() != want {
@@ -132,6 +144,7 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
             let out: u64 = 0
             if b == B_LIST_MAP {
                 let n = list_len(m, a)
+                fit_list(mut m, n)?
                 out = list_new(mut m, n)
                 for j in 0..n { m.heap[(out >> 3) + 2 + j] = UNIT }
             }
@@ -338,10 +351,10 @@ fn released(mut m: Machine, v: u64) {
     let failed = ctor_of(m, v) == C_ERR
     if kind == NX_VALUE {
         // The use's failure stays primary; the release's is secondary.
-        if failed && ctor_of(m, a) == C_ERR { m.causes.push(at(m, v, 0)) } else if failed { a = v } else if (wrap || is_result(m, v)) && !is_result(m, a) {
+        if failed && ctor_of(m, a) == C_ERR { add_cause(mut m, at(m, v, 0)) } else if failed { a = v } else if (wrap || is_result(m, v)) && !is_result(m, a) {
             a = ok_value(mut m, a)
         }
-    } else if failed { m.causes.push(at(m, v, 0)) }
+    } else if failed { add_cause(mut m, at(m, v, 0)) }
     // The run may be unwinding for a defect, which stays its outcome.
     let defect = kind == NX_TRANSFER && a == raw(TR_DEFECT)
     if !defect && end_mask(mut m) { return }

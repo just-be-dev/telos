@@ -19,8 +19,12 @@ fn flatten(mut m: Machine, root: u64, site: u64) -> Vec<WaitBranch> fails { Trap
     let out: Vec<WaitBranch> = []
     // Nodes with the transforms above them, outermost first.
     let work: Vec<WaitBranch> = [WaitBranch { leaf: root, transforms: [] }]
+    // Of what is on both lists. The same description can stand in many places, so a small one can have very many leaves.
+    let kept = BRANCH_BYTES
     while (try work.pop()).ok() is .Some(w) {
         let node = w.leaf
+        kept -= branch_bytes(w)
+        fit(mut m, kept)?
         if !is_obj(m, node, O_REQUEST) || !m.effects[aux_of(m, node)].prelude_wait {
             fail trap(mut m, "type-mismatch", "A Wait choice holds ${show_value(m, node)}, which is not a Wait request", site)
         }
@@ -29,10 +33,13 @@ fn flatten(mut m: Machine, root: u64, site: u64) -> Vec<WaitBranch> fails { Trap
             let list = at(m, node, 1)
             if !is_obj(m, list, O_LIST) { fail trap(mut m, "type-mismatch", "Wait.Choose expects a list of Wait requests", site) }
             let n = list_len(m, list)
+            kept += bytes_of(n, branch_bytes(w))
+            fit(mut m, kept)?
             for i in 0..n { work.push(WaitBranch { leaf: list_item(m, list, n - 1 - i), transforms: w.transforms.clone() }) }
         } else if op == WAIT_MAP {
             let inner = w.transforms.clone()
             inner.push(at(m, node, 2))
+            kept += branch_bytes(w) + 8
             work.push(WaitBranch { leaf: at(m, node, 1), transforms: move inner })
         } else {
             if op == WAIT_SLEEP && !(is_int(at(m, node, 1)) && !int_is_negative(m, at(m, node, 1))) {
@@ -40,11 +47,15 @@ fn flatten(mut m: Machine, root: u64, site: u64) -> Vec<WaitBranch> fails { Trap
             }
             let transforms = w.transforms.clone()
             transforms.reverse()
+            // It becomes a request.
+            kept += branch_bytes(w) + 3 * REQUEST_BYTES
             out.push(WaitBranch { leaf: node, transforms: move transforms })
         }
     }
     out
 }
+
+fn branch_bytes(w: WaitBranch) -> u64 { BRANCH_BYTES + 8 * w.transforms.len() }
 
 /// `Effect.perform(request)` of a `Wait.Choose` or `Wait.Map` description.
 fn invoke_wait(mut m: Machine, request: u64, site: u64) fails { Trap } {

@@ -255,6 +255,8 @@ There are no timers, queues or leases in it. Those are the host's, as in the nat
 
 ## What it can't do
 
+- **No limit on memory.** Its values are JavaScript's own, and JavaScript doesn't say what they take. So `maxBytes` is refused.
+  For programs you don't trust, use the WebAssembly module, which has [one](embedding.md#a-memory-limit).
 - **No limit on scopes.** `maxFrames` and `maxListItems` work. `maxScopes` is refused, because a program can't count what
   is on JavaScript's heap.
 - **No checker.** Like an artifact, the module has only the program. To check source in a browser, see

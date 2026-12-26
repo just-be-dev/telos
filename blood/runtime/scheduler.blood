@@ -212,6 +212,7 @@ fn add_task(mut m: Machine, move task: Task) -> u64 {
     let t = move task
     t.born = m.sched.born
     m.sched.born += 1
+    charge(mut m, TASK_BYTES + 4 * t.path.len())
     if (try m.sched.free_tasks.pop()).ok() is .Some(id) {
         // Keys of the task before stay stale.
         t.generation = m.sched.tasks[id].generation
@@ -394,6 +395,7 @@ fn take_cancellation(mut m: Machine, id: u64) -> bool {
 
 fn open_scope(mut m: Machine, actor: bool) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
+    charge(mut m, SCOPE_BYTES)
     let scope = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masking(m), actor }
     let id = m.sched.scopes.len()
     if (try m.sched.free_scopes.pop()).ok() is .Some(free) {
@@ -513,6 +515,7 @@ fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
 // --- mailboxes ------------------------------------------------------------------------------------
 
 fn open_mailbox(mut m: Machine) -> u64 {
+    charge(mut m, MAILBOX_BYTES)
     m.sched.mailboxes.push(Mailbox { open: true, submissions: [], receivers: [] })
     m.sched.mailboxes.len() - 1
 }
@@ -641,6 +644,7 @@ fn publish(mut m: Machine, move t: Transition, wait: bool) -> Wake {
         let _ = (try m.sched.mailboxes[p.0].receivers.remove(p.1)).ok()
     }
     let parks = wait && t.own.kind == W_NONE
+    charge(mut m, WAITER_BYTES * (t.submissions.len() + t.receivers.len() + t.joins.len()))
     for s in t.submissions { if s.1.reply_to == 0 || parks { m.sched.mailboxes[s.0].submissions.push(s.1) } }
     for s in t.settlements { let _ = settle(mut m, s.0, s.1) }
     if parks {

@@ -10,7 +10,7 @@ fn way_to(text: str) -> str fails { LoadError, CallError } {
 fn way_of(text: str, mut x: Execution) -> str {
     let ended = try x.step(std.u64.MAX)
     let .Err(e) = ended else { return "no defect" }
-    let d = match e { .Host(d) | .Failed(d) => d.clone() }
+    let d = match e { .Host(d) | .Failed(d) | .Limit(d) => d.clone() }
     let source = core.Source.new("t", text.clone()) ?? { return "too large" }
     let out: str = d.message.clone()
     for r in d.advice().related {

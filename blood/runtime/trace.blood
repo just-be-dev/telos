@@ -85,6 +85,7 @@ fn record(mut m: Machine, move e: TraceEvent, words: Vec<u64>) {
         e.count = words.len()
         for w in words { m.trace.words.push(w) }
     }
+    charge(mut m, EVENT_BYTES + 8 * words.len())
     m.trace.events.push(move e)
     m.fuel = 0
 }

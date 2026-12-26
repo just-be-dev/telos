@@ -20,7 +20,7 @@ fn host(message: str) -> str { "{\"failed\":{\"kind\":\"host\",\"code\":\"host\"
 fn failed(e: embed.CallError) -> str {
     match e {
         .Host(d) => host(d.message)
-        .Failed(d) => {
+        .Failed(d) | .Limit(d) => {
             if d.code == "unsupported" { return "{\"unsupported\":${quoted(d.message)}}" }
             let span: str = if d.span is .Some(s) { "[${s.start},${s.end}]" } else { "null" }
             "{\"failed\":{\"kind\":\"runtime\",\"code\":${quoted(d.code)},\"message\":${quoted(d.message)},\"span\":$span}}"

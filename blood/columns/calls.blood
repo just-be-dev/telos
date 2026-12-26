@@ -73,6 +73,7 @@ fn keep_record(m: rt.Machine, l: Layout, w: u64, mut t: Table, to: [u64], row: u
 /// Call function `f` for `row`. `takes` and `gives` have the columns of each shape in its parameters and its result.
 fn Script.call_row(mut s: Script, f: u64, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value], row: u64) needs { rt.Code } fails { No } {
     rt.reset(mut s.machine)
+    if s.machine.limits.max_bytes != std.u64.MAX { rt.limit_memory(mut s.machine, s.machine.limits.max_bytes) }
     s.machine.args.clear()
     let shape: u64 = 0
     let argument: u64 = 0
@@ -94,7 +95,7 @@ fn Script.call_row(mut s: Script, f: u64, mut t: Table, takes: Vec<Vec<u64>>, gi
     let started = try { rt.start(mut s.machine, name)?; true } catch { rt.Trap {} => false }
     let out = if started { rt.run_with(mut s.machine, MOST_STEPS) } else { rt.OUT_FAILED }
     if out == rt.OUT_PAUSED { fail no("it went on for more than $MOST_STEPS steps") }
-    if out != rt.OUT_DONE { fail no(match embed.defect_of(s.machine) { .Host(d) | .Failed(d) => s.linked.explain(d) }) }
+    if out != rt.OUT_DONE { fail no(match embed.defect_of(s.machine) { .Host(d) | .Failed(d) | .Limit(d) => s.linked.explain(d) }) }
     let w = s.machine.val
     for i in 0..gives.len() {
         let l = s.shape(s.functions[f].gives[i]) ?? 0

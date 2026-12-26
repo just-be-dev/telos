@@ -440,8 +440,9 @@ export class TelosWasmError extends TelosError {
   readonly code: string;
   /**
    * Why the façade refused: "syntax", "rejected", "incomplete", "failed", "host",
-   * "module" when a module graph did not load or link, or "artifact" when
-   * `loadArtifact` refused the bytes.
+   * "module" when a module graph did not load or link, "artifact" when
+   * `loadArtifact` refused the bytes, or "limit" when a run needed more memory
+   * than its `Limits.maxBytes`.
    */
   readonly failure: string;
   /** In a module graph: the origin of the module `loc` is in. */
@@ -678,6 +679,13 @@ export interface Limits {
   readonly maxScopes?: number;
   /** The most items of a list that `List.filled` or a literal with a spread builds; over it the run ends with `list-limit`. */
   readonly maxListItems?: number;
+  /**
+   * The most memory the run's values may take, in bytes; none by default. A run that needs more ends there, with a
+   * `TelosWasmError` whose `failure` is "limit": nothing in the program can catch it and no cleanup runs, so release
+   * what the run had open yourself. The module and its other runs go on. Not for a program compiled to JavaScript,
+   * which refuses it (docs/embedding.md#a-memory-limit).
+   */
+  readonly maxBytes?: number;
 }
 
 export interface StartOptions {

@@ -4790,6 +4790,10 @@ r##"function begin(name, args, limits, trace) {
 const e = entryNamed(name);
 if (limits.maxScopes)
 throw refuse("A compiled program has no limit on scopes: JavaScript's heap can't be counted");
+if (limits.maxBytes !== undefined)
+throw refuse(
+"A compiled program has no limit on memory: its values are JavaScript's. Run it on the Telos runtime for one",
+);
 if (args.length !== e.params.length)
 throw refuse(`${name} expects ${e.params.length} argument(s), got ${args.length}`);
 const run = new Run(limits);

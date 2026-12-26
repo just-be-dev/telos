@@ -8,6 +8,8 @@ pub const OUT_DONE: u64 = 1
 pub const OUT_SUSPENDED: u64 = 2
 pub const OUT_CANCELLED: u64 = 3
 pub const OUT_FAILED: u64 = 4
+/// The run needs more memory than its limit, and is over (limit.blood). `m.defect` says so.
+pub const OUT_LIMIT: u64 = 5
 
 /// Take up to `budget` transitions. After `OUT_DONE` the value is `m.val`; after
 /// `OUT_FAILED` the diagnostic is `m.defect`.
@@ -15,6 +17,7 @@ pub fn run(mut m: Machine, budget: u64) -> u64 { provide { Code.None } { run_wit
 
 /// `run`, in machine code where the host lets it.
 pub fn run_with(mut m: Machine, budget: u64) -> u64 needs { Code } {
+    if m.halted && !m.debug.broke { return OUT_LIMIT }
     // A request the host has not settled (a masked cancellation) is reported again.
     if m.pending && !m.sched.forked { return OUT_SUSPENDED }
     m.fuel = budget
@@ -25,13 +28,14 @@ pub fn run_with(mut m: Machine, budget: u64) -> u64 needs { Code } {
         if out != OUT_FAILED { return out }
         explain_defect(mut m)
         if pause_failed(mut m) { return OUT_PAUSED }
+        if m.halted { return OUT_LIMIT }
         if !unwinds_defect(m) {
             keep_primary(mut m)
             return OUT_FAILED
         }
         // A defect inside cleanup scopes unwinds them first.
         if std.mem.take(mut m.defect) is .Some(d) {
-            m.defects.push(d.clone())
+            add_defect(mut m, d.clone())
             transfer(mut m, TR_DEFECT, 0, m.defects.len() - 1)
         }
     }
@@ -49,13 +53,17 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
                     fail Trap {}
                 }
                 if m.k == 0 { return if m.cancelled { OUT_CANCELLED } else { OUT_DONE } }
-                resume(mut m)?
+                resume(mut m) catch { Trap {} => { let _ = make_way(mut m, false)? } }
             }
-            M_FAIL => unwind(mut m)?
-            M_TRANSFER => leave(mut m)?
+            M_FAIL => unwind(mut m) catch { Trap {} => { let _ = make_way(mut m, false)? } }
+            M_TRANSFER => leave(mut m) catch { Trap {} => { let _ = make_way(mut m, false)? } }
             _ => {
                 if !between_turns(m) { fail internal(mut m, "the run has ended") }
-                if !switch_task(mut m)? && !abandon_tasks(mut m) {
+                let switched = switch_task(mut m) catch { Trap {} => {
+                    let _ = make_way(mut m, false)?
+                    true
+                } }
+                if !switched && !abandon_tasks(mut m) {
                     if load_request(mut m) { return OUT_SUSPENDED }
                     if pause_stuck(mut m) { continue }
                     let dead = trap(mut m, "control", "Deadlock: every task waits, and none waits on the host", 0)
@@ -64,7 +72,7 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
                     if m.sched.tasks[0].cancel != CN_NONE { fail dead }
                     // Everything held is released first, as for any defect (§5.3.1).
                     if std.mem.take(mut m.defect) is .Some(d) {
-                        m.defects.push(move d)
+                        add_defect(mut m, move d)
                         fail_tasks(mut m, m.defects.len() - 1)
                     }
                 }
@@ -81,12 +89,13 @@ fn burst(mut m: Machine) -> u64 needs { Code } fails { Trap } {
     OUT_PAUSED
 }
 
-/// Collect, and end the run if it holds more scopes than it may.
+/// Collect, and end the run if it holds more than it may.
 fn collect_within_limit(mut m: Machine) fails { Trap } {
     collect(mut m)
     if m.scopes > m.limits.max_scopes {
         fail trap(mut m, "heap-limit", "Out of memory: the run exceeded its limit of ${m.limits.max_scopes} scopes", 0)
     }
+    if !stays_within(mut m, 0) { fail over_limit(mut m) }
 }
 
 /// Deliver `m.val` to the top frame.
@@ -251,5 +260,16 @@ fn leave(mut m: Machine) fails { Trap } {
 fn defect_cause(mut m: Machine, id: u64) {
     let text: str = "${m.defects[id].code}: ${m.defects[id].message}"
     let v = str_new(mut m, move text)
+    add_cause(mut m, v)
+}
+
+/// Keep a secondary cause of the exit report.
+fn add_cause(mut m: Machine, v: u64) {
+    charge(mut m, 8)
     m.causes.push(v)
+}
+
+fn add_defect(mut m: Machine, move d: core.Diagnostic) {
+    charge(mut m, DEFECT_BYTES + d.message.len())
+    m.defects.push(move d)
 }

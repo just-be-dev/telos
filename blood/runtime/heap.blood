@@ -98,6 +98,8 @@ fn grow_words(mut v: Vec<u64>, want: u64) {
 
 @cold fn grow_heap(mut m: Machine, need: u64) {
     let want = need + need / 2 + 1024
+    // Never past what a limit lets the run use.
+    if m.most != std.u64.MAX && want > m.pinned + m.most / 8 + 1024 { want = std.num.max(need, m.pinned + m.most / 8 + 1024) }
     grow_words(mut m.heap, want)
 }
 
@@ -194,6 +196,7 @@ fn move_word(mut m: Machine, w: u64) -> u64 {
 /// Half of the room at heap index `from` goes along with the list before it. With none left, a long list that still grows would
 /// move for its next item, and moving it would bring on the next collection. A list that is finished loses its room this way too.
 fn keep_room(mut m: Machine, from: u64) {
+    if m.tidy { return }
     let kept = (((m.heap[from] >> 8) & 0xFFFF_FFFF) + 1) / 2
     if kept == 0 { return }
     m.to[m.to_hp] = header(O_SPARE, kept - 1, 0)
@@ -227,6 +230,7 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     m.t_to = move_word(mut m, m.t_to)
     for i in 0..m.pend_args.len() { m.pend_args[i] = move_word(mut m, m.pend_args[i]) }
     for i in 0..m.causes.len() { m.causes[i] = move_word(mut m, m.causes[i]) }
+    if m.short == SHORT_CALL { for i in 0..m.args.len() { m.args[i] = move_word(mut m, m.args[i]) } }
     if m.sched.forked { move_tasks(mut m) }
     for i in 0..m.trace.words.len() { m.trace.words[i] = move_word(mut m, m.trace.words[i]) }
     let scan = m.pinned
@@ -247,13 +251,12 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     sweep_slabs(mut m)
     let live = m.hp - m.pinned
     let step = collection_step(m)
-    m.gc_at = m.hp + (if live > step { live } else { step })
-    if m.limits.collect_always { m.gc_at = 0 }
+    keep_pace(mut m, if live > step { live } else { step }, if m.str_bytes > MIN_STRING_BYTES { m.str_bytes } else { MIN_STRING_BYTES })
     m.scopes = m.live_scopes
     m.collections += 1
 }
 
-/// Free the strings and big integers the collection did not reach.
+/// Free the strings and big integers the collection did not reach, and add up what the rest and the run's tables take.
 fn sweep_slabs(mut m: Machine) {
     m.str_free.clear()
     m.big_free.clear()
@@ -270,6 +273,5 @@ fn sweep_slabs(mut m: Machine) {
             m.big_free.push(i.to_u32())
         } else { live += m.bigs[i].bit_len() / 8 + 32 }
     }
-    m.str_bytes = live
-    m.str_at = live + (if live > MIN_STRING_BYTES { live } else { MIN_STRING_BYTES })
+    m.str_bytes = live + table_bytes(m)
 }

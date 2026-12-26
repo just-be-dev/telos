@@ -43,6 +43,9 @@ pub enum JournalError {
     Journal(str)
     /// An append failed after the runtime moved on; recover from the store.
     Poisoned
+    /// The run needed more memory than its limit (`DurableProgram.with_limits`). That's this worker's end and not the run's, so nothing
+    /// was appended: recover it with a higher limit (spec §10.5).
+    Limit(str)
 }
 
 pub fn JournalError.message(e: JournalError) -> str {
@@ -54,6 +57,7 @@ pub fn JournalError.message(e: JournalError) -> str {
         .Divergence { record, recorded, replayed } => "replay diverged at record $record: history has $recorded, re-execution produced $replayed; nothing was dispatched"
         .NotDurable(m) | .Stale(m) | .Journal(m) => m.clone()
         .Refused(x) => "answer refused: ${x.message()}"
+        .Limit(m) => "the worker reached its memory limit: $m; recover the run with a higher one"
         .Poisoned => "a journal append failed after the runtime advanced; recover from the store"
     }
 }
@@ -62,6 +66,7 @@ pub fn JournalError.message(e: JournalError) -> str {
 pub fn JournalError.kind(e: JournalError) -> str {
     match e {
         .Store(_) => "store"
+        .Limit(_) => "limit"
         .Codec(_) => "codec"
         .Start(_) => "start"
         .Version { .. } => "version"
@@ -196,6 +201,7 @@ fn DurableProgram.begin(p: DurableProgram, entry: str, args: Vec<embed.HostValue
     match move started {
         .Err(e) => {
             if e is .Host(_) { fail JournalError.Start(move e) }
+            if e is .Limit(d) { fail JournalError.Limit(d.message.clone()) }
             .Err(move e)
         }
         .Ok(x) => {
@@ -489,6 +495,8 @@ fn DurableRun.advance(mut r: DurableRun, mut h: History) needs { Store } fails {
 fn DurableRun.drive(mut r: DurableRun, mut h: History) -> Status needs { Store } fails { JournalError } {
     loop {
         let stopped = try r.run_execution()
+        // What it asked last was never sent, so it isn't recorded either.
+        if stopped is .Err(.Limit(d)) { fail JournalError.Limit(d.message.clone()) }
         let replayed = h.next < h.records.len()
         let events = r.execution[0].take_events()
         for e in move events { r.events.push(RunEvent { event: move e, replayed }) }
@@ -606,6 +614,6 @@ fn DurableRun.finish(mut r: DurableRun, mut h: History, move outcome: Outcome) -
 fn outcome_of(e: embed.CallError) -> Outcome {
     match e {
         .Host(d) => .Failed { kind: "host", code: d.code.clone(), message: d.message.clone() }
-        .Failed(d) => .Failed { kind: if d.code == "unsupported" { "unsupported" } else { "defect" }, code: d.code.clone(), message: d.message.clone() }
+        .Failed(d) | .Limit(d) => .Failed { kind: if d.code == "unsupported" { "unsupported" } else { "defect" }, code: d.code.clone(), message: d.message.clone() }
     }
 }

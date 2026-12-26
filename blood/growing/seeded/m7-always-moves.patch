@@ -1,19 +1,19 @@
 Found as: growing one by one copies little
 diff --git a/blood/runtime/data.blood b/blood/runtime/data.blood
-index 8d4284b..630c1c5 100644
+index e72a1a6b..7a090a5e 100644
 --- a/blood/runtime/data.blood
 +++ b/blood/runtime/data.blood
-@@ -337,7 +337,7 @@ fn commit_growth(mut m: Machine, s: u64, root: u64, token_at: u64, from: u64, he
-     let have = list_len(m, old)
-     let more = total - have
-     let room = room_after(m, old)
+@@ -373,7 +373,7 @@ fn commit_growth(mut m: Machine, s: u64, root: u64, token_at: u64, from: u64, he
+     }
+     m.heap[token_at] = token
+     let slot = open_path(mut m, root, token)
 -    if own && more <= room {
 +    if own && more <= room && room > 1000000 {
          write_parts(mut m, node, 1, parts, (old >> 3) + 2 + have)
          if more > 0 { take_room(mut m, old, more, room) }
          return
 diff --git a/blood/runtime/fast.blood b/blood/runtime/fast.blood
-index 44a7399..dfa0642 100644
+index 963d06db..7e96e1aa 100644
 --- a/blood/runtime/fast.blood
 +++ b/blood/runtime/fast.blood
 @@ -469,7 +469,7 @@ fn fast(mut h: [u64], code: [u64], units: [u64], consts: [u64], ctors: [u8], mut

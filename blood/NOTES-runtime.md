@@ -50,6 +50,9 @@ collected by copying (heap.blood). Consequences:
 - **Collection** runs only between transitions, when no Blood local holds a word. The compiler
   does not check that rule. `Program.collect_always` collects after every transition and is how
   it is tested. Programs of 10,000 frames and more don't end that way, as each collection copies the whole stack.
+- **A memory limit** (limit.blood) counts words above the program's own, and the bytes of texts, integers and tables. Whatever can make
+  something large asks with `fit` before it changes anything: the instruction or builtin then traps, and `make_way` collects and does it
+  again. A new instruction or builtin that makes more than a few words has to ask too. [memory/README.md](memory/README.md) has the tests.
 - **`Rc::make_mut`** (in-place `xs[i] = v`) becomes a token shared by a `mut` variable and the list it last wrote.
   Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
   parameter does not end it (scope.blood, `is_lent`).

@@ -162,7 +162,7 @@ pub fn begin(o: Options, cache: Option<telos.cache.Cache>, mut files: watch.File
 pub fn stopped(s: Script, e: embed.CallError) -> telos.front.Stop {
     match e {
         .Host(d) => telos.front.Stop { text: "${s.render(d)}\n", status: telos.front.USAGE }
-        .Failed(d) => telos.front.Stop { text: "${s.render(d)}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.DEFECT } }
+        .Failed(d) | .Limit(d) => telos.front.Stop { text: "${s.render(d)}\n", status: if d.code == "unsupported" { telos.front.UNSUPPORTED } else { telos.front.DEFECT } }
     }
 }
 
@@ -239,7 +239,7 @@ fn accepts(s: Script, mut x: embed.Execution, o: embed.Outstanding, line: [u8]) 
         std.Malformed { .. } => "it is not valid UTF-8"
         BadName { message } => message.clone()
         embed.CallError.Host(d) => s.names(d.message)
-        embed.CallError.Failed(d) => fail stopped(s, .Failed(d.clone()))
+        embed.CallError.Failed(d) | embed.CallError.Limit(d) => fail stopped(s, .Failed(d.clone()))
     }
     telos.front.err("telos: answer refused: $refusal\n")?
     false

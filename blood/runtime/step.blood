@@ -28,21 +28,27 @@ fn execute(mut m: Machine) needs { Code } fails { Trap } {
             }
             X_SLOW => {
                 let pc = m.heap[p.fp - 1] >> 3
-                if is_quiet(m, p.fp, pc) {
-                    let k = m.k
-                    step(mut m)?
-                    if goes_on(mut m, k, pc, mut p.fuel)? {
-                        fuel = p.fuel
-                        continue
-                    }
-                } else { step(mut m)? }
+                let quiet = is_quiet(m, p.fp, pc)
+                let k = step_anyway(mut m, m.k)?
+                if quiet && goes_on(mut m, k, pc, mut p.fuel)? {
+                    fuel = p.fuel
+                    continue
+                }
             }
             X_DONE => if goes_on(mut m, m.k, p.need, mut p.fuel)? {
                 fuel = p.fuel
                 continue
             }
             X_DEPTH => fail frame_limit(mut m)
-            X_TRAP => fail Trap {}
+            X_TRAP => {
+                // The unit is on the stack again, unless it ended in the call that found no room.
+                let pc = if p.need == 0 { (m.heap[(m.k >> 3) + 2] >> 3) - 1 } else { 0 }
+                let k = make_way(mut m, p.need == 0)?
+                if goes_on(mut m, k, pc, mut p.fuel)? {
+                    fuel = p.fuel
+                    continue
+                }
+            }
             _ => {}
         }
         return
@@ -104,7 +110,10 @@ fn is_plain(f: u64) -> bool {
 
 /// Let the next instruction use `need` words of the heap.
 fn make_room(mut m: Machine, need: u64) fails { Trap } {
-    if m.hp + need > m.gc_at || m.str_bytes > m.str_at { collect_within_limit(mut m)? }
+    if m.hp + need > m.gc_at || m.str_bytes > m.str_at {
+        collect_within_limit(mut m)?
+        if !stays_within(mut m, 8 * need) { fail over_limit(mut m) }
+    }
     let end = m.hp + need
     if end > m.heap.len() { grow_heap(mut m, end) }
     m.grant = end
@@ -249,7 +258,10 @@ fn step(mut m: Machine) fails { Trap } {
         }
         I_NEGATE => {
             let v = m.heap[b]
-            if is_int(v) { m.heap[a] = int_neg(mut m, v) } else if is_obj(m, v, O_FLOAT) { m.heap[a] = float_new(mut m, -float_of(m, v)) } else {
+            if is_int(v) {
+                fit_ints(mut m, v, 0)?
+                m.heap[a] = int_neg(mut m, v)
+            } else if is_obj(m, v, O_FLOAT) { m.heap[a] = float_new(mut m, -float_of(m, v)) } else {
                 fail trap(mut m, "type-mismatch", "Cannot negate ${show_value(m, v)}", node)
             }
         }
@@ -261,6 +273,7 @@ fn step(mut m: Machine) fails { Trap } {
             fail internal(mut m, "an option was not coalesced")
         }
         I_NEXT => {
+            if m.heap[a + 2] != TRUE && m.heap[a + 2] != UNIT { fit_ints(mut m, m.heap[a], m.heap[a + 2])? }
             let end = if m.heap[a + 2] == TRUE { next_scalar(mut m, a, b) } else { next_count(mut m, a, b) }
             if end { m.heap[fp - 1] = raw(c) }
         }
@@ -273,7 +286,7 @@ fn step(mut m: Machine) fails { Trap } {
             take_args(mut m, b, m.code[node + 3].to_u64())
             m.heap[a] = build_record(mut m, node)?
         }
-        I_TEXT => m.heap[a] = build_text(mut m, node, b)
+        I_TEXT => m.heap[a] = build_text(mut m, node, b)?
         I_FIELD => if !fails_as(mut m, m.heap[b]) { field_read(mut m, node, c, m.heap[b], a)? }
         I_OPT_FIELD => m.heap[a] = optional_field(mut m, node, m.heap[b])?
         I_INDEX => {
@@ -301,7 +314,7 @@ fn step(mut m: Machine) fails { Trap } {
             commit_place(mut m, node, to.0, to.1)?
         }
         I_JOIN => m.heap[a] = join_lists(mut m, node, b)?
-        I_SLICE => m.heap[a] = slice(mut m, c, m.heap[b])
+        I_SLICE => m.heap[a] = slice(mut m, c, m.heap[b])?
         I_GROW => {
             let to = binding_at(m, a, c)
             commit_growth(mut m, node, to.0, to.1, b, c & 4 != 0)?
@@ -417,14 +430,25 @@ fn no_match(mut m: Machine, v: u64, node: u64) -> Trap {
 }
 
 /// The string of interpolation `node`, its expressions in the registers from `from` on.
-fn build_text(mut m: Machine, node: u64, from: u64) -> u64 {
-    let out: str = ""
+fn build_text(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
+    let parts = m.code[node + 3].to_u64()
+    // The texts among them give most of the length.
+    let known: u64 = 24
     let next = from
-    for i in 0..m.code[node + 3].to_u64() {
-        if m.code[node + 5 + 2 * i] == 0 { display(m, mut out, m.consts[m.code[node + 6 + 2 * i].to_u64()]) } else {
-            display(m, mut out, m.heap[next])
-            next += 1
-        }
+    for i in 0..parts {
+        let v = if m.code[node + 5 + 2 * i] == 0 { m.consts[m.code[node + 6 + 2 * i].to_u64()] } else { m.heap[next] }
+        if m.code[node + 5 + 2 * i] != 0 { next += 1 }
+        if v & 7 == TAG_STR { known += m.strs[v >> 3].len() }
+    }
+    fit(mut m, known)?
+    let most = bytes_left(m)
+    let out: str = ""
+    if known > 256 { out.reserve(known - 24) }
+    next = from
+    for i in 0..parts {
+        let v = if m.code[node + 5 + 2 * i] == 0 { m.consts[m.code[node + 6 + 2 * i].to_u64()] } else { m.heap[next] }
+        if m.code[node + 5 + 2 * i] != 0 { next += 1 }
+        if !display(m, mut out, v, most) || out.len() > most { fail no_room(mut m) }
     }
     str_new(mut m, move out)
 }

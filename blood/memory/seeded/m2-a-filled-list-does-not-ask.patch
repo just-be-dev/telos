@@ -1,0 +1,13 @@
+Found as: bytes in use, over
+diff --git a/blood/runtime/data.blood b/blood/runtime/data.blood
+index e72a1a6b..cd14f935 100644
+--- a/blood/runtime/data.blood
++++ b/blood/runtime/data.blood
+@@ -113,7 +113,6 @@ fn list_filled(mut m: Machine, site: u64) fails { Trap } {
+         fail trap(mut m, "list-limit", "List.filled(${int_show(m, count)}, ...) exceeds the run's limit of ${m.limits.max_list_items} list items", site)
+     }
+     let n = count >> 3
+-    fit_list(mut m, n)?
+     let l = list_new(mut m, n)
+     let i = (l >> 3) + 2
+     for j in 0..n { m.heap[i + j] = v }

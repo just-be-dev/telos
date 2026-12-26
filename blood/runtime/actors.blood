@@ -103,7 +103,7 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
     let failures: Vec<u64> = []
     if !close_scope(mut m, scope, mut failures)? { fail internal(mut m, "an actor's scope outlived its owner") }
     free_service(mut m, service)
-    for i in 1..failures.len() { m.causes.push(failures[i]) }
+    for i in 1..failures.len() { add_cause(mut m, failures[i]) }
     if w.aux == EX_FAILURE { return fail_with(mut m, w.value) }
     if w.aux == EX_CANCELLED { return transfer(mut m, TR_CANCEL, 0, 0) }
     fail internal(mut m, "an actor's owner ended before it was ready")
@@ -193,6 +193,6 @@ fn close_actor(mut m: Machine, scope: u64, owner: u64, service: u64, kind: u64, 
         return park_registers(mut m, id)
     }
     free_service(mut m, service)
-    for e in failures { m.causes.push(e) }
+    for e in failures { add_cause(mut m, e) }
     proceed(mut m, kind, a, b, c)
 }

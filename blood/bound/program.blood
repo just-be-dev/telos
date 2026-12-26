@@ -51,6 +51,10 @@ pub fn Program.load(entry: str) -> Program needs { modules.Host } fails { LoadEr
 /// Make machine code of what runs often, for a host that provides `rt.Code.Real` (../jit/README.md).
 pub fn Program.use_native(mut p: Program) { rt.use_native(mut p.machine) }
 
+/// Hold every call to `bytes` of memory: one that needs more ends with `embed.CallError.Limit` (runtime/limit.blood), and the
+/// next one starts afresh.
+pub fn Program.limit_memory(mut p: Program, bytes: u64) { p.machine.limits.max_bytes = bytes }
+
 /// What keeps `p` from being what `expected`, the contract in its bindings, describes.
 fn Program.changes(p: Program, expected: str) -> Vec<str> fails { bindgen.BadContract } {
     let was = bindgen.Contract.parse(expected)?

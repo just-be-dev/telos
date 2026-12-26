@@ -130,7 +130,9 @@ fn issue(mut m: Machine, key: u64, task: u64, branch: u64, leaf: u64, effect: u6
     m.sched.host.push(HostWait { id, key, task, branch, leaf })
     let args: Vec<u64> = []
     if leaf == 0 { args = m.pend_args.clone() } else { for i in 1..size_of_obj(m, leaf) { args.push(at(m, leaf, i)) } }
-    m.sched.issued.push(HostRequest { id, task: path_text(m, task), effect, op, args: move args, span: m.trace.asked })
+    let path = path_text(m, task)
+    charge(mut m, 2 * REQUEST_BYTES + path.len() + 8 * args.len())
+    m.sched.issued.push(HostRequest { id, task: move path, effect, op, args: move args, span: m.trace.asked })
 }
 
 /// The current task's operation reached the host: park it on a fresh decision.
@@ -300,7 +302,7 @@ fn close_tasks(mut m: Machine, scope: u64, kind: u64, a: u64, b: u64, c: u64) fa
     // The first failure of a child is the scope's result; the others are secondary causes.
     let result = kind == NX_VALUE && !failed && failures.len() > 0
     let from: u64 = if result { 1 } else { 0 }
-    for i in from..failures.len() { m.causes.push(failures[i]) }
+    for i in from..failures.len() { add_cause(mut m, failures[i]) }
     if kind != NX_VALUE { return proceed(mut m, kind, a, b, c) }
     let v = if result { err_value(mut m, failures[0]) } else if is_result(m, a) { a } else { ok_value(mut m, a) }
     give(mut m, v)
@@ -328,7 +330,7 @@ fn keep_primary(mut m: Machine) {
     if m.sched.failing is .Some(d) {
         m.sched.failing = .None
         if std.mem.take(mut m.defect) is .Some(x) {
-            m.defects.push(move x)
+            add_defect(mut m, move x)
             defect_cause(mut m, m.defects.len() - 1)
         }
         m.defect = .Some(m.defects[d].clone())

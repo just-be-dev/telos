@@ -46,7 +46,8 @@ A function without rows makes one: `Script.make` gives a table with a single row
 
 Running a function over columns gives exactly what calling it for each row gives. If a call would fail, `run` fails with that row and
 the place in the script (`rate, row 600: rules.telos:21:25: error[division-by-zero]: ...`), and the table stays as it was. A row
-may take a million steps, so a loop that never ends fails too.
+may take a million steps, so a loop that never ends fails too. `Script.limit_memory(bytes)` holds each row's call to that much memory
+([a memory limit](embedding.md#a-memory-limit)); without it there's no limit.
 
 `compute` does the same without replacing anything yet, for a host that wants a function to work on several tables or on none.
 `Table.keep` then replaces the values.

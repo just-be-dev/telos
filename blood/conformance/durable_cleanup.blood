@@ -114,7 +114,7 @@ fn limit_of(p: embed.Program, limits: embed.Limits) -> core.Diagnostic fails { U
     match end {
         .Ok(v) => fail Unmet { message: "main ended with $v, not with a limit" }
         .Err(.Failed(d)) => d.clone()
-        .Err(.Host(d)) => fail Unmet { message: "main ended with a non-defect error: ${d.message}" }
+        .Err(.Host(d)) | .Err(.Limit(d)) => fail Unmet { message: "main ended with a non-defect error: ${d.message}" }
     }
 }
 
@@ -146,7 +146,7 @@ fn guarded_to_defect(mut x: embed.Execution) -> (core.Diagnostic, Vec<str>) fail
             }
             .Ok(other) => fail Unmet { message: "guarded ended with ${show_progress(other)} after ${joined(seen)}" }
             .Err(.Failed(d)) => return (d.clone(), seen)
-            .Err(.Host(d)) => fail Unmet { message: "guarded ended with ${d.message} after ${joined(seen)}" }
+            .Err(.Host(d)) | .Err(.Limit(d)) => fail Unmet { message: "guarded ended with ${d.message} after ${joined(seen)}" }
         }
     }
 }

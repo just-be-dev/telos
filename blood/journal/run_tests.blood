@@ -235,6 +235,26 @@ test "an append that fails poisons the run, and what was committed stays" {
     }
 }
 
+/// The worker runs out, not the run, so another with more memory goes on from the same journal (spec §10.5).
+test "a memory limit stores nothing, and a higher one goes on" {
+    let p = durable("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Log.Ev(\"a\")\n    let n = List.length(List.filled(100000, 1))\n    Log.Ev(\"b\")\n    n\n}\n")?
+    let small = p.clone().with_limits(embed.Limits { max_bytes: 200000 })
+    let large = p.with_limits(embed.Limits { max_bytes: 2000000 })
+    provide { MemoryStore([]) } {
+        let r = begun(small, "r", log())?
+        let a = pending_at(r, "a")?
+        assert outcome(try r.answer(a.correlation, .Unit)) == "limit: the worker reached its memory limit: Out of memory: the run needs more than its limit of 200000 bytes; recover the run with a higher one"
+        // The answer is kept, and no end.
+        assert kinds() == "HRA"
+        assert outcome(try r.answer(a.correlation, .Unit)).starts_with("poisoned: ")
+        assert recovered(small, log()).starts_with("limit: ") && kinds() == "HRA"
+        assert recovered(large, log()) == "waiting r/0/1 Log.Ev(\"b\")"
+        let again = DurableRun.recover(large, log())?
+        assert answered(mut again, "b", .Unit)? == "done 100000"
+        assert kinds() == "HRARAZ"
+    }
+}
+
 test "a verifying run reads only" {
     let p = durable(TWO)?
     provide { MemoryStore([]) } {
