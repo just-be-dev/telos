@@ -1,35 +1,11 @@
 /**
- * Tree-sitter grammar for the Telos JS prototype.
+ * Tree-sitter grammar for Telos, after the specification in spec/. It is an editor
+ * grammar: it accepts more than the compiler, which does the checking.
  *
- * It follows the canonical Telos specification (spec.md in the Telos vault
- * notes): direct calls (no `run`), trailing closures, `requires` rows,
- * scoped `given ... as ...` and braced provisions, delayed work through `fn { ... }` and the four
- * pipes `|>` `<|` `->` `<-`, partial-application holes `_`, postfix `!` `?`
- * `!?`, inclusive ranges `a..b`, `for` loops, `match`, `error` declarations and `machine` declarations (spec 6.5:
- * external or inline effect, `state`, `initial`, paired `state, Op` clause
- * patterns; there is no `become`). It is an editor grammar: it accepts more
- * than the interpreter prototype (for example `/`, `%`, `match` and tagged
- * state constructors) and leaves checking (coverage, reachability, commit
- * shapes) to the compiler.
- *
- * Newlines: the JS parser ends an expression at a line break. Tree-sitter
- * treats newlines as whitespace, so the tokens that can both continue an
- * expression and start a new statement are handled by an external scanner
- * (src/scanner.c): `(` only opens a call's argument list, `[` only an index
- * (spec 5.3.1), and `-` is only a binary minus, when it is on the same line as
- * what precedes it. So
- *
- *     let second = run work
- *     (first, second)
- *
- * is a `let` followed by a tuple, as in the prototype, and a `[` that starts
- * a line begins a list literal. A `.` selects a member only on the same line
- * too: on a later line it starts a constructor (`.Red`), as in a match arm.
- * Other binary operators cannot start a statement, so treating them as
- * continuations across a newline only changes how invalid code is parsed. A `{` after a call's `)`
- * starts a trailing closure only on the same line (spec 3.1.1): the scanner
- * emits it as _brace_same_line, and a `{` on a later line starts a block
- * statement.
+ * A token that can both continue an expression and start a new statement, such as
+ * `(`, `[` or `-`, goes by the line it is on (src/scanner.c). Other binary operators
+ * cannot start a statement, so treating them as continuations across a newline only
+ * changes how invalid code is parsed.
  */
 
 /// <reference types="tree-sitter-cli/dsl" />
@@ -476,7 +452,7 @@ module.exports = grammar({
       $.range_pattern,
       $.string,
       $.boolean,
-      // `()` matches the unit value (the JS prototype's empty tuple pattern).
+      // `()` matches the unit value.
       $.unit,
       $.constructor_pattern,
       $.tuple_pattern,
