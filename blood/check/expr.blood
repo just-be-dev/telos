@@ -202,12 +202,6 @@ fn Checker.raise_if_error(mut c: Checker, move t: Ty, span: core.Span, capture: 
 
 fn Checker.expr(mut c: Checker, e: ast.Expr) -> Ty { c.expr_in(e, false) }
 
-fn Checker.exprs(mut c: Checker, items: Vec<ast.Expr>) -> Vec<Ty> {
-    let out: Vec<Ty> = []
-    for i in items { out.push(c.expr(i)) }
-    out
-}
-
 /// A projected callable gets its slots from its type. A value entering storage gets a
 /// distinct occurrence at which to adapt its slot order.
 fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {

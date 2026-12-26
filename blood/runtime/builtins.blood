@@ -141,7 +141,7 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
                 fail trap(mut m, "type-mismatch", "List.get expects a List and an Int, got ${show_value(m, a)} and ${show_value(m, i)}", site)
             }
             let n = list_len(m, a)
-            let p = position(m, i, n)
+            let p = position(i, n)
             if p == n { return give(mut m, NONE) }
             let s = some_value(mut m, list_item(m, a, p))
             give(mut m, s)
@@ -218,7 +218,7 @@ fn leave_bracket(mut m: Machine, kind: u64, a: u64, b: u64, c: u64) fails { Trap
 }
 
 /// Continue the builtin frame on top of the stack with `m.val`.
-fn resume_builtin(mut m: Machine, kind: u64, node: u64) fails { Trap } {
+fn resume_builtin(mut m: Machine, kind: u64) fails { Trap } {
     let i = (m.k >> 3) + 2
     let v = m.val
     match kind {

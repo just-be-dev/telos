@@ -453,7 +453,7 @@ fn picture(s: debug.Session) -> str {
     out
 }
 
-fn session_of(text: str) -> debug.Session needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn session_of() -> debug.Session needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
     let files = watch.Files.new()
     let j = telos.exec.begin(telos.exec.options(["w.telos"], "debug")?, .None, mut files, true)?
     debug.Session.new(j.execution.clone())
@@ -463,7 +463,7 @@ test "a run looks the same from both sides" {
     provide { std.os.Libc, std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, telos.front.Screen.Fixed(telos.front.Shown.Explained) } {
         for text in WALKS {
             put("w.telos", text)?
-            let s = session_of(text)?
+            let s = session_of()?
             let seen: Vec<str> = [""]
             loop {
                 let _ = s.on(rt.Seek { any: true }, [])

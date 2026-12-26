@@ -9,7 +9,7 @@ fn explained(text: str) -> str {
     if parsed is .Err(d) { return d.render(source) }
     let .Ok(program) = parsed else { return "" }
     let sources = core.SourceMap.new()
-    let added = try sources.add(source)
+    let _ = try sources.add(source)
     let out: str = ""
     for d in verify(program).report.diagnostics { out.push("${sources.explain(d)}\n") }
     out

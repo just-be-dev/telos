@@ -69,9 +69,3 @@ fn lowered_list(w: ast.With, plans: Map<core.Span, Plan>, span: core.Span) -> Op
     }
     .None
 }
-
-fn has_provisions(mut program: ast.Program) -> bool {
-    let found = false
-    syntax.visit_expressions(mut program) { e => if e.kind is .Provision(_) { found = true } }
-    found
-}

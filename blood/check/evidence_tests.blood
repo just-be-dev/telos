@@ -8,7 +8,7 @@ fn routed(text: str) -> str {
     let .Ok(source) = made else { return "too large" }
     let parsed = try syntax.parse(source)
     let .Ok(program) = parsed else { return "syntax" }
-    let r = check(program)
+    let r = verify(program).report
     let out: Vec<str> = []
     for d in r.diagnostics { out.push(d.message.clone()) }
     for w in r.elaboration.canonical { for l in w.layers {

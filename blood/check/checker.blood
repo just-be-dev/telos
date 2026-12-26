@@ -97,7 +97,8 @@ enum CtorKind {
     Error(str)
     Union { owner: str, name: str }
     State { fields: Vec<Ty>, state: Ty }
-    Request { effect: str, op: str }
+    /// An operation, for coverage only: a pattern that names one is no constructor.
+    Request
 }
 
 struct CtorSig {
@@ -686,7 +687,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
     for n in names_of(c.effects.keys()) {
         if c.effects.lookup(n) is .Some(e) {
             for o in e.ops {
-                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: request_family(n), arity: o.params.len() }, kind: .Request { effect: n.clone(), op: o.name.clone() } })
+                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: request_family(n), arity: o.params.len() }, kind: .Request })
             }
         }
     }

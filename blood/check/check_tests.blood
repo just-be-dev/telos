@@ -9,7 +9,7 @@ fn verdict(text: str) -> str {
     let parsed = try syntax.parse(source)
     if parsed is .Err(d) { return d.render(source) }
     let .Ok(program) = parsed else { return "" }
-    let r = check(program)
+    let r = verify(program).report
     let out: str = ""
     for d in r.diagnostics { out.push("${d.render(source)}; ") }
     for t in r.types { out.push("${t.name}: ${t.ty}; ") }

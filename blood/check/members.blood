@@ -111,16 +111,6 @@ fn has_label_arm(m: ast.Match) -> bool {
 /// Whether `e` is `.name`, a member of a family its context names.
 fn is_dot(e: ast.Expr) -> bool { if e.kind is .Var(n) { n.starts_with(".") } else { false } }
 
-/// Whether `program` has label arms or unqualified members.
-fn members_present(mut program: ast.Program) -> bool {
-    let found = false
-    syntax.visit_expressions(mut program) { e =>
-        if is_dot(e) { found = true }
-        if e.kind is .Match(m) { if has_label_arm(m.view()) { found = true } }
-    }
-    found
-}
-
 /// `.op(args)` as the request `owner.op(args)`.
 fn request_operand(e: ast.Expr, owner: str) -> Option<ast.Expr> {
     if e.kind is .Call { callee, args, open } {

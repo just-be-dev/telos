@@ -8,11 +8,6 @@ const SPECIALIZED: str = "#field#"
 
 fn LabelUse.specialized(u: LabelUse) -> str { "${u.owner}$SPECIALIZED${u.field}" }
 
-struct OwnerField {
-    owner: str
-    field: str
-}
-
 fn specialize_labels(mut program: ast.Program, uses: Vec<LabelUse>) {
     let calls: Map<core.Span, LabelUse> = Map.new()
     for u in uses { if u.call is .Some(at) { calls.insert(at, u.clone()) } }

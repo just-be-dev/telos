@@ -447,34 +447,6 @@ fn Store.owned_errors(s: Store, row: u64, mut seen: Set<str>) -> bool {
     true
 }
 
-/// Whether a compared value of type `t` may hold a value of a type parameter.
-pub fn Store.compares_var(s: Store, t: Ty, generic: Set<u64>) -> bool {
-    let seen: Set<str> = Set.new()
-    s.compares_in(t, generic, mut seen)
-}
-
-fn Store.compares_any(s: Store, items: Vec<Ty>, generic: Set<u64>, mut seen: Set<str>) -> bool {
-    for i in items { if s.compares_in(i, generic, mut seen) { return true } }
-    false
-}
-
-fn Store.compares_in(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> bool {
-    if s.made(t) is .Some(p) { return s.compares_in(p, generic, mut seen) }
-    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.compares_in(b, generic, mut seen) }
-    let p = t
-    match p {
-        .Var(v) => generic.contains(v) || s.vars.at(v).rigid.is_some()
-        .Tuple(_) | .Interface(_, _) | .Result(_, _) | .Option(_) | .List(_) | .Record(_, _) => s.compares_any(parts(p), generic, mut seen)
-        .Union(name, args) if s.unions.contains(name) => {
-            if s.endless(p, seen) { return s.compares_any(args, generic, mut seen) }
-            if !seen.insert(s.comparison_key(p)) { return false }
-            s.compares_any(s.alt_fields(name, args), generic, mut seen)
-        }
-        .Union(_, args) => s.compares_any(args, generic, mut seen)
-        _ => false
-    }
-}
-
 /// Record that values of `t` are compared: every inferred error set they may carry
 /// admits only errors with comparable payloads from now on.
 pub fn Store.require_comparable(mut s: Store, t: Ty) {

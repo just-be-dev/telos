@@ -71,7 +71,7 @@ fn escapes(body: str) -> str {
     if parsed is .Err(d) { return d.render(source) }
     let .Ok(program) = parsed else { return "" }
     let out: Vec<str> = []
-    for d in check(program).diagnostics { out.push(if d.code == CAPTURE { "${(if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }) - 18}" } else { d.render(source) }) }
+    for d in verify(program).report.diagnostics { out.push(if d.code == CAPTURE { "${(if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }) - 18}" } else { d.render(source) }) }
     std.text.join(out, " ")
 }
 
@@ -163,7 +163,7 @@ fn messages(text: str) -> Vec<str> {
     let .Ok(source) = made else { return [] }
     let parsed = try syntax.parse(source)
     let .Ok(program) = parsed else { return [] }
-    [d.message.clone() for d in check(program).diagnostics]
+    [d.message.clone() for d in verify(program).report.diagnostics]
 }
 
 test "an implementation can pass on what it's configured with" {

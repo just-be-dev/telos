@@ -138,14 +138,6 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
     Verdict { program: move program, report: move report }
 }
 
-/// Check a parsed program.
-pub fn check(written: ast.Program) -> CheckReport {
-    let v = check_lifted(lift(written.clone()))
-    if !v.report.elaboration.modules.is_empty() { v = with_modules(written, v.report.elaboration.modules) }
-    keep_places(mut v.report.diagnostics, written.past())
-    v.report.clone()
-}
-
 /// Which reports the gate of `load` accepts.
 @derive(Copy, Eq)
 pub enum LoadPolicy {
@@ -213,29 +205,4 @@ pub fn load(source: core.Source, policy: LoadPolicy) -> Loaded fails { LoadError
         .Ok(p) => admit(p, policy)?
         .Err(d) => { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } }
     }
-}
-
-/// Elaborate provision lists, members and constructor paths for the unchecked runtime entry point,
-/// which leaves everything else untouched; provision ordering itself needs types and requirements.
-/// A program without lists or label arms is not checked. Fails with the first error when a list has
-/// no statically valid installation plan.
-pub fn prepare_provisions(written: ast.Program) -> ast.Program fails { LoadError } {
-    let result = written.clone()
-    if has_provisions(mut result) || members_present(mut result) {
-        let checked = check_rows(lift(result.clone()))
-        let expanded = false
-        for d in checked.program.decls {
-            let id = d.name()
-            if id.name.starts_with("#members:") { expanded = true }
-        }
-        if expanded { result = checked.program.clone() }
-        checked.run.members.remove_templates(mut result)
-        for d in checked.run.report.diagnostics { if d.severity == core.Severity.Error { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } } }
-        checked.run.members.apply(mut result)
-        lower_provisions(mut result, checked.run.plans)
-    }
-    let errors: Vec<LiftError> = []
-    expand_constructors(mut result, mut errors)
-    if !errors.is_empty() { fail LoadError { status: .Rejected, diagnostics: [check_error(errors[0])] } }
-    result
 }

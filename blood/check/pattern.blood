@@ -196,17 +196,7 @@ fn Checker.make_ctor(mut c: Checker, kind: CtorKind) -> CtorType {
         }
         .State { fields, state } => CtorType { fields: fields.clone(), result: state.clone() }
         .Union { owner, name } => c.instantiate_ctor(owner, name) ?? CtorType { fields: [], result: .Unknown }
-        .Request { effect, op } => {
-            let fields: Vec<Ty> = []
-            let keys: Vec<Ty> = []
-            if c.effect_use(effect) is .Some(u) {
-                if u.sig.op(op) is .Some(sig) {
-                    fields = sig.params.clone()
-                    keys = u.args.clone()
-                }
-            }
-            CtorType { fields, result: request_ty(.Interface(effect.clone(), keys), c.store.fresh()) }
-        }
+        .Request => CtorType { fields: [], result: .Unknown }
     }
 }
 

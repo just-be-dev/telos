@@ -243,7 +243,7 @@ fn Analyzer.joined_child(a: Analyzer, receiver: Val) -> Option<Val> {
     if handles { .Some(join_vals(results).via("the result of `Join`")) } else { .None }
 }
 
-/// `Effect<F>.Op(args)`: a description retains its receiver and its arguments.
+/// `Effect<F>.Op(args)`: a description retains its arguments.
 fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
     if x.kind is .Call { callee, args, .. } { return a.described(callee.view(), args) }
     a.described(x, [])
@@ -251,7 +251,6 @@ fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
 
 fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> Val {
     let v = Val {}
-    if callee.kind is .Member { object, .. } { v = a.receiver(object.view()).via("the description's receiver") }
     let given: Vec<Val> = []
     for x in args { if x is .Expr(e) {
         let g = a.expr(e)

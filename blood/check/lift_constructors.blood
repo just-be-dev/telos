@@ -82,8 +82,7 @@ fn ConstructorPaths.new(decls: Vec<ast.Decl>) -> ConstructorPaths {
     x
 }
 
-/// Lower direct applications before references, so only first-class uses allocate a closure. The
-/// unchecked runtime shares this elaboration with checked loads.
+/// Lower direct applications before references, so only first-class uses allocate a closure.
 fn expand_constructors(mut program: ast.Program, mut errors: Vec<LiftError>) {
     let paths = ConstructorPaths.new(program.decls)
     syntax.visit_expressions(mut program) { e => if e.kind is .Call { .. } { paths.select(mut e, mut errors) } }

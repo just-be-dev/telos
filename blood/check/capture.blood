@@ -802,7 +802,7 @@ fn Analyzer.send(mut a: Analyzer, v: Val, to: Place, site: core.Span, what: str)
         a.feed(target, v, site, "this callee")
         return
     }
-    if to.callback is .Some(f) { a.give(f, v, site); return }
+    if to.callback is .Some(f) { a.give(f, v); return }
     if to.called is .Some(c) { a.call_held(c, v, site, "this callee"); return }
     if to.cell is .Some(c) { a.fill(c, v, site, what); return }
     if to.forked { if to.effect.is_none() { a.fork_checks(v, to.ctx, site) }; return }
@@ -977,7 +977,7 @@ fn Analyzer.feed(mut a: Analyzer, target: Val, v: Val, site: core.Span, who: str
     for r in a.reach(target) { match a.roots[r.root].kind {
         .Param(_) | .ParamResult(_) => {
             // An argument that a handler kept from another request: nothing is known of it here.
-            if a.home(r.root).is_some() { a.give(r.root, v, site) } else if a.handler != 0 && !a.exit_roots.contains(r.root) { let _ = a.transfer(v, anywhere().ctx, site, what) }
+            if a.home(r.root).is_some() { a.give(r.root, v) } else if a.handler != 0 && !a.exit_roots.contains(r.root) { let _ = a.transfer(v, anywhere().ctx, site, what) }
         }
         .Held(c) => a.call_held(c, v, site, who)
         _ => {}
@@ -1016,7 +1016,7 @@ fn Analyzer.told(a: Analyzer, root: u64) -> str {
 }
 
 /// The callback that the parameter root `f` stands for is given `v`. Whoever passes the callback answers for it.
-fn Analyzer.give(mut a: Analyzer, f: u64, v: Val, site: core.Span) {
+fn Analyzer.give(mut a: Analyzer, f: u64, v: Val) {
     let info = a.roots[f].clone()
     let index = match info.kind { .Param(i) | .ParamResult(i) => i, _ => { return } }
     let Option.Some(at) = a.frame_index(info.frame()) else { return }
@@ -1492,7 +1492,7 @@ fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
             let payload = v.opaque().via("the payload of `${name.name}`")
             for q in args { a.bind_pattern(q, payload) }
         }
-        // The description retains its arguments and its receiver (§5.9.1).
+        // The description retains its arguments (§5.9.1).
         .Request { effect, op, args } => {
             let payload = v.opaque().via("the payload of `${effect.name}.${op.name}`")
             for q in args { a.bind_pattern(q, payload) }

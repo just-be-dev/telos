@@ -2,7 +2,7 @@
 /// contract of every program, without the versions named here.
 namespace contract
 
-fn report(text: str) -> check.CheckReport fails { core.SourceTooLarge, core.Diagnostic } { check.check(syntax.parse(core.Source.new("test.telos", text.clone())?)?) }
+fn report(text: str) -> check.CheckReport fails { core.SourceTooLarge, core.Diagnostic } { check.verify(syntax.parse(core.Source.new("test.telos", text.clone())?)?).report }
 
 /// The origins of a module `main` with one function.
 fn alone(name: str) -> Origins { Origins.linked([modules.Declaration { linked: name.clone(), name: name.clone(), owner: "main", role: .Entry, visibility: .Private }], ["main"]) }

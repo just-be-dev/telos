@@ -274,7 +274,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
                 if a.len() == args.len() && c.store.same_first(a, args, k) { earlier = .Some(a) }
             }
             if earlier is .Some(a) {
-                let _ = c.improve(e.name, args, a, "An earlier prerequisite", e.span)
+                c.improve(e.name, args, a, "An earlier prerequisite", e.span)
                 continue
             }
             if d.row is .Some(w) { if w.view().payload_requirements.contains(i) { payloads.push(prereqs.len()) } }
@@ -600,9 +600,9 @@ fn Checker.improve_now(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>,
 /// Improvement (§5.6.6): unify the determined arguments of a request of `effect<request>`
 /// with those of the evidence selected for it by key. A mismatch is a type error at the
 /// request; no other evidence is tried. `evidence` says what supplied them.
-fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<Ty>, evidence: str, span: core.Span) -> bool {
+fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<Ty>, evidence: str, span: core.Span) {
     let k = c.keys_of(effect, request.len())
-    if request.len() != supplied.len() { return true }
+    if request.len() != supplied.len() { return }
     // Equal keys can hold implementations, which from now on need the same.
     let _ = c.try_unify_first(request, supplied, k)
     let names = c.determined_names(effect)
@@ -612,7 +612,6 @@ fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<
         let shown = c.store.format_many([supplied[i].clone(), request[i].clone()])
         let key = c.fmt_instance(effect, first_of(request, k))
         c.error(TYPE_MISMATCH, "$evidence for $key determines $name = ${shown[0]}, but this request needs $name = ${shown[1]}: $effect determines ${std.text.join(names, ", ")} from its key, so no other implementation is tried (spec §5.6.6)", span)
-        return false
+        return
     }
-    true
 }

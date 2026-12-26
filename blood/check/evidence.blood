@@ -120,11 +120,6 @@ struct GroupCall {
     row: u64
 }
 
-struct NamedInsts {
-    name: str
-    insts: Vec<Inst>
-}
-
 /// Where one request of a routed site finds its evidence.
 @derive(Copy, Eq)
 enum Goal {
@@ -340,7 +335,7 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
         for i in 0..candidates.len() { if found.is_none() && candidates[i].len() == n.args.len() && c.store.same_first(candidates[i], n.args, k) { found = .Some(i) } }
         if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.unify_args(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
         if found is .Some(i) {
-            let _ = c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
+            c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
             let j = next.take_next(n.name)
             mapping.push(SlotPair { incoming: slot_name(n.name, i), expected: slot_name(n.name, j) })
             continue
@@ -600,7 +595,7 @@ fn Checker.residual_slot(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty
     for e in exports {
         if e.inst.name != effect { continue }
         if e.inst.args.len() == args.len() && c.store.same_first(e.inst.args, args, k) {
-            let _ = c.improve(effect, args, e.inst.args, "An earlier request of this body", span)
+            c.improve(effect, args, e.inst.args, "An earlier request of this body", span)
             return index
         }
         index += 1
@@ -679,14 +674,14 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         // The innermost installation whose instance the request can be: arguments inference
         // left open take it. §5.6.6: by key only; the determined arguments are improved.
         if written.len() == args.len() && c.unify_args(first_of(written, k), keys) {
-            let _ = c.improve(effect, args, written, "The installation around it", span)
+            c.improve(effect, args, written, "The installation around it", span)
             c.dynamic(env, effect, args, start, .With(i), mut plan, mut leftover)
             return
         }
     }
     // The instance that the call around this closure answers inside it: arguments inference left open take it.
     if env.served is .Some(s) { if s.name == effect && s.args.len() == args.len() && c.unify_args(first_of(s.args, k), keys) {
-        let _ = c.improve(effect, args, s.args, "The actor around it", span)
+        c.improve(effect, args, s.args, "The actor around it", span)
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
         return
@@ -704,7 +699,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         if declared.clone() is .Some(d) { if !c.unify_args(first_of(d.args, k), keys) { declared = .None } }
     }
     if declared is .Some(d) {
-        let _ = c.improve(effect, args, d.args, "The declared requirement", span)
+        c.improve(effect, args, d.args, "The declared requirement", span)
         if generic && env.kind == BodyKind.Installer {
             c.unroutable("This implementation needs $effect from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
             return
@@ -905,7 +900,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
     }
     for s in plan.selected {
         if s.parent == start && s.effect == effect && s.args.len() == args.len() && c.store.same_first(s.args, args, k) {
-            let _ = c.improve(effect, args, s.args, "The same key at this call", span)
+            c.improve(effect, args, s.args, "The same key at this call", span)
             plan_layer(mut plan, start, effect, s.layer)
             return
         }
@@ -945,7 +940,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
     }
     let _ = try plan.active.pop()
     // Improvement, once the prerequisites have fixed what they determine.
-    let _ = c.improve(effect, args, head, "The canonical implementation", span)
+    c.improve(effect, args, head, "The canonical implementation", span)
 }
 
 // --- routing ----------------------------------------------------------------------

@@ -93,7 +93,7 @@ fn collect_within_limit(mut m: Machine) fails { Trap } {
 fn resume(mut m: Machine) fails { Trap } {
     let h = m.heap[m.k >> 3]
     let k = h & 255
-    if k & 254 == F_FUN { deliver(mut m, m.val) } else if k >= F_EACH { resume_builtin(mut m, k, h >> 40)? } else { resume_handler(mut m, k)? }
+    if k & 254 == F_FUN { deliver(mut m, m.val) } else if k >= F_EACH { resume_builtin(mut m, k)? } else { resume_handler(mut m, k)? }
 }
 
 /// Whether the raised defect unwinds the run to run its cleanup: it is not an internal
