@@ -1,0 +1,24 @@
+/// Every small program of language.blood, with limits around what it needs (search.blood).
+namespace memory
+
+/// Share `at` of `of` of the programs of three statements out of `kinds`.
+fn share(kinds: u64, at: u64, of: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let n = at
+    while n < kinds * kinds * kinds {
+        out.push([(n % kinds).to_u8(), (n / kinds % kinds).to_u8(), (n / kinds / kinds).to_u8()])
+        n += of
+    }
+    out
+}
+
+fn try_kind(k: Kind, seed: u64) needs { std.test.Asserts, rt.Code, std.Unsafe } {
+    // The first eight seeds take a sixteenth, and `--seeds 0:128` all.
+    let ps = share(k.texts.len(), seed % 128, 128)
+    let g = try_all(k, ps)
+    assert g.wrong == ""
+    assert g.programs == ps.len() && g.ended > 0 && g.ended < g.ran
+}
+
+test "values stay within a limit in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { try_kind(values(), seed) } } }
+test "calls and tasks stay within a limit in machine code and in the loop" (seed: u64) { provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { try_kind(control(), seed) } } }

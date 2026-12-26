@@ -1,0 +1,14 @@
+Found as: bytes in use, over
+diff --git a/blood/runtime/limit.blood b/blood/runtime/limit.blood
+index 69a99119..9032a489 100644
+--- a/blood/runtime/limit.blood
++++ b/blood/runtime/limit.blood
+@@ -148,7 +148,7 @@ fn stays_within(mut m: Machine, bytes: u64) -> bool {
+     if used_bytes(m) > most - bytes {
+         collect_tight(mut m)
+     }
+-    used_bytes(m) <= most - bytes
++    used_bytes(m) <= 2 * (most - bytes)
+ }
+ 
+ /// Collect, and leave lists no room to grow.

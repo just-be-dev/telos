@@ -64,7 +64,7 @@ fn hosted(mut s: Session, c: std.json.Value) -> str needs { rt.Code } fails { Ba
         let grant: Vec<str> = []
         if c.get_view("grant") is .Some(g) { for i in 0..g.len() { if g.at_view(i) is .Some(x) { grant.push(x.as_str() ?? "") } } }
         if c.get_view("collect") is .Some(_) { s.program.collect_always() }
-        return match move (try s.program.start(name, args, grant, embed.Limits { max_frames: number(c, "frames"), max_scopes: number(c, "scopes"), max_list_items: number(c, "items") })) {
+        return match move (try s.program.start(name, args, grant, embed.Limits { max_frames: number(c, "frames"), max_scopes: number(c, "scopes"), max_list_items: number(c, "items"), max_bytes: number(c, "bytes") })) {
             .Ok(x) => advance(mut s, move x, number(c, "budget"), "")
             .Err(e) => unwilling(e)
         }

@@ -1,0 +1,103 @@
+/// A limit on a run's memory, as its host sees it (docs/embedding.md, "A memory limit"). That a run stops where it should is memory/'s to show.
+namespace embed
+
+const BAG: str = "effect Log =\n    | Ev(label: String) -> Unit\n    | Get(n: Int) -> List<Int>\n    | All(t: Tree) -> Unit\ntype Tree =\n    | Leaf\n    | Two(l: Tree, r: Tree)\nfn row(n: Int) -> List<Int> { List.filled(n, 1) }\nfn count(xs: List<Int>) -> Int { List.length(xs) }\nfn tree(n: Int) -> Tree {\n    mut t = Leaf\n    for i in 1..n { t = Two(t, t) }\n    t\n}\nfn held(n: Int) -> Int requires Log { bracket(fn { Log.Ev(\"open\") }, fn(_) { Log.Ev(\"close\") }, fn(_) { List.length(List.filled(n, 1)) }) }\nfn asked(n: Int) -> Int requires Log { List.length(Log.Get(n)) }\nfn sent(n: Int) -> Unit requires Log { Log.All(tree(n)) }\nfn told(n: Int) -> Unit requires Log {\n    let t = tree(n)\n    Log.Ev(\"{t}\")\n}\nfn both(n: Int) -> Int requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn { Log.Ev(\"a\") })\n        let b = Task.Fork(fn { List.length(List.filled(n, 1)) })\n        a.Join\n        b.Join\n    })!\n}\n"
+
+const KIB: u64 = 1024
+
+fn bounded(p: Program, entry: str, args: Vec<HostValue>, bytes: u64) -> Execution fails { CallError } { p.start(entry, args, ["Log"], Limits { max_bytes: bytes })? }
+
+/// How a run ends without a host's answer but `()`; its requests come first.
+fn ended(mut x: Execution) -> str {
+    let out: str = ""
+    loop {
+        match (try x.step(std.u64.MAX)) {
+            .Ok(.Suspended(o)) => {
+                out.push("${o.request.op}${HostValue.Tuple(o.request.args.clone()).display()} ")
+                if (try x.complete(o.token, .Unit)) is .Err(e) { return "$out${e.message()}" }
+            }
+            .Ok(p) => return "$out${shown(p)}"
+            .Err(.Limit(d)) => return "$out${d.code}"
+            .Err(e) => return "$out${e.message()}"
+        }
+    }
+    out
+}
+
+test "a run that needs more than its limit ends, and says so" {
+    let p = program(BAG)?
+    let x = bounded(p, "count", [.List([HostValue.int(1)])], 64 * KIB)?
+    assert next(mut x) == "done 1"
+    let y = bounded(p, "row", [HostValue.int(1000000)], 1024 * KIB)?
+    let end = try y.step(std.u64.MAX)
+    assert end is .Err(.Limit(d)) && d.code == "memory-limit" && d.message == "Out of memory: the run needs more than its limit of 1048576 bytes"
+    assert y.is_ended() && next(mut y) == "This execution has already finished"
+    // Without one, the same is fine.
+    let z = p.start("count", [.List([HostValue.int(1) for _ in 0..200000])], [], Limits {})?
+    assert next(mut z) == "done 200000"
+}
+
+test "each run has its own limit, and the program goes on" {
+    let p = program(BAG)?
+    let small = bounded(p, "held", [HostValue.int(100000)], 256 * KIB)?
+    let large = bounded(p, "held", [HostValue.int(100000)], 4096 * KIB)?
+    let none = bounded(p, "held", [HostValue.int(100000)], 0)?
+    // All three are open at the same time.
+    assert next(mut small) == "suspended 0 Log.Ev @0" && next(mut large) == "suspended 0 Log.Ev @0" && next(mut none) == "suspended 0 Log.Ev @0"
+    // Nothing of the script runs after the end, no release either.
+    assert ended(mut small) == "Ev(\"open\") memory-limit"
+    assert ended(mut large) == "Ev(\"open\") Ev(\"close\") done 100000"
+    assert ended(mut none) == "Ev(\"open\") Ev(\"close\") done 100000"
+    assert p.call("row", [HostValue.int(2)])?.display() == "[1, 1]"
+}
+
+test "what is still open when a run ends for its limit is gone" {
+    let p = program(BAG)?
+    let x = bounded(p, "both", [HostValue.int(1000000)], 1024 * KIB)?
+    assert next(mut x).starts_with("Out of memory")
+    assert x.outstanding().is_empty()
+    assert answered(mut x, 0, .Unit) == "This execution has already finished"
+}
+
+test "arguments and answers count before they are taken in" {
+    let p = program(BAG)?
+    let many: HostValue = .List([HostValue.int(1) for _ in 0..100000])
+    let early = try bounded(p, "count", [many.clone()], 256 * KIB)
+    assert early is .Err(.Limit(_))
+    let x = bounded(p, "asked", [HostValue.int(1)], 256 * KIB)?
+    assert next(mut x) == "suspended 0 Log.Get @0"
+    // The answer is spent, and the run over.
+    assert answered(mut x, 0, many) == "ok"
+    assert next(mut x).starts_with("Out of memory")
+    let y = bounded(p, "asked", [HostValue.int(1)], 4096 * KIB)?
+    let _ = next(mut y)
+    assert answered(mut y, 0, .List([HostValue.int(1)])) == "ok" && next(mut y) == "done 1"
+}
+
+/// Sixty values that are `2^60` once each stands alone, as in a result, a request or a message.
+test "what a host would get counts as the host has it" {
+    let p = program(BAG)?
+    let x = bounded(p, "tree", [HostValue.int(60)], 1024 * KIB)?
+    assert next(mut x).starts_with("Out of memory")
+    for entry in ["told", "sent"] {
+        let y = bounded(p, entry, [HostValue.int(60)], 1024 * KIB)?
+        assert next(mut y).starts_with("Out of memory") && y.outstanding().is_empty()
+    }
+    let z = bounded(p, "tree", [HostValue.int(5)], 1024 * KIB)?
+    assert next(mut z).starts_with("done Two(")
+}
+
+test "a traced run tells what happened before its limit ended it" {
+    let p = program(BAG)?
+    let x = p.start_traced("held", [HostValue.int(1000000)], ["Log"], Limits { max_bytes: 1024 * KIB }, Tracing { values: true })?
+    let all: Vec<str> = []
+    let end = ""
+    for _ in 0..20 {
+        // It pauses for each thing that happens.
+        end = next(mut x)
+        all.append_move(events(mut x))
+        if end.starts_with("suspended") { let _ = answered(mut x, 0, .Unit) } else if end != "paused" { break }
+    }
+    assert end.starts_with("Out of memory")
+    assert std.text.join(all, "; ") == "1 < 0 0 Log.Ev by host(\"open\"); 1 ok ()"
+}

@@ -62,6 +62,12 @@ fn pair() -> Int requires Prices {
     })!
 }
 
+fn row() -> Int requires Prices {
+    let n = Prices.Of("n")
+    let many = List.length(List.filled(n, 0))
+    Prices.Of("m") + many
+}
+
 fn half(n: Int) requires Prices {
     Prices.Of("n") / n
 }
@@ -345,6 +351,27 @@ describe("a journal", () => {
     const whole = new MemoryStore(await readJournalFile(new Uint8Array(readFileSync(file))));
     const end = await DurableRun.verify(app(), whole, { bindings: theirs });
     assert.strictEqual(end.status.status, "finished");
+  });
+
+  it("is as it was when a worker needs more memory than its limit", async () => {
+    const program = (maxBytes: number): DurableProgram =>
+      durable(engine.loadArtifact(artifact), { source, limits: { maxBytes } });
+    const store = new MemoryStore();
+    const run = await start(program(100_000), store, "row");
+    const refused = await failure(run.answer(oldest(run), 50_000n));
+    assert.strictEqual(refused.kind, "limit");
+    assert.match(refused.message, /Out of memory.*recover the run with a higher one/);
+    assert.strictEqual((await failure(run.answer("row", 1n))).kind, "poisoned");
+    // The answer is in it, and no end. So another worker with more goes on, and one without doesn't.
+    assert.lengthOf(store.records(), 3);
+    assert.strictEqual((await failure(recover(program(100_000), store))).kind, "limit");
+    const next = await recover(program(1_000_000), store);
+    assert.strictEqual(
+      outcome(await next.answer(oldest(next), 1n)),
+      '{"status":"finished","outcome":"done","value":"50001"}',
+    );
+    const compiled = durable(module, { limits: { maxBytes: 100_000 } });
+    assert.strictEqual((await failure(start(compiled, new MemoryStore(), "row"))).kind, "start");
   });
 
   it("holds data, and nothing that only this process has", async () => {

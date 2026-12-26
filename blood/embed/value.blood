@@ -2,6 +2,62 @@
 /// Conversion is exact and walks explicit work lists, so nesting never becomes native recursion.
 namespace embed
 
+// --- how much ---------------------------------------------------------------------------------------
+
+/// What a run is charged for `v0` once it has it (runtime/limit.blood).
+fn weight(v0: HostValue) -> u64 {
+    let n: u64 = 0
+    let work: Vec<Build> = [Build { v: v0, close: false }]
+    while (try work.pop()).ok() is .Some(b) {
+        match b.v {
+            .Int(x) => n += digits_weight(x)
+            .Float(_) => n += 16
+            .String(s) => n += s.len() + 24
+            .Range { first, last } => n += 24 + digits_weight(first) + digits_weight(last)
+            .Tuple(items) | .List(items) | .Variant { fields: items, .. } => {
+                n += 16 + 8 * items.len()
+                for i in 0..items.len() { work.push(Build { v: items[i], close: false }) }
+            }
+            .Record(fields) => {
+                n += 16 + 16 * fields.len()
+                for i in 0..fields.len() { work.push(Build { v: fields[i].1, close: false }) }
+            }
+            _ => {}
+        }
+    }
+    n
+}
+
+fn digits_weight(x: ast.IntLiteral) -> u64 { if x.digits.len() > 18 { x.digits.len() / 2 + 32 } else { 0 } }
+
+/// What one value takes in the host's form, however small.
+const HOST_BYTES: u64 = 96
+
+/// Whether a host can have the values `words` of a run with a memory limit. In its form a part that stands in several places
+/// is there several times, so a value of a few words can be larger than any memory. If not, the run is over.
+pub fn may_leave(mut m: rt.Machine, words: [u64]) -> bool {
+    let fine = leaves(m, words)
+    if !fine { rt.refuse_to_leave(mut m) }
+    fine
+}
+
+fn leaves(m: rt.Machine, words: [u64]) -> bool {
+    if m.most == std.u64.MAX { return true }
+    let n: u64 = 0
+    let work: Vec<u64> = words.to_vec()
+    while (try work.pop()).ok() is .Some(v) {
+        n += HOST_BYTES
+        if rt.is_str(v) { n += rt.text_of(m, v).len() } else if rt.is_int(v) || !rt.is_ptr(v) || rt.is_opaque(m, v) || rt.is_obj(m, v, rt.O_FLOAT) || rt.is_obj(m, v, rt.O_RANGE) { n += rt.digits_most(m, v) } else {
+            let parts = part_count(m, v)
+            n += 8 * parts
+            // What waits on the list counts, too.
+            if n + HOST_BYTES * (work.len() + parts) <= m.limits.max_bytes { for i in 0..parts { work.push(part(m, v, i)) } } else { n = std.u64.MAX }
+        }
+        if n > m.limits.max_bytes { return false }
+    }
+    true
+}
+
 // --- into a program -------------------------------------------------------------------------------
 
 /// A part of a value to convert, or (`close`) a container whose parts are converted.

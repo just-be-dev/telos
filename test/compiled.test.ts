@@ -403,6 +403,12 @@ describe("a compiled program", () => {
     }
   });
 
+  it("refuses a memory limit, which it could not hold to", () => {
+    const limits = { maxBytes: 1 << 20 };
+    assert.throws(() => program.open("lamps", [], { limits }), /no limit on memory/);
+    assert.strictEqual(reference.open("lamps", [], { limits }).run().status, "done");
+  });
+
   it("pauses when its steps are used up, if it counts them", async () => {
     const metered = await compile("metered.mjs", "--metered");
     const run = metered.open("spin", []);

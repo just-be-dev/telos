@@ -1,0 +1,196 @@
+/// The limit on a run's memory (docs/embedding.md, "A memory limit").
+///
+/// A run is charged for the words of its heap above the program's own, for its texts and big integers, and for what it keeps
+/// outside of both: its tasks, what they wait for and what the host has yet to take. Garbage counts until it is collected.
+///
+/// - The charge stays below `Machine.most`, which is the limit and an eighth more. The pace of the collector sees to that for
+///   what one transition makes in passing. What can be large asks first (`fit`).
+/// - A collection always comes first. The run ends if what is left, or that and what was asked for, is over the limit itself. So a run
+///   that never needs more than its limit never ends for it, and one near it still has an eighth to use between two
+///   collections.
+/// - The run just ends. No code of the script runs any more, no release either, so a script can't answer the end with more work.
+///
+/// An instruction that asks and finds no room has done nothing yet. `make_way` collects and does it again, now up to the limit.
+namespace rt
+
+// What a run is charged for things outside the heap. The same everywhere, so that a limit ends a run at the same place on every
+// computer, and at least what they take (limit_tests.blood).
+const TASK_BYTES: u64 = 480
+const SCOPE_BYTES: u64 = 160
+const MAILBOX_BYTES: u64 = 64
+const REQUEST_BYTES: u64 = 192
+const WAITER_BYTES: u64 = 16
+const DEFECT_BYTES: u64 = 512
+const EVENT_BYTES: u64 = 192
+/// Of one alternative of a `Wait`.
+const BRANCH_BYTES: u64 = 48
+
+/// The least garbage a run may have on top of its limit.
+const LEAST_SLACK: u64 = 65536
+/// How long a value may be in a message of a run with a limit. A script chooses the value, and could keep many such messages.
+const MOST_SHOWN: u64 = 4096
+
+// `Machine.short`: who found no room.
+const SHORT_NO: u64 = 0
+/// The instruction before the `pc` of the frame on top.
+const SHORT_STEP: u64 = 1
+/// The builtin of `Machine.again`, with its arguments in `Machine.args`.
+const SHORT_CALL: u64 = 2
+
+/// A call of a builtin to do again.
+@derive(Copy)
+pub struct Again { f: u64, site: u64, capture: bool }
+
+/// What the run is charged for now.
+@inline(always) pub fn used_bytes(m: Machine) -> u64 { 8 * (m.hp - m.pinned) + m.str_bytes }
+
+/// Hold the run that is about to start to `bytes`.
+pub fn limit_memory(mut m: Machine, bytes: u64) {
+    m.limits.max_bytes = bytes
+    m.most = most_for(bytes)
+    // Those of the program are not the run's.
+    m.str_bytes = 0
+    keep_pace(mut m, MIN_COLLECTION_WORDS, MIN_STRING_BYTES)
+}
+
+fn most_for(limit: u64) -> u64 {
+    let slack = if limit / 8 > LEAST_SLACK { limit / 8 } else { LEAST_SLACK }
+    if limit > std.u64.MAX - slack { std.u64.MAX } else { limit + slack }
+}
+
+/// After a collection: `words` more of the heap and `bytes` more of texts may be used until the next one, or as much as the
+/// limit leaves.
+fn keep_pace(mut m: Machine, words: u64, bytes: u64) {
+    m.gc_at = m.hp + words
+    m.str_at = m.str_bytes + bytes
+    if m.limits.collect_always { m.gc_at = 0 }
+    if m.most == std.u64.MAX { return }
+    let used = used_bytes(m)
+    let half = if used < m.most { (m.most - used) / 2 } else { 0 }
+    if m.gc_at > m.hp + half / 8 { m.gc_at = m.hp + half / 8 }
+    if m.str_at > m.str_bytes + half { m.str_at = m.str_bytes + half }
+}
+
+/// Charge the run for something outside the heap.
+fn charge(mut m: Machine, bytes: u64) { m.str_bytes += bytes }
+
+/// Ask for room for `bytes` before anything is done. If there is none, the instruction or the builtin is done again after a
+/// collection, and the second time the run ends.
+@inline(always) fn fit(mut m: Machine, bytes: u64) fails { Trap } {
+    if bytes > m.most || used_bytes(m) > m.most - bytes { fail no_room(mut m) }
+}
+
+/// `n` items of `size` bytes, or more than any run has.
+fn bytes_of(n: u64, size: u64) -> u64 { if n > std.u32.MAX.to_u64() * 1024 { std.u64.MAX } else { n * size } }
+
+@cold fn no_room(mut m: Machine) -> Trap {
+    if m.most == m.limits.max_bytes { return over_limit(mut m) }
+    m.short = SHORT_STEP
+    Trap {}
+}
+
+/// The end of the run: `run_with` gives `OUT_LIMIT` from now on.
+@cold fn over_limit(mut m: Machine) -> Trap {
+    m.halted = true
+    trap(mut m, "memory-limit", "Out of memory: the run needs more than its limit of ${m.limits.max_bytes} bytes", 0)
+}
+
+/// No unit's frame: `make_way` had none to do again on.
+const NO_FRAME: u64 = std.u64.MAX
+
+/// After a trap: if something found no room, collect and do it again. `stands`: the unit that did is on top of the stack. Its frame
+/// after the collection, or `NO_FRAME`.
+fn make_way(mut m: Machine, stands: bool) -> u64 fails { Trap } {
+    if m.short == SHORT_NO { fail Trap {} }
+    // The arguments of a builtin are still needed (`collect`), and every word may be.
+    m.tidy = true
+    collect_within_limit(mut m)?
+    m.tidy = false
+    let call = m.short == SHORT_CALL
+    m.short = SHORT_NO
+    let k = if stands { m.k } else { NO_FRAME }
+    let most = m.most
+    m.most = m.limits.max_bytes
+    let fine = try {
+        if call { run_builtin(mut m, m.again.f, m.again.site, m.again.capture)? } else {
+            // Its frame already says the next one.
+            m.heap[frame_base(m) - 1] -= raw(1)
+            step(mut m)?
+        }
+        true
+    } catch { Trap {} => false }
+    m.most = most
+    if !fine { fail Trap {} }
+    k
+}
+
+/// `step`, whatever room it needs, for the unit with frame `k` on top of the stack; the frame as `make_way` gives it.
+@inline(always) fn step_anyway(mut m: Machine, k: u64) -> u64 fails { Trap } {
+    if try { step(mut m)?; true } catch { Trap {} => false } { return k }
+    let stands = m.k == k
+    make_way(mut m, stands)?
+}
+
+/// Room for `bytes` that the host brings while the run stands still. `false`: there is none, and the run is over.
+pub fn admit(mut m: Machine, bytes: u64) -> bool {
+    if bytes <= m.most && used_bytes(m) <= m.most - bytes { return true }
+    collect(mut m)
+    if stays_within(mut m, bytes) { return true }
+    let _ = over_limit(mut m)
+    false
+}
+
+/// Whether the run, just collected, stays within its limit with `bytes` more. The room that lists have to grow goes first.
+fn stays_within(mut m: Machine, bytes: u64) -> bool {
+    let most = m.limits.max_bytes
+    if most == std.u64.MAX { return true }
+    if bytes > most { return false }
+    if used_bytes(m) > most - bytes {
+        collect_tight(mut m)
+    }
+    used_bytes(m) <= most - bytes
+}
+
+/// Collect, and leave lists no room to grow.
+pub fn collect_tight(mut m: Machine) {
+    m.tidy = true
+    collect(mut m)
+    m.tidy = false
+}
+
+/// End the run because of what the host would get from it.
+pub fn refuse_to_leave(mut m: Machine) { let _ = over_limit(mut m) }
+
+/// What the run keeps outside the heap and its texts.
+fn table_bytes(m: Machine) -> u64 {
+    let n = 8 * m.causes.len() + EVENT_BYTES * m.trace.events.len() + 8 * m.trace.words.len()
+    for d in m.defects { n += DEFECT_BYTES + d.message.len() }
+    if !m.sched.forked { return n }
+    n += TASK_BYTES * m.sched.tasks.len() + SCOPE_BYTES * m.sched.scopes.len() + MAILBOX_BYTES * m.sched.mailboxes.len()
+    n += REQUEST_BYTES * (m.sched.issued.len() + m.sched.host.len()) + 8 * m.sched.withdrawn.len()
+    for t in m.sched.tasks { n += 4 * t.path.len() + WAITER_BYTES * t.joiners.len() + 8 * (t.scopes.len() + t.fiber.args.len()) }
+    for s in m.sched.scopes { n += 8 * (s.children.len() + s.failures.len()) }
+    for b in m.sched.mailboxes { n += WAITER_BYTES * (b.submissions.len() + b.receivers.len()) }
+    for r in m.sched.issued { n += r.task.len() + 8 * r.args.len() }
+    n
+}
+
+// --- how much --------------------------------------------------------------------------------------------
+
+/// What integer `w` is charged, as `big_new` does.
+fn int_bytes(m: Machine, w: u64) -> u64 { if w & 7 == TAG_BIG { m.bigs[w >> 3].bit_len() / 8 + 32 } else { 0 } }
+
+/// How many digits an integer, or the bounds of a range, have at most.
+pub fn digits_most(m: Machine, v: u64) -> u64 { if v & 7 == TAG_BIG { m.bigs[v >> 3].bit_len() / 3 + 2 } else if is_obj(m, v, O_RANGE) { digits_most(m, at(m, v, 0)) + digits_most(m, at(m, v, 1)) } else { 0 } }
+
+/// Room for what an operator makes of `a` and `b`: never more than both together, and a product takes as much again on the way.
+@inline(always) fn fit_ints(mut m: Machine, a: u64, b: u64) fails { Trap } { if (a | b) & 7 != 0 { fit(mut m, 3 * (int_bytes(m, a) + int_bytes(m, b) + 32))? } }
+
+/// Room for a new list of `n` items.
+fn fit_list(mut m: Machine, n: u64) fails { Trap } { fit(mut m, bytes_of(n + 2, 8))? }
+
+/// How many bytes can still be asked for.
+fn bytes_left(m: Machine) -> u64 {
+    let used = used_bytes(m)
+    if m.most == std.u64.MAX { m.most } else if used < m.most { m.most - used } else { 0 }
+}

@@ -1,0 +1,16 @@
+Found as: ends it with
+diff --git a/blood/runtime/limit.blood b/blood/runtime/limit.blood
+index 69a99119..070e711c 100644
+--- a/blood/runtime/limit.blood
++++ b/blood/runtime/limit.blood
+@@ -84,9 +84,7 @@ fn charge(mut m: Machine, bytes: u64) { m.str_bytes += bytes }
+ fn bytes_of(n: u64, size: u64) -> u64 { if n > std.u32.MAX.to_u64() * 1024 { std.u64.MAX } else { n * size } }
+ 
+ @cold fn no_room(mut m: Machine) -> Trap {
+-    if m.most == m.limits.max_bytes { return over_limit(mut m) }
+-    m.short = SHORT_STEP
+-    Trap {}
++    over_limit(mut m)
+ }
+ 
+ /// The end of the run: `run_with` gives `OUT_LIMIT` from now on.

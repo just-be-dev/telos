@@ -27,6 +27,7 @@ pub fn binary(mut m: Machine, op: u64, a: u64, b: u64, node: u64) -> u64 fails {
         return boolean(values_equal(mut m, a, b) == (op == OP_EQ))
     }
     if is_int(a) && is_int(b) {
+        if op != OP_LT && op != OP_GT && op != OP_LT_EQ && op != OP_GT_EQ { fit_ints(mut m, a, b)? }
         match op {
             OP_ADD => return int_add(mut m, a, b)
             OP_SUB => return int_sub(mut m, a, b)
@@ -112,6 +113,7 @@ fn list_filled(mut m: Machine, site: u64) fails { Trap } {
         fail trap(mut m, "list-limit", "List.filled(${int_show(m, count)}, ...) exceeds the run's limit of ${m.limits.max_list_items} list items", site)
     }
     let n = count >> 3
+    fit_list(mut m, n)?
     let l = list_new(mut m, n)
     let i = (l >> 3) + 2
     for j in 0..n { m.heap[i + j] = v }
@@ -199,6 +201,7 @@ fn binding_at(m: Machine, at_: u64, c: u64) -> (u64, u64) {
 /// the word `token_at`. Every selector is checked before anything is stored.
 fn commit_place(mut m: Machine, s: u64, root: u64, token_at: u64) fails { Trap } {
     let _ = find_place(mut m, s, root)?
+    fit(mut m, path_bytes(m, root, m.heap[token_at]))?
     let v = m.args[m.args.len() - 1]
     let token = m.heap[token_at]
     if token <= raw(m.loans) {
@@ -233,6 +236,18 @@ fn find_place(mut m: Machine, s: u64, root: u64) -> u64 fails { Trap } {
         }
     }
     cur
+}
+
+/// What `open_path` may copy.
+fn path_bytes(m: Machine, root: u64, token: u64) -> u64 {
+    let n: u64 = 0
+    let slot = root
+    for w in m.work {
+        let c = m.heap[slot]
+        if token <= raw(m.loans) || m.heap[(c >> 3) + 1] != token { n += 8 * (1 + size_of_obj(m, c)) }
+        slot = (c >> 3) + 1 + w
+    }
+    n
 }
 
 /// Make every container on the way of `m.work` from `root` the binding's own, under `token`; the word that holds the end.
@@ -295,7 +310,9 @@ fn write_parts(mut m: Machine, node: u64, first: u64, from: u64, to: u64) {
 
 /// The new list of the join `node`.
 fn join_lists(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
-    let l = list_new(mut m, joined_len(mut m, node, from)?)
+    let n = joined_len(mut m, node, from)?
+    fit_list(mut m, n)?
+    let l = list_new(mut m, n)
     write_parts(mut m, node, 0, from, (l >> 3) + 2)
     l
 }
@@ -342,15 +359,20 @@ fn commit_growth(mut m: Machine, s: u64, root: u64, token_at: u64, from: u64, he
     let token = m.heap[token_at]
     if held { token = if token == m.heap[parts - 1] && m.heap[root] == m.heap[parts - 3] { m.heap[parts - 2] } else { 0 } }
     let own = token > raw(m.loans) && cur == old && at(m, old, 0) == token
+    let have = list_len(m, old)
+    let more = total - have
+    let room = room_after(m, old)
+    let copied = path_bytes(m, root, token)
+    if !own || more > room { copied += 8 * (total + 2) }
+    fit(mut m, copied)?
+    // How much room a new list may get, so that the run stays within its limit.
+    let spare = (bytes_left(m) - copied) / 8
     if token <= raw(m.loans) || cur != old {
         m.tokens += 1
         token = raw(m.tokens)
     }
     m.heap[token_at] = token
     let slot = open_path(mut m, root, token)
-    let have = list_len(m, old)
-    let more = total - have
-    let room = room_after(m, old)
     if own && more <= room {
         write_parts(mut m, node, 1, parts, (old >> 3) + 2 + have)
         if more > 0 { take_room(mut m, old, more, room) }
@@ -364,16 +386,18 @@ fn commit_growth(mut m: Machine, s: u64, root: u64, token_at: u64, from: u64, he
         let most = m.limits.max_list_items - total
         let more_room = if total > LEAST_ROOM { total } else { LEAST_ROOM }
         if more_room > most { more_room = most }
+        if more_room > spare { more_room = spare }
         if more_room > 0 { let _ = alloc(mut m, O_SPARE, more_room - 1, 0) }
     }
     m.heap[slot] = l
 }
 
 /// What `..` stands for when list pattern `p` matched list `v`: all of it is the list itself.
-fn slice(mut m: Machine, p: u64, v: u64) -> u64 {
+fn slice(mut m: Machine, p: u64, v: u64) -> u64 fails { Trap } {
     let before = m.code[p + 1].to_u64()
     let n = list_len(m, v) - before - m.code[p + 2].to_u64()
     if n == list_len(m, v) { return v }
+    fit_list(mut m, n)?
     let l = list_new(mut m, n)
     for i in 0..n { m.heap[(l >> 3) + 2 + i] = list_item(m, v, before + i) }
     l
@@ -394,6 +418,7 @@ fn start_for(mut m: Machine, v: u64, to: u64, node: u64) fails { Trap } {
         if k == O_VARIANT && m.syms[m.ctors[aux_of(m, v)].tag.to_u64()] == "#reversed" {
             let source = at(m, v, 0)
             if !is_descending(m, source) { fail internal(mut m, "a reversed view of an unknown source") }
+            fit_view(mut m, source, 0)?
             let d = descending(mut m, source)
             return set_state(mut m, to, d.start, d.bound, d.step)
         }
@@ -517,6 +542,7 @@ fn traversal_step(mut m: Machine, site: u64) fails { Trap } {
         return step_value(mut m, list_item(m, source, p), state + 8)
     }
     if k == O_RANGE || k == O_STEPPED {
+        fit_view(mut m, source, state)?
         if int_lt(m, at(m, source, 1), state) { return give(mut m, NONE) }
         let step = if k == O_RANGE { raw(1) } else { at(m, source, 2) }
         let next = int_add(mut m, state, step)
@@ -538,6 +564,14 @@ struct Progression {
     start: u64
     bound: u64
     step: u64
+}
+
+/// Room for what a step in the range or `Range.by` view `source` works out from `state`, where its bounds are big.
+fn fit_view(mut m: Machine, source: u64, state: u64) fails { Trap } {
+    let bounds = if int_bytes(m, at(m, source, 0)) > int_bytes(m, at(m, source, 1)) { at(m, source, 0) } else { at(m, source, 1) }
+    let step = if kind_of(m, source) == O_RANGE { 0 } else { at(m, source, 2) }
+    fit_ints(mut m, bounds, step)?
+    fit_ints(mut m, state, step)?
 }
 
 fn is_descending(m: Machine, source: u64) -> bool { is_obj(m, source, O_RANGE) || is_obj(m, source, O_STEPPED) }
@@ -568,6 +602,7 @@ fn reverse_start(mut m: Machine, site: u64) fails { Trap } {
     let source = m.args[0]
     if is_obj(m, source, O_LIST) { return give(mut m, ((list_len(m, source).to_i64() - 1) << 3).to_u64()) }
     if !is_descending(m, source) { fail not_reversible(mut m, source, site) }
+    fit_view(mut m, source, 0)?
     let d = descending(mut m, source)
     if int_lt(m, d.start, d.bound) {
         let before = int_sub(mut m, d.bound, raw(1))
@@ -587,6 +622,7 @@ fn reverse_step(mut m: Machine, site: u64) fails { Trap } {
         return step_value(mut m, list_item(m, source, p), state.wrapping_sub(8))
     }
     if !is_descending(m, source) { fail not_reversible(mut m, source, site) }
+    fit_view(mut m, source, state)?
     let d = descending(mut m, source)
     if int_lt(m, state, d.bound) { return give(mut m, NONE) }
     let next = int_add(mut m, state, d.step)

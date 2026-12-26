@@ -359,7 +359,10 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
         p.need = m.jit.exits[id].pc.to_u64()
         return X_DONE
     }
-    if aside == A_TRAP || aside == A_GONE { return X_TRAP }
+    if aside == A_TRAP || aside == A_GONE {
+        p.need = if aside == A_GONE { 1 } else { 0 }
+        return X_TRAP
+    }
     if id == L_UNCOMPILED {
         let u = m.jit.found[0].unit
         if m.jit.count[u] < m.jit.warm { m.jit.count[u] = m.jit.warm - 1 }

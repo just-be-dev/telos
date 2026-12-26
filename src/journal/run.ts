@@ -195,7 +195,12 @@ function checkPin(field: string, recorded: string, current: string): void {
   );
 }
 
+/** How a run ended that `e` ended. A limit ends this worker's execution but not the run, so that is no outcome of it (§10.5). */
 function outcomeOf(e: TelosWasmError): Outcome {
+  if (e.failure === "limit") {
+    const why = `the worker reached its memory limit: ${e.reason}; recover the run with a higher one`;
+    throw new JournalError("limit", why, { cause: e });
+  }
   const kind = e.phase === "host" ? "host" : e.code === "unsupported" ? "unsupported" : "defect";
   return { outcome: "failed", kind, code: e.code, message: e.reason };
 }
@@ -644,7 +649,8 @@ export class DurableRun {
     try {
       this.#status = await this.#drive(h);
     } catch (error) {
-      this.#poison();
+      const full = error instanceof JournalError && error.kind === "limit";
+      this.#poison(full ? "the worker reached its memory limit" : undefined);
       throw error;
     }
   }

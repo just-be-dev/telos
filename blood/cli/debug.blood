@@ -168,7 +168,7 @@ fn Debugger.ending(d: Debugger, e: debug.Ending) -> str {
     match e {
         .Returned(v) => "The run ends after this and returns ${telos.exec.shown(d.script.program, v)}\n"
         .Cancelled => if d.session.refused is .Some(o) { "The run ends after this: it was cancelled, because the host couldn't answer ${d.request(o)}\n" } else { "The run ends after this: it was cancelled\n" }
-        .Failed(.Host(x)) | .Failed(.Failed(x)) => "The run ends after this, with a defect: ${d.script.names(x.message)}\n"
+        .Failed(.Host(x)) | .Failed(.Failed(x)) | .Failed(.Limit(x)) => "The run ends after this, with a defect: ${d.script.names(x.message)}\n"
     }
 }
 

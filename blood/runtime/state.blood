@@ -81,6 +81,8 @@ pub struct Limits {
     pub max_frames: u64 = 2097152
     pub max_scopes: u64 = 4194304
     pub max_list_items: u64 = 16777216
+    /// Of all that the run holds (limit.blood).
+    pub max_bytes: u64 = std.u64.MAX
     /// Collect after every transition, to test the collector.
     pub collect_always: bool = false
 }
@@ -109,6 +111,14 @@ pub struct Machine {
     pub fuel: u64
     /// How far the heap may be used once more before a collection, after making room.
     pub grant: u64
+    /// What the run may be charged at most, garbage included, or `std.u64.MAX` without a limit (limit.blood).
+    pub most: u64
+    short: u64
+    again: Again
+    /// The memory limit ended the run.
+    pub halted: bool
+    /// Whether the collection at hand leaves lists no room to grow, which a run near its limit has no use for.
+    tidy: bool
     /// The last edit token given (data.blood), and the last that no longer counts.
     pub tokens: u64
     pub loans: u64
@@ -191,7 +201,7 @@ pub fn Machine.new() -> Machine {
     let m = Machine {
         heap: Vec.filled(65536, 0), hp: 1, gc_at: 131072
         mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
-        t_kind: 0, t_val: 0, t_id: 0, t_to: 0, fuel: 0, grant: 0, tokens: 0, loans: 0
+        t_kind: 0, t_val: 0, t_id: 0, t_to: 0, fuel: 0, grant: 0, most: std.u64.MAX, short: SHORT_NO, again: Again { f: 0, site: 0, capture: false }, halted: false, tidy: false, tokens: 0, loans: 0
         code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], unit_ends: [], regions: [], bodies: [], labels: [], requests: []
         consts: [], globals: [], ctors: [], ctor_info: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0

@@ -1,0 +1,10 @@
+/// What a run is charged for its tables is at least what they take.
+namespace rt
+
+test "tables cost no more than they are charged for" {
+    assert std.mem.size_of<Task>() <= TASK_BYTES && std.mem.size_of<TaskScope>() <= SCOPE_BYTES && std.mem.size_of<Mailbox>() <= MAILBOX_BYTES
+    assert std.mem.size_of<HostWait>() + std.mem.size_of<HostRequest>() + std.mem.size_of<HostEvent>() <= REQUEST_BYTES
+    assert std.mem.size_of<TraceEvent>() <= EVENT_BYTES && std.mem.size_of<WaitBranch>() <= BRANCH_BYTES && std.mem.size_of<core.Diagnostic>() <= DEFECT_BYTES
+    // The bytes of a text or an integer beside its own.
+    assert std.mem.size_of<str>() <= 24 && std.mem.size_of<std.bigint.BigInt>() <= 32
+}

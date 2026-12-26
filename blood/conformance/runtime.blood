@@ -76,7 +76,7 @@ fn run_on(mut x: embed.Execution, source: core.Source) -> embed.Progress needs {
 fn stopped(source: core.Source, e: embed.CallError) -> Stopped {
     match e {
         .Host(d) => failed(.Host, d.message)
-        .Failed(d) => if is_missing(d) { .Pending(Pending { component: .Runtime, feature: d.message.clone() }) } else { .Failed(failure_of(source, d)) }
+        .Failed(d) | .Limit(d) => if is_missing(d) { .Pending(Pending { component: .Runtime, feature: d.message.clone() }) } else { .Failed(failure_of(source, d)) }
     }
 }
 

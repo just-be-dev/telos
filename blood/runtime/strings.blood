@@ -38,6 +38,7 @@ fn string_function(mut m: Machine, b: u64, site: u64) -> u64 fails { Trap } {
         if last <= first { return text_value(mut m, "") }
         let from = byte_after(m.strs[a >> 3], 0, first)
         let to = byte_after(m.strs[a >> 3], from, last - first)
+        fit(mut m, to - from + 24)?
         return substring(mut m, a, from, to)
     }
     let part = m.args[1]
@@ -57,11 +58,14 @@ fn split_text(mut m: Machine, text: u64, separator: u64, site: u64) -> u64 fails
         let from: u64 = 0
         while (try m.strs[text >> 3].find_from(m.strs[separator >> 3], from)).ok() is .Some(at) {
             cuts.push(at)
+            if cuts.len() % 1024 == 0 { fit(mut m, bytes_of(cuts.len(), 40))? }
             from = at + step
         }
     }
     let n = cuts.len() + 1
     if n > m.limits.max_list_items { fail trap(mut m, "list-limit", "String.split gives $n pieces, more than the run's limit of ${m.limits.max_list_items} list items", site) }
+    // The pieces are as long as the text without the separators.
+    fit(mut m, bytes_of(n + 2, 32) + m.strs[text >> 3].len())?
     let l = list_new(mut m, n)
     let start: u64 = 0
     for i in 0..n {
@@ -84,6 +88,7 @@ fn join_texts(mut m: Machine, list: u64, separator: u64, site: u64) -> u64 fails
         if !is_str(part) { fail trap(mut m, "type-mismatch", "String.join expects a List of String, got ${show_value(m, part)} in it", site) }
         size += m.strs[part >> 3].len() + m.strs[separator >> 3].len()
     }
+    fit(mut m, size + 24)?
     let out: str = ""
     out.reserve(size)
     for i in 0..n {

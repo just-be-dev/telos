@@ -51,6 +51,7 @@ pub fn Caller.close(move c: Caller) needs { rt.Code } { rt.drop_native(mut c.mem
 /// Empty the machine for a call. `give` its arguments next, in order, then `start` it.
 pub fn Caller.begin(mut c: Caller) {
     rt.reset(mut c.memory.machine)
+    if c.memory.machine.limits.max_bytes != std.u64.MAX { rt.limit_memory(mut c.memory.machine, c.memory.machine.limits.max_bytes) }
     c.memory.machine.args.clear()
     c.memory.depth = 0
     c.stopping = .None
@@ -72,13 +73,18 @@ pub fn Caller.next(mut c: Caller) -> Option<u64> needs { rt.Code } fails { embed
     loop {
         let out = if c.lost { rt.OUT_CANCELLED } else { rt.run_with(mut c.memory.machine, std.u64.MAX) }
         if out == rt.OUT_SUSPENDED {
+            if !embed.may_leave(mut c.memory.machine, c.memory.machine.pend_args.clone()) { fail embed.defect_of(c.memory.machine) }
             let n = c.operations[c.memory.machine.pend_effect][c.memory.machine.pend_op]
             if n != NOT_BOUND { return .Some(n) }
             c.not_granted()
             continue
         }
+        if out == rt.OUT_LIMIT { fail embed.defect_of(c.memory.machine) }
         if c.stopping is .Some(e) { fail e.clone() }
-        if out == rt.OUT_DONE { return .None }
+        if out == rt.OUT_DONE {
+            if !embed.may_leave(mut c.memory.machine, [c.memory.machine.val]) { fail embed.defect_of(c.memory.machine) }
+            return .None
+        }
         fail embed.defect_of(c.memory.machine)
     }
 }

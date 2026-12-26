@@ -35,7 +35,7 @@ runs only once a replacement resumes the run.
 2. When recovery reports `MaybeDelivered`, ask the provider about that ID before sending again. If it cannot say, hold the run.
 3. Give each binding its true class. An observation may be asked again; a wait goes on under the same correlation; a command may not be repeated blindly.
 4. Check who sends an answer. The correlation says what it answers, not who may answer.
-5. After a failed append, drop the run and recover from the store.
+5. After a failed append, drop the run and recover from the store. After a `limit` too, with more memory (`with_limits`): the journal is as it was.
 6. Keep credentials out of arguments and answers: they are in the journal.
 7. Retract what was already sent of an operation the run withdraws (`take_withdrawn`).
 8. Change a binding's version, or the build, when its behaviour changes, and keep the old worker for runs that are under way.

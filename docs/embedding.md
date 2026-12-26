@@ -138,9 +138,61 @@ numbers:
   switch, and a budget is never overspent.
 - **`limits.maxFrames` bounds the stack, not the recursion depth.** A non-tail call takes one
   frame, and a tail call none. Exceeding the limit ends the run with a frame-limit defect.
-  Choose it for the memory you allow, with headroom, not to cut programs off at an exact
-  depth.
+  To bound memory, set `limits.maxBytes` ([below](#a-memory-limit)).
 
 Whether a step should become a specified, portable unit is an open question
 in the spec ([§13](../spec/13-decisions-and-references.md), open
 decision 12, "logical metering").
+
+## A memory limit
+
+`limits.maxBytes` says how much memory a run may use, for programs you didn't write. There is no limit
+unless you set one.
+
+```js
+const execution = program.open("main", [question], {
+  capabilities: ["Tools"],
+  limits: { maxBytes: 64 * 1024 * 1024 },
+});
+try {
+  const end = await execution.drive(({ op, args }) => callTool(op, args));
+  // end.status === "done"; end.value
+} catch (error) {
+  if (error instanceof TelosWasmError && error.failure === "limit") {
+    // It needed more than 64 MiB. The program and the module are as good as before.
+  }
+}
+```
+
+**A run that needs more just ends.** Nothing in the program can catch it, and nothing of the program runs
+after it, no cleanup either: a release that ran would need memory too, and a program could use one to go on.
+So what a `bracket` had open is yours to close, and requests you haven't answered are gone, as with a run you
+`abandon`. Other runs of the module aren't touched, and each run has its own limit.
+
+**It's not an error of the program.** The outcome says so: `failure` is `"limit"` and `code` is
+`memory-limit`, where a defect has `"failed"`. In Blood it's `embed.CallError.Limit`, from
+`embed.Limits { max_bytes: .. }`, and for a script with bindings `Program.limit_memory`. A
+[durable run](compiled-js.md#durable-runs) that reaches the limit keeps its journal as it was, and goes on
+when you recover it with a higher limit.
+
+**What counts** is what the run has in use: its lists, records, closures, texts and big integers, its stack, its
+tasks and what they wait for. So do the arguments and answers you give it, before they're taken in, and what
+you get from it, as large as it is in your hands: a value that holds another one twice comes out with two of
+it. The program itself doesn't count. Garbage never ends a run, since a collection always comes first, and
+room is asked for before anything large is made. In a run with a limit, an error message shows at most 4,096
+bytes of a value.
+
+**The process takes more than that.** The collector copies what's in use, so for a moment there are two of
+it, and garbage may add an eighth of the limit, or 64 KiB if that's more. Plan for up to three times the
+limit, plus what the module and the program need. The memory of a WebAssembly module never shrinks, but the
+next run uses it again.
+
+**Where exactly it ends can vary**, as with steps. The interpreter ends a run at the same place natively and in
+WebAssembly, but machine code, which only the native runtime makes, can hold on to a little more or less. Another
+release can count differently, too. Don't make it part of what a program means.
+
+**It's no limit on time.** A run can stay small and never end, and one multiplication of two huge integers takes long.
+Step with a budget, and stop when you've waited long enough.
+
+A program [compiled to JavaScript](compiled-js.md) has no such limit, since its values are JavaScript's own. It
+refuses `maxBytes` rather than run without it.

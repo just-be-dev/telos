@@ -157,8 +157,7 @@ fn run_slow(mut m: Machine, budget: u64, mut ran: Vec<bool>) -> u64 {
             ran[ins_op(m.bc[pc])] = true
             if run_written(mut m)? is .Some(n) { left -= n } else {
                 let quiet = is_quiet(m, f, pc)
-                let k = m.k
-                step(mut m)?
+                let k = step_anyway(mut m, m.k)?
                 if !quiet || !goes_on(mut m, k, pc, mut left)? { left -= 1 }
             }
             if m.pending && m.sched.forked { suspend_task(mut m)? }
