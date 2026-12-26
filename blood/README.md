@@ -21,6 +21,7 @@ isn't obvious, and names the tests.
 | `contract/`, `cli/inspect.blood` | `telos inspect` |
 | `bind/`, `cli/bind.blood` | `telos bind` |
 | `bound/` | what its Blood bindings run on, and those of the fixtures (`../docs/telos-bind.md`) |
+| `columns/` | Telos functions over whole columns, for a host in Blood with many things (`../docs/columns.md`) |
 | `fmt/`, `cli/fmt.blood` | `telos fmt` ([differences/fmt.md](differences/fmt.md)) |
 | `lsp/`, `cli/lsp.blood` | the language server (`blood build telos.lsp.main -o out/telos-lsp`; [lsp/README.md](lsp/README.md)) |
 | `journal/`, `cli/recover.blood`, `cli/release.blood` | runs that outlive a process, and two examples ([journal/README.md](journal/README.md)) |

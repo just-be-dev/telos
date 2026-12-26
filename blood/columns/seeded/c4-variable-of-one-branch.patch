@@ -1,0 +1,14 @@
+Found as: drawn functions
+diff --git a/blood/columns/make.blood b/blood/columns/make.blood
+index b2c25b3f..4668c763 100644
+--- a/blood/columns/make.blood
++++ b/blood/columns/make.blood
+@@ -119,7 +119,7 @@ fn Maker.pick(mut k: Maker, c: u32, a: Val, b: Val) -> Val fails { No } {
+ /// Variables after a branch: `there`'s where `c` is true, else those that are current.
+ fn Maker.join(mut k: Maker, c: u32, there: Vec<(str, Val)>) fails { No } {
+     for i in 0..k.env.len() {
+-        let v = k.pick(c, there[i].1, k.env[i].1)?
++        let v = copied(k.env[i].1)
+         k.env[i] = (k.env[i].0.clone(), move v)
+     }
+ }

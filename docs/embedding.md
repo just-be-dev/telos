@@ -6,7 +6,8 @@ keep a journal, in JavaScript ([durable runs](compiled-js.md#durable-runs)) or n
 ([its README](../blood/journal/README.md)).
 
 A host written in Blood runs programs through the package in `blood/`, with bindings from
-[`telos bind --target blood`](telos-bind.md#blood).
+[`telos bind --target blood`](telos-bind.md#blood). One that keeps many things in columns, like a game's engine, can run a function on all of
+them [at once](columns.md).
 
 ## JavaScript and WebAssembly
 

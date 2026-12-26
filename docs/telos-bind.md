@@ -295,6 +295,9 @@ that the host answers takes about 0.16 µs. For a script that computes a lot in 
 `Program.use_native` makes machine code, which needs `rt.Code.Real` provided in `main`. Every other
 host provides `rt.Code.None`.
 
+**Many things at once.** To run a function on thousands of rows in every frame, or to load types that weren't known when the host was
+built, see [functions over columns](columns.md).
+
 **Depending on Telos.** The generated code uses the package in `blood/`. Blood takes it from a folder in
 the same workspace, so have a checkout of Telos (a Git submodule, say) beside the host's package:
 

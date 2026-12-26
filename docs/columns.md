@@ -1,0 +1,78 @@
+# Functions over columns
+
+For a host written in Blood that has thousands of things and wants a Telos function to run on each of them in every frame, like a
+game's engine. The host keeps the data, a column for each field, and the script says what the fields are.
+
+[`telos bind --target blood`](telos-bind.md#blood) is the other way to call Telos from Blood. Its structs are generated when the
+host is built. Here the host learns the types when it loads the script, so a script can change them without a new build.
+
+```telos
+type Position = { x: Float, y: Float }
+
+type Velocity = { x: Float, y: Float }
+
+pub fn drift(p: Position, v: Velocity, dt: Float) -> Position {
+    { x: p.x + v.x * dt, y: p.y + v.y * dt }
+}
+```
+
+```blood
+let files = watch.Files.new()
+let script = columns.Script.open("rules.telos", mut files)?
+let things = script.table(["Position", "Velocity"])
+...
+script.run(script.function("drift")?, mut things, [.Float(0.016)])?
+let xs = things.columns[things.find("Position", "x")?].floats
+```
+
+`run` replaces the `Position` of every row with what `drift` gives for it.
+
+## What runs
+
+A function runs on rows if it needs no effects, and each parameter is either a record type with a name or a `Float`, `Int` or
+`Bool` that is the same for every row. It gives one such record or a tuple of them, with the types written down. The fields of
+the records are `Float`, `Int`, `Bool` or records of those: `at: Spot` is the columns `at.x` and `at.y`. `Script.others` says why
+each of the remaining functions doesn't fit.
+
+A function without rows makes one: `Script.make` gives a table with a single row, and `Table.push_from` adds it to another.
+
+| Telos   | Column                          |
+| ------- | ------------------------------- |
+| `Float` | `floats`                        |
+| `Bool`  | `floats`, 0.0 or 1.0            |
+| `Int`   | `ints`, `i64`. More is an error |
+
+## The outcome is that of a call
+
+Running a function over columns gives exactly what calling it for each row gives. If a call would fail, `run` fails with that row and
+the place in the script (`rate, row 600: rules.telos:21:25: error[division-by-zero]: ...`), and the table stays as it was. A row
+may take a million steps, so a loop that never ends fails too.
+
+`compute` does the same without replacing anything yet, for a host that wants a function to work on several tables or on none.
+`Table.keep` then replaces the values.
+
+## Speed
+
+A function that only computes is turned into instructions that each do 256 rows, with no call at all: arithmetic, comparisons, `match` on
+numbers and truth values, `mut` variables, records and calls of other such functions. Anything else, like a loop or a list, is a
+call for each row. `Function.calls` says why (`it has a loop`), so a host can tell the author.
+
+Nanoseconds for one row, on one core of a cloud machine:
+
+|                                               | 10,000 rows | 1,000,000 rows |
+| --------------------------------------------- | ----------: | -------------: |
+| `drift` above                                 |         3.1 |            7.1 |
+| The same with a `match`, turning at the edges |         6.9 |            7.5 |
+| A countdown of two `Int`s                     |         3.6 |            5.7 |
+| A loop, so a call for each row                |         396 |            391 |
+
+This makes no machine code while it runs, so it needs nothing from the system.
+
+A Telos `Float` is always finite and an `Int` has no largest value. The instructions don't check that for each number. They notice that
+it may have happened somewhere in the 256 rows, and then those rows are called one by one, which decides.
+
+## Limits
+
+- `Int32` and the other fixed-width types, text, lists and types with several cases can't be in a column.
+- Telos has no square root and no way from `Int` to `Float` yet, so a script gets those from its host as arguments.
+- A script holds one machine, so two threads can't run functions of the same `Script`.

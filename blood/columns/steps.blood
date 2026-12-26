@@ -1,0 +1,195 @@
+/// Doing a kernel's instructions, `CHUNK` rows at a time.
+///
+/// Telos ends a run when an operation has no finite result, and its `Int`s have no largest one. Both are rare, so a chunk is first
+/// done as if neither happened, and every instruction says whether one may have. A suspicion can be wrong, in a branch that
+/// doesn't apply to the row, say. The rows of such a chunk are then called one by one (calls.blood), and that decides.
+namespace columns
+
+/// Rows done at once: few enough for the registers to stay in the processor's nearest memory.
+const CHUNK: u64 = 256
+
+struct Registers { floats: Vec<f64>, ints: Vec<i64> }
+
+fn Registers.of(k: Kernel, arguments: [Value]) -> Registers {
+    let r = Registers { floats: Vec.filled(k.float_registers * CHUNK, 0.0), ints: Vec.filled(k.int_registers * CHUNK, 0) }
+    for c in k.consts { r.fill(c.0, c.1) }
+    for g in k.given { r.fill(g.0, arguments[g.1]) }
+    r
+}
+
+fn Registers.fill(mut r: Registers, to: u32, v: Value) {
+    let at = to.to_u64() * CHUNK
+    for i in at..at + CHUNK {
+        match v {
+            .Float(x) => r.floats[i] = x
+            .Int(n) => r.ints[i] = n
+            .Bool(b) => r.floats[i] = if b { 1.0 } else { 0.0 }
+        }
+    }
+}
+
+/// `from` goes to `to[at..]`.
+fn copy_floats(from: [f64], mut to: [f64], at: u64) {
+    let i: u64 = 0
+    let n = from.len()
+    while i + 4 <= n {
+        std.simd.f64x4.store_slice(std.simd.f64x4.load_slice(from, i), mut to, at + i)
+        i += 4
+    }
+    while i < n {
+        to[at + i] = from[i]
+        i += 1
+    }
+}
+fn copy_ints(from: [i64], mut to: [i64], at: u64) { for i in 0..from.len() { to[at + i] = from[i] } }
+
+/// Do `k` for the rows from `at` on, `m` of them. False if a result is in doubt.
+fn chunk(k: Kernel, mut r: Registers, t: Table, reads: [u64], at: u64, m: u64) -> bool {
+    // Whole vectors: what is past the last row repeats it, so that it's in doubt only if that is.
+    let n = (m + 3) / 4 * 4
+    let sound = true
+    for x in k.code {
+        if x.op == LOAD {
+            let c = reads[x.a.to_u64()]
+            let to = x.to.to_u64() * CHUNK
+            if x.ints {
+                copy_ints(t.columns[c].ints.view_of()[at..at + m], mut r.ints, to)
+                for i in m..n { r.ints[to + i] = r.ints[to + m - 1] }
+            } else {
+                copy_floats(t.columns[c].floats.view_of()[at..at + m], mut r.floats, to)
+                for i in m..n { r.floats[to + i] = r.floats[to + m - 1] }
+            }
+        } else if x.ints { if !on_ints(x, mut r.ints, mut r.floats, n) { sound = false } } else if !on_floats(x, mut r.floats, n) { sound = false }
+    }
+    sound
+}
+
+/// An instruction whose operands are floats and truth values.
+fn on_floats(x: Ins, mut r: [f64], n: u64) -> bool {
+    let a = x.a.to_u64() * CHUNK
+    let b = x.b.to_u64() * CHUNK
+    let to = x.to.to_u64() * CHUNK
+    let one = std.simd.f64x4.splat(1.0)
+    let zero = std.simd.f64x4.splat(0.0)
+    // Stays 0 while every result is finite: an infinity times 0 isn't a number.
+    let seen = zero
+    let i: u64 = 0
+    match x.op {
+        3 => while i < n {
+            let v = std.simd.f64x4.load_slice(r, a + i) + std.simd.f64x4.load_slice(r, b + i)
+            seen = seen + v * zero
+            std.simd.f64x4.store_slice(v, mut r, to + i)
+            i += 4
+        }
+        4 => while i < n {
+            let v = std.simd.f64x4.load_slice(r, a + i) - std.simd.f64x4.load_slice(r, b + i)
+            seen = seen + v * zero
+            std.simd.f64x4.store_slice(v, mut r, to + i)
+            i += 4
+        }
+        5 => while i < n {
+            let v = std.simd.f64x4.load_slice(r, a + i) * std.simd.f64x4.load_slice(r, b + i)
+            seen = seen + v * zero
+            std.simd.f64x4.store_slice(v, mut r, to + i)
+            i += 4
+        }
+        6 => while i < n {
+            let v = std.simd.f64x4.load_slice(r, a + i) / std.simd.f64x4.load_slice(r, b + i)
+            seen = seen + v * zero
+            std.simd.f64x4.store_slice(v, mut r, to + i)
+            i += 4
+        }
+        14 => while i < n {
+            std.simd.f64x4.store_slice(one - std.simd.f64x4.load_slice(r, a + i), mut r, to + i)
+            i += 4
+        }
+        15 => while i < n {
+            std.simd.f64x4.store_slice(std.simd.f64x4.neg(std.simd.f64x4.load_slice(r, a + i)), mut r, to + i)
+            i += 4
+        }
+        16 => {
+            let c = x.c.to_u64() * CHUNK
+            while i < n {
+                let v = std.simd.f64x4.select(std.simd.f64x4.load_slice(r, c + i) != zero, std.simd.f64x4.load_slice(r, a + i), std.simd.f64x4.load_slice(r, b + i))
+                std.simd.f64x4.store_slice(v, mut r, to + i)
+                i += 4
+            }
+        }
+        _ => while i < n {
+            let p = std.simd.f64x4.load_slice(r, a + i)
+            let q = std.simd.f64x4.load_slice(r, b + i)
+            let m = match x.op {
+                8 => p < q
+                9 => p <= q
+                10 => p == q
+                11 => p != q
+                12 => p * q != zero
+                _ => p + q != zero
+            }
+            std.simd.f64x4.store_slice(std.simd.f64x4.select(m, one, zero), mut r, to + i)
+            i += 4
+        }
+    }
+    std.simd.f64x4.reduce_add(seen) == 0.0
+}
+
+/// An instruction whose operands are integers. A comparison's result is in `truths`, and so is what a `PICK` goes by.
+@overflow(wrap) fn on_ints(x: Ins, mut r: [i64], mut truths: [f64], n: u64) -> bool {
+    let a = x.a.to_u64() * CHUNK
+    let b = x.b.to_u64() * CHUNK
+    let to = x.to.to_u64() * CHUNK
+    let sound = true
+    match x.op {
+        3 => {
+            // Negative once a sum has a sign that neither operand had.
+            let off: i64 = 0
+            for i in 0..n {
+                let p = r[a + i]
+                let q = r[b + i]
+                let v = p + q
+                off = off | (p ^ v) & (q ^ v)
+                r[to + i] = v
+            }
+            sound = off >= 0
+        }
+        4 => {
+            let off: i64 = 0
+            for i in 0..n {
+                let p = r[a + i]
+                let q = r[b + i]
+                let v = p - q
+                off = off | (p ^ q) & (p ^ v)
+                r[to + i] = v
+            }
+            sound = off >= 0
+        }
+        5 => for i in 0..n {
+            let p = r[a + i]
+            let q = r[b + i]
+            if !half(p) || !half(q) { sound = false }
+            r[to + i] = p * q
+        }
+        6 | 7 => for i in 0..n {
+            let p = r[a + i]
+            let q = r[b + i]
+            // The lowest `Int` by -1 has no 64 bits either.
+            if q == 0 || q == -1 { if q == 0 || p == std.i64.MIN { sound = false } else { r[to + i] = if x.op == DIV { -p } else { 0 } } } else { r[to + i] = if x.op == DIV { p / q } else { p % q } }
+        }
+        15 => for i in 0..n {
+            if r[a + i] == std.i64.MIN { sound = false }
+            r[to + i] = -r[a + i]
+        }
+        16 => {
+            let c = x.c.to_u64() * CHUNK
+            for i in 0..n { r[to + i] = if truths[c + i] != 0.0 { r[a + i] } else { r[b + i] } }
+        }
+        8 => for i in 0..n { truths[to + i] = if r[a + i] < r[b + i] { 1.0 } else { 0.0 } }
+        9 => for i in 0..n { truths[to + i] = if r[a + i] <= r[b + i] { 1.0 } else { 0.0 } }
+        10 => for i in 0..n { truths[to + i] = if r[a + i] == r[b + i] { 1.0 } else { 0.0 } }
+        _ => for i in 0..n { truths[to + i] = if r[a + i] != r[b + i] { 1.0 } else { 0.0 } }
+    }
+    sound
+}
+
+/// Whether the product of two such numbers fits 64 bits.
+@inline(always) fn half(n: i64) -> bool { n >= -2147483648 && n <= 2147483647 }

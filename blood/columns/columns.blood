@@ -1,0 +1,231 @@
+/// Telos functions over whole columns, for a host in Blood that keeps many things of one kind, like a game's engine
+/// (../../docs/columns.md).
+///
+/// The host has a `Table`: a column for each field of the record types that the script declares. A function that takes such
+/// records and gives some back, `fn drift(p: Position, v: Velocity, dt: Float) -> Position`, then runs on every row of it. The
+/// outcome is what calling it for each row gives. A function that only computes doesn't get called: `make.blood` turns it into
+/// instructions that `steps.blood` does on a few hundred rows at a time.
+namespace columns
+
+/// What a column holds.
+@derive(Copy, Eq)
+pub enum Kind { Float, Int, Bool }
+
+/// A field of a shape: `x`, or `at.x` for a record in a record.
+@derive(Eq)
+pub struct Field { pub name: str, pub kind: Kind }
+
+/// A record type of the script whose fields, and theirs, are all `Float`, `Int` or `Bool`.
+@derive(Eq)
+pub struct Shape { pub name: str, pub fields: Vec<Field> }
+
+/// One value of a row, or an argument that is the same for every row.
+@derive(Copy, Eq)
+pub enum Value { Float(f64), Int(i64), Bool(bool) }
+
+pub fn Value.kind(v: Value) -> Kind { match v { .Float(_) => .Float, .Int(_) => .Int, .Bool(_) => .Bool } }
+
+pub enum Taken {
+    /// The row's record of this shape.
+    Row(str)
+    /// An argument.
+    Argument(Kind)
+}
+
+pub struct Param { pub name: str, pub takes: Taken }
+
+/// A function that `Script.run` can run.
+pub struct Function {
+    pub name: str
+    pub public: bool
+    pub params: Vec<Param>
+    /// The shapes that it gives.
+    pub gives: Vec<str>
+    /// Why each row is a call, about a hundred times slower. Empty if the function runs over the columns.
+    pub calls: str
+    kernel: Option<Kernel>
+}
+
+/// The types of a function's arguments, in order: what isn't a row.
+pub fn Function.arguments(f: Function) -> Vec<Kind> {
+    let out: Vec<Kind> = []
+    for p in f.params { if p.takes is .Argument(k) { out.push(k) } }
+    out
+}
+
+/// The shapes whose rows it takes.
+pub fn Function.takes(f: Function) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in f.params { if p.takes is .Row(s) { out.push(s.clone()) } }
+    out
+}
+
+/// A function that can't run on rows, and why.
+pub struct Other { pub name: str, pub public: bool, pub why: str }
+
+/// A checked script.
+pub struct Script {
+    /// In the order of their declarations.
+    pub shapes: Vec<Shape>
+    pub functions: Vec<Function>
+    /// The other functions of the script's own file, each with why it can't run on rows.
+    pub others: Vec<Other>
+    machine: rt.Machine
+    linked: modules.Linked
+    layouts: Vec<Layout>
+}
+
+/// A row that a function failed for. The table is as it was.
+pub struct Failed {
+    pub function: str
+    pub row: u64
+    /// With its place in the script.
+    pub why: str
+}
+
+pub fn Failed.message(f: Failed) -> str { "${f.function}, row ${f.row}: ${f.why}" }
+
+/// The script in the file `path`, which imports modules from its folder. `files` gets what was read, also for a script that is refused,
+/// so that a host can look for changes (../watch/files.blood).
+pub fn Script.open(path: str, mut files: watch.Files) -> Script needs { std.sys.Fs } fails { bound.LoadError } {
+    let text = telos.load.read_file(path) catch { e => {
+        files.add(path, watch.content_of(path))
+        fail .Refused("$path: ${e.reason}")
+    } }
+    files.add_text(path, text)
+    match move (telos.load.load_text(path, move text, mut files) catch { e => fail .Refused("$path: ${e.reason}") }) {
+        .Linked(l) => Script.of(move l)?
+        .Rejected(r) => fail refused(r)
+    }
+}
+
+/// The script `text`, the module `name`, which imports only the standard library.
+pub fn Script.of_text(name: str, text: str) -> Script fails { bound.LoadError } {
+    let texts: Map<str, str> = Map.new()
+    texts.insert(name.clone(), text.clone())
+    Script.of(provide { modules.Host.Memory(move texts) } { modules.load_graph(name) catch { r => fail refused(r) } })?
+}
+
+fn refused(r: modules.Rejected) -> bound.LoadError { .Refused(std.text.join([r.sources.explain(d) for d in r.diagnostics], "\n")) }
+
+/// Check a linked program and make its functions ready.
+pub fn Script.of(move linked: modules.Linked) -> Script fails { bound.LoadError } {
+    let v = check.verify(linked.program)
+    if v.report.status != check.Status.Verified { fail .Refused(std.text.join([linked.explain(d) for d in v.report.diagnostics if !(d.severity is .Warning)], "\n")) }
+    let p = check.compile(v.elaborated(), v.report)
+    let machine = rt.Machine.new()
+    rt.load(mut machine, p) catch { d => fail .Refused(linked.explain(d)) }
+    let shapes = shapes_of(linked.program)
+    let layouts: Vec<Layout> = [layout_of(mut machine, linked.program, s.name) for s in shapes]
+    let functions: Vec<Function> = []
+    let others: Vec<Other> = []
+    for i in 0..linked.program.decls.len() {
+        let .Fn(f) = linked.program.decls[i] else { continue }
+        if !embed.is_entry(f) { continue }
+        let public = false
+        for d in linked.declarations { if d.linked == f.name.name && d.visibility.is_public() { public = true } }
+        let ran = try function_of(p, linked.program, shapes, f, public)
+        match move ran {
+            .Ok(x) => functions.push(move x)
+            .Err(No { why }) => others.push(Other { name: f.name.name.clone(), public, why: why.clone() })
+        }
+    }
+    Script { shapes: move shapes, functions: move functions, others: move others, machine: move machine, linked: move linked, layouts: move layouts }
+}
+
+pub fn Script.function(s: Script, name: str) -> Option<u64> { s.functions.find_index({ f => f.name == name }) }
+pub fn Script.shape(s: Script, name: str) -> Option<u64> { s.shapes.find_index({ x => x.name == name }) }
+
+/// Make machine code of what stays a call and runs often, for a host that provides `rt.Code.Real` (../jit/README.md).
+pub fn Script.use_native(mut s: Script) { rt.use_native(mut s.machine) }
+
+/// Why something can't run on rows, or not without calls.
+pub struct No { why: str }
+fn no(why: str) -> No { No { why: why.clone() } }
+
+/// `f` as rows see it: from `written`, which has the names of its types.
+fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, f: ast.FnDecl, public: bool) -> Function fails { No } {
+    if !f.type_params.is_empty() { fail no("it has type parameters") }
+    if !p.requirements_of(f.name.name).is_empty() { fail no("it needs ${std.text.join(p.requirements_of(f.name.name), ", ")}") }
+    let params: Vec<Param> = []
+    let seen: Vec<str> = []
+    for q in f.params {
+        let .Some(t) = q.ty else { fail no("the type of `${q.name.name}` isn't written") }
+        if kind_of(t) is .Some(k) {
+            params.push(Param { name: q.name.name.clone(), takes: .Argument(k) })
+            continue
+        }
+        let name = shape_named(shapes, t) catch { No { why } => fail no("`${q.name.name}` is $why") }
+        if seen.contains(name) { fail no("it takes ${core.written_name(name)} twice, and a row has one") }
+        seen.push(name.clone())
+        params.push(Param { name: q.name.name.clone(), takes: .Row(move name) })
+    }
+    let .Some(ret) = f.ret else { fail no("its result type isn't written") }
+    let gives: Vec<str> = []
+    if ret.kind is .Tuple(ts) { for t in ts { gives.push(shape_named(shapes, t) catch { No { why } => fail no("its result has $why") }) } } else { gives.push(shape_named(shapes, ret) catch { No { why } => fail no("its result is $why") }) }
+    for i in 0..gives.len() { for j in 0..i { if gives[j] == gives[i] { fail no("it gives ${core.written_name(gives[i])} twice, and a row has one") } } }
+    let made = try kernel(p, shapes, f.name.name, params, gives)
+    let calls = ""
+    let k: Option<Kernel> = match move made {
+        .Ok(x) => .Some(move x)
+        .Err(No { why }) => {
+            calls = why.clone()
+            .None
+        }
+    }
+    Function { name: f.name.name.clone(), public, params: move params, gives: move gives, calls: move calls, kernel: move k }
+}
+
+pub fn kind_of(t: ast.Type) -> Option<Kind> {
+    if t.kind is .Name { name, args } && args.is_empty() {
+        match name.name { "Float" => return .Some(.Float), "Int" => return .Some(.Int), "Bool" => return .Some(.Bool), _ => {} }
+    }
+    .None
+}
+
+fn shape_named(shapes: Vec<Shape>, t: ast.Type) -> str fails { No } {
+    if t.kind is .Name { name, args } && args.is_empty() {
+        for s in shapes { if s.name == name.name { return name.name.clone() } }
+        fail no("${core.written_name(name.name)}, which isn't a record of Float, Int and Bool")
+    }
+    fail no("${rt.show_type(t)}, which isn't a named record")
+}
+
+fn record_named(p: ast.Program, name: str) -> Option<Vec<ast.FieldType>> {
+    for d in p.decls { if d is .Type(t) && t.name.name == name && t.params.is_empty() && t.body is .Alias(a) && a.kind is .Record { fields, rest } && rest.is_none() { return .Some(fields.clone()) } }
+    .None
+}
+
+fn shapes_of(p: ast.Program) -> Vec<Shape> {
+    let out: Vec<Shape> = []
+    for d in p.decls {
+        let .Type(t) = d else { continue }
+        let fields: Vec<Field> = []
+        if record_named(p, t.name.name) is .Some(fs) && flat(p, fs, "", 0, mut fields) && !fields.is_empty() { out.push(Shape { name: t.name.name.clone(), fields: move fields }) }
+    }
+    out
+}
+
+/// Put the fields `fs` and those in them in `out`. False if one isn't a number or a truth value.
+fn flat(p: ast.Program, fs: Vec<ast.FieldType>, before: str, depth: u64, mut out: Vec<Field>) -> bool {
+    if depth > 8 { return false }
+    for f in fs {
+        let name = "$before${f.name.name}"
+        if kind_of(f.ty) is .Some(kind) {
+            out.push(Field { name: move name, kind })
+            continue
+        }
+        let inner = inner_fields(p, f.ty) ?? []
+        if inner.is_empty() || !flat(p, inner, "$name.", depth + 1, mut out) { return false }
+    }
+    true
+}
+
+/// The fields of a type that is a record, by its name or as it's written.
+fn inner_fields(p: ast.Program, t: ast.Type) -> Option<Vec<ast.FieldType>> {
+    match t.kind {
+        .Name { name, args } if args.is_empty() => record_named(p, name.name)
+        .Record { fields, rest } if rest.is_none() => .Some(fields.clone())
+        _ => .None
+    }
+}
