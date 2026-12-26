@@ -1,0 +1,61 @@
+/// A small game engine. It owns the data, in arrays of its own, and the rules in ../rules.telos say what happens to it.
+///
+/// `script/` is what `telos bind --target blood` makes of the rules: their types, a service for their effect, and a function for
+/// each of theirs.
+namespace game
+
+const WIDTH: f64 = 10.0
+
+struct Things {
+    positions: Vec<script.Position>
+    /// Cells, so that a rule can turn something while the engine lends the whole to it.
+    velocities: Vec<std.cell.Cell<script.Velocity>>
+}
+
+fn Things.add(mut t: Things, x: f64, y: f64, vx: f64, vy: f64) {
+    t.positions.push(script.Position { x, y })
+    t.velocities.push(std.cell.Cell.new(script.Velocity { x: vx, y: vy }))
+}
+
+/// What a rule sees of `things`.
+layer Field(things: view Things): script.World {
+    fn count() -> i64 { things.positions.len().to_i64() }
+    fn at(entity: i64) -> script.Position fails { bound.Stop } { things.positions[place(things, entity)?] }
+    fn going(entity: i64) -> script.Velocity fails { bound.Stop } { things.velocities[place(things, entity)?].get() }
+    fn turn(entity: i64, to: script.Velocity) fails { bound.Stop } { things.velocities[place(things, entity)?].set(to) }
+}
+
+/// A rule may ask for what isn't there, which ends its run.
+fn place(things: Things, entity: i64) -> u64 fails { bound.Stop } {
+    if entity < 0 || entity.to_u64() >= things.positions.len() { fail bound.Stop { why: "there is no entity $entity" } }
+    entity.to_u64()
+}
+
+/// Move everything by `dt` seconds, then have the rules turn what has left the field: how many did.
+fn step(mut rules: script.Script, mut things: Things, dt: f64) -> i64 needs { rt.Code } fails { embed.CallError } {
+    for i in 0..things.positions.len() { things.positions[i] = rules.drift(things.positions[i], things.velocities[i].get(), dt)? }
+    provide { Field(things) } { rules.bounce(WIDTH)? }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let path = if args.is_empty() { "rules.telos" } else { args[0].clone() }
+    let rules = script.load(path) catch { e => {
+        std.sys.Stdio.eprintln(e.message())
+        return 1
+    } }
+    let things = Things { positions: [], velocities: [] }
+    things.add(1.0, 2.0, 3.0, 0.5)
+    things.add(9.0, 5.0, 2.0, 0.0)
+    things.add(0.5, 8.0, -1.0, -1.0)
+    provide { rt.Code.None } {
+        for tick in 1..=4 {
+            let turned = step(mut rules, mut things, 1.0) catch { e => {
+                std.sys.Stdio.eprintln(e.message())
+                return 1
+            } }
+            std.sys.Stdio.write_out("$tick: ${std.text.join(["(${p.x}, ${p.y})" for p in things.positions], " ")}, $turned turned\n")?
+        }
+    }
+    0
+}

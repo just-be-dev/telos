@@ -1,0 +1,229 @@
+/// The bindings of test/fixtures, in fixtures/, called as a host calls them.
+namespace bound
+
+const SCRIPT: str = "../test/fixtures/bind/crossing/crossing.telos"
+
+/// A host's own data, and what the script noted: a digit for each `Log.Note`, 1 for "open", 2 for "close" and 3 for others.
+struct Board {
+    places: Vec<std.cell.Cell<fixtures.crossing.Position>>
+    noted: std.cell.Cell<u64>
+}
+
+fn board() -> Board { Board { places: [std.cell.Cell.new(at(0.5, 1.0)), std.cell.Cell.new(at(2.5, 3.0))], noted: std.cell.Cell.new(0) } }
+
+fn at(x: f64, y: f64) -> fixtures.crossing.Position { fixtures.crossing.Position { x, y } }
+
+layer OnBoard(b: view Board): fixtures.crossing.World, fixtures.crossing.Log {
+    fn at(entity: i64) -> fixtures.crossing.Position fails { Stop } {
+        if entity < 0 || entity.to_u64() >= b.places.len() { fail Stop { why: "nobody is $entity" } }
+        b.places[entity.to_u64()].get()
+    }
+    fn move_(entity: i64, to: fixtures.crossing.Position) { b.places[entity.to_u64()].set(to) }
+    fn find(name: str) -> i64 fails { fixtures.crossing.Full, fixtures.crossing.Lost, Stop } {
+        match name {
+            "full" => fail fixtures.crossing.Full {}
+            "lost" => fail fixtures.crossing.Lost { at: b.places[1].get() }
+            "nan" => fail fixtures.crossing.Lost { at: fixtures.crossing.Position { x: std.f64.NAN, y: 0.0 } }
+            "stop" => fail Stop { why: "the disk is gone" }
+            _ => name.len().to_i64()
+        }
+    }
+    fn quit(code: i64) {}
+    fn note(text: str) { b.noted.set(b.noted.get() * 10 + (if text == "open" { 1u64 } else if text == "close" { 2 } else { 3 })) }
+}
+
+fn failure<T>(r: Result<T, embed.CallError>) -> str { match r { .Ok(_) => "no failure", .Err(e) => e.message() } }
+
+fn crossing() -> fixtures.crossing.Script needs { std.sys.Fs } fails { LoadError } { fixtures.crossing.load(SCRIPT)? }
+
+test "every type goes in and comes out as it is" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    provide { rt.Code.None } {
+        let body = fixtures.crossing.Body { at: at(1.0, 2.0), going: fixtures.crossing.Velocity { x: 0.5, y: -1.0 }, tag: .Some("a tag longer than a short string is") }
+        assert s.drift(body, 2.0)? == fixtures.crossing.Body { at: at(2.0, 0.0), ..body }
+        assert s.swap(fixtures.crossing.Pair { left: at(1.0, 2.0), right: at(3.0, 4.0) })? == fixtures.crossing.Pair { left: at(3.0, 4.0), right: at(1.0, 2.0) }
+        assert s.reversed_path([at(1.0, 2.0), at(3.0, 4.0)])? == [at(3.0, 4.0), at(1.0, 2.0)]
+        assert s.reversed_path([])?.is_empty()
+        let sizes = fixtures.crossing.Sizes { a: -128, b: -32768, c: -2147483648, d: std.i64.MIN, e: 255, f: 65535, g: 4294967295, h: std.u64.MAX }
+        assert s.sizes(sizes)? == sizes
+        assert s.move_(.Match { priv_: 3 }, fixtures.crossing.EnumNamespace { enum_: 4, namespace_: true })? == fixtures.crossing.Move.Match { priv_: 4 }
+        assert s.move_(.Stay, fixtures.crossing.EnumNamespace { enum_: 4, namespace_: false })? == fixtures.crossing.Move.Stay
+        let kept = s.keep([.Ok(1), .Err(.Full(fixtures.crossing.Full {})), .Err(.Lost(fixtures.crossing.Lost { at: at(0.0, 0.0) })), .Ok(5)], Range { first: 1, last: 9 })?
+        assert kept.0 == 6 && kept.1 == Range { first: 1, last: 9 }
+        assert s.same(embed.HostValue.some(embed.HostValue.int(3)))?.display() == "Some(3)"
+        assert s.shelved(s.shelve(7)?)? == 7
+        assert s.big(-3)? == 9
+    }
+}
+
+test "values that hold themselves cross, up to a depth" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    provide { rt.Code.None } {
+        let left: fixtures.crossing.TreeInt = .Node { left: .Leaf, value: 1, right: .Leaf }
+        let mirrored = s.mirror(.Node { left: left.clone(), value: 2, right: .Leaf })?
+        assert mirrored is .Node { left: .Leaf, value, right } && value == 2 && right == left
+        // One with parameters is an enum for each use.
+        assert s.topped(fixtures.crossing.WoodPosition { of: at(1.0, 2.0), oldest: .Leaf })? == .Node { left: .Leaf, value: at(1.0, 2.0), right: .Leaf }
+        assert s.older(fixtures.crossing.WoodA { of: .String("a"), oldest: .Leaf })? is .Node { left: .Leaf, value: .String(a), right: .Leaf } && a == "a"
+        assert s.tie(.Loose)? is .Twice(p) && p.view().left is .Tied(t) && t.view().0 is .Loose && t.view().1 == 1
+        let long = s.chain((MAX_DEPTH - 1).to_i64())?
+        assert s.same_chain(long)? == long
+        assert failure(try s.chain(MAX_DEPTH.to_i64())).ends_with(": a value nested more than 2000 deep")
+        assert failure(try s.same_chain(.Link(0, long.clone()))).ends_with(": a value nested more than 2000 deep")
+        assert s.second(1, 2)? == 2
+        // The count starts again with each call.
+        assert s.same_chain(long)? == long
+    }
+}
+
+test "the host's services answer the effects" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    let b = board()
+    provide { rt.Code.None, OnBoard(b) } {
+        s.settle(2)?
+        assert b.places[0].get() == at(0.5, 2.0) && b.places[1].get() == at(2.5, 4.0)
+        assert s.find("four")? == 4
+        assert s.both(0, 1)? == (0.5, 4.0)
+        assert s.held("four")? == 4 && b.noted.get() == 312
+        // An error is an error on both sides.
+        let what = try { "${s.find("lost")?}" } catch {
+            fixtures.crossing.Full {} => "full"
+            fixtures.crossing.Lost { at } => "lost at ${at.x}"
+            embed.CallError.Host(d) | embed.CallError.Failed(d) => d.message.clone()
+        }
+        assert what == "lost at 2.5"
+        assert s.held("full")? == 0
+    }
+}
+
+test "a service that stops ends the run, once what is open is released" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    let b = board()
+    provide { rt.Code.None, OnBoard(b) } {
+        assert failure(try s.settle(3)) == "World.At: nobody is 2"
+        assert b.places[1].get() == at(2.5, 4.0)
+        assert failure(try s.held("stop")) == "World.Find: the disk is gone" && b.noted.get() == 12
+        b.noted.set(0)
+        assert failure(try s.quit(1)) == "World.Quit: the run ends here, as this has no answer" && b.noted.get() == 12
+        assert failure(try s.both(5, 6)) == "World.At: nobody is 5"
+        // A defect of the script's own releases too, and the next call starts afresh.
+        b.noted.set(0)
+        assert failure(try s.crash(0)).starts_with("Division by zero") && b.noted.get() == 12
+        assert s.crash(1)? == 1
+    }
+}
+
+test "what doesn't fit says where" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    let b = board()
+    provide { rt.Code.None, OnBoard(b) } {
+        let nan = fixtures.crossing.Position { x: 0.0, y: std.f64.NAN }
+        assert failure(try s.reversed_path([at(0.0, 0.0), nan])) == "argument p.[1].y: a Float is finite, got NaN"
+        assert failure(try s.held("nan")) == "World.Find: answer.at.x: a Float is finite, got NaN" && b.noted.get() == 12
+        assert failure(try s.big(std.i64.MAX)) == "result expected an integer that fits 64 bits, got 85070591730234615847396907784232501249"
+        b.places[0].set(nan)
+        assert failure(try s.settle(1)) == "World.At: answer.y: a Float is finite, got NaN"
+    }
+}
+
+/// What the bindings of shapes.telos say of the script with `from` changed to `to`.
+fn changed(source: str, from: str, to: str) -> str {
+    let bound_ = try { fixtures.shapes.bind(Program.of_text("shapes", source.replace(from, to))?)? }
+    match bound_ {
+        .Ok(_) => "bound"
+        .Err(.Refused(why)) => "refused: $why"
+        .Err(.Stale(changes)) => std.text.join(changes, "; ")
+    }
+}
+
+test "a script that changed since is refused, and says how" {
+    let source = provide { std.sys.SystemFs } { std.sys.Fs.read_text("../test/fixtures/bind/shapes/shapes.telos")? }
+    assert changed(source, "", "") == "bound"
+    // What a host doesn't depend on may change.
+    assert changed(source, "n * 2, label", "n * 3, label") == "bound"
+    assert changed(source, "Point", "Spot") == "bound"
+    assert changed(source, "pub fn pair(n: Int, label", "pub fn pair(m: Int, label").starts_with("refused: ")
+    assert changed(source, "{ x: 0.0, y: 0.0, class: \"origin\" }", "{ x: 0.0, y: 0.0, class: \"origin\" }\n}\n\npub fn new() -> Int {\n    1") == "bound"
+    assert changed(source, "fn pair(", "fn pairs(") == "entry pair is gone"
+    assert changed(source, "ok: Bool) ->", "ok: Bool, more: Int) ->") == "entry check was `fn(n: Int, ok: Bool) -> Result<Int, Invalid | TooBig>` and is `fn(n: Int, ok: Bool, more: Int) -> Result<Int, Invalid | TooBig>`"
+    assert changed(source, "Circle(Point, Float)", "Circle(Point, Int)") == "type Shape was `type = Circle({ class: String, x: Float, y: Float }, Float) | Poly(points: List<{ class: String, x: Float, y: Float }>) | Empty()` and is `type = Circle({ class: String, x: Float, y: Float }, Int) | Poly(points: List<{ class: String, x: Float, y: Float }>) | Empty()`"
+}
+
+test "a script that can't be loaded says why" {
+    provide { std.sys.SystemFs } {
+        assert (try Program.open("../test/none.telos")) is .Err(.Refused(why)) && why.starts_with("../test/none.telos: ")
+    }
+}
+
+/// Everything `s` answers here, as text.
+fn answers(mut s: fixtures.crossing.Script, b: Board, rounds: u64) -> str needs { rt.Code, fixtures.crossing.World, fixtures.crossing.Log } {
+    let out: str = ""
+    for i in 0..rounds {
+        let n = (i % 5).to_i64()
+        out = "${failure(try s.settle(n))} ${failure(try s.held(if n == 3 { "stop" } else { "four" }))} ${b.places[0].get().y} ${b.places[1].get().y} ${b.noted.get() % 1000}"
+        if (try s.chain(20)) is .Ok(c) { out.push(if (try s.same_chain(c)) is .Ok(d) && d == c { " same" } else { " different" }) }
+        if (try s.big(n)) is .Ok(k) { out.push(" $k") }
+        b.noted.set(0)
+    }
+    out
+}
+
+test "a collection after every step changes nothing" {
+    let plainly = provide { std.sys.SystemFs } { crossing()? }
+    let slow = provide { std.sys.SystemFs } { Program.open(SCRIPT)? }
+    slow.machine.limits.collect_always = true
+    slow.machine.gc_at = 0
+    let a = board()
+    let b = board()
+    provide { rt.Code.None } {
+        let plain = provide { OnBoard(a) } { answers(mut plainly, a, 9) }
+        let slowly = fixtures.crossing.bind(move slow)?
+        assert provide { OnBoard(b) } { answers(mut slowly, b, 9) } == plain && plain.ends_with(" same 9")
+    }
+}
+
+test "machine code, which stays from call to call, changes nothing" {
+    let fast = provide { std.sys.SystemFs } { Program.open(SCRIPT)? }
+    fast.use_native()
+    let a = board()
+    let b = board()
+    let plainly = provide { std.sys.SystemFs } { crossing()? }
+    let plain = provide { rt.Code.None, OnBoard(a) } { answers(mut plainly, a, 200) }
+    provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real, OnBoard(b) } {
+        let s = fixtures.crossing.bind(move fast)?
+        assert answers(mut s, b, 200) == plain
+        assert s.caller.memory.machine.jit.units > 0 || !rt.has_native()
+        fixtures.crossing.close(move s)
+    } }
+}
+
+test "a generic effect has the types its entries use, and a name in two modules is two services" {
+    let shop = provide { std.sys.SystemFs } { fixtures.inventory.load("../test/fixtures/contract/inventory/main.telos")? }
+    let same = provide { std.sys.SystemFs } { fixtures.same_name.load("../test/fixtures/contract/same-name/main.telos")? }
+    let left = std.cell.Cell.new(5i64)
+    let heard = std.cell.Cell.new(0u64)
+    provide { rt.Code.None, Shelf(left), Twice(heard) } {
+        assert shop.restock("tea", 3)? == 8 && left.get() == 8
+        let out = try { "${shop.restock("tee", 3)?}" } catch {
+            fixtures.inventory.Missing { sku } => "no $sku"
+            _ => ?
+        }
+        assert out == "no tee"
+        assert shop.lines([.Line { sku: "a", quantity: 1, note: "n" }, .Void])? == 2
+        assert shop.account("ann")?.value.display() == "Account(\"ann\", 0)"
+        same.both("x")?
+        same.local("x")?
+        assert heard.get() == 121
+    }
+}
+
+layer Shelf(left: view std.cell.Cell<i64>): fixtures.inventory.Store, fixtures.inventory.Log {
+    fn put(key: str, value: i64) { left.set(value) }
+    fn get(key: str) -> Option<i64> { if key == "tea" { .Some(left.get()) } else { .None } }
+    fn info(message: str) {}
+}
+
+layer Twice(heard: view std.cell.Cell<u64>): fixtures.same_name.Log, fixtures.same_name.AuditLog {
+    fn info(message: str) { heard.set(heard.get() * 10 + 1) }
+    fn write(entry: str) { heard.set(heard.get() * 10 + 2) }
+}

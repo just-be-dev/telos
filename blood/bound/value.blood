@@ -1,0 +1,348 @@
+/// What a Blood host built with `telos bind --target blood` runs on: Blood values go into a program's memory and come out of it
+/// as they are, with no `HostValue` in between (../../docs/telos-bind.md, "`blood`").
+namespace bound
+
+/// A Blood type that stands for a Telos one. The generated code implements it for the program's own types.
+pub trait Value {
+    /// The word of `v` in `m`.
+    fn to_word(v: Self, mut m: Memory) -> u64 fails { Stop };
+    /// The value of the word `w` of `m`.
+    fn from_word(mut m: Memory, w: u64) -> Self fails { Stop };
+}
+
+/// Why a run ends early: a host's operation fails with it to end the run, and so does a value that can't cross.
+pub struct Stop {
+    pub why: str
+    /// Where in the value, innermost part first.
+    pub path: Vec<str> = []
+}
+
+pub fn Stop.message(s: Stop) -> str {
+    if s.path.is_empty() { return s.why.clone() }
+    let parts = s.path.clone()
+    parts.reverse()
+    "${std.text.join(parts, ".")}: ${s.why}"
+}
+
+@cold fn mismatch(m: Memory, w: u64, expected: str) -> Stop { Stop { why: "expected $expected, got ${rt.show_value(m.machine, w)}" } }
+
+/// How deep a value of a recursive type may be: converting one takes native stack.
+pub const MAX_DEPTH: u64 = 2000
+
+/// The memory of a loaded program, and the names of what crosses, looked up once.
+pub struct Memory {
+    machine: rt.Machine
+    types: rt.Types
+    names: Vec<u64>
+    constructors: Vec<u64>
+    depth: u64 = 0
+}
+
+// --- for the generated code ------------------------------------------------------------------------------
+
+/// A record whose `n` field names, sorted, are those from `names` on. `put_field` fills it.
+pub fn Memory.record(mut m: Memory, names: u64, n: u64) -> u64 {
+    let r = rt.alloc(mut m.machine, rt.O_RECORD, 1 + 2 * n, 0)
+    rt.put(mut m.machine, r, 0, 0)
+    for i in 0..n { rt.put(mut m.machine, r, 1 + 2 * i, m.names[names + i]) }
+    r
+}
+
+/// Check that `r` is such a record, for `field` to read.
+pub fn Memory.check_record(m: Memory, r: u64, names: u64, n: u64) fails { Stop } {
+    let fits = rt.is_obj(m.machine, r, rt.O_RECORD) && rt.record_len(m.machine, r) == n
+    if fits { for i in 0..n { if rt.at(m.machine, r, 1 + 2 * i) != m.names[names + i] { fits = false } } }
+    if !fits { fail mismatch(m, r, "a record of $n fields") }
+}
+
+pub fn Memory.put_field<T: Value>(mut m: Memory, r: u64, i: u64, v: T, name: str) fails { Stop } { put_at(mut m, r, 2 + 2 * i, v, name)? }
+pub fn Memory.field<T: Value>(mut m: Memory, r: u64, i: u64, name: str) -> T fails { Stop } { take_at(mut m, r, 2 + 2 * i, name)? }
+
+/// A value of the constructor `c` with `n` parts. `put_part` fills it.
+pub fn Memory.variant(mut m: Memory, c: u64, n: u64) -> u64 { variant_of(mut m, m.constructors[c], n) }
+
+fn variant_of(mut m: Memory, c: u64, n: u64) -> u64 { if n == 0 { rt.imm(rt.IMM_VAR0, c) } else { rt.alloc(mut m.machine, rt.O_VARIANT, n, c) } }
+
+/// Which of the `n` constructors from `first` on made `w`, from 0.
+pub fn Memory.constructor(m: Memory, w: u64, first: u64, n: u64, expected: str) -> u64 fails { Stop } {
+    let c = rt.ctor_of(m.machine, w)
+    for i in 0..n { if m.constructors[first + i] == c { return i } }
+    fail mismatch(m, w, expected)
+}
+
+pub fn Memory.put_part<T: Value>(mut m: Memory, p: u64, i: u64, v: T, name: str) fails { Stop } { put_at(mut m, p, i, v, name)? }
+pub fn Memory.part<T: Value>(mut m: Memory, p: u64, i: u64, name: str) -> T fails { Stop } { take_at(mut m, p, i, name)? }
+
+/// Go into a value of a recursive type, and out again.
+pub fn Memory.enter(mut m: Memory) fails { Stop } {
+    m.depth += 1
+    if m.depth > MAX_DEPTH { fail Stop { why: "a value nested more than $MAX_DEPTH deep" } }
+}
+pub fn Memory.leave(mut m: Memory) { m.depth -= 1 }
+
+fn put_at<T: Value>(mut m: Memory, p: u64, i: u64, v: T, name: str) fails { Stop } {
+    let w = T.to_word(v, mut m) catch { e => fail inside(e, name) }
+    rt.put(mut m.machine, p, i, w)
+}
+
+fn take_at<T: Value>(mut m: Memory, p: u64, i: u64, name: str) -> T fails { Stop } {
+    let w = rt.at(m.machine, p, i)
+    T.from_word(mut m, w) catch { e => fail inside(e, name) }
+}
+
+@cold fn inside(e: Stop, name: str) -> Stop {
+    let path = e.path.clone()
+    path.push(name.clone())
+    Stop { why: e.why.clone(), path }
+}
+
+// --- the types of the language ---------------------------------------------------------------------------
+
+impl Value for () {
+    fn to_word(v: (), mut m: Memory) -> u64 fails { Stop } { rt.UNIT }
+    fn from_word(mut m: Memory, w: u64) -> () fails { Stop } { if w != rt.UNIT { fail mismatch(m, w, "()") } }
+}
+
+impl Value for bool {
+    fn to_word(v: bool, mut m: Memory) -> u64 fails { Stop } { rt.boolean(v) }
+    fn from_word(mut m: Memory, w: u64) -> bool fails { Stop } { if w == rt.TRUE || w == rt.FALSE { w == rt.TRUE } else { fail mismatch(m, w, "a Bool") } }
+}
+
+/// An `Int`, whose values past 64 bits a host can't have.
+impl Value for i64 {
+    fn to_word(v: i64, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v) }
+    fn from_word(mut m: Memory, w: u64) -> i64 fails { Stop } {
+        if rt.is_int(w) { if rt.int_i64(m.machine, w) is .Some(n) { return n } }
+        fail mismatch(m, w, "an integer that fits 64 bits")
+    }
+}
+
+fn fixed(m: Memory, w: u64, t: ir.FixedInt) -> i64 fails { Stop } {
+    if !rt.holds(m.machine, t, w) { fail mismatch(m, w, t.name()) }
+    rt.int_i64(m.machine, w) ?? 0
+}
+
+impl Value for i8 {
+    fn to_word(v: i8, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v.to_i64()) }
+    fn from_word(mut m: Memory, w: u64) -> i8 fails { Stop } { fixed(m, w, .Int8)?.to_i8() }
+}
+impl Value for i16 {
+    fn to_word(v: i16, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v.to_i64()) }
+    fn from_word(mut m: Memory, w: u64) -> i16 fails { Stop } { fixed(m, w, .Int16)?.to_i16() }
+}
+impl Value for i32 {
+    fn to_word(v: i32, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v.to_i64()) }
+    fn from_word(mut m: Memory, w: u64) -> i32 fails { Stop } { fixed(m, w, .Int32)?.to_i32() }
+}
+impl Value for u8 {
+    fn to_word(v: u8, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v.to_i64()) }
+    fn from_word(mut m: Memory, w: u64) -> u8 fails { Stop } { fixed(m, w, .UInt8)?.to_u8() }
+}
+impl Value for u16 {
+    fn to_word(v: u16, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v.to_i64()) }
+    fn from_word(mut m: Memory, w: u64) -> u16 fails { Stop } { fixed(m, w, .UInt16)?.to_u16() }
+}
+impl Value for u32 {
+    fn to_word(v: u32, mut m: Memory) -> u64 fails { Stop } { rt.int_word(mut m.machine, v.to_i64()) }
+    fn from_word(mut m: Memory, w: u64) -> u32 fails { Stop } { fixed(m, w, .UInt32)?.to_u32() }
+}
+impl Value for u64 {
+    fn to_word(v: u64, mut m: Memory) -> u64 fails { Stop } { rt.unsigned_word(mut m.machine, v) }
+    fn from_word(mut m: Memory, w: u64) -> u64 fails { Stop } { if rt.int_u64(m.machine, w) is .Some(n) { n } else { fail mismatch(m, w, "UInt64") } }
+}
+
+impl Value for f64 {
+    fn to_word(v: f64, mut m: Memory) -> u64 fails { Stop } {
+        if !v.is_finite() { fail Stop { why: "a Float is finite, got ${rt.show_float(v)}" } }
+        rt.float_new(mut m.machine, v)
+    }
+    fn from_word(mut m: Memory, w: u64) -> f64 fails { Stop } { if rt.is_obj(m.machine, w, rt.O_FLOAT) { rt.float_of(m.machine, w) } else { fail mismatch(m, w, "a Float") } }
+}
+
+impl Value for str {
+    fn to_word(v: str, mut m: Memory) -> u64 fails { Stop } { rt.text_value(mut m.machine, v) }
+    fn from_word(mut m: Memory, w: u64) -> str fails { Stop } { if rt.is_str(w) { rt.text_of(m.machine, w).to_owned() } else { fail mismatch(m, w, "a String") } }
+}
+
+/// A `Range`, with both ends in it.
+@derive(Copy, Eq)
+pub struct Range { pub first: i64, pub last: i64 }
+
+impl Value for Range {
+    fn to_word(v: Range, mut m: Memory) -> u64 fails { Stop } {
+        let first = rt.int_word(mut m.machine, v.first)
+        let last = rt.int_word(mut m.machine, v.last)
+        rt.alloc2(mut m.machine, rt.O_RANGE, 0, first, last)
+    }
+    fn from_word(mut m: Memory, w: u64) -> Range fails { Stop } {
+        if !rt.is_obj(m.machine, w, rt.O_RANGE) { fail mismatch(m, w, "a Range") }
+        let first: i64 = m.part(w, 0, "first")?
+        Range { first, last: m.part(w, 1, "last")? }
+    }
+}
+
+impl<T: Value> Value for Vec<T> {
+    fn to_word(v: Vec<T>, mut m: Memory) -> u64 fails { Stop } {
+        let l = rt.list_new(mut m.machine, v.len())
+        for i in 0..v.len() {
+            let w = T.to_word(v[i], mut m) catch { e => fail inside(e, "[$i]") }
+            rt.put(mut m.machine, l, 1 + i, w)
+        }
+        l
+    }
+    fn from_word(mut m: Memory, w: u64) -> Vec<T> fails { Stop } {
+        if !rt.is_obj(m.machine, w, rt.O_LIST) { fail mismatch(m, w, "a List") }
+        let n = rt.list_len(m.machine, w)
+        let out: Vec<T> = Vec.with_capacity(n)
+        for i in 0..n {
+            let item = rt.list_item(m.machine, w, i)
+            out.push(T.from_word(mut m, item) catch { e => fail inside(e, "[$i]") })
+        }
+        out
+    }
+}
+
+impl<T: Value> Value for Option<T> {
+    fn to_word(v: Option<T>, mut m: Memory) -> u64 fails { Stop } {
+        match v {
+            .Some(x) => {
+                let w = T.to_word(x, mut m)?
+                rt.some_value(mut m.machine, w)
+            }
+            .None => rt.NONE
+        }
+    }
+    fn from_word(mut m: Memory, w: u64) -> Option<T> fails { Stop } {
+        if w == rt.NONE { return .None }
+        if rt.ctor_of(m.machine, w) != rt.C_SOME { fail mismatch(m, w, "an Option") }
+        let x = rt.at(m.machine, w, 0)
+        .Some(T.from_word(mut m, x)?)
+    }
+}
+
+impl<T: Value, E: Value> Value for Result<T, E> {
+    fn to_word(v: Result<T, E>, mut m: Memory) -> u64 fails { Stop } {
+        match v {
+            .Ok(x) => {
+                let w = T.to_word(x, mut m)?
+                rt.ok_value(mut m.machine, w)
+            }
+            .Err(e) => {
+                let w = E.to_word(e, mut m)?
+                rt.err_value(mut m.machine, w)
+            }
+        }
+    }
+    fn from_word(mut m: Memory, w: u64) -> Result<T, E> fails { Stop } {
+        if !rt.is_result(m.machine, w) { fail mismatch(m, w, "a Result") }
+        let x = rt.at(m.machine, w, 0)
+        if rt.ctor_of(m.machine, w) == rt.C_OK { .Ok(T.from_word(mut m, x)?) } else { .Err(E.from_word(mut m, x)?) }
+    }
+}
+
+/// What the generated code puts around a part that would hold its own type by value.
+impl<T: Value> Value for Box<T> {
+    fn to_word(v: Box<T>, mut m: Memory) -> u64 fails { Stop } { T.to_word(v.view(), mut m)? }
+    fn from_word(mut m: Memory, w: u64) -> Box<T> fails { Stop } { Box.new(T.from_word(mut m, w)?) }
+}
+
+/// A value whose type the contract leaves open, or whose constructors its module hides.
+impl Value for embed.HostValue {
+    fn to_word(v: embed.HostValue, mut m: Memory) -> u64 fails { Stop } { embed.word_of(mut m.machine, m.types, v) catch { rt.Refused { message } => fail Stop { why: message.clone() } } }
+    fn from_word(mut m: Memory, w: u64) -> embed.HostValue fails { Stop } { embed.value_of(m.machine, w) }
+}
+
+fn check_tuple(m: Memory, w: u64, n: u64) fails { Stop } { if !rt.is_obj(m.machine, w, rt.O_TUPLE) || rt.size_of_obj(m.machine, w) != n { fail mismatch(m, w, "a $n-tuple") } }
+
+/// The most items of a tuple that crosses.
+pub const MAX_TUPLE: u64 = 6
+
+impl<A: Value, B: Value> Value for (A, B) {
+    fn to_word(v: (A, B), mut m: Memory) -> u64 fails { Stop } {
+        let t = rt.alloc(mut m.machine, rt.O_TUPLE, 2, 0)
+        m.put_part(t, 0, v.0, "0")?
+        m.put_part(t, 1, v.1, "1")?
+        t
+    }
+    fn from_word(mut m: Memory, w: u64) -> (A, B) fails { Stop } {
+        check_tuple(m, w, 2)?
+        let a: A = m.part(w, 0, "0")?
+        (a, m.part(w, 1, "1")?)
+    }
+}
+impl<A: Value, B: Value, C: Value> Value for (A, B, C) {
+    fn to_word(v: (A, B, C), mut m: Memory) -> u64 fails { Stop } {
+        let t = rt.alloc(mut m.machine, rt.O_TUPLE, 3, 0)
+        m.put_part(t, 0, v.0, "0")?
+        m.put_part(t, 1, v.1, "1")?
+        m.put_part(t, 2, v.2, "2")?
+        t
+    }
+    fn from_word(mut m: Memory, w: u64) -> (A, B, C) fails { Stop } {
+        check_tuple(m, w, 3)?
+        let a: A = m.part(w, 0, "0")?
+        let b: B = m.part(w, 1, "1")?
+        let c: C = m.part(w, 2, "2")?
+        (a, b, c)
+    }
+}
+impl<A: Value, B: Value, C: Value, D: Value> Value for (A, B, C, D) {
+    fn to_word(v: (A, B, C, D), mut m: Memory) -> u64 fails { Stop } {
+        let t = rt.alloc(mut m.machine, rt.O_TUPLE, 4, 0)
+        m.put_part(t, 0, v.0, "0")?
+        m.put_part(t, 1, v.1, "1")?
+        m.put_part(t, 2, v.2, "2")?
+        m.put_part(t, 3, v.3, "3")?
+        t
+    }
+    fn from_word(mut m: Memory, w: u64) -> (A, B, C, D) fails { Stop } {
+        check_tuple(m, w, 4)?
+        let a: A = m.part(w, 0, "0")?
+        let b: B = m.part(w, 1, "1")?
+        let c: C = m.part(w, 2, "2")?
+        let d: D = m.part(w, 3, "3")?
+        (a, b, c, d)
+    }
+}
+impl<A: Value, B: Value, C: Value, D: Value, E: Value> Value for (A, B, C, D, E) {
+    fn to_word(v: (A, B, C, D, E), mut m: Memory) -> u64 fails { Stop } {
+        let t = rt.alloc(mut m.machine, rt.O_TUPLE, 5, 0)
+        m.put_part(t, 0, v.0, "0")?
+        m.put_part(t, 1, v.1, "1")?
+        m.put_part(t, 2, v.2, "2")?
+        m.put_part(t, 3, v.3, "3")?
+        m.put_part(t, 4, v.4, "4")?
+        t
+    }
+    fn from_word(mut m: Memory, w: u64) -> (A, B, C, D, E) fails { Stop } {
+        check_tuple(m, w, 5)?
+        let a: A = m.part(w, 0, "0")?
+        let b: B = m.part(w, 1, "1")?
+        let c: C = m.part(w, 2, "2")?
+        let d: D = m.part(w, 3, "3")?
+        let e: E = m.part(w, 4, "4")?
+        (a, b, c, d, e)
+    }
+}
+impl<A: Value, B: Value, C: Value, D: Value, E: Value, F: Value> Value for (A, B, C, D, E, F) {
+    fn to_word(v: (A, B, C, D, E, F), mut m: Memory) -> u64 fails { Stop } {
+        let t = rt.alloc(mut m.machine, rt.O_TUPLE, 6, 0)
+        m.put_part(t, 0, v.0, "0")?
+        m.put_part(t, 1, v.1, "1")?
+        m.put_part(t, 2, v.2, "2")?
+        m.put_part(t, 3, v.3, "3")?
+        m.put_part(t, 4, v.4, "4")?
+        m.put_part(t, 5, v.5, "5")?
+        t
+    }
+    fn from_word(mut m: Memory, w: u64) -> (A, B, C, D, E, F) fails { Stop } {
+        check_tuple(m, w, 6)?
+        let a: A = m.part(w, 0, "0")?
+        let b: B = m.part(w, 1, "1")?
+        let c: C = m.part(w, 2, "2")?
+        let d: D = m.part(w, 3, "3")?
+        let e: E = m.part(w, 4, "4")?
+        let f: F = m.part(w, 5, "5")?
+        (a, b, c, d, e, f)
+    }
+}

@@ -11,7 +11,7 @@ struct Build { v: view HostValue, close: bool }
 /// `Ok`, `Err` and `Some` take one field, `None` none, `Err` carries an `error` value (§8.2), and an
 /// error or union constructor must be declared with that many fields. Nothing is collected
 /// between transitions, so the words of a half-built value stay valid.
-fn word_of(mut m: rt.Machine, t: rt.Types, v0: HostValue) -> u64 fails { rt.Refused } {
+pub fn word_of(mut m: rt.Machine, t: rt.Types, v0: HostValue) -> u64 fails { rt.Refused } {
     let work: Vec<Build> = [Build { v: v0, close: false }]
     let done: Vec<u64> = []
     while (try work.pop()).ok() is .Some(b) {
@@ -149,7 +149,7 @@ struct Read { v: u64, close: bool }
 
 /// The host form of the word `v0`. A function, a view and a value under a constructor no program
 /// can write come out as `Opaque`.
-fn value_of(m: rt.Machine, v0: u64) -> HostValue {
+pub fn value_of(m: rt.Machine, v0: u64) -> HostValue {
     let work: Vec<Read> = [Read { v: v0, close: false }]
     let done: Vec<HostValue> = []
     while (try work.pop()).ok() is .Some(r) {

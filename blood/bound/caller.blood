@@ -1,0 +1,154 @@
+/// Calling the entries of a bound program, again and again.
+///
+/// The program keeps one machine, emptied before each call, where `embed.Program.call` copies it for each. So a script that a
+/// game asks for every entity in every frame can be called that often.
+namespace bound
+
+/// A bound program. The generated code has it behind its typed functions.
+pub struct Caller {
+    memory: Memory
+    /// The function of each entry.
+    entries: Vec<u64>
+    /// By effect and operation of the runtime, the number that the bindings give the operation.
+    operations: Vec<Vec<u64>>
+    /// Why the run is being cancelled.
+    stopping: Option<embed.CallError> = .None
+    /// It can't clean up either: a release needed what the host couldn't answer.
+    lost: bool = false
+}
+
+const NOT_BOUND: u64 = std.u64.MAX
+
+/// Put bindings on `p`. `expected` is the contract they were made from; `names`, the fields of their records, each record's sorted;
+/// `constructors`, the union (nothing for an error), the name and the number of parts of each; `operations`, their effects and names.
+pub fn Caller.new(move p: Program, expected: str, entries: [str], names: [str], constructors: [(str, str, u64)], operations: [(str, str)]) -> Caller fails { LoadError } {
+    let changes = p.changes(expected) catch { bindgen.BadContract { message } => fail LoadError.Refused(message.clone()) }
+    if !changes.is_empty() { fail LoadError.Stale(move changes) }
+    let Program { machine: m, types, .. } = move p
+    let functions: Vec<u64> = []
+    for e in entries { functions.push(m.globals[rt.sym(mut m, e)]) }
+    let fields: Vec<u64> = []
+    for n in names { fields.push(rt.raw(rt.sym(mut m, n))) }
+    let made: Vec<u64> = []
+    for c in constructors {
+        let family = if c.0.is_empty() { rt.FAM_ERROR } else { rt.FAM_NAMED + rt.sym(mut m, c.0).to_u32() }
+        let tag = rt.sym(mut m, c.1)
+        made.push(rt.ctor(mut m, family, tag, c.2))
+    }
+    let numbers: Vec<Vec<u64>> = []
+    for e in 0..m.effects.len() {
+        let effect = m.effect_name(e)
+        let row: Vec<u64> = Vec.filled(m.effects[e].ops.len(), NOT_BOUND)
+        for i in 0..operations.len() { if operations[i].0 == effect { for o in 0..row.len() { if m.op_name(e, o) == operations[i].1 { row[o] = i } } } }
+        numbers.push(move row)
+    }
+    Caller { memory: Memory { machine: move m, types: move types, names: move fields, constructors: move made }, entries: move functions, operations: move numbers }
+}
+
+/// Give back the memory of the machine code.
+pub fn Caller.close(move c: Caller) needs { rt.Code } { rt.drop_native(mut c.memory.machine) }
+
+/// Empty the machine for a call. `give` its arguments next, in order, then `start` it.
+pub fn Caller.begin(mut c: Caller) {
+    rt.reset(mut c.memory.machine)
+    c.memory.machine.args.clear()
+    c.memory.depth = 0
+    c.stopping = .None
+    c.lost = false
+}
+
+pub fn Caller.give<T: Value>(mut c: Caller, v: T, name: str) fails { embed.CallError } {
+    let w = T.to_word(v, mut c.memory) catch { e => fail embed.host("argument ${inside(e, name).message()}") }
+    c.memory.machine.args.push(w)
+}
+
+pub fn Caller.start(mut c: Caller, entry: u64) fails { embed.CallError } {
+    let f = c.entries[entry]
+    rt.apply(mut c.memory.machine, f, 0, true) catch { rt.Trap {} => fail embed.defect_of(c.memory.machine) }
+}
+
+/// Run until the program asks its host for something, and give the number of that operation; `.None` once it has its result.
+pub fn Caller.next(mut c: Caller) -> Option<u64> needs { rt.Code } fails { embed.CallError } {
+    loop {
+        let out = if c.lost { rt.OUT_CANCELLED } else { rt.run_with(mut c.memory.machine, std.u64.MAX) }
+        if out == rt.OUT_SUSPENDED {
+            let n = c.operations[c.memory.machine.pend_effect][c.memory.machine.pend_op]
+            if n != NOT_BOUND { return .Some(n) }
+            c.not_granted()
+            continue
+        }
+        if c.stopping is .Some(e) { fail e.clone() }
+        if out == rt.OUT_DONE { return .None }
+        fail embed.defect_of(c.memory.machine)
+    }
+}
+
+/// `start` an entry that asks its host for nothing, and take its result.
+pub fn Caller.call<T: Value>(mut c: Caller, entry: u64) -> T needs { rt.Code } fails { embed.CallError } {
+    c.start(entry)?
+    if c.next()?.is_some() { fail embed.host("Internal error: a call that asked its host") }
+    c.result<T>()?
+}
+
+/// The checker keeps an entry to the effects in its row, so this is a defect.
+@cold fn Caller.not_granted(mut c: Caller) { c.stop(Stop { why: "the bindings have no such operation" }) }
+
+/// What the program is asking.
+@cold fn Caller.question(c: Caller) -> str {
+    let m = c.memory.machine
+    "${m.effect_name(m.pend_effect)}.${m.op_name(m.pend_effect, m.pend_op)}"
+}
+
+/// Part `i` of the request.
+pub fn Caller.asked<T: Value>(mut c: Caller, i: u64, name: str) -> T fails { Stop } {
+    let w = c.memory.machine.pend_args[i]
+    T.from_word(mut c.memory, w) catch { e => fail inside(e, name) }
+}
+
+/// Answer the request.
+pub fn Caller.answer<T: Value>(mut c: Caller, v: T) fails { Stop } {
+    let w = T.to_word(v, mut c.memory) catch { e => fail inside(e, "answer") }
+    rt.answer(mut c.memory.machine, w)
+}
+
+/// Answer the request with `Ok(v)`, or with `Err(e)`.
+pub fn Caller.answer_ok<T: Value>(mut c: Caller, v: T) fails { Stop } {
+    let w = T.to_word(v, mut c.memory) catch { e => fail inside(e, "answer") }
+    let ok = rt.ok_value(mut c.memory.machine, w)
+    rt.answer(mut c.memory.machine, ok)
+}
+pub fn Caller.answer_err<E: Value>(mut c: Caller, e: E) fails { Stop } {
+    let w = E.to_word(e, mut c.memory) catch { s => fail inside(s, "answer") }
+    let err = rt.err_value(mut c.memory.machine, w)
+    rt.answer(mut c.memory.machine, err)
+}
+
+/// End the run at the request, which gets no answer. What the program has open is released first, and may ask for more.
+/// The call then fails with the first reason.
+pub fn Caller.stop(mut c: Caller, why: Stop) {
+    if c.stopping.is_none() { c.stopping = .Some(embed.host("${c.question()}: ${why.message()}")) }
+    // A release that can't have its answer can't go on, and nothing after it.
+    if !rt.cancel(mut c.memory.machine, true) { c.lost = true }
+}
+
+/// The value of the run that ended.
+pub fn Caller.result<T: Value>(mut c: Caller) -> T fails { embed.CallError } {
+    let w = c.memory.machine.val
+    T.from_word(mut c.memory, w) catch { e => fail embed.host("result ${e.message()}") }
+}
+
+/// For a `Result`: 0 for `Ok`, or one more than the place of its error's constructor in `errors`. `payload` then has what it holds.
+pub fn Caller.outcome(mut c: Caller, errors: [u64]) -> u64 fails { embed.CallError } {
+    let m = c.memory.machine
+    let w = m.val
+    if rt.ctor_of(m, w) == rt.C_OK { return 0 }
+    if rt.ctor_of(m, w) == rt.C_ERR {
+        let e = rt.ctor_of(m, rt.at(m, w, 0))
+        for i in 0..errors.len() { if c.memory.constructors[errors[i]] == e { return i + 1 } }
+    }
+    fail embed.host("result ${mismatch(c.memory, w, "a Result of the bound errors").message()}")
+}
+pub fn Caller.payload<T: Value>(mut c: Caller) -> T fails { embed.CallError } {
+    let w = rt.at(c.memory.machine, c.memory.machine.val, 0)
+    T.from_word(mut c.memory, w) catch { e => fail embed.host("result ${e.message()}") }
+}

@@ -34,6 +34,13 @@ pub fn int_i64(m: Machine, w: u64) -> Option<i64> {
     (try m.bigs[w >> 3].to_i64_checked()).ok()
 }
 
+/// The value as a `u64`, if it is one.
+pub fn int_u64(m: Machine, w: u64) -> Option<u64> {
+    if is_small(w) { return if small(w) >= 0 { .Some(small(w).to_u64()) } else { .None } }
+    if !is_int(w) { return .None }
+    (try m.bigs[w >> 3].to_u64_checked()).ok()
+}
+
 /// Decimal digits, as the lexer or a host gives them.
 pub fn int_parse(mut m: Machine, negative: bool, digits: str) -> u64 {
     if digits.len() <= 18 {

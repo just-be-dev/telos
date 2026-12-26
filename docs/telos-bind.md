@@ -12,6 +12,7 @@ mise run telos:bind --target outline --out gen/ app/main.telos
 mise run telos:bind --target outline --out gen/ --entry checkout app/main.telos
 mise run telos:bind --target outline --out gen/ --check app/main.telos   # CI
 mise run telos:bind --target typescript --out src/gen/ app/main.telos
+mise run telos:bind --target blood --option namespace=game.script --out game/script/ rules.telos
 mise run telos:bind --list-targets
 ```
 
@@ -22,6 +23,7 @@ Targets in this build:
 | `outline`    | Markdown description of the host surface and its host names; the reference target                 |
 | `typescript` | TypeScript on telos-js: Promises, `AbortSignal` cancellation ([below](#typescript-and-effect-ts)) |
 | `effect-ts`  | Effect on telos-js: services, typed errors, interruption ([below](#typescript-and-effect-ts))     |
+| `blood`      | Blood, for a native host: structs, services and typed calls ([below](#blood))                     |
 
 ## The command
 
@@ -80,9 +82,9 @@ bindings that fell behind their script.
   "module": "main",
   "entries": ["account", "charge", "lines", "peek", "restock"],
   "options": {},
-  "contract": { "version": 1, "fingerprint": "fnv1a64:84f551ed7dedfec7" },
+  "contract": { "version": 1, "fingerprint": "fnv1a64:02f7c80a3da04367" },
   "compatibility": { "implementation": "telos 0.0.0", "std": "0.4.0" },
-  "files": [{ "path": "outline.md", "digest": "fnv1a64:aa4f255c85cbe6ca" }]
+  "files": [{ "path": "outline.md", "digest": "fnv1a64:357832aed5a3c9ec" }]
 }
 ```
 
@@ -118,8 +120,8 @@ A contract's **fingerprint** is `fnv1a64:` and 16 hex digits over its canonical 
 (keys sorted, no whitespace) without the `compatibility` field. It changes when the
 interface changes (an entry, a parameter's name or type, an effect, a type, an error)
 and not when formatting or the producing implementation does. FNV-1a 64 is a change
-detector, not a security boundary, and no binding relies on it: the `typescript`
-and `effect-ts` bindings embed the canonical contract and compare it with the loaded
+detector, not a security boundary, and no binding relies on it: the bindings embed the
+canonical contract and compare it with the loaded
 program's section by section (see each target). Every generated file starts with a header naming the
 target, module, entries, contract version and fingerprint, and the implementation and
 `std` versions.
@@ -211,6 +213,100 @@ entries the binding does not hold.
 
 An alias is used by name only where the source wrote it directly (`sku: Sku`, not inside `List<Sku>`).
 
+## `blood`
+
+For a program written in Blood that Telos runs inside of, like a game's engine. The host keeps its
+data in its own arrays, and the types that it shares with a script are declared once, in the script.
+`examples/engine` is a small one: run `examples/engine/run.sh`.
+
+```telos
+type Position = { x: Float, y: Float }
+
+type Velocity = { x: Float, y: Float }
+
+effect World = At(entity: Int) -> Position | Turn(entity: Int, to: Velocity) -> Unit
+
+pub fn drift(p: Position, v: Velocity, dt: Float) -> Position {
+    { x: p.x + v.x * dt, y: p.y + v.y * dt }
+}
+
+pub fn halt(entity: Int) -> () requires World {
+    World.Turn(entity, { x: 0.0, y: 0.0 })
+}
+```
+
+The target writes one file, `<module>.blood`, in the namespace that `--option namespace=NAME` gives
+(the module's name by default). Put it in the folder of that namespace. The host uses it like this:
+
+```blood
+layer Field(things: view Things): script.World {
+    fn at(entity: i64) -> script.Position fails { bound.Stop } { things.positions[place(things, entity)?] }
+    fn turn(entity: i64, to: script.Velocity) fails { bound.Stop } { things.velocities[place(things, entity)?].set(to) }
+}
+
+let rules = script.load("rules.telos")?
+things.positions[i] = rules.drift(things.positions[i], things.velocities[i].get(), dt)?
+provide { Field(things) } { rules.halt(3)? }
+```
+
+**Values.**
+
+| Telos                                    | Blood                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Int`                                    | `i64`. One that needs more bits is an error                                          |
+| `UInt8`, `Int32`, ...                    | `u8`, `i32`, ...                                                                     |
+| `Float`, `Bool`, `String`, `Unit`        | `f64`, `bool`, `str`, `()`                                                           |
+| `Range`                                  | `bound.Range`                                                                        |
+| a tuple, `List<T>`, `T?`, `Result<T, E>` | a tuple of 2 to 6, `Vec<T>`, `Option<T>`, `Result<T, E>`                             |
+| a record that an alias names             | a struct of that name, its fields in the order they were written                     |
+| any other record                         | a struct named after its fields: `{ enum: Int, namespace: Bool }` is `EnumNamespace` |
+| a union                                  | an enum                                                                              |
+| an error                                 | a struct, and several of them as one value an enum, `FullOrLost`                     |
+| an opaque type of another module         | a struct that the host can hold and give back, and can't open                        |
+| a type variable                          | `embed.HostValue`                                                                    |
+
+`Position` and `Velocity` above are one type to Telos, since an alias is only a name, and two structs
+in Blood. The bindings go by the name that is written at each place. Structs and enums derive `Copy`
+and `Eq` where they can.
+
+Blood has no generic enum that holds itself, so `Tree<Int>` is an enum of its own, `TreeInt`.
+Other generic types stay generic.
+
+**Effects.** Each effect that an entry requires is a `service`, and the host writes a `layer` for it.
+An operation that answers `Result<A, E>` returns `A` and `fails` with `E`. An operation may also
+fail with `bound.Stop`, for a request that has no answer (there's no such entity). That ends the
+run: the script's releases (`bracket`) run first, and the call fails with the reason
+(`World.At: there is no entity 9`). An operation that answers `Never` always ends it.
+
+**Entries.** Each is a function on `Script` that `needs` the services of its effects. An entry that
+returns `Result<A, E>` returns `A` and `fails` with `E`, beside `embed.CallError` for a script that
+failed or a value that didn't fit, with its path: `World.At: answer.y: a Float is finite, got NaN`.
+A call holds the thread until it's done.
+
+**The contract check.** `load(path)` checks the script and compares it with the contract that the
+bindings were made from. `bound.LoadError.Stale` says what changed: ``entry drift was `...` and is
+`...` ``. A script with a new body, or more entries, still loads. `bind(program)` takes a
+program that is loaded already: `bound.Program.of_text(name, text)` loads one from memory.
+
+**Speed.** A `Script` keeps one machine and empties it before each call, and values go straight between
+Blood's and the machine's memory. On a 4-core cloud machine a call of `drift`, with two records in and
+one out, takes about 0.45 µs, where `embed.Program.call`, which copies the machine, takes about 5.5 µs. A request
+that the host answers takes about 0.16 µs. For a script that computes a lot in one call,
+`Program.use_native` makes machine code, which needs `rt.Code.Real` provided in `main`. Every other
+host provides `rt.Code.None`.
+
+**Depending on Telos.** The generated code uses the package in `blood/`. Blood takes it from a folder in
+the same workspace, so have a checkout of Telos (a Git submodule, say) beside the host's package:
+
+```text
+workspace.blood      Workspace { members: ["game", "telos/blood"] }
+game/package.blood   deps: [Dep { name: "telos", source: .Path { path: "../telos/blood" }, allow_ffi: true }]
+telos/               the checkout
+```
+
+It can't be a Git dependency yet. Blood wants every namespace of one to start with the package's
+name, and Telos's are `rt`, `check` and so on.
+
 ## Remaining limitations
 
 What the targets do not do yet, across the board:
@@ -218,9 +314,9 @@ What the targets do not do yet, across the board:
 - **No host value for some types.** Functions, capabilities, views and open records
   cannot cross the boundary: an entry with one is skipped with a note (refused, 69,
   with `--entry`); nothing is stubbed.
-- **Generic entries.** Type parameters of an entry are not bound in `typescript` and
-  `effect-ts` (the values are raw `Value`s). The runtime still checks every value.
-- **Effect TS: one instance per effect.** An `effect-ts` service has one shape, so a
+- **Generic entries.** Type parameters of an entry are not bound: the values are raw
+  `Value`s, or `embed.HostValue`s in Blood. The runtime still checks every value.
+- **Effect TS and Blood: one instance per effect.** A service has one shape, so a
   generic effect used at two instances (`Store<String, Int>` by one entry,
   `Store<Int, String>` by another) is refused (69) for the whole bind, even without
   `--entry`; bind those entries into separate directories. `typescript` keeps
@@ -231,6 +327,8 @@ What the targets do not do yet, across the board:
   same bindings (two games, say), or two scripts whose module ids and effect names
   coincide, cannot be provided side by side in one context. Use `bind(program)`
   directly per program, or provide each layer in its own scope.
+- **Blood: some shapes.** A tuple of more than 6 and a `Result` with no errors inside another
+  type are refused (69). An artifact from `telos compile` can't be bound, as it doesn't hold its contract.
 - **Module ids.** A program has to be loaded under the module id `telos bind` saw (the
   file's stem); `load(source)` names its module `main`. A stem that is not a usable identifier still binds: names are escaped
   in comments and string literals ([Naming and escaping](#naming-and-escaping)).
@@ -295,11 +393,11 @@ the inventory fixture is recorded in `test/fixtures/contract/inventory/outline.m
    before them (`utf8`).
 2. **Case.** The target joins the words in its convention (`Snake`, `Camel` or
    `Pascal`). Entries and operations are functions (`camelCase` in TypeScript); effects, types, errors
-   and constructors are `PascalCase`.
+   and constructors are `PascalCase`. Blood's entries, operations and fields are `snake_case`.
 3. **Characters.** Anything but letters, digits and `_` becomes `_` (non-ASCII letters
    stay); an empty name or one starting with a digit gets a
    leading `_`.
-4. **Reserved words** (`TYPESCRIPT_RESERVED`) get a trailing `_`: `type` is `type_`,
+4. **Reserved words** (`TYPESCRIPT_RESERVED`, `BLOOD_RESERVED`) get a trailing `_`: `type` is `type_`,
    `default` is `default_`.
 5. **Collisions** in one host scope go through a `Scope`: the first claim keeps its
    name, later ones get `_2`, `_3`, ..., in contract order.
@@ -319,6 +417,7 @@ the inventory fixture is recorded in `test/fixtures/contract/inventory/outline.m
 
 ```sh
 (cd blood && blood test bind)  # the model, names, manifest, overwrite rules and the command
+(cd blood && blood test bound) # blood bindings, executed
 vitest run test/bind.test.ts   # typescript and effect-ts bindings, executed
 ```
 
@@ -329,7 +428,8 @@ compares `telos inspect` and the outline target with them. A new target should b
 the fixtures and compile (or type-check) what it writes. The
 `typescript` and `effect-ts` bindings of checkers, the inventory and same-name
 fixtures and `test/fixtures/bind/shapes` are committed, type-checked by
-`mise run typecheck` and run by `test/bind.test.ts`.
+`mise run typecheck` and run by `test/bind.test.ts`. The `blood` bindings of the same, and of
+`test/fixtures/bind/crossing`, are in `blood/bound/fixtures`, and `blood/bound/bound_tests.blood` runs them.
 
 `mise run bind:examples` regenerates every committed binding, those of `examples/tui` too; after it, `git status`
 shows nothing when the committed files are current.

@@ -178,7 +178,7 @@ A tagged union: `kind: "union"`, `type_params`, and `alternatives`: `{name, owne
 fields}` where `owner` is the union that declares the constructor (it differs after a
 spread). For an `opaque` type of another module `alternatives` is `null`: the host
 holds such values but cannot build or open them. An alias: `kind: "alias"`,
-`type_params`, `target`.
+`type_params`, `target`, and `written`, the target as its author wrote it.
 
 ### Error
 

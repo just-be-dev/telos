@@ -295,7 +295,7 @@ fn Checker.export_interfaces(mut c: Checker, p: ast.Program) -> Interfaces {
         let _ = try c.expanding.pop()
         c.decl_params = move saved
         let names: Map<u64, str> = Map.new()
-        out.aliases.insert(name.clone(), AliasInterface { type_params: ident_names(d.params), target: c.store.term(ty, mut names) })
+        out.aliases.insert(name.clone(), AliasInterface { type_params: ident_names(d.params), target: c.store.term(ty, mut names), written: written_type(body) })
     }
     out
 }

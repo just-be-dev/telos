@@ -189,7 +189,7 @@ quiet = true
 run = "'{{config_root}}/blood/out/telos' bind"
 
 [tasks."bind:examples"]
-description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, examples/tui/bindings, test/fixtures/bind)"
+description = "Regenerate every committed binding after its script or a target changes: TypeScript and Effect (examples/checkers/bindings, examples/tui/bindings, test/fixtures/bind) and Blood (blood/bound/fixtures, examples/engine/host/script)"
 depends = ["build:telos"]
 run = """
 set -e
@@ -201,6 +201,13 @@ for t in typescript effect-ts; do
   bind $t test/fixtures/contract/same-name/main.telos test/fixtures/bind/same-name
   bind $t test/fixtures/bind/shapes/shapes.telos test/fixtures/bind/shapes
 done
+blood() { blood/out/telos bind --target blood --option "namespace=bound.fixtures.$1" --out "blood/bound/fixtures/$1" "$2"; }
+blood checkers examples/checkers/checkers.telos
+blood inventory test/fixtures/contract/inventory/main.telos
+blood same_name test/fixtures/contract/same-name/main.telos
+blood shapes test/fixtures/bind/shapes/shapes.telos
+blood crossing test/fixtures/bind/crossing/crossing.telos
+blood/out/telos bind --target blood --option namespace=game.script --out examples/engine/host/script examples/engine/rules.telos
 """
 
 [tasks."build:telos"]
@@ -222,7 +229,7 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 description = "Check every example with the CLI, then run the non-interactive JS examples"
 depends = ["deps", "build:telos", "build:wasm"]
 run = [
-  "blood/out/telos check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos examples/tui/*.telos",
+  "blood/out/telos check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos examples/tui/*.telos examples/engine/*.telos",
   "node scripts/cli-app.ts examples/cli/calc.telos -v sum 1 2 3",
   "blood/out/telos run examples/modules/plugin-loading.telos",
   "blood/out/telos run examples/ranges.telos",
@@ -254,6 +261,10 @@ run = [
   "blood/out/telos compile examples/approval.telos --out target/artifacts/approval.telosc",
   "node examples/run-artifact.ts target/artifacts/approval.telosc",
 ]
+
+[tasks."example:engine"]
+description = "Build the game engine in examples/engine, which is written in Blood, and run it on its Telos rules"
+run = "examples/engine/run.sh"
 
 [tasks.example]
 description = "Run examples/approval.telos through the plain JS API"

@@ -1,0 +1,164 @@
+// A `telos bind --target blood` fixture for blood/bound/bound_tests.blood: every kind of type that crosses, names that Blood
+// reserves, values that hold themselves, and runs that a host ends.
+import shelf {Shelf, stock, count_of}
+
+type Position = { x: Float, y: Float }
+
+type Velocity = { x: Float, y: Float }
+
+type Body = { at: Position, going: Velocity, tag: String? }
+
+type Pair<T> = { left: T, right: T }
+
+type Path = List<Position>
+
+type Tree<T> = Leaf | Node(left: Tree<T>, value: T, right: Tree<T>)
+
+type Wood<T> = { oldest: Tree<T>, of: T }
+
+type Chain = End | Link(Int, Chain)
+
+type Knot = Loose | Tied((Knot, Int)) | Twice(Pair<Knot>)
+
+type Sizes = { a: Int8, b: Int16, c: Int32, d: Int64, e: UInt8, f: UInt16, g: UInt32, h: UInt64 }
+
+type Move = Stay | Match(priv: Int)
+
+error Lost(at: Position)
+
+error Full
+
+effect World =
+    | At(entity: Int) -> Position
+    | Move(entity: Int, to: Position) -> Unit
+    | Find(name: String) -> Result<Int, Lost | Full>
+    | Quit(code: Int) -> Never
+
+effect Log = Note(text: String) -> Unit
+
+pub fn drift(body: Body, by: Float) -> Body {
+    let { x, y } = body.at
+    let v = body.going
+    { ..body, at: { x: x + v.x * by, y: y + v.y * by } }
+}
+
+pub fn swap(p: Pair<Position>) -> Pair<Position> {
+    { left: p.right, right: p.left }
+}
+
+pub fn reversed_path(p: Path) -> Path {
+    mut out = []
+    for x in p {
+        out = [x, ..out]
+    }
+    out
+}
+
+pub fn mirror(t: Tree<Int>) -> Tree<Int> {
+    match t {
+        Leaf => Leaf
+        Node(l, v, r) => Node(mirror(r), v, mirror(l))
+    }
+}
+
+pub fn older<A>(w: Wood<A>) -> Tree<A> {
+    Node(w.oldest, w.of, Leaf)
+}
+
+pub fn topped(w: Wood<Position>) -> Tree<Position> {
+    older(w)
+}
+
+pub fn chain(n: Int) -> Chain {
+    mut out = End
+    for i in 0..n - 1 {
+        out = Link(i, out)
+    }
+    out
+}
+
+pub fn same_chain(c: Chain) -> Chain {
+    c
+}
+
+pub fn tie(k: Knot) -> Knot {
+    Twice({ left: Tied((k, 1)), right: Loose })
+}
+
+pub fn sizes(s: Sizes) -> Sizes {
+    s
+}
+
+pub fn big(n: Int) -> Int {
+    n * n
+}
+
+pub fn move(m: Move, struct: { enum: Int, namespace: Bool }) -> Move {
+    struct.namespace ? { Match(struct.enum) } ?? { m }
+}
+
+pub fn keep(xs: List<Result<Int, Lost | Full>>, r: Range) -> (Int, Range, ()) {
+    mut n = 0
+    for x in xs {
+        match x {
+            Ok(i) => {
+                n += i
+            }
+            Err(_) => {}
+        }
+    }
+    (n, r, ())
+}
+
+pub fn same(x) {
+    x
+}
+
+pub fn shelve(n: Int) -> Shelf {
+    stock(n)
+}
+
+pub fn shelved(s: Shelf) -> Int {
+    count_of(s)
+}
+
+pub fn settle(count: Int) -> () requires World {
+    for i in 0..count - 1 {
+        let p = World.At(i)
+        World.Move(i, { ..p, y: p.y + 1.0 })
+    }
+}
+
+pub fn find(name: String) -> Result<Int, Lost | Full> requires { World, Log } {
+    Log.Note("finding ${name}")
+    World.Find(name)
+}
+
+pub fn held(name: String) -> Int requires { World, Log } {
+    bracket(fn { Log.Note("open") }, fn(_) { Log.Note("close") }, fn(_) {
+        match World.Find(name) {
+            Ok(n) => n
+            Err(_) => 0
+        }
+    })
+}
+
+pub fn quit(code: Int) -> Int requires { World, Log } {
+    bracket(fn { Log.Note("open") }, fn(_) { Log.Note("close") }, fn(_) { World.Quit(code) })
+}
+
+pub fn both(a: Int, b: Int) -> Result<(Float, Float)> requires World {
+    Task.scope(fn(s) {
+        let x = s.Fork(fn { World.At(a).x })
+        let y = s.Fork(fn { World.At(b).y })
+        (x.Join, y.Join)
+    })
+}
+
+pub fn crash(n: Int) -> Int requires Log {
+    bracket(fn { Log.Note("open") }, fn(_) { Log.Note("close") }, fn(_) { 1 / n })
+}
+
+pub fn second(_: Int, n: Int) -> Int {
+    n
+}

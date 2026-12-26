@@ -5,6 +5,9 @@ The `telos` command runs programs natively ([its guide](cli.md)). Runs that outl
 keep a journal, in JavaScript ([durable runs](compiled-js.md#durable-runs)) or natively
 ([its README](../blood/journal/README.md)).
 
+A host written in Blood runs programs through the package in `blood/`, with bindings from
+[`telos bind --target blood`](telos-bind.md#blood).
+
 ## JavaScript and WebAssembly
 
 The package `telos-js` runs the Telos runtime as a WebAssembly module

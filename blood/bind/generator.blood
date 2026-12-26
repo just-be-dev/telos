@@ -7,15 +7,16 @@ namespace bindgen
 
 /// In the order of their names.
 @derive(Copy, Eq)
-pub enum Target { EffectTs, Outline, TypeScript }
+pub enum Target { Blood, EffectTs, Outline, TypeScript }
 
-pub fn targets() -> Vec<Target> { [.EffectTs, .Outline, .TypeScript] }
+pub fn targets() -> Vec<Target> { [.Blood, .EffectTs, .Outline, .TypeScript] }
 
 /// The target's name on the command line.
-pub fn Target.name(t: Target) -> str { match t { .EffectTs => "effect-ts", .Outline => "outline", .TypeScript => "typescript" } }
+pub fn Target.name(t: Target) -> str { match t { .Blood => "blood", .EffectTs => "effect-ts", .Outline => "outline", .TypeScript => "typescript" } }
 
 pub fn Target.description(t: Target) -> str {
     match t {
+        .Blood => "Blood host bindings on the runtime itself (structs, services, typed errors, contract check)"
         .EffectTs => "Effect host bindings on telos-js (services, typed errors, contract check)"
         .Outline => "Markdown outline of the host surface and its host names (no code)"
         .TypeScript => "TypeScript host bindings on telos-js (Promises, AbortSignal, contract check)"
@@ -32,6 +33,7 @@ pub struct OptionSpec {
 /// `generate` refuses any other key before the target runs.
 pub fn Target.options(t: Target) -> Vec<OptionSpec> {
     match t {
+        .Blood => [OptionSpec { name: "namespace", value: "NAME", description: "the namespace of the bindings (default the module's name)" }]
         .Outline => []
         .EffectTs | .TypeScript => [OptionSpec { name: "package", value: "SPECIFIER", description: "the telos-js package the bindings import (default telos-js)" }]
     }
@@ -99,11 +101,34 @@ pub fn generate(target: Target, c: Contract, options: Options) -> Bindings fails
         fail GenerateError.InvalidOption { name: s.key.clone(), reason }
     } }
     let file = match target {
+        .Blood => blood(c, options)?
         .Outline => GeneratedFile { path: "outline.md", contents: outline(c) }
         .TypeScript => GeneratedFile { path: "index.ts", contents: typescript(c, options, .Plain, target.name())? }
         .EffectTs => GeneratedFile { path: "index.ts", contents: typescript(c, options, .Effect, target.name())? }
     }
     Bindings { files: [move file] }
+}
+
+/// The arguments of each generic effect the entries require. A service has one shape, so two instances of one effect are
+/// refused. `shown`: the arguments of each entry's instances as the target has them, which are the same for the same shape.
+fn one_instance_each(c: Contract, shown: Vec<Vec<str>>, service_: str) -> Vec<Instance> fails { GenerateError } {
+    let out: Vec<Instance> = []
+    let first: Vec<(u64, u64)> = []
+    for e in 0..c.entries.len() { for n in 0..c.entries[e].instances.len() {
+        let i = c.entries[e].instances[n]
+        let known = false
+        for k in 0..out.len() { if out[k].effect == i.effect {
+            known = true
+            let was = shown[first[k].0][first[k].1]
+            if was != shown[e][n] {
+                fail GenerateError.Unsupported { entry: .Some(c.entries[e].name.clone()), reason: "effect ${i.effect} is used as ${i.effect}<${shown[e][n]}> here and as ${i.effect}<$was> by ${c.entries[first[k].0].name}; $service_ has one shape, so bind these entries in separate directories (--entry)" }
+            }
+        } }
+        if known { continue }
+        out.push(i.clone())
+        first.push((e, n))
+    } }
+    out
 }
 
 /// The header every generated file starts with, as line comments: what generated it from what, and not to edit it.

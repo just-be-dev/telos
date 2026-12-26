@@ -86,6 +86,35 @@ describe("committed bindings", () => {
       ["test/fixtures/bind/shapes/shapes.telos", "test/fixtures/bind/shapes"],
       ["examples/tui/downloads.telos", "examples/tui/bindings", ["typescript"], "--entry", "main"],
     ];
+  /** Blood's, each in the namespace of its folder. */
+  const BLOOD: ReadonlyArray<readonly [script: string, dir: string, namespace: string]> = [
+    [
+      "examples/checkers/checkers.telos",
+      "blood/bound/fixtures/checkers",
+      "bound.fixtures.checkers",
+    ],
+    [
+      `${CONTRACTS}inventory/main.telos`,
+      "blood/bound/fixtures/inventory",
+      "bound.fixtures.inventory",
+    ],
+    [
+      `${CONTRACTS}same-name/main.telos`,
+      "blood/bound/fixtures/same_name",
+      "bound.fixtures.same_name",
+    ],
+    [
+      "test/fixtures/bind/shapes/shapes.telos",
+      "blood/bound/fixtures/shapes",
+      "bound.fixtures.shapes",
+    ],
+    [
+      "test/fixtures/bind/crossing/crossing.telos",
+      "blood/bound/fixtures/crossing",
+      "bound.fixtures.crossing",
+    ],
+    ["examples/engine/rules.telos", "examples/engine/host/script", "game.script"],
+  ];
 
   it(
     "are what telos bind generates now (mise run bind:examples regenerates them)",
@@ -93,19 +122,23 @@ describe("committed bindings", () => {
     () => {
       const out = mkdtempSync(join(tmpdir(), "telos-bind-"));
       try {
-        for (const [script, dir, targets = ["typescript", "effect-ts"], ...flags] of BOUND) {
-          for (const target of targets) {
-            const fresh = join(out, dir, target);
-            const r = telosCli(["bind", "--target", target, ...flags, "--out", fresh, script]);
-            assert.strictEqual(r.status, 0, r.stderr);
-            for (const file of readdirSync(fresh)) {
-              assert.strictEqual(
-                readFileSync(join(ROOT, dir, target, file), "utf8"),
-                readFileSync(join(fresh, file), "utf8"),
-                `${dir}/${target}/${file} is stale: run mise run bind:examples`,
-              );
-            }
+        const check = (target: string, script: string, dir: string, flags: Array<string>) => {
+          const fresh = join(out, dir);
+          const r = telosCli(["bind", "--target", target, ...flags, "--out", fresh, script]);
+          assert.strictEqual(r.status, 0, r.stderr);
+          for (const file of readdirSync(fresh)) {
+            assert.strictEqual(
+              readFileSync(join(ROOT, dir, file), "utf8"),
+              readFileSync(join(fresh, file), "utf8"),
+              `${dir}/${file} is stale: run mise run bind:examples`,
+            );
           }
+        };
+        for (const [script, dir, targets = ["typescript", "effect-ts"], ...flags] of BOUND) {
+          for (const target of targets) check(target, script, `${dir}/${target}`, flags);
+        }
+        for (const [script, dir, namespace] of BLOOD) {
+          check("blood", script, dir, ["--option", `namespace=${namespace}`]);
         }
       } finally {
         rmSync(out, { recursive: true, force: true });

@@ -1,4 +1,220 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== test/fixtures/bind/crossing/crossing.telos
+parse 71fe3880a7e0
+check: verified
+  big: fn(Int) -> Int
+  both: fn(Int, Int) -> Result<(Float, Float), Never>
+  chain: fn(Int) -> Chain
+  crash: fn(Int) -> Int
+  drift: fn({ at: { x: Float, y: Float }, going: { x: Float, y: Float }, tag: String? }, Float) -> { at: { x: Float, y: Float }, going: { x: Float, y: Float }, tag: String? }
+  find: fn(String) -> Result<Int, Full | Lost>
+  held: fn(String) -> Int
+  keep: fn(List<Result<Int, Full | Lost>>, Range) -> (Int, Range, ())
+  mirror: fn(Tree<Int>) -> Tree<Int>
+  move: fn(Move, { enum: Int, namespace: Bool }) -> Move
+  older: fn({ of: 'a, oldest: Tree<'a> }) -> Tree<'a>
+  quit: fn(Int) -> Int
+  reversed_path: fn(List<{ x: Float, y: Float }>) -> List<{ x: Float, y: Float }>
+  same: fn('a) -> 'a
+  same_chain: fn(Chain) -> Chain
+  second: fn(Int, Int) -> Int
+  settle: fn(Int) -> ()
+  shelve: fn(Int) -> shelf.Shelf
+  shelved: fn(shelf.Shelf) -> Int
+  sizes: fn({ a: Int8, b: Int16, c: Int32, d: Int64, e: UInt8, f: UInt16, g: UInt32, h: UInt64 }) -> { a: Int8, b: Int16, c: Int32, d: Int64, e: UInt8, f: UInt16, g: UInt32, h: UInt64 }
+  swap: fn({ left: { x: Float, y: Float }, right: { x: Float, y: Float } }) -> { left: { x: Float, y: Float }, right: { x: Float, y: Float } }
+  tie: fn(Knot) -> Knot
+  topped: fn({ of: { x: Float, y: Float }, oldest: Tree<{ x: Float, y: Float }> }) -> Tree<{ x: Float, y: Float }>
+  and 2 imported 022b0ca1b881
+signatures 8a0d57218016
+format same
+artifact v5 6937 91ea66aff7d6
+contract e173e57f61eb
+bindings afb7494fce43 eccba3d48864 4a75bf66543a
+> {"call":"big","args":[{"int":"3"}]}
+< {"int":"9"} 9
+> {"call":"big","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"big","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"both","args":[{"int":"3"},{"int":"0"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"World","op":"At"}}
+> {"call":"both","args":[{"int":"3"},{"int":"0"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"World","op":"At"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"both","args":[{"int":"0"},{"int":"1"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"World","op":"At"}}
+> {"call":"both","args":[{"int":"1"},{"int":"12"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"World","op":"At"}}
+> {"call":"chain","args":[{"int":"3"}]}
+< {"variant":{"family":"Chain","fields":[{"int":"2"},{"variant":{"family":"Chain","fields":[{"int":"1"},{"variant":{"family":"Chain","fields":[{"int":"0"},{"variant":{"family":"Chain","fi... 288 characters ece4fcaddc2a
+> {"call":"chain","args":[{"int":"0"}]}
+< {"variant":{"family":"Chain","fields":[],"tag":"End"}} End
+> {"call":"chain","args":[{"int":"1"}]}
+< {"variant":{"family":"Chain","fields":[{"int":"0"},{"variant":{"family":"Chain","fields":[],"tag":"End"}}],"tag":"Link"}} Link(0, End)
+> {"call":"crash","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"close"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"0"} 0
+> {"call":"crash","args":[{"int":"3"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"call":"crash","args":[{"int":"0"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"close"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[3549,3550]}}
+> {"call":"crash","args":[{"int":"1"}],"grant":["Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"close"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"find","args":[{"string":"ab"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"finding $ab"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"World","op":"Find"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"find","args":[{"string":"ab"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"finding $ab"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"find","args":[{"string":""}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"finding $"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"World","op":"Find"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"ok":{"int":"12"}} Ok(12)
+> {"call":"find","args":[{"string":"a é\n"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"finding $a é\n"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"World","op":"Find"}}
+> {"resume":{"err":{"error":{"name":"Full","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"Full"}}} Err(Full)
+> {"call":"held","args":[{"string":"ab"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"World","op":"Find"}}
+> {"resume":{"ok":{"int":"1"}}}
+< {"suspended":{"args":[{"string":"close"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"held","args":[{"string":"ab"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"call":"held","args":[{"string":""}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":""}],"effect":"World","op":"Find"}}
+> {"resume":{"ok":{"int":"12"}}}
+< {"suspended":{"args":[{"string":"close"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"12"} 12
+> {"call":"held","args":[{"string":"a é\n"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"World","op":"Find"}}
+> {"resume":{"err":{"error":{"name":"Full","fields":[]}}}}
+< {"suspended":{"args":[{"string":"close"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"int":"0"} 0
+> {"call":"keep","args":[{"list":[]},{"range":{"first":"1","last":"0"}}]}
+< {"tuple":[{"int":"0"},{"range":{"first":"1","last":"0"}},"unit"]} (0, 1..0, ())
+> {"call":"quit","args":[{"int":"3"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"3"}],"effect":"World","op":"Quit"}}
+> {"call":"quit","args":[{"int":"3"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"cancel":true}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"call":"quit","args":[{"int":"0"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"0"}],"effect":"World","op":"Quit"}}
+> {"call":"quit","args":[{"int":"1"}],"grant":["World","Log"]}
+< {"suspended":{"args":[{"string":"open"}],"effect":"Log","op":"Note"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"1"}],"effect":"World","op":"Quit"}}
+> {"call":"reversed_path","args":[{"list":[]}]}
+< {"list":[]} []
+> {"call":"same_chain","args":[{"variant":{"family":"Chain","tag":"End","fields":[]}}]}
+< {"variant":{"family":"Chain","fields":[],"tag":"End"}} End
+> {"call":"same_chain","args":[{"variant":{"family":"Chain","tag":"Link","fields":[{"int":"0"},{"variant":{"family":"Chain","tag":"End","fields":[]}}]}}]}
+< {"variant":{"family":"Chain","fields":[{"int":"0"},{"variant":{"family":"Chain","fields":[],"tag":"End"}}],"tag":"Link"}} Link(0, End)
+> {"call":"same_chain","args":[{"variant":{"family":"Chain","tag":"End","fields":[]}}]}
+< {"variant":{"family":"Chain","fields":[],"tag":"End"}} End
+> {"call":"settle","args":[{"int":"3"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"World","op":"At"}}
+> {"call":"settle","args":[{"int":"3"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"World","op":"At"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"settle","args":[{"int":"0"}],"grant":["World"]}
+< "unit" ()
+> {"call":"settle","args":[{"int":"1"}],"grant":["World"]}
+< {"suspended":{"args":[{"int":"0"}],"effect":"World","op":"At"}}
+> {"call":"shelve","args":[{"int":"3"}]}
+< {"variant":{"family":"Shelf@shelf","fields":[{"int":"3"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(3, [\"a\", \"b\"])
+> {"call":"shelve","args":[{"int":"0"}]}
+< {"variant":{"family":"Shelf@shelf","fields":[{"int":"0"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(0, [\"a\", \"b\"])
+> {"call":"shelve","args":[{"int":"1"}]}
+< {"variant":{"family":"Shelf@shelf","fields":[{"int":"1"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(1, [\"a\", \"b\"])
+> {"call":"tie","args":[{"variant":{"family":"Knot","tag":"Loose","fields":[]}}]}
+< {"variant":{"family":"Knot","fields":[{"opaque":"{ left: Tied((Loose, 1)), right: Loose }"}],"tag":"Twice"}} Twice({ left: Tied((Loose, 1)), right: Loose })
+=== test/fixtures/bind/crossing/shelf.telos
+parse b61b5d6939d6 6520d723cbbb
+check: verified
+  count_of: fn(Shelf) -> Int
+  stock: fn(Int) -> Shelf
+signatures cbbf3f905605
+format same
+artifact v5 838 6f3f1f97bcd3
+contract 80aed24c6c2e
+bindings 355c55a068d1 ab068b45a1ef 34fb6f986e09
+> {"call":"count_of","args":[{"variant":{"family":"Shelf","tag":"Shelf","fields":[{"int":"3"},{"list":[{"string":""},{"string":"a é\n"}]}]}}]}
+< {"int":"3"} 3
+> {"call":"count_of","args":[{"variant":{"family":"Shelf","tag":"Shelf","fields":[{"int":"0"},{"list":[]}]}}]}
+< {"int":"0"} 0
+> {"call":"count_of","args":[{"variant":{"family":"Shelf","tag":"Shelf","fields":[{"int":"1"},{"list":[{"string":"ab"},{"string":""}]}]}}]}
+< {"int":"1"} 1
+> {"call":"stock","args":[{"int":"3"}]}
+< {"variant":{"family":"Shelf","fields":[{"int":"3"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(3, [\"a\", \"b\"])
+> {"call":"stock","args":[{"int":"0"}]}
+< {"variant":{"family":"Shelf","fields":[{"int":"0"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(0, [\"a\", \"b\"])
+> {"call":"stock","args":[{"int":"1"}]}
+< {"variant":{"family":"Shelf","fields":[{"int":"1"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(1, [\"a\", \"b\"])
 === test/fixtures/bind/shapes/shapes.telos
 parse 47448a66a88b f97ae4be587e
 check: verified
@@ -12,8 +228,8 @@ check: verified
 signatures 5f88d42c6cb0
 format same
 artifact v5 2633 8f7d787b8f1b
-contract 4a25b083a49b
-bindings 526b31afd6d8 752626c07fe1 0092222b23e8
+contract e22183269d1e
+bindings 2138438c8fa1 05e873af523f 34335b86df57
 > {"call":"ask","args":[{"string":"ab"}],"grant":["Ask"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Ask","op":"Question"}}
 > {"resume":{"err":{"error":{"name":"Invalid","fields":[]}}}}
@@ -98,8 +314,8 @@ check: verified
 signatures 585b48baeaeb
 format same
 artifact v5 2642 299ef3819d0a
-contract 993150ea4643
-bindings 2d9dff321672 e5cbe8e1e187 89f174804fd4
+contract 8388a8ad50ee
+bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"account","args":[{"string":"ab"}]}
 < {"variant":{"family":"Account@ledger","fields":[{"string":"ab"},{"int":"0"}],"tag":"Account"}} Account(\"ab\", 0)
 > {"call":"account","args":[{"string":""}]}
@@ -298,8 +514,8 @@ check: verified
 signatures 1f3f0c4fb345
 format same
 artifact v5 33861 beed802d40db
-contract c8e36839f054
-bindings refused eea85304f717 refused
+contract e6a278ff40dd
+bindings refused eba2c83edfe5 refused
 > {"call":"alternatives_and_wildcards","args":[]}
 < {"int":"2"} 2
 > {"call":"installers","args":[]}
@@ -374,8 +590,8 @@ check: verified
 signatures 47f727820d54
 format same
 artifact v5 36869 3b5003703572
-contract 9223abd180f3
-bindings refused 99d41f09fb67 refused
+contract fc3281d2333f
+bindings refused 67e033125787 refused
 > {"call":"closure_pipes","args":[]}
 < {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
 > {"call":"configured_once","args":[]}
@@ -669,8 +885,8 @@ check: verified
 signatures 0069b1258a5e
 format same
 artifact v5 24025 132050293a7c
-contract 7f30c22efe94
-bindings refused dd34e1bef4bd refused
+contract 8ef4844a1eb5
+bindings refused 61bc67f24678 refused
 > {"call":"choose","args":[{"int":"3"}]}
 < {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
 > {"call":"choose","args":[{"int":"0"}]}
@@ -783,8 +999,8 @@ check: verified
 signatures 653f21c34337
 format same
 artifact v5 43052 b9f718c9fe23
-contract 52c1c070d781
-bindings refused 18f90b250348 refused
+contract d52414efbdb1
+bindings refused 5b4e964f435a refused
 > {"call":"block_with_installation","args":[]}
 < {"int":"21"} 21
 > {"call":"change_tag","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}]}
@@ -939,8 +1155,8 @@ check: verified
 signatures d5451ae9936d
 format same
 artifact v5 41651 8307c8191137
-contract 1f3c96695c0a
-bindings refused b51e1a6f4046 refused
+contract 5de67d94d0fd
+bindings refused dfb892f30878 refused
 > {"call":"check","args":[{"int":"3"}]}
 < {"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}} Err(Odd(3))
 > {"call":"check","args":[{"int":"0"}]}
@@ -1099,8 +1315,8 @@ check: verified
 signatures e2e7206b03a8
 format same
 artifact v5 31067 3a65cfa55bab
-contract 2004d8a64430
-bindings refused b9fb23253cd0 refused
+contract c6a6603873b9
+bindings refused 3c9c3ce74e73 refused
 > {"call":"alias_each_alternative","args":[{"ok":{"int":"3"}}]}
 < {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
 > {"call":"alias_each_alternative","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
@@ -1251,8 +1467,8 @@ check: verified
 signatures 662c645e4ca8
 format same
 artifact v5 20389 265661f54ec4
-contract a8f0ec7fe25e
-bindings refused fb120a708b99 refused
+contract b9b9d5004e67
+bindings refused 346b14843342 refused
 > {"call":"dependencies_first","args":[]}
 < {"int":"3"} 3
 > {"call":"fail","args":[]}
@@ -1397,8 +1613,8 @@ check: verified
 signatures c7de980d12f7
 format same
 artifact v5 117605 66ae5f579151
-contract 2f5f91070fd3
-bindings refused e33ea14c26dd refused
+contract 5c8e20461fcc
+bindings refused ad4450b97fb8 refused
 > {"call":"app","args":[]}
 < {"variant":{"family":"Command@std/cli","fields":[{"opaque":"{ about: \"Keep a list of things to do\", name: \"todo\", params: [{ fallback: None, help: \"Say more\", kind: Switch, name: ... 4806 characters cb2036715782
 > {"call":"handled","args":[{"list":[{"string":"ab"},{"string":""}]}]}
@@ -1485,8 +1701,8 @@ check: verified
 signatures 31fec86d9a3b
 format same
 artifact v5 31260 f69300a22723
-contract 94a7b36ec401
-bindings refused fa6f4f077d8f 5e08f0027f7a
+contract 6583ae8e2e74
+bindings refused 06ad637e7908 71cb3861bcec
 > {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
 < {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
 > {"call":"event","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
@@ -2009,8 +2225,8 @@ check: verified
 signatures 6a48830df54c
 format same
 artifact v5 88766 1bffb0184b89
-contract 8ded778deedb
-bindings refused ea126087d253 refused
+contract 74a653211698
+bindings refused bc97ce2b2459 refused
 > {"call":"main","args":[]}
 < {"ok":{"string":"5 passed, 0 failed, 0 skipped, 5 total"}} Ok(\"5 passed, 0 failed, 0 skipped, 5 total\")
 > {"call":"root","args":[]}
@@ -2569,8 +2785,8 @@ check: verified
 signatures 1d7c5fb6e11f
 format same
 artifact v5 56232 f31b61b666f3
-contract 5ebbe282e64e
-bindings faf190170ff5 268dddefd200 e8d6d4d25df3
+contract 4b74b44c6b57
+bindings 1f33e4d5f77b d12e35da3e91 8c1a9bf334af
 > {"call":"any_seed","args":[]}
 < {"list":[{"variant":{"family":"Search@std/property","fields":[{"int":"20"}],"tag":"Held"}},{"variant":{"family":"Search@std/property","fields":[{"int":"20"}],"tag":"Held"}},{"variant":{... 381 characters 361a7bf5f4b8
 > {"call":"at_most_two","args":[],"grant":["Draw@std/property","Assert@std/test"]}
@@ -2683,8 +2899,8 @@ check: verified
 signatures f084dc9a5b47
 format same
 artifact v5 35672 e6f8c4de6aa4
-contract abb8f7289f99
-bindings refused 3fd8782e68b5 refused
+contract db62104287a4
+bindings refused 1d4974c25b6d refused
 > {"call":"answer","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Store"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
 > {"call":"answer","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Store"]}
@@ -2917,7 +3133,7 @@ check: verified
 signatures cd3ffd54a170
 format same
 artifact v5 8373 5d4763d3b1ac
-contract 01c4dd339d11
+contract dadd2ba009ec
 bindings 82826c9b83fb 91ec2949b510 81476cd68896
 > {"call":"page","args":[],"grant":["Api","Wait"]}
 < {"suspended":{"args":[{"string":"/user"}],"effect":"Api","op":"Get"}}
@@ -3068,8 +3284,8 @@ check: verified
 signatures 2e1ea89612f2
 format same
 artifact v5 53886 cda655ad80b2
-contract ad1650a71b14
-bindings refused 2e0e12eeea5f refused
+contract 8ee4de1c0581
+bindings refused afde154f81f8 refused
 > {"call":"about_outcomes","args":[]}
 < {"opaque":"{ name: \"outcomes\", tests: [{ body: <closure>, name: \"each case in order\", skip: false }, { body: <closure>, name: \"checks count passed and failed assertions\", skip: fa... 1024 characters 4a42ff8a0c2b
 > {"call":"bump","args":[{"string":"ab"}],"grant":["Store"]}

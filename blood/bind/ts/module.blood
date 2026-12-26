@@ -85,34 +85,15 @@ fn gen(c: Contract, flavor: Flavor) -> Gen fails { GenerateError } {
     let api = scope.claim(module)
     let service = scope.claim("${module}Service")
     let g = Gen { c, flavor, types, errors, effects, api, service, instances: [] }
-    if flavor == Flavor.Effect { g.instances = service_instances(g)? }
+    if flavor == Flavor.Effect { g.instances = one_instance_each(c, [[g.arguments(i) for i in e.instances] for e in c.entries], "an effect-ts service")? }
     g.nested = nested_shapes(c)
     g
 }
 
-/// The arguments of each generic effect the entries require. A service has one shape, so two instances of one effect are
-/// refused.
-fn service_instances(g: Gen) -> Vec<Instance> fails { GenerateError } {
-    let out: Vec<Instance> = []
-    let shown: Vec<str> = []
-    let first: Vec<str> = []
-    for e in g.c.entries { for i in e.instances {
-        let parts: Vec<str> = []
-        for a in i.args { parts.push(g.ty(a, []) catch { Why { text } => text.clone() }) }
-        let args = std.text.join(parts, ", ")
-        let known = false
-        for k in 0..out.len() { if out[k].effect == i.effect {
-            known = true
-            if shown[k] != args {
-                fail GenerateError.Unsupported { entry: .Some(e.name.clone()), reason: "effect ${i.effect} is used as ${i.effect}<$args> here and as ${i.effect}<${shown[k]}> by ${first[k]}; an effect-ts service has one shape, so bind these entries in separate directories (--entry)" }
-            }
-        } }
-        if known { continue }
-        out.push(i.clone())
-        shown.push(args)
-        first.push(e.name.clone())
-    } }
-    out
+fn Gen.arguments(g: Gen, i: Instance) -> str {
+    let parts: Vec<str> = []
+    for a in i.args { parts.push(g.ty(a, []) catch { Why { text } => text.clone() }) }
+    std.text.join(parts, ", ")
 }
 
 /// A JavaScript string literal (JSON's escapes are JavaScript's), without a raw line terminator.

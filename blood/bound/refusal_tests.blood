@@ -1,0 +1,25 @@
+/// What the `blood` target makes of a script, or why it can't.
+namespace bound
+
+fn made(source: str, namespace_: str) -> str {
+    let p = Program.of_text("m", source) catch { e => return e.message() }
+    let document = contract.contract(p.report, p.origins, []) catch { e => return e.message() }
+    let c = bindgen.Contract.read(document) catch { e => return e.message.clone() }
+    let options = bindgen.Options.new([bindgen.Setting { key: "namespace", value: namespace_.clone() }])
+    let all = bindgen.generate(.Blood, c, options) catch { e => return e.message() }
+    all.files[0].contents.clone()
+}
+
+test "a type that Blood has no equal of is refused, with where it is" {
+    let because = " (the Blood target cannot bind it)"
+    assert made("pub fn f() -> (Int, Int, Int, Int, Int, Int, Int) { (1, 2, 3, 4, 5, 6, 7) }", "m") == "entry f: result: a tuple of 7 has no Blood type here, only of 2 to 6$because"
+    assert made("type T = T(on: fn(Int) -> Int)\n\npub fn f(t: T) -> Int { 1 }", "m") == "type T: constructor T: a function has no host value$because"
+    assert made("type Nest<T> = End | More(T, Nest<List<T>>)\n\npub fn f(n: Nest<Int>) -> Int { 1 }", "m") == "type Nest: it holds itself at ever other types$because"
+    assert made("effect Get<T> = Now -> T\n\npub fn f() -> Int requires Get<Int> { Get.Now }\n\npub fn g() -> Bool requires Get<Bool> { Get.Now }", "m") == "entry g: effect Get is used as Get<Bool> here and as Get<Int> by f; a service has one shape, so bind these entries in separate directories (--entry)"
+}
+
+test "a namespace is one that Blood can read" {
+    let f = "pub fn f() -> Int { 1 }"
+    assert made(f, "game.rules").contains("\nnamespace game.rules\n")
+    for bad in ["", "Game", "game.", "game rules", "match", "game.1st", "a-b"] { assert made(f, bad) == "option namespace: `$bad` is not a namespace in lower case, like `game.rules`" }
+}

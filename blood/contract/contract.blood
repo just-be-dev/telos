@@ -228,7 +228,10 @@ fn Reach.close(mut r: Reach, all: check.Interfaces, origins: Origins) {
                 if all.unions.lookup(next.name) is .Some(u) {
                     if hidden(next.name, origins) { continue }
                     for alt in u.alternatives { r.fields(all, alt.fields) }
-                } else if all.aliases.lookup(next.name) is .Some(a) { r.term(a.target) }
+                } else if all.aliases.lookup(next.name) is .Some(a) {
+                    r.term(a.target)
+                    r.written(all, a.written)
+                }
             }
             .Error => { if all.errors.lookup(next.name) is .Some(e) { r.fields(all, e.fields) } }
         }
@@ -433,6 +436,7 @@ fn type_json(name: str, all: check.Interfaces, origins: Origins) -> Option<Json>
     out.push(field("kind", .Str("alias")))
     out.push(field("type_params", json_strings(a.type_params)))
     out.push(field("target", term_json(a.target)))
+    out.push(field("written", .Str(a.written.clone())))
     .Some(.Object(out))
 }
 

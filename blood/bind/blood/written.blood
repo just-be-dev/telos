@@ -1,0 +1,117 @@
+/// A type as its author wrote it, which names the aliases that a checked type has expanded.
+///
+/// In Blood `{ x: Float, y: Float }` has to be some struct, and `Position` and `Velocity` are two. The annotation says which.
+namespace bindgen
+
+enum Written {
+    /// Not written, or a function or something else that no struct is in.
+    Unknown
+    Name { name: str, args: Vec<Written> }
+    Tuple(Vec<Written>)
+    Record(Vec<(str, Written)>)
+}
+
+struct WrittenReader { text: str, at: u64 }
+
+fn read_written(text: Option<str>) -> Written {
+    let .Some(t) = text else { return .Unknown }
+    let r = WrittenReader { text: t.clone(), at: 0 }
+    r.type_()
+}
+
+fn WrittenReader.peek(r: WrittenReader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+
+/// Whether `c` comes next, which is then read, with the spaces after it.
+fn WrittenReader.takes(mut r: WrittenReader, c: u8) -> bool {
+    if r.peek() != c { return false }
+    r.at += 1
+    while r.peek() == ' ' { r.at += 1 }
+    true
+}
+
+/// A name, linked ones included: `Account@geometry/shapes`.
+fn WrittenReader.name(mut r: WrittenReader) -> str {
+    let from = r.at
+    let linked = false
+    loop {
+        let c = r.peek()
+        if c == '@' { linked = true }
+        // A module is named after a file, which may have more in its name than an identifier does.
+        let in_name = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '@' || c >= 0x80 || linked && (c == '/' || c == '-' || c == '.')
+        if !in_name { break }
+        r.at += 1
+    }
+    let out: str = r.text[from..r.at].clone()
+    while r.peek() == ' ' { r.at += 1 }
+    out
+}
+
+fn WrittenReader.items(mut r: WrittenReader, close: u8) -> Vec<Written> {
+    let out: Vec<Written> = []
+    while r.at < r.text.len() && !r.takes(close) {
+        let from = r.at
+        out.push(r.type_())
+        let _ = r.takes(',')
+        if r.at == from { r.at = r.text.len() }
+    }
+    out
+}
+
+fn WrittenReader.type_(mut r: WrittenReader) -> Written {
+    if r.takes('(') { return .Tuple(r.items(')')) }
+    if r.takes('{') {
+        let fields: Vec<(str, Written)> = []
+        while r.at < r.text.len() && !r.takes('}') {
+            let name = r.name()
+            // An open record has no host type.
+            if !r.takes(':') { return .Unknown }
+            fields.push((name, r.type_()))
+            let _ = r.takes(',')
+        }
+        return .Record(fields)
+    }
+    let name = r.name()
+    if name.is_empty() || name == "fn" { return .Unknown }
+    let args: Vec<Written> = if r.takes('<') { r.items('>') } else { [] }
+    .Name { name, args }
+}
+
+/// `w` with the parameters of an alias replaced by what they were given.
+fn Written.given(w: Written, params: Vec<str>, args: Vec<Written>) -> Written {
+    match w {
+        .Unknown => .Unknown
+        .Name { name, args: inner } => {
+            for i in 0..std.num.min(params.len(), args.len()) { if params[i] == name { return args[i].clone() } }
+            .Name { name: name.clone(), args: [a.given(params, args) for a in inner] }
+        }
+        .Tuple(items) => .Tuple([i.given(params, args) for i in items])
+        .Record(fields) => .Record([(f.0.clone(), f.1.given(params, args)) for f in fields])
+    }
+}
+
+/// `w` in the name of a use: its names, without their modules.
+fn Written.said(w: Written) -> str {
+    match w {
+        .Unknown => ""
+        .Name { name, args } => {
+            let out: str = name[0..name.find("@") ?? name.len()].clone()
+            for a in args { out.push(" ${a.said()}") }
+            out
+        }
+        .Tuple(items) => std.text.join([i.said() for i in items], " ")
+        .Record(fields) => std.text.join([f.0.clone() for f in fields], " ")
+    }
+}
+
+/// Item `i` of a tuple, or argument `i` of a type.
+fn Written.item(w: Written, i: u64) -> Written {
+    match w {
+        .Tuple(items) | .Name { args: items, .. } => if i < items.len() { items[i].clone() } else { .Unknown }
+        _ => .Unknown
+    }
+}
+
+fn Written.field(w: Written, name: str) -> Written {
+    if w is .Record(fields) { for f in fields { if f.0 == name { return f.1.clone() } } }
+    .Unknown
+}
