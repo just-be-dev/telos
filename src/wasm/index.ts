@@ -28,6 +28,7 @@ export {
   type DiagnosticHelp,
   type DiagnosticPlace,
   type DrawOptions,
+  type Entrypoints,
   type Done,
   type HostFunctions,
   type HostRequest,

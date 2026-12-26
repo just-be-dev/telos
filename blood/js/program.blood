@@ -18,9 +18,9 @@ struct Compiler {
     delegates: bool
     names: rt.Names
     units: Vec<Unit>
-    /// The program's text: constants in front of the functions.
-    heads: str
-    out: str
+    /// The program's text, a declaration each: constants in front of the functions.
+    heads: Vec<str>
+    out: Vec<str>
     /// The functions called from what is written, and those still to write.
     called: Set<u64>
     todo: Vec<u64>
@@ -44,10 +44,27 @@ pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { c
     "${runtime_for(own)}$own"
 }
 
+/// The program's own code, still in parts.
+struct Own {
+    /// Each declares one name, and uses those in front of it or functions.
+    declarations: Vec<str>
+    entries: Vec<ast.FnDecl>
+    /// What `P.entries` has for each entry.
+    listed: Vec<str>
+    /// `P` up to its entries, and from there.
+    before: str
+    after: str
+}
+
 /// The module without the runtime in front.
 fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core.Diagnostic } {
+    let own = own_parts(m, p, o)?
+    "{\n${std.text.join(own.declarations, "")}${own.before}\n${std.text.join(own.listed, ",\n")}\n${own.after}}\n${exports(own.entries)}"
+}
+
+fn own_parts(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Own fails { core.Diagnostic } {
     let c = Compiler {
-        metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: "", out: "", called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
+        metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: [], out: [], called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
         defs: Set.new(), shapes: Map.new(), layers: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
     }
     for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
@@ -70,7 +87,10 @@ fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core
     }
     let types = types_text(m, c, p, entries)
     let sites = sites_text(c.spans, o.sources)
-    "{\n${c.heads}${c.out}P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {\n${std.text.join(list, ",\n")}\n},\n${types}sites: $sites,\n};\n}\n${exports(entries)}"
+    let before = "P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {"
+    let declarations = std.mem.take(mut c.heads)
+    for x in c.out { declarations.push(x.clone()) }
+    Own { declarations: move declarations, entries, listed: move list, before, after: "},\n${types}sites: $sites,\n};\n" }
 }
 
 /// Where the places of the program are.

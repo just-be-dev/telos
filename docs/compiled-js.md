@@ -95,6 +95,29 @@ Content-Security-Policy needs `blob:` in `script-src` for the import, and `'wasm
 The tour and the REPL on the Telos site work this way, in a web worker ([repl/README.md](../repl/README.md)). They don't
 count steps: a program that runs too long is stopped by ending its worker.
 
+## A module for each entry
+
+A page that starts one function of a program shouldn't have to load what only the others use. `entrypoints` gives
+each its own module:
+
+```ts
+const { shared, modules } = telos.load(source).entrypoints(["cart", "search"]);
+```
+
+`modules.cart` has what only `cart` uses, and `shared` has the rest. Save `shared` as `shared.js`, which is what the others
+import, and those beside it, under any name. Importing one adds its entry to the program:
+
+```ts
+import * as module from "./shared.js";
+import "./search.js";
+
+const program = compiled(module);
+program.functions; // ["search"]
+```
+
+A bundler can take it from there. The runtime is in `shared`, with everything that any of the entries needs of it, and so
+are the types and the places of the whole program.
+
 ## Step budgets
 
 A compiled program runs until it's done or waits for the host. To run it a few steps at a time, compile it with
