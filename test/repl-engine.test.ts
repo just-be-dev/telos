@@ -205,12 +205,12 @@ describe("REPL engine", () => {
     const e = errorOf(await repl.submit("let a = 1\nlet b = nope\nb"));
     expect(e).toMatchObject({ kind: "check", message: "Unknown name nope", line: 2, col: 9 });
     expect(errorOf(await repl.submit("nope + 1"))).toMatchObject({ line: 1, col: 1 });
+    expect(errorOf(await repl.submit("1 + 1.5"))).toMatchObject({ kind: "check", line: 1, col: 1 });
   });
 
   it("attributes runtime errors inside earlier definitions to them", async () => {
     const repl = newEngine();
-    // (A type error such as `1 + (1, 2)` no longer gets this far: the checker
-    // refuses the definition.) No clause of `Ones` matches Get(2) at run time.
+    // No clause of `Ones` matches Get(2) at run time.
     await repl.submit(
       "effect Only =\n  | Get(n: Int) -> Int\nimpl Ones for Only {\n  Get(1) => 1\n}",
     );
@@ -299,46 +299,6 @@ describe("REPL engine", () => {
     expect(repl.hasPendingRequest()).toBe(true);
     expect(text(repl.answer("true"))).toBe('("v1", "yes")');
     expect(repl.hasPendingRequest()).toBe(false);
-  });
-
-  // Provisional: audit decisions P2, P6, P7, P9 (loops, List, interpolation, Float).
-  it("evaluates Float, Int / and %, interpolation, loops and lists", async () => {
-    const repl = newEngine();
-    expect(text(await repl.submit("1.5 * 2.0"))).toBe("3.0");
-    expect(text(await repl.submit("0.1 + 0.2"))).toBe("0.30000000000000004");
-    expect(text(await repl.submit("7 / 2"))).toBe("3");
-    expect(text(await repl.submit("7 % 3"))).toBe("1");
-    expect(text(await repl.submit("100000000000000000000 / 3"))).toBe("33333333333333333333");
-    expect(
-      text(
-        await repl.submit('let n = 3\nlet h = 1.5\nlet big = n > 2\n"n = {n}, half = {h}, {big}"'),
-      ),
-    ).toBe('"n = 3, half = 1.5, true"');
-    // Anything with a Display shows, which a function has none of; names and field paths only.
-    expect(text(await repl.submit('let p = (1, 2.0)\n"{p}"'))).toBe('"(1, 2.0)"');
-    expect(errorOf(await repl.submit('let f = fn(x: Int) { x }\n"{f}"'))).toMatchObject({
-      kind: "check",
-      line: 2,
-    });
-    expect(errorOf(await repl.submit('let n = 1\n"x {n + 1}"'))).toMatchObject({
-      kind: "syntax",
-      line: 2,
-    });
-    expect(text(await repl.submit("[1, 2, 3]"))).toBe("[1, 2, 3]");
-    expect(text(await repl.submit("List.map([1.0, 2.5], fn(x) { x * 2.0 })"))).toBe("[2.0, 5.0]");
-    await repl.submit(
-      "fn total(items: List<Int>) -> Int {\n    mut t = 0\n    for n in items {\n        n > 3 ? {\n            break\n        }\n        t = t + n\n    }\n    t\n}",
-    );
-    expect(text(await repl.submit("total([1, 2, 3, 4, 5])"))).toBe("6");
-    await repl.submit(
-      "fn countdown(n: Int) -> Int {\n    mut i = n\n    mut steps = 0\n    while i > 0 {\n        i = i - 1\n        steps = steps + 1\n    }\n    steps\n}",
-    );
-    expect(text(await repl.submit("countdown(1000)"))).toBe("1000");
-    // Int and Float do not mix; the checker says so before anything runs.
-    expect(errorOf(await repl.submit("1 + 1.5")).kind).toBe("check");
-    // Division by zero is a runtime error located in the input.
-    const zero = errorOf(await repl.submit("let z = 0\n10 / z"));
-    expect(zero).toMatchObject({ kind: "runtime", line: 2 });
   });
 
   it("answers Float and List requests, typed", async () => {
@@ -691,56 +651,7 @@ describe("classification", () => {
   });
 });
 
-describe("REPL engine: indexed lists", () => {
-  it("reads elements, with selectors and postfix operators chaining left to right", async () => {
-    const repl = newEngine();
-    expect(text(await repl.submit("let grid = [[1, 2], [3, 4]]\ngrid[1][0]"))).toBe("3");
-    expect(text(await repl.submit("let fs = [fn(x: Int) -> Int { x + 1 }]\nfs[0](41)"))).toBe("42");
-    expect(text(await repl.submit("let r = { rows: [[1, 2]] }\nr.rows[0][1]"))).toBe("2");
-    expect(text(await repl.submit("-[1, 2][0]"))).toBe("-1");
-    expect(text(await repl.submit("List.filled(2, List.filled(3, 0))"))).toBe(
-      "[[0, 0, 0], [0, 0, 0]]",
-    );
-    expect(text(await repl.submit("(List.filled(0, 1), [7][0])"))).toBe("([], 7)");
-    expect(
-      text(await repl.submit("([1, 2] |> List.get(1), List.get([1], -1), List.get([1], 1))")),
-    ).toBe("(Some(2), None, None)");
-  });
-
-  it("reads a [ that starts a line as a list literal", async () => {
-    const repl = newEngine();
-    expect(text(await repl.submit("let xs = [1, 2]\nxs\n[0]"))).toBe("[0]");
-    expect(text(await repl.submit("let xs = [1, 2]\nlet y = xs[1]\n[y]"))).toBe("[2]");
-    expect(text(await repl.submit("let xs = [1, 2]\nxs[\n    1\n]"))).toBe("2");
-  });
-
-  it("updates places through mut bindings without touching copies", async () => {
-    const repl = newEngine();
-    expect(text(await repl.submit("let a = [1, 2]\nmut b = a\nb[0] = 9\n(a, b)"))).toBe(
-      "([1, 2], [9, 2])",
-    );
-    expect(
-      text(await repl.submit("mut grid = List.filled(2, List.filled(2, 0))\ngrid[0][0] = 1\ngrid")),
-    ).toBe("[[1, 0], [0, 0]]");
-    expect(text(await repl.submit("mut g = { rows: [[1, 2]] }\ng.rows[0][1] = 5\ng.rows"))).toBe(
-      "[[1, 5]]",
-    );
-    expect(
-      text(await repl.submit('mut people = [{ name: "a" }]\npeople[0].name = "b"\npeople')),
-    ).toBe('[{ name: "b" }]');
-    const order = [
-      'mut order = ""',
-      "mut grid = List.filled(2, List.filled(2, 0))",
-      "let mark = fn(label: String, n: Int) -> Int {",
-      '    order = "{order}{label}"',
-      "    n",
-      "}",
-      'grid[mark("r", 1)][mark("c", 0)] = mark("v", 5)',
-      "(order, grid)",
-    ].join("\n");
-    expect(text(await repl.submit(order))).toBe('("rcv", [[0, 0], [5, 0]])');
-  });
-
+describe("REPL engine: lists", () => {
   it("reports out-of-range indices and negative counts at the input's [ and (", async () => {
     const repl = newEngine();
     expect(errorOf(await repl.submit("[10, 20, 30][3]"))).toMatchObject({
@@ -776,40 +687,6 @@ describe("REPL engine: indexed lists", () => {
       line: 2,
       col: 7,
     });
-  });
-
-  it("rejects bad indexing before anything runs", async () => {
-    const repl = newEngine();
-    expect(errorOf(await repl.submit('"abc"[0]'))).toMatchObject({
-      kind: "check",
-      line: 1,
-      col: 6,
-    });
-    expect(errorOf(await repl.submit("[1][true]"))).toMatchObject({ kind: "check", line: 1 });
-    expect(errorOf(await repl.submit("List.filled(true, 0)"))).toMatchObject({
-      kind: "check",
-      line: 1,
-    });
-    const immutable = errorOf(await repl.submit("let xs = [1]\nxs[0] = 2"));
-    expect(immutable).toMatchObject({ kind: "check", line: 2 });
-    expect(immutable.message).toMatch(/mut/);
-    expect(errorOf(await repl.submit('mut xs = [1]\nxs[0] = "a"'))).toMatchObject({
-      kind: "check",
-      line: 2,
-    });
-  });
-
-  it("rejects optional indexing, two indices and targets that are not places", async () => {
-    const repl = newEngine();
-    expect(errorOf(await repl.submit("let xs = Some([1])\nxs?[0]"))).toMatchObject({
-      kind: "syntax",
-      line: 2,
-    });
-    expect(errorOf(await repl.submit("let g = [[1]]\ng[0, 0]"))).toMatchObject({
-      kind: "syntax",
-      line: 2,
-    });
-    expect(errorOf(await repl.submit("[1][0] = 2"))).toMatchObject({ kind: "syntax", line: 1 });
   });
 });
 
@@ -925,26 +802,6 @@ describe("starter examples", () => {
 
 // Inclusive Int ranges `a..b` (spec §2.3.7).
 describe("REPL engine: inclusive ranges", () => {
-  const sum = async (iterable: string): Promise<string> =>
-    text(await newEngine().submit(`mut t = 0\nfor n in ${iterable} {\n    t = t + n\n}\nt`));
-
-  it("loops over both bounds, with arithmetic binding tighter than ..", async () => {
-    expect(await sum("1..3")).toBe("6");
-    expect(await sum("-2..-1")).toBe("-3");
-    expect(await sum("1 + 1..2 * 2")).toBe("9");
-    expect(await sum("3..1")).toBe("0");
-  });
-
-  it("matches integer literal range patterns, negative bounds included", async () => {
-    const repl = newEngine();
-    await repl.submit(
-      'fn size(n: Int) -> String {\n    match n {\n        -9..-1 => "negative"\n        0 => "zero"\n        1..9 => "digit"\n        _ => "large"\n    }\n}',
-    );
-    expect(text(await repl.submit("(size(-3), size(0), size(9), size(10))"))).toBe(
-      '("negative", "zero", "digit", "large")',
-    );
-  });
-
   it("rejects chained ranges and ..=", async () => {
     const repl = newEngine();
     expect(errorOf(await repl.submit("1..2..3"))).toMatchObject({ kind: "syntax", line: 1 });

@@ -4,7 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { TelosWasmError, formatValue, moduleFailed, sharedTelosWasm } from "telos-js";
+import { err, errorValue, formatValue, moduleFailed, ok, sharedTelosWasm } from "telos-js";
 import { WIRE, fetchWire, parseJson, printJson, wireHandler } from "telos-js/remote";
 
 const program = (text) =>
@@ -181,15 +181,8 @@ fn client() -> Result<(String, String), Unreachable> requires Wire {
 }
 `;
 
-test("an operation that can fail fails in the calling program", async (t) => {
-  let posts;
-  try {
-    posts = program(FAILING);
-  } catch (error) {
-    assert.ok(error instanceof TelosWasmError);
-    return t.skip("this module derives no codec for a Result");
-  }
-  const { err, errorValue, ok } = await import("telos-js");
+test("an operation that can fail fails in the calling program", async () => {
+  const posts = program(FAILING);
   const handlers = { Posts: { Fetch: (id) => (id === 1n ? ok("one") : err(errorValue("Missing", id))) } };
   const url = await listen(wireHandler((operation, args) => posts.run("serve", [operation, args], handlers)));
   const replies = [];

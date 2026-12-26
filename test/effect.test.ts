@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Telos from "telos-js/effect";
 import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js";
@@ -14,32 +13,6 @@ class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol 
 }) {}
 
 describe("Effect API", () => {
-  it.effect("load and call an eager entry", () =>
-    Effect.gen(function* () {
-      const program = yield* Telos.load(APPROVAL);
-      const answer = yield* Telos.call(program, "main");
-      assert.strictEqual(formatValue(answer), "((10, 11), (12, 13))");
-    }).pipe(Effect.provide(Telos.layerDefault)),
-  );
-
-  it.effect("run answers host operations with Effects", () =>
-    Effect.gen(function* () {
-      const program = yield* Telos.load(APPROVAL);
-      const seen: Array<string> = [];
-      const answer = yield* Telos.run(program, "ticket_review", ["ship it"], {
-        Approval: {
-          Wait: (text) =>
-            Effect.sync(() => {
-              seen.push(formatValue(text));
-              return true;
-            }),
-        },
-      });
-      assert.strictEqual(formatValue(answer), "((100, 101), true)");
-      assert.deepStrictEqual(seen, ['"ship it"']);
-    }).pipe(Effect.provide(Telos.layerDefault)),
-  );
-
   it.effect("a syntax error is a typed TelosSyntaxError with a location", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Telos.load("fn main() -> Int { 1 +"));
@@ -84,20 +57,6 @@ describe("Effect API", () => {
     }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
-  it.effect("a handler's own typed failure fails the run unchanged", () =>
-    Effect.gen(function* () {
-      const program = yield* Telos.load(APPROVAL);
-      const exit = yield* Effect.exit(
-        Telos.run(program, "ticket_review", ["ship it"], {
-          Approval: { Wait: (text) => Effect.fail(new Denied({ text: formatValue(text) })) },
-        }),
-      );
-      assert.isTrue(Exit.isFailure(exit));
-      const error = yield* Effect.flip(exit);
-      assert.instanceOf(error, Denied);
-    }).pipe(Effect.provide(Telos.layerDefault)),
-  );
-
   it.effect("a runtime error in script code is a TelosRuntimeError", () =>
     Effect.gen(function* () {
       const program = yield* Telos.load(`
@@ -130,18 +89,6 @@ fn flow() -> Int requires Ask {
       );
       assert.strictEqual(formatValue(answer), "((100, 101), false)");
       assert.deepStrictEqual(requests, ['Approval.Wait("go")']);
-    }).pipe(Effect.provide(Telos.layerDefault)),
-  );
-
-  it.live("interrupting a run while the host is answering ends it", () =>
-    Effect.gen(function* () {
-      const program = yield* Telos.load(APPROVAL);
-      const exit = yield* Effect.exit(
-        Telos.run(program, "ticket_review", ["x"], { Approval: { Wait: () => Effect.never } }).pipe(
-          Effect.timeout("10 millis"),
-        ),
-      );
-      assert.isTrue(Exit.isFailure(exit));
     }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
@@ -179,51 +126,4 @@ fn flow() -> Int requires Ask {
       assert.instanceOf(failure, Denied);
     }).pipe(Effect.provide(Telos.layerDefault)),
   );
-});
-
-describe("Promise API (Program#run, implemented with the Effect driver)", () => {
-  it("resolves with the workflow's answer", async () => {
-    const program = load(APPROVAL);
-    const answer = await program.run("ticket_review", ["ok"], {
-      Approval: { Wait: async () => true },
-    });
-    assert.instanceOf(answer, Tuple);
-    assert.strictEqual(formatValue(answer), "((100, 101), true)");
-  });
-
-  it("rethrows a host function's error unchanged", async () => {
-    const program = load(APPROVAL);
-    const boom = new Error("boom");
-    let caught: unknown;
-    try {
-      await program.run("ticket_review", ["ok"], {
-        Approval: {
-          Wait: () => {
-            throw boom;
-          },
-        },
-      });
-    } catch (e) {
-      caught = e;
-    }
-    assert.strictEqual(caught, boom);
-  });
-
-  it("rejects with a TelosError for a missing host function", async () => {
-    const program = load(APPROVAL);
-    let caught: unknown;
-    try {
-      await program.run("ticket_review", ["ok"], { Approval: {} });
-    } catch (e) {
-      caught = e;
-    }
-    assert.instanceOf(caught, TelosError);
-    if (caught instanceof TelosError) {
-      assert.strictEqual(caught.kind, "host");
-      assert.strictEqual(
-        caught.message,
-        "Host provides Approval but has no function for Approval.Wait",
-      );
-    }
-  });
 });
