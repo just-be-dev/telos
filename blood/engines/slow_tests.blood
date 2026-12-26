@@ -34,12 +34,10 @@ fn compare_files(dir: str, mut done: u64, mut ran: Vec<bool>) -> Vec<str> needs 
             bad.push("${e.name} is refused")
             continue
         } }
-        let m = Machine.new()
-        try { load(mut m, program)? } catch { core.Diagnostic { .. } => continue }
         for d in program.program.decls {
             let .Fn(f) = d else { continue }
             if !f.params.is_empty() { continue }
-            let d = compare_runs(m, f.name.name, mut done, mut ran)
+            let d = compare_runs(made, f.name.name, mut done, mut ran)
             if d != "" { bad.push("${e.name} $d") }
         }
     }
