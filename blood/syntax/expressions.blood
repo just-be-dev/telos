@@ -23,7 +23,7 @@ fn Parser.record_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         } else {
             let at = p.pos
             let name = p.field_label()?
-            let value = if name.label().is_none() && (p.is_sym(.Comma) || p.is_sym(.RBrace)) { variable(name) } else {
+            let value = if name.label().is_none() && (p.is_sym(.Comma) || p.is_sym(.RBrace)) { var(name.name, name.span) } else {
                 let _ = p.expect_sym(.Colon)?
                 p.expression()?
             }
@@ -236,7 +236,7 @@ fn Parser.let_statement(mut p: Parser, mut out: Vec<ast.Stmt>) fails { core.Diag
     // An annotation constrains the whole initializer, before destructuring.
     if ty.is_some() {
         let name = ident("#binding$start", pattern_span)
-        let read = variable(name)
+        let read = var(name.name, name.span)
         out.push(ast.Stmt { kind: .Let { name: move name, mutable: false, ty: move ty, init: move init }, span })
         init = move read
     }
@@ -246,7 +246,7 @@ fn Parser.let_statement(mut p: Parser, mut out: Vec<ast.Stmt>) fails { core.Diag
         binding_names(pattern, mut names)
         if names.len() == 0 { fail syntax_error("mut requires a name", pattern_span) }
         // Create an independent cell for each name after the single match.
-        for name in names { cells.push(let_stmt(name, true, variable(name), name.span)) }
+        for name in names { cells.push(let_stmt(name, true, var(name.name, name.span), name.span)) }
     }
     out.push(ast.Stmt { kind: .LetPattern { pattern: move pattern, init: move init }, span })
     out.append_move(move cells)

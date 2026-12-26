@@ -114,7 +114,7 @@ fn RowSite.result_remainder(x: RowSite, mut arm: ast.MatchArm, name: ast.Ident) 
     let rest = syntax.ident("#remaining", at)
     let case = if x.is_err() { "Ok" } else { "Err" }
     arm.pattern.kind = .Ctor { name: syntax.ident(case, at), args: [ast.Pattern { kind: .Bind(rest.clone()), span: at }] }
-    let value = syntax.call(syntax.var(case, at), syntax.one_expr(syntax.var(rest.name, at)), at, at)
+    let value = syntax.call(syntax.var(case, at), [syntax.var(rest.name, at)], at, at)
     let ty = x.family.result_suffix(x.index + 1)
     if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_typed(name, ty, value, move g)) }
     let body = std.mem.replace(mut arm.body, syntax.node(.Unit, at))
@@ -124,7 +124,7 @@ fn RowSite.result_remainder(x: RowSite, mut arm: ast.MatchArm, name: ast.Ident) 
 /// The constructor that no value of this part has.
 fn RowSite.result_impossible(x: RowSite) -> Option<str> { if x.family.result is .Whole(_) { if x.is_err() { .None } else { .Some("Err") } } else { .Some("Ok") } }
 
-fn err_of(e: ast.Expr, span: core.Span) -> ast.Expr { syntax.call(syntax.var("Err", span), syntax.one_expr(e.clone()), span, span) }
+fn err_of(e: ast.Expr, span: core.Span) -> ast.Expr { syntax.call(syntax.var("Err", span), [e.clone()], span, span) }
 
 /// `{ let name: ty = value; body }` at the body.
 fn with_typed(name: ast.Ident, ty: ast.Type, value: ast.Expr, move body: ast.Expr) -> ast.Expr {

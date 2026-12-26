@@ -141,9 +141,7 @@ fn abandoned() {
 
 /// `scope.Delegate`, with what it takes.
 pub fn delegate(scope: str, at: core.Span) -> ast.ExprKind {
-    let args: Vec<ast.Expr> = []
-    args.push(var("#outcome", at))
-    args.push(call(var("#abandoned", at), [], at, at))
+    let args: Vec<ast.Expr> = [var("#outcome", at), call(var("#abandoned", at), [], at, at)]
     call(node(.Member { object: Box.new(var(scope, at)), name: ident(DELEGATE, at) }, at), move args, at, at).kind
 }
 
@@ -312,11 +310,7 @@ pub fn iterate_declarations(base: u32) -> Vec<ast.Decl> {
                 d.body = hide_alternative(std.mem.replace(mut d.body, .Union([])), "ReversedView", REVERSED_VIEW)
                 decls.push(.Type(move d))
             }
-            .Effect(d) => decls.push(.Effect(move d))
-            .Error(d) => decls.push(.Error(move d))
-            .ErrorSet(d) => decls.push(.ErrorSet(move d))
-            .Fn(d) => decls.push(.Fn(move d))
-            .Machine(d) => decls.push(.Machine(move d))
+            other => decls.push(move other)
         }
     }
     let out = ast.Program { decls: move decls }
@@ -441,15 +435,8 @@ fn file_op(name: str, at: core.Span) -> ast.Expr { node(.Member { object: Box.ne
 fn lambda_of(params: Vec<str>, move body: ast.Expr, at: core.Span) -> ast.Expr {
     let list: Vec<ast.Param> = []
     for n in params { list.push(ast.Param { name: ident(n, at), ty: .None, span: at }) }
-    let stmts: Vec<ast.Stmt> = []
-    stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
+    let stmts: Vec<ast.Stmt> = [ast.Stmt { kind: .Expr(move body), span: at }]
     node(.Lambda(Box.new(ast.Lambda { params: move list, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at } })), at)
-}
-
-fn one_expr(move e: ast.Expr) -> Vec<ast.Expr> {
-    let out: Vec<ast.Expr> = []
-    out.push(move e)
-    out
 }
 
 /// The value `use` receives is an `OpenFile` installation; say so on a literal.
@@ -479,21 +466,17 @@ fn lower(mut e: ast.Expr) -> bool {
         annotate_use(mut used)
         let none: Vec<str> = []
         let file: Vec<str> = ["#file"]
-        let acquire = lambda_of(none, call(file_op("Open", at), one_expr(var("#file_path", at)), at, open), at)
-        let release = lambda_of(file, call(file_op("Close", at), one_expr(var("#file", at)), at, open), at)
+        let acquire = lambda_of(none, call(file_op("Open", at), [var("#file_path", at)], at, open), at)
+        let release = lambda_of(file, call(file_op("Close", at), [var("#file", at)], at, open), at)
         let installed = ast.With {
-            body: call(var("#file_use", at), one_expr(var("#file_capability", at)), at, open)
-            implementation: call(var(OPENED, at), one_expr(var("#file", at)), at, open)
+            body: call(var("#file_use", at), [var("#file_capability", at)], at, open)
+            implementation: call(var(OPENED, at), [var("#file", at)], at, open)
             alias: .Some(ident("#file_capability", at))
             with_span: at
             only: .None
         }
         let body = lambda_of(file, node(.With(Box.new(move installed)), at), at)
-        let parts: Vec<ast.Expr> = []
-        parts.push(move acquire)
-        parts.push(move release)
-        parts.push(move body)
-        let bracket = call(var("#bracket", at), move parts, at, open)
+        let bracket = call(var("#bracket", at), [move acquire, move release, move body], at, open)
         let stmts: Vec<ast.Stmt> = []
         stmts.push(let_stmt(ident("#file_path", at), false, move path, at))
         stmts.push(let_stmt(ident("#file_use", at), false, move used, at))
