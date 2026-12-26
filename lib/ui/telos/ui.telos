@@ -11,6 +11,8 @@
 // draw a handler-free tree (`Dom.Render`), waits for the next DOM event
 // (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
 // update and view all stay inside Telos; only data crosses. See ../README.md.
+//
+// On a server the same views make HTML: `page` draws a whole document.
 
 // --- views -----------------------------------------------------------------
 //
@@ -168,11 +170,20 @@ pub fn main<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
 pub fn nav<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("nav", body)
 }
+pub fn article<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("article", body)
+}
+pub fn ol<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("ol", body)
+}
 pub fn h1<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("h1", body)
 }
 pub fn h2<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("h2", body)
+}
+pub fn h3<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("h3", body)
 }
 pub fn strong<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("strong", body)
@@ -184,6 +195,22 @@ pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
         attr("type", "button")
         body()
     })
+}
+
+// A link. The host draws `to` only if it's a path or an address for http, https, mailto or tel.
+pub fn link<M>(to: String, body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("a") {
+        attr("href", to)
+        body()
+    }
+}
+
+// A picture, and what it shows for whoever can't see it. An empty text says that it's only decoration.
+pub fn image<M>(source: String, shows: String) -> Unit requires View<M> {
+    el("img") {
+        attr("src", source)
+        attr("alt", shows)
+    }
 }
 
 // --- attributes and properties (statements in an element's body) ------------
@@ -488,4 +515,32 @@ pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw
         model = step.model
         commands = step.commands
     }
+}
+
+// A component whose messages are its next state: `on_click(count + 1)`. Enough for state that
+// nobody else needs to know of, and `mount` is there for the rest.
+pub fn local<S>(start: S, draw: fn(S) -> Unit requires View<S>) -> Unit requires Dom {
+    let replace = fn(_, next: S) -> Step<S, Never> {
+        set(next)
+    }
+    mount(set(start), replace, draw)
+}
+
+// --- pages -------------------------------------------------------------------
+//
+// A page is a view that sends no messages, so it draws once, on a server, and needs no code in the
+// browser:
+//
+//     ui.page(head) {
+//         ui.h1 { ui.text(post.title) }
+//     }
+
+pub type Head = { title: String, description: String, language: String, styles: List<String> }
+
+pub effect Page =
+    | Html(head: Head, body: List<HostNode>) -> String
+
+// The HTML of a whole page. Statements in `body` that aren't in an element are its content.
+pub fn page(head: Head, body: fn() -> Unit requires View<Never>) -> String requires Page {
+    Page.Html(head, render(build(body)).nodes)
 }
