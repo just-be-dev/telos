@@ -1,0 +1,43 @@
+// Chat rooms on Cloudflare Workers. Each room is an actor, which the Worker keeps in a Durable Object of its own.
+import actor {Actor, At, Desk, Kept, Letter, after, receive, stop}
+import http
+import http {Request, Response}
+import std/protocol {Protocol}
+import std/string
+
+effect Room =
+    | Say(line: String)
+    | History -> List<String>
+    | Close
+
+// What each message does to the lines of a room.
+impl<A> Actor<Room, A, List<String>> requires Desk {
+    Start => []
+    Step(lines, message) => match message {
+        Room.Say(line) => {
+            // A room is gone an hour after its last line.
+            after(3600, Effect<Room>.Close)
+            ([..lines, line], ())
+        }
+        Room.History => (lines, lines)
+        Room.Close => (lines, stop())
+    }
+}
+
+// A room gets its messages here. worker.ts has it called.
+pub fn room_object(letter: Letter) {
+    receive(Protocol<Room>.request, letter) given Kept<Room>
+}
+
+pub fn fetch(request: Request) {
+    match request.path {
+        "/" => http.text("Every other path is a room. Post a line to it, and get it to read them all.\n")
+        path => enter(request) given At<Room>("Room", path)
+    }
+}
+
+fn enter(request: Request) -> Response requires Room {
+    request.method == "POST" ? Room.Say(request.body)
+    let lines = string.join(Room.History, "\n")
+    http.text("{lines}\n")
+}

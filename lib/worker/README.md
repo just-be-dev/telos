@@ -44,6 +44,37 @@ export default worker(app, () => ({
 
 [examples/worker](../../examples/worker/README.md) has both, and deploys them with [alchemy](https://alchemy.run).
 
+## Actors
+
+An [actor](../actor/README.md) runs as a [Durable Object](https://developers.cloudflare.com/durable-objects/). Export a class for each
+one, with the function that takes its messages, and give `places` to the Worker, which sends them:
+
+```ts
+import { worker } from "telos-js/worker";
+import { actor, places } from "telos-js/worker/actors";
+import * as app from "./app.telos.js";
+
+export class Room extends actor(app, "room_object") {}
+
+export default worker(app, places);
+```
+
+Bind the class under the name that the program has in `At<Room>("Room", ..)`:
+
+```ts
+Cloudflare.Worker("App", { main: "worker.ts", env: { Room: Cloudflare.DurableObject("Room") } });
+```
+
+There's one object for each name that the program uses, and it takes one message at a time. The state and the timers are stored
+together when a message is done, and its answers leave after that. If a message fails, nothing that it did is stored.
+[examples/rooms](../../examples/rooms/README.md) is a whole Worker.
+
+- `actor(module, entry, effects)`: `effects(env, state)` gives what the actor needs besides other actors, as in `worker`.
+- A Worker with more effects adds them: `worker(app, (env) => ({ ...places(env), Clock: { .. } }))`.
+- A timer whose message fails is tried again, a few times.
+- An object isn't told when a caller leaves, so a late answer can go to nobody and still count as `Delivered`.
+- The state is saved whole, as one value, and Cloudflare allows 2 MB for it.
+
 ## `http`
 
 | Name | What it does |
@@ -71,7 +102,7 @@ export default worker(app, () => ({
   from there. With `watch: true` it does so again whenever one of the program's files is saved.
 - `compileFile(file, options)` gives the JavaScript as text, and the files it was made from.
 - `entries` names the functions that the host calls. What they don't use isn't in the module.
-- An import is a file under the program's folder, as for the `telos` command. After that come `http` and what `modules` has.
+- An import is a file under the program's folder, as for the `telos` command. After that come `http`, `actor` and what `modules` has.
 - A program with an error throws, with the error as `telos check` shows it.
 
 It needs `artifacts/telos-compiler.wasm`, which `bun scripts/ensure-wasm.ts` fetches for this commit, and not Blood.
@@ -79,4 +110,4 @@ It needs `artifacts/telos-compiler.wasm`, which `bun scripts/ensure-wasm.ts` fet
 ## Limits
 
 - The body is read whole and as text, in both directions. There's no streaming and no binary data.
-- `telos check app.telos` doesn't find `http`, because the command looks for imports only below the file.
+- `telos check app.telos` doesn't find `http` or `actor`, because the command looks for imports only below the file.
