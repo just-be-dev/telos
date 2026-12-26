@@ -216,7 +216,8 @@ of the recorded runtime failure.
 Compare `kind`, `loc`, values, requests, outcomes, signatures, and
 diagnostic `code`/`severity`/`loc`. `message`, `display` and `types` are
 informative: the runner compares them with `--informative` to catch
-drift, but an implementation may ignore them. Legacy-tier expectations document historical
+drift, but an implementation may ignore them. The shipped cases record only messages;
+`blood/golden/expected/conformance.txt` has what this implementation shows. Legacy-tier expectations document historical
 behavior; a conforming implementation may differ as their `quirk` says, but not from a case's
 `check`.
 
