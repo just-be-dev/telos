@@ -41,17 +41,6 @@ struct Builder {
     cells_at: u64
 }
 
-/// The instruction after unit `unit`'s last.
-pub fn unit_end(m: Machine, unit: u64) -> u64 {
-    let start = unit_entry(m, unit)
-    let end = m.bc.len()
-    for v in 0..m.unit_fun.len() {
-        let e = unit_entry(m, v)
-        if e > start && e < end { end = e }
-    }
-    end
-}
-
 /// Whether the machine code of unit `u` can be called with its arguments in registers.
 pub fn is_direct(m: Machine, u: u64) -> bool {
     let w = m.units[2 * u + 1]

@@ -1,0 +1,12 @@
+namespace rt
+
+test "a unit ends where the next one starts" { provide { std.sys.Host } {
+    let inside = "Get.One()"
+    for i in 0..6 { inside = "{\n$inside + $i\n} given impl Get { One => $i }" }
+    let m = loaded("effect Get = One -> Int\nfn main() {\n$inside\n}\nfn last() { 1 }\n")
+    let starts = [unit_entry(m, u) for u in 0..m.unit_fun.len()]
+    assert starts.len() > 12
+    starts.push(m.bc.len())
+    starts.sort()
+    for u in 0..m.unit_fun.len() { assert starts.contains(unit_end(m, u)) && starts.count({ s => s > unit_entry(m, u) && s < unit_end(m, u) }) == 0 }
+} }
