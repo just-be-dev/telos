@@ -90,7 +90,7 @@ const compile = async (
   try {
     const program = telos.loadModulesSync(main, loader);
     try {
-      const code = program.javascript(entries === undefined ? {} : { entries });
+      const code = program.compile(entries === undefined ? {} : { entries });
       return { code, sources };
     } finally {
       program.dispose();
