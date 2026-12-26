@@ -1,4 +1,4 @@
-/// Statements and expressions (part of the port of crates/telos-syntax/src/parser.rs).
+/// Statements and expressions.
 namespace syntax
 
 // --- records and absence (spec §2.3.1, §2.3.2, §5.3) --------------------------------
@@ -501,7 +501,7 @@ fn Parser.negation(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     operand
 }
 
-/// A primary expression and what follows it. (Rust splits off the common case in `postfix`.)
+/// A primary expression and what follows it.
 fn Parser.postfix(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let start = p.start()
     let expr = p.primary()?
@@ -766,8 +766,7 @@ fn Parser.list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     ast.Expr { kind: .List(move items), span: p.span_from(start) }
 }
 
-/// A type qualifier `Name<Args>.`, or `.None` with the parser where it was. As in Rust, `prev_end`,
-/// `label` and token roles keep what the attempt left in them.
+/// A type qualifier `Name<Args>.`, or `.None` with the parser where it was. `prev_end`, `label` and token roles keep what the attempt left in them.
 fn Parser.type_path(mut p: Parser) -> Option<ast.Expr> {
     let pos = p.pos
     let depth = p.depth

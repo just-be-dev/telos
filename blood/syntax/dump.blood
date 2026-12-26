@@ -1,5 +1,5 @@
-/// A one-line-per-declaration S-expression rendering of a program (port of
-/// crates/telos-syntax/src/dump.rs, whose documentation describes the format).
+/// A one-line-per-declaration S-expression rendering of a program: `(head name @line:col ...)`, where
+/// `-` is an absent part and `_` a wildcard. Most spans are left out, and so is `requires _`.
 namespace syntax
 
 /// Render `program`, parsed from `source`, one declaration per line.
@@ -313,7 +313,7 @@ fn Printer.params(mut d: Printer, params: Vec<ast.Param>) {
     d.w(")")
 }
 
-/// `requires _` prints as no `requires`, as the reference reads it.
+/// `requires _` prints as no `requires`.
 fn Printer.reqs(mut d: Printer, reqs: Option<ast.Requires>) {
     if reqs is .Some(r) {
         if r.effects is .Some(effects) {

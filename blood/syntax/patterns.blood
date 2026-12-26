@@ -1,4 +1,4 @@
-/// Patterns, parameters, requirements and types (part of the port of crates/telos-syntax/src/parser.rs).
+/// Patterns, parameters, requirements and types.
 namespace syntax
 
 // --- patterns -------------------------------------------------------------------
@@ -307,8 +307,7 @@ fn let_stmt(name: ast.Ident, mutable: bool, move init: ast.Expr, span: core.Span
 
 /// A label is inferred from a record input. Its spelling becomes a literal in each
 /// specialization, never a runtime argument or a dynamic lookup.
-/// The Rust `bind_label(generics, params, inputs, body)` is `label_input` for each input type, then
-/// `bind_label`. `label` is an index into `generics`.
+/// `label` is an index into `generics`.
 fn label_input(generics: Vec<ast.Ident>, t: ast.Type, mut label: Option<u64>) fails { core.Diagnostic } {
     if t.kind is .Record { fields, .. } {
         for f in fields {

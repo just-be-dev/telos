@@ -1,6 +1,5 @@
-/// Checked artifacts: a `CheckedProgram` as bytes (port of telos-ir/src/artifact.rs, format
-/// version 5; the layout is documented there and in docs/artifacts.md). The per-node codecs
-/// are in artifact_nodes.blood.
+/// Checked artifacts: a `CheckedProgram` as bytes (docs/artifacts.md). The per-node codecs are in
+/// artifact_nodes.blood.
 namespace ir
 
 pub const MAGIC: [u8; 8] = b"\x89TELOS\r\n"
@@ -221,7 +220,6 @@ impl Codec for u32 {
     }
 }
 
-/// A Rust `usize`.
 impl Codec for u64 {
     fn put(x: u64, mut w: std.bytes.Bytes) { put_uint(mut w, x) }
     fn get(src: [u8], mut r: Reader) -> u64 fails { ArtifactError } { r.uint(src)? }

@@ -1,4 +1,4 @@
-/// Recursive-descent parser (port of crates/telos-syntax/src/parser.rs).
+/// Recursive-descent parser.
 ///
 /// The parser stops at the first error. Nesting is bounded by `ParseOptions.max_depth`, so that
 /// no input overflows the native stack and consumers may walk the tree recursively. `parse` and
@@ -10,7 +10,8 @@ namespace syntax
 
 @derive(Copy, Eq)
 pub struct ParseOptions {
-    /// The deepest nesting accepted (see the Rust documentation of `ParseOptions::max_depth`).
+    /// The deepest nesting accepted. Each nested expression, block, pattern and type is a level, and so is each operator on
+    /// an operand.
     pub max_depth: u32 = 256
     /// Added to every span: where this source starts in the span space of a module graph.
     pub base: u32 = 0
@@ -169,7 +170,7 @@ fn Parser.about_brackets(p: Parser, d: core.Diagnostic) -> core.Diagnostic {
 /// Where an expression is parsed, for trailing closures (spec §3.1.1).
 @derive(Copy, Eq)
 pub enum Header {
-    /// Anywhere a trailing closure may follow a call (`Header::None` in Rust).
+    /// Anywhere a trailing closure may follow a call.
     Open
     /// The header of a `while` or `for`: a `{` after a call starts the body.
     Block
@@ -425,8 +426,8 @@ pub fn Parser.span_from(p: Parser, start: u32) -> core.Span { core.Span { start,
 
 pub fn Parser.start(p: Parser) -> u32 { p.peek().span.start }
 
-/// Count one level of nesting, failing past the limit. The Rust `nested(f)` is `enter()?`, the
-/// body, then `depth -= 1`: a failed parse is over (or restored by `atom`), so nothing unwinds it.
+/// Count one level of nesting, failing past the limit. After the body comes `depth -= 1`: a failed parse is over (or restored
+/// by `atom`), so nothing unwinds it.
 pub fn Parser.enter(mut p: Parser) fails { core.Diagnostic } {
     p.depth += 1
     if p.depth > p.max_depth {
@@ -455,7 +456,7 @@ pub fn Parser.expect_new_line(p: Parser) fails { core.Diagnostic } {
 
 pub fn Parser.expected_new_line(p: Parser) -> core.Diagnostic { p.error_here("Expected a new line but found ${p.found()}") }
 
-// `( item, ... )` with an optional trailing comma. The Rust `comma_list(closure)` is split:
+// `( item, ... )` with an optional trailing comma:
 //     let saved = p.list_open()?
 //     while p.list_more() { items.push(..); p.list_comma()? }
 //     p.list_close(saved)?

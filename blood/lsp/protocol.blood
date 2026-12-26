@@ -1,5 +1,5 @@
 /// The part of the Language Server Protocol 3.17 this server speaks, over JSON-RPC 2.0 with
-/// `Content-Length` framing (Rust's crates lsp-server and lsp-types).
+/// `Content-Length` framing.
 namespace lsp
 
 pub const PARSE_ERROR: i32 = -32700
@@ -95,7 +95,7 @@ pub enum Message {
 }
 
 /// Read one message. An id that is neither a string nor a 32-bit integer is not an id, so such a
-/// request is a notification, as in Rust.
+/// request is a notification.
 pub fn Message.parse(content: std.bytes.Bytes) -> Message {
     let parsed = try std.json.decode_bytes<std.json.Value>(content.view_of())
     let .Ok(v) = parsed else { return .Invalid { code: PARSE_ERROR, reason: if parsed is .Err(e) { e.format() } else { "" } } }
@@ -120,7 +120,7 @@ pub fn int32(v: std.json.Value) -> Option<i32> {
     if n < -2147483648 || n > 2147483647 { .None } else { .Some(n.to_i32()) }
 }
 
-/// `v` as an LSP `uinteger`; like Rust, up to 2^32 - 1.
+/// `v` as an LSP `uinteger`, up to 2^32 - 1.
 pub fn uint32(v: std.json.Value) -> Option<u32> {
     let .Some(n) = v.as_u64() else { return .None }
     if n > 0xFFFF_FFFF { .None } else { .Some(n.to_u32()) }

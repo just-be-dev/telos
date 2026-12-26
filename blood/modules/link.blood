@@ -1,4 +1,4 @@
-/// Linking a module graph into one `ast.Program` (port of telos-modules/src/link.rs, spec §11.5).
+/// Linking a module graph into one `ast.Program` (spec §11.5).
 ///
 /// Every name is resolved in its own module: locals first, then the module's declarations and
 /// imports. Each top-level declaration of an ordinary module gets the linked name `name@module-id`;
@@ -12,9 +12,7 @@
 /// Union constructors, operations, fields and machine states keep their names: they are found
 /// through their type, effect or machine, whose linked name differs. A bare constructor that another
 /// module's union also declares, or that has the plain name of one of the entry's declarations or of the prelude's, becomes
-/// `Type.Case`, so that one module cannot make a name of another ambiguous (Rust leaves it bare). rename.blood holds the walk.
-///
-/// Rust's `reference` observer (used by editors) is not ported.
+/// `Type.Case`, so that one module cannot make a name of another ambiguous. rename.blood holds the walk.
 namespace modules
 
 /// One parsed module, as the graph hands it over.

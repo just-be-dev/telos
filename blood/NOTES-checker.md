@@ -1,29 +1,6 @@
 # Notes: porting telos-check
 
-Blood 0.0.19 on Linux x86-64, clang-20. Commands run in `blood/`.
-
-## Results
-
-The Rust command is gone, and the scripts here that ran it with it: `parity_check.py`, `parity_compile.py`, `fuzz_check.py`,
-`fuzz_complete.py` and `fuzz_integers.py` are at d20b3f1. `tools/golden.py` keeps what they established.
-
-    blood test check                                         # unit tests
-    blood build telos.main -o out/telos
-    python3 tools/parity_check.py                            # the conformance and example files
-    python3 tools/extract_programs.py /tmp/extracted         # 1,594 programs from Rust tests and Markdown
-    python3 tools/parity_check.py /tmp/extracted/*.telos
-    python3 tools/parity_check.py check/corners/*.telos      # programs for messages and branches nothing else reaches
-    python3 tools/fuzz_integers.py --count 10000             # generated programs over the fixed-width integers (§2.3.9)
-    python3 tools/fuzz_check.py --seed 21 --count 14000 FILE...   # token mutations, both binaries
-
-Parity means byte-identical standard output (diagnostics with positions and text, every
-declaration's type, the status) and the same exit status.
-
-## What the parity numbers cover
-
-Nothing is unported. No output of `telos check` shows the completions, the routed evidence, the row functions,
-their evidence and their tails: `tools/parity_compile.py` compared them through the artifact's bytes, and
-`tools/parity_elaboration.py`, `tools/parity_elab.py` and `tools/parity_lift.py` separately.
+Blood 0.0.19 on Linux x86-64, clang-20.
 
 ## Bugs of the Rust checker
 
@@ -32,15 +9,7 @@ their evidence and their tails: `tools/parity_compile.py` compared them through 
 ## The compiled program
 
 `check.compile` makes the `CheckedProgram` of a report; `telos compile`, `telos inspect` and
-`telos run` are the commands over it. What compared them with Rust:
-
-    python3 tools/parity_compile.py                  # artifact bytes, stderr and status of `telos compile`
-    python3 tools/parity_compile.py --interfaces     # every field of the signatures and interfaces
-    python3 tools/parity_compile.py --inspect        # the host contract of `telos inspect`
-    python3 tools/fuzz_check.py --artifacts --completions 0.5 --count 3000 FILE...   # mutated programs
-    python3 tools/fuzz_complete.py --count 1500      # programs generated for completions (§8.3.2)
-
-`tools/bench_check.py` times both checkers.
+`telos run` are the commands over it.
 
 ## Redesigns
 
@@ -104,13 +73,8 @@ about 5 s and a release build about 15 s.
 
 ## The rewrites around checking
 
-`tools/parity_lift.py` compares every AST-to-AST pass with Rust by the artifact encoding of the whole program: after the lift, after each
-specialization of member rows, after lowering, after the evidence and after the labels. The reference (`tools/reference/lift-ref`) compiles a copy
-of telos-check's sources as its own modules, because the passes are private, and prints the checker's decisions they consume. With `--admit`
-the Blood checker decides everything itself and the programs `admit` and `prepare` return are compared, completions included.
-
-- Rust edits nodes through `&mut`. Here a pass takes a node's kind out with `std.mem.replace`, edits the payload and puts a kind back.
-- Two post-order walks exist, as in Rust, and their orders differ (`check/visit.blood`): passes number what they make in visiting order, so the
+- A pass takes a node's kind out with `std.mem.replace`, edits the payload and puts a kind back.
+- Two post-order walks exist, and their orders differ (`check/visit.blood`): passes number what they make in visiting order, so the
   order shows in the result.
 
 More limits, each with a repro that was run:

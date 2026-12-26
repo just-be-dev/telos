@@ -1,5 +1,4 @@
-/// Every layout decision of `telos fmt` (port of tools/formatter.telos, a Telos program Rust runs in its own
-/// runtime): from the parser's lossless tokens (syntax/layout.blood) to text.
+/// Every layout decision of `telos fmt` (a port of tools/formatter.telos): from the parser's lossless tokens (syntax/layout.blood) to text.
 ///
 /// Existing line breaks are kept. New ones appear only inside the braces of a body that is not on one line, and
 /// before the first alternative of a list that has several lines. Strings and comments are never looked into.
@@ -92,7 +91,7 @@ fn tight(left: syntax.LayoutToken, right: syntax.LayoutToken) -> bool {
     left.text == "." || after_open || left.text == "{" && right.text == "}"
 }
 
-/// Whether a token that starts a line continues the declaration's signature, or the expression above it.
+/// Whether a token that starts a line continues the declaration's signature.
 fn is_signature(t: syntax.LayoutToken) -> bool { t.text == "requires" || t.text == "->" }
 
 /// Whether `t` continues what is above it wherever it starts a line.

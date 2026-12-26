@@ -1,5 +1,4 @@
-/// The `File` capability and the traversal prelude (port of crates/telos-syntax/src/library.rs and
-/// the names of crates/telos-ir/src/library.rs).
+/// The `File` capability and the traversal prelude.
 ///
 /// `link` lowers each `File.open(path, use)` call after parsing and adds the library declarations when
 /// a program uses it; `link_iterate` adds the traversal prelude `for` loops use.
@@ -406,7 +405,7 @@ pub fn link_iterate(mut program: ast.Program) -> Vec<str> {
     added
 }
 
-/// The two arguments of `File.open(path, use)`, or `.None` for another expression.
+/// Whether `e` is `File.open(path, use)`, with neither left to a pipe.
 fn is_file_open(e: ast.Expr) -> bool {
     if e.kind is .Call { callee, args, .. } {
         if callee.view().kind is .Member { object, name } {
@@ -454,7 +453,8 @@ fn annotate_use(mut used: ast.Expr) {
     }
 }
 
-/// Lower `e` if it is `File.open(path, use)`; the Rust documentation shows the result.
+/// Lower `e` if it is `File.open(path, use)`: a block that calls `#bracket` with what opens the file, what closes it and
+/// what calls `use` with a capability of the file.
 fn lower(mut e: ast.Expr) -> bool {
     if !is_file_open(e) { return false }
     let at = e.span
