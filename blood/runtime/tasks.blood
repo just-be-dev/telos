@@ -65,6 +65,10 @@ fn switch_task(mut m: Machine) -> bool fails { Trap } {
     m.depth = m.sched.tasks[id].fiber.depth
     m.ctx = m.sched.tasks[id].fiber.ctx
     m.prompt = m.sched.tasks[id].fiber.prompt
+    // The task goes on from here, and a collection would keep what only this stack still holds.
+    m.sched.tasks[id].fiber.k = 0
+    m.sched.tasks[id].fiber.ctx = 0
+    m.sched.tasks[id].fiber.prompt = 0
     m.mode = m.sched.tasks[id].fiber.mode
     m.val = UNIT
     m.pending = m.sched.tasks[id].fiber.pending
