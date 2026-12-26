@@ -1,0 +1,39 @@
+// A to-do list that the model keeps. It needs nothing from the host.
+import agent {Agent, change, keep, kept, tools}
+import std/codec {DecodeError}
+import std/json {Json}
+import std/protocol {Protocol}
+
+pub effect Todo =
+    | Plan(item: String) -> ()
+
+type Items = List<String>
+
+pub fn todo<A, R>(body: fn() -> A requires { Agent, R }) {
+    keep("todo", 1, [], unknown)
+    body()
+        <- tools(Protocol<Todo>.request) given {
+            impl Agent {
+                ..Agent
+                Instructions => {
+                    let items: Items = kept("todo")
+                    [..Agent.Instructions, { name: "The to-do list", text: listing(items) }]
+                }
+            },
+            impl Todo {
+                Plan(item) => change("todo", fn(items: Items) { [..items, item] })
+            },
+        }
+}
+
+fn listing(items: Items) -> String {
+    mut text = "To do:"
+    for item in items {
+        text = "{text}\n- {item}"
+    }
+    text
+}
+
+fn unknown(version: Int, state: Json) -> Result<Items, DecodeError> {
+    DecodeError("there was no version {version}")
+}

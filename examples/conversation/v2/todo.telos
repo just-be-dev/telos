@@ -1,0 +1,64 @@
+// The to-do list, a version later: an item can be done now. It takes over the list of version 1.
+import agent {Agent, change, keep, kept, tools}
+import std/codec {Codec, DecodeError}
+import std/json {Json}
+import std/list
+import std/protocol {Protocol}
+
+pub effect Todo =
+    | Plan(item: String) -> ()
+    | Finish(item: String) -> Bool
+
+type Item = { text: String, done: Bool }
+
+type Items = List<Item>
+
+pub fn todo<A, R>(body: fn() -> A requires { Agent, R }) {
+    keep("todo", 2, [], older)
+    body()
+        <- tools(Protocol<Todo>.request) given {
+            impl Agent {
+                ..Agent
+                Instructions => {
+                    let items: Items = kept("todo")
+                    [..Agent.Instructions, { name: "The to-do list", text: listing(items) }]
+                }
+            },
+            impl Todo {
+                Plan(item) => change("todo", fn(items: Items) { [..items, { text: item, done: false }] })
+                Finish(item) => {
+                    let known = named(kept("todo"), item)
+                    change("todo", fn(items: Items) { finished(items, item) })
+                    known
+                }
+            },
+        }
+}
+
+fn named(items: Items, text: String) -> Bool {
+    for item in items {
+        item.text == text ? return true
+    }
+    false
+}
+
+fn finished(items: Items, text: String) -> Items {
+    list.map(items, fn(item: Item) {
+        { ..item, done: item.done || item.text == text }
+    })
+}
+
+fn listing(items: Items) -> String {
+    mut text = "To do:"
+    for item in items {
+        let mark = item.done ? "x" ?? " "
+        text = "{text}\n- [{mark}] {item.text}"
+    }
+    text
+}
+
+// Version 1 was a list of texts.
+fn older(version: Int, state: Json) -> Result<Items, DecodeError> {
+    let texts: List<String> = Codec.decode(state)!
+    Ok(list.map(texts, fn(text: String) { { text, done: false } }))
+}

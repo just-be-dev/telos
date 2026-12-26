@@ -140,7 +140,7 @@ const untouched = () => {
 };
 
 for (const [label, call, reason] of [
-  ["hidden", use("r", "Run", { path: "file" }), "unknown operation Run"],
+  ["hidden", use("r", "Run", { path: "file" }), "There is no tool Run."],
   ["extra", use("r", "Read", { path: "file", other: null }), "unexpected field"],
 ]) {
   test(`refuse ${label} before dispatch, and tell the model why`, async () => {
