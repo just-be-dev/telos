@@ -17,10 +17,10 @@ const tokenize = (text: string) => TextMate.use((tm) => tm.tokenize(text));
 const scopesOf = (token: Token): Array<string> =>
   token.scopes.filter((s) => s !== SCOPE).map((s) => s.replace(/\.telos$/, ""));
 
-/** The innermost scope of the `nth` token whose text is `text` (spaces trimmed). */
-const scopeOf = (text: string, needle: string, nth = 0) =>
+/** The innermost scope of the first token whose text is `needle` (spaces trimmed). */
+const scopeOf = (text: string, needle: string) =>
   Effect.map(tokenize(text), (result) => {
-    const found = result.tokens.filter((t) => t.text.trim() === needle)[nth];
+    const found = result.tokens.find((t) => t.text.trim() === needle);
     if (found === undefined) return `<no token ${JSON.stringify(needle)}>`;
     return scopesOf(found).at(-1) ?? "<root>";
   });

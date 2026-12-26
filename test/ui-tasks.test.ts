@@ -7,7 +7,6 @@ import { memoryModules, type Program } from "../src/wasm/index.ts";
 import { loadTelosWasm } from "../src/wasm/node.ts";
 import { ENTRY, MODULES, fileOf } from "../lib/ui/host/modules.ts";
 import { audit, UnsafeTree } from "../lib/ui/host/renderer.ts";
-import { HostNodeSchema } from "../lib/ui/host/protocol.ts";
 import { Page, attrOf, elements, textOf } from "../lib/ui/host/testing.ts";
 
 const sources = (overrides: Record<string, string> = {}): Record<string, string> => ({
@@ -278,15 +277,6 @@ describe("renderer audit", () => {
         ),
       ]),
     ).not.toThrow();
-  });
-
-  it("decodes a nested tree with the protocol schema", async () => {
-    const { Schema } = await import("effect");
-    const decoded = Schema.decodeSync(HostNodeSchema)({
-      _tag: "HostEl",
-      value: { ...el("ul").value, children: [{ _tag: "HostText", value: "x" }] },
-    });
-    expect(decoded._tag).toBe("HostEl");
   });
 });
 

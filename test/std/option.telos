@@ -52,18 +52,15 @@ fn test_fallback_evaluation() {
 // The fallback runs only for None: one Counter request, not two.
 // expect: (5, 10, 11)
 fn test_unwrap_or_else_runs_only_for_none() {
-    let present = option.unwrap_or_else(Some(5), fn {
-        Counter.Next
-    }) given Counting(10)
-    let absent = option.unwrap_or_else(None, fn {
-        Counter.Next
-    }) given Counting(10)
-    let after = {
-        option.unwrap_or_else(None, fn {
+    {
+        let present = option.unwrap_or_else(Some(5), fn {
             Counter.Next
         })
-    } given Counting(11)
-    (present, absent, after)
+        let absent = option.unwrap_or_else(None, fn {
+            Counter.Next
+        })
+        (present, absent, Counter.Next)
+    } given Counting(10)
 }
 
 // Generic inference: Int to String, and String to a pair.

@@ -673,8 +673,6 @@ class Worker:
             exchange = json.loads(line)
             op, request, expected = exchange["op"], exchange["request"], exchange["response"]
             if op == "load_artifact": request = "@" + keep_artifact(self.options.keep, bytes.fromhex(request))
-            # The artifact transcript is the runtime-only build's, which has no `contract`.
-            if op == "contract" and "artifact" in path: expected = None
             duel.difference = None
             duel.send(op, request, expected, go_on=True)
             if duel.difference: yield

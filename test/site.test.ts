@@ -14,17 +14,9 @@ const module = new WebAssembly.Module(readWasm());
 const telos = TelosWasm.instantiateSync(module);
 
 const expectVerified = (label: string, source: string) => {
-  if (/^import /m.test(source)) {
-    // `check` takes one source. Loading a module graph refuses what `check` would not verify.
-    const program = telos.loadModulesSync("main.telos", memoryModules({ "main.telos": source }));
-    expect(program.diagnostics, label).toEqual([]);
-    return;
-  }
-  const report = telos.check(source);
-  expect(
-    report.status,
-    `${label}:\n${report.diagnostics.map((d) => d.rendered ?? d.message).join("\n")}`,
-  ).toBe("verified");
+  // Loading refuses what `check` would not verify, and unlike `check` it takes imports.
+  const program = telos.loadModulesSync("main.telos", memoryModules({ "main.telos": source }));
+  expect(program.diagnostics, label).toEqual([]);
 };
 
 describe("landing example", () => {

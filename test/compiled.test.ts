@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -27,6 +27,7 @@ import {
 } from "telos-js/wasm";
 import * as Telos from "telos-js/wasm/effect";
 import { readWasm } from "telos-js/wasm/node";
+import { TELOS } from "../scripts/telos-command.ts";
 
 const SOURCE = `
 error Closed(shop: String)
@@ -183,7 +184,6 @@ fn costs() requires Store {
 }
 `;
 
-const TELOS = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "telos-compiled-"));
 afterAll(() => rmSync(folder, { recursive: true }));
 
@@ -212,13 +212,10 @@ const same = (f: (p: Program) => unknown): unknown => {
   return got;
 };
 
-const reads = (milk: bigint, logged: Array<unknown> = []) => ({
+const reads = (milk: bigint) => ({
   Store: {
     Read: async (key: unknown) => (key === "tea" || key === "a" ? 3n : milk),
-    Log: (text: unknown) => {
-      logged.push(text);
-      return UNIT;
-    },
+    Log: () => UNIT,
   },
 });
 

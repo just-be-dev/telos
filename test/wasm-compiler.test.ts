@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll } from "vitest";
 import { compiled } from "telos-js/compiled";
 import { TelosWasm, TelosWasmError } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
+import { TELOS } from "../scripts/telos-command.ts";
 import { COMPILER, evaluate } from "./support/compiler.ts";
 
 const SOURCE = `import std/list {sort}
@@ -46,11 +46,10 @@ describe("the module that compiles to JavaScript", () => {
   it("writes what `telos compile --js` writes, except which artifact it is", () => {
     const source = join(folder, "app.telos");
     writeFileSync(source, SOURCE);
-    const command = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
     for (const metered of [false, true]) {
       const out = join(folder, "app.js");
       const flags = metered ? ["--metered"] : [];
-      execFileSync(command, ["compile", "--js", ...flags, "--out", out, source]);
+      execFileSync(TELOS, ["compile", "--js", ...flags, "--out", out, source]);
       const written = readFileSync(out, "utf8");
       const nameless = written.replace(/^artifact: "[0-9a-f]{64}",$/m, 'artifact: "",');
       assert.notStrictEqual(nameless, written);

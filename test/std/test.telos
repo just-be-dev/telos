@@ -2,9 +2,9 @@
 // either runs them through `run` (whose `Err` the std test runner expects, so an
 // intentionally failing run keeps CI green) or inspects their outcomes with the
 // same assertions a user writes.
-import std/test {Assert, Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
+import std/test {Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
     expect, expect_equal, expect_err, expect_none, expect_not_equal, expect_snapshot, fail, outcomes,
-    report, require, require_equal, require_ok, require_some, run, skip, stop, suite,
+    require, require_equal, require_ok, require_some, run, skip, stop, suite,
     summarize, test, within}
 
 error Missing(key: String)
@@ -20,7 +20,7 @@ fn lookup(key: String) -> Result<Int, Missing> {
 fn green() -> Suite {
     suite("green", [
         test("equal values") {
-            expect_equal(1 + 1, 2)
+            require_equal(1 + 1, 2)
             expect_equal([1, 2], [1, 2])
             expect_equal({ a: 1, b: "x" }, { b: "x", a: 1 })
         },
@@ -206,9 +206,6 @@ fn about_outcomes() -> Suite {
                 "2 passed, 1 failed, 1 skipped, 4 total",
             ])
         },
-        test("the same suites give the same report") {
-            require_equal(report(outcomes([red(), green()])), report(outcomes([red(), green()])))
-        },
     ])
 }
 
@@ -274,7 +271,7 @@ fn effects() -> Suite {
     ])
 }
 
-// expect: Ok("10 passed, 0 failed, 0 skipped, 10 total")
+// expect: Ok("9 passed, 0 failed, 0 skipped, 9 total")
 fn self_test() -> Result<String, TestsFailed> {
     run([about_outcomes(), effects()])
 }

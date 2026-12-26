@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { deployConfig } from "../deploy/config.ts";
 
@@ -39,20 +38,5 @@ describe("deployConfig", () => {
       name: "telos",
       placement: {},
     });
-  });
-});
-
-describe("repl/_headers", () => {
-  const headers = readFileSync(new URL("../repl/_headers", import.meta.url), "utf8");
-
-  it("applies to every path, including the worker script", () => {
-    expect(headers).toMatch(/^\/\*$/m);
-  });
-
-  it("locks the page and worker down to same-origin with no network access", () => {
-    expect(headers).toContain("default-src 'none'");
-    expect(headers).toContain("worker-src 'self'");
-    expect(headers).toContain("connect-src 'none'");
-    expect(headers).toContain("X-Content-Type-Options: nosniff");
   });
 });

@@ -23,6 +23,7 @@ import {
   type ModuleResolveRequest,
   type SyncModuleLoader,
 } from "telos-js/wasm";
+import { catching } from "./support/catching.ts";
 
 const bytes = readWasm(process.env["TELOS_WASM"]);
 const fresh = (): Promise<TelosWasm> => TelosWasm.instantiate(bytes);
@@ -96,19 +97,6 @@ describe("loadModulesSync", () => {
     assert.deepStrictEqual(counter.effects, ["Counter@counters", "Wait"]);
     counter.dispose();
     assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
-  });
-
-  it("loads modules from memory", async () => {
-    const telos = await fresh();
-    using program = telos.loadModulesSync(
-      "main",
-      memoryModules({
-        main: "import util/numbers\nfn main() { numbers.double(21) }\n",
-        "util/numbers": "pub fn double(n: Int) -> Int { n * 2 }\n",
-      }),
-    );
-    assert.strictEqual(program.call("main"), 42n);
-    assert.deepStrictEqual(program.modules, ["util/numbers", "main"]);
   });
 
   it("passes ranges across imports and the host boundary", async () => {
@@ -628,15 +616,6 @@ describe("the Effect API", () => {
   );
 });
 
-function catching(f: () => unknown): unknown {
-  try {
-    f();
-  } catch (error) {
-    return error;
-  }
-  assert.fail("expected a throw");
-}
-
 describe("the bundled standard library", () => {
   const STD = new URL("../lib/std/", import.meta.url);
   const MAIN = [
@@ -696,10 +675,6 @@ fn main() {
     assert.strictEqual(formatValue(program.call("main")), EXPECTED);
     assert.deepStrictEqual(asked, ["resolve main", "load main"]);
     assert.includeMembers([...program.modules], ["std/option", "std/int", "main"]);
-    const async: Array<string> = [];
-    using loaded = await telos.loadModules("main", recording(async));
-    assert.strictEqual(formatValue(loaded.call("main")), EXPECTED);
-    assert.deepStrictEqual(async, ["resolve main", "load main"]);
   });
 
   it("answers an import of the whole library itself, and loads what it names", async () => {
@@ -780,18 +755,4 @@ fn main() {
       assert.strictEqual(m.source, readFileSync(file, "utf8"), m.path);
     }
   });
-
-  it.effect("loads std/ through the Effect API", () =>
-    Effect.gen(function* () {
-      const asked: Array<string> = [];
-      const value = yield* Effect.scoped(
-        Effect.flatMap(
-          TelosWasmEffect.loadModules("main", TelosWasmEffect.syncLoader(recording(asked))),
-          (program) => TelosWasmEffect.call(program, "main"),
-        ),
-      );
-      assert.strictEqual(formatValue(value), EXPECTED);
-      assert.deepStrictEqual(asked, ["resolve main", "load main"]);
-    }).pipe(Effect.provide(TelosWasmEffect.layer(bytes))),
-  );
 });

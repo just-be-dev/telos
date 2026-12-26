@@ -21,9 +21,9 @@ import {
 import { availableParallelism, cpus, loadavg, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { TELOS } from "./telos-command.ts";
 
 const ROOT = join(import.meta.dirname, "..");
-const TELOS = join(ROOT, "blood/out/telos");
 const BENCH = join(ROOT, "blood/out/telos-bench");
 /** One benchmark at a time on this machine, in any checkout; bench-lua.ts takes it too. */
 const LOCK = join(tmpdir(), "telos-bench.lock");

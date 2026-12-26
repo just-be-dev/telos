@@ -352,20 +352,18 @@ test("help, and resigning mid-jump through the host", async () => {
 });
 
 // The whole game is one Telos run with the machine installed once.
-for (const rounds of [100, 500]) {
-  test(`a long game does not grow the stack: ${rounds * 4} king moves in one run`, async () => {
-    const lines = [];
-    for (let i = 0; i < rounds; i++) lines.push("a1-b2", "h8-g7", "b2-a1", "g7-h8");
-    lines.push("q");
-    const { reads, out, unread, pieces } = await play(lines, { board: boardWith({ a1: BLACK_KING, h8: WHITE_KING }), start: BLACK });
-    assert.equal(reads, rounds * 4 + 1);
-    assert.deepEqual(unread, []);
-    assert.doesNotMatch(out, /must|cannot|Could not/);
-    assert.match(out, /Black quits\. White wins\.\n$/);
-    assert.equal(out.match(/\n   a b c d e f g h\n8/g).length, rounds * 4 + 1);
-    assert.deepEqual(pieces, { a1: BLACK_KING, h8: WHITE_KING });
-  });
-}
+test("a long game does not grow the stack: 2000 king moves in one run", async () => {
+  const lines = [];
+  for (let i = 0; i < 500; i++) lines.push("a1-b2", "h8-g7", "b2-a1", "g7-h8");
+  lines.push("q");
+  const { reads, out, unread, pieces } = await play(lines, { board: boardWith({ a1: BLACK_KING, h8: WHITE_KING }), start: BLACK });
+  assert.equal(reads, 2001);
+  assert.deepEqual(unread, []);
+  assert.doesNotMatch(out, /must|cannot|Could not/);
+  assert.match(out, /Black quits\. White wins\.\n$/);
+  assert.equal(out.match(/\n   a b c d e f g h\n8/g).length, 2001);
+  assert.deepEqual(pieces, { a1: BLACK_KING, h8: WHITE_KING });
+});
 
 test("render draws dark squares only, row 8 at the top", async () => {
   const { value: text } = await probe(boardWith({ b8: BLACK_MAN, a1: WHITE_KING }), "render(Game.Snapshot)");

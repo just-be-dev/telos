@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { afterAll } from "vitest";
 import {
   decodeDurable,
@@ -29,6 +29,7 @@ import { FolderStore } from "telos-js/journal/node";
 import { quoted } from "../src/journal/codec.ts";
 import { err, formatValue, ok, TelosWasm, UNIT, type TracedSpan } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
+import { TELOS } from "../scripts/telos-command.ts";
 
 const SOURCE = `
 error Declined(reason: String)
@@ -66,7 +67,6 @@ fn half(n: Int) requires Prices {
 }
 `;
 
-const TELOS = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), "telos-journal-"));
 afterAll(() => rmSync(folder, { recursive: true }));
 const at = (name: string): string => join(folder, name);

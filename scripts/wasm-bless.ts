@@ -21,7 +21,6 @@ const fixtures = [
 for (const { file, module } of fixtures) {
   const path = fileURLToPath(new URL(`../test/fixtures/wasm/${file}`, import.meta.url));
   const compiled = new WebAssembly.Module(readFileSync(module));
-  const operations = new Set(WebAssembly.Module.exports(compiled).map((e) => e.name));
   const telos = TelosWasm.instantiateSync(compiled);
   let changed = 0;
   const refused: Array<string> = [];
@@ -30,8 +29,6 @@ for (const { file, module } of fixtures) {
     .filter((line) => line.length > 0)
     .map((line, i) => {
       const { op, request, response }: Exchange = JSON.parse(line);
-      // What a module without the operation answers natively; the tests skip it too.
-      if (!operations.has(`telos_${op}`)) return line;
       // An artifact is recorded in hex.
       const sent = op === "load_artifact" ? Uint8Array.from(Buffer.from(request, "hex")) : request;
       const actual = telos.raw(op, sent);

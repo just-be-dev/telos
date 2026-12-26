@@ -36,16 +36,20 @@ describe("static checker: Effect API and CLI", () => {
     Effect.gen(function* () {
       const r = yield* Check.check(`fn f() { 1 + "a" }`);
       assert.strictEqual(r.status, "rejected");
-      assert.strictEqual(r.diagnostics[0]?.line, 1);
-      assert.strictEqual(r.diagnostics[0]?.code, "type-mismatch");
+      const [first] = r.diagnostics;
+      assert.strictEqual(
+        first && Check.formatDiagnostic(first, "x.telos"),
+        "x.telos:1:14: error[type-mismatch]: + operand: expected Int, found String",
+      );
       assert.strictEqual((yield* Check.check(RECEIVER_LATER)).status, "incomplete");
     }).pipe(Effect.provide(Check.layerDefault)),
   );
 
   it.effect("check fails with TelosSyntaxError on unparsable input", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(Check.check(`fn (`));
+      const error = yield* Effect.flip(Check.check("fn main( {"));
       assert.strictEqual(error._tag, "TelosSyntaxError");
+      assert.deepStrictEqual(error.loc, { line: 1, col: 11 });
     }).pipe(Effect.provide(Check.layerDefault)),
   );
 
@@ -99,13 +103,14 @@ describe("static checker: Effect API and CLI", () => {
         yield* quiet(
           Effect.suspend(() => {
             console.log = (line: string) => void lines.push(line);
-            return cli([hostile]);
+            return cli([hostile, `${dir}atm.telos`]);
           }),
         );
         const shown = join(tmp, "a␛[2J.telos");
         assert.deepStrictEqual(lines, [
           `${shown}:1:13: error[syntax]: Unexpected character '␇'`,
           `${shown}: rejected`,
+          `${dir}atm.telos: verified`,
         ]);
         // Imports come from the script's folder and the standard library.
         assert.strictEqual(yield* quiet(cli([`${dir}modules/counter/main.telos`])), 0);

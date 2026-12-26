@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -18,6 +18,7 @@ import { compiled } from "telos-js/compiled";
 import { TelosWasm, UNIT, type Program } from "telos-js/wasm";
 import * as Telos from "telos-js/wasm/effect";
 import { readWasm } from "telos-js/wasm/node";
+import { TELOS } from "../scripts/telos-command.ts";
 
 const SOURCE = `
 effect Net = | Ask(what: String) -> Unit
@@ -63,8 +64,7 @@ const folder = mkdtempSync(join(tmpdir(), "telos-bracket-"));
 afterAll(() => rmSync(folder, { recursive: true }));
 const [source, out] = [join(folder, "app.telos"), join(folder, "app.mjs")];
 writeFileSync(source, SOURCE);
-const telos = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
-execFileSync(telos, ["compile", "--js", "--out", out, source]);
+execFileSync(TELOS, ["compile", "--js", "--out", out, source]);
 const module = await import(pathToFileURL(out).href);
 const wasm = (await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]))).load(SOURCE);
 
