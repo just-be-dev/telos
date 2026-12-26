@@ -1,9 +1,7 @@
 /// The run's heap: tagged 64-bit words in one growable buffer, collected by copying.
 ///
-/// The Rust shares immutable values with `Rc` and keeps only scopes in a traced heap.
-/// Blood has no unsynchronised reference count, so everything a run makes (values,
-/// scopes, frames, installations, continuations) is an object in this heap and is named
-/// by a plain `u64` word. See NOTES-runtime.md, "Values".
+/// Everything a run makes (values, scopes, frames, installations, continuations) is an object in
+/// this heap and is named by a plain `u64` word. See NOTES-runtime.md, "Values".
 ///
 /// Word tags (low three bits):
 ///   0  a small `Int` (61 bits, shifted left by three) or a raw field of an object

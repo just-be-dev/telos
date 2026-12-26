@@ -1,11 +1,9 @@
-/// Effects, operations, implementations, `given` and one-shot continuations (port of the
-/// running half of handlers.rs).
+/// Effects, operations, implementations, `given` and one-shot continuations.
 ///
-/// `body with impl(args)` runs the impl's setup, then pushes `F_OWNER | F_PROMPT` and runs
+/// `body given impl(args)` runs the impl's setup, then pushes `F_OWNER | F_PROMPT` and runs
 /// the body above them. A request finds its installation's prompt through the chain of
 /// prompts (`Machine.prompt`), and an `O_KONT` takes the frames from the prompt to the top by
-/// their two ends. The Rust ends an installation when its `Owner` is dropped; here every path
-/// that drops frames says so (`drop_top`, `drop_kont`).
+/// their two ends. Every path that drops frames ends the installations in them (`drop_top`, `drop_kont`).
 namespace rt
 
 // O_INST: aux the definition; [env, context outside, active, state, forward]
@@ -79,8 +77,7 @@ fn resolve_link(m: Machine, name: u64) -> u64 {
     0
 }
 
-/// The installation a link stands for, or 0. The Rust holds a recursive one weakly, so it is
-/// gone once its owner ended; here it is then inactive.
+/// The installation a link stands for, or 0. A recursive one counts as gone once it is inactive.
 fn link_installation(m: Machine, l: u64) -> u64 {
     if l == 0 { return 0 }
     if at(m, l, L_REC) == 0 { return at(m, l, L_INST) }
@@ -910,7 +907,7 @@ fn resume_kont(mut m: Machine, cell: u64, site: u64, capture: bool) fails { Trap
     put(mut m, cell, 1, 0)
     // The resumed body's value returns here, to the `resume(v)` call; or, when that call ends
     // its own clause, past the clause, so a handler that resumes in tail position runs in
-    // constant stack (`tail_resume`, on in the default engine).
+    // constant stack.
     let ctx = m.ctx
     let after = capture
     let f = m.k

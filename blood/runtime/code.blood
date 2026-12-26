@@ -1,8 +1,5 @@
-/// The lowered program (port of ir.rs): nodes, patterns, statements and functions as
-/// records in one `Vec<u32>`, named by the index of their first word.
-///
-/// The Rust table holds enums that own boxes, and evaluation borrows them (`Rc<Code>`)
-/// while it changes the machine. In Blood a view of `m.code` blocks every call taking
+/// The lowered program: nodes, patterns, statements and functions as records in one `Vec<u32>`,
+/// named by the index of their first word. A view of `m.code` would block every call taking
 /// `mut m`, so a record is flat words read by copy.
 ///
 /// A node is `[op, span start, span end, operands...]`; the operands are listed below.

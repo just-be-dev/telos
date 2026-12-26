@@ -1,13 +1,9 @@
-/// Deterministic scheduling for structured concurrency (port of scheduler/mod.rs and
-/// path.rs; spec §9.3-§9.5).
+/// Deterministic scheduling for structured concurrency (spec §9.3-§9.5).
 ///
 /// The scheduler decides from logical state and ordered host input alone which task runs
 /// next. The ready queue is FIFO; tasks woken by one event join it in creation order. Every
 /// wait is one decision named by a key, `task << 32 | generation`, which goes stale when the
 /// decision settles, is cancelled or the task waits again.
-///
-/// The Rust is generic over fibers and values; here they are the machine's. Its `Transition`
-/// borrows the scheduler while it stages changes; here it is a value the caller commits.
 namespace rt
 
 pub const NO_TASK: u64 = 0xFFFF_FFFF

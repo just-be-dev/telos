@@ -1,11 +1,11 @@
-/// Values: constructors, equality, comparability and printing (port of value.rs).
+/// Values: constructors, equality, comparability and printing.
 /// Everything walks explicit work lists, so nesting never becomes native recursion.
 namespace rt
 
 pub const FAM_RESULT: u32 = 0
 pub const FAM_OPTION: u32 = 1
 pub const FAM_ERROR: u32 = 2
-/// `Family::Named(n)` is `FAM_NAMED + symbol`.
+/// The family of a declared name is `FAM_NAMED + symbol`.
 pub const FAM_NAMED: u32 = 3
 
 /// A constructor: `Variant` objects name one by its index in `Machine.ctors`, where each
@@ -154,7 +154,7 @@ fn before(m: Machine, a: u64, b: u64) -> bool { a != b && m.syms[a] < m.syms[b] 
 
 // --- equality and comparability ----------------------------------------------------------------
 
-/// Whether `==` and `!=` accept the value (`is_comparable`).
+/// Whether `==` and `!=` accept the value.
 pub fn is_comparable(mut m: Machine, v: u64) -> bool {
     if is_leaf(m, v) { return true }
     let base = m.work.len()
@@ -197,7 +197,7 @@ fn is_leaf(m: Machine, v: u64) -> bool {
     k == O_FLOAT || k == O_RANGE
 }
 
-/// Structural equality of comparable values (`values_equal`).
+/// Structural equality of comparable values.
 pub fn values_equal(mut m: Machine, a0: u64, b0: u64) -> bool {
     let base = m.work.len()
     m.work.push(a0)
@@ -296,7 +296,7 @@ pub fn source_name(name: str) -> str {
     name[from..end].clone()
 }
 
-/// Rust's `{:?}` of an `f64`: the shortest round-trip digits, with a fraction or exponent.
+/// `x` in the shortest digits that read back as it, with a fraction or exponent.
 pub fn show_float(x: f64) -> str {
     if x.is_nan() { return "NaN" }
     if x.is_infinite() { return if x > 0.0 { "inf" } else { "-inf" } }
@@ -307,7 +307,7 @@ pub fn show_float(x: f64) -> str {
 }
 
 /// Whether |x| is exactly halfway between `d` and its successor, `d` being digits with the
-/// decimal point after `before` of them. Rust then rounds up and Blood's std to even.
+/// decimal point after `before` of them. Telos then rounds up and Blood's std to even.
 fn is_tie(x: f64, d: str, before: i64) -> bool {
     // The decimal `d5` times 10^p against m * 2^e.
     let p = before - d.len().to_i64() - 1
@@ -326,8 +326,7 @@ fn is_tie(x: f64, d: str, before: i64) -> bool {
     a == b
 }
 
-/// Lay out the digits and exponent of a decimal number as Rust's `Debug` does: plain between
-/// 1e-4 and 1e16, else `d.ddde±x`.
+/// Lay out the digits and exponent of a decimal number: plain between 1e-4 and 1e16, else `d.ddde±x`.
 fn float_digits(text: str, x: f64) -> str {
     let mant: str = ""
     let exp: i64 = 0
@@ -392,7 +391,7 @@ enum Piece {
     Label(u64)
 }
 
-/// The reference's `formatValue`.
+/// `v` as text.
 pub fn show_value(m: Machine, v: u64) -> str {
     let out: str = ""
     push_value(m, mut out, v)
