@@ -173,7 +173,27 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             e.writes.push(a)
         }
         I_RESUMPTION => if c != 1 { e.writes.push(a) }
-        I_INSTALLED | I_LEAVE | I_NO_MATCH | I_NO_CLAUSE | I_NO_COMPLETION | I_UNKNOWN | I_IMMUTABLE | I_NO_ROW => {
+        I_INSTALLED => {
+            e.reads.push(a)
+            if c == 1 { e.reads.push(b) }
+            e.next.clear()
+        }
+        I_LEAVE => {
+            // The value, and the frame that it leaves for (`around`).
+            e.reads = [a, if c == NO_LABEL { 0 } else { given_depth(m, pc) - b }]
+            e.next.clear()
+        }
+        I_NO_MATCH | I_NO_COMPLETION => {
+            e.reads.push(a)
+            e.next.clear()
+        }
+        I_NO_CLAUSE => {
+            // The arguments of the request. What the setup made and the state come after them.
+            run_of(mut e.reads, 0, (m.units[2 * unit_at(m, pc) + 1] >> 32) - 2)
+            e.next.clear()
+        }
+        I_UNKNOWN | I_IMMUTABLE => e.next.clear()
+        I_NO_ROW => {
             e.all = true
             e.next.clear()
         }
