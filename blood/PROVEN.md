@@ -35,6 +35,11 @@ Nothing here is a proof about every Telos program, and none of it proves that th
   applies (`--apply`).
 - Each test also says how many cases it tried, so it can't pass by trying none.
 
+## Not tested
+
+- What an artifact made by hand does when its program is ill typed. The decoder checks its form, and only the checker checks its types.
+- That the deepest program the parser accepts fits a stack of a given size.
+
 ## Going deeper
 
 A test that takes a seed runs seeds 0 to 7 by default. `--seeds 8:100` runs a hundred more, and each README says how many there are and what they cost.
