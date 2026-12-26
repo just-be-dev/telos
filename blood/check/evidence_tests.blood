@@ -65,3 +65,24 @@ test "a head matches a request whose own variables stay as they are" {
     // In f, A is one type, so the head covers (a, a) as it stands.
     assert routed("${head}fn f<A>(a: A) requires Show<(A, A)> { Show.Show((a, a)) }\nfn main() { f(1) }\n") == "canonical impl Show#73; canonical impl Show#40"
 }
+
+const WALL: str = "effect Clock = | Now -> Int\nimpl Wall for Clock { Now => 3 }\n"
+
+test "a function can require an effect of an implementation" {
+    let text = "${WALL}effect Make<T> = | Give -> T\n"
+    assert verdict("${text}impl Mk for Make<Impl<Clock>> { Give => Wall }\nfn one() -> Int requires Make<Impl<Clock>> { let c: Impl<Clock> = Make.Give\n Clock.Now given c }\nfn main() -> Int requires {} { one() given Mk }\n").ends_with("; verified")
+    let made = "type Pair<T> = { made: Impl<Int, Clock>, at: T }\nimpl At(n: Int) for Clock { Now => n }\nimpl Mk for Make<Pair<Int>> { Give => { made: At, at: 2 } }\n"
+    assert verdict("$text${made}fn one() -> Int requires Make<Pair<Int>> { let p: Pair<Int> = Make.Give\n Clock.Now given p.made(p.at) }\nfn main() -> Int requires {} { one() given Mk }\n").ends_with("; verified")
+    assert verdict("${text}fn one() requires Make<Impl<Clock>> { let c: Impl<Int, Clock> = Make.Give\n c }\n").contains("expected Impl<Int, Clock>, found Impl<Clock>")
+}
+
+test "what an implementation needs is kept where a key holds it" {
+    let text = "${WALL}effect Log = | Say -> Int\nimpl Loud for Clock requires Log { Now => Log.Say }\neffect Taker<T> = | Run(c: T) -> Int\nimpl Runs for Taker<Impl<Clock>> { Run(c) => Clock.Now given c }\n"
+    for body in ["Taker.Run(a) + Taker.Run(b)", "{ let f = fn { Taker.Run(b) }\n f() }"] { for clause in ["", " requires Taker<Impl<Clock>>"] {
+        let f = "fn both(a: Impl<Clock>, b: Impl<Clock>) -> Int$clause { $body }\n"
+        assert verdict("$text${f}fn main() -> Int requires {} { both(Wall, Wall) given Runs }\n").ends_with("; verified")
+        assert verdict("$text${f}fn main() -> Int requires {} { both(Wall, Loud) given Runs }\n").contains("main needs Log")
+    } }
+    // An implementation without a name can't say that it needs what its argument does.
+    assert verdict("${text}impl Taker<Impl<Clock>> { Run(c) => Clock.Now given c }\nfn main() -> Int requires {} { Taker.Run(Loud) }\n").contains("main needs Taker")
+}

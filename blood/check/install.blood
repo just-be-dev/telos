@@ -29,6 +29,7 @@ struct Installer {
     captures: Map<core.Span, Vec<EvidenceCapture>>
     /// The name bound to each captured evidence.
     sources: Vec<EvidenceSource>
+    projections: Map<core.Span, Vec<Projection>>
     temps: u64
     /// The operators that ask an implementation, the implementations that they can call, and the functions made for
     /// that (operators.blood).
@@ -52,8 +53,8 @@ fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
 
 fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
     let wraps = elaboration.canonical
-    if wraps.is_empty() && elaboration.operators.is_empty() { return }
-    let x = Installer { layers: Map.new(), adapters: Map.new(), cell_reads: elaboration.cell_reads.clone(), captures: Map.new(), sources: [], temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
+    if wraps.is_empty() && elaboration.operators.is_empty() && elaboration.projections.is_empty() { return }
+    let x = Installer { layers: Map.new(), adapters: Map.new(), cell_reads: elaboration.cell_reads.clone(), captures: Map.new(), sources: [], projections: elaboration.projections.clone(), temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
     if !x.asked.is_empty() { x.plain = plain_impls(program) }
     for w in wraps {
         if w.layers[0] is .Adapter { arity, mapping } {
@@ -77,6 +78,7 @@ fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
                 let d = move moved
                 walk_stmts(mut d.body.stmts) { e => x.wrap(mut e) }
                 x.capture_at_start(mut d.body)
+                x.project(mut d.body)
                 .Fn(move d)
             }
             .Impl(moved) => {
@@ -126,6 +128,16 @@ fn Installer.capture_at_start(x: Installer, mut b: ast.Block) {
     b.stmts = move stmts
 }
 
+/// Run a body with what answers the provider given, for the interface only, for each interface that a larger one answers.
+fn Installer.project(x: Installer, mut b: ast.Block) {
+    let at = core.Span.empty(b.span.start)
+    for p in x.projections.lookup(b.span) ?? [] {
+        let inner = ast.Block { stmts: std.mem.replace(mut b.stmts, []), span: b.span }
+        let given = ast.With { body: syntax.node(.Block(move inner), b.span), implementation: syntax.node(.Incoming { effect: syntax.ident(p.provider, at), slot: 0 }, at), alias: .None, with_span: at, only: .Some(p.interface.clone()) }
+        b.stmts.push(ast.Stmt { kind: .Expr(syntax.node(.With(Box.new(move given)), b.span)), span: b.span })
+    }
+}
+
 /// `body` as a block that starts with the captures at `entry`.
 fn Installer.surround(x: Installer, mut body: ast.Expr, entry: core.Span) {
     let at = body.span
@@ -157,6 +169,7 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
         let held = move boxed
         let l = held.take()
         x.capture_at_start(mut l.body)
+        x.project(mut l.body)
         held.set(move l)
         e.kind = .Lambda(move held)
     } }

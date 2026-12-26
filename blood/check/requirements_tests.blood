@@ -51,3 +51,26 @@ test "copies keep internal edges" {
     assert shown(r.effects(r2)) == "Counter"
     assert r.raw(result).is_empty()
 }
+
+test "a requirement answers the interfaces that it includes" {
+    let text = "effect Look = | Peek -> Int\neffect Depot = | ..Look | Drop -> Int\neffect Shelf = | ..Look | Put -> Int\nfn peek() { Look.Peek }\n"
+    for body in ["Look.Peek", "peek()", "{ let f = fn { peek() }\n f() }"] {
+        assert verdict("${text}fn f() -> Int requires Depot { $body }\n").ends_with("; verified")
+        assert verdict("${text}fn f() -> Int { let g = fn(n: Int) -> Int requires Depot { $body }\n g(1) }\n").ends_with("; verified")
+        // Either of two could answer, and a row variable can bring the interface itself.
+        for other in ["{ Depot, Shelf }", "{ Depot, ..R }"] { assert verdict("${text}fn f<R>(g: fn() -> Int requires R) -> Int requires $other { $body }\n").contains("f needs Look") }
+        assert verdict("${text}fn f() -> Int requires Look { Depot.Drop }\n").contains("f needs Depot")
+    }
+    // Of what a caller gives it too.
+    assert verdict("${text}fn f(g: fn() -> Int) -> Int requires Depot { g() }\nimpl Box for Depot { Peek => 1\n Drop => 2 }\nfn main() -> Int requires {} { f(fn { Look.Peek }) given Box }\n").ends_with("; verified")
+}
+
+test "a closure can require a row variable of the function around it" {
+    let text = "effect Log = | Say -> Int\n"
+    for clause in ["R", "{ R }", "{ ..R }"] {
+        let f = "fn twice<R>(f: fn() -> Int requires R) -> Int requires R { let both = fn(n: Int) -> Int requires $clause { f() + n }\n both(1) }\n"
+        assert verdict("$text${f}fn main() -> Int requires {} { twice(fn { 4 }) }\n").ends_with("; verified")
+        assert verdict("$text${f}fn main() -> Int requires {} { twice(fn { Log.Say }) }\n").contains("main needs Log")
+        assert verdict("$text${f.replace("f() + n", "f() + Log.Say")}").contains("This closure needs Log")
+    }
+}

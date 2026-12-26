@@ -1,0 +1,77 @@
+// A body that requires an interface can ask the interfaces that it includes. What answers the large one answers them too, not a
+// nearer installation of the small one (spec 5.6.5).
+error Gone
+
+effect Look =
+    | Peek(key: String) -> String
+
+effect Depot =
+    | ..Look
+    | Drop(key: String) -> Unit
+
+impl Shelf(tag: String) for Depot {
+    Peek(key) => "{tag}{key}"
+    Drop(_) => ()
+}
+
+impl Other for Look {
+    Peek(key) => "other {key}"
+}
+
+fn peek(key: String) {
+    Look.Peek(key)
+}
+
+fn call(f) {
+    f()
+}
+
+fn direct() -> List<String> requires Depot {
+    let named = fn(key: String) -> String requires Depot { Look.Peek(key) }
+    [Look.Peek("a"), peek("b"), call(fn { Look.Peek("c") }), named("d"), Look.Peek("e") given Other]
+}
+
+fn callback(f: fn() -> String) -> String requires Depot {
+    f()
+}
+
+fn both() -> String requires { Depot, Look } {
+    Look.Peek("a")
+}
+
+// Its results are completed as they are elsewhere.
+fn find(n: Int) -> Result<String?, Gone> requires Depot {
+    match n {
+        0 => Gone
+        1 => None
+        2 => { return peek("two") }
+        _ => peek("more")
+    }
+}
+
+fn found() -> List<Result<String?, Gone>> requires Depot {
+    [(find(0)), (find(1)), (find(2)), (find(3))]
+}
+
+// expect: (["!a", "!b", "!c", "!d", "other e"], "!f", "other a", [Err(Gone), Ok(None), Ok(Some("!two")), Ok(Some("!more"))])
+fn test_included() {
+    ({ (direct(), callback(fn { Look.Peek("f") }), both(), found()) } given Other) given Shelf("!")
+}
+
+// A live reference to the large one answers the small one, also when the host has it.
+fn through(shelf: Depot) -> String {
+    {
+        let a = Look.Peek("a") given shelf
+        let b = Look.Peek("b")
+        "{a}, {b}"
+    } given Other
+}
+
+fn on_host() -> String requires shelf: Depot {
+    through(shelf)
+}
+
+// expect: "!a, other b"
+fn test_reference() {
+    on_host() given Shelf("!")
+}

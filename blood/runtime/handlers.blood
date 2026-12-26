@@ -16,7 +16,7 @@ const IN_STATE: u64 = 3
 /// An actor's forwarding capability (§9.4): its call mailbox + 1, else 0.
 const IN_FORWARD: u64 = 4
 const IN_WORDS: u64 = 5
-// O_CTX: [installation or 0, only (symbol + 1) or 0, parent, recursive name or 0, cell]
+// O_CTX: [installation or 0, only (symbol + 1) or 0, parent, recursive name or 0, its cell; else the host's effect or 0]
 const L_INST: u64 = 0
 const L_ONLY: u64 = 1
 const L_PARENT: u64 = 2
@@ -94,7 +94,9 @@ fn capture_evidence(m: Machine, name: u64) -> u64 {
     if l == 0 { return HOLE }
     if at(m, l, L_REC) != 0 { return at(m, l, L_CELL) }
     let i = at(m, l, L_INST)
-    if i == 0 { HOLE } else { i }
+    if i != 0 { return i }
+    let host = at(m, l, L_CELL)
+    if host == 0 { HOLE } else { host }
 }
 
 fn resolve_deferred(mut m: Machine, v: u64) -> u64 fails { Trap } {
@@ -108,10 +110,10 @@ fn resolve_deferred(mut m: Machine, v: u64) -> u64 fails { Trap } {
 
 fn optional_sym(mut m: Machine, name: Option<str>) -> u64 { if name is .Some(n) { sym(mut m, n) } else { NO_SYM } }
 
-/// `body given implementation as alias`. The implementation is evaluated first.
-fn lower_with(mut m: Machine, mut lw: Lowerer, w: ast.With, span: core.Span) -> u64 {
+/// `body given implementation as alias`. The implementation is evaluated first. `target` is the position of the body.
+fn lower_with(mut m: Machine, mut lw: Lowerer, w: ast.With, span: core.Span, target: u64) -> u64 {
     let implementation = lower_expr(mut m, mut lw, w.implementation)
-    let body = lower_expr(mut m, mut lw, w.body)
+    let body = if target == T_NONE { lower_expr(mut m, mut lw, w.body) } else { tail_expr(mut m, mut lw, w.body, target) }
     let alias: u64 = if w.alias is .Some(a) { sym(mut m, a.name) } else { NO_SYM }
     let only = optional_sym(mut m, w.only)
     let id = emit3(mut m, N_WITH, span, body, implementation, alias)
@@ -179,10 +181,15 @@ fn install(mut m: Machine, node: u64, unit: u64, v0: u64) fails { Trap } {
     let outer = m.ctx
     let creator = m.k
     if is_imm(v, IMM_EFFECT) && m.effects[v >> 8].host_only {
-        // An explicit rebinding of a host receiver masks inner defaults.
+        // An explicit rebinding of a host receiver masks inner defaults, also of the interfaces that it includes.
         push1(mut m, F_REBIND, node, outer)
-        let name = if only == NO_SYM { m.effects[v >> 8].name } else { only }
-        m.ctx = alloc_link(mut m, 0, raw(name + 1), outer)
+        let names: Vec<u64> = [if only == NO_SYM { m.effects[v >> 8].name } else { only }]
+        if only == NO_SYM { for x in m.effects[v >> 8].includes { names.push(x) } }
+        for name in names {
+            let l = alloc_link(mut m, 0, raw(name + 1), m.ctx)
+            put(mut m, l, L_CELL, v)
+            m.ctx = l
+        }
         return enter_body(mut m, node, unit, creator, v)
     }
     if is_obj(m, v, O_INST) {
@@ -354,7 +361,14 @@ fn dispatch(mut m: Machine, effect0: u64, op0: u64, target: u64, site: u64, capt
     let op = op0
     let inst = target
     if inst == 0 && !m.effects[effect].host_only {
-        inst = link_installation(m, resolve_link(m, if slot == NO_SYM { m.effects[effect].name } else { slot }))
+        let l = resolve_link(m, if slot == NO_SYM { m.effects[effect].name } else { slot })
+        inst = link_installation(m, l)
+        // The host answers as the interface that it was asked for, which can include this one.
+        if l != 0 && inst == 0 && at(m, l, L_REC) == 0 && at(m, l, L_CELL) != 0 {
+            let host = at(m, l, L_CELL) >> 8
+            op = find_op(m, host, m.effects[effect].ops[op].name) ?? op
+            effect = host
+        }
     }
     if inst == 0 {
         if m.trace.on { m.trace.asked = trace_op(mut m, effect, op, BY_HOST, false) }

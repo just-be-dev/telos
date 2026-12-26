@@ -43,3 +43,10 @@ test "a label arm over a result has the cases Err and Ok" {
 test "a program that hides Ok or Err cannot derive for a result" {
     assert problems("${OVER_CASES}error Err\nfn f(r: Result<Int, Lost>) -> String requires {} { Show.show(r) }\n").contains("error[canonical]: Show cannot be derived for a Result in a program whose own Err hides the case of Result.")
 }
+
+test "`_` infers the errors of a result" {
+    let head = "error Gone\nerror Lost(n: Int)\n"
+    assert verdict("${head}fn f(n: Int) -> Result<Int, _> { match n { 0 => Gone\n 1 => Lost(1)\n _ => f(n - 1)! } }\n") == "f: fn(Int) -> Result<Int, Gone | Lost>; verified"
+    assert verdict("${head}fn f() -> Int { let g = fn(n: Int) -> Result<Int, _> { Gone }\n let r: Result<Int, _> = (g(1))\n match r { Ok(n) => n\n Err(Gone) => 0 } }\n") == "f: fn() -> Int; verified"
+    for decl in ["effect A = | Get -> Result<Int, _>", "type A = Result<Int, _>", "fn f() -> Result<Int, Gone | _> { Gone }"] { assert verdict("$head$decl\n").contains("error[error-type-position]: Name the errors here") }
+}

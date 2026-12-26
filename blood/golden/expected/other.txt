@@ -951,6 +951,99 @@ bindings b8836359fc18 cdfcaa10a086 42f1d978041d
 < {"suspended":{"args":[{"string":"home"}],"effect":"Site","op":"Record"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== blood/programs/included-interface.telos
+parse df86809188fd 7262ec2795bf
+check: verified
+  Other: Other for Look
+  Shelf: Shelf(String) for Depot
+  both: fn() -> String
+  call: fn(fn() -> 'a) -> 'a
+  callback: fn(fn() -> String) -> String
+  direct: fn() -> List<String>
+  find: fn(Int) -> Result<String?, Gone>
+  found: fn() -> List<Result<String?, Gone>>
+  on_host: fn() -> String
+  peek: fn(String) -> String
+  test_included: fn() -> (List<String>, String, String, List<Result<String?, Gone>>)
+  test_reference: fn() -> String
+  through: fn(Depot) -> String
+signatures cca93be50bd1
+format same
+artifact v5 3221 b01e898b7d7f
+contract 136d9c870be9
+bindings 63bfc5000090 069f2b8e201d c8a3bb373ce5
+> {"call":"both","args":[],"grant":["Depot","Look"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Look","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"string":""} \"\"
+> {"call":"both","args":[],"grant":["Depot","Look"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Look","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"direct","args":[],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"suspended":{"args":[{"string":"b"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":"a é\n"}}
+< {"suspended":{"args":[{"string":"c"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":"ab"}}
+< {"suspended":{"args":[{"string":"d"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"list":[{"string":""},{"string":"a é\n"},{"string":"ab"},{"string":""},{"string":"other e"}]} [\"\", \"a é\\n\", \"ab\", \"\", \"other e\"]
+> {"call":"direct","args":[],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Depot","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"find","args":[{"int":"3"}],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"more"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"ok":{"variant":{"family":"Option","fields":[{"string":""}],"tag":"Some"}}} Ok(Some(\"\"))
+> {"call":"find","args":[{"int":"3"}],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"more"}],"effect":"Depot","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"find","args":[{"int":"0"}],"grant":["Depot"]}
+< {"err":{"error":{"fields":[],"name":"Gone"}}} Err(Gone)
+> {"call":"find","args":[{"int":"1"}],"grant":["Depot"]}
+< {"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}} Ok(None)
+> {"call":"found","args":[],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"two"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"suspended":{"args":[{"string":"more"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":"a é\n"}}
+< {"list":[{"err":{"error":{"fields":[],"name":"Gone"}}},{"ok":{"variant":{"family":"Option","fields":[],"tag":"None"}}},{"ok":{"variant":{"family":"Option","fields":[{"string":""}],"tag"... 341 characters e7f92075a000
+> {"call":"found","args":[],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"two"}],"effect":"Depot","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"on_host","args":[],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Depot","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"string":", other b"} \", other b\"
+> {"call":"on_host","args":[],"grant":["Depot"]}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Depot","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"peek","args":[{"string":"ab"}],"grant":["Look"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Look","op":"Peek"}}
+> {"resume":{"string":""}}
+< {"string":""} \"\"
+> {"call":"peek","args":[{"string":"ab"}],"grant":["Look"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Look","op":"Peek"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"peek","args":[{"string":""}],"grant":["Look"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Look","op":"Peek"}}
+> {"resume":{"string":"a é\n"}}
+< {"string":"a é\n"} \"a é\\n\"
+> {"call":"peek","args":[{"string":"a é\n"}],"grant":["Look"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Look","op":"Peek"}}
+> {"resume":{"string":"ab"}}
+< {"string":"ab"} \"ab\"
+> {"call":"test_included","args":[]}
+< {"tuple":[{"list":[{"string":"!a"},{"string":"!b"},{"string":"!c"},{"string":"!d"},{"string":"other e"}]},{"string":"!f"},{"string":"other a"},{"list":[{"err":{"error":{"fields":[],"nam... 563 characters 534244cb35b4
+> {"call":"test_reference","args":[]}
+< {"string":"!a, other b"} \"!a, other b\"
 === blood/programs/installer-that-can-fail.telos
 parse 076aa6a024bf 28018405b788
 check: verified

@@ -137,6 +137,11 @@ A call can resolve a generic requirement to a canonical implementation
 such as `impl Display<Int>` (§5.6). The checker also supports implementation
 expressions, forwarding, projections and interface inclusion (§6.1).
 
+A function or closure that requires an interface can also ask the interfaces that
+it includes (§5.6.5): what answers the larger one answers them. The clause has to list
+an included interface itself when two listed ones include it, beside a row variable,
+when a forked task asks it, when it has type parameters, and on an `impl` or a machine.
+
 A declaration can require several instances of one generic effect. For example,
 `requires { Display<A>, Display<B> }` gives the body two slots. The checker resolves
 the slots at the call and uses scoped bindings to pass the selected handlers.

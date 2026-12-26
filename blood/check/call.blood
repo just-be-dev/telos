@@ -103,6 +103,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             if is_lambda(x) && !any_label(ps) { c.share_types(args, given, ps) }
         }
         c.context = want.clone()
+        if f is .Fn(_, ret, _) { if want is .Some(p) { if c.argument_context(p, ret.view(), hint) is .Some(t) { c.context = .Some(t.clone()) } } }
         if captures_error {
             given.push(.Some(ArgTy { ty: c.expr_in(x, true), at: x.anchor() }))
             continue
@@ -198,12 +199,13 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     }
     let rest: Vec<Ty> = []
     let diverges = false
+    if hint is .Some(h) { c.widen_arguments(given, params, ret, h) }
     let order: Vec<u64> = []
     for late in [false, true] { for i in 0..args.len() { if is_literal_arg(args[i]) == late { order.push(i) } } }
     for i in order {
         if given[i] is .Some(g) {
             if args[i] is .Expr(x) && literal_only(x) {
-                c.context = c.literal_argument(params[i], ret, hint)
+                c.context = c.argument_context(params[i], ret, hint)
                 let t = c.expr(x)
                 let _ = c.unify(TYPE_MISMATCH, g.at, "", t, g.ty)
             }
@@ -238,6 +240,24 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     if ambient is .Some(a) { c.require_at(a.name, a.args, at) }
     if diverges { return .Never }
     c.raise_if_error(ret, at, capture)
+}
+
+/// Decide the type parameters of a union by the wider union that the call is expected to give, where the arguments
+/// don't agree on them: `Pair(Dot(1), Flip(x))` as a union that has the cases of all three (§2.3.4).
+fn Checker.widen_arguments(mut c: Checker, given: Vec<Option<ArgTy>>, params: Vec<Ty>, ret: Ty, hint: Ty) {
+    let .Union(_, args) = c.store.prune(ret) else { return }
+    let wanted = c.payload(hint)
+    if args.is_empty() || !(wanted is .Union(_, _)) || c.arguments_fit(given, params, .None) { return }
+    if c.arguments_fit(given, params, .Some([ret.clone(), wanted.clone()])) { let _ = try c.store.flow(ret, wanted) }
+}
+
+/// Whether the arguments flow into the parameters, once the first type of `result` flows into the second.
+fn Checker.arguments_fit(mut c: Checker, given: Vec<Option<ArgTy>>, params: Vec<Ty>, result: Option<Vec<Ty>>) -> bool {
+    let saved = c.store.trial()
+    let fit = if result is .Some(r) { (try c.store.flow(r[0], r[1])).is_ok() } else { true }
+    for i in 0..given.len() { if fit { if given[i] is .Some(g) { fit = (try c.store.flow(g.ty, params[i])).is_ok() } } }
+    c.store.undo(move saved)
+    fit
 }
 
 /// The requirements of a call whose row is `req`: the tracked ones are sites, the others

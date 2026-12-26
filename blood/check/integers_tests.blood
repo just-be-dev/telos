@@ -54,3 +54,16 @@ test "an effect named like a library type keeps its requests' arguments" {
         assert said.contains("error[capture]: An argument of `Keep` retains a local mutable binding `n`")
     }
 }
+
+test "an expected type decides a literal inside other constructors" {
+    for c in [("Result<UInt8?, Bad>", "Ok(Some(5))"), ("List<UInt8>?", "Some([5])"), ("{ a: Int8 }?", "Some({ a: -1 })"), ("UInt8?", "id(Some(id(3)))"), ("UInt8?", "Some(true ? { 1 } ?? { 2 })")] {
+        assert verdict("error Bad\nfn id<T>(x: T) -> T { x }\nfn f() -> ${c.0} { ${c.1} }\n").ends_with("; verified")
+    }
+    assert verdict("fn f() -> List<UInt8>? { Some([256]) }\n").contains("256 does not fit UInt8")
+}
+
+test "a machine's literals have the types of its state and its reply" {
+    for c in [("Option<Option<UInt16>>", "Int", "(4, Some(7))"), ("Option<Option<Unit>>", "UInt8", "(4, Some(()))"), ("Result<UInt16?, Bad>", "UInt8", "(4, 7)"), ("Unit", "UInt8", "4")] {
+        assert verdict("error Bad\neffect Src = | Pull -> ${c.0}\nmachine One for Src { state = ${c.1}\n initial 0\n n, Pull => ${c.2} }\n").ends_with("; verified")
+    }
+}
