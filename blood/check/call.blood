@@ -20,12 +20,12 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
     if c.conversion(callee, args, at) is .Some(t) { return t.clone() }
     let member = c.task_member(callee)
-    if member == "scope" { return c.task_scope(args, at) }
-    if member == "Fork" { return c.task_fork(args, at) }
+    if member == "scope" { return c.task_scope(args, at, callee.anchor()) }
+    if member == "Fork" { return c.task_fork(args, at, callee.anchor()) }
     if member == syntax.DELEGATE || c.is_scope_member(callee, syntax.DELEGATE) { return c.task_delegate(args, at) }
     if c.is_scope_member(callee, "Fork") {
         if callee.kind is .Member { object, .. } { let _ = c.expr(object.view()) }
-        return c.task_fork(args, at)
+        return c.task_fork(args, at, callee.anchor())
     }
     if c.names_prelude(callee, "actor") { return c.actor(args, at) }
     if c.names_prelude(callee, "bracket") { return c.bracket(args, at) }

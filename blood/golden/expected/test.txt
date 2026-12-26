@@ -1989,7 +1989,7 @@ bindings 56120cb36c3d e00398ab283a 278c643c9c1d
 > {"call":"test_same_names","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"ok":{"int":"3"}},{"int":"1"},{"int":"500"}]} (Some(2), Ok(3), 1, 500)
 === test/std/inbox.telos
-parse 657a09d1793f
+parse 06faef41e20b
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1997,7 +1997,7 @@ check: verified
   inbox.ask: fn(fn(Resolver<'a>) -> 'b) -> Result<'a, Abandoned>
   ask_and_leave: fn() -> Result<'a, Abandoned | Late>
   forgetful: fn(inbox.Inbox<Forgetful>) -> ()
-  impl Iterate#8049: impl Iterate#8049 for Iterate
+  impl Iterate#8057: impl Iterate#8057 for Iterate
   job_queue: fn(inbox.Inbox<JobMsg>) -> ()
   lines: fn(inbox.Inbox<Line>) -> ()
   notes: fn(inbox.Inbox<Note>) -> ()
@@ -2010,9 +2010,9 @@ check: verified
   test_jobs: fn() -> Result<(Result<String, Abandoned>, Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>), Never>
   test_the_next_caller: fn() -> Result<Result<(Result<'a, Abandoned | Late>, Result<String, Abandoned>, Result<Int, Abandoned>), Abandoned>, Never>
   test_two_actors: fn() -> Result<Result<(Result<Int, Abandoned>, Result<Int, Abandoned>), Never>, Never>
-signatures 87cb929173ef
+signatures b19d6cd7d22a
 format same
-artifact v5 12943 0f94f3ca451d
+artifact v5 12944 67a69ff1df90
 contract fbc076ae1018
 bindings refused 3c26544ba3eb refused
 > {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
@@ -2030,7 +2030,7 @@ bindings refused 3c26544ba3eb refused
 > {"call":"test_jobs","args":[]}
 < {"ok":{"tuple":[{"ok":{"string":"resize photo"}},{"ok":{"tuple":[{"ok":{"string":"send mail"}},{"ok":{"string":"make a backup"}}]}}]}} Ok((Ok(\"resize photo\"), Ok((Ok(\"send mail\"), Ok(\"make a backup\")))))
 > {"call":"test_the_next_caller","args":[]}
-< {"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"Late"}}},{"ok":{"string":"resize photo"}},{"ok":{"int":"0"}}]}} Ok((Err(Late), Ok(\"resize photo\"), Ok(0)))
+< {"ok":{"ok":{"tuple":[{"err":{"error":{"fields":[],"name":"Late"}}},{"ok":{"string":"resize photo"}},{"ok":{"int":"0"}}]}}} Ok(Ok((Err(Late), Ok(\"resize photo\"), Ok(0))))
 === test/std/int.telos
 parse b67820e9743e
 check: verified
@@ -3132,7 +3132,7 @@ check: verified
   and 20 imported d774cd0cd803
 signatures cd3ffd54a170
 format same
-artifact v5 8373 8eb537d9798d
+artifact v5 8305 2686e0fb99f3
 contract dadd2ba009ec
 bindings 82826c9b83fb 91ec2949b510 81476cd68896
 > {"call":"page","args":[],"grant":["Api","Wait"]}
