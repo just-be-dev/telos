@@ -3,17 +3,13 @@
 // this module finds the sources, formats them with `telos fmt` and splices the results
 // back, so it can be tested with a fake formatter.
 //
-// Sources, all formatted with the real `telos fmt` (tools/formatter.telos):
+// Sources, all formatted with the real `telos fmt`:
 //
-//   - every .telos file in the repository (tracked or new, not ignored);
+//   - every .telos file in the repository (tracked or new, not ignored) but FIXTURE_ROOTS;
 //   - every ```telos fence in a Markdown file;
 //   - the programs the site and REPL embed in TypeScript: the landing page example
 //     (site/source.ts), the tour lessons (site/tour/lessons.ts) and the REPL's starter
 //     examples (repl/examples.ts).
-//
-// Test fixtures are not examples: their layout can be what a test is about. Files under
-// FIXTURE_ROOTS are skipped (see the list for which suites own them), except the Telos
-// test suites under TELOS_SUITES, which are ordinary Telos programs and are formatted.
 //
 // A fence or embedded string is a snippet: a whole program, a run of statements (what
 // the REPL and the tour accept at the top level), or declarations and statements in
@@ -240,8 +236,6 @@ export interface Snippet {
   readonly text: string;
   /** Where the text sits in the file, if it can be replaced in place. */
   readonly span?: { readonly start: number; readonly end: number };
-  /** Whether the host string has no final newline (embedded strings). */
-  readonly bare?: boolean;
   /** Syntax errors are expected (the REPL's error examples). */
   readonly allowInvalid?: boolean;
   /** The fence's indentation, put back on every line it replaces. */
@@ -398,7 +392,6 @@ export const collect = (
       line: span === undefined ? 0 : lineOf(host, span.start),
       label: entry.label,
       text: entry.text === "" ? "" : entry.text + "\n",
-      bare: true,
       ...(span === undefined ? {} : { span }),
       ...(entry.allowInvalid === true ? { allowInvalid: true } : {}),
     });
@@ -458,8 +451,8 @@ export const apply = (
       const span = snippet.span;
       if (span === undefined) continue;
       const replacement =
-        snippet.bare === true
-          ? expected.replace(/\n$/, "")
+        snippet.kind === "embedded"
+          ? expected.replace(/\n$/, "") // the literal has no final newline
           : expected.replace(/^(?=.)/gm, snippet.indent ?? "");
       text = text.slice(0, span.start) + replacement + text.slice(span.end);
     }

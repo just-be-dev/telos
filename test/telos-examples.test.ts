@@ -108,7 +108,6 @@ describe("examine and apply", () => {
       line: 1,
       label: "s",
       text: "fn f() {}  // f\n",
-      bare: true,
       span: { start: 11, end: 26 },
     };
     const out = apply(new Map([["s.ts", ts]]), [{ snippet, expected: "fn f() {} // f\n" }]);
