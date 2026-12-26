@@ -11,9 +11,15 @@ fn found<A>(p: verify.Proof<A>) -> str {
     }
 }
 
+/// What the arms are for: a value of a written type, or a result whose errors are inferred.
+enum Ask {
+    Written(Ty)
+    Inferred(Way)
+}
+
 /// The lists of up to `most` arms out of `pats` that start with one of `first`.
 struct Lists {
-    t: Ty
+    ask: Ask
     pats: Vec<Pat>
     most: u64
     first: Vec<u64>
@@ -28,22 +34,35 @@ impl verify.Model<Picked, u64> for Lists {
     fn step(_m: Lists, s: Picked, i: u64) -> Option<Picked> { let arms = s.arms.clone(); arms.push(i); .Some(Picked { arms: move arms }) }
     fn check(m: Lists, s: Picked, mut broken: Vec<verify.FailureId>) {
         let arms = [Arm { pat: m.pats[i].clone(), guard: .None } for i in s.arms]
-        let wrong = judge(m.t, arms)
-        if wrong != "" { broken.push(verify.FailureId.invariant(show_match(m.t, arms), .Custom(wrong))) }
+        match m.ask {
+            .Written(t) => {
+                let wrong = judge(t, arms)
+                if wrong != "" { broken.push(verify.FailureId.invariant(show_match(t, arms), .Custom(wrong))) }
+            }
+            .Inferred(way) => for errors in error_sets() {
+                let wrong = judge_open(way, arms, [errors.clone()])
+                if wrong != "" { broken.push(verify.FailureId.invariant("${std.text.join(errors, " | ")} into { ${std.text.join([show_arm(a) for a in arms], "; ")} }", .Custom(wrong))) }
+            }
+        }
     }
 }
 
-fn all_lists(t: Ty, depth: u64, most: u64) -> u64 needs { std.test.Asserts } { some_lists(t, depth, most, 1, 0) }
-
-/// A share of the lists: those whose first arm is the `at`th of every `of` patterns.
-fn some_lists(t: Ty, depth: u64, most: u64, of: u64, at: u64) -> u64 needs { std.test.Asserts } {
-    let pats = patterns(t, depth)
-    std.test.assert_eq("each pattern alone", judge_alone(t, [Arm { pat: p.clone(), guard: .None } for p in pats]), "")
-    let sp = verify.spec<Lists, Picked, u64>(Lists { t: t.clone(), pats: pats.clone(), most, first: [i for i in 0..pats.len() if i % of == at] })
+/// The number of lists whose first arm is the `at`th of every `of` patterns, all of them right.
+fn explored(ask: Ask, pats: Vec<Pat>, most: u64, of: u64, at: u64) -> u64 needs { std.test.Asserts } {
+    let sp = verify.spec<Lists, Picked, u64>(Lists { ask: ask.clone(), pats: pats.clone(), most, first: [i for i in 0..pats.len() if i % of == at] })
     let g = sp.try_explore(verify.ExploreOptions { name: "matches" })
     assert found(g.verdict) == ""
     assert g.verdict is .Proved(_)
     g.space.states_len()
+}
+
+fn all_lists(t: Ty, depth: u64, most: u64) -> u64 needs { std.test.Asserts } { some_lists(t, depth, most, 1, 0) }
+
+/// A share of the lists, as `explored` has it.
+fn some_lists(t: Ty, depth: u64, most: u64, of: u64, at: u64) -> u64 needs { std.test.Asserts } {
+    let pats = patterns(t, depth)
+    std.test.assert_eq("each pattern alone", judge_alone(t, [Arm { pat: p.clone(), guard: .None } for p in pats]), "")
+    explored(.Written(t.clone()), pats, most, of, at)
 }
 
 fn named(name: str) -> Ty { .Named(name.clone()) }

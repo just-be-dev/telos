@@ -158,6 +158,13 @@ fn show_arm(a: Arm) -> str {
 
 fn show_match(t: Ty, arms: Vec<Arm>) -> str { "${show_type(t)} { ${std.text.join([show_arm(a) for a in arms], "; ")} }" }
 
+/// Each of `rows` with each of `choices` after it.
+fn crossed<A: Clone>(rows: Vec<Vec<A>>, choices: Vec<A>) -> Vec<Vec<A>> {
+    let out: Vec<Vec<A>> = []
+    for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); out.push(move one) } }
+    out
+}
+
 /// Every pattern of `t` with at most `depth` constructors or tuples inside each other, `_` first.
 fn patterns(t: Ty, depth: u64) -> Vec<Pat> {
     let out: Vec<Pat> = [.Any]
@@ -184,10 +191,7 @@ fn patterns(t: Ty, depth: u64) -> Vec<Pat> {
             for s in shapes(t) {
                 let rows: Vec<Vec<Pat>> = [[]]
                 for part in s.parts {
-                    let choices = patterns(part, depth - 1)
-                    let longer: Vec<Vec<Pat>> = []
-                    for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); longer.push(move one) } }
-                    rows = move longer
+                    rows = crossed(rows, patterns(part, depth - 1))
                 }
                 for row in rows { out.push(.Case(s.name.clone(), row.clone())) }
             }

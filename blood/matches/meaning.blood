@@ -80,10 +80,8 @@ fn built(t: Ty, seen: Seen, depth: u64) -> Vec<Val> {
             let choices = built(item[0], seen, depth - 1)
             let rows: Vec<Vec<Val>> = [[]]
             for _ in 0..seen.longest() {
-                let longer: Vec<Vec<Val>> = []
-                for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); longer.push(move one) } }
-                for row in longer { out.push(.List(row.clone())) }
-                rows = move longer
+                rows = crossed(rows, choices)
+                for row in rows { out.push(.List(row.clone())) }
             }
             out
         }
@@ -94,10 +92,7 @@ fn built(t: Ty, seen: Seen, depth: u64) -> Vec<Val> {
                 if depth == 0 && !out.is_empty() { break }
                 let rows: Vec<Vec<Val>> = [[]]
                 for part in s.parts {
-                    let choices = built(part, seen, if depth == 0 { 0 } else { depth - 1 })
-                    let longer: Vec<Vec<Val>> = []
-                    for row in rows { for c in choices { let one = row.clone(); one.push(c.clone()); longer.push(move one) } }
-                    rows = move longer
+                    rows = crossed(rows, built(part, seen, if depth == 0 { 0 } else { depth - 1 }))
                 }
                 for row in rows { out.push(.Case(s.name.clone(), row.clone())) }
             }
