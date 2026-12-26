@@ -28,8 +28,8 @@ WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or n
 [Compiling to JavaScript](compiled-js.md), which also has how to do that in a browser.
 
 To run artifacts from `telos compile` without the compiler, use the runtime-only
-module (`mise run build:wasm:runtime`, `loadTelosRuntimeWasm()`, then
-`loadArtifact(bytes)`): about 280 KiB brotli against 750 KiB for the full module.
+module, which is less than half the size (`mise run build:wasm:runtime`,
+`loadTelosRuntimeWasm()`, then `loadArtifact(bytes)`).
 See [Checked artifacts](artifacts.md#running-in-javascript-the-runtime-only-wasm-module).
 
 Promise API (the host answers `Approval.Wait`; `examples/run.js` is a longer version):

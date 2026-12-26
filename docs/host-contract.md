@@ -48,11 +48,6 @@ The keys of `effects` are the capability names a host grants and handles: for an
 entry that reaches the entry module's `Log` and an imported `Log`, `requires` is
 `["Log", "Log@audit"]` and the host answers requests whose `effect` is `Log@audit`.
 
-`contract` was added to protocol 5 without a version bump. A module built before it
-still loads and runs; `TelosWasm#supports("contract")` is false and only
-`Program#contract` (and the Effect `contract`) fails, with a host error that says
-to rebuild the module.
-
 ## Format
 
 Format `telos.host-contract`, version **1**. The version changes when a field changes

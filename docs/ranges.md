@@ -27,32 +27,32 @@ fn describe(n: Int) -> String {
 The normative text is spec §2.3.7
 ([`spec/02-values-blocks-types.md`](../spec/02-values-blocks-types.md#237-integer-ranges)),
 which is still marked **proposed**. Coverage rules come from §2.3.4 and the
-host value form from §10.1. This page summarises the rules, shows where each
-host implements them, and lists what is checked.
+host value form from §10.1. This page summarises the rules and shows where each
+host implements them.
 
 ## Rules at a glance
 
-| Rule                                | Example                                      | Result                                 |
-| ----------------------------------- | -------------------------------------------- | -------------------------------------- |
-| Both bounds included                | `for n in 1..3`                              | visits 1, 2, 3                         |
-| `a > b` is empty                    | `for n in 3..1`                              | no iterations                          |
-| Bounds evaluated once, `a` then `b` | `f()..g()`                                   | `f` runs before `g`, each once         |
-| Equality compares bounds            | `1..0 == 2..0`                               | `false`, though both are empty         |
-| `..` looser than arithmetic         | `0..n - 1`                                   | `0..(n - 1)`                           |
-| `..` tighter than comparisons       | `0..n - 1 == r`                              | `(0..(n - 1)) == r`                    |
-| Prefix minus tighter still          | `-3..-1`                                     | from -3 to -1                          |
-| No chaining                         | `1..2..3`                                    | syntax error                           |
-| Bounds are `Int`                    | `1..2.5`                                     | type error                             |
-| Exact bounds                        | `18446744073709551615..18446744073709551616` | two iterations                         |
-| Pattern bounds are literals         | `lo..9 =>`                                   | syntax error                           |
-| Reversed pattern                    | `9..1 =>`                                    | rejected: matches nothing              |
-| Set-based reachability              | `1..5`, `6..9`, then `3..7`                  | `3..7` is unreachable                  |
-| `Int` match still needs `_`         | `match n { 1..9 => 1 }`                      | non-exhaustive                         |
-| `for` operand                       | `for n in 3`                                 | type error: a `List` or a `Range` only |
+| Rule                                | Example                                      | Result                             |
+| ----------------------------------- | -------------------------------------------- | ---------------------------------- |
+| Both bounds included                | `for n in 1..3`                              | visits 1, 2, 3                     |
+| `a > b` is empty                    | `for n in 3..1`                              | no iterations                      |
+| Bounds evaluated once, `a` then `b` | `f()..g()`                                   | `f` runs before `g`, each once     |
+| Equality compares bounds            | `1..0 == 2..0`                               | `false`, though both are empty     |
+| `..` looser than arithmetic         | `0..n - 1`                                   | `0..(n - 1)`                       |
+| `..` tighter than comparisons       | `0..n - 1 == r`                              | `(0..(n - 1)) == r`                |
+| Prefix minus tighter still          | `-3..-1`                                     | from -3 to -1                      |
+| No chaining                         | `1..2..3`                                    | syntax error                       |
+| Bounds are `Int`                    | `1..2.5`                                     | type error                         |
+| Exact bounds                        | `18446744073709551615..18446744073709551616` | two iterations                     |
+| Pattern bounds are literals         | `lo..9 =>`                                   | syntax error                       |
+| Reversed pattern                    | `9..1 =>`                                    | rejected: matches nothing          |
+| Set-based reachability              | `1..5`, `6..9`, then `3..7`                  | `3..7` is unreachable              |
+| `Int` match still needs `_`         | `match n { 1..9 => 1 }`                      | non-exhaustive                     |
+| `for` operand                       | `for n in 3`                                 | type error: `Int` has no `Iterate` |
 
-A `Range` is not a `List<Int>`. There is no step, no half-open form, no
-`Range` of other types, no `..b` or `a..` and no user-defined iteration;
-those belong to the iteration design ([`iteration-design.md`](iteration-design.md)).
+A `Range` is not a `List<Int>`. There is no half-open form, no `Range` of other types and no
+`..b` or `a..`. For another step, or a loop over a type of your own, see
+[§2.3.8](../spec/02-values-blocks-types.md) and [`std/iterate`](../lib/std/README.md#stditerate).
 
 ## Hosts
 
@@ -93,17 +93,3 @@ formatValue(state.value); // "(-6..6, 0)"
   browser.
 
 `mise run examples` checks and runs both.
-
-## What is verified
-
-| Layer                    | Where                                                                              |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| Parser, checker, runtime | the tests in `blood/syntax`, `blood/check` and `blood/runtime`                     |
-| Host type checks         | the tests in `blood/embed`                                                         |
-| Wasm protocol            | `test/fixtures/wasm/protocol.jsonl`                                                |
-| JavaScript codec         | `test/wasm.test.ts`                                                                |
-| REPL engine and examples | `test/repl-engine.test.ts`                                                         |
-| Conformance              | `conformance/extensions/cases/data/range-*`, feature `ranges` (13 cases, 62 items) |
-
-Run one layer with `mise run conformance:extensions --feature ranges`, or all
-of them with `mise run check`.

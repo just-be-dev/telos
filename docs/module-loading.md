@@ -45,10 +45,10 @@ Load    { module }                   --->  { origin, text }    (or a failure rea
 The core is a **resumable state machine** (`ModuleGraph`): it hands out a batch of
 pending requests, accepts answers in any order, and asks for more until the graph is
 closed. A synchronous host (the CLI, tests) answers in a loop through the
-`ModuleHost` trait; an asynchronous host (JS `fetch`, a bundler) keeps the graph
+effect `Host` (`load_graph`); an asynchronous host (JS `fetch`, a bundler) keeps the graph
 across awaits and answers whenever its promises settle. Nothing in the core blocks.
 A host that already has every source (a preloaded bundle) answers from memory
-(`MemoryHost`).
+(`Host.Memory`, `memoryModules` in JavaScript).
 
 The core adds what the host cannot be trusted to do alone:
 
@@ -222,9 +222,5 @@ serves it would reuse the same resolve/load hooks to find code, then must check 
 loaded module against the requested contract, record and pin it for replay
 (§10, §11.6). None of that is implemented.
 
-|                                                                                   | Status                                                            |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Static imports (§11.5): CLI, JS/Wasm, Effect hosts                                | implemented; never use `Module<T>`                                |
-| `std/module`: `Module<T>`, `LoadError`, typed `Module.Load(path)`                 | implemented                                                       |
-| Answering `Module<T>` with a scoped Telos `impl` (a fixture)                      | implemented ([example](../examples/modules/plugin-loading.telos)) |
-| A host answering `Module<T>` by loading, checking against `T`, pinning for replay | proposed                                                          |
+What works today is a Telos `impl` that answers `Module<T>`, as in
+[`plugin-loading.telos`](../examples/modules/plugin-loading.telos).

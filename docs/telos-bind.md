@@ -82,7 +82,7 @@ bindings that fell behind their script.
   "options": {},
   "contract": { "version": 1, "fingerprint": "fnv1a64:84f551ed7dedfec7" },
   "compatibility": { "implementation": "telos 0.0.0", "std": "0.4.0" },
-  "files": [{ "path": "outline.md", "digest": "fnv1a64:227deb99abb65a18" }]
+  "files": [{ "path": "outline.md", "digest": "fnv1a64:aa4f255c85cbe6ca" }]
 }
 ```
 
@@ -185,9 +185,8 @@ or a `Promise` of it.
 (an operation without parameters is an `Effect` value); an operation answering
 `Result<A, E>` is an `Effect<A, E>`, its failure the `Err`. A generic effect's service
 has the arguments the entries use it with (`Store<Sku, Int>` gives
-`get_: (key: string) => Effect<Option<bigint>>`), so `effect-ts` refuses (69) entries
-that use one effect at two instances: bind them into separate directories with
-`--entry`. Effects of other modules keep their identity: the same-name fixture's
+`get_: (key: string) => Effect<Option<bigint>>`), [one instance to a binding](#remaining-limitations).
+Effects of other modules keep their identity: the same-name fixture's
 `Log@audit` is `AuditLog`, granted under the key `Log@audit`.
 
 **Cancellation and cleanup.** Aborting `options.signal` (`typescript`) or interrupting
@@ -209,15 +208,9 @@ each section (`entry abs changed at params[0].name`, `effect Terminal changed at
 operations (length 2 -> 3)`, `entry abs is gone`), before anything runs. Descriptions
 the contract carries only for readers (`compatibility`, printed types, `written`
 aliases, visibility) and fields added within contract version 1 are ignored, as are
-entries the binding does not hold. The program has to be loaded under the module id
-`telos bind` saw: `load(source)` names its module `main`.
+entries the binding does not hold.
 
-Limits: functions, capabilities, views and open records have no host value, so an entry
-with one is skipped (or refused with `--entry`); type parameters of an entry are not
-bound (its values are raw `Value`s); an alias is used by name only where the source
-wrote it directly (`sku: Sku`, not inside `List<Sku>`); `typescript` and `effect-ts`
-bindings are regenerated, never edited: `mise run bind:examples` regenerates the
-committed ones, and `test/bind.test.ts` fails when one is stale.
+An alias is used by name only where the source wrote it directly (`sku: Sku`, not inside `List<Sku>`).
 
 ## Remaining limitations
 
@@ -240,7 +233,7 @@ What the targets do not do yet, across the board:
   coincide, cannot be provided side by side in one context. Use `bind(program)`
   directly per program, or provide each layer in its own scope.
 - **Module ids.** A program has to be loaded under the module id `telos bind` saw (the
-  file's stem). A stem that is not a usable identifier still binds: names are escaped
+  file's stem); `load(source)` names its module `main`. A stem that is not a usable identifier still binds: names are escaped
   in comments and string literals ([Naming and escaping](#naming-and-escaping)).
 - **The contract check is about shape.** It catches a stale binding, not a script
   that keeps the interface and changes behavior; it is not an integrity check.
@@ -283,7 +276,7 @@ others, so a target cannot write outside `DIR`.
 ### The rules a target keeps
 
 1. **Pure and deterministic.** Read nothing, run nothing, write nothing; the same
-   `Input` gives the same bytes. The framework writes the files. Iterate the contract's
+   contract and options give the same bytes. The framework writes the files. Iterate the contract's
    maps in their (sorted) order and entries in contract order.
 2. **No placeholders.** A shape the target cannot express yet is
    `GenerateError.Unsupported` (exit 69), never stub code that
@@ -343,5 +336,5 @@ the fixtures and compile (or type-check) what it writes. The
 fixtures and `test/fixtures/bind/shapes` are committed, type-checked by
 `mise run typecheck` and run by `test/bind.test.ts`.
 
-`mise run bind:examples` regenerates every committed binding; after it, `git status`
+`mise run bind:examples` regenerates every committed binding, those of `examples/tui` too; after it, `git status`
 shows nothing when the committed files are current.
