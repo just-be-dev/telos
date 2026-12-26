@@ -149,32 +149,5 @@ fn Json.write_inline(j: Json, mut out: str) -> bool {
     out.len() <= INLINE || std.text.char_count(out) <= INLINE
 }
 
-fn hex(n: u32) -> str {
-    let digits = "0123456789abcdef"
-    let i = n.to_u64()
-    digits[i..i + 1].clone()
-}
-
-/// Append `s` as a JSON string literal, escaped as `JSON.stringify` escapes it.
-fn write_string(mut out: str, s: str) {
-    out.push("\"")
-    let from: u64 = 0
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c != '"' && c != '\\' && c >= 0x20 { continue }
-        out.push(s[from..i])
-        from = i + 1
-        match c {
-            '"' => out.push("\\\"")
-            '\\' => out.push("\\\\")
-            '\n' => out.push("\\n")
-            '\r' => out.push("\\r")
-            '\t' => out.push("\\t")
-            8 => out.push("\\b")
-            12 => out.push("\\f")
-            _ => out.push("\\u00${hex(c.to_u32() / 16)}${hex(c.to_u32() % 16)}")
-        }
-    }
-    out.push(s[from..s.len()])
-    out.push("\"")
-}
+/// Append `s` as a JSON string.
+fn write_string(mut out: str, s: str) { syntax.push_json(mut out, s) }
