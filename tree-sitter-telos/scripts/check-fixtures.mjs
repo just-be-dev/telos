@@ -4,25 +4,19 @@
 //   node scripts/check-fixtures.mjs [path/to/telos.wasm]
 //
 // 1. Collects test/fixtures/*.telos and the sources of the syntax corpus shared
-//    with Telos's parser (test/programs.txt). The
-//    corpus was recorded from the TypeScript reference parser before it was
-//    removed; it holds the examples, the programs of the interpreter test suites
-//    and the spec's code blocks, and says which of them the reference accepted.
+//    with Telos's parser (test/programs.txt): programs that the TypeScript
+//    reference parser accepted, recorded before it was removed.
 // 2. Every test/fixtures/*.telos file is grammar-owned and must parse without
-//    ERROR or MISSING nodes. (Files whose first line is `// grammar-only` are
-//    exempt from step 3.)
+//    ERROR or MISSING nodes.
 // 3. Parity with Telos's parser (blood/syntax, through blood/out/dump, which
-//    `mise run grammar:check` builds first), over the fixtures and the corpus
-//    programs the reference accepted (the language the grammar was written
-//    for; the checker tests' programs are left out, as the parity check never
-//    recorded them): when Telos accepts a source, the Tree-sitter parse
+//    `mise run grammar:check` builds first), over the fixtures and the
+//    corpus: when Telos accepts a source, the Tree-sitter parse
 //    must have no ERROR or MISSING nodes, the same declarations, the same impl
 //    init/clauses, and every block must contain the same number of statements
 //    at the same position. This catches newline mistakes such as
 //    `let x = f()` + `(a, b)` parsed as a call.
-//    The current examples and conformance programs are parsed too, and the ones
-//    Telos accepts but Tree-sitter does not are counted as grammar
-//    gaps (syntax the grammar does not cover yet), without failing the check.
+//    The current examples and conformance programs that Telos accepts must
+//    parse without ERROR or MISSING nodes too.
 // 4. Every query file in editors/zed/languages/telos compiles.
 // 5. Highlight assertions in test/highlight/*.telos hold, resolving overlapping
 //    captures the way Zed does (the later pattern wins).
@@ -52,32 +46,22 @@ if (!existsSync(wasmPath)) {
 
 // --- collect sources -------------------------------------------------------
 
-/**
- * The sources recorded in the syntax corpus that the reference parser accepted
- * (no `error` line), but for the checker tests' programs.
- */
+/** The sources recorded in the syntax corpus. */
 function corpusSources() {
   const file = join(grammarDir, "test/programs.txt");
   const out = [];
   for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (line.startsWith("case ")) out.push({ name: `programs.txt ${line.slice("case ".length)}`, text: "", accepted: true });
+    if (line.startsWith("case ")) out.push({ name: `programs.txt ${line.slice("case ".length)}`, text: "", parity: true });
     else if (line.startsWith("source ")) out.at(-1).text = JSON.parse(line.slice("source ".length));
-    else if (line.startsWith("error ")) out.at(-1).accepted = false;
   }
-  return out
-    .filter((c) => c.accepted && !c.name.startsWith("programs.txt test/check.test.ts"))
-    .map(({ name, text }) => ({ name, text, parity: true }));
+  return out;
 }
 
 const telosFiles = (dir) =>
-  existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".telos")).map((f) => join(dir, f)) : [];
-const telosTree = (dir) =>
-  existsSync(dir)
-    ? readdirSync(dir, { recursive: true })
-        .filter((f) => f.endsWith(".telos"))
-        .sort()
-        .map((f) => join(dir, f))
-    : [];
+  readdirSync(dir, { recursive: true })
+    .filter((f) => f.endsWith(".telos"))
+    .sort()
+    .map((f) => join(dir, f));
 
 const fixtureDir = join(grammarDir, "test/fixtures");
 const fileSource = (f) => {
@@ -86,17 +70,16 @@ const fileSource = (f) => {
     name: relative(repoRoot, f),
     text,
     fixture: f.startsWith(fixtureDir),
-    grammarOnly: /^\/\/ grammar-only\b/.test(text),
     parity: f.startsWith(fixtureDir),
   };
 };
 const sources = [
   ...[
-    ...telosTree(join(repoRoot, "examples")),
+    ...telosFiles(join(repoRoot, "examples")),
     ...telosFiles(fixtureDir),
-    ...telosTree(join(repoRoot, "conformance/cases")),
-    ...telosTree(join(repoRoot, "conformance/spec/cases")),
-    ...telosTree(join(repoRoot, "conformance/extensions/cases")),
+    ...telosFiles(join(repoRoot, "conformance/cases")),
+    ...telosFiles(join(repoRoot, "conformance/spec/cases")),
+    ...telosFiles(join(repoRoot, "conformance/extensions/cases")),
   ].map(fileSource),
   ...corpusSources(),
 ];
@@ -223,31 +206,21 @@ let accepted = 0;
 let rejected = 0;
 let rejectedClean = 0;
 let fixtures = 0;
-let skipped = 0;
-let gapChecked = 0;
-let gapRejected = 0;
-const gaps = [];
+let current = 0;
+let currentRejected = 0;
 const telosTrees = telosParse(sources.map((s) => s.text));
-for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entries()) {
+for (const [index, { name, text, fixture, parity }] of sources.entries()) {
   const tree = parser.parse(text);
   const err = firstError(tree.rootNode);
-  if (fixture) {
-    fixtures++;
-    if (err) {
-      const p = err.startPosition;
-      fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
-    }
-  }
-  if (grammarOnly) {
-    skipped++;
-    continue;
-  }
   const decls = telosTrees[index];
+  if (fixture) fixtures++;
+  if (err && (fixture || decls)) {
+    const p = err.startPosition;
+    fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
+  }
   if (!parity) {
-    if (decls) {
-      gapChecked++;
-      if (err) gaps.push(name);
-    } else gapRejected++;
+    if (decls) current++;
+    else currentRejected++;
     continue;
   }
   if (!decls) {
@@ -256,13 +229,7 @@ for (const [index, { name, text, fixture, grammarOnly, parity }] of sources.entr
     continue;
   }
   accepted++;
-  if (err) {
-    if (!fixture) {
-      const p = err.startPosition;
-      fail(`${name}: ${err.isMissing ? "MISSING" : "ERROR"} node at ${p.row + 1}:${p.column + 1} (${err.toString().slice(0, 120)})`);
-    }
-    continue;
-  }
+  if (err) continue;
   const [rb, tb] = [telosBlocks(decls, text), tsBlocks(tree.rootNode)];
   if (!sameList(rb, tb)) fail(`${name}: block statements differ\n  telos: ${rb.join(" ")}\n  tree-sitter: ${tb.join(" ")}`);
   const [ri, ti] = [telosImpls(decls), tsImpls(tree.rootNode)];
@@ -486,12 +453,10 @@ if (queries.indents) {
 console.log(`wasm: ${relative(process.cwd(), wasmPath) || wasmPath}`);
 console.log(`sources: ${sources.length}; grammar fixtures parsed cleanly: ${fixtures}`);
 console.log(
-  `Telos parity: ${accepted} accepted by Telos and checked, ${skipped} grammar-only skipped; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`,
+  `Telos parity: ${accepted} accepted by Telos and checked; ${rejected} rejected, ${rejectedClean} of them parse without errors in Tree-sitter`,
 );
 console.log(
-  `grammar gaps: ${gaps.length} of ${gapChecked} current example and conformance programs Telos accepts have ERROR or MISSING nodes, and ${gapRejected} it rejects are left out${
-    gaps.length && process.env.VERBOSE ? `:\n  ${gaps.join("\n  ")}` : gaps.length ? " (VERBOSE=1 lists them)" : ""
-  }`,
+  `current example and conformance programs: ${current} accepted by Telos and parsed, ${currentRejected} it rejects left out`,
 );
 console.log(`queries compiled: ${Object.keys(queries).sort().join(", ")}`);
 console.log(`highlight assertions: ${assertions}`);
