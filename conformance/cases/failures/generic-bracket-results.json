@@ -1,0 +1,159 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A bracket's use of an abstract type gives data",
+  "source": "generic-bracket-results.telos",
+  "tier": "normative",
+  "spec": ["§8.3.3", "§9.7"],
+  "note": "What `use` gives is a failure only where its type is a result in the definition that is checked. A caller that makes the parameter a result doesn't change that.",
+  "load": "ok",
+  "check": { "status": "verified", "diagnostics": [] },
+  "runs": [
+    {
+      "name": "an acquire that can fail keeps an Err as data: the callback calls it",
+      "mode": "call",
+      "entry": "in_opened",
+      "args": [{ "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "ok": { "err": { "error": { "name": "Late", "fields": [] } } } } }
+    },
+    {
+      "name": "and an Ok: the callback calls it",
+      "mode": "call",
+      "entry": "in_opened",
+      "args": [{ "int": "1" }, { "int": "2" }],
+      "expect": { "value": { "ok": { "ok": { "int": "2" } } } }
+    },
+    {
+      "name": "its own failure is one: the callback calls it",
+      "mode": "call",
+      "entry": "in_opened",
+      "args": [{ "int": "0" }, { "int": "2" }],
+      "expect": { "value": { "err": { "error": { "name": "Shut", "fields": [] } } } }
+    },
+    {
+      "name": "an acquire that can fail keeps an Err as data: the callback is it",
+      "mode": "call",
+      "entry": "in_directly",
+      "args": [{ "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "ok": { "err": { "error": { "name": "Late", "fields": [] } } } } }
+    },
+    {
+      "name": "and an Ok: the callback is it",
+      "mode": "call",
+      "entry": "in_directly",
+      "args": [{ "int": "1" }, { "int": "2" }],
+      "expect": { "value": { "ok": { "ok": { "int": "2" } } } }
+    },
+    {
+      "name": "its own failure is one: the callback is it",
+      "mode": "call",
+      "entry": "in_directly",
+      "args": [{ "int": "0" }, { "int": "2" }],
+      "expect": { "value": { "err": { "error": { "name": "Shut", "fields": [] } } } }
+    },
+    {
+      "name": "an acquire that can fail keeps an Err as data: its type is inferred",
+      "mode": "call",
+      "entry": "in_inferred",
+      "args": [{ "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "ok": { "err": { "error": { "name": "Late", "fields": [] } } } } }
+    },
+    {
+      "name": "and an Ok: its type is inferred",
+      "mode": "call",
+      "entry": "in_inferred",
+      "args": [{ "int": "1" }, { "int": "2" }],
+      "expect": { "value": { "ok": { "ok": { "int": "2" } } } }
+    },
+    {
+      "name": "its own failure is one: its type is inferred",
+      "mode": "call",
+      "entry": "in_inferred",
+      "args": [{ "int": "0" }, { "int": "2" }],
+      "expect": { "value": { "err": { "error": { "name": "Shut", "fields": [] } } } }
+    },
+    {
+      "name": "so does a release that can fail",
+      "mode": "call",
+      "entry": "in_closed",
+      "args": [{ "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "ok": { "err": { "error": { "name": "Late", "fields": [] } } } } }
+    },
+    {
+      "name": "and with an Ok",
+      "mode": "call",
+      "entry": "in_closed",
+      "args": [{ "int": "1" }, { "int": "2" }],
+      "expect": { "value": { "ok": { "ok": { "int": "2" } } } }
+    },
+    {
+      "name": "a failed release is the bracket's failure, also after an Err that is data",
+      "mode": "call",
+      "entry": "in_closed",
+      "args": [{ "int": "0" }, { "int": "0" }],
+      "expect": { "value": { "err": { "error": { "name": "Stuck", "fields": [] } } } }
+    },
+    {
+      "name": "both can fail, and neither does",
+      "mode": "call",
+      "entry": "in_both",
+      "args": [{ "int": "1" }, { "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "ok": { "err": { "error": { "name": "Late", "fields": [] } } } } }
+    },
+    {
+      "name": "the release fails",
+      "mode": "call",
+      "entry": "in_both",
+      "args": [{ "int": "1" }, { "int": "0" }, { "int": "0" }],
+      "expect": { "value": { "err": { "error": { "name": "Stuck", "fields": [] } } } }
+    },
+    {
+      "name": "the acquire fails",
+      "mode": "call",
+      "entry": "in_both",
+      "args": [{ "int": "0" }, { "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "err": { "error": { "name": "Shut", "fields": [] } } } }
+    },
+    {
+      "name": "a bracket that can't fail gives what use gives",
+      "mode": "call",
+      "entry": "in_safe",
+      "args": [{ "int": "0" }],
+      "expect": { "value": { "err": { "error": { "name": "Late", "fields": [] } } } }
+    },
+    {
+      "name": "a failure of use itself is one",
+      "mode": "call",
+      "entry": "after_a_failure",
+      "args": [{ "int": "0" }, { "int": "0" }],
+      "expect": { "value": { "err": { "error": { "name": "Late", "fields": [] } } } }
+    },
+    {
+      "name": "without it the Err is data",
+      "mode": "call",
+      "entry": "after_a_failure",
+      "args": [{ "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "ok": { "err": { "error": { "name": "Late", "fields": [] } } } } }
+    },
+    {
+      "name": "a use whose type is a result fails the bracket",
+      "mode": "call",
+      "entry": "written_out",
+      "args": [{ "int": "0" }],
+      "expect": { "value": { "err": { "error": { "name": "Late", "fields": [] } } } }
+    },
+    {
+      "name": "a match that covers the type covers the value",
+      "mode": "call",
+      "entry": "covered",
+      "args": [{ "int": "1" }, { "int": "0" }],
+      "expect": { "value": { "int": "0" } }
+    },
+    {
+      "name": "also for an Ok",
+      "mode": "call",
+      "entry": "covered",
+      "args": [{ "int": "1" }, { "int": "2" }],
+      "expect": { "value": { "int": "2" } }
+    }
+  ]
+}

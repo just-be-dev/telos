@@ -303,7 +303,7 @@ The value given to a resolver may not depend on any scope (§6.4), since nothing
 
 ### 9.7 Acquiring and releasing
 
-**Proposed.** `bracket(acquire, release, use)` holds a resource for the duration of `use`. It runs `acquire`, passes its answer to `use`, and passes the same answer to `release` when `use` ends, however it ends. Its result is that of `use`.
+**Proposed.** `bracket(acquire, release, use)` holds a resource for the duration of `use`. It runs `acquire`, passes its answer to `use`, and passes the same answer to `release` when `use` ends, however it ends. Its result is that of `use`. When `acquire` or `release` can fail, that is a `Result`, with an `Ok` around what `use` gives unless its type is a result already. Where that type is a type parameter the `Ok` is added, also when a caller makes it a result (§8.3.3).
 
 ```telos
 bracket(fn { Pool.Take }, fn(connection) { Pool.Return(connection) }, fn(connection) {

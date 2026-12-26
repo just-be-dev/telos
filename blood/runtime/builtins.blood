@@ -23,6 +23,8 @@ pub const B_EFFECT_PERFORM: u64 = 13
 /// Invoke through an abstract interface parameter.
 pub const B_PERFORM: u64 = 14
 pub const B_BRACKET: u64 = 15
+/// The same with the id 1: what `use` gives is data, also when that is an `Err` (§8.3.3).
+pub const DATA_BRACKET: u64 = B_BRACKET | (1 << 6)
 /// The exit function of the `boundary` frame with this id.
 pub const B_EXIT: u64 = 16
 /// `error caused_by cause` (§8.5): yields `error`.
@@ -199,7 +201,7 @@ fn run_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } 
         B_EFFECT_PERFORM => perform(mut m, a, site, capture, NO_SYM)?
         B_PERFORM => perform(mut m, a, site, capture, m.sym_perform)?
         B_BRACKET => {
-            push2(mut m, F_ACQUIRE, 0, m.args[1], m.args[2])
+            push3(mut m, F_ACQUIRE, 0, m.args[1], m.args[2], if f >> 14 == 1 { TRUE } else { FALSE })
             m.args.clear()
             apply(mut m, a, site, true)?
         }
@@ -259,6 +261,7 @@ fn resume_builtin(mut m: Machine, kind: u64) fails { Trap } {
         F_ACQUIRE => {
             let release = m.heap[i]
             let body = m.heap[i + 1]
+            let data = m.heap[i + 2]
             pop(mut m)
             // A failed acquire runs neither use nor release.
             let c = ctor_of(m, v)
@@ -267,14 +270,17 @@ fn resume_builtin(mut m: Machine, kind: u64) fails { Trap } {
                 return
             }
             let resource = if c == C_OK { at(m, v, 0) } else { v }
-            push3(mut m, F_BRACKET, 0, release, resource, raw(if c == C_OK { 1 } else { 0 }))
+            push4(mut m, F_BRACKET, 0, release, resource, raw(if c == C_OK { 1 } else { 0 }), data)
             // A cancellation that waited skips the use, and releases what was acquired.
             if end_mask(mut m) { return }
             m.args.clear()
             m.args.push(resource)
             apply(mut m, body, 0, true)?
         }
-        F_BRACKET => leave_bracket(mut m, NX_VALUE, v, 0, 0)?
+        F_BRACKET => {
+            let given = if m.heap[i + 3] == TRUE { ok_value(mut m, v) } else { v }
+            leave_bracket(mut m, NX_VALUE, given, 0, 0)?
+        }
         F_RELEASE => released(mut m, v)
         F_UNWOUND => {
             let a = m.heap[i]

@@ -50,12 +50,14 @@ fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: 
 /// failure: that is decided where the type is still a parameter (§8.3.3).
 fn is_abstract(t: Ty) -> bool { t is .Var(_) | .Full(_, _) }
 
-/// Name `Task.scope` and `Fork` at each of `data` for what the runtime does there: it takes what the callback gives as data.
-fn mark_data_tasks(mut program: ast.Program, data: Set<core.Span>) {
+/// Name `Task.scope`, `Fork` and `bracket` at each of `data` for what the runtime does there: it takes what the callback gives
+/// as data. What the library adds shares one place, so the name counts too.
+fn mark_data_callbacks(mut program: ast.Program, data: Set<core.Span>) {
     if data.is_empty() { return }
     syntax.visit_expressions(mut program) { e =>
         let next: Option<ast.ExprKind> = .None
-        if e.kind is .Member { object, name } { if data.contains(name.span) { next = .Some(.Member { object: object.clone(), name: ast.Ident { name: syntax.data_task(name.name), span: name.span } }) } }
+        if e.kind is .Member { object, name } { if (name.name == "scope" || name.name == "Fork") && data.contains(name.span) { next = .Some(.Member { object: object.clone(), name: ast.Ident { name: syntax.data_task(name.name), span: name.span } }) } }
+        if e.kind is .Var(n) { if syntax.inner_name(n) == "bracket" && data.contains(e.span) { next = .Some(.Var(syntax.DATA_BRACKET.clone())) } }
         if move next is .Some(k) { e.kind = move k }
     }
 }
@@ -79,7 +81,7 @@ fn Checker.task_scope(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: c
     if body.kind is .Lambda(l) { if l.view().params.len() == 1 { params.push(.Union(TASK_SCOPE, [])) } }
     c.task_scopes.push([])
     let done = c.task_callback(body, params, "The callback of Task.scope", at, .None)
-    if is_abstract(done.ret) { let _ = c.data_tasks.insert(name) }
+    if is_abstract(done.ret) { let _ = c.data_callbacks.insert(name) }
     let children = (try c.task_scopes.pop()).ok() ?? []
     let out = done.ret.clone()
     if !is_result(out) {
@@ -101,7 +103,7 @@ fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: co
     let .Expr(f) = args[0] else { return .Unknown }
     if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)", at) }
     let done = c.task_callback(f, [], "The callback of Fork", at, .None)
-    if is_abstract(done.ret) { let _ = c.data_tasks.insert(name) }
+    if is_abstract(done.ret) { let _ = c.data_callbacks.insert(name) }
     // The child's effects also reach the fork site as fork tokens (§9.2).
     c.store.reqs.fork_edge(done.req, c.current_req(), if is_lambda(f) { .None } else { .Some(f.span) })
     let n = c.task_scopes.len()

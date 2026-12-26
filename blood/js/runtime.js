@@ -1599,7 +1599,7 @@ function defectCause(id) {
 
 /**
  * A function that the runtime implements. `id` is the number of a boundary, the slot of an effect, or the task or the scope
- * itself. `data`: a `Task.scope` or `Fork` whose callback gives data, also when that is an `Err` (§8.3.3).
+ * itself. `data`: a `Task.scope`, `Fork` or `bracket` whose callback gives data, also when that is an `Err` (§8.3.3).
  */
 class Builtin {
   constructor(what, name, n, id, data) {
@@ -1634,6 +1634,7 @@ const $b = {
   effect_perform: new Builtin("perform", "Effect.perform", 1, null),
   perform: new Builtin("perform", "Effect.perform", 1, "#perform"),
   bracket: new Builtin("bracket", "bracket", 3),
+  data_bracket: new Builtin("bracket", "bracket", 3, null, true),
   caused_by: new Builtin("caused_by", "caused_by", 2),
   scope: new Builtin("scope", "Task.scope", 1),
   data_scope: new Builtin("scope", "Task.scope", 1, null, true),
@@ -1878,10 +1879,10 @@ function builtin(d, f, args, site, capture) {
     case "perform":
       return wait(() => perform(a, site, capture, f.id));
     //#end
-    //#if $b.bracket
+    //#if $b.bracket | $b.data_bracket
     case "bracket":
       return wait(() => {
-        push({ kind: ACQUIRE, release: b, body: args[2] });
+        push({ kind: ACQUIRE, release: b, body: args[2], data: f.data });
         call(a, [], site, true);
       });
     //#end
@@ -2099,7 +2100,7 @@ function resumeBuiltin(f) {
       }
       const wrap = isVariantOf(v, $OK);
       const resource = wrap ? v._0 : v;
-      push({ kind: BRACKET, release: f.release, resource, wrap });
+      push({ kind: BRACKET, release: f.release, resource, wrap, data: f.data });
       // A cancellation that waited skips the use, and releases what was acquired.
       if (endMask()) return;
       return call(f.body, [resource], -1, true);
@@ -2107,7 +2108,7 @@ function resumeBuiltin(f) {
     //#end
     //#if kind BRACKET
     case BRACKET:
-      return leaveBracket({ kind: NX_VALUE, a: v });
+      return leaveBracket({ kind: NX_VALUE, a: f.data ? $Ok(v) : v });
     //#end
     //#if kind RELEASE
     case RELEASE:
