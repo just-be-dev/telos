@@ -1,8 +1,7 @@
 // Machines (spec §6.5) and the failure subset they need: committed transitions,
 // scoped instances, inline effects, the checkers turn flow of §6.5.1, clause groups,
-// reply layers and `!`. Moved from test/machine.test.js and
-// test/machine-groups.test.js; the ATM example (examples/atm.telos), signatures,
-// outlines, host suspension, rejections and runtime errors stay there.
+// reply layers and `!`. The ATM example (examples/atm.telos), outlines, host suspension
+// and rejections are in test/machine.test.js and test/machine-groups.test.js.
 //
 // Run with `mise run std:test machines`.
 
@@ -108,8 +107,7 @@ fn peek() requires Toggle {
 
 // --- the turn flow of §6.5.1 (checkers) ----------------------------------------------
 
-// The jump continuation is an `if` and "no piece" is -1. Board writes happen after
-// the move is checked.
+// "No piece" is -1. Board writes happen after the move is checked.
 error IllegalMove(reason: String)
 error GameOver
 error InProgress
@@ -489,7 +487,7 @@ pub fn tests() -> List<Suite> {
                 expect(winner == Ok("black"), "White resigned, so Black wins")
                 expect_equal(moves, 3)
             },
-            test("Game requires Board; supplying it outside game() discharges both") {
+            test("Game requires Board; supplying it outside play() discharges both") {
                 expect((play() given FixedBoard) == Ok(()), "expected Ok(())")
             },
         ]),

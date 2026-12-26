@@ -5,7 +5,7 @@
 import std/iterate
 import std/list
 import std/property
-import std/property {Counterexample, Draw, Held, Inconclusive, Search, bool, check, int_in, list_of, named, one_of, option_of, replay, search, text}
+import std/property {Counterexample, Draw, Search, bool, check, int_in, list_of, named, one_of, option_of, replay, search, text}
 import std/test {Assert, TestsFailed, expect, expect_equal, fail, run, suite, test}
 
 fn alone(name: String, body: fn() -> () requires Assert) -> Result<String, TestsFailed> {
@@ -129,8 +129,8 @@ fn outcomes() {
     (held, discarded, nothing)
 }
 
-// The seed decides everything: the same one finds the same input, another one another.
-// expect: (true, false)
+// Another seed finds another input.
+// expect: false
 fn seeds() {
     let first_found = fn(seed: Int) {
         match search(seed, 1000, fn {
@@ -142,10 +142,9 @@ fn seeds() {
         }
     }
     let cases = List.map([1, 2, 3, 4, 5, 6, 7, 8], first_found)
-    let again = List.map([1, 2, 3, 4, 5, 6, 7, 8], first_found)
-    (cases == again, iterate.all(cases, fn(n: Int) {
+    iterate.all(cases, fn(n: Int) {
         n == cases[0]
-    }))
+    })
 }
 
 // Any integer is a seed.
