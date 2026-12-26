@@ -1,5 +1,6 @@
 // What a Telos view is on the host: nodes as plain data, and the rules for what may be drawn. The browser's
 // renderer and the server's printer both go by them. Nothing here needs Effect.
+import { sourceName } from "../../../src/values.ts";
 
 export interface Attr {
   readonly name: string;
@@ -41,12 +42,6 @@ export interface DomEvent {
 export class UnsafeTree extends Error {
   readonly _tag = "TelosUi.UnsafeTree";
 }
-
-/** The name a linked program gives a declaration (`HostEl@ui`) as its module wrote it. */
-export const sourceName = (name: string): string => {
-  const at = name.indexOf("@");
-  return at < 0 ? name : name.slice(0, at);
-};
 
 /**
  * Telos values as plain data: a constructor becomes `{ _tag, value }` (one field)

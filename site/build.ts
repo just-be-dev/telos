@@ -48,7 +48,7 @@ ${page.head}
     );
     // The homepage script; its fallback is a separate chunk that only browsers
     // without CSS scroll-driven animations load.
-    const home = await Bun.build({
+    await Bun.build({
       entrypoints: [`${here}home.ts`],
       outdir: dist,
       target: "browser",
@@ -58,10 +58,9 @@ ${page.head}
       sourcemap: "linked",
       naming: "[name].js",
     });
-    if (!home.success) throw new AggregateError(home.logs, "Homepage script build failed");
     const repl = `${await buildRepl()}index.html`;
     await Bun.write(repl, withSocialTags(await Bun.file(repl).text(), REPL_SOCIAL));
-    const tour = await Bun.build({
+    await Bun.build({
       entrypoints: [`${here}tour/main.ts`],
       outdir: `${dist}tour`,
       target: "browser",
@@ -70,7 +69,6 @@ ${page.head}
       sourcemap: "linked",
       naming: "[name].js",
     });
-    if (!tour.success) throw new AggregateError(tour.logs, "Tour build failed");
     await cp(`${here}tour/style.css`, `${dist}tour/style.css`);
     // Real static paths: a reload, a shared link and Back all work without a router.
     const tourHtml = await Bun.file(`${here}tour/index.html`).text();

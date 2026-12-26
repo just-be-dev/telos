@@ -1,7 +1,7 @@
 // A saved handler can outlive the tree that produced it. Cancellation tries
 // to deliver that same handler again while the first report is still running.
 import ui
-import ui {Command, Step, View}
+import ui {Step, View}
 import component
 import component {Action, Registry}
 
@@ -43,11 +43,9 @@ fn cancel() -> Unit requires Registry {
     match action_from("saved") {
         Some(late) => {
             component.run(late)
-            ()
         }
         None => ()
     }
-    ()
 }
 
 fn disconnect_check() -> Bool requires Registry {

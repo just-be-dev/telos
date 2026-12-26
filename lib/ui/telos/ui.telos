@@ -338,8 +338,6 @@ pub fn then<S, E>(step: Step<S, E>, next: fn(S) -> Step<S, E>) -> Step<S, E> {
 // A parent takes over a child's step: `model` is the parent's new Model, the
 // child's commands are kept and its events are handled one at a time, in order,
 // by `on_event`.
-// (The type parameters avoid Step's own names, S and E: see "Language notes"
-// in ../README.md.)
 pub fn adopt<P, D, C, F>(child_step: Step<C, D>, parent_model: P, on_event: fn(P, D) -> Step<P, F>) -> Step<P, F> {
     mut step: Step<P, F> = { model: parent_model, events: [], commands: child_step.commands }
     for event in child_step.events {

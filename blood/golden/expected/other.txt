@@ -1830,7 +1830,7 @@ bindings refused a61652eea46f refused
 > {"call":"uses","args":[{"string":""},{"string":"a é\n"},{"list":[{"tuple":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}]},{"tuple":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}]}]}
 < {"opaque":"{ calls: [{ arguments: Object([(\"ab\", Text(\"\")), (\"\", Array([]))]), id: \"\", tool: \"a é\\n\" }], text: \"\" }"} { calls: [{ arguments: Object([(\"ab\", Text(\"\")), (\"\", Array([]))]), id: \"\", tool: \"a é\\n\" }], text: \"\" }
 === lib/ui/telos/component.telos
-parse 1321bc2dadd9
+parse 86aebf37d4f0
 check: verified
   MemoryRegistry: MemoryRegistry for Registry
   active: fn({ generation: Int, slot: String }, Int) -> Bool
@@ -1842,12 +1842,12 @@ check: verified
   mount: fn(fn() -> (), fn() -> ui.Node<Action>) -> ()
   run: fn(Action) -> List<ui.Command>
   snapshot: fn(String) -> ui.Node<Action>
-  and 59 imported 1b4792c6c825
-signatures 7d9fd078f3c3
+  and 65 imported 3328212fad0c
+signatures bf7e51b7ee9b
 format same
-artifact v5 13377 52099e3570da
-contract 40b957e99ada
-bindings refused 7f9d1d8226c7 refused
+artifact v5 13072 3370fec3b769
+contract 08c2c6208a60
+bindings refused 8f6d385405c8 refused
 > {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Registry","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -1873,7 +1873,7 @@ bindings refused 7f9d1d8226c7 refused
 > {"call":"snapshot","args":[{"string":"a é\n"}],"grant":["Registry"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
 === lib/ui/telos/component_test.telos
-parse 748594da997c
+parse 40c00415038c
 check: verified
   action_from: fn(String) -> component.Action?
   cancel: fn() -> ()
@@ -1889,12 +1889,12 @@ check: verified
   until_cancelled: fn() -> ()
   update: fn(Int, Int) -> { commands: List<ui.Command>, events: List<Int>, model: Int }
   view: fn(Int, fn(Int) -> component.Action) -> ()
-  and 69 imported bd4a01cb9c20
-signatures bfa9959fbdd1
+  and 75 imported 49411f93f33c
+signatures 225504126730
 format same
-artifact v5 23809 c915fe7c989a
-contract d6a7eba04492
-bindings refused 233f3d8209ec refused
+artifact v5 23830 a2cf7956bb57
+contract 4193cf172fc8
+bindings refused 57deaf714386 refused
 > {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Registry@component","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -2030,7 +2030,7 @@ bindings refused 233f3d8209ec refused
 > {"call":"update","args":[{"int":"1"},{"int":"12"}]}
 < {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 13 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 13 }
 === lib/ui/telos/independent.telos
-parse cb21d1226f9e
+parse 971ad7991392
 check: verified
   announce: fn(String) -> ()
   counter: fn(String, String) -> ()
@@ -2041,12 +2041,12 @@ check: verified
   replace_left: fn() -> List<ui.Command>
   submitted: fn(composer.ComposerEvent) -> ()
   update: fn(Int, Message) -> { commands: List<ui.Command>, events: List<Event>, model: Int }
-  and 111 imported 8ba613f1ed09
-signatures 3cda7be7fb3c
+  and 104 imported 954313e4790e
+signatures 624c38a5b293
 format same
-artifact v5 34688 f96e0feca5f2
-contract a8461ce80c36
-bindings refused d96356610435 refused
+artifact v5 34609 71fad95d4bb6
+contract 00f3c65cdf6a
+bindings refused 79fa34538988 refused
 > {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
 < {"suspended":{"args":[{"string":"announcement"}],"effect":"Registry@component","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -2154,7 +2154,7 @@ bindings refused d96356610435 refused
 > {"call":"update","args":[{"int":"1"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
 < {"opaque":"{ commands: [], events: [Published(1)], model: 1 }"} { commands: [], events: [Published(1)], model: 1 }
 === lib/ui/telos/tasks.telos
-parse 6190e654be48
+parse eca2b215a49e
 check: verified
   change_task: fn(List<{ done: Bool, id: Int, title: String }>, String, fn({ done: Bool, id: Int, title: String }) -> { done: Bool, id: Int, title: String }) -> List<{ done: Bool, id: Int, title: String }>
   composer_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }... 591 characters 4ad3345fa022
@@ -2169,12 +2169,12 @@ check: verified
   view: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, status: St... 253 characters a1ebd25b1fac
   with_tasks: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }>, stat... 546 characters 4ecc871a1333
   without_task: fn(List<{ done: Bool, id: Int, title: String }>, String) -> List<{ done: Bool, id: Int, title: String }>
-  and 113 imported 20ec64eea945
-signatures e66a68b4550f
+  and 106 imported 81c8ee901ca9
+signatures a6b35e30ae01
 format same
-artifact v5 62453 55d8992a4fac
-contract aba6e37a2b0c
-bindings refused 7a532aa1c9a3 refused
+artifact v5 61768 6e3a1c9bdec3
+contract 51b7cab1f716
+bindings refused d4e973c6d6e3 refused
 > {"call":"counts","args":[{"list":[]}]}
 < {"opaque":"{ active: 0, all: 0, done: 0 }"} { active: 0, all: 0, done: 0 }
 > {"call":"find_task","args":[{"list":[]},{"string":"ab"}]}
@@ -2194,12 +2194,11 @@ bindings refused 7a532aa1c9a3 refused
 > {"call":"without_task","args":[{"list":[]},{"string":"ab"}]}
 < {"list":[]} []
 === lib/ui/telos/ui.telos
-parse b839ff134517 dd18d01b8157
+parse 5963af49f6ae c022a578dbaf
 check: verified
   Building: Building(String) for View
   adopt: fn({ commands: List<Command>, events: List<'a>, model: 'b }, 'c, fn('c, 'a) -> { commands: List<Command>, events: List<'d>, model: 'c }) -> { commands: List<Command>, events: List<'d>, model: 'c }
   aria: fn(String, String) -> ()
-  article: fn(fn() -> ()) -> ()
   attr: fn(String, String) -> ()
   build: fn(fn() -> ()) -> Node<'a>
   button: fn(fn() -> ()) -> ()
@@ -2220,23 +2219,18 @@ check: verified
   frame: fn(Node<'a>, List<Command>, Int) -> { message: 'a, next_id: Int }
   h1: fn(fn() -> ()) -> ()
   h2: fn(fn() -> ()) -> ()
-  h3: fn(fn() -> ()) -> ()
   header: fn(fn() -> ()) -> ()
   id: fn(String) -> ()
-  image: fn(String, String) -> ()
   input: fn(fn() -> ()) -> ()
   keep: fn(List<{ key: String, model: 'a }>, List<String>, fn(String) -> 'a) -> List<{ key: String, model: 'a }>
   key: fn(String) -> ()
   label: fn(fn() -> ()) -> ()
   li: fn(fn() -> ()) -> ()
-  link: fn(String, fn() -> ()) -> ()
-  local: fn('a, fn('a) -> ()) -> ()
   lower: fn(List<Node<'a>>, List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, Int) -> { handlers: List<{ event: String, handle: fn({ checked: Bool... 253 characters ed3224f75e99
   main: fn(fn() -> ()) -> ()
   mount: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b, 'c) -> { commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> ()) -> ()
   nav: fn(fn() -> ()) -> ()
   node: fn(Node<'a>) -> ()
-  ol: fn(fn() -> ()) -> ()
   on: fn(String, fn({ checked: Bool, key: String, value: String }) -> 'a?) -> ()
   on_blur: fn('a) -> ()
   on_click: fn('a) -> ()
@@ -2245,13 +2239,19 @@ check: verified
   on_submit: fn('a) -> ()
   on_toggle: fn(fn(Bool) -> 'a) -> ()
   p: fn(fn() -> ()) -> ()
-  page: fn({ description: String, language: String, styles: List<String>, title: String }, fn() -> ()) -> String
-  and 9 more 7303769d3b50
-signatures 88bbaab894e1
+  render: fn(Node<'a>) -> { handlers: List<{ event: String, handle: fn({ checked: Bool, key: String, value: String }) -> 'a? }>, nodes: List<HostNode> }
+  section: fn(fn() -> ()) -> ()
+  set: fn('a) -> { commands: List<Command>, events: List<'b>, model: 'a }
+  span: fn(fn() -> ()) -> ()
+  strong: fn(fn() -> ()) -> ()
+  text: fn(String) -> ()
+  then: fn({ commands: List<Command>, events: List<'a>, model: 'b }, fn('b) -> { commands: List<Command>, events: List<'a>, model: 'b }) -> { commands: List<Command>, events: List<'a>, model: 'b }
+  and 2 more 23a72ff491f8
+signatures b9f1656e1834
 format same
-artifact v5 20804 3cf7239ff437
-contract e04a2f827655
-bindings refused af0e1aa9d398 refused
+artifact v5 18245 0d3ba4578f3d
+contract c78cc67ed514
+bindings refused e6f94c9fc591 refused
 > {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
 < {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
 > {"resume":"unit"}
@@ -2412,7 +2412,7 @@ check: rejected
 :6:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 format same
 === lib/ui/telos/tasks/task.telos
-parse 666f44e0998b
+parse c7a8b143c7cc
 check: verified
   filter_name: fn(Filter) -> String
   key_of: fn({ done: Bool, id: Int, title: String }) -> String
@@ -2421,7 +2421,7 @@ check: verified
   and 38 imported 87ceebd81785
 signatures 9e2391c732e8
 format same
-artifact v5 5299 36fae955bd93
+artifact v5 5280 360315294706
 contract 614c18389187
 bindings a321bb882cd5 b9324de77f44 310eb19e1622
 > {"call":"filter_name","args":[{"variant":{"family":"Filter","tag":"All","fields":[]}}]}
@@ -2437,7 +2437,7 @@ bindings a321bb882cd5 b9324de77f44 310eb19e1622
 > {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"bool":false} false
 === lib/ui/telos/tasks/task_row.telos
-parse 126a2e6c3559
+parse bbfe224100c1
 check: rejected
 :7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :8:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
