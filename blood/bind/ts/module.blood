@@ -1,5 +1,5 @@
 /// The `typescript` and `effect-ts` targets: host bindings on the telos-js runtime (`telos-js/bind`,
-/// `telos-js/bind/effect`; port of telos-bindgen-typescript; docs/telos-bind.md).
+/// `telos-js/bind/effect`; docs/telos-bind.md).
 ///
 /// Both write one file, `index.ts`: the types that cross the boundary, a codec per declaration (`Piece$`) checking each
 /// value both ways, an interface (`typescript`) or a `Context.Service` (`effect-ts`) per effect the host implements with
@@ -216,7 +216,7 @@ fn Gen.codecs(g: Gen, items: Vec<Type>, env: Vec<Bound>, place: Place) -> Vec<st
 fn Gen.ty(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } { g.ty_in(t, env, .Signature)? }
 
 fn Gen.ty_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { Why } {
-    if place == Place.Part { if g.nested_index(t) is .Some(k) { return "$$Shape${k + 1}${generics([g.bound(n, env).ts.clone() for n in g.nested[k].params])}" } }
+    if place == Place.Part { if g.nested_index(t) is .Some(k) { return "$$Shape${k + 1}${generics([bound(n, env).ts.clone() for n in g.nested[k].params])}" } }
     // The parts of a tuple or record in a codec.
     let inside: Place = if place == Place.Codec && t is .Tuple(_) | .Record { .. } { .Part } else { place }
     match t {
@@ -241,7 +241,7 @@ fn Gen.ty_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { Why 
             "{ ${std.text.join(parts, "; ")} }"
         }
         .Named { key, args } => if args.is_empty() || g.opaque(key) { g.type_name(key) } else { "${g.type_name(key)}<${g.tys(args, env, inside)?}>" }
-        .Var(name) => g.bound(name, env).ts.clone()
+        .Var(name) => bound(name, env).ts.clone()
         .Fn { .. } => fail Why { text: "a function has no host value" }
         .Capability(effect) => fail Why { text: "the effect $effect used as a value has no host value" }
         .View(name) => fail Why { text: "the view $name has no host value" }
@@ -251,7 +251,7 @@ fn Gen.ty_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { Why 
 }
 
 /// The type variable `name`, or any value when nothing binds it.
-fn Gen.bound(g: Gen, name: str, env: Vec<Bound>) -> Bound {
+fn bound(name: str, env: Vec<Bound>) -> Bound {
     for b in env { if b.name == name { return Bound { name: b.name.clone(), ts: b.ts.clone(), codec: b.codec.clone() } } }
     Bound { name: name.clone(), ts: "$$t.Value", codec: "$$t.raw" }
 }
@@ -262,7 +262,7 @@ fn Gen.codec(g: Gen, t: Type, env: Vec<Bound>) -> str fails { Why } { g.codec_in
 fn Gen.codec_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { Why } {
     if place == Place.Part { if g.nested_index(t) is .Some(k) {
         let name = "$$shape${k + 1}"
-        let given = [g.bound(n, env).codec.clone() for n in g.nested[k].params]
+        let given = [bound(n, env).codec.clone() for n in g.nested[k].params]
         return if given.is_empty() { name } else { "$name(${std.text.join(given, ", ")})" }
     } }
     match t {
@@ -306,7 +306,7 @@ fn Gen.codec_in(g: Gen, t: Type, env: Vec<Bound>, place: Place) -> str fails { W
             "$$t.codec<$ts>(${js(t.text())}, (u, p) => $$t.encodeRecord(u, p, [${std.text.join(enc, ", ")}]), (v, p) => { const f = $$t.recordFields(v, [${std.text.join(names, ", ")}], p); return { ${std.text.join(dec, ", ")} }; })"
         }
         .Named { key, args } => if args.is_empty() || g.opaque(key) { "${g.type_name(key)}$$" } else { "${g.type_name(key)}$$(${std.text.join(g.codecs(args, env, place)?, ", ")})" }
-        .Var(name) => g.bound(name, env).codec.clone()
+        .Var(name) => bound(name, env).codec.clone()
         // A type without a TypeScript form: `ty` says why.
         _ => g.ty(t, env)?
     }

@@ -1,9 +1,8 @@
-/// What `telos bind` turns a host contract into: the targets, their `--option` settings and the files they return (port of
-/// telos-bindgen/src/generator.rs; docs/telos-bind.md, "Writing a target").
+/// What `telos bind` turns a host contract into: the targets, their `--option` settings and the files they return
+/// (docs/telos-bind.md, "Writing a target").
 ///
 /// Targets are compiled in: a new one is a variant of `Target` and an arm in `generate`. A target is a pure function of the
-/// contract and its options; output.blood writes the files. The Rust target, and the program's sources, which only a target
-/// that embeds them would read, are left out.
+/// contract and its options; output.blood writes the files.
 namespace bindgen
 
 /// In the order of their names.
@@ -74,48 +73,23 @@ pub enum GenerateError {
     /// It cannot bind something the contract describes.
     Unsupported { entry: Option<str>, reason: str }
     InvalidOption { name: str, reason: str }
-    /// A mistake in the target: a path outside the output directory, or no file at all.
-    Broken(str)
 }
 
 pub fn GenerateError.message(e: GenerateError) -> str {
     match e {
         .Unsupported { entry, reason } => if entry is .Some(name) { "entry $name: $reason" } else { reason.clone() }
         .InvalidOption { name, reason } => "option $name: $reason"
-        .Broken(why) => "the generator produced $why"
     }
 }
 
 pub struct GeneratedFile {
-    /// Relative to the output directory.
+    /// Relative to the output directory: `/`-separated, without `.` or `..`, and not the manifest's.
     pub path: str
     pub contents: str
 }
 
 /// The files a target produced.
 pub struct Bindings { pub files: Vec<GeneratedFile> }
-
-/// Why `path` is not a plain relative path: `/`-separated components that are not empty, `.` or `..`, without `\`, `:` or
-/// control characters, so that it stays inside the output directory on every platform.
-pub fn bad_path(path: str) -> Option<str> {
-    if path.is_empty() { return .Some("empty") }
-    for c in path.chars() { if c == 92 || c == 58 || is_control(c) { return .Some("contains `\\`, `:` or a control character") } }
-    for part in path.split("/") { if part.is_empty() || part == "." || part == ".." { return .Some("must be relative, without empty, `.` or `..` components") } }
-    .None
-}
-
-/// Add a file. Its path is a plain relative path, not the manifest's, and neither a file already added nor a directory of
-/// one.
-pub fn Bindings.add(mut b: Bindings, path: str, move contents: str) fails { GenerateError } {
-    let bad = bad_path(path)
-    if path == MANIFEST { bad = .Some("the manifest's name is reserved") }
-    for f in b.files {
-        if f.path == path { bad = .Some("generated twice") }
-        if path.starts_with("${f.path}/") || f.path.starts_with("$path/") { bad = .Some("a file and a directory at once") }
-    }
-    if bad is .Some(why) { fail GenerateError.Broken("the path `$path`: $why") }
-    b.files.push(GeneratedFile { path: path.clone(), contents: move contents })
-}
 
 /// The bindings of `c` for a target.
 pub fn generate(target: Target, c: Contract, options: Options) -> Bindings fails { GenerateError } {
@@ -124,14 +98,12 @@ pub fn generate(target: Target, c: Contract, options: Options) -> Bindings fails
         let reason = if known.is_empty() { "the ${target.name()} target takes no options" } else { "unknown; the ${target.name()} target takes ${std.text.join(known, ", ")}" }
         fail GenerateError.InvalidOption { name: s.key.clone(), reason }
     } }
-    let out = Bindings { files: [] }
-    match target {
-        .Outline => out.add("outline.md", outline(c))?
-        .TypeScript => out.add("index.ts", typescript(c, options, .Plain, target.name())?)?
-        .EffectTs => out.add("index.ts", typescript(c, options, .Effect, target.name())?)?
+    let file = match target {
+        .Outline => GeneratedFile { path: "outline.md", contents: outline(c) }
+        .TypeScript => GeneratedFile { path: "index.ts", contents: typescript(c, options, .Plain, target.name())? }
+        .EffectTs => GeneratedFile { path: "index.ts", contents: typescript(c, options, .Effect, target.name())? }
     }
-    if out.files.is_empty() { fail GenerateError.Broken("no files") }
-    out
+    Bindings { files: [move file] }
 }
 
 /// The header every generated file starts with, as line comments: what generated it from what, and not to edit it.

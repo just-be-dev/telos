@@ -164,7 +164,7 @@ fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio, telos.
     }
     match made {
         .Err(e) => {
-            let status = match e { .InvalidOption { .. } => telos.front.USAGE, .Unsupported { .. } => telos.front.UNSUPPORTED, .Broken(_) => telos.front.INTERNAL }
+            let status = match e { .InvalidOption { .. } => telos.front.USAGE, .Unsupported { .. } => telos.front.UNSUPPORTED }
             fail telos.front.refusal(checked.name, "bind", "${target.name()}: ${e.message()}", status)
         }
         .Ok(bindings) => bindgen.plan(r.out, target, c, options, bindings) catch {
@@ -187,7 +187,7 @@ fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen
                 .Remove => "no longer generated"
                 .Refuse(k) => k.message()
             }
-            if !what.is_empty() { lines.push("${bindgen.join(r.out, c.path)}: $what\n") }
+            if !what.is_empty() { lines.push("${std.path.join(r.out, c.path)}: $what\n") }
         }
         fail telos.front.Stop { text: "$lines${r.out}: stale bindings; run telos bind --target ${r.target} again\n", status: STALE }
     }
@@ -196,7 +196,7 @@ fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen
         let lines: str = ""
         let forceable = true
         for c in refused { if c.action is .Refuse(k) {
-            lines.push("${bindgen.join(r.out, c.path)}: ${k.message()}\n")
+            lines.push("${std.path.join(r.out, c.path)}: ${k.message()}\n")
             if k == bindgen.Conflict.Blocked { forceable = false }
         } }
         fail telos.front.Stop { text: "${lines}telos: nothing written${if forceable { "; --force replaces these files" } else { "" }}\n", status: telos.front.CONFLICT }
@@ -213,7 +213,7 @@ fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen
             .Refuse(_) => "replaced"
             .Unchanged => ""
         }
-        if verb.is_empty() { unchanged += 1 } else { shown.push("$verb ${bindgen.join(r.out, c.path)}\n") }
+        if verb.is_empty() { unchanged += 1 } else { shown.push("$verb ${std.path.join(r.out, c.path)}\n") }
     }
     if unchanged > 0 { shown.push("$unchanged file(s) unchanged\n") }
     shown

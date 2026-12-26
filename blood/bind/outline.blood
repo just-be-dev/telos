@@ -1,11 +1,8 @@
 /// The `outline` target: a Markdown description of the host surface of the bound entries (what to call, what to implement,
-/// the types crossing the boundary) with the host names the naming policy gives them (port of
-/// telos-bindgen/src/outline.rs).
+/// the types crossing the boundary) with the host names the naming policy gives them.
 namespace bindgen
 
 fn generics(params: Vec<str>) -> str { if params.is_empty() { "" } else { "<${std.text.join(params, ", ")}>" } }
-
-fn type_texts(items: Vec<Type>) -> str { std.text.join([t.text() for t in items], ", ") }
 
 fn outline_fields(fields: Vec<Field>) -> str {
     let out: Vec<str> = []
@@ -60,7 +57,7 @@ fn outline_entry(mut out: str, e: Entry) {
     let granted: Vec<str> = []
     for r in e.requires_ {
         let args: str = ""
-        for i in e.instances { if i.effect == r && args.is_empty() { args = "<${type_texts(i.args)}>" } }
+        for i in e.instances { if i.effect == r && args.is_empty() { args = "<${std.text.join([t.text() for t in i.args], ", ")}>" } }
         granted.push("`$r$args`")
     }
     let starts = if granted.is_empty() { "a plain call" } else { "an execution granting ${std.text.join(granted, ", ")}" }

@@ -42,7 +42,7 @@ fn Gen.push_effect(g: Gen, mut out: str, e: Effect) fails { GenerateError } {
         cases.push("${m.answer}\n")
         if !op.params.is_empty() { payloads = true }
     }
-    // Rust joins the cases with newlines, so an effect without operations has an empty line in their place.
+    // An effect without operations has an empty line in the place of its cases.
     if cases.is_empty() { cases = "\n" }
     let name = g.effect_name(e.key)
     let origin = "the effect `${doc(e.key)}` (module `${doc(e.module)}`)"

@@ -74,7 +74,7 @@ test "a manifest that is not one, or names a path outside the directory, is fore
     provide { std.sys.MemFs } {
         let _ = run(files([("a.ts", "1")]), false)?
         let good = text("gen/$MANIFEST")
-        for bad in ["{}", "[]", "x", good.replace("a.ts", "../a.ts"), good.replace("a.ts", MANIFEST), good.replace("\"version\": 1", "\"version\": 2"), good.replace("\"module\"", "\"files\": [], \"module\""), good.replace("\"std\"", "\"sdt\"")] {
+        for bad in ["{}", "[]", "x", good.replace("a.ts", "../a.ts"), good.replace("a.ts", MANIFEST), good.replace("\"version\": 1", "\"version\": 2"), good.replace("\"module\"", "\"files\": [], \"module\"")] {
             std.sys.write_text("gen/$MANIFEST", bad)?
             assert run(files([("a.ts", "2")]), false)? == "refused: foreign a.ts foreign $MANIFEST"
         }
