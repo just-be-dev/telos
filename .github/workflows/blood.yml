@@ -151,3 +151,18 @@ jobs:
           blood build telos.conformance.main -o out/telos-conformance
           TELOS_JIT=1 out/telos-conformance --strict --quiet
           TELOS_JIT=1 out/telos-conformance --extensions --strict --quiet
+      # tools/check_standalone.py needs Linux. Here the program lies before a code signature, which must still hold.
+      - name: As one executable that codesign accepts
+        if: runner.os == 'macOS' && contains(matrix.runs, 'conformance')
+        run: |
+          blood build telos.main -o out/telos
+          blood build telos.standalone.main -o out/telos-standalone
+          out/telos compile --standalone -o out/calc ../examples/cli/calc.telos
+          check() {
+            codesign --verify --strict --verbose=2 out/calc
+            TELOS_JIT=1 out/calc sum 1 2 3 | diff - <(echo 6)
+            TELOS_JIT=1 out/calc range 1 1000 | diff - <(echo $(seq 1 1000))
+          }
+          check
+          codesign --force --sign - out/calc
+          check
