@@ -15,11 +15,6 @@ root=$(git -C "$here" rev-parse --show-toplevel)
 grammar_dir=tree-sitter-telos
 
 rev=$(git -C "$root" log -1 --format=%H -- "$grammar_dir/src" "$grammar_dir/grammar.js")
-if [ -z "$rev" ]; then
-  echo "error: no commit contains $grammar_dir/src; commit the grammar first" >&2
-  exit 1
-fi
-
 if [ -n "$(git -C "$root" status --porcelain -- "$grammar_dir/src" "$grammar_dir/grammar.js")" ]; then
   echo "warning: $grammar_dir has uncommitted changes; Zed builds the committed grammar at $rev" >&2
 fi
