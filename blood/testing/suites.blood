@@ -131,7 +131,7 @@ fn defect(o: telos.cache.Origin, e: embed.CallError, shown: telos.front.Shown) -
 fn run_case(origin: telos.cache.Origin, program: embed.Program, i: u64, suite: str, name: str, mut snapshots: Snapshots) -> Outcome needs { std.sys.Fs, rt.Code, telos.front.Screen } {
     let out = Outcome { suite: suite.clone(), name: name.clone(), status: .Passed, checks: 0, failures: [] }
     let ended = try {
-        let x = program.start("run_case", [embed.HostValue.int(i.to_i64())], program.signature("run_case")?.requirements, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })?
+        let x = program.start("run_case", [embed.HostValue.int(i.to_i64())], program.signature("run_case")?.requirements, embed.Limits {})?
         while x.step_with(std.u64.MAX)? is .Suspended(o) { if !answer(mut x, o, mut out, mut snapshots)? { break } }
     }
     if ended is .Err(e) { out.failures.push(Failure { what: "defect", message: below(defect(origin, e, telos.front.Screen.shown(1).within(INDENT))) }) }

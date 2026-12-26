@@ -166,7 +166,7 @@ pub fn Program.call(p: Program, entry: str, args: Vec<HostValue>) -> HostValue f
 pub fn Program.call_with(p: Program, entry: str, args: Vec<HostValue>) -> HostValue needs { rt.Code } fails { CallError } {
     let i = entry_of(p, entry)?
     if p.functions[i].requirements.len() > 0 { fail host("$entry requires host capabilities; use start() or run() to execute it") }
-    let x = begin(p, i, args, [], Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }, .None)?
+    let x = begin(p, i, args, [], Limits {}, .None)?
     // `.clone()` recurses with the nesting of a value, so the result is moved.
     match move (x.step_with(std.u64.MAX)?) {
         .Done(v) => move v

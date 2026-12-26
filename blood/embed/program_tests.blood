@@ -37,7 +37,7 @@ test "an entry lists its checked requirement row, and one that needs a host is n
     assert p.call("pure", [HostValue.int(1)])?.display() == "2"
     let called = try p.call("draw", [])
     assert called is .Err(.Host(_))
-    let started = try p.start("draw", [], [], no_limits())
+    let started = try p.start("draw", [], [], Limits {})
     assert started is .Err(.Host(_))
     rejected("effect Counter =\n    | Next -> Int\nfn f() requires {} { Counter.Next }\n", "error[${check.REQUIREMENTS}]")
 }

@@ -126,7 +126,7 @@ test "a host fits exactly when a run granted its effects starts" {
         for i in 0..effects.len() { if set >> i & 1 == 1 { mine.push(effects[i].clone()) } }
         for p in contract.placements(c.report, c.origins, [], [contract.Host { name: "h", effects: mine.clone() }])? {
             if !p.unsupported.is_empty() { continue }
-            let started = try program.start(p.entry, [], mine, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+            let started = try program.start(p.entry, [], mine, embed.Limits {})
             assert started.is_ok() == !p.fits.is_empty()
         }
     }

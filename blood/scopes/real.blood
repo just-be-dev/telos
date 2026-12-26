@@ -78,7 +78,7 @@ fn Real.start(mut x: Real) {
     x.seen = nothing_seen()
     x.tokens = Map.new()
     x.run.clear()
-    if move (try x.program.start("main", [], ["Net"], embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })) is .Ok(e) { x.run.push(move e) }
+    if move (try x.program.start("main", [], ["Net"], embed.Limits {})) is .Ok(e) { x.run.push(move e) }
     let _ = x.run[0].take_issued()
 }
 

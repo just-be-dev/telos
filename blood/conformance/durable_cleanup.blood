@@ -8,7 +8,7 @@ fn cleanup_evidence(i: ScenarioInput) -> Option<str> fails { Unmet } {
     .Some(if key == "cleanup/cancel-while-suspended#release-after-cancel" { release_after_cancel(p)? } else if key == "cleanup/cancel-while-suspended#journaled" { cancel_journaled(p)? } else if key == "cleanup/masked-release#masked" { masked_release(p)? } else if key == "cleanup/release-failure#secondary-cause" { secondary_cause(p)? } else if key == "control/recursion-limit#limit-outcome" { limit_outcome(p)? } else if key == "control/recursion-limit#limit-releases" { limit_releases(move p)? } else { return .None })
 }
 
-fn start_log_in_memory(p: embed.Program) -> embed.Execution fails { Unmet } { start_in_memory(p, "main", [], ["Log"], no_limits())? }
+fn start_log_in_memory(p: embed.Program) -> embed.Execution fails { Unmet } { start_in_memory(p, "main", [], ["Log"], embed.Limits {})? }
 
 /// Answer `Log.Ev` with unit up to the request labelled `until`: that request, and the labels before it.
 fn log_until(mut x: embed.Execution, until: str) -> (embed.Outstanding, Vec<str>) fails { Unmet } {
@@ -126,7 +126,7 @@ fn started_to_end(p: embed.Program, limits: embed.Limits) -> str fails { embed.C
 fn limit_outcome(p: journal.DurableProgram) -> str fails { Unmet } {
     let lowered = limit_of(p.program(), low_frames())?
     expect(lowered.code == "frame-limit", "lowered limit ended with ${lowered.code}")?
-    let default = limit_of(p.program(), no_limits())?
+    let default = limit_of(p.program(), embed.Limits {})?
     expect(default.code == "frame-limit" || default.code == "heap-limit", "default limits ended with ${default.code}")?
     // The message names the limit.
     expect(lowered.message != default.message, "the lowered limit was not applied: ${lowered.message}")?

@@ -36,7 +36,7 @@ struct FileRun { log: Vec<str>, end: embed.Progress, open: Vec<i64> }
 fn run_files(p: embed.Program, root: str, cancel: bool) -> FileRun needs { std.sys.Fs } fails { Unmet } {
     let files = NativeFiles.new(root)
     defer NativeFiles.close(move files)
-    let x = start_in_memory(p, "main", [], ["File"], no_limits())?
+    let x = start_in_memory(p, "main", [], ["File"], embed.Limits {})?
     let now = run_in_memory(mut x)?
     let cancelled = false
     loop {

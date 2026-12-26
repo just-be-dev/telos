@@ -11,7 +11,7 @@ fn artifact_of(text: str) -> Vec<u8> fails { check.LoadError, core.SourceTooLarg
 /// Every request and the end of a run of `entry` with every effect granted, at most eight requests
 /// answered with `()`.
 fn trace(p: Program, entry: str) -> str {
-    let made = try p.start(entry, [], p.effects(), no_limits())
+    let made = try p.start(entry, [], p.effects(), Limits {})
     match move made {
         .Err(e) => e.message()
         .Ok(x) => {
@@ -79,7 +79,7 @@ fn runs_whole(p: Program) needs { std.test.Asserts } fails { CallError } {
     assert refusal(p, "checksum", HostValue.List([HostValue.int(97), HostValue.int(98)])) == "1294271946"
     assert refusal(p, "level", HostValue.int(200)) == "72"
     assert refusal(p, "level", HostValue.int(256)) == "Expected UInt8 (0 to 255) for argument byte of level, got 256"
-    let x = p.start("main", [], ["Ask"], no_limits())?
+    let x = p.start("main", [], ["Ask"], Limits {})?
     assert next(mut x) == "suspended 0 Ask.Question @0"
     assert answered(mut x, 0, HostValue.int(4)) == "ok"
     assert next(mut x) == "done 16"
@@ -144,11 +144,11 @@ test "the host contract holds for an artifact" {
     let p = Program.load(artifact_of("effect Ask =\n    | Question -> Int\n\nfn ask() -> Int { Ask.Question }\n")?)?
     let called = try p.call("ask", [])
     assert called is .Err(.Host(_))
-    let ungranted = try p.start("ask", [], [], no_limits())
+    let ungranted = try p.start("ask", [], [], Limits {})
     assert ungranted is .Err(.Host(_))
-    let unknown = try p.start("ask", [], ["Nope"], no_limits())
+    let unknown = try p.start("ask", [], ["Nope"], Limits {})
     assert unknown is .Err(.Host(_))
-    let x = p.start("ask", [], ["Ask"], no_limits())?
+    let x = p.start("ask", [], ["Ask"], Limits {})?
     assert next(mut x) == "suspended 0 Ask.Question @0"
     // Answers are checked against the declared types, as from source.
     let wrong = try x.complete(x.token(0), HostValue.string("x"))

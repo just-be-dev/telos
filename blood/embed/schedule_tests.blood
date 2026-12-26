@@ -31,7 +31,7 @@ fn main() -> Result<Int, Closed | TimedOut> requires { Carrier, Wait } {
 }
 """
 
-fn quoting() -> Execution fails { LoadError, CallError } { linked(QUOTE)?.start("main", [], ["Carrier", "Wait"], no_limits())? }
+fn quoting() -> Execution fails { LoadError, CallError } { linked(QUOTE)?.start("main", [], ["Carrier", "Wait"], Limits {})? }
 
 test "work that ends in time withdraws its deadline" {
     let x = quoting()?
@@ -97,7 +97,7 @@ fn main() requires Api {
 """
 
 test "a map keeps to its limit and gives the answers in order" {
-    let x = linked(FETCH)?.start("main", [], ["Api"], no_limits())?
+    let x = linked(FETCH)?.start("main", [], ["Api"], Limits {})?
     let _ = next(mut x)
     assert waiting(x) == "0.1 Api.Get(1) @0; 0.2 Api.Get(2) @1"
     assert answered(mut x, 1, HostValue.string("two")) == "ok"

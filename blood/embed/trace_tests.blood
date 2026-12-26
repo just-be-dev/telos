@@ -24,7 +24,7 @@ fn event_text(e: TraceEvent) -> str {
 
 fn events(mut x: Execution) -> Vec<str> { [event_text(e) for e in x.take_events()] }
 
-fn traced(text: str, grants: Vec<str>, tracing: Tracing) -> Execution fails { LoadError, CallError } { program(text)?.start_traced("main", [], grants, no_limits(), tracing)? }
+fn traced(text: str, grants: Vec<str>, tracing: Tracing) -> Execution fails { LoadError, CallError } { program(text)?.start_traced("main", [], grants, Limits {}, tracing)? }
 
 /// What happens in a run whose requests are answered with `answer`, a line for each event, and how it
 /// ends. The lines of one pause are joined with `, `.
@@ -350,7 +350,7 @@ fn misnumbered(all: Vec<TraceEvent>) -> str {
 fn trace_checked(p: Program, entry: str, collect: bool) -> str needs { std.test.Asserts } {
     let q = p.clone()
     if collect { q.collect_always() }
-    let made = try q.start_traced(entry, [], q.effects(), no_limits(), Tracing { values: true })
+    let made = try q.start_traced(entry, [], q.effects(), Limits {}, Tracing { values: true })
     match move made {
         .Err(e) => e.message()
         .Ok(x) => {
@@ -400,7 +400,7 @@ test "tracing changes nothing a host sees of a run, and its spans are well forme
 fn native_trace(text: str, native: bool) -> (str, Vec<str>) needs { rt.Code } fails { LoadError, CallError } {
     let p = program(text)?
     if native { p.use_native(1) }
-    let x = p.start_traced("main", [], [], no_limits(), Tracing {})?
+    let x = p.start_traced("main", [], [], Limits {}, Tracing {})?
     let out = ""
     while out == "" {
         let progress = x.step_with(std.u64.MAX)?

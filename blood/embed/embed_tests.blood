@@ -8,9 +8,7 @@ fn program(text: str) -> Program fails { LoadError } {
     Program.from_checked(check.compile(v.elaborated(), v.report))?
 }
 
-fn no_limits() -> Limits { Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 } }
-
-fn started(text: str, grants: Vec<str>) -> Execution fails { LoadError, CallError } { program(text)?.start("main", [], grants, no_limits())? }
+fn started(text: str, grants: Vec<str>) -> Execution fails { LoadError, CallError } { program(text)?.start("main", [], grants, Limits {})? }
 
 /// `task Effect.Op(args) @token` of each request.
 fn listed(items: Vec<Outstanding>) -> str { std.text.join(["${o.task} ${o.request.effect}.${o.request.op}${HostValue.Tuple(o.request.args.clone()).display()} @${o.token.index}" for o in items], "; ") }
@@ -193,8 +191,8 @@ test "a cancel at one task's request lets another task's release finish" {
 
 test "tokens of other executions and unissued tokens are refused" {
     let p = program(FORK)?
-    let x = p.start("main", [], ["Log"], no_limits())?
-    let y = p.start("main", [], ["Log"], no_limits())?
+    let x = p.start("main", [], ["Log"], Limits {})?
+    let y = p.start("main", [], ["Log"], Limits {})?
     let _ = next(mut x)
     let _ = next(mut y)
     let foreign = try x.complete(Token { execution: y.id, index: 0 }, .Unit)
@@ -238,7 +236,7 @@ test "a failed child gives its scope its error while the parent waits for a sibl
 test "an ungranted operation ends the run even when its task is cancelled in the same step" {
     let p = program(FAIL_FAST.replace("WAITS", "Net.Get"))?
     for budget in [1u64, std.u64.MAX] {
-        let x = p.start("main", [], ["Log", "Net"], no_limits())?
+        let x = p.start("main", [], ["Log", "Net"], Limits {})?
         x.granted = ["Log"]
         let last = "paused"
         while last == "paused" || last.starts_with("suspended") {
@@ -280,7 +278,7 @@ test "an ungranted operation ends the run after its cleanup" {
 
 test "a budget pauses, limits hold, and an abandoned run runs nothing" {
     let p = program("effect Log =\n    | Ev(label: String) -> Unit\nfn deep(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + deep(n - 1) } }\nfn main() requires Log {\n    let n = deep(1000)\n    Log.Ev(\"x\")\n    n\n}\n")?
-    let x = p.start("main", [], ["Log"], no_limits())?
+    let x = p.start("main", [], ["Log"], Limits {})?
     assert shown(x.step(10)?) == "paused"
     let pauses: u64 = 0
     while shown(x.step(10)?) == "paused" { pauses += 1 }
@@ -369,9 +367,9 @@ test "an entry's contract, and what a host may grant" {
     assert std.text.join(p.entries(), " ") == "main pure"
     let called = try p.call("main", [HostValue.int(1), HostValue.Unit])
     assert called is .Err(e) && e.message() == "main requires host capabilities; use start() or run() to execute it"
-    let short = try p.start("main", [HostValue.int(1), HostValue.Unit], ["Log"], no_limits())
+    let short = try p.start("main", [HostValue.int(1), HostValue.Unit], ["Log"], Limits {})
     assert short is .Err(e) && e.message() == "main requires Zed, which the host does not provide"
-    let unknown = try p.start("pure", [HostValue.int(1)], ["Net"], no_limits())
+    let unknown = try p.start("pure", [HostValue.int(1)], ["Net"], Limits {})
     assert unknown is .Err(e) && e.message() == "Capability Net is not an effect declared by the script"
 }
 

@@ -10,7 +10,7 @@ fn main() -> (String?, String) requires Wait {
 }
 """
 
-fn approval() -> Execution fails { LoadError, CallError } { linked(APPROVAL)?.start("main", [], ["Wait"], no_limits())? }
+fn approval() -> Execution fails { LoadError, CallError } { linked(APPROVAL)?.start("main", [], ["Wait"], Limits {})? }
 
 test "a message in time withdraws the deadline" {
     let x = approval()?

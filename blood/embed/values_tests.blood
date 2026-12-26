@@ -134,7 +134,7 @@ fn corrected(mut x: Execution, index: u64, wrong: HostValue, right: HostValue) -
 }
 
 test "answers are checked against the declared answer type" {
-    let x = program(DECLARED)?.start("survey", [], ["Ask"], no_limits())?
+    let x = program(DECLARED)?.start("survey", [], ["Ask"], Limits {})?
     assert next(mut x) == "suspended 0 Ask.Where @0"
     assert corrected(mut x, 0, point(1, 2), HostValue.some(point(1, 2))) == "Expected Option<Point> for answer to Ask.Where, got { x: 1, y: 2 }; ok; suspended 0 Ask.Pick @1"
     assert corrected(mut x, 1, HostValue.int(1), variant("More", "Star", [HostValue.int(3)])) == "Expected More for answer to Ask.Pick, got 1; ok; suspended 0 Ask.Note @2"
@@ -151,7 +151,7 @@ test "ranges are checked as ranges" {
     for v in wrong { assert told_by(p, "width", v) == "Expected Range for argument r of width, got ${v.display()}" }
     assert std.text.join([v.display() for v in wrong], "; ") == "[1, 2]; 1; (1, 2)"
     assert told_by(p, "widths", .List([range(1, 2), HostValue.int(3)])) == "Expected Range for argument rs of widths, got 3"
-    let x = p.start("asked", [], ["Pick"], no_limits())?
+    let x = p.start("asked", [], ["Pick"], Limits {})?
     assert next(mut x) == "suspended 0 Pick.Span @0"
     assert corrected(mut x, 0, HostValue.int(1), range(-1, 1)) == "Expected Range for answer to Pick.Span, got 1; ok; done ${range(-1, 1).display()}"
 }
@@ -167,7 +167,7 @@ test "fixed-width integers are held to their ranges wherever a value crosses" {
     let huge = HostValue.Int(ast.IntLiteral { negative: false, digits: "9223372036854775808" })
     assert refusal(p, "all", HostValue.List([huge.clone()])) == "Expected Int64 (-9223372036854775808 to 9223372036854775807) for argument xs of all, got 9223372036854775808"
     assert refusal(p, "wide", huge) == "9223372036854775808" && refusal(p, "exact", huge) == "9223372036854775808"
-    let x = p.start("main", [], ["Ask"], no_limits())?
+    let x = p.start("main", [], ["Ask"], Limits {})?
     let _ = next(mut x)
     assert answered(mut x, 0, HostValue.int(256)) == "Expected UInt8 (0 to 255) for answer to Ask.Level, got 256"
     assert answered(mut x, 0, HostValue.int(255)) == "ok"
@@ -197,7 +197,7 @@ error Down
 
 /// What `entry` asks first, answered with `wrong` and then `right`.
 fn asked(p: Program, entry: str, wrong: HostValue, right: HostValue) -> str {
-    let x = p.start(entry, [], ["Clock", "Store"], no_limits()) catch { e => return e.message() }
+    let x = p.start(entry, [], ["Clock", "Store"], Limits {}) catch { e => return e.message() }
     let _ = next(mut x)
     corrected(mut x, 0, wrong, right)
 }
@@ -214,7 +214,7 @@ test "an answer has the type that the entry needs a generic effect for" {
     assert asked(p, "inferred", HostValue.ok(.List([HostValue.int(1)])), milk) == "Expected Item for answer to Store.Load, got 1; ok; suspended 0 Clock.Now @1"
     // The request doesn't say which of the two it is for.
     assert asked(p, "several", .Unit, HostValue.int(1)) == "Expected Int for answer to Store.Load, got (); ok; suspended 0 Store.Load @1"
-    let x = p.start("any", [], ["Store"], no_limits())?
+    let x = p.start("any", [], ["Store"], Limits {})?
     let _ = next(mut x)
     assert answered(mut x, 0, HostValue.string("x")) == "ok" && next(mut x) == "done \"x\""
 }

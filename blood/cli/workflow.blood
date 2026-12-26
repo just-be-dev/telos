@@ -281,7 +281,7 @@ fn start(dir: str, id: str, now: u64, entry: str, file: str, args: [str]) needs 
     let values: Vec<embed.HostValue> = []
     for i in 0..args.len() { values.push(telos.exec.literal(program, "argument ${i + 1}", args[i]) catch { telos.exec.BadName { message } => fail telos.front.usage(message) }) }
     let effects = [b.effect.clone() for b in bindings(program, entry)?]
-    let tried = try program.start(entry, values, effects, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })
+    let tried = try program.start(entry, values, effects, embed.Limits {})
     if tried is .Err(.Host(d)) { fail telos.front.usage(d.message) }
     let path = std.path.join(dir, id)
     std.sys.Fs.make_dir_all(path) catch { e => fail unread(e) }

@@ -29,7 +29,7 @@ test "format version 5 is pinned" {
         assert called(p, "turned", .List([HostValue.int(1), HostValue.int(2), HostValue.int(3)])) == "[3, 2, 1]"
         assert called(p, "level", HostValue.int(200)) == "72"
         assert called(p, "level", HostValue.int(256)).contains("UInt8")
-        let x = p.start("main", [], ["Ask"], no_limits())?
+        let x = p.start("main", [], ["Ask"], embed.Limits {})?
         assert next(mut x) == "suspended 0 Ask.Question @0"
         assert answered(mut x, 0, HostValue.int(4)) == "ok"
         assert next(mut x) == "done 16"
@@ -55,7 +55,7 @@ fn Driven.step(mut d: Driven, budget: u64) {
     }
 }
 
-fn driven(p: Program, entry: str) -> Driven fails { CallError } { Driven { x: p.start(entry, [], p.effects(), no_limits())?, seen: "", over: false } }
+fn driven(p: Program, entry: str) -> Driven fails { CallError } { Driven { x: p.start(entry, [], p.effects(), embed.Limits {})?, seen: "", over: false } }
 
 const ENTRIES: [(str, str); 12] = [
     ("read_closure_a", "done 6"), ("read_closure_b", "done 6"), ("read_clause_a", "done 11"), ("read_clause_b", "done 22")

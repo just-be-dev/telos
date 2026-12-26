@@ -72,7 +72,7 @@ fn answer(mut x: embed.Execution, i: u64) -> bool {
     false
 }
 
-fn start(p: embed.Program) -> Option<embed.Execution> { (try p.start("main", [], ["Net"], embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 })).ok() }
+fn start(p: embed.Program) -> Option<embed.Execution> { (try p.start("main", [], ["Net"], embed.Limits {})).ok() }
 
 fn play(p: embed.Program, answered: Vec<u64>) -> Seen {
     let .Some(x) = start(p) else { return wrong("the run doesn't start") }

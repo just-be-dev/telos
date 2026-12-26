@@ -164,13 +164,11 @@ fn call(mut s: Session, name: str, c: std.json.Value) -> str needs { rt.Code } f
     }
     let grant: Vec<str> = []
     for i in 0..g.len() { if g.at_view(i) is .Some(x) { grant.push(x.as_str() ?? "") } }
-    match move (try s.program.start(name, args, grant, no_limits())) {
+    match move (try s.program.start(name, args, grant, embed.Limits {})) {
         .Ok(x) => drive(mut s, move x)
         .Err(e) => failed(e)
     }
 }
-
-fn no_limits() -> embed.Limits { embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 } }
 
 /// Answer or cancel at `token`; an error changes nothing.
 fn settle(mut x: embed.Execution, token: embed.Token, answer: Option<embed.HostValue>) fails { embed.CallError } {
