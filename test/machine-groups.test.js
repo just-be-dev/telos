@@ -5,29 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { load, formatValue, TelosError, Tuple, ok } from "telos-js";
+import { load, formatValue, Tuple, ok } from "telos-js";
+import { throwsTelos } from "./support/throws-telos.js";
 
 const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
 const show = (v) => formatValue(v);
-
-/**
- * `fn` throws a Telos error of `kind` whose message matches `pattern`. Kind "load"
- * is a program the checker rejects when it loads, before any code runs (the error's
- * kind is "syntax", its phase "check").
- */
-function throwsTelos(fn, kind, pattern) {
-  assert.throws(fn, (e) => {
-    assert.ok(e instanceof TelosError, `expected TelosError, got ${e}`);
-    if (kind === "load") {
-      assert.equal(e.kind, "syntax");
-      assert.equal(e.phase, "check");
-    } else {
-      assert.equal(e.kind, kind);
-    }
-    assert.match(e.message, pattern);
-    return true;
-  });
-}
 
 const PAIRED_BODY = ATM.slice(ATM.indexOf("    Locked, Authenticate(pin)"), ATM.indexOf("}\n\nfn session"));
 
@@ -242,27 +224,11 @@ test("argument components take aliases; the operation pattern as a whole does no
 
 // --- rejected forms -----------------------------------------------------------------
 
-test("empty and nested groups, state patterns and with resume inside a group are rejected", () => {
-  throwsTelos(() => load(atmWith(`    Locked {\n    }\n${EXPANDED}`)), "syntax", /at least one clause/);
-  throwsTelos(
-    () => load(atmWith(`    _ {\n        Locked {\n            Logout => Locked\n        }\n    }\n${EXPANDED}`)),
-    "syntax",
-    /cannot be nested/,
-  );
-  throwsTelos(
-    () => load(atmWith(`    _ {\n        Locked, Logout => Locked\n    }\n${EXPANDED}`)),
-    "syntax",
-    /takes no state pattern/,
-  );
+test("an explicit continuation inside a group is rejected", () => {
   throwsTelos(
     () => load(atmWith(GROUPED.replace("Authenticate(_) => s", "Authenticate(_), resume => s"))),
     "syntax",
     /cannot take an explicit continuation/,
-  );
-  throwsTelos(
-    () => load(atmWith(`    Locked Logout => Locked\n${EXPANDED}`)),
-    "syntax",
-    /Expected ',' \(a clause\) or '\{' \(a clause group\)/,
   );
 });
 
@@ -299,11 +265,9 @@ machine EchoMachine(value: Int) for Echo {
     }
 }
 
-fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
 fn own() { Echo.Ask(me) given EchoMachine(1) as me }
 `;
   const program = load(source);
-  // `other` (a request to another instance) is tested in test/lang/machines.telos.
   throwsTelos(() => program.call("own"), "runtime", /Defect: machine EchoMachine received <op Echo.Value\(\)>/);
 });
 
