@@ -110,7 +110,10 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
                 // Use an explicit packed item type before the first element fixes the answer.
                 c.context = .None
                 if init.kind is .List(items) { t = c.list_(items, item, packed) }
-            } else { t = c.expr(init) }
+            } else {
+                c.keeps_generic = !mutable
+                t = c.expr(init)
+            }
             c.consuming = false
             if over is .Some(n) {
                 c.members.rows.callback = .None
@@ -197,10 +200,14 @@ fn Checker.expr(mut c: Checker, e: ast.Expr) -> Ty { c.expr_in(e, false) }
 /// A projected callable gets its slots from its type. A value entering storage gets a
 /// distinct occurrence at which to adapt its slot order.
 fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
-    if c.context is .Some(h) { if c.store.prune(h) is .Generic(ns, of) { if stays_generic(e) { return c.generic_value(e, ns, of.view()) } } }
+    let keeps = std.mem.replace(mut c.keeps_generic, false)
+    if c.context is .Some(h) { if c.store.prune(h) is .Generic(ns, of) {
+        if stays_generic(e) { return c.generic_value(e, ns, of.view()) }
+        keeps = true
+    } }
     let consuming = std.mem.replace(mut c.consuming, false)
     let t = c.expr_kind(e, capture)
-    if c.store.prune(t) is .Generic(ns, of) { t = c.store.open(ns, of.view()) }
+    if !keeps { if c.store.prune(t) is .Generic(ns, of) { t = c.store.open(ns, of.view()) } }
     c.expr_types.push_entry(expr_key(e), t.clone())
     if c.value_needs.is_none() { if c.store.prune(t) is .Fn(_, _, q) && c.store.reqs.has_layout(q) { c.value_needs = .Some(ValueNeeds { needs: .Stored(q), span: e.anchor() }) } }
     if !consuming { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { return c.store_value(t, v) } }
@@ -226,11 +233,18 @@ fn Checker.generic_value(mut c: Checker, e: ast.Expr, ns: Vec<u64>, of: Ty) -> T
         c.lambda_hint = .Some(wanted.clone())
         c.lambda_declares = true
     }
-    c.consuming = consuming
+    c.consuming = true
     let got = c.expr_in(e, false)
     let errors = c.diags.len()
     let context = if e.kind is .Var(n) { core.written_name(n) } else { "This function" }
     let fits = c.flow(TYPE_MISMATCH, e.anchor(), context, got, wanted)
+    if c.value_needs.clone() is .Some(v) {
+        for i in c.value_instances(v.needs) { if i.args.any({ a => own.values_view().any({ t => t is .Var(w) && c.store.mentions(a, w) }) }) {
+            c.error(REQUIREMENTS, "$context needs ${c.fmt_instance(i.name, i.args)}, a different one for each type, which ${c.fmt(whole)} can't ask for", e.anchor())
+            c.value_needs = .None
+        } }
+        if !consuming { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { got = c.store_value(got, v) } }
+    }
     c.store.level = outer
     if fits && errors == c.diags.len() { if c.store.escaped(own, outer) is .Some(name) {
         c.error(TYPE_MISMATCH, "$context is for one $name, and ${c.fmt(whole)} has to work for every $name", e.anchor())

@@ -57,7 +57,7 @@ fn Checker.resolve_generic(mut c: Checker, params: Vec<ast.Ident>, of: ast.Type,
     let outer = c.type_params.len()
     let own: Vec<u64> = []
     for q in params {
-        if named_ty(c.type_params, q.name).is_some() || named_ty(c.decl_params, q.name).is_some() { c.error(UNKNOWN_TYPE, "${q.name} is already a type parameter here; give the one of this function type another name", c.type_at(q.span)) }
+        if named_ty(c.type_params, q.name).is_some() || named_ty(c.decl_params, q.name).is_some() { c.error(UNKNOWN_TYPE, "${q.name} is already a type parameter here; give the one of this function type another name", q.span) }
         let t = c.store.binder(q.name)
         if t is .Var(v) { own.push(v) }
         c.type_params.push(NamedTy { name: q.name.clone(), ty: t })

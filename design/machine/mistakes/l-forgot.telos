@@ -1,0 +1,11 @@
+import machine {Machine}
+error BankError
+error NotAuthenticated
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<Int, BankError | NotAuthenticated>
+    | Logout -> Unit
+type State = Locked | Open(account: Int)
+fn main() {
+    ATM.Logout given Machine<ATM>(Locked, atm)
+}
