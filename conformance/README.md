@@ -2,15 +2,13 @@
 
 Each test pairs a Telos program with JSON expectations. The runner
 loads the source, follows the runs in the JSON and compares the results.
-The core fixtures preserve a snapshot from `41710c4`. Derive new expectations
-from the spec.
+Derive every expectation from the spec.
 
 ```
 conformance/
   case.schema.json      JSON Schema (2020-12) of a case, generated
   cases/<area>/<name>.telos
   cases/<area>/<name>.json
-  planned/              specified, not implemented yet (planned/README.md); not run by `check`
   run.ts                structural check and schema generator (Node, Effect)
   runner/               format schema and case loading
 ```
@@ -30,7 +28,6 @@ checker diagnostics).
 mise run conformance:format                    # decode every case strictly against the format
 mise run conformance:format machines/ calls/   # only ids starting with these prefixes
 mise run conformance:format --schema           # regenerate case.schema.json
-mise run conformance:format --spec             # the spec-mode split fixtures (spec/cases)
 ```
 
 The task runs `conformance/run.ts` on Node (type stripping) and installs the
@@ -52,10 +49,8 @@ mise run conformance:cases --informative     # also compare message/display/type
 mise run conformance:cases --cases DIR       # another corpus directory
 ```
 
-It applies the reviewed overrides in [`spec/`](spec/README.md) to the core cases
-and adds the split fixtures there. `--extensions`, `--feature ID`,
-`--positive`/`--negative` and `--list-features` run `extensions/` instead, by
-README bullet; see `extensions/README.md`. Pending extension programs with host
+`--extensions`, `--feature ID`, `--positive`/`--negative` and `--list-features`
+run `extensions/` instead, by feature; see `extensions/README.md`. Pending extension programs with host
 checks (the durability ones) run as scenarios on the journal; `--json` prints the
 extension report, scenario states included, as JSON.
 
@@ -83,28 +78,23 @@ answer or cancel the outstanding request.
 
 #### Results
 
-- Core: 103 cases. All 277 normative items and 73 normative runs pass, with 56
-  overrides applied. Two legacy items diverge, which is allowed.
-- Extensions: 272 cases. All 955 items and 539 runs pass, and so do the 33 host-check
+- Core: 93 cases. All 269 items and 73 runs pass.
+- Extensions: 268 cases. All 943 items and 532 runs pass, and so do the 33 host-check
   scenarios of the 12 pending programs.
 
 #### Static rejection at load
 
-Some core fixtures record a successful load followed by a failed call, because
-the snapshot did not check types when it loaded a program. The spec requires that
-check, so such a case is rejected before any call. Its override says where and why;
-see [`spec/README.md`](spec/README.md).
+A program is rejected whole, so one ill-typed function stops every run of a case. A program
+with several functions to reject is therefore split: `calls/direct-calls`, `calls/pipes`,
+`effects/handlers`, `failures/intrinsic-errors` and `machines/instances` are folders with one
+program of the well-typed functions, `typed`, and one for each ill-typed function. In each,
+the functions of the others are blanked out, so that places stay the same.
 
 ### Authoring a case
 
-Write the `.telos` file and a draft JSON holding only the inputs: `title`,
-`source`, `tier`, optional `spec`/`quirk`/`note`, `check: true` to record a
-checker report, `signatures: ["entry", ...]` to record entry contracts, and
-`runs` without `expect`. For `start` runs, list host answers in `script` as
-`{ "resume": <value> }`, `{ "cancel": true }` or
-`{ "reuse": "resume" | "cancel", "answer"?: <value> }`. Then write each
-`request` and `expect` from the spec. The runner shows the implementation under test, so do
-not copy its output into a case without checking it against the spec. Run
+Write the `.telos` file and its JSON by hand, in the format below. Take each `load`,
+`check`, `request` and `expect` from the spec. The runner shows the implementation under
+test, so do not copy its output into a case without checking it against the spec. Run
 `mise run conformance:format <id>` to check the format.
 
 ## Format (`telos-conformance/1`)
@@ -121,7 +111,7 @@ serde's default enum encoding).
 | `title` | what the case shows |
 | `source` | Telos file, relative to the JSON file |
 | `modules` | optional module graph (§11.5): `{ "counters/local": "name/counters/local.telos" }`, logical import path to Telos file, relative to the JSON file; `source` is the entry module |
-| `tier` | `normative` (the spec requires this outcome) or `legacy` (recorded behavior, see `quirk`) |
+| `tier` | `normative` (the spec requires this outcome) or `legacy` (recorded behavior that the spec leaves open, see `quirk`) |
 | `spec` | spec sections or acceptance rows backing it (`§6.5`, `12.27`) |
 | `quirk` | for legacy: how a conforming implementation should differ |
 | `note` | anything else (e.g. "§6.5 is Proposed") |
@@ -138,8 +128,8 @@ inherits the case's.
 A case with `modules` is a static module graph: the runner is the host
 (§11.5) and resolves an import to exactly the files the case lists, or to
 the built-in `std/...` modules; nothing else is read while linking, and an
-unlisted path is an unresolved module. A path is `/`-separated lowercase
-identifiers and never `main` (the entry's name). The graph is linked before
+unlisted path is an unresolved module. A path is any text but `main` (the entry's
+name). The graph is linked before
 checking and runs in one span space with the entry first, so locations in
 `load`, `check` and run failures are entry locations; a diagnostic in
 another module has `loc: null`. `"modules": {}` links the entry alone (built-in
@@ -207,28 +197,24 @@ type, reused token) and have no location.
 `check` is `{ "status": "verified" | "incomplete" | "rejected",
 "diagnostics": [{ "code", "severity", "loc", "message"? }] }`. `code`,
 `severity` and `loc` are normative for checker cases. Sources that do not
-parse have no `check`. The checker in this
-snapshot was an opt-in tool, so `check` on a `legacy`
-case shows the static rejection a conforming implementation gives instead
-of the recorded runtime failure.
+parse have no `check`.
 
 ### What is normative
 
 Compare `kind`, `loc`, values, requests, outcomes, signatures, and
 diagnostic `code`/`severity`/`loc`. `message`, `display` and `types` are
 informative: the runner compares them with `--informative` to catch
-drift, but an implementation may ignore them. Legacy-tier expectations document historical
-behavior; a conforming implementation may differ as their `quirk` says, but not from a case's
-`check`.
+drift, but an implementation may ignore them. The shipped cases record only messages;
+`blood/golden/expected/conformance.txt` has what this implementation shows. A legacy expectation
+records behavior that the spec leaves open; a conforming implementation may differ as its
+`quirk` says, but not from a case's `check`.
 
 ## Known gaps
 
-- No cases for features the snapshot does not implement: types and type
-  aliases (`type` is rejected; recorded as legacy), capturing blocks, concurrency,
-  durability, string interpolation, generic effects and rows beyond
+- The core cases have nothing on types and type
+  aliases, capturing blocks, concurrency, durability, string interpolation, generic effects and rows beyond
   `requires`. Spec-derived acceptance cases for these live in
   `extensions/` (see `extensions/README.md`).
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
-- The `variant` and `opaque` value forms are defined but no case returns
-  one yet. `float`, `list` and `range` are used by extension cases only.
+- `float`, `list`, `range`, `variant` and `opaque` values are used by extension cases only.

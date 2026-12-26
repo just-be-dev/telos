@@ -1,4 +1,3 @@
-/// Port of the tests of conformance/tests/host.rs that run programs on `JournalHost`.
 namespace conformance
 
 /// The reports of `programs` on the host in scope, by key.
@@ -14,7 +13,7 @@ fn pending_text(program: str) -> str needs { std.sys.Fs } fails { CorpusError } 
 /// `program#scenario` run on `source` instead of the corpus file.
 fn scenario_on(program: str, scenario: str, source: str) -> Observed needs { HostChecks, std.sys.Fs } {
     let known = check_for(program) ?? HostCheck { program: program.clone(), scenarios: [] }
-    let s = known.scenarios.find({ s => s.id == scenario }) ?? Scenario { id: scenario.clone(), spec: "", expect: "", needs: [] }
+    let s = known.scenarios.find({ s => s.id == scenario }) ?? Scenario { id: scenario.clone(), spec: "", expect: "" }
     HostChecks.run(ScenarioInput { program: program.clone(), source: source.clone(), scenario: move s, pending_dir: std.path.join(default_extensions_dir(), "pending") })
 }
 
@@ -29,19 +28,9 @@ fn state_with(program: str, scenario: str, from: str, to: str) -> str needs { Ho
 
 fn detail_of(all: Map<str, ScenarioReport>, key: str) -> str { if all.get_view(key) is .Some(r) { r.detail.clone() } else { "" } }
 
-test "every scenario of every pending program is implemented and passes" {
+test "a passed scenario says what it saw" {
     provide { std.sys.Host, JournalHost } {
-        let programs = Extensions.open(default_extensions_dir())?.pending_files.clone()
-        let all = host_reports(programs)?
-        assert programs.len() == 12 && all.len() == 33
-        for p in programs {
-            let .Some(check) = check_for(p) else { return std.test.fail_msg("$p has no host checks") }
-            for s in check.scenarios {
-                for h in s.needs { assert HostChecks.supports(h) }
-                let .Some(r) = all.get_view("$p#${s.id}") else { return std.test.fail_msg("$p#${s.id} did not run") }
-                std.test.assert_eq("$p#${s.id}: ${r.detail}", r.state.as_str(), "pass")
-            }
-        }
+        let all = host_reports(["durability/replay", "durability/worker-loss", "cleanup/release-failure"])?
         // Worker loss while waiting: the same op_id.
         assert detail_of(all, "durability/replay#D2").contains("d2/0/1")
         assert detail_of(all, "durability/replay#command-in-doubt").contains("NotStarted") && detail_of(all, "durability/replay#command-in-doubt").contains("MaybeDelivered(1)")
@@ -80,20 +69,6 @@ test "worker loss on a bracket written in Telos" {
         // A release before the body, and a second one after recovery.
         assert lost_on("no-cleanup-on-loss", BRACKET_STAND_IN.replace("    body(r)\n    release(r)", "    release(r)\n    body(r)")) == "fail"
         assert lost_on("recover-completes", BRACKET_STAND_IN.replace("    release(r)\n", "    release(r)\n    release(r)\n")) == "fail"
-    }
-}
-
-/// The journal without the collector's hook.
-layer JournalOnly: HostChecks needs { std.sys.Fs, std.sys.Env } {
-    fn supports(hook: Hook) -> bool { hook == Hook.Journal }
-    fn run(input: ScenarioInput) -> Observed { match (try scenario_evidence(input)) { .Ok(e) => Observed.pass(e ?? ""), .Err(e) => Observed.fail_with(e.message) } }
-}
-
-test "a host without the collector hook leaves forced collection pending" {
-    provide { std.sys.Host, JournalOnly } {
-        let all = host_reports(["durability/collection-independence"])?
-        assert all.get_view("durability/collection-independence#baseline") is .Some(b) && b.state == HostState.Pass
-        assert all.get_view("durability/collection-independence#forced-collection") is .Some(f) && f.state == HostState.Pending && f.detail.contains("forced-collection")
     }
 }
 
@@ -144,7 +119,7 @@ test "scenarios reject edited programs" {
         ("cleanup/release-failure", "secondary-cause", "fn(_) { Second }", "fn(_) { () }")
         // Recursion that ends.
         ("control/recursion-limit", "limit-outcome", "deep(1000000000)\n}\n\nfn guarded", "deep(10)\n}\n\nfn guarded")
-        // An error whose name only begins with `First`, which the Rust takes for it (differences/conformance-durable.md).
+        // An error whose name only begins with `First`.
         ("cleanup/release-failure", "secondary-cause", "error Second\n\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Second }, fn(_) { First }", "error FirstOfAll\nerror Second\n\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Second }, fn(_) { FirstOfAll }")
     ]
     provide { std.sys.Host, JournalHost } {

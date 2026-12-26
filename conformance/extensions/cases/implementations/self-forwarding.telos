@@ -2,17 +2,6 @@ effect Kv =
     | Read(key: String) -> Int
     | Write(key: String, value: Int) -> Unit
 
-effect Log =
-    | Info(message: String) -> Unit
-
-impl Memory for Kv {
-    mut stored = 0
-    Read(key) => stored
-    Write(key, value) => {
-        stored = value
-    }
-}
-
 impl Selfish for Kv {
     ..Kv
 

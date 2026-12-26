@@ -8,25 +8,7 @@
   "load": "ok",
   "check": {
     "status": "verified",
-    "diagnostics": [],
-    "types": {
-      "Atm": "Atm for ATM",
-      "session": "fn() -> Result<(Int, Int), BankError | NotAuthenticated> requires ATM",
-      "main": "fn() -> Result<(Int, Int), BankError | NotAuthenticated> requires Bank",
-      "wrong_pin": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires ATM",
-      "attempt": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires Bank",
-      "TestBank": "TestBank(String) for Bank",
-      "offline": "fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))",
-      "AuditedBank": "AuditedBank(Int) for Bank",
-      "locked_flow": "fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires ATM",
-      "withdraw_while_locked": "fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)",
-      "auth_failure_flow": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>) requires ATM",
-      "bank_fails_in_authenticate": "fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)",
-      "refused_flow": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated> requires ATM",
-      "bank_fails_in_withdraw": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>",
-      "nested_flow": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated> requires { ATM, Bank }",
-      "nested_installations": "fn() -> Result<(Result<(Int, Int), BankError | NotAuthenticated>, (Int, Int)), BankError | NotAuthenticated>"
-    }
+    "diagnostics": []
   },
   "signatures": {
     "main": {
@@ -88,8 +70,7 @@
               ]
             }
           ]
-        },
-        "display": "(Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))"
+        }
       }
     },
     {
@@ -132,8 +113,7 @@
               }
             }
           ]
-        },
-        "display": "(Err(NotAuthenticated), Err(NotAuthenticated), Ok(()), Ok((7, 7)))"
+        }
       }
     },
     {
@@ -176,8 +156,7 @@
               }
             }
           ]
-        },
-        "display": "(Err(BankError), Err(NotAuthenticated), Ok(()), Ok((7, 2)))"
+        }
       }
     },
     {
@@ -203,14 +182,13 @@
                     "int": "7"
                   },
                   {
-                    "int": "5"
+                    "int": "3"
                   }
                 ]
               }
             ]
           }
-        },
-        "display": "Ok((Err(BankError), (7, 5)))"
+        }
       }
     },
     {
@@ -242,8 +220,7 @@
               }
             ]
           }
-        },
-        "display": "Ok((Err(NotAuthenticated), (7, 2)))"
+        }
       }
     },
     {
@@ -308,8 +285,7 @@
               }
             ]
           }
-        },
-        "display": "Ok((7, 50))"
+        }
       }
     },
     {
@@ -359,8 +335,7 @@
               }
             }
           ]
-        },
-        "display": "(Err(BankError), Err(NotAuthenticated))"
+        }
       }
     },
     {

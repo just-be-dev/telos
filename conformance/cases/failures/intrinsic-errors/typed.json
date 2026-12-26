@@ -1,0 +1,326 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Intrinsic failure, propagation and capture (well-typed part)",
+  "source": "typed.telos",
+  "tier": "normative",
+  "spec": ["§8.1", "§8.2", "12.27", "§8.3.3"],
+  "note": "raise returns n, of the generic type 'a, from a body that can fail. Completion is decided once, at the generic definition with 'a rigid: a rigid parameter is a payload, so the tail completes as Ok(n) and raise is fn(Result<'a, Never>) -> Result<'a, Never>. One of the programs of failures/intrinsic-errors/: the same functions in the same places, the others blanked out.",
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
+  "runs": [
+    {
+      "name": "! unwraps Ok and leaves the function with Err; bare errors too",
+      "mode": "call",
+      "entry": "propagation",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "4"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Odd",
+                  "fields": [
+                    {
+                      "int": "3"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "ok": {
+                "int": "12"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Odd",
+                  "fields": [
+                    {
+                      "int": "3"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bare errors stop initializers and payload evaluation; Err captures",
+      "mode": "call",
+      "entry": "capture_and_raise",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "NotFound",
+                  "fields": [
+                    {
+                      "int": "1"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Unavailable",
+                  "fields": [
+                    {
+                      "string": "down"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "ok": {
+                "int": "3"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotFound",
+                  "fields": [
+                    {
+                      "int": "2"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotFound",
+                  "fields": [
+                    {
+                      "int": "4"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "! and bare errors inside a match",
+      "mode": "call",
+      "entry": "inside_match",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "21"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotFound",
+                  "fields": [
+                    {
+                      "int": "1"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Unavailable",
+                  "fields": [
+                    {
+                      "string": "offline"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a failing match nested in an arm",
+      "mode": "call",
+      "entry": "nested_arms",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "3"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "NotFound",
+                  "fields": [
+                    {
+                      "int": "0"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Unavailable",
+                  "fields": [
+                    {
+                      "string": "x"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an entry that fails completes with Err",
+      "mode": "call",
+      "entry": "missing",
+      "args": [],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Missing",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "re-raising a host-supplied occurrence",
+      "mode": "call",
+      "entry": "raise",
+      "args": [
+        {
+          "err": {
+            "error": {
+              "name": "Missing",
+              "fields": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Missing",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "raise passes a success through",
+      "mode": "call",
+      "entry": "raise",
+      "args": [
+        {
+          "ok": {
+            "int": "7"
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "7"
+          }
+        }
+      }
+    },
+    {
+      "name": "a bound occurrence can be captured again",
+      "mode": "call",
+      "entry": "recapture",
+      "args": [
+        {
+          "err": {
+            "error": {
+              "name": "Missing",
+              "fields": []
+            }
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "Missing",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "int": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a callback is its own failure boundary",
+      "mode": "call",
+      "entry": "callback_boundary",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "err": {
+                "error": {
+                  "name": "Missing",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "int": "5"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

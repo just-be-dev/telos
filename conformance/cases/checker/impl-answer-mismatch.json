@@ -3,8 +3,16 @@
   "title": "A clause answer must match the operation",
   "source": "impl-answer-mismatch.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 5,
+        "col": 9
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "The Get clause of impl X answers: expected Int, found String"
       }
-    ],
-    "types": {
-      "X": "X(String) for Ask"
-    }
+    ]
   },
   "runs": []
 }

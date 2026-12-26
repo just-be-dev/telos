@@ -3,8 +3,16 @@
   "title": "A clause for an operation with a reply returns a pair",
   "source": "machine-reply-shape.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 10,
+        "col": 16
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "M: the Read clause must return (next state, reply), got state of M"
       }
-    ],
-    "types": {
-      "M": "M for T"
-    }
+    ]
   },
   "runs": []
 }

@@ -3,8 +3,16 @@
   "title": "A match closes the inferred error set it covers",
   "source": "match-closes-inferred-error-set.telos",
   "tier": "normative",
-  "spec": ["§2.3.4", "§8.2"],
-  "load": "ok",
+  "spec": ["§2.3.4", "§8.2", "§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 10,
+        "col": 31
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -15,12 +23,9 @@
           "line": 10,
           "col": 31
         },
-        "message": "Argument 1 of open: Unavailable is not in the declared error set NotFound"
+        "message": "Argument 1 of open: Unavailable is not in the declared error set NotFound (expected Result<'a, NotFound>, found Result<'a, Unavailable>)"
       }
-    ],
-    "types": {
-      "open": "fn(Result<'a, NotFound>) -> String"
-    }
+    ]
   },
   "runs": []
 }

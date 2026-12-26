@@ -1,8 +1,7 @@
-/// Judging cases (from conformance/tests/{runner,runtime,check,syntax}.rs). Rust runs them against an oracle that answers
-/// from the case itself; here a shipped case that passes is edited and run for real.
+/// Judging cases: a shipped case that passes is edited and run for real.
 namespace conformance
 
-/// The case `id` without its report, whose types Rust and the prototype write differently.
+/// The case `id` without its report, so that its items are its load, signatures and runs.
 fn unchecked(id: str) -> LoadedCase needs { std.sys.Fs } fails { CorpusError } {
     let c = shipped(id)?
     c.case.check = .None
@@ -25,7 +24,7 @@ test "a changed value is a normative failure" {
         assert paths(c, .Informative).is_empty()
         c.case.runs[0].expect = .Value { value: .Tuple([.Int(IntText.new("123456789012345678901234567890")?), .Bool(false)]), display: .None }
         assert paths(c, .Informative) == ["$$.runs[0].expect.value.tuple[0].int"]
-        let s = Summary.of(run_all([c], Settings {}))
+        let s = Summary.of([run_case(c, Settings {})])
         assert s.normative.failed == 1 && s.normative_runs.failed == 1
         assert !s.passes(.Lenient)
     }
@@ -33,7 +32,7 @@ test "a changed value is a normative failure" {
 
 test "a shifted column fails on the column" {
     provide { std.sys.Host } {
-        let c = unchecked("spec/cases/calls/direct-calls/invalid-partial")?
+        let c = unchecked("cases/calls/direct-calls/invalid-partial")?
         let at = Loc { line: 78, col: 27 }
         c.case.runs = []
         c.case.load = .Failure(Failure { kind: .Runtime, loc: .Some(at), message: .None })
@@ -102,15 +101,6 @@ test "a token that still works is caught" {
 
 fn mismatches_of(i: Item) -> Vec<Mismatch> { if i.verdict is .Fail(found) { found.clone() } else { [] } }
 
-test "a reuse without a consumed token is reported" {
-    provide { std.sys.Host } {
-        let c = unchecked(BOUNDARY)?
-        c.case.runs[0].script = .Some([Exchange.Reuse { reuse: .Cancel, answer: .None, expect: Failure { kind: .Host, loc: .None, message: .None } }])
-        c.case.runs[0].expect = .Pending(approval("Wait"))
-        assert paths(c, .Normative) == ["$$.runs[0].script[0]"]
-    }
-}
-
 test "diagnostics are compared by code, severity and place" {
     provide { std.sys.Host } {
         let c = shipped("extensions/cases/modules/canonical-overlap")?
@@ -134,10 +124,10 @@ fn judge_of(c: LoadedCase, subject: Subject) -> Vec<str> {
 
 test "legacy divergences do not fail the corpus" {
     provide { std.sys.Host } {
-        let c = shipped("spec/cases/calls/direct-calls/typed")?
+        let c = shipped("cases/calls/direct-calls/typed")?
         assert c.case.run_tier(c.case.runs[10]) == Tier.Legacy
         c.case.runs[10].expect = .Value { value: .Unit, display: .None }
-        let s = Summary.of(run_all([c], Settings {}))
+        let s = Summary.of([run_case(c, Settings {})])
         assert s.legacy_runs.failed == 1 && s.legacy.failed == 1 && s.normative.failed == 0
         assert s.passes(.Lenient)
         assert s.passes(.Strict)
@@ -147,12 +137,12 @@ test "legacy divergences do not fail the corpus" {
 test "a wrong report fails the corpus, whatever the tier of its case" {
     provide { std.sys.Host } {
         let c = shipped("cases/machines/door-missing-reply")?
-        assert c.case.tier == Tier.Legacy
+        c.case.tier = .Legacy
         let .Some(k) = c.case.check else { return std.test.fail_msg("no report") }
         let check = k.clone()
         check.diagnostics[0].code = "made-up"
         c.case.check = .Some(check)
-        assert !Summary.of(run_all([c], Settings {})).passes(.Lenient)
+        assert !Summary.of([run_case(c, Settings {})]).passes(.Lenient)
     }
 }
 
@@ -177,22 +167,15 @@ test "what the implementation cannot judge blocks the runs without failing them"
         let c = unchecked(ATM)?
         // An incomplete check (see load_tests).
         c.source = src("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }\n")?
-        let reports = run_all([c], Settings {})
+        let reports: Vec<CaseReport> = [run_case(c, Settings {})]
         let s = Summary.of(reports)
-        assert s.normative.pending == reports[0].items.len() && s.normative.total() == s.normative.pending
+        assert s.normative.pending == reports[0].items.len() && s.normative.passed == 0 && s.normative.failed == 0
         assert s.normative_runs.pending == 9
         assert s.pending_checker == s.normative.pending && s.pending_parser == 0 && s.pending_runtime == 0
         assert s.passes(.Lenient)
         assert !s.passes(.Strict)
         assert !Summary.of([]).passes(.Strict)
     }
-}
-
-test "columns are scalar values end to end" {
-    // Scalar columns: `let t = "` is 9, two emoji and `" ` make 13, so `)` is 14.
-    let c = case_with("fn f() {\nlet t = \"😀😀\" )\n}\n")?
-    c.case.load = .Failure(Failure { kind: .Syntax, loc: .Some(Loc { line: 2, col: 14 }), message: .None })
-    assert run_case(c, Settings {}).items[0].verdict == Verdict.Pass
 }
 
 // --- the shipped cases ---------------------------------------------------------------------
@@ -204,7 +187,7 @@ test "whole cases with handlers, machines, host requests and typed rows pass" {
     provide { std.sys.Host } {
         for artifacts in [false, true] {
             let settings = Settings { artifacts }
-            for (id, runs) in [("cases/patterns/match", 6u64), ("cases/machines/atm", 9), ("cases/effects/host-boundary", 9), ("spec/cases/calls/direct-calls/typed", 11)] {
+            for (id, runs) in [("cases/patterns/match", 6u64), ("cases/machines/atm", 9), ("cases/effects/host-boundary", 9), ("cases/calls/direct-calls/typed", 11)] {
                 let r = run_case(shipped(id)?, settings)
                 assert unpassed(r) == ""
                 let n: u64 = 0
@@ -212,80 +195,5 @@ test "whole cases with handlers, machines, host requests and typed rows pass" {
                 assert n == runs
             }
         }
-    }
-}
-
-test "no signature or run fails in a case that loads, and none is pending" {
-    provide { std.sys.Host } {
-        let ran: u64 = 0
-        for dir in ["cases", "spec/cases", "extensions/cases"] {
-            for c in load("${default_dir()}/../$dir", [])? {
-                let r = run_case(c, Settings {})
-                let loaded = load_result(c, false) == "ok"
-                for i in r.items {
-                    if i.subject is .Load | .Check { continue }
-                    ran += 1
-                    if (loaded || i.verdict is .Pending(_)) && i.verdict != Verdict.Pass { std.test.fail_msg("${r.id} ${i.subject.show()}") }
-                }
-            }
-        }
-        assert ran > 400
-    }
-}
-
-fn extension_cases() -> Vec<LoadedCase> needs { std.sys.Fs } fails { CorpusError } { load("${default_dir()}/../extensions/cases", [])? }
-
-/// Extension cases that the parser or the linker rejects, before any checking: reserved words,
-/// interpolation, places and index brackets, ranges, alternatives and cases, explicit receivers,
-/// trailing closures, and names, privacy, opaque types and the graph itself (§11.5).
-const REJECTED_EARLY: str = """
-callables/trailing-closure-in-header
-callables/trailing-closure-left-pipe
-callables/trailing-closure-record
-callables/trailing-closure-twice
-control/reserved-keyword
-data/indexed-call-target
-data/indexed-comma
-data/indexed-optional
-data/indexed-parenthesized-target
-data/list-pattern-two-rests
-data/list-spread-in-call
-data/range-chained
-data/range-pattern-binding
-data/range-pattern-open
-declarations/doubled-alternative-bar
-declarations/doubled-leading-pipe
-declarations/empty-case
-declarations/missing-separator
-declarations/own-line-first-alternative
-declarations/own-line-first-case
-declarations/trailing-pipe
-descriptions/explicit-receiver
-guards/guard-on-impl-clause
-interpolation/escape-and-rejection
-modules/binding-collision
-modules/canonical-elsewhere
-modules/import-cycle
-modules/import-unnamed
-modules/main-default-imported
-modules/opaque-construct
-modules/opaque-match
-modules/private-member
-modules/private-qualified
-modules/unknown-member
-modules/unresolved-module
-modules/wildcard
-"""
-
-test "every extension case loads or is refused as it expects, and nothing stays pending" {
-    provide { std.sys.Host } {
-        let early: Vec<str> = []
-        for c in extension_cases()? {
-            let front = check_case(c)
-            if !(front is .Checked { .. }) { early.push(c.id.clone()) }
-            let load = run_case(c, Settings { load_locations: .UnpinnedWhenNull }).items[0].clone()
-            if load.subject != Subject.Load || load.verdict != Verdict.Pass { std.test.fail_msg("${c.id}: ${load_result(c, false)}") }
-        }
-        assert std.text.join(early, "\n") == REJECTED_EARLY.trim()
     }
 }

@@ -3,8 +3,16 @@
   "title": "Inference flows through a higher-order call",
   "source": "callback-argument-mismatch.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 36
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,11 +25,7 @@
         },
         "message": "Argument 2 of apply: expected Int, found String"
       }
-    ],
-    "types": {
-      "apply": "fn(fn('a) -> 'b, 'a) -> 'b",
-      "main": "fn() -> Int"
-    }
+    ]
   },
   "runs": []
 }

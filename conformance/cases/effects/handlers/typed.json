@@ -1,0 +1,159 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Effects, impls, installations and resume (well-typed part)",
+  "source": "typed.telos",
+  "tier": "normative",
+  "spec": ["§2.1", "§6.1", "§7", "§12.4"],
+  "note": "One of the programs of effects/handlers/: the same functions in the same places, the others blanked out.",
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
+  "signatures": {
+    "b": {
+      "params": ["n"],
+      "requirements": ["Counter"]
+    },
+    "c": {
+      "params": [],
+      "requirements": ["Logger", "Counter"]
+    },
+    "rows_bound_recursion": {
+      "params": [],
+      "requirements": []
+    },
+    "abort_discards_rest": {
+      "params": [],
+      "requirements": ["Logger"]
+    }
+  },
+  "runs": [
+    {
+      "name": "§2.1 a block with let bindings inside and outside an installation",
+      "mode": "call",
+      "entry": "block_with_installation",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "21"
+        }
+      }
+    },
+    {
+      "name": "§6.1 nested installations and scoped references",
+      "mode": "call",
+      "entry": "nested_and_scoped",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "10"
+            },
+            {
+              "tuple": [
+                {
+                  "int": "50"
+                },
+                {
+                  "int": "11"
+                },
+                {
+                  "int": "51"
+                }
+              ]
+            },
+            {
+              "int": "12"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "§7 explicit resume returns to the handler",
+      "mode": "call",
+      "entry": "explicit_resume",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "21"
+        }
+      }
+    },
+    {
+      "name": "§7 Fixed(value) resumes once per request",
+      "mode": "call",
+      "entry": "fixed_resumes_once_per_request",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "7"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a clause that does not resume discards the rest of the body",
+      "mode": "start",
+      "entry": "abort_discards_rest",
+      "args": [],
+      "capabilities": ["Logger"],
+      "script": [
+        {
+          "request": {
+            "effect": "Logger",
+            "op": "Info",
+            "args": [
+              {
+                "string": "before"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "clauses match arguments in source order",
+      "mode": "call",
+      "entry": "clauses_in_source_order",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "alice"
+            },
+            {
+              "string": "nobody"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "explicit rows bound inferred dependencies, including recursive calls",
+      "mode": "call",
+      "entry": "rows_bound_recursion",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    }
+  ]
+}

@@ -2,10 +2,17 @@
   "format": "telos-conformance/1",
   "title": "`state` is not a variable inside a clause",
   "source": "door-state-is-not-a-variable.telos",
-  "tier": "legacy",
-  "spec": ["§6.5", "12.27"],
-  "quirk": "The spec rejects this statically; the reference detects it only when the clause runs.",
-  "load": "ok",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27", "§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 19,
+        "col": 19
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -18,28 +25,7 @@
         },
         "message": "Unknown variable state"
       }
-    ],
-    "types": {
-      "DoorMachine": "DoorMachine for Door",
-      "main": "fn() -> ()"
-    }
+    ]
   },
-  "runs": [
-    {
-      "name": "`state` is not a variable inside a clause",
-      "mode": "call",
-      "entry": "main",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 19,
-            "col": 19
-          },
-          "message": "Unknown variable state"
-        }
-      }
-    }
-  ]
+  "runs": []
 }

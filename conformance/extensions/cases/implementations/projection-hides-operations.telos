@@ -9,17 +9,6 @@ effect Storage =
     | ..Writer
     | Delete(key: String) -> Unit
 
-impl Memory for Storage {
-    mut stored = 1
-    Read(key) => stored
-    Write(key, value) => {
-        stored = value
-    }
-    Delete(key) => {
-        stored = 0
-    }
-}
-
 fn widen(reader: Reader) -> Int {
     reader.Write("name", 1)
     0

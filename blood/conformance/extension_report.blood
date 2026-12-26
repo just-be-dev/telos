@@ -1,8 +1,6 @@
-/// What a run of the extension corpus came to, as text and as JSON (port of the extension report in
-/// conformance/src/cli.rs).
+/// What a run of the extension corpus came to, as text and as JSON.
 namespace conformance
 
-/// The `format` of the JSON report.
 pub const REPORT_FORMAT: str = "telos-conformance-extensions-report/1"
 
 /// A run of a selection of the extension corpus.
@@ -66,11 +64,10 @@ pub fn ExtensionRun.render(r: ExtensionRun, policy: Policy, quiet: bool) -> str 
         let pending = r.selection.pending.count { p => p.0 == b.id }
         if cases + pending > 0 { out.push("  ${left(b.id, 32)} ${right(cases, 3)} cases: ${tally.show()}; $pending pending programs\n") }
     }
-    let on_host = r.selection.pending.count { p => p.1.needs == Need.HostProtocol }
-    out.push("pending programs (not cases; never pass): ${r.selection.pending.len()} ($on_host host-protocol, ${r.selection.pending.len() - on_host} spec-decision)\n")
+    out.push("pending programs (not cases; never pass): ${r.selection.pending.len()}\n")
     if !quiet { for (_, p) in r.selection.pending {
         let checked: str = if check_for(p.id).is_some() { " [host checks: ${program_state(p.id, r.checks).as_str()}]" } else { "" }
-        out.push("  ${left(p.needs.as_str(), 13)} pending/${p.id}: ${p.gap}$checked\n")
+        out.push("  pending/${p.id}: ${p.gap}$checked\n")
     } }
     if !r.checks.is_empty() {
         out.push("host checks (scenarios of pending programs): ${r.hosts(.Pass)} pass, ${r.hosts(.Fail)} fail, ${r.hosts(.Pending)} pending\n")
@@ -92,8 +89,7 @@ fn CaseReport.state(r: CaseReport) -> HostState {
     if pending { .Pending } else { .Pass }
 }
 
-/// `--json`: the states of the cases, pending programs and host scenarios as one document, laid out
-/// as `serde_json` does.
+/// `--json`: the states of the cases, pending programs and host scenarios as one document.
 pub fn ExtensionRun.json(r: ExtensionRun, policy: Policy) -> str fails { std.json.Bad } {
     let cases: Vec<CaseState> = [CaseState { id: c.id.clone(), feature: r.x.feature_of(c.id) ?? "", state: c.state() } for c in r.reports]
     let programs: Vec<ProgramState> = [ProgramState { feature: p.0.clone(), program: p.1.clone(), host_checked: check_for(p.1.id).is_some(), state: program_state(p.1.id, r.checks) } for p in r.selection.pending]
@@ -103,7 +99,7 @@ pub fn ExtensionRun.json(r: ExtensionRun, policy: Policy) -> str fails { std.jso
     f.put("cases", cases)
     f.put("pending_programs", programs)
     f.put("host_checks", r.checks)
-    std.json.format_pretty(json_text(f.finish()))?
+    std.json.format_pretty(f.finish().encode())?
 }
 
 struct CaseState { id: str, feature: str, state: HostState }
@@ -125,7 +121,6 @@ impl ToJson for ProgramState {
         let f = Fields.new()
         f.put("id", x.program.id)
         f.put("feature", x.feature)
-        f.put("needs", x.program.needs)
         f.put("gap", x.program.gap)
         f.put("host_checked", x.host_checked)
         f.put("state", x.state)

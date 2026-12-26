@@ -3,8 +3,16 @@
   "title": "! forwards an error the caller does not declare",
   "source": "propagate-undeclared.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 35
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,11 +25,7 @@
         },
         "message": "This failure: Boom is not in the declared error set Never"
       }
-    ],
-    "types": {
-      "f": "fn() -> Result<Int, Boom>",
-      "g": "fn() -> Result<Int, Never>"
-    }
+    ]
   },
   "runs": []
 }

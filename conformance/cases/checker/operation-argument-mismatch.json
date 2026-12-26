@@ -3,8 +3,16 @@
   "title": "Operation arguments are typed",
   "source": "operation-argument-mismatch.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 18
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "Argument 1 of operation Put: expected Int, found String"
       }
-    ],
-    "types": {
-      "f": "fn() -> () requires Ask"
-    }
+    ]
   },
   "runs": []
 }

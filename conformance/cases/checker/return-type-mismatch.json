@@ -3,8 +3,16 @@
   "title": "A body that disagrees with the declared return type",
   "source": "return-type-mismatch.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 1,
+        "col": 18
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "f returns: expected String, found Int"
       }
-    ],
-    "types": {
-      "f": "fn() -> String"
-    }
+    ]
   },
   "runs": []
 }

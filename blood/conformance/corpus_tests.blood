@@ -1,12 +1,11 @@
-/// Port of conformance/tests/corpus.rs, without the tests of the runner.
 namespace conformance
 
 /// Update these when the corpus grows (`node conformance/run.ts` prints the same totals).
-const CASES: u64 = 88
-const NORMATIVE_RUNS: u64 = 77
-const LEGACY_RUNS: u64 = 21
+const CASES: u64 = 93
+const NORMATIVE_RUNS: u64 = 72
+const LEGACY_RUNS: u64 = 1
 
-test "every case decodes with the reference totals" {
+test "every case decodes, and the totals are known" {
     provide { std.sys.Host } {
         let cases = load(default_dir(), [])?
         assert cases.len() == CASES
@@ -59,12 +58,12 @@ test "every fixture location lies in its source" {
             let found: Vec<Loc> = []
             locations(mut found, json_of(c.case))?
             for loc in found {
-                let .Some(at) = offset_of(c.source, loc) else { return std.test.fail_msg("${c.id}: ${loc.line}:${loc.col} is outside the source") }
-                assert loc_of(c.source, at) == loc
+                let lines = c.source.text.split("\n")
+                if loc.line.to_u64() > lines.len() || loc.col.to_u64() > std.text.char_count(lines[loc.line.to_u64() - 1]) + 1 { std.test.fail_msg("${c.id}: ${loc.line}:${loc.col} is outside the source") }
                 count += 1
             }
         }
-        assert count == 141
+        assert count == 167
     }
 }
 

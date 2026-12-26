@@ -1,11 +1,18 @@
 {
   "format": "telos-conformance/1",
-  "title": "Runtime type defects in unchecked scripts",
+  "title": "A rejected program reports the errors of every function",
   "source": "runtime-defects.telos",
-  "tier": "legacy",
-  "spec": ["§2"],
-  "quirk": "A conforming implementation rejects these programs before running them (see the check expectation). The reference loads them and fails at run time with the recorded runtime failure and position.",
-  "load": "ok",
+  "tier": "normative",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 4,
+        "col": 30
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -108,179 +115,7 @@
         },
         "message": "Cannot select .Next from Int"
       }
-    ],
-    "types": {
-      "add_string": "fn() -> Int",
-      "negate_string": "fn() -> Int",
-      "if_int": "fn() -> Int",
-      "and_int": "fn() -> Bool",
-      "short_circuit": "fn() -> (Bool, Bool)",
-      "compare_functions": "fn() -> Bool",
-      "compare_mixed": "fn() -> Bool",
-      "unknown_name": "fn() -> 'a",
-      "immutable": "fn() -> Int",
-      "select_from_int": "fn() -> 'a"
-    }
+    ]
   },
-  "runs": [
-    {
-      "name": "Int + String",
-      "mode": "call",
-      "entry": "add_string",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 4,
-            "col": 28
-          },
-          "message": "+ expects Int operands, got 1 and \"one\""
-        }
-      }
-    },
-    {
-      "name": "negating a String",
-      "mode": "call",
-      "entry": "negate_string",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 5,
-            "col": 22
-          },
-          "message": "Cannot negate \"a\""
-        }
-      }
-    },
-    {
-      "name": "a non-Bool condition",
-      "mode": "call",
-      "entry": "if_int",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 6,
-            "col": 15
-          },
-          "message": "conditional predicate must be a Bool, got 1"
-        }
-      }
-    },
-    {
-      "name": "&& with a non-Bool right operand",
-      "mode": "call",
-      "entry": "and_int",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 7,
-            "col": 21
-          },
-          "message": "&& expects Bool operands"
-        }
-      }
-    },
-    {
-      "name": "&& and || short-circuit before checking the right operand",
-      "mode": "call",
-      "entry": "short_circuit",
-      "args": [],
-      "expect": {
-        "value": {
-          "tuple": [
-            {
-              "bool": false
-            },
-            {
-              "bool": true
-            }
-          ]
-        },
-        "display": "(false, true)"
-      }
-    },
-    {
-      "name": "functions are not comparable",
-      "mode": "call",
-      "entry": "compare_functions",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 9,
-            "col": 37
-          },
-          "message": "Cannot compare <fn add_string> and <fn add_string> with =="
-        }
-      }
-    },
-    {
-      "name": "Int == String is false",
-      "mode": "call",
-      "entry": "compare_mixed",
-      "args": [],
-      "expect": {
-        "value": {
-          "bool": false
-        },
-        "display": "false"
-      }
-    },
-    {
-      "name": "an unknown name fails when evaluated",
-      "mode": "call",
-      "entry": "unknown_name",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 11,
-            "col": 21
-          },
-          "message": "Unknown name nope"
-        }
-      }
-    },
-    {
-      "name": "assigning an immutable binding",
-      "mode": "call",
-      "entry": "immutable",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 14,
-            "col": 5
-          },
-          "message": "Cannot assign to immutable binding x"
-        }
-      }
-    },
-    {
-      "name": "selecting from an Int",
-      "mode": "call",
-      "entry": "select_from_int",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 17,
-            "col": 26
-          },
-          "message": "Cannot select .Next from 1"
-        }
-      }
-    }
-  ]
+  "runs": []
 }

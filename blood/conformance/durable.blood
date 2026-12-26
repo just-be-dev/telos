@@ -1,5 +1,5 @@
-/// `JournalHost`: the host side of the pending programs, on `journal` and `embed` (port of
-/// conformance/src/durable.rs; the scenarios are in durable_*.blood).
+/// `JournalHost`: the host side of the pending programs, on `journal` and `embed` (the
+/// scenarios are in durable_*.blood).
 ///
 /// Worker loss is giving up a `DurableRun` (`lose_worker`: a lost worker runs no code) and recovering
 /// from its store. The in-memory side is a plain `embed.Execution`. Limits are `embed.Limits`, forced
@@ -7,11 +7,8 @@
 /// folder. A program that never stops asking fails after `MAX_REQUESTS`.
 namespace conformance
 
-/// The host on the journal; it has every hook.
+/// The host on the journal.
 pub layer JournalHost: HostChecks needs { std.sys.Fs, std.sys.Env } {
-    fn supports(hook: Hook) -> bool {
-        match hook { .Journal | .ForcedCollection | .CleanupRequests | .MaskedCancel | .ExitReport | .TaskIdentity | .LimitOutcome | .FileSystem => true }
-    }
     fn run(input: ScenarioInput) -> Observed {
         let done = try scenario_evidence(input)
         match done {
@@ -26,7 +23,6 @@ pub layer JournalHost: HostChecks needs { std.sys.Fs, std.sys.Env } {
 struct Unmet { message: str }
 
 fn scenario_evidence(i: ScenarioInput) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { Unmet } {
-    if check_for(i.program) is .Some(c) && !c.scenarios.any({ s => s.id == i.scenario.id }) { return .None }
     if i.program == "durability/replay" { return replay_evidence(i)? }
     if i.program == "durability/worker-loss" { return worker_loss_evidence(i)? }
     if i.program == "durability/collection-independence" || i.program == "ownership/state-counter-aliases" { return collection_evidence(i)? }
@@ -59,9 +55,6 @@ fn load_text(program: str, text: str) -> journal.DurableProgram fails { Unmet } 
 /// Whether two values are the same, families included.
 fn same_value(a: embed.HostValue, b: embed.HostValue) -> bool { to_fixture(a) == to_fixture(b) }
 
-/// The unit of `tag`, an error or a constructor of `family`.
-fn is_tagged(v: embed.HostValue, tag: str, family: embed.Family) -> bool { v is .Variant { family: f, tag: t, .. } && t == tag && f == family }
-
 /// `Effect.Op(args)`.
 fn show_request(r: embed.Request) -> str { "${r.effect}.${r.op}${embed.HostValue.Tuple(r.args.clone()).display()}" }
 
@@ -79,12 +72,7 @@ fn start_in_memory(p: embed.Program, entry: str, args: Vec<embed.HostValue>, cap
 /// Run until the end or a request.
 fn run_in_memory(mut x: embed.Execution) -> embed.Progress fails { Unmet } { go_in_memory(mut x) catch { e => fail Unmet { message: "run: ${e.message()}" } } }
 
-fn go_in_memory(mut x: embed.Execution) -> embed.Progress fails { embed.CallError } {
-    loop {
-        let p = x.step(std.u64.MAX)?
-        if !(p is .Paused) { return move p }
-    }
-}
+fn go_in_memory(mut x: embed.Execution) -> embed.Progress fails { embed.CallError } { x.step(std.u64.MAX)? }
 
 /// Answer `token` and run on.
 fn answer_in_memory(mut x: embed.Execution, token: embed.Token, value: embed.HostValue) -> embed.Progress fails { Unmet } {

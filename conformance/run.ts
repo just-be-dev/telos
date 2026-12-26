@@ -1,26 +1,16 @@
-// Structural check of the portable conformance corpus, and the schema generator.
+// Structural check of the portable conformance corpora, and the schema generator.
 //
 //   node conformance/run.ts                 decode every case strictly against runner/fixture.ts
 //   node conformance/run.ts calls/ machines only cases whose id starts with a filter
-//   node conformance/run.ts --spec [ids]    the spec-mode split fixtures (conformance/spec/cases)
 //   node conformance/run.ts --schema        regenerate conformance/case.schema.json
 //
-// It never runs a case. The expectations were recorded from the TypeScript
-// reference interpreter, which has since been removed; the runner in
-// blood/conformance (`mise run conformance:cases`) executes them.
+// It never runs a case: the runner in blood/conformance does (`mise run conformance`).
 //
 // Exit status 1 when a case is malformed or its source is missing.
 
 import { writeFileSync } from "node:fs";
 import * as Effect from "effect/Effect";
-import {
-  CASES,
-  SCHEMA_FILE,
-  SPEC_CASES,
-  jsonSchema,
-  listCases,
-  validate,
-} from "./runner/corpus.ts";
+import { SCHEMA_FILE, jsonSchema, listCases, validate } from "./runner/corpus.ts";
 
 const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((a) => a.startsWith("--")));
@@ -32,13 +22,7 @@ const program = Effect.gen(function* () {
     yield* Effect.log(`wrote ${SCHEMA_FILE}`);
     return 0;
   }
-  if (flags.has("--capture")) {
-    yield* Effect.logError(
-      "--capture recorded expectations from the TypeScript reference, which is gone; write expectations by hand",
-    );
-    return 1;
-  }
-  const files = listCases(flags.has("--spec") ? SPEC_CASES : CASES).filter(
+  const files = listCases().filter(
     (f) => filters.length === 0 || filters.some((p) => f.id.startsWith(p)),
   );
   let failed = 0;

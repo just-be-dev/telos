@@ -1,4 +1,4 @@
-/// The case format `telos-conformance/1` (port of conformance/src/format.rs).
+/// The case format `telos-conformance/1`.
 ///
 /// The format is defined by `conformance/runner/fixture.ts`; these types mirror it and are at
 /// least as strict:
@@ -94,7 +94,6 @@ fn is_float(s: str) -> bool {
     at == s.len()
 }
 
-/// `x`, when it is finite.
 pub fn FloatText.finite(x: f64) -> Option<FloatText> { if x.is_nan() || x.is_infinite() { .None } else { .Some(FloatText { value: x }) } }
 pub fn FloatText.get(x: FloatText) -> f64 { x.value }
 pub fn FloatText.show(x: FloatText) -> str { rt.show_float(x.value) }
@@ -158,7 +157,7 @@ pub struct Failure {
     pub kind: FailureKind
     /// Normative; `.None` when the failure has no location.
     pub loc: Option<Loc>
-    /// Informative: the reference wording, without the location suffix.
+    /// Informative: the wording, without the location suffix.
     pub message: Option<str>
 }
 
@@ -171,7 +170,7 @@ pub struct Request { pub effect: str, pub op: str, pub args: Vec<Value> }
 /// How a run ended.
 @derive(Eq)
 pub enum Outcome {
-    /// Completed with a value. `display` is informative: the reference rendering.
+    /// Completed with a value. `display` is informative: how the value is shown.
     Value { value: Value, display: Option<str> }
     /// A Telos failure (a host failure in a script step also ends the run here).
     Failure(Failure)
@@ -207,7 +206,7 @@ pub enum Exchange {
 
 // --- cases ---------------------------------------------------------------------------
 
-/// `Normative`: the spec requires the outcome. `Legacy`: what the prototype does; a conforming
+/// `Normative`: the spec requires the outcome. `Legacy`: behavior the spec leaves open; a conforming
 /// implementation may differ as the `quirk` says.
 @derive(Copy, Eq, Ord, Hash)
 pub enum Tier { Normative, Legacy }
@@ -290,7 +289,7 @@ pub struct CheckExpect {
     pub status: CheckStatus
     /// In order.
     pub diagnostics: Vec<Diagnostic>
-    /// Informative: the reference rendering of top-level types, by name.
+    /// Informative: the types of top-level names, as they are shown.
     pub types: Option<Vec<(str, str)>>
 }
 
@@ -429,7 +428,7 @@ fn Run.validate(r: Run, mut out: Vec<Invalid>, at: str) {
 /// Data of the format from the JSON at `path`, strictly. `Case` decodes without `validate` here.
 pub trait FromJson { fn from_json_at(v: std.json.Value, path: str) -> Self fails { BadJson }; }
 
-/// How many levels of `[` and `{` a file may nest (`serde_json`'s limit).
+/// How many levels of `[` and `{` a file may nest.
 const MAX_NESTING: u64 = 127
 
 /// The JSON value `text` holds. Refuses a lone surrogate escape and more than 127 nested levels.
@@ -441,7 +440,6 @@ pub fn parse_json(text: str) -> std.json.Value fails { BadJson } {
     }
 }
 
-/// Parse `text` and decode it.
 pub fn decode<T: FromJson>(text: str) -> T fails { BadJson } { FromJson.from_json_at(parse_json(text)?, "$")? }
 
 fn kind_name(v: std.json.Value) -> str {
@@ -779,9 +777,6 @@ pub trait ToJson { fn to_json(x: Self) -> std.json.Value; }
 /// `x` as JSON. A function, since a trait call on a borrowed payload looks for an impl on `view T`.
 pub fn json_of<T: ToJson>(x: T) -> std.json.Value { ToJson.to_json(x) }
 
-/// The text of a JSON value as `serde_json` writes it, compact.
-pub fn json_text(v: std.json.Value) -> str { v.encode() }
-
 /// An object under construction, keys in the order they are put.
 pub struct Fields { keys: buf<str>, values: buf<std.json.Value> }
 
@@ -801,11 +796,7 @@ pub fn Fields.finish(move f: Fields) -> std.json.Value {
 }
 
 /// `{ key: x }`.
-fn tagged<T: ToJson>(key: str, x: T) -> std.json.Value {
-    let f = Fields.new()
-    f.put(key, x)
-    f.finish()
-}
+fn tagged<T: ToJson>(key: str, x: T) -> std.json.Value { nested(key, ToJson.to_json(x)) }
 
 fn text_json(s: str) -> std.json.Value { .Str { value: s.clone() } }
 

@@ -3,8 +3,16 @@
   "title": "Error fields are typed",
   "source": "error-field-mismatch.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 30
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "Argument 1 of N: expected Int, found String"
       }
-    ],
-    "types": {
-      "f": "fn() -> Result<Int, N>"
-    }
+    ]
   },
   "runs": []
 }

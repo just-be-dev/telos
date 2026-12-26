@@ -6,14 +6,12 @@
     "section": "Not implemented"
   },
   "provisional": {
-    "P1": "Provisional: audit decision P1 (guards in match arms only; pure, infallible Bool).",
     "P2": "Provisional: audit decision P2 (hard keywords return break continue loop while in; a transfer's value starts on the keyword's line).",
-    "P3": "Provisional: audit decision P3 (type-directed completion of §8.3.2; replaces the prototype's value-based Ok wrapping).",
-    "P4": "Provisional: audit decision P4. `bracket(acquire, release, use)` stands for the undecided cleanup primitive; release runs once after a successful acquire on every exit, in reverse acquisition order.",
+    "P4": "Provisional: audit decision P4. `bracket(acquire, release, use)` follows §9.7 (Proposed); release runs once after a successful acquire on every exit, in reverse acquisition order.",
     "P5": "Provisional: audit decision P5 (journal entries keyed by stable op_id; replay compares before dispatch).",
-    "P6": "Provisional: audit decision P6 (List<T> literals, List.each/List.map, `for x in` over List only).",
-    "P7": "Provisional: audit decision P7 (\"{name}\" or \"{a.b}\" only, \\{ escapes; Int, Float, String and Bool display).",
-    "P9": "Provisional: audit decision P9 (Int is arbitrary precision; Int / truncates toward zero and % takes the dividend's sign; Float is a finite binary64; a zero divisor or a non-finite result is a defect)."
+    "P6": "Provisional: audit decision P6 (List<T> literals, List.each/List.map).",
+    "P7": "Provisional: audit decision P7 (\"{name}\" or \"{a.b}\" only, \\{ escapes; any type with a Display, §2.3.11).",
+    "P9": "Provisional: audit decision P9 (Float is a finite binary64; a zero divisor or a non-finite result is a defect)."
   },
   "bullets": [
     {
@@ -34,12 +32,7 @@
       "id": "coverage-ownership",
       "readme": "No exhaustiveness over types (only over the families patterns name), capture, ownership, lifetime, or affine checks; no automatic heap promotion effects. Missing `impl` clauses fail at dispatch.",
       "spec": ["§2.3.4", "§5.2", "§6.1.2", "§6.3", "§7"],
-      "positive": [
-        "coverage/option-covered",
-        "handlers/complete-clauses",
-        "ownership/continuations",
-        "ownership/state-snapshot"
-      ],
+      "positive": ["ownership/state-snapshot"],
       "negative": [
         "coverage/option-missing-none",
         "coverage/union-missing-constructor",
@@ -51,7 +44,6 @@
       "pending": [
         {
           "id": "ownership/state-counter-aliases",
-          "needs": "host-protocol",
           "gap": "Verify explicit scoped counters with collection and journal replay."
         }
       ]
@@ -79,7 +71,6 @@
         "data/record-update-through-let",
         "data/union-spread-cycle",
         "errors/error-as-return-type",
-        "errors/fail-call",
         "errors/set-alias-not-constructible",
         "guards/guard-does-not-cover",
         "guards/guard-on-impl-clause",
@@ -110,7 +101,6 @@
       "pending": [
         {
           "id": "control/recursion-limit",
-          "needs": "host-protocol",
           "gap": "A limit-exceeded outcome (12a budgets)."
         }
       ]
@@ -217,52 +207,42 @@
       "pending": [
         {
           "id": "cleanup/cancel-while-suspended",
-          "needs": "host-protocol",
           "gap": "Requests issued by cleanup after a cancel."
         },
         {
           "id": "cleanup/file-open",
-          "needs": "host-protocol",
           "gap": "A File capability and its host protocol (provisional library and host checks)."
         },
         {
           "id": "cleanup/masked-release",
-          "needs": "host-protocol",
           "gap": "Cancelling during a masked release."
         },
         {
           "id": "cleanup/release-failure",
-          "needs": "host-protocol",
           "gap": "An exit report with secondary causes (§13.4 open)."
         },
         {
           "id": "concurrency/fail-fast",
-          "needs": "host-protocol",
           "gap": "Runtime-initiated cancellation of a pending request."
         },
         {
           "id": "concurrency/scheduling-order",
-          "needs": "host-protocol",
           "gap": "Several outstanding requests with task identity."
         },
         {
           "id": "concurrency/selective-waiting",
-          "needs": "host-protocol",
           "gap": "Wait provider, logical time and event order."
         },
         {
           "id": "durability/collection-independence",
-          "needs": "host-protocol",
           "gap": "A host control that forces collection."
         },
         {
           "id": "durability/replay",
-          "needs": "host-protocol",
           "gap": "start_with_journal, op_id in requests, mismatch outcome (audit P5)."
         },
         {
           "id": "durability/worker-loss",
-          "needs": "host-protocol",
           "gap": "Worker loss and recovery while suspended (§10.4 Proposed)."
         }
       ]
@@ -424,7 +404,7 @@
     },
     {
       "id": "iteration-evidence",
-      "readme": "`for` over `Iterate` evidence: user-defined sources through canonical or scoped implementations, early exits, suspension in `Next`, irrefutable pattern binders, the generic consumers `count`, `any`, `all`, `find`, `fold` and `collect` of `std/iterate` (pure and effectful callbacks, short-circuiting, optional items, no shadowing of program names), its pure views `enumerate`, `take`, `drop`, `zip`, `map` and `filter` (lazy, composable, reusable, pure functions only), and the missing-implementation, overlap and unknown-source rejections.",
+      "readme": "`for` over `Iterate` evidence: user-defined sources through canonical or scoped implementations, early exits, suspension in `Next`, irrefutable pattern binders, the generic consumers `count`, `any`, `all`, `find`, `fold` and `collect` of `std/iterate` (pure and effectful callbacks, short-circuiting, optional items, no shadowing of program names), its views `enumerate`, `take`, `drop`, `zip`, `map` and `filter` (lazy, composable, reusable), and the missing-implementation, overlap and unknown-source rejections.",
       "added": "4599d93",
       "spec": ["§2.2", "§5.6.1", "§5.6.3", "§5.6.6"],
       "positive": [

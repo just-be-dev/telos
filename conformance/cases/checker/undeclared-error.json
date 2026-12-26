@@ -3,8 +3,16 @@
   "title": "An error outside the declared error set",
   "source": "undeclared-error.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 53
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "This failure: Bang is not in the declared error set Boom"
       }
-    ],
-    "types": {
-      "f": "fn(Bool) -> Result<Int, Boom>"
-    }
+    ]
   },
   "runs": []
 }

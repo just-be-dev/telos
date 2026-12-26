@@ -3,8 +3,16 @@
   "title": "Assigning an immutable binding",
   "source": "immutable-assign.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 2
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "Cannot assign to immutable binding x"
       }
-    ],
-    "types": {
-      "f": "fn() -> ()"
-    }
+    ]
   },
   "runs": []
 }

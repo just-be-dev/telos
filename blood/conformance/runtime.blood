@@ -1,4 +1,4 @@
-/// Runs of a case through the host API (port of conformance/src/runtime.rs).
+/// Runs of a case through the host API.
 ///
 /// Values cross in fixture form and are converted exactly:
 ///
@@ -69,10 +69,7 @@ pub fn cancel(mut x: embed.Execution, source: core.Source, token: embed.Token) n
 }
 
 fn run_on(mut x: embed.Execution, source: core.Source) -> embed.Progress needs { rt.Code } fails { Stopped } {
-    loop {
-        let p = x.step_with(std.u64.MAX) catch { e => fail stopped(source, e) }
-        if !(p is .Paused) { return move p }
-    }
+    x.step_with(std.u64.MAX) catch { e => fail stopped(source, e) }
 }
 
 /// A call error as the runner judges it.

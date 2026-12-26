@@ -3,8 +3,16 @@
   "title": "An error used as a parameter type",
   "source": "error-type-position.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 2,
+        "col": 1
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "A is an error; it can only appear in the error set of a Result (§8.1)"
       }
-    ],
-    "types": {
-      "f": "fn(?unchecked) -> 'a"
-    }
+    ]
   },
   "runs": []
 }

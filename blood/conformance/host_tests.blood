@@ -1,4 +1,3 @@
-/// Port of the tests of conformance/tests/host.rs that need no running program.
 namespace conformance
 
 /// Host checks of `programs` with their feature in the shipped index.
@@ -11,8 +10,9 @@ fn checked(programs: Vec<str>, filters: Vec<str>) -> Vec<ScenarioReport> needs {
 test "the catalogue agrees with the index" {
     provide { std.sys.Host } {
         let x = Extensions.open(default_extensions_dir())?
-        assert x.validate_checks(catalogue()) == []
-        assert x.unlisted_checks(catalogue()) == []
+        assert validate_checks(catalogue()) == []
+        for c in catalogue() { assert x.feature_of(c.program).is_some() }
+        for p in x.select([], .Both)?.pending { assert !p.1.gap.is_empty() }
         // Every pending program is host-checked: none is exempted by count.
         for id in x.pending_files { assert check_for(id).is_some() }
         // The scenarios the replay header documents are all there.
@@ -22,62 +22,46 @@ test "the catalogue agrees with the index" {
     }
 }
 
-test "a catalogue that disagrees with the index is reported" {
-    provide { std.sys.Host } {
-        let x = Extensions.open(default_extensions_dir())?
-        let checks = catalogue()
-        let again = checks[0].clone()
-        again.scenarios = []
-        checks.push(move again)
-        checks.push(HostCheck { program: "other/program", scenarios: [Scenario { id: "a#b", spec: "", expect: "", needs: [] }, Scenario { id: "c", spec: "", expect: "", needs: [] }, Scenario { id: "c", spec: "", expect: "", needs: [] }] })
-        for b in mut x.index.bullets { for p in mut b.pending { if p.id == "cleanup/file-open" { p.needs = .SpecDecision } } }
-        x.pending_files.retain { id => id != "cleanup/masked-release" }
-        assert x.validate_checks(checks) == [
-            "host: missing pending/cleanup/masked-release.telos"
-            "host: cleanup/file-open needs spec-decision, not a host protocol"
-            "host: durability/replay has two catalogue entries"
-            "host: durability/replay has no scenarios"
-            "host: other/program has a bad or repeated scenario id \"a#b\""
-            "host: other/program has a bad or repeated scenario id \"c\""
-        ]
-        assert x.unlisted_checks(checks) == ["other/program"]
-    }
+test "a catalogue with a mistake is reported" {
+    let checks = catalogue()
+    let again = checks[0].clone()
+    again.scenarios = []
+    checks.push(move again)
+    checks.push(HostCheck { program: "other/program", scenarios: [Scenario { id: "a#b", spec: "", expect: "" }, Scenario { id: "c", spec: "", expect: "" }, Scenario { id: "c", spec: "", expect: "" }] })
+    assert validate_checks(checks) == [
+        "host: durability/replay has two catalogue entries"
+        "host: durability/replay has no scenarios"
+        "host: other/program has a bad or repeated scenario id \"a#b\""
+        "host: other/program has a bad or repeated scenario id \"c\""
+    ]
 }
 
 test "without a host every scenario is pending" {
     provide { std.sys.Host, HostChecks.None } {
         let reports = checked(["durability/replay", "durability/worker-loss", "no/such"], [])?
         assert reports.len() == 9
-        for r in reports { assert r.state == HostState.Pending && r.detail.starts_with("host lacks hook journal") }
-        assert reports[8].detail == "host lacks hook journal, cleanup-requests"
+        for r in reports { assert r.state == HostState.Pending && r.detail == "no host adapter" }
         assert reports[0].key() == "durability/replay#D1"
         assert reports[0].feature != "not listed"
         assert program_state("durability/replay", reports) == HostState.Pending
     }
 }
 
-/// A host with some hooks that answers every scenario the same and names the source's size.
-layer Scripted(move hooks: Vec<Hook>, state: HostState): HostChecks {
-    fn supports(hook: Hook) -> bool { hooks.contains(hook) }
-    fn run(input: ScenarioInput) -> Observed { Observed { state, detail: "${input.scenario.id} ${input.source.is_empty()}" } }
+/// A host that passes every scenario and names the source's size.
+layer Passing: HostChecks {
+    fn run(input: ScenarioInput) -> Observed { Observed.pass("${input.scenario.id} ${input.source.is_empty()}") }
 }
 
-test "hooks gate running" {
+test "a program is as good as its worst scenario" {
     let program = "durability/collection-independence"
-    provide { std.sys.Host, Scripted([Hook.Journal, .ForcedCollection], .Pass) } {
+    provide { std.sys.Host, Passing } {
         let reports = checked([program.clone()], [])?
         assert [r.detail.clone() for r in reports] == ["baseline false", "forced-collection false"]
         assert program_state(program, reports) == HostState.Pass
-    }
-    provide { std.sys.Host, Scripted([Hook.Journal], .Pass) } {
-        let reports = checked([program.clone()], [])?
-        assert [r.state for r in reports] == [HostState.Pass, .Pending]
-        assert reports[1].detail == "host lacks hook forced-collection"
+        reports[1].state = .Pending
         assert program_state(program, reports) == HostState.Pending
-    }
-    provide { std.sys.Host, Scripted([Hook.Journal], .Fail) } {
-        // A failure weighs more than a pending scenario.
-        assert program_state(program, checked([program.clone()], [])?) == HostState.Fail
+        reports[0].state = .Fail
+        assert program_state(program, reports) == HostState.Fail
     }
 }
 
@@ -85,7 +69,7 @@ test "filters select programs by prefix and scenarios of one program" {
     assert filter_selects_program("durability/", "durability/replay")
     assert filter_selects_program("durability/replay#D2", "durability/replay")
     assert !filter_selects_program("durability/#D2", "durability/replay")
-    provide { std.sys.Host, Scripted([Hook.Journal], .Pass) } {
+    provide { std.sys.Host, Passing } {
         let keys = [r.key() for r in checked(["durability/replay", "durability/worker-loss"], ["durability/replay#command", "durability/w"])?]
         assert keys == ["durability/replay#command-in-doubt", "durability/worker-loss#no-cleanup-on-loss", "durability/worker-loss#recover-completes", "durability/worker-loss#recover-cancels"]
         // Nothing ran at all, and a program without host checks.
@@ -94,7 +78,7 @@ test "filters select programs by prefix and scenarios of one program" {
 }
 
 test "a scenario whose source cannot be read fails, and a sibling's is an error" {
-    provide { std.sys.MemFs, Scripted([Hook.Journal], .Pass) } {
+    provide { std.sys.MemFs, Passing } {
         std.sys.Fs.make_dir_all("x")?
         std.sys.Fs.write("x/index.json", std.bytes.of_str(r#"{"format":"telos-conformance-index/1","readme":{"rev":"","path":"","section":""},"provisional":{},"bullets":[]}"#))?
         let reports = run_checks(Extensions.open("x")?, [("f", "durability/worker-loss")], ["durability/worker-loss#no"])
@@ -104,6 +88,6 @@ test "a scenario whose source cannot be read fails, and a sibling's is an error"
         let .Some(check) = check_for("durability/worker-loss") else { return }
         let input = ScenarioInput { program: "p", source: "", scenario: check.scenarios[0].clone(), pending_dir: "x" }
         assert input.pending_source("q") == Result.Err("cannot read x/q.telos: No such file or directory (os error 2)")
-        assert json_text(json_of(reports[0])).starts_with("{\"program\":\"durability/worker-loss\",\"scenario\":\"no-cleanup-on-loss\",\"feature\":\"f\",\"spec\":\"§10.4")
+        assert json_of(reports[0]).encode().starts_with("{\"program\":\"durability/worker-loss\",\"scenario\":\"no-cleanup-on-loss\",\"feature\":\"f\",\"spec\":\"§10.4")
     }
 }

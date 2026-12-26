@@ -5,9 +5,8 @@ fn float(text: str) -> FloatText fails { InvalidFloat } { FloatText.new(text)? }
 test "float text accepts decimal forms and compares values" {
     assert float("0.5")? == float("5e-1")?
     assert float("3")? == float("3.0")?
-    let sum = 0.1 + 0.2
-    let .Some(x) = FloatText.finite(sum) else { return }
-    assert float("0.30000000000000004")? == x
+    let x = float("0.30000000000000004")?
+    assert FloatText.finite(0.1 + 0.2) == .Some(x)
     assert float("0.3")? != x
     assert float("-0.0")? != float("0.0")?
     assert float("2.5E+300")?.get() == 2.5e300
@@ -35,14 +34,14 @@ test "int text is canonical" {
 test "float and list values round trip" {
     let v: Value = decode(r#"{ "list": [{ "float": "0.25" }, { "list": [] }] }"#)?
     assert v == .List([.Float(FloatText.new("0.25")?), .List([])])
-    assert json_text(json_of(v)) == r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
+    assert json_of(v).encode() == r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
 }
 
 test "range values are two decimal bounds" {
     let text = r#"{"range":{"first":"-5","last":"3"}}"#
     let v: Value = decode(text)?
     assert v == .Range { first: IntText.from_i64(-5), last: IntText.from_i64(3) }
-    assert json_text(json_of(v)) == text
+    assert json_of(v).encode() == text
     for bad in [
         r#"{"range":{"first":"1"}}"#
         r#"{"range":{"first":1,"last":"3"}}"#
@@ -54,16 +53,15 @@ test "range values are two decimal bounds" {
 /// Why `text` is refused as a value.
 fn refusal(text: str) -> str { if (try decode<Value>(text)) is .Err(e) { e.message() } else { "accepted" } }
 
-test "text is escaped as serde_json escapes it" {
+test "text is escaped the shortest way" {
     let v: Value = decode(r#"{"string":"\u00e9\ud83d\ude00\u0001\u007f\b\f\n\r\t\/\\\""}"#)?
     assert v == .String("é😀\u{1}\u{7f}\u{8}\u{c}\n\r\t/\\\"")
-    assert json_text(json_of(v)) == "{\"string\":\"é😀\\u0001\u{7f}\\b\\f\\n\\r\\t/\\\\\\\"\"}"
+    assert json_of(v).encode() == "{\"string\":\"é😀\\u0001\u{7f}\\b\\f\\n\\r\\t/\\\\\\\"\"}"
 }
 
 test "a file that is not JSON is refused with a position" {
     assert refusal("{\"string\": \n x}").starts_with("not JSON: ")
     assert refusal("{\"string\": \n x}").contains("2:2")
-    // serde_json refuses these two as well.
     assert refusal(r#"{"string":"\ud800"}"#).starts_with("not JSON: ")
     assert refusal("${"[".repeat(128)}${"]".repeat(128)}").starts_with("not JSON: ")
     assert refusal("${"[".repeat(127)}${"]".repeat(127)}").starts_with("$: expected")
@@ -76,7 +74,6 @@ test "a refusal names the place" {
 }
 
 test "a struct is an object and a plain variant is text" {
-    // serde also takes a struct as an array and a plain variant as an object: see blood/differences/conformance.md.
     assert refusal(r#"{"range":["1","2"]}"#) == "$.range: expected an object, found an array"
     assert refusal(r#"{"unit":null}"#).starts_with("$: expected \"unit\" or")
     assert (try decode<Loc>("[1,2]")).ok().is_none()

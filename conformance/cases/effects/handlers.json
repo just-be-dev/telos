@@ -3,11 +3,29 @@
   "title": "Effects, impls, installations and resume",
   "source": "handlers.telos",
   "tier": "normative",
-  "spec": ["§2.1", "§6.1", "§7", "§12.4"],
-  "load": "ok",
+  "spec": ["§2.1", "§6.1", "§7", "§12.4", "§2", "§10", "§6.1.2", "§6.3"],
+  "note": "The whole program is rejected at its first error. effects/handlers/typed runs its well-typed functions, and each other function has a program of its own there.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 59,
+        "col": 23
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
+      {
+        "code": "affine",
+        "severity": "error",
+        "loc": {
+          "line": 59,
+          "col": 23
+        },
+        "message": "This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)"
+      },
       {
         "code": "handler",
         "severity": "error",
@@ -25,251 +43,17 @@
           "col": 41
         },
         "message": "Int is not callable"
-      }
-    ],
-    "types": {
-      "CountingFrom": "CountingFrom(Int) for Counter",
-      "block_with_installation": "fn() -> Int",
-      "b": "fn(Int) -> Int requires Counter",
-      "a": "fn(Int) -> Int requires Counter",
-      "nested_and_scoped": "fn() -> (Int, (Int, Int, Int), Int)",
-      "AddOne": "AddOne for Choose",
-      "explicit_resume": "fn() -> Int",
-      "Fixed": "Fixed(Int) for Counter",
-      "fixed_resumes_once_per_request": "fn() -> (Int, Int)",
-      "Twice": "Twice for Counter",
-      "second_resume": "fn() -> Int",
-      "Stop": "Stop for Counter",
-      "abort_discards_rest": "fn() -> Int requires Logger",
-      "MockDirectory": "MockDirectory for Directory",
-      "clauses_in_source_order": "fn() -> (String, String)",
-      "OnlyA": "OnlyA for Two",
-      "missing_clause": "fn() -> Int",
-      "answers_not_callable": "fn() -> 'a",
-      "c": "fn() -> Int requires { Logger, Counter }",
-      "escaped_reference": "fn() -> Int",
-      "rows_bound_recursion": "fn() -> Int"
-    }
-  },
-  "signatures": {
-    "b": {
-      "params": ["n"],
-      "requirements": ["Counter"]
-    },
-    "c": {
-      "params": [],
-      "requirements": ["Logger", "Counter"]
-    },
-    "rows_bound_recursion": {
-      "params": [],
-      "requirements": []
-    },
-    "abort_discards_rest": {
-      "params": [],
-      "requirements": ["Logger"]
-    }
-  },
-  "runs": [
-    {
-      "name": "§2.1 a block with let bindings inside and outside an installation",
-      "mode": "call",
-      "entry": "block_with_installation",
-      "args": [],
-      "expect": {
-        "value": {
-          "int": "21"
-        },
-        "display": "21"
-      }
-    },
-    {
-      "name": "§6.1 nested installations and scoped references",
-      "mode": "call",
-      "entry": "nested_and_scoped",
-      "args": [],
-      "expect": {
-        "value": {
-          "tuple": [
-            {
-              "int": "10"
-            },
-            {
-              "tuple": [
-                {
-                  "int": "50"
-                },
-                {
-                  "int": "11"
-                },
-                {
-                  "int": "51"
-                }
-              ]
-            },
-            {
-              "int": "12"
-            }
-          ]
-        },
-        "display": "(10, (50, 11, 51), 12)"
-      }
-    },
-    {
-      "name": "§7 explicit resume returns to the handler",
-      "mode": "call",
-      "entry": "explicit_resume",
-      "args": [],
-      "expect": {
-        "value": {
-          "int": "21"
-        },
-        "display": "21"
-      }
-    },
-    {
-      "name": "§7 Fixed(value) resumes once per request",
-      "mode": "call",
-      "entry": "fixed_resumes_once_per_request",
-      "args": [],
-      "expect": {
-        "value": {
-          "tuple": [
-            {
-              "int": "7"
-            },
-            {
-              "int": "7"
-            }
-          ]
-        },
-        "display": "(7, 7)"
-      }
-    },
-    {
-      "name": "a script continuation rejects a second resume",
-      "mode": "call",
-      "entry": "second_resume",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 59,
-            "col": 23
-          },
-          "message": "Continuation already resumed; a continuation is one-shot"
-        }
-      }
-    },
-    {
-      "name": "a clause that does not resume discards the rest of the body",
-      "mode": "start",
-      "entry": "abort_discards_rest",
-      "args": [],
-      "capabilities": ["Logger"],
-      "script": [
-        {
-          "request": {
-            "effect": "Logger",
-            "op": "Info",
-            "args": [
-              {
-                "string": "before"
-              }
-            ]
-          },
-          "resume": "unit"
-        }
-      ],
-      "expect": {
-        "value": {
-          "int": "0"
-        },
-        "display": "0"
-      }
-    },
-    {
-      "name": "clauses match arguments in source order",
-      "mode": "call",
-      "entry": "clauses_in_source_order",
-      "args": [],
-      "expect": {
-        "value": {
-          "tuple": [
-            {
-              "string": "alice"
-            },
-            {
-              "string": "nobody"
-            }
-          ]
-        },
-        "display": "(\"alice\", \"nobody\")"
-      }
-    },
-    {
-      "name": "a handler without a clause for the operation fails at the request",
-      "mode": "call",
-      "entry": "missing_clause",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 97,
-            "col": 42
-          },
-          "message": "impl OnlyA has no clause for Two.B"
-        }
       },
-      "tier": "legacy",
-      "quirk": "The checker reports the missing clause statically; the reference fails when the request reaches the handler."
-    },
-    {
-      "name": "answers are not callable",
-      "mode": "call",
-      "entry": "answers_not_callable",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 99,
-            "col": 41
-          },
-          "message": "0 is not callable"
-        }
-      },
-      "tier": "legacy",
-      "quirk": "A typed implementation rejects calling an Int statically."
-    },
-    {
-      "name": "an installation reference cannot be used after its scope ends",
-      "mode": "call",
-      "entry": "escaped_reference",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 102,
-            "col": 26
-          },
-          "message": "Installation is no longer active"
-        }
-      }
-    },
-    {
-      "name": "explicit rows bound inferred dependencies, including recursive calls",
-      "mode": "call",
-      "entry": "rows_bound_recursion",
-      "args": [],
-      "expect": {
-        "value": {
-          "int": "4"
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 102,
+          "col": 33
         },
-        "display": "4"
+        "message": "The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)"
       }
-    }
-  ]
+    ]
+  },
+  "runs": []
 }

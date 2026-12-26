@@ -13,8 +13,7 @@ conformance/extensions/
   cases/<area>/<name>.telos  source
   cases/<area>/<name>.json   telos-conformance/1 expectations
   cases/<area>/<name>/...    the other modules of a module-graph case (`modules`)
-  pending/<area>/<name>.telos  programs whose outcome needs a host protocol or a spec decision
-  check.ts                   structural check (does not run anything)
+  pending/<area>/<name>.telos  programs whose outcome needs a host protocol
 ```
 
 ## Format
@@ -40,21 +39,14 @@ directories with the same types. Extension cases add three conventions:
   program does not parse). A case without one compares only that loading
   fails and its `kind`.
 - **Pending** files are plain Telos with a header comment stating the
-  intended outcome and what is missing. They are not cases: either
+  intended outcome and what is missing. They are not cases, because
   `telos-conformance/1` cannot express the host side (several outstanding
-  requests, runtime cancellation, journals, limit outcomes, exit reports)
-  or the spec has not decided the behaviour (answer contracts). `index.json` tags each one `host-protocol` or
-  `spec-decision`.
+  requests, runtime cancellation, journals, limit outcomes, exit reports).
 
 A load failure stops a program before any run, so every negative case is
 its own small file rather than a run of a positive case.
 
 ## Running
-
-```sh
-mise run conformance:index             # validate structure and index (exit 1 on problems)
-mise run conformance:index --readme    # also compare the bullets with README.md at the index's rev
-```
 
 The [runner](../README.md#the-runner) runs them by feature (the `id` of
 an index entry):
@@ -71,18 +63,19 @@ mise run conformance:extensions --strict --feature numerics    # fail until the 
 With `--extensions` (implied by the other flags here) the runner validates
 `index.json` against every case first (exit 2 when it disagrees), runs the
 selected cases, prints a tally per feature, and lists the selected
-features' pending files with what they need. Pending files never pass as
+features' pending files with what is missing. Pending files never pass as
 cases: under `--strict` a selection that has any fails, like pending
 normative items, unless every host check of the program passes (see Host
 checks). An expected load failure with `loc: null` accepts any location but
 still compares `kind`, so a parse error does not pass for a semantic
 rejection; `--cases DIR` names another extension root.
 
-`check.ts` decodes every case with the `Case` schema (excess keys are
-errors), checks the conventions above, that requests only target granted
-capabilities, that every `.telos` has a JSON or a pending entry, and that
-`index.json` lists every case and pending file exactly once, with
-positive/negative matching the case's `load`. It never executes a case.
+Validation also checks the conventions above, that every `.telos` file belongs to a
+case or a pending entry, and that `index.json` lists every case and pending file
+exactly once, with positive/negative matching the case's `load`.
+
+To try cases for behavior that Telos does not have yet, keep them in a folder of the
+same layout and name it with `--cases DIR --extensions`. Move them here when they pass.
 
 To execute cases, use the runner (`--extensions`, above), or point another
 runner at `cases/` instead of `../cases/`.
@@ -96,31 +89,14 @@ program's source by the implementation's host adapter. The runner's adapter is
 `JournalHost` (`blood/conformance/durable*.blood`): the journal in
 `blood/journal`, with worker loss simulated by dropping a run and recovering from
 its store, and collection forced at every safe point. Cancellation runs cleanup as
-ordinary work (a cancel gives the next state: a request issued by a release, or
-cancelled), which provides the hooks `cleanup-requests`, `masked-cancel` (a cancel
-while a release waits leaves that request pending under the same token) and
-`exit-report` (the secondary causes of an execution). A frame or heap limit ends a
-run as a defect (`frame-limit` or `heap-limit`, journaled) after its open scopes
-released, like any other defect (hook `limit-outcome`).
-
-| program | scenarios |
-|---|---|
-| `durability/replay` | `D1` in-memory = journaled; `D2` lost at the wait, no second draft, same op_id; `D3` distinct deterministic op_ids (also from one loop line); `D4` changed program / argument stop before dispatch; `D5` nested error round-trip; `command-in-doubt` a dispatched command recovers maybe-delivered under its op_id |
-| `durability/worker-loss` | `no-cleanup-on-loss`; `recover-completes` (release once); `recover-cancels` (hook `cleanup-requests`: release once after the cancel) |
-| `cleanup/cancel-while-suspended` | `release-after-cancel` (in memory: the release is a new request after the cancel; old token dead); `journaled` (cancel committed before the release request; lost during the release, recovered maybe-delivered; verifies) |
-| `cleanup/masked-release` | `masked` (hooks `cleanup-requests`, `masked-cancel`; in memory and journaled) |
-| `cleanup/release-failure` | `secondary-cause` (hook `exit-report`: primary `Err(First)`, secondary `Second`) |
-| `cleanup/file-open` | hook `file-system`, real files in a temporary granted directory: `writes-and-closes` (Open, two Writes, Close once; the file holds `onetwo`); `open-fails` (`FileNotFound`, body skipped, no Close); `outside-grant` (`../` and absolute paths are `PermissionDenied`, the outside file untouched); `cancel-closes` (hook `cleanup-requests`: cancel at the first Write, Close once, cancelled, no handle open); `journaled` (same requests and result as in memory; verification does not touch the file) |
-| `control/recursion-limit` | `limit-outcome` (hook `limit-outcome`: `main` ends with the `frame-limit` defect under the default and a lowered limit, not a value, `Err` or crash); `limit-releases` (`guarded`: the open scope releases once before the limit outcome, in memory and journaled with verification) |
-| `concurrency/scheduling-order` | `fork-order` (hook `task-identity`: both children outstanding at once, distinct tokens); `any-answer-order`; `journaled` (both pending at once with task op_ids; answered in either order, across a lost worker; duplicates stale; verifies) |
-| `concurrency/fail-fast` | `runtime-cancel` (hook `task-identity`: the sibling's request is withdrawn by the runtime and refused afterwards); `journaled` (the request and its withdrawal committed before `Err(Boom)`; a late answer is stale; verifies) |
-| `concurrency/selective-waiting` | `receive-wins`, `timer-wins` (hook `task-identity`, provisional host `Wait` provider: one request per leaf in list order; the first answer wins, the other is withdrawn and refused); `ready-together` (both answers in one `Execution::complete_together`: depth-first list order wins); `journaled` (both leaves recovered without appending; one batch names the winner, then the withdrawal; verifies) |
-| `durability/collection-independence` | `baseline` (default policy); `forced-collection` (hook `forced-collection`: collect at every safe point vs never, in memory and journaled, same requests, result and journal bytes, also across a worker lost under one policy and recovered under the other) |
-| `ownership/state-counter-aliases` | explicit scoped counters: `discharged` (`main` handles its requirements; `call` and `start` with no capabilities return `(1, 2, 1)`; offering an undeclared capability is refused); `collected-and-journaled` (`(1, 2, 1)` collecting at every safe point, and journaled with no bindings: header and outcome only; verifies) |
+ordinary work: a cancel gives the next state, a request issued by a release, or
+cancelled. A cancel while a release waits leaves that request pending under the same
+token. A frame or heap limit ends a run as a defect (`frame-limit` or `heap-limit`,
+journaled) after its open scopes released, like any other defect. `catalogue()` in
+`host.blood` says what each scenario expects, and `--json` prints it.
 
 Each scenario is `pass`, `fail` (an expectation broke, or the source does
-not load) or `pending` (the
-adapter lacks a hook the scenario needs). A failed scenario fails the run;
+not load) or `pending` (the adapter does not have it). A failed scenario fails the run;
 under `--strict` a selected pending program passes only when every scenario
 passes, and programs without host checks still fail it. Select programs by id
 prefix and scenarios as `program#scenario`:
@@ -143,46 +119,20 @@ scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
 `OpenFile` installation (`file.ReadLine`, `file.ReadAll`, `file.Write`). The
 host grants `File` like any capability; the conformance host
 (`blood/conformance/files.blood`) grants one directory and refuses every
-other path. The program installs a named `to_file` instead of §6b's inline
-`impl Logger { ... }` expression. Each `HostCheck` in `catalogue()` (`blood/conformance/host.blood`) names the hooks
-its scenarios need
-(`.CleanupRequests`, `.TaskIdentity`, `.ForcedCollection`, ...);
-scenarios stay `pending` until an adapter `supports` those hooks and runs
-them. `host::validate` checks the catalogue against `index.json`.
+other path. The program installs a named `ToFile` instead of §6b's inline
+`impl Logger { ... }` expression.
 
 ## Index
 
 `index.json` has one entry per README bullet: the bullet text, its spec
 sections, and the ids of positive cases, negative cases and pending files
-(with `needs` and a one-line `gap`). `provisional` holds the text of the
+(with a one-line `gap`). `provisional` holds the text of the
 decisions the cases cite. Features specified after the README's revision
 follow the bullets as entries marked `added` (the commit that specified
-them), with a summary in place of the bullet text; `--readme` skips them.
+them), with a summary in place of the bullet text.
 
-| feature (`--feature`) | positive | negative | pending |
-|---|---:|---:|---:|
-| `load-time-checking` | 2 | 5 | 0 |
-| `coverage-ownership` | 4 | 6 | 1 |
-| `data-and-errors` | 10 | 18 | 0 |
-| `control-transfers` | 3 | 6 | 1 |
-| `interpolation` | 3 | 2 | 0 |
-| `generics-rows-impls` | 16 | 23 | 0 |
-| `contracts-descriptions` | 3 | 6 | 0 |
-| `concurrency-cleanup-durability` | 6 | 8 | 10 |
-| `numerics` | 6 | 1 | 0 |
-| `indexed-lists` (added) | 6 | 10 | 0 |
-| `modules` (added) | 12 | 22 | 0 |
-| `ranges` (added) | 4 | 10 | 0 |
-| `list-spread` (added) | 3 | 9 | 0 |
-| `iteration-views` (added) | 2 | 5 | 0 |
-| `string-functions` (added) | 1 | 2 | 0 |
-| `iteration-evidence` (added) | 9 | 11 | 0 |
-| `effect-declarations` (added) | 1 | 5 | 0 |
-| `trailing-closures` (added) | 1 | 5 | 0 |
-| `type-alternatives` (added) | 1 | 2 | 0 |
-| `sized-integers` (added) | 8 | 14 | 0 |
-
-272 cases (539 runs) and 12 pending files (all need a host protocol).
+268 cases (532 runs) and 12 pending files; `--list-features` counts them for each
+feature.
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.
 
@@ -200,11 +150,9 @@ the portable format cannot express it. The schema comes from
 ## Known limits
 
 - A static rejection says *which* check fired only through its `check`
-  report; a checker other than `telos-check` may report other codes or
-  locations, and then fails those items.
-- Several cases use Proposed syntax (`caused_by`, field update,
-  `Impl<..>` types); `note` says so.
-- `bracket(acquire, release, use)` stands in for the undecided cleanup
-  primitive (P4).
+  report; another checker may report other codes or locations, and then fails
+  those items.
+- Several cases use Proposed syntax (`caused_by`, `Impl<..>` types); `note`
+  says so.
 - Records have no value form in `telos-conformance/1`; record cases return
   fields instead.

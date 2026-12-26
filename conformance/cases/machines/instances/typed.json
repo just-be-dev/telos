@@ -1,0 +1,126 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Machine instances, live references, setup and commit on success (well-typed part)",
+  "source": "typed.telos",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "note": "One of the programs of machines/instances/: the same functions in the same places, the others blanked out.",
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
+  "signatures": {
+    "inline_effect": {
+      "params": [],
+      "requirements": []
+    },
+    "live_reference": {
+      "params": [],
+      "requirements": []
+    }
+  },
+  "runs": [
+    {
+      "name": "a live reference shares the instance; initialization runs once",
+      "mode": "call",
+      "entry": "live_reference",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "115"
+            },
+            {
+              "int": "116"
+            },
+            {
+              "int": "11"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "initial and setup run once per installation, before the first request",
+      "mode": "call",
+      "entry": "setup_once_per_installation",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "transitions commit only on success",
+      "mode": "call",
+      "entry": "commit_on_success",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "1"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Refused",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Refused",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "ok": {
+                "int": "2"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the inline form declares the effect named after the machine",
+      "mode": "call",
+      "entry": "inline_effect",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": false
+            },
+            {
+              "bool": true
+            },
+            {
+              "bool": false
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

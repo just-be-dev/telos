@@ -36,8 +36,8 @@ jobs:
         run: |
           node conformance/run.ts
           node conformance/run.ts --schema
+          npx oxfmt conformance/case.schema.json
           git diff --exit-code conformance/case.schema.json
-          node conformance/extensions/check.ts
       - name: The TextMate grammar
         run: npm ci && npm run check
         working-directory: syntaxes

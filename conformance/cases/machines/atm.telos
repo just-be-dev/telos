@@ -1,4 +1,4 @@
-// The ATM machine from spec §6.5 in the prototype's subset: receipts are
+// The ATM machine from spec §6.5, simplified: receipts are
 // (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
 // effect: `TestBank` implements it in Telos, or the host answers it.
 
@@ -62,7 +62,7 @@ fn offline() { (session() given Atm, attempt()) given TestBank("1234") }
 
 // --- conformance additions ---------------------------------------------------
 
-// A bank that counts its calls and refuses withdrawals above a limit.
+// A bank that refuses withdrawals above a limit. Its receipts say how many calls it got.
 impl AuditedBank(limit: Int) for Bank {
     mut calls = 0
 
@@ -72,7 +72,7 @@ impl AuditedBank(limit: Int) for Bank {
     }
     Withdraw(account, amount) => {
         calls = calls + 1
-        amount > limit ? { Err(BankError) } ?? { Ok((account, amount)) }
+        amount > limit ? { Err(BankError) } ?? { Ok((account, calls)) }
     }
 }
 

@@ -1,4 +1,4 @@
-/// Running a case and judging each expectation (port of conformance/src/runner.rs).
+/// Running a case and judging each expectation.
 ///
 /// A case yields one `Item` per expectation: its load, its checker report when it has one, each
 /// signature and each run. An item passes, fails with mismatches, or is pending because the
@@ -167,24 +167,19 @@ fn observe(mut found: Vec<Mismatch>, p: embed.Program, source: core.Source, at: 
         .Ok(x) => play(mut found, move x, source, at, script, strictness)?
         .Err(e) => {
             let outcome: Outcome = .Failure(e.failure()?)
-            if !script.is_empty() && no_request(mut found, "$at.script[0]", script[0], outcome) { return .None }
-            .Some(outcome)
+            if script.is_empty() { return .Some(outcome) }
+            no_request(mut found, "$at.script[0]", script[0], outcome)
+            .None
         }
     }
 }
 
-/// Report that `step` has nothing to work on: no request, the execution having come to `outcome`, or no
-/// consumed token, which validation excludes. Whether it needed a request.
-fn no_request(mut found: Vec<Mismatch>, at: str, step: Exchange, outcome: Outcome) -> bool {
+/// Report that `step` has no request to answer, the execution having come to `outcome`. Validation
+/// lets no script get here with a reuse step.
+fn no_request(mut found: Vec<Mismatch>, at: str, step: Exchange, outcome: Outcome) {
     match step {
-        .Resume { request, .. } | .Cancel { request } => {
-            found.push(Mismatch.new("$at.request", show(request), "no request; the execution ended with ${show(outcome)}"))
-            true
-        }
-        .Reuse { .. } => {
-            found.push(Mismatch.new(at, "a consumed token", "none"))
-            false
-        }
+        .Resume { request, .. } | .Cancel { request } => found.push(Mismatch.new("$at.request", show(request), "no request; the execution ended with ${show(outcome)}"))
+        .Reuse { .. } => {}
     }
 }
 
@@ -197,10 +192,8 @@ fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.So
     for j in 0..script.len() {
         let at = "$run_at.script[$j]"
         if script[j] is .Reuse { reuse, answer, expect } {
-            let .Some(token) = used else {
-                let _ = no_request(mut found, at, script[j], phase.outcome())
-                break
-            }
+            // Validation lets no script start with a reuse step.
+            let .Some(token) = used else { break }
             let again = try use_again(mut x, source, token, reuse, answer ?? Value.Unit)
             match again {
                 .Ok(_) => found.push(Mismatch.new("$at.expect", show(expect), "reusing the token succeeded"))
@@ -210,7 +203,7 @@ fn play(mut found: Vec<Mismatch>, move started: embed.Execution, source: core.So
         }
         let waiting: Option<embed.Token> = if phase is .Running(.Suspended { token, .. }) { .Some(token) } else { .None }
         let .Some(token) = waiting else {
-            let _ = no_request(mut found, at, script[j], phase.outcome())
+            no_request(mut found, at, script[j], phase.outcome())
             return .None
         }
         if script[j] is .Resume { request, resume: answer } {
@@ -236,11 +229,8 @@ fn use_again(mut x: embed.Execution, source: core.Source, token: embed.Token, ki
 
 // --- summaries -----------------------------------------------------------------------
 
-/// Counts of verdicts.
 @derive(Copy, Eq)
 pub struct Tally { pub passed: u64 = 0, pub failed: u64 = 0, pub pending: u64 = 0 }
-
-pub fn Tally.total(t: Tally) -> u64 { t.passed + t.failed + t.pending }
 
 pub fn Tally.add(mut t: Tally, v: Verdict) {
     match v {
@@ -304,6 +294,4 @@ pub fn Summary.of(reports: Vec<CaseReport>) -> Summary {
 pub fn Summary.passes(s: Summary, policy: Policy) -> bool { s.normative.failed == 0 && (policy == Policy.Lenient || s.cases > 0 && s.normative.pending == 0) }
 
 /// Run every case.
-pub fn run_all(cases: Vec<LoadedCase>, settings: Settings) -> Vec<CaseReport> { [run_case(c, settings) for c in cases] }
-
 pub fn run_all_with(cases: Vec<LoadedCase>, settings: Settings) -> Vec<CaseReport> needs { rt.Code } { [run_case_with(c, settings) for c in cases] }

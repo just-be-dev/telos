@@ -1,26 +1,14 @@
 {
   "format": "telos-conformance/1",
-  "title": "A failing impl setup cannot be checked",
+  "title": "A failing impl setup fails the function that installs it",
   "source": "incomplete-failing-setup.telos",
   "tier": "normative",
-  "spec": ["§2"],
+  "spec": ["§2", "§6.1.8", "§6.2", "§6.5"],
+  "note": "The setup of x fails with A. That failure goes to the function that installs x, where it joins the installer's failures like any other. No function installs x here.",
   "load": "ok",
   "check": {
-    "status": "incomplete",
-    "diagnostics": [
-      {
-        "code": "unchecked",
-        "severity": "incomplete",
-        "loc": {
-          "line": 5,
-          "col": 13
-        },
-        "message": "A failure in the setup of impl X propagates to the function that installs it; that destination is not checked"
-      }
-    ],
-    "types": {
-      "X": "X for Ask"
-    }
+    "status": "verified",
+    "diagnostics": []
   },
   "runs": []
 }

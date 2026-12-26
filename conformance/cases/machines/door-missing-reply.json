@@ -2,10 +2,17 @@
   "format": "telos-conformance/1",
   "title": "A clause for an operation with a reply must return (next state, reply)",
   "source": "door-missing-reply.telos",
-  "tier": "legacy",
-  "spec": ["§6.5", "12.27"],
-  "quirk": "The spec rejects this statically; the reference detects it only when the clause runs.",
-  "load": "ok",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27", "§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 17,
+        "col": 20
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -18,28 +25,7 @@
         },
         "message": "DoorMachine: the Knock clause must return (next state, reply), got state of DoorMachine"
       }
-    ],
-    "types": {
-      "DoorMachine": "DoorMachine for Door",
-      "main": "fn() -> Int"
-    }
+    ]
   },
-  "runs": [
-    {
-      "name": "A clause for an operation with a reply must return (next state, reply)",
-      "mode": "call",
-      "entry": "main",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 17,
-            "col": 20
-          },
-          "message": "DoorMachine: the Knock clause must return (next state, reply), got Shut"
-        }
-      }
-    }
-  ]
+  "runs": []
 }

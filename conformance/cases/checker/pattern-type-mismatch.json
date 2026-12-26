@@ -3,8 +3,16 @@
   "title": "A String pattern against an Int",
   "source": "pattern-type-mismatch.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 1,
+        "col": 26
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -17,10 +25,7 @@
         },
         "message": "Pattern \"a\" cannot match: expected String, found Int"
       }
-    ],
-    "types": {
-      "g": "fn(Int) -> Int"
-    }
+    ]
   },
   "runs": []
 }

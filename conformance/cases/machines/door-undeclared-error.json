@@ -2,10 +2,17 @@
   "format": "telos-conformance/1",
   "title": "A bare error in a clause whose operation declares no error",
   "source": "door-undeclared-error.telos",
-  "tier": "legacy",
-  "spec": ["§6.5", "12.27"],
-  "quirk": "The spec rejects this statically; the reference detects it only when the clause runs.",
-  "load": "ok",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27", "§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 19,
+        "col": 17
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -18,28 +25,7 @@
         },
         "message": "The Close clause of machine DoorMachine fails, but Close declares no error (fails with Nope)"
       }
-    ],
-    "types": {
-      "DoorMachine": "DoorMachine for Door",
-      "main": "fn() -> ()"
-    }
+    ]
   },
-  "runs": [
-    {
-      "name": "A bare error in a clause whose operation declares no error",
-      "mode": "call",
-      "entry": "main",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 21,
-            "col": 18
-          },
-          "message": "DoorMachine: the Close clause failed with Nope, but Close declares no error"
-        }
-      }
-    }
-  ]
+  "runs": []
 }

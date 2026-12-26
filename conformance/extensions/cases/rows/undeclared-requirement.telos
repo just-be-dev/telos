@@ -1,15 +1,6 @@
 effect Counter =
     | Next -> Int
 
-impl CountingFrom(start: Int) for Counter {
-    mut current = start
-    Next => {
-        let value = current
-        current = current + 1
-        value
-    }
-}
-
 fn sneaky<R>(f: fn() -> Int requires R) -> Int requires R {
     f() + Counter.Next
 }

@@ -1,27 +1,31 @@
 {
   "format": "telos-conformance/1",
-  "title": "A discarded Result is a warning, not a rejection",
+  "title": "A discarded Result is rejected",
   "source": "unused-result-warning.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§8.2", "§10"],
+  "note": "f() is a Result discarded in statement position; write let _ = f() to discard it.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 10
+      }
+    }
+  },
   "check": {
-    "status": "verified",
+    "status": "rejected",
     "diagnostics": [
       {
         "code": "unused-result",
-        "severity": "warning",
+        "severity": "error",
         "loc": {
           "line": 3,
           "col": 10
-        },
-        "message": "This Result<Int, A> is discarded; handle it, propagate it with !, or write let _ = ... (§8.2)"
+        }
       }
-    ],
-    "types": {
-      "f": "fn() -> Result<Int, A>",
-      "g": "fn() -> Int"
-    }
+    ]
   },
   "runs": []
 }

@@ -1,11 +1,11 @@
-/// The extension report (from the tests of conformance/tests/cli.rs), on a run put together by hand.
+/// The extension report, on a run put together by hand.
 namespace conformance
 
-fn program(id: str, needs: Need) -> PendingProgram { PendingProgram { id: id.clone(), needs, gap: "a \"gap\"" } }
+fn program(id: str) -> PendingProgram { PendingProgram { id: id.clone(), gap: "a \"gap\"" } }
 
 /// A run of a corpus with a case and two pending programs under `one`, and nothing under `two`.
 fn report_run(verdict: Verdict, host: Vec<HostState>) -> ExtensionRun {
-    let pending: Vec<PendingProgram> = [program("durability/worker-loss", .HostProtocol), program("no/checks", .SpecDecision)]
+    let pending: Vec<PendingProgram> = [program("durability/worker-loss"), program("no/checks")]
     let one = Bullet { id: "one", readme: "", added: .None, spec: ["§1", "§2"], positive: ["a/case"], negative: [], pending: pending.clone() }
     let two = Bullet { id: "two-🙂", readme: "", added: .None, spec: [], positive: ["b/other"], negative: [], pending: [] }
     let index = Index { format: INDEX_FORMAT, readme: ReadmeRef { rev: "r1", path: "README.md", section: "S" }, provisional: [], bullets: [move one, move two] }
@@ -35,11 +35,11 @@ features of README.md "S" at r1 (positive / negative cases, pending programs, sp
 
 test "the report tallies features and lists programs and scenarios" {
     let r = report_run(.Pass, [.Pass, .Fail])
-    let counts = "\nlegacy divergences (allowed; see each case's quirk):\n  a/case / check:\n\n\n1 cases\nruns:      normative 0 pass, 0 fail, 0 pending | legacy 0 pass, 0 fail, 0 pending\nall items: normative 1 pass, 0 fail, 0 pending | legacy 0 pass, 1 fail, 0 pending\npending by component: parser 0, checker 0, runtime 0\nby feature (items):\n  one                                1 cases: 1 pass, 1 fail, 0 pending; 2 pending programs\npending programs (not cases; never pass): 2 (1 host-protocol, 1 spec-decision)\n"
+    let counts = "\nlegacy divergences (allowed; see each case's quirk):\n  a/case / check:\n\n\n1 cases\nruns:      normative 0 pass, 0 fail, 0 pending | legacy 0 pass, 0 fail, 0 pending\nall items: normative 1 pass, 0 fail, 0 pending | legacy 0 pass, 1 fail, 0 pending\npending by component: parser 0, checker 0, runtime 0\nby feature (items):\n  one                                1 cases: 1 pass, 1 fail, 0 pending; 2 pending programs\npending programs (not cases; never pass): 2\n"
     let hosts = "host checks (scenarios of pending programs): 1 pass, 1 fail, 0 pending\n"
     let failed = "  host fail    durability/worker-loss#s: d\nFAIL (host checks)\n"
     assert r.render(.Lenient, true) == "$counts$hosts$failed"
-    assert r.render(.Lenient, false) == "ok   a/case\n$counts  host-protocol pending/durability/worker-loss: a \"gap\" [host checks: fail]\n  spec-decision pending/no/checks: a \"gap\"\n$hosts  host pass    durability/worker-loss#s: d\n$failed"
+    assert r.render(.Lenient, false) == "ok   a/case\n$counts  pending/durability/worker-loss: a \"gap\" [host checks: fail]\n  pending/no/checks: a \"gap\"\n$hosts  host pass    durability/worker-loss#s: d\n$failed"
 }
 
 test "a run fails for its cases first, and strictly for what is pending" {
@@ -63,7 +63,7 @@ test "a run fails for its cases first, and strictly for what is pending" {
     assert last_line(waits, .Strict) == strict
 }
 
-test "the report as json is laid out as serde_json does" {
+test "the report as json is one indented document" {
     let r = report_run(.Pass, [])
     let _ = r.selection.pending.pop()?
     r.reports[0].id = "b/\u{1}é\u{7f}"
@@ -81,7 +81,6 @@ test "the report as json is laid out as serde_json does" {
     {
       "id": "durability/worker-loss",
       "feature": "one",
-      "needs": "host-protocol",
       "gap": "a \"gap\"",
       "host_checked": true,
       "state": "pending"
