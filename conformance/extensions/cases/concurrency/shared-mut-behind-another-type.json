@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Tasks cannot share a stateful installation from behind one for another type",
+  "source": "shared-mut-behind-another-type.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§9.2"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 24,
+          "col": 53
+        },
+        "message": "Growing keeps `mut` state, but tasks forked inside this `given` perform Place and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)"
+      }
+    ]
+  },
+  "runs": []
+}

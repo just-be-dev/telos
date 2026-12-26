@@ -166,6 +166,8 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
             let l = all[i].clone()
             if l.effect != e && !(a.checked.store.includes.lookup(l.effect) ?? []).contains(e) { next.push(e.clone()); continue }
             if l.inside && to.runs { continue }
+            // It answers other instances than the tasks ask for. Those further out can answer theirs.
+            if l.spared && l.effect == e { next.push(e.clone()); continue }
             a.used_by_task(l, e, to.at, site)
             // A clause runs in the task that asks, and outside its installation (§6.1).
             if !l.short && !l.actor { for d in l.needs { next.push(d.clone()) } }

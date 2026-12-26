@@ -71,6 +71,8 @@ struct Layer {
     holds: Vec<u64> = []
     /// Whether the type already tells which tasks share it (`Checker.report_shared_installs`).
     told: bool = false
+    /// Whether the type tells that tasks only use other instances of its effect.
+    spared: bool = false
     /// Whether it ends before the scope of the tasks does, or each task has its own.
     short: bool = false
     inside: bool = false
@@ -349,7 +351,7 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
     note(mut out, "${p.effect ?? ""}.${p.op}.${p.arg} ${p.name}")
     for l in p.under {
         note(mut out, " under ${l.effect} ${l.name} ")
-        write_flags([l.state, l.actor, l.told, l.short, l.inside], mut out)
+        write_flags([l.state, l.actor, l.told, l.spared, l.short, l.inside], mut out)
         for r in l.holds { note(mut out, " "); names.write(r, mut out) }
     }
     note(mut out, ",")

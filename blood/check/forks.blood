@@ -1,0 +1,60 @@
+/// Which instances of generic effects forked tasks perform (§9.2). Rows name an effect without its type arguments, and an
+/// installation for others hides that name from those around it. So the instances are followed here, from where a body asks for
+/// them, along the same edges.
+namespace check
+
+/// A need of the row `row`. With `forked`, tasks that are forked there have it.
+struct Performed {
+    row: u64
+    inst: Inst
+    forked: bool
+}
+
+/// The needs of generic effects by row, for the group being checked.
+struct PerformedRows {
+    rows: Map<(u64, bool), Vec<Inst>>
+    work: Vec<Performed> = []
+}
+
+fn PerformedRows.at(p: PerformedRows, row: u64) -> Vec<Inst> { p.rows.lookup((row, true)) ?? [] }
+
+fn Checker.same_instance(c: Checker, a: Inst, b: Inst) -> bool { a.name == b.name && a.args.len() == b.args.len() && c.store.same_first(a.args, b.args, c.keys_of(a.name, a.args.len())) }
+
+/// What the bodies of this group ask for, and what tasks of the functions that they use do.
+fn Checker.performed(c: Checker) -> PerformedRows {
+    let p = PerformedRows { rows: Map.new() }
+    let asked = c.store.reqs.trail.asked
+    for i in c.group_asked..asked.len() {
+        let name = effect_of(asked[i].name)
+        if asked[i].inst is .Some(n) { if c.generic_effect(name) { p.work.push(Performed { row: asked[i].row, inst: Inst { name, args: n.args.clone() }, forked: asked[i].name.starts_with(FORKED) }) } }
+    }
+    for q in c.group_rows..c.store.reqs.slots.len() { for n in c.store.reqs.slots.at(q).forks { p.work.push(Performed { row: q, inst: n.clone(), forked: true }) } }
+    p
+}
+
+/// Follow the needs that are left in `p` to every row that has them too.
+fn Checker.follow(c: Checker, mut p: PerformedRows) {
+    while (try p.work.pop()).ok() is .Some(n) {
+        let known = p.rows.lookup((n.row, n.forked)) ?? []
+        if known.any({ k => c.same_instance(k, n.inst) }) { continue }
+        known.push(n.inst.clone())
+        p.rows.insert((n.row, n.forked), move known)
+        let name = if n.forked { "$FORKED${n.inst.name}" } else { n.inst.name.clone() }
+        for e in c.store.reqs.slots.at(n.row).out {
+            if names_has(e.except, name) {
+                // Resolved one by one, or answered by an installation: one for other type arguments lets it through.
+                let installed = (e.binds ?? []).any({ b => before(b.name, SLOT) == n.inst.name })
+                if !installed || (e.binds ?? []).any({ b => c.same_instance(Inst { name: before(b.name, SLOT), args: b.args.clone() }, n.inst) }) { continue }
+            }
+            p.work.push(Performed { row: e.to, inst: n.inst.clone(), forked: n.forked || e.fork })
+        }
+    }
+}
+
+/// Keep what the tasks of this group's functions perform, for whoever uses them.
+fn Checker.keep_performed(mut c: Checker, p: PerformedRows) {
+    for (row, forked) in p.rows.keys() { if forked {
+        let insts = p.at(row)
+        c.store.reqs.slots.edit(row) { mut s => s.forks = insts.clone() }
+    } }
+}

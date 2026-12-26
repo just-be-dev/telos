@@ -1714,6 +1714,31 @@ bindings 2a9c1c567f3f 71beadfe52ee 81f6462c8c6a
 < {"int":"103"} 103
 > {"call":"stateless","args":[]}
 < {"int":"14"} 14
+=== conformance/extensions/cases/concurrency/per-type-installations.telos
+parse 8dcc45faadd2 067cf90fda1d
+check: verified
+  Cell: Cell('a) for Place
+  Counting: Counting(Int) for Place
+  beside_state: fn() -> (Result<String, Never>, Int)
+  inside_another: fn() -> Result<String, Never>
+  name_from_a_task: fn() -> Result<String, Never>
+signatures 4d5723afa93f
+format same
+artifact v5 1688 6cceb3cf750c
+contract f87a617a4be0
+bindings d073550dc16c b0da5465e2cc beb47001c37e
+> {"call":"beside_state","args":[]}
+< {"tuple":[{"ok":{"string":"a"}},{"int":"2"}]} (Ok(\"a\"), 2)
+> {"call":"inside_another","args":[]}
+< {"ok":{"string":"b"}} Ok(\"b\")
+> {"call":"name_from_a_task","args":[],"grant":["Place"]}
+< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+> {"resume":{"string":"s"}}
+< {"ok":{"string":"s"}} Ok(\"s\")
+> {"call":"name_from_a_task","args":[],"grant":["Place"]}
+< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
 === conformance/extensions/cases/concurrency/resume-across-scopes.telos
 parse 5a025bbcf131 18026a4827bc
 check: verified
@@ -1829,6 +1854,16 @@ check: rejected
 :3:17: error[capture]: The result of `Task.scope` retains the task scope `tasks`, which is valid only inside its `Task.scope` call (§9)
   leak: fn() -> Int
 signatures d56476b2969d
+format same
+=== conformance/extensions/cases/concurrency/shared-mut-behind-another-type.telos
+parse dcb02467eb85 7af456cf294f
+check: rejected
+:24:53: error[capture]: Growing keeps `mut` state, but tasks forked inside this `given` perform Place and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
+  Cell: Cell(Int) for Place
+  Growing: Growing(String) for Place
+  name_from_a_task: fn() -> Result<String, Never>
+  shared: fn() -> Result<String, Never>
+signatures 5de6d0cf29c5
 format same
 === conformance/extensions/cases/concurrency/shared-mut-instance.telos
 parse cb5d333a4b1b fbecf06ef012

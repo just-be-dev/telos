@@ -279,6 +279,8 @@ struct SharedInstall {
     /// What the implementation requires, of the same task as its clauses run on.
     deps: Option<u64>
     effect: str
+    /// The type arguments of the effect, when they are known.
+    args: Option<Vec<Ty>>
     name: str
     at: core.Span
 }
@@ -321,6 +323,9 @@ struct Checker {
     clauses: Vec<Clause> = []
     cells: u64 = 0
     shared_installs: Vec<SharedInstall> = []
+    /// The first requirement row of the group being checked, and the first request in the trail of rows.
+    group_rows: u64 = 0
+    group_asked: u64 = 0
     /// What the linker says of names in patterns that more than one declaration has, by their place.
     shared: Map<core.Span, ast.SharedCase>
     /// The text of the module of each private type, error and effect that is imported.
@@ -332,6 +337,8 @@ struct Checker {
     opaque: Map<str, core.Span>
     /// The implementations of installations that forked tasks use.
     forked_installs: Set<core.Span>
+    /// The installations of a generic effect that forked tasks perform for other type arguments only.
+    spared_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
     type_site: Option<core.Span> = .None
     tail_sites: Vec<TailSite> = []
@@ -478,7 +485,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), self_users: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), kept_refused: Set.new(), generic: Set.new()
-        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), spared_installs: Set.new(), open_sites: Set.new()
     }
 }
 
