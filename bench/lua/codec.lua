@@ -5,8 +5,8 @@
 -- Encoding writes record fields and variant tags in the order Telos does (sorted by
 -- name) and builds an object's entries by prepending each field, as std/codec's row
 -- recursion does (the copy itself is table.move). Decoding follows std/codec: for
--- each field, take_field scans every entry (rejecting a duplicate or a missing
--- field) and builds the remaining entries; leftovers are rejected; a variant tries
+-- each field, take_field finds its entry and collects the others in one scan (rejecting
+-- a duplicate or a missing field); leftovers are rejected; a variant tries
 -- each tag in turn. A Result is the decoded value or { decode_error = reason };
 -- records and variants are tables; equality is a field-by-field comparison as
 -- Telos's derived equality does.
@@ -165,26 +165,21 @@ end
 -- The value of field `key` and the other entries, as std/codec's take_field.
 local function take_field(key, fields)
     local found
+    local others = {}
     for i = 1, #fields do
-        if fields[i][1] == key then
-            if found ~= nil then
-                return decode_error("duplicate field " .. key)
-            end
-            found = fields[i][2]
+        local entry = fields[i]
+        if entry[1] ~= key then
+            others[#others + 1] = entry
+        elseif found ~= nil then
+            return decode_error("duplicate field " .. key)
+        else
+            found = entry[2]
         end
     end
     if found == nil then
         return decode_error("missing field " .. key)
     end
-    local tail, n = {}, 0
-    for i = 1, #fields do
-        local entry = fields[i]
-        if entry[1] ~= key then
-            n = n + 1
-            tail[n] = entry
-        end
-    end
-    return { found, tail }
+    return { found, others }
 end
 
 local function decode_call(v)

@@ -1,7 +1,7 @@
 -- Port of bench/vm/checkout.telos: price 400 carts, with the algorithms of the std
 -- functions it calls (result.traverse stops at the first error; iterate.maximum and
 -- iterate.sum fold with a closure; filter-then-count calls its test per item;
--- partition computes every verdict first; string.join concatenates part by part).
+-- partition makes one pass; string.join concatenates part by part).
 -- Telos features become their Lua idioms: the Catalog handler installed with `given`
 -- is a function the body calls through an upvalue (the handler only answers, so this
 -- is the same work minus effect dispatch); an error is a returned (nil, error) pair
@@ -144,18 +144,13 @@ local function count_where(items, keep)
 end
 
 local function partition(items, keep)
-    local verdicts = {}
-    for i = 1, #items do
-        verdicts[i] = keep(items[i])
-    end
     local yes, no = {}, {}
-    local y = 0
     for i = 1, #items do
-        if verdicts[i] then
-            y = y + 1
-            yes[y] = items[i]
+        local item = items[i]
+        if keep(item) then
+            yes[#yes + 1] = item
         else
-            no[i - y] = items[i]
+            no[#no + 1] = item
         end
     end
     return yes, no

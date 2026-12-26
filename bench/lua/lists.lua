@@ -1,11 +1,9 @@
 -- Port of bench/vm/lists.telos with the algorithms of std/list and std/iterate:
 -- map calls its function once per item in order; sort is std's bottom-up stable merge
--- sort calling a `less` closure; partition computes every verdict first, then fills
--- the kept and the other items; fold and sum call their step closure per item.
--- Container plumbing uses Lua tables directly: appending grows the table (std's map
--- grows a buffer by doubling), and each merge pass writes a fresh table (std copies
--- the list, then overwrites every slot); partition needs no count of kept items to
--- size its results. Lists are 1-based tables here.
+-- sort calling a `less` closure; partition appends each item to the kept or the other
+-- items; fold and sum call their step closure per item. Container plumbing uses Lua
+-- tables directly: appending grows the table, and each merge pass writes a fresh table
+-- (std copies the list, then overwrites every slot). Lists are 1-based tables here.
 -- match: same
 
 local function map_range(first, last, transform)
@@ -13,14 +11,6 @@ local function map_range(first, last, transform)
     for i = first, last do
         n = n + 1
         out[n] = transform(i)
-    end
-    return out
-end
-
-local function map(items, transform)
-    local out = {}
-    for i = 1, #items do
-        out[i] = transform(items[i])
     end
     return out
 end
@@ -67,15 +57,13 @@ local function sort(numbers)
 end
 
 local function partition(items, keep)
-    local verdicts = map(items, keep)
     local yes, no = {}, {}
-    local y = 0
     for i = 1, #items do
-        if verdicts[i] then
-            y = y + 1
-            yes[y] = items[i]
+        local item = items[i]
+        if keep(item) then
+            yes[#yes + 1] = item
         else
-            no[i - y] = items[i]
+            no[#no + 1] = item
         end
     end
     return yes, no
