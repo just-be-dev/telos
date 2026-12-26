@@ -49,6 +49,12 @@ fn Scope.lookup(s: Scope, name: str) -> Option<Binding> {
     .None
 }
 
+/// Whether `name` is one of the first `n` bindings.
+fn Scope.among_first(s: Scope, n: u64, name: str) -> bool {
+    for i in n..s.bindings.len() { if s.bindings[i].name == name { return false } }
+    true
+}
+
 fn Scope.has(s: Scope, name: str) -> bool {
     for b in s.bindings { if b.name == name { return true } }
     false
@@ -157,6 +163,8 @@ struct Boundary {
     returns: bool = false
     /// A capturing block (§8.4).
     capture: bool = false
+    /// A match guard: how many bindings are in scope where it starts.
+    guard: Option<u64> = .None
 }
 
 // --- signatures -------------------------------------------------------------------

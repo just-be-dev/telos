@@ -14,6 +14,12 @@ fn Checker.pattern(mut c: Checker, p: ast.Pattern, ty: Ty) -> bool {
 fn Checker.pattern_refining(mut c: Checker, p: ast.Pattern, ty: Ty) -> bool {
     let bound: Vec<NamedTy> = []
     let ok = c.pattern_into(p, ty, mut bound)
+    if !ok {
+        // The names that a wrong part binds are not unknown in the arm.
+        let names: Vec<str> = []
+        let _ = try binders(p, mut names)
+        for n in names { if named_ty(bound, n).is_none() { bound.push(NamedTy { name: n.clone(), ty: .Unknown }) } }
+    }
     for b in bound { c.scope.define(b.name, b.ty.clone()) }
     ok
 }

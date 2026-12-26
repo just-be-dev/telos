@@ -556,7 +556,6 @@ format 2f56705efa1e
 parse 3aea23016576 58ad9b75f663
 check: rejected
 :4:16: error[absence]: ? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)
-:5:16: error[control]: return outside a function
 :7:18: error[absence]: ? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)
   DoorMachine: DoorMachine(Int?) for Door
   main: fn() -> ()
@@ -1596,7 +1595,6 @@ check: rejected
 :11:12: error[capture]: The error raised here retains a local mutable binding `n` (through the payload of `Bad`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :11:12: error[capture]: The error raised here retains a local mutable binding `m` (through the payload of `Bad`, then a closure capturing `m`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :19:19: error[capture]: The result of this clause retains a local mutable binding `n` (through the payload of `A`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-:20:20: error[control]: return outside a function
   AImpl: AImpl for Counter
   B: B for B
 signatures 7cc40482b230
@@ -3061,11 +3059,11 @@ format 830d3bf5c13a
 === blood/check/corners/coverage-records.telos
 parse 584ccbd5ce8a 3cae26a70006
 check: rejected
-:2:14: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
+:2:14: error[non-exhaustive]: This match does not cover { a: false, b: false, c: Some(_) }; add an arm for it or a catch-all _
 :6:14: error[non-exhaustive]: This match does not cover { a: true, b: false }; add an arm for it or a catch-all _
 :12:5: error[unreachable]: This match arm { a, ..r } is unreachable; earlier arms match first
 :17:5: error[unreachable]: This match arm _ is unreachable; earlier arms match first
-:18:22: error[non-exhaustive]: This match does not cover (_, _); add an arm for it or a catch-all _
+:18:22: error[non-exhaustive]: This match does not cover ({ a: false, c: None }, _); add an arm for it or a catch-all _
 :21:14: error[non-exhaustive]: This match does not cover { a: false, b: _, c: _ }; add an arm for it or a catch-all _
 :24:15: error[non-exhaustive]: This match does not cover Some({ a: _, c: None }); add an arm for it or a catch-all _
 :29:5: error[unreachable]: This match arm _ is unreachable; earlier arms match first
@@ -3115,9 +3113,7 @@ format 2a3125d8c9d2
 parse b491844166c1 4f2a48b4f7ab
 check: rejected
 :4:5: error[pattern]: Some has 0 field(s) but the pattern gives 1
-:4:16: error[unknown-name]: Unknown name n
 :13:5: error[pattern]: Some has 0 field(s) but the pattern gives 1
-:13:17: error[unknown-name]: Unknown name n
 :15:40: error[not-callable]: 'a? is not callable
   a: fn(Int?) -> Int
   b: fn(T) -> Int
@@ -3182,7 +3178,7 @@ check: rejected
 :33:16: error[unknown-name]: Unknown name zzz
 :36:10: error[pattern]: Patterns of different kinds in one position: R.Read and A
 :36:16: error[unknown-name]: Unknown name zzz
-:40:10: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
+:40:10: error[non-exhaustive]: This match does not cover { a: _, b: _ }; add an arm for it or a catch-all _
 :40:16: error[unknown-name]: Unknown name zzz
 :43:10: incomplete[unchecked]: These patterns name errors where the error set is not known; whether every error is handled is not checked
 :43:10: error[non-exhaustive]: This match does not cover (Ok(_), _); add an arm for it or a catch-all _
@@ -3245,9 +3241,7 @@ format c4457a8cf2d7
 parse 13b322ba6e7a 4017d28976db
 check: rejected
 :4:5: error[type-declaration]: X is declared by A and B; the matched type must say which (§2.3.3)
-:4:13: error[unknown-name]: Unknown name n
 :13:5: error[type-declaration]: X is declared by A and B; the matched type must say which (§2.3.3)
-:13:13: error[unknown-name]: Unknown name n
   f: fn(B) -> Int
   g: fn(B) -> Int
   h: fn(B) -> Int
@@ -3269,10 +3263,8 @@ format b1b5301736c5
 parse 9a4926e64a96 c15101b16a8e
 check: rejected
 :1:18: error[type-declaration]: Unknown union Missing
-:5:13: error[unknown-name]: Unknown name n
 :7:5: error[pattern]: X is not a case of A
 :8:5: error[pattern]: W is not a case of A
-:8:13: error[unknown-name]: Unknown name n
 :10:5: error[pattern]: Y is not a case of B
 :11:5: error[pattern]: X is not a case of B
 :13:13: error[unknown-name]: A has no constructor X
@@ -3340,10 +3332,8 @@ format c51e105d923a
 parse 51ed0d732951 55f31081ae26
 check: rejected
 :1:35: error[pattern]: Field a is named twice in one pattern
-:2:1: error[unknown-name]: Unknown name a
 :4:5: error[pattern]: Field a is named twice in one pattern
 :7:5: error[pattern]: Field a is named twice in one pattern
-:7:23: error[unknown-name]: Unknown name x
 :9:15: error[pattern]: Field a is named twice in one pattern
   f: fn({ a: Int, b: Int }) -> Never
   g: fn({ a: Int, b: 'a, ..'b }) -> Int
@@ -3357,9 +3347,7 @@ check: rejected
 :5:5: error[pattern]: Z is not a case of A
 :7:10: error[pattern]: W is not a case of A
 :9:18: error[pattern]: W is not a case of A
-:10:1: error[unknown-name]: Unknown name n
 :11:24: error[pattern]: W is not a case of A
-:11:36: error[unknown-name]: Unknown name n
 :13:5: error[pattern]: Z is not a case of A
 :14:5: error[pattern]: X has 1 field(s) but the pattern gives 2
 :15:5: error[pattern]: X has 1 field(s) but the pattern gives 0
@@ -3443,23 +3431,20 @@ format e2f044edb915
 parse 7e13df10b5a9 990e8bba357e
 check: rejected
 :3:27: error[pattern]: Pattern { a, z } cannot match: field z is missing (expected { a: Int, z: 'a, ..'b }, found { a: Int })
-:4:1: error[unknown-name]: Unknown name a
 :5:20: error[pattern]: Pattern { a } cannot match: expected { a: 'a, ..'b }, found Int
-:6:1: error[unknown-name]: Unknown name a
 :9:22: error[type-mismatch]: This match arm disagrees with the earlier arms: field a is missing (expected { a: Int, ..'a }, found { b: Int, ..'a })
 :10:10: error[type-mismatch]: This match arm disagrees with the earlier arms: field a is missing (expected { a: Int, b: Int, ..'a }, found { b: Int, ..'a })
 :12:3: error[record]: { b: Int } has no field a
 :13:23: error[pattern]: a is bound twice in one pattern; use a different name
-:14:1: error[unknown-name]: Unknown name a
   f: fn({ a: 'a, b: ('b, 'c), ..'d }) -> ('a, 'b, 'c, { ..'d })
   g: fn({ a: Int }) -> Never
   h: fn(Int) -> Never
   i: fn({ a: Int, b: Int, ..'a }) -> { b: Int, ..'a }
   j: fn({ a: Int, b: Int }) -> Never
-  k: fn({ a: Int }) -> Never
+  k: fn({ a: Int }) -> { }
   l: fn({ a: Int }) -> { a: Int }
   m: fn({ a: Int }) -> { a: Int }
-signatures 1031a11d7a5b
+signatures a51fde04a79b
 format 8c97db2ecc79
 === blood/check/corners/data-record-type.telos
 parse c1554bc2b7bd e109dbe3d0f6
@@ -3676,7 +3661,6 @@ check: rejected
 :5:19: error[type-mismatch]: Request interface: expected Pair<Int, String>, found Pair<Int>
 :5:19: error[type-mismatch]: Argument 1 of label: expected Pair<'a, 'b>, found Pair<Int> (expected Effect<Pair<'a, 'b>>, found Effect<Pair<Int>, Int>)
 :6:49: error[pattern]: Request pattern: expected Pair<'a>, found Pair<Int, Int>
-:6:71: error[unknown-name]: Unknown name q
   known: fn(Effect<Pair<Int, Int>>) -> (String, ?unchecked, ?unchecked)
   label: fn(Effect<'a>) -> String
   main: fn() -> String
@@ -4216,7 +4200,6 @@ parse 2514ebd7d340 8e9ce0223a9d
 check: rejected
 :7:5: error[pattern]: Pattern Err cannot match: expected error Err, found Result<Int, Err>
 :8:5: error[pattern]: Pattern Ok(m) cannot match: expected error Ok, found Result<Int, Err>
-:8:14: error[unknown-name]: Unknown name m
   a: fn() -> Result<Never, Err>
   b: fn() -> Result<Never, Err>
   c: fn() -> Result<Never, Ok>
@@ -4411,7 +4394,7 @@ check: rejected
 :32:14: error[non-exhaustive]: This match does not cover A(_); add an arm for it or a catch-all _
 :40:5: error[unreachable]: This match arm B is unreachable; earlier arms match first
 :46:10: error[type-mismatch]: A guard must be a Bool: expected Bool, found Never
-:46:12: error[control]: return outside a function
+:46:12: error[control]: A guard cannot return; it is a Bool
   One: One for C
   a: fn(Int) -> Int
   b: fn(Int) -> Int
@@ -4700,7 +4683,6 @@ format 9a364ec5531a
 parse 176f51dfffbc 95ad4570dfce
 check: rejected
 :12:14: error[pattern]: Pattern (a, b) cannot match: expected ('a, 'b), found Never
-:13:5: error[type-mismatch]: k: this result disagrees with the earlier ones: expected fn(Never) -> Never, found Int
 :14:22: error[pattern]: Pattern { a } cannot match: expected { a: 'a, ..'b }, found Never
 :20:5: error[pattern]: Pattern 1 cannot match: expected Int, found Never
   a: fn(Never) -> Never
@@ -4714,7 +4696,7 @@ check: rejected
   i: fn(Never) -> Never
   j: fn(Never) -> Never
   k: fn() -> Int
-  l: fn(Never) -> fn(Never) -> Never
+  l: fn(Never) -> Never
   m: fn(Never) -> Int
   n: fn(Never) -> Int
   o: fn(Never) -> Never
@@ -4725,7 +4707,7 @@ check: rejected
   t: fn() -> Int
   u: fn(Never) -> Never
   v: fn(Never) -> Int
-signatures a9aa16087582
+signatures 1b1bf2010288
 format 388f5b92bf46
 === blood/check/corners/expr-operators.telos
 parse 46f4f853e665 7ff9e6945ee6
@@ -5253,7 +5235,7 @@ check: rejected
 :3:1: error[type-mismatch]: b: this result disagrees with the earlier ones: expected String, found Int
 :4:15: error[type-mismatch]: c returns: expected Int, found String
 :5:18: error[type-mismatch]: d returns: expected String, found Int
-:11:10: error[control]: return outside a function
+:11:10: error[control]: A guard cannot return; it is a Bool
 :11:10: error[type-mismatch]: A guard must be a Bool: expected Bool, found Never
 :16:17: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
 :18:22: error[control]: return outside a function
@@ -5383,10 +5365,7 @@ check: rejected
 :3:5: error[pattern]: The alternatives of a pattern must bind the same names: {} vs {late}
 :3:20: incomplete[unchecked]: late is used before its type is known
 :6:5: error[pattern]: B has 1 field(s) but the pattern gives 2
-:6:22: incomplete[unchecked]: late is used before its type is known
 :8:21: error[pattern]: Some has 1 field(s) but the pattern gives 2
-:9:2: incomplete[unchecked]: late is used before its type is known
-:9:8: incomplete[unchecked]: more is used before its type is known
   a: fn(T) -> Int
   b: fn(T) -> fn() -> Int
   c: fn(Int?) -> (?unchecked, ?unchecked)
@@ -6148,28 +6127,21 @@ format 3c0fa2775183
 parse af37d242fd99 3638fd03158e
 check: rejected
 :3:5: error[pattern]: A dotted pattern needs a known subject type
-:3:14: incomplete[unchecked]: n is used before its type is known
 :4:5: error[pattern]: A dotted pattern needs a known subject type
 :5:15: error[pattern]: A dotted pattern needs a known subject type
-:6:1: incomplete[unchecked]: n is used before its type is known
 :14:16: error[unknown-name]: Unknown name zzz
 :15:5: error[pattern]: A dotted pattern needs a known subject type
-:15:14: incomplete[unchecked]: n is used before its type is known
 :16:5: error[pattern]: A dotted pattern needs a known subject type
 :21:5: error[pattern]: Pattern A(n) cannot match: expected T, found Int
-:21:14: incomplete[unchecked]: n is used before its type is known
 :22:5: error[pattern]: Unknown constructor Q in a pattern
 :24:10: error[pattern]: A dotted pattern needs a known subject type
-:24:20: incomplete[unchecked]: n is used before its type is known
 :27:6: error[pattern]: A dotted pattern needs a known subject type
 :27:13: error[pattern]: A dotted pattern needs a known subject type
-:27:20: incomplete[unchecked]: n is used before its type is known
 :29:24: error[pattern]: A for loop pattern must be irrefutable, but A(n) does not match B
 :31:5: error[pattern]: A has 1 field(s) but the pattern gives 0
 :32:5: error[pattern]: A has 1 field(s) but the pattern gives 2
 :33:5: error[pattern]: Unknown constructor Zed in a pattern
 :35:5: error[pattern]: A dotted pattern needs a known subject type
-:35:17: incomplete[unchecked]: n is used before its type is known
 :36:5: error[pattern]: A dotted pattern needs a known subject type
 :46:5: error[pattern]: A dotted pattern needs a known subject type
   a: fn('a) -> Int
@@ -6333,12 +6305,10 @@ check: rejected
 :15:5: error[pattern]: Request pattern: expected S, found R
 :17:11: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
 :22:5: error[pattern]: Pattern R.Read(s) cannot match: expected Effect<R, 'a>, found Int
-:22:18: error[unknown-name]: Unknown name s
 :24:27: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
 :30:5: error[pattern]: Pattern R.Two(1, _) can never match: expected (), found Int
 :30:25: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<R, Int>, found Int
 :32:5: error[pattern]: Pattern R.Read(s) can never match: expected Int, found String
-:32:18: error[unknown-name]: Unknown name s
 :34:33: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
 :38:22: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
 :44:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<R>, found Effect<R, Int>
@@ -7797,7 +7767,6 @@ check: rejected
 :12:5: error[pattern]: Pattern Q.Ask(v) can never match: expected T, found List<T>
 :16:5: error[pattern]: Pattern Q.Pair(_) can never match: expected (T, T), found List<A>
 :19:5: error[pattern]: Pattern Q.Ask(v) can never match: expected T, found (T, T)
-:19:17: error[unknown-name]: Unknown name v
 :25:56: error[non-exhaustive]: This match does not cover (Q.Pair(_), _); add an arm for it or a catch-all _
 :30:14: error[pattern]: Pattern Q.List can never match: a value would need an infinite type (expected A, found List<B>)
 :31:16: error[pattern]: Pattern Q.List can never match: a value would need an infinite type (expected A, found List<B>)

@@ -710,6 +710,17 @@ pub fn Decl.effect(d: Decl) -> Option<EffectDecl> {
     }
 }
 
+/// Whether a declaration of the program hides the prelude's effect `name` (§9.5). A type has a namespace of its own, and
+/// the effect that a machine declares inline is named beside it.
+pub fn Program.hides(p: Program, name: str) -> bool {
+    for d in p.decls {
+        if d is .Type(_) { continue }
+        if d.name().name == name { return true }
+        if d is .Machine(m) && m.inline_effect is .Some(e) && e.name.name == name { return true }
+    }
+    false
+}
+
 pub fn Decl.name(d: Decl) -> Ident {
     match d {
         .Effect(x) => x.name.clone()

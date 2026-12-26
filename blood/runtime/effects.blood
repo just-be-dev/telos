@@ -74,10 +74,10 @@ pub struct ClauseDef {
 
 // --- effects --------------------------------------------------------------------------------
 
-/// `ty` with the aliases at its head expanded and their parameters substituted.
+/// `ty` with the aliases at its head expanded and their parameters substituted. The checker refuses an alias of itself.
 fn expand(ty0: ast.Type, p: ast.Program, aliases: Map<str, u64>) -> ast.Type {
     let ty = ty0.clone()
-    for _ in 0..64 {
+    while true {
         let next: Option<ast.Type> = .None
         if ty.kind is .Name { name, args } && aliases.get_cloned(name.name) is .Some(i) && p.decls[i] is .Type(d) && d.body is .Alias(body) {
             if d.params.len() == args.len() { next = .Some(substitute(body, d.params, args)) }
@@ -116,10 +116,8 @@ fn op_def(mut m: Machine, c: ast.OpCase, p: ast.Program, aliases: Map<str, u64>)
 fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
     let aliases: Map<str, u64> = Map.new()
     let direct: Map<str, Vec<str>> = Map.new()
-    let wait = false
     for i in 0..p.decls.len() {
         let d = p.decls[i]
-        if d.name().name == "Wait" { wait = true }
         if d is .Type(t) && t.body is .Alias(_) { aliases.insert(t.name.name.clone(), i) }
         if d is .Effect(e) {
             let names: Vec<str> = []
@@ -131,7 +129,13 @@ fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
         if d is .Effect(e) { load_effect(mut m, mut lw, e, p, aliases, direct) }
         if d is .Machine(x) && x.inline_effect is .Some(e) { load_effect(mut m, mut lw, e, p, aliases, direct) }
     }
-    if !wait { load_wait(mut m, mut lw) }
+    if !p.hides("Wait") { load_wait(mut m, mut lw) }
+}
+
+/// The request-pattern constructor `Effect.Op` (spec §5.9.1).
+fn request_ctor(mut m: Machine, mut lw: Lowerer, effect: str, op: str, arity: u64) {
+    let family = FAM_NAMED + sym(mut m, "Effect/$effect").to_u32()
+    lw.ctors.push(Named { name: sym(mut m, "$effect.$op").to_u32(), info: CtorInfo { family, arity: arity.to_u32(), union: false } })
 }
 
 fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Program, aliases: Map<str, u64>, direct: Map<str, Vec<str>>) {
@@ -146,11 +150,8 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
     let inc: Vec<u64> = []
     for n in includes { inc.push(sym(mut m, n)) }
     let ops: Vec<OpDef> = []
-    let family = FAM_NAMED + sym(mut m, "Effect/${e.name.name}").to_u32()
     for c in e.cases {
-        // The request-pattern constructor `Effect.Op` (spec §5.9.1).
-        let tag = sym(mut m, "${e.name.name}.${c.name.name}").to_u32()
-        lw.ctors.push(Named { name: tag, info: CtorInfo { family, arity: c.params.len().to_u32(), union: false } })
+        request_ctor(mut m, mut lw, e.name.name, c.name.name, c.params.len())
         ops.push(op_def(mut m, c, p, aliases))
     }
     let name = sym(mut m, e.name.name)
@@ -171,6 +172,7 @@ fn wait_op(mut m: Machine, name: str, arity: u64, answer: str) -> OpDef {
 /// The provisional prelude `Wait` (§9.5).
 fn load_wait(mut m: Machine, mut lw: Lowerer) {
     let ops: Vec<OpDef> = [wait_op(mut m, "Sleep", 1, "Unit"), wait_op(mut m, "Receive", 1, "String"), wait_op(mut m, "Choose", 1, ""), wait_op(mut m, "Map", 2, "")]
+    for op in ops { request_ctor(mut m, mut lw, "Wait", m.syms[op.name].clone(), op.arity) }
     let i = m.effects.len()
     lw.effects.insert(m.sym_wait.to_u32(), i.to_u32())
     m.effects.push(EffectDef { name: m.sym_wait, params: [], ops: move ops, includes: [], host_only: false, prelude_wait: true })

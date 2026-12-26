@@ -78,6 +78,25 @@ test "a machine's clauses cover the arguments of an operation" {
     assert said("$ERRORS$till  t, Send(Err(Slow)) => (t, 0)\n}\n") == "error[non-exhaustive]: machine Drawer does not handle Till.Pay(Note(_)) in state _"
 }
 
+test "a machine that leaves out some literals gets a warning, as an impl does" {
+    let door = "effect Door = | Key(code: Int) -> Int | Name(n: String) -> Int\nmachine Lock for Door {\n  state = | Shut | Ajar\n  initial Shut\n"
+    let literals = verdict("$door  Shut, Key(1234) => (Ajar, 1)\n  Ajar, Key(0) => (Shut, 0)\n  s, Name(\"a\") => (s, 1)\n}\n")
+    assert literals.contains("warning[non-exhaustive]: machine Lock does not handle Door.Key(_) in state Shut; literal patterns leave values to fail at dispatch")
+    assert literals.contains("warning[non-exhaustive]: machine Lock does not handle Door.Name(_) in state _; literal patterns leave values to fail at dispatch")
+    assert literals.ends_with("; verified")
+    let names = "  s, Name(_) => (s, 1)\n}\n"
+    assert said("$door  Shut, Key(1) => (Ajar, 1)\n$names") == "error[non-exhaustive]: machine Lock does not handle Door.Key(_) in state Ajar"
+    assert !verdict("$door  s, Key(1) => (Ajar, 1)\n  s, Key(n) => (s, n)\n$names").contains("warning")
+}
+
+test "arms that name different fields cover a record together" {
+    let switch = "{ on: Bool, loud: Bool }"
+    assert told("", switch, ["{ on: false } => 0", "{ on: true, loud: false } => 1", "{ on: true, loud: true } => 2"]) == "verified"
+    assert told("", switch, ["{ on: true } => 0", "{ loud: true } => 1"]).starts_with(uncovered("{ loud: false, on: false }"))
+    assert told("", switch, ["{ on: true } => 0", "{ on: false } => 1", "{ loud: true } => 2"]).starts_with("error[unreachable]: This match arm { loud: true }")
+    assert told("", "($switch, Bool)", ["({ on: true }, _) => 0", "({ loud: true }, true) => 1", "(_, false) => 2"]).starts_with(uncovered("({ loud: false, on: false }, true)"))
+}
+
 test "a group of functions comes after the ones it calls" {
     // 0 calls 1, 1 and 2 call each other, 3 stands alone.
     assert strongly_connected([[1], [2], [1], []]) == [[1, 2], [0], [3]]

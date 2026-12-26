@@ -370,10 +370,17 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
         for q in clause.patterns { all.push(q.clone()) }
         if !c.check_binders(MACHINE, all, clause.span) { ok = false }
         if !ok { structural_ok = false }
-        c.boundaries.push(c.clause_boundary(op, place))
-        c.context = c.transition_context(op, state)
+        let b = c.clause_boundary(op, place)
+        b.returns = true
+        b.expected = c.transition_context(op, state)
+        c.context = b.expected.clone()
+        c.boundaries.push(move b)
         let body = c.expr(clause.body)
-        let _ = c.pop_boundary()
+        for t in c.pop_boundary().tails {
+            let mark = c.store.reassume(t.equations)
+            c.transition(name, op, state, t.ty, t.span, t.span)
+            c.store.forget(mark)
+        }
         c.transition(name, op, state, body, clause.body.span, clause.body.anchor())
         c.scope.leave()
     }
@@ -398,7 +405,8 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
         let columns: Vec<Ty> = [state.clone()]
         for t in op.params { columns.push(t.clone()) }
         // The error sets of a machine's state and of declared operations are all written.
-        let result = try c.exhaustiveness(CoverageInput { rows, guarded: [], columns, span: d.span, known: [], literals_complete: true })
+        let q = CoverageInput { rows, guarded: [], columns, span: d.span, known: [], literals_complete: true }
+        let result = try c.exhaustiveness(q)
         if result is .Err(e) { c.error(PATTERN, e.reason.clone(), d.clauses[at[0]].span) }
         let .Ok(r) = result else { continue }
         if !r.unreachable.is_empty() {
@@ -406,13 +414,23 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
             let described = if clause.group.is_some() { "${clause.op.name} clause in the group ${format_pattern(clause.state)} {…}" } else { "${clause.op.name} clause" }
             c.error(UNREACHABLE, "$place: this $described is unreachable; earlier clauses match first", clause.span)
         }
+        let request = "${effect.name}.${op.name}"
         if r.missing is .Some(missing) {
-            let args: Vec<str> = []
-            for i in 1..missing.len() { args.push(missing[i].clone()) }
-            let request = if args.is_empty() { "${effect.name}.${op.name}" } else { "${effect.name}.${op.name}(${std.text.join(args, ", ")})" }
-            c.error(NON_EXHAUSTIVE, "$place does not handle $request in state ${if missing.is_empty() { "_" } else { missing[0].clone() }}", d.span)
+            c.error(NON_EXHAUSTIVE, unhandled_transition(place, request, missing), d.span)
+            continue
+        }
+        q.literals_complete = false
+        if (try c.exhaustiveness(q)).ok() is .Some(strict) && strict.missing is .Some(missing) {
+            c.report(NON_EXHAUSTIVE, .Warning, "${unhandled_transition(place, request, missing)}; literal patterns leave values to fail at dispatch", d.span)
         }
     }
+}
+
+/// `missing`: the state, then the arguments.
+fn unhandled_transition(place: str, request: str, missing: Vec<str>) -> str {
+    let args = missing.slice(std.num.min(1, missing.len()), missing.len())
+    let asked = if args.is_empty() { request.clone() } else { "$request(${std.text.join(args, ", ")})" }
+    "$place does not handle $asked in state ${if missing.is_empty() { "_" } else { missing[0].clone() }}"
 }
 
 /// Whether `actual` would flow into `expected`; the store is left as it was.

@@ -1,27 +1,25 @@
 Found as: unsound: 
 diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
-index 2484d4f..301e28b 100644
 --- a/blood/check/coverage.blood
 +++ b/blood/check/coverage.blood
-@@ -389,7 +389,7 @@ fn specialize(rows: Vec<Vec<Norm>>, h: Head) -> Vec<Vec<Norm>> {
+@@ -489,7 +489,7 @@
              }
              .Ctor(head, args) => {
                  if head_covers(head, h) {
--                    let one = args.clone()
-+                    let one = wilds(args.len())
-                     if head.lengths is .Some(a) { if h.lengths is .Some(x) { one = list_args(a, args, x) } }
+-                    let one = case_args(head, args, h)
++                    let one = if h.lengths.is_some() { case_args(head, args, h) } else { wilds(h.arity) }
                      after(row, mut one)
                      out.push(one)
+                 }
 diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
-index e4a8a5e..ef0f45e 100644
 --- a/blood/runtime/coverage.blood
 +++ b/blood/runtime/coverage.blood
-@@ -390,7 +390,7 @@ fn specialize(rows: Vec<Vec<Norm>>, h: Head) -> Vec<Vec<Norm>> {
+@@ -417,7 +417,7 @@
              }
              .Ctor(head, args) => {
                  if head_covers(head, h) {
--                    let one = args.clone()
-+                    let one = wilds(args.len())
-                     if head.lengths is .Some(a) { if h.lengths is .Some(x) { one = list_args(a, args, x) } }
+-                    let one = case_args(head, args, h)
++                    let one = if h.lengths.is_some() { case_args(head, args, h) } else { wilds(h.arity) }
                      after(row, mut one)
                      out.push(one)
+                 }

@@ -84,7 +84,8 @@ effect Wait =
 ```
 
 The built-in constructors `Effect<Wait>.Choose(list)` and
-`Effect<Wait>.Map(request, f)` have the schematic signatures in §9.5.1.
+`Effect<Wait>.Map(request, f)` have the schematic signatures in §9.5.1. No pattern names
+them, so a `match` that looks into an `Effect<Wait>` request needs a catch-all arm.
 `Effect.perform` of a choice flattens the tree depth-first in list order,
 parks the task on one fresh decision and issues one host request per leaf, all
 with the task's path. The host owns the clock and the message sources (decisions
