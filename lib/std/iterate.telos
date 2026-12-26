@@ -7,6 +7,7 @@
 // it visits, in order, and stops as soon as the answer is known. A callback keeps its
 // effects: the call requires whatever the callback requires (`requires R`).
 
+// How many items there are.
 pub fn count<S>(source: S) -> Int requires Iterate<S> {
     mut n = 0
     for _ in source {
@@ -15,6 +16,7 @@ pub fn count<S>(source: S) -> Int requires Iterate<S> {
     n
 }
 
+// Whether `test` holds for an item. Stops at the first.
 pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R } {
     for item in source {
         test(item) ? {
@@ -24,6 +26,7 @@ pub fn any<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
     false
 }
 
+// Whether `test` holds for every item. Stops at the first where it doesn't.
 pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires { Iterate<S, T>, R } {
     for item in source {
         test(item) == false ? {
@@ -33,6 +36,7 @@ pub fn all<S, T, R>(source: S, test: fn(T) -> Bool requires R) -> Bool requires 
     true
 }
 
+// The first item that is `wanted`, or `None`.
 pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires { Iterate<S, T>, R } {
     for item in source {
         wanted(item) ? {
@@ -42,6 +46,7 @@ pub fn find<S, T, R>(source: S, wanted: fn(T) -> Bool requires R) -> T? requires
     None
 }
 
+// `step` of the answer so far, from `initial` on, and each item in turn.
 pub fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A
     requires { Iterate<S, T>, R } {
     mut acc = initial
@@ -51,6 +56,7 @@ pub fn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -
     acc
 }
 
+// Calls `visit` with each item now, in order.
 pub fn each<S, T, R>(source: S, visit: fn(T) -> Unit requires R) -> Unit
     requires { Iterate<S, T>, R } {
     for item in source {
@@ -58,6 +64,7 @@ pub fn each<S, T, R>(source: S, visit: fn(T) -> Unit requires R) -> Unit
     }
 }
 
+// Whether there is no item. Asks for one at most.
 pub fn is_empty<S>(source: S) -> Bool requires Iterate<S> {
     for _ in source {
         return false
@@ -65,6 +72,7 @@ pub fn is_empty<S>(source: S) -> Bool requires Iterate<S> {
     true
 }
 
+// The first item, or `None`.
 pub fn first<S, T>(source: S) -> T? requires Iterate<S, T> {
     for item in source {
         return item
@@ -72,6 +80,7 @@ pub fn first<S, T>(source: S) -> T? requires Iterate<S, T> {
     None
 }
 
+// The last item, or `None`.
 pub fn last<S, T>(source: S) -> T? requires Iterate<S, T> {
     mut result = None
     for item in source {
@@ -80,18 +89,21 @@ pub fn last<S, T>(source: S) -> T? requires Iterate<S, T> {
     result
 }
 
+// All items added up, 0 for none.
 pub fn sum<S>(source: S) -> Int requires Iterate<S, Int> {
     fold(source, 0) fn(total, n) {
         total + n
     }
 }
 
+// All items multiplied, 1 for none.
 pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
     fold(source, 1) fn(total, n) {
         total * n
     }
 }
 
+// The least item, or `None`.
 pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) fn(best, n) {
         match best {
@@ -101,6 +113,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
     }
 }
 
+// The greatest item, or `None`.
 pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
     fold(source, None) fn(best, n) {
         match best {
@@ -121,6 +134,7 @@ pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
 // Each item of `source` paired with its position from 0: `(0, a), (1, b), ...`.
 pub opaque type Enumerated<S> = Enumerated(S)
 
+// A view of each item with its position from 0: `(0, a), (1, b), ...`.
 pub fn enumerate<S>(source: S) -> Enumerated<S> requires {} {
     Enumerated(source)
 }
@@ -138,6 +152,7 @@ impl<S, T, St> Iterate<Enumerated<S>, (Int, T), (Int, St)> requires Iterate<S, T
 // one taken, so `take(naturals, 3)` ends.
 pub opaque type Taken<S> = Taken(S, Int)
 
+// A view of the first `count` items, or of all when there are fewer.
 pub fn take<S>(source: S, count: Int) -> Taken<S> requires {} {
     Taken(source, count)
 }
@@ -159,6 +174,7 @@ impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // when the traversal asks for its first item. A count of 0 or less skips nothing.
 pub opaque type Dropped<S> = Dropped(S, Int)
 
+// A view of the items after the first `count`.
 pub fn drop<S>(source: S, count: Int) -> Dropped<S> requires {} {
     Dropped(source, count)
 }
@@ -198,6 +214,7 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
 // `second`; once `first` has ended, `second` is not asked again.
 pub opaque type Zipped<A, B> = Zipped(A, B)
 
+// A view of the pairs `(a1, b1), (a2, b2), ...`, which ends with the shorter source.
 pub fn zip<A, B>(first: A, second: B) -> Zipped<A, B> requires {} {
     Zipped(first, second)
 }
@@ -217,6 +234,8 @@ impl<A, B, T, U, SA, SB> Iterate<Zipped<A, B>, (T, U), (SA, SB)>
 // `transform` applied to each item of `source`, when the traversal reaches it.
 pub opaque type Mapped<S, F> = Mapped(S, F)
 
+// A view of `transform` of each item. It runs when the view is traversed, and again each time. For a list, use
+// `list.map`.
 pub fn map<S, A, B, R>(source: S, transform: fn(A) -> B requires R) -> Mapped<S, fn(A) -> B requires R>
     requires {} {
     Mapped(source, transform)
@@ -235,6 +254,7 @@ impl<S, A, B, St, R> Iterate<Mapped<S, fn(A) -> B requires R>, B, St>
 // once per item the traversal visits.
 pub opaque type Filtered<S, F> = Filtered(S, F)
 
+// A view of the items that `keep` holds for. It runs when the view is traversed, and again each time.
 pub fn filter<S, T, R>(source: S, keep: fn(T) -> Bool requires R) -> Filtered<S, fn(T) -> Bool requires R>
     requires {} {
     Filtered(source, keep)

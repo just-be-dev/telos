@@ -1,0 +1,210 @@
+/// What the header of a declaration leaves out, written as its author could have written it.
+namespace check
+
+/// The parts of a header that its author left to inference. A part that is written, or that says nothing, is empty.
+/// `E` stands for the errors of an argument and `R` for the effects that a callback requires, where nothing fixes them.
+@derive(Eq)
+pub struct Inferred {
+    /// The type parameters that the parts below need besides the written ones.
+    pub type_params: Vec<str>
+    /// The type of each parameter, in order.
+    pub params: Vec<Option<str>>
+    pub result: Option<str>
+    /// What a missing `requires` clause would list.
+    pub requires_: Vec<str>
+}
+
+pub fn Inferred.new() -> Inferred { Inferred { type_params: [], params: [], result: .None, requires_: [] } }
+
+/// The names that one header gives to its type variables, open error sets and requirement rows.
+struct HeaderNames {
+    types: Map<u64, str>
+    errors: Map<u64, str>
+    rows: Map<u64, str>
+    /// The written type parameters, then those that were added.
+    taken: Vec<str>
+    added: Vec<str>
+}
+
+/// The first of `letters` that no type parameter has, then the first letter with a number.
+fn HeaderNames.fresh(mut n: HeaderNames, letters: str) -> str {
+    let name: str = ""
+    for i in 0..letters.len() { if name.is_empty() && !n.taken.contains(letters[i..i + 1]) { name = letters[i..i + 1].clone() } }
+    let count: u64 = 2
+    while name.is_empty() {
+        let numbered = "${letters[0..1]}$count"
+        if !n.taken.contains(numbered) { name = move numbered }
+        count += 1
+    }
+    n.taken.push(name.clone())
+    n.added.push(name.clone())
+    name
+}
+
+/// Give the variables of `t` the names of the type parameters that `written`, its annotation, has in their places. An alias
+/// hides what is in it.
+fn Store.match_written(s: Store, written: ast.Type, t: Ty, params: Vec<ast.Ident>, mut n: HeaderNames) {
+    let p = s.prune(t)
+    match written.kind {
+        .Name { name, args } => {
+            if args.is_empty() && params.any({ q => q.name == name.name }) {
+                if p is .Var(v) { if !n.types.contains(v) { n.types.insert(v, name.name.clone()) } }
+                return
+            }
+            let inside = parts(p)
+            // The errors of a `Result` are a row and no part.
+            if inside.len() + (if p is .Result(_, _) { 1 } else { 0 }) != args.len() { return }
+            for i in 0..inside.len() { s.match_written(args[i], inside[i], params, mut n) }
+        }
+        .Tuple(items) => { if p is .Tuple(all) && all.len() == items.len() { for i in 0..items.len() { s.match_written(items[i], all[i], params, mut n) } } }
+        .Fn { params: ps, ret, reqs } => { if p is .Fn(all, r, q) && all.len() == ps.len() {
+            for i in 0..ps.len() { s.match_written(ps[i], all[i], params, mut n) }
+            if ret is .Some(x) { s.match_written(x.view(), r.view(), params, mut n) }
+            if reqs is .Some(w) { if effects_of(.Some(w.clone())) is .Some(all) { for e in all { if params.any({ x => x.name == e.name }) && !n.rows.contains(q) { n.rows.insert(q, e.name.clone()) } } } }
+        } }
+        _ => {}
+    }
+}
+
+/// Name the error sets and callback rows of a parameter's type `t` that a caller decides.
+fn Store.name_open(s: Store, t: Ty, mut n: HeaderNames, own: Option<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Result(_, row) | .Error(row) => {
+            let root = s.find_row(row)
+            if !s.row_fixed(root) && !n.errors.contains(root) {
+                let name = n.fresh("EFGH")
+                n.errors.insert(root, move name)
+            }
+        }
+        _ => {}
+    }
+    if p is .Fn(_, _, q) && own is .Some(all) {
+        if !s.reqs.bounded_row(q) && s.reqs.reaches(q, all) && !n.rows.contains(q) {
+            let name = n.fresh("RSTU")
+            n.rows.insert(q, move name)
+        }
+    }
+    for i in parts(p) { s.name_open(i, mut n, own) }
+}
+
+fn Store.header_errors(s: Store, row: u64, n: HeaderNames) -> str {
+    let names = s.row_names(row)
+    if n.errors.lookup(s.find_row(row)) is .Some(open) { names.push(open.clone()) }
+    row_text(names)
+}
+
+/// The effects of the row `q` and the callback rows that flow into it.
+fn Store.header_row(s: Store, q: u64, n: HeaderNames) -> Vec<str> {
+    let out = s.reqs.effects(q)
+    for k in n.rows.keys_view() { if s.reqs.reaches(k, q) { if n.rows.lookup(k) is .Some(name) { if !out.contains(name) { out.push(name.clone()) } } } }
+    out
+}
+
+fn requires_text(items: Vec<str>) -> str { if items.len() == 1 { " requires ${items[0]}" } else { " requires { ${std.text.join(items, ", ")} }" } }
+
+fn Store.header_types(s: Store, items: Vec<Ty>, mut n: HeaderNames) -> str { std.text.join([s.header_type(i, mut n) for i in items], ", ") }
+
+/// `t` as an annotation. What no annotation can say is as `Store.write` has it.
+fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
+    let p = s.prune(t)
+    match p {
+        .Var(v) if s.vars.at(v).rigid.is_none() => {
+            if n.types.lookup(v) is .Some(name) { return name.clone() }
+            let name = n.fresh("ABCDGHIJKLMNOPQVWXYZ")
+            n.types.insert(v, name.clone())
+            name
+        }
+        .Tuple(items) => "(${s.header_types(items, mut n)})"
+        .List(i) => "List<${s.header_type(i.view(), mut n)}>"
+        .Option(i) => {
+            let item = s.header_type(i.view(), mut n)
+            if s.prune(i.view()) is .Fn(_, _, _) { "($item)?" } else { "$item?" }
+        }
+        .Result(ok, row) => {
+            let payload = s.header_type(ok.view(), mut n)
+            "Result<$payload, ${s.header_errors(row, n)}>"
+        }
+        .Packed(f) => "Effect<${s.header_type(f.view(), mut n)}>"
+        .Interface(name, args) | .Union(name, args) => {
+            let shown = s.union_name(name)
+            if args.is_empty() { shown } else { "$shown<${s.header_types(args, mut n)}>" }
+        }
+        .Record(_, _) => {
+            let .Some(v) = s.record_view(p) else { return "{}" }
+            let fields = ["${f.name}: ${s.header_type(f.ty, mut n)}" for f in v.fields]
+            if v.rest is .Some(r) { fields.push("..${s.header_type(r, mut n)}") }
+            if fields.is_empty() { "{}" } else { "{ ${std.text.join(fields, ", ")} }" }
+        }
+        .Fn(params, ret, q) => {
+            let row = s.header_row(q, n)
+            let text = "fn(${s.header_types(params, mut n)}) -> ${s.header_type(ret.view(), mut n)}"
+            if row.is_empty() { text } else { "$text${requires_text(row)}" }
+        }
+        _ => {
+            let out: str = ""
+            s.write(p, mut n.types, mut out)
+            out
+        }
+    }
+}
+
+/// What the header of `d` leaves out, of its checked type `ty`. `instances` are those of the generic effects it requires.
+fn Checker.inferred(c: Checker, d: ast.Decl, ty: Ty, requires_: Vec<str>, instances: Vec<Inst>) -> Inferred {
+    let out = Inferred.new()
+    let type_params: Vec<ast.Ident> = []
+    let result: Option<ast.Type> = .None
+    let reqs: Option<ast.Requires> = .None
+    match d {
+        .Fn(f) => {
+            type_params = f.type_params.clone()
+            result = f.ret.clone()
+            reqs = f.reqs.clone()
+        }
+        .Impl(i) => {
+            type_params = i.type_params.clone()
+            reqs = i.reqs.clone()
+        }
+        .Machine(m) => reqs = m.reqs.clone()
+        _ => { return out }
+    }
+    let written = decl_params_of(d)
+    let p = c.store.prune(ty)
+    let types: Vec<Ty> = []
+    let answer: Option<Ty> = .None
+    let own: Option<u64> = .None
+    if p is .Fn(params, ret, q) {
+        types = params.clone()
+        if result.is_none() { answer = .Some(ret.view().to_owned()) }
+        own = .Some(q)
+    }
+    if p is .Handler(b) {
+        types = b.view().params.clone()
+        own = .Some(b.view().deps)
+    }
+    let count = std.num.min(types.len(), written.len())
+    let bare = effects_of(reqs).is_none()
+    let whole = answer.is_none() && (!bare || requires_.is_empty())
+    for i in 0..count { if written[i].ty.is_none() { whole = false } }
+    if whole { return out }
+    let n = HeaderNames { types: Map.new(), errors: Map.new(), rows: Map.new(), taken: [q.name.clone() for q in type_params], added: [] }
+    for i in 0..count { if written[i].ty is .Some(w) { c.store.match_written(w, types[i], type_params, mut n) } }
+    for i in 0..count { if written[i].ty.is_none() { c.store.name_open(types[i], mut n, own) } }
+    if bare { for i in instances { for a in i.args { c.store.name_open(a, mut n, .None) } } }
+    for i in 0..count { out.params.push(if written[i].ty.is_none() { .Some(c.store.header_type(types[i], mut n)) } else { .None }) }
+    if answer is .Some(t) { out.result = .Some(c.store.header_type(t, mut n)) }
+    if bare {
+        for e in requires_ {
+            let found = false
+            for i in instances { if i.name == e && !i.args.is_empty() {
+                found = true
+                out.requires_.push("$e<${c.store.header_types(i.args, mut n)}>")
+            } }
+            if !found { out.requires_.push(e.clone()) }
+        }
+        if own is .Some(q) { for name in c.store.header_row(q, n) { if !out.requires_.contains(name) && !requires_.contains(name) { out.requires_.push(name.clone()) } } }
+    }
+    n.added.sort()
+    out.type_params = move n.added
+    out
+}

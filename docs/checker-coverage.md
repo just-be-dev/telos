@@ -14,7 +14,8 @@ The checker (`blood/check/`) checks a parsed program without running it.
 - `signatures`: the interface of each name in `types` for a native loader
   (`Signature`): kind, parameter and result types, handled effect, the inferred
   requirement row (`requires`), the written bound (`declared`), and the parameters
-  whose callbacks' rows a call inherits (`callback_params`).
+  whose callbacks' rows a call inherits (`callback_params`). `inferred` is what the
+  written header leaves out, as its author could have written it (`telos doc`).
 - `elaboration`: every Ok/Some insertion (§8.3.2) with its span, wrap and target.
   The runtime applies exactly these.
 

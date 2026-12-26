@@ -90,6 +90,7 @@ from the repository root. The [development guide](docs/development.md) says how,
 ```sh
 mise run setup                              # toolchains and dependencies
 mise run telos:run examples/approval.telos  # the native CLI
+mise run telos:doc std/list                 # what a module offers, or a name in it
 mise run telos:fmt --check tools/formatter.telos # a formatter written in Telos
 mise run dev                                # local REPL on http://127.0.0.1:4173/repl/
 mise run test                               # Blood and JavaScript tests
