@@ -20,6 +20,9 @@ Only the modules that the file names are loaded, so it checks as fast and compil
 separate imports. It also leaves the short names free: a variable called `list` hides `list.map`,
 and not `std.list.map`.
 
+`telos doc` prints all of this in a terminal: `telos doc std/list` a module, `telos doc list.sort_by` one function and
+`telos doc -k "sort list"` whatever is about that. It shows the comment above each declaration, so a new one needs a comment.
+
 Nothing here is ambient: a program sees a module only by importing it. There is no
 prelude extension, no host code and no I/O. Every function is ordinary Telos built on
 the language and the existing prelude (`List.get`, `List.filled`, `List.length`, `for`,
