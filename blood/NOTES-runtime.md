@@ -49,7 +49,7 @@ collected by copying (heap.blood). Consequences:
   popping the newest frame gives its words back, so ordinary evaluation runs like a stack.
 - **Collection** runs only between transitions, when no Blood local holds a word. The compiler
   does not check that rule. `Program.collect_always` collects after every transition and is how
-  it is tested.
+  it is tested. Programs of 10,000 frames and more don't end that way, as each collection copies the whole stack.
 - **`Rc::make_mut`** (in-place `xs[i] = v`) becomes a token shared by a `mut` variable and the list it last wrote.
   Reading the variable as a value ends the loan, so the next write copies. A function that only reads from a
   parameter does not end it (scope.blood, `is_lent`).
@@ -58,38 +58,8 @@ collected by copying (heap.blood). Consequences:
 
 ## How fast it runs
 
-Milliseconds of `main` in bench/vm, measured on 23 December 2026 beside the Rust benchmark tool, which has left the
-repository since (`mise run bench:vm` times this engine alone): the best of three rounds that each
-take the median of 5 runs (4 cores of a shared cloud machine, which now and then runs at half its speed). Main at
-`4767e32`, built with Blood 0.0.20, is within 13% of these on another such machine:
-
-| Program        | Rust ms | Blood ms | Blood / Rust |
-| -------------- | ------- | -------- | ------------ |
-| arith_loop     | 45.91   | 17.56    | 0.38         |
-| calls          | 0.40    | 0.29     | 0.73         |
-| checkout       | 8.69    | 2.11     | 0.24         |
-| closures       | 30.76   | 6.85     | 0.22         |
-| codec          | 32.27   | 8.87     | 0.27         |
-| dispatch       | 5.01    | 0.99     | 0.20         |
-| effects_resume | 31.77   | 8.18     | 0.26         |
-| effects_state  | 46.02   | 10.63    | 0.23         |
-| fib            | 15.42   | 5.31     | 0.34         |
-| fork_join      | 2.23    | 0.85     | 0.38         |
-| host_calls     | 9.38    | 0.63     | 0.07         |
-| install        | 13.60   | 3.06     | 0.22         |
-| lists          | 45.65   | 9.96     | 0.22         |
-| resume         | 15.83   | 3.92     | 0.25         |
-| tail_rec       | 38.12   | 18.41    | 0.48         |
-
-The same for fixed-width integers (`scripts/bench-vm.ts --dir blood/tools/runtime/bench/fixed`):
-
-| Program    | Rust ms | Blood ms | Blood / Rust |
-| ---------- | ------- | -------- | ------------ |
-| fixed_hash | 122.59  | 24.39    | 0.20         |
-| fixed_list | 72.40   | 13.34    | 0.18         |
-| fixed_loop | 102.36  | 33.27    | 0.32         |
-
-### As machine code
+`mise run bench:vm` times the programs in bench/vm, and `node scripts/bench-vm.ts --dir blood/tools/runtime/bench/fixed` those with
+fixed-width integers.
 
 On Linux and Macs functions that run often become machine code ([jit/README.md](jit/README.md)). Milliseconds of `main`, the lowest
 median of the rounds on 23 December 2026, on a shared cloud machine (4 cores of a 2.1 GHz Xeon). _Before_ is main at `94d7cfa`:
@@ -144,36 +114,6 @@ interpreter still does.
 
 - `fallible.rs`: programs without the checker's completions. Refused at load:
   "This program has no checked completions". No artifact is one.
-- Of `lib.rs` and telos-embed, what the protocol does not reach: reporting several outstanding
-  requests at once (only the oldest is reported, as the protocol says), answering a batch,
-  the lists of issued and withdrawn requests for durable hosts, `abandon`, and the exit report's
-  secondary causes (kept in `Machine.causes`, not reported).
-
-## Checks
-
-Against telos-run-ref (Rust) before the Rust command was removed; `fuzz-run.py`, `load-errors.py`, `fuzz_integers.py` and every
-`gen-*.py` but `gen-tasks.py` went with it and are at d20b3f1. `telos-run` and `conformance.py` are at 66c7cd5a. Comparing code, message, span and displayed value. `gc`: also with
-`TELOS_COLLECT=always`, which collects before every allocation and after every transition.
-
-| command                                                                               | result                                                                                                                                              |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `conformance.py --bin out/telos-run --against $REF`, `gc`                             | 543 of 543 normative runs, 20 of 20 signatures, no event differs                                                                                    |
-| the same with `--sweep`                                                               | 280 of 280 entries of 86 programs                                                                                                                   |
-| `fuzz-run.py out/telos-run 3`                                                         | the 214 programs in telos-runtime's Rust tests that compile: 295 runs, 409 host steps, none differ; 3 stop at the 10-second limit on both sides     |
-| `gen-tasks.py /tmp/gt 60 1`, then `fuzz-run.py out/telos-run 3 /tmp/gt/*.telos`, `gc` | random concurrent programs, answers and cancellations: 176 runs, 536 host steps, none differ                                                        |
-| `gen-ints.py /tmp/gi 1 25`, `gc`                                                      | integers around 2^30, 2^60, 2^63 and floats: 775 runs, none differ                                                                                  |
-| `gen-state.py /tmp/gs 220 1` and `2`, `gc`                                            | shared lists, closures, loops and `given` bodies: 307 programs, 614 runs, none differ                                                               |
-| `gen-match.py /tmp/gm 250 1` to `4`, `gc`                                             | nested patterns with alternatives, rests and guards: 122 programs, none differ                                                                      |
-| `load-errors.py out/telos-run`                                                        | programs that skipped the checker: Rust's loader refuses 74 of 264, ours the same 74 in the same words                                              |
-| `tools/fuzz_integers.py --limits`                                                     | every operator and function of every integer type at its limits: 391,764 calls, none differ                                                         |
-| `tools/fuzz_integers.py --seed 77 --count 1500`                                       | random programs over the integer types: 9,485 events, none differ. Both checkers refuse 3 of the programs, in other words (differences/integers.md) |
-| `blood test`                                                                          | 118 pass, 16 of them the runtime's                                                                                                                  |
-
-With `gc` the few programs of the Rust tests that hold 10,000 to 2 million frames do not finish: each
-collection copies the whole stack.
-
-`tools/fuzz_integers.py` (fixed-width integers, §2.3.9) found a bug in plain `Int` too: -2^30 times itself is 2^60, which no small
-word holds, and the fast multiplication took it for one that does.
 
 ## Compiler limits met, each run with `blood run a.main`
 

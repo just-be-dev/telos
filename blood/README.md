@@ -96,8 +96,7 @@ The whole command from start to exit, median of 21 runs. `compile` does all that
 | `lib/std/cli.telos` | 62 | 66 |
 | `test/std/property.telos` | 41 | 53 |
 
-How fast programs run is in one place, [NOTES-runtime.md](NOTES-runtime.md#how-fast-it-runs), next to what Rust took:
-0.07 to 0.77 of its time. `mise run bench:vm` measures it.
+How fast programs run is in [NOTES-runtime.md](NOTES-runtime.md#how-fast-it-runs). `mise run bench:vm` measures it.
 
 The WebAssembly modules that `tools/build-wasm.sh` makes, with LLVM 20 (`mise run wasm:size` measures them):
 
