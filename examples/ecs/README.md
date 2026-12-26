@@ -35,7 +35,20 @@ Nobody writes down what it touches. Telos infers it:
 fn drift() -> () requires { Reads<Position>, Writes<Position>, Reads<Velocity> }
 ```
 
-`component` keeps one component and answers those effects for it, and `world` keeps the entities. Leave out the one for
+`component` keeps one component and answers those effects for it, and `world` keeps the entities. A program is piped into
+them:
+
+```telos nofmt (a part of bench.telos)
+balls(count, frames)
+    <- component(position)
+    <- component(velocity)
+    <- component(falls)
+    <- component(light)
+    <- component(age)
+    <- world
+```
+
+Their order doesn't matter, but `world` is last, since each component asks it for entities. Leave out the one for
 `Velocity`, and the program doesn't check:
 
 ```text
@@ -68,18 +81,18 @@ A frame of `bench.telos`: five systems, whole numbers, no drawing. Measured on o
 
 | Balls | Telos as JavaScript | Telos natively | JavaScript objects | Typed arrays |
 | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 0.15 ms | 0.10 ms | 0.02 ms | 0.01 ms |
-| 10,000 | 1.5 ms | 1.1 ms | 0.24 ms | 0.06 ms |
-| 30,000 | 5.0 ms | 3.4 ms | 1.0 ms | 0.20 ms |
-| 80,000 | 16.2 ms | 9.2 ms | 2.6 ms | 0.50 ms |
+| 1,000 | 0.10 ms | 0.10 ms | 0.02 ms | 0.01 ms |
+| 10,000 | 1.1 ms | 1.1 ms | 0.24 ms | 0.06 ms |
+| 30,000 | 3.8 ms | 3.4 ms | 1.0 ms | 0.20 ms |
+| 80,000 | 14.4 ms | 9.2 ms | 2.6 ms | 0.50 ms |
 
-So a frame at 60 FPS has room for about 80,000 of them in JavaScript and 140,000 natively, before anything is drawn. With
-`Float` fields it's about 50,000 and 23,000: compiled JavaScript puts every `Float` in an object of its own, and native
+So a frame at 60 FPS has room for about 85,000 of them in JavaScript and 140,000 natively, before anything is drawn. With
+`Float` fields it's about 60,000 and 23,000: compiled JavaScript puts every `Float` in an object of its own, and native
 code leaves the arithmetic on them to the interpreter.
 
 Lists edited in place make this possible. A list that only one binding holds is changed where it is, so a store is a few
 lists and no copies. These are the other layouts I tried, with 10,000 entities and `Float` fields, in nanoseconds for one
-entity in one system:
+entity in one system. The JavaScript column is from before #260 made arithmetic faster, so it's a bit high:
 
 | Layout | JavaScript | Native |
 | --- | ---: | ---: |
@@ -94,9 +107,9 @@ reason. Asking for a whole list once and walking it is what matters most.
 
 ## What would make it better
 
-- **Types in the JavaScript compiler.** It checks every value as it goes, though the checker knows them. A version of the
-  output written by hand, with the same lists and new values but plain numbers, took about 20 ns in place of 80.
 - **`Float` in machine code.** The same system takes 20 ns with `Int` and 189 ns with `Float`.
-- **An effect that includes a generic one.** Then one `Has<T>` could stand for `Reads<T>` and `Writes<T>`, and a single
-  `given { ... }` for the eleven nested calls in `evening`.
-- **Type arguments on a call.** `component<Position> { ... }` would replace the `Kind` values.
+- **`given` lists that spread.** The spec has `given { ..kept(position), ..kept(velocity) }`, where each `kept` is a list of
+  its own. That would name the world first and read from the top. The compiler doesn't have the spread yet, and a named
+  `impl` can't ask for a generic effect like `Store<T>`.
+- **An effect that includes a generic one.** Then one `Has<T>` could stand for `Reads<T>` and `Writes<T>`.
+- **Type arguments on a call.** `component<Position>()` would replace the `Kind` values.

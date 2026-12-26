@@ -133,7 +133,12 @@ impl Slots for Entities {
     }
 }
 
-// Runs `body` in a world without entities.
+// Runs `body` in a world without entities. Pipe a program into its components and then into this:
+//
+//     play()
+//         <- component(position)
+//         <- component(velocity)
+//         <- world
 pub fn world<A, R>(body: fn() -> A requires { Entities, R }) -> A requires R {
     body() given Slots
 }

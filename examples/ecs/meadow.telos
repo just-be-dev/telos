@@ -334,31 +334,18 @@ pub fn evening(frames: Int) requires Stage {
     let grass: Kind<Grass> = Kind
     let burning: Kind<Burning> = Kind
     let burnt: Kind<Burnt> = Kind
-    {
-        world {
-            component(position) {
-                component(velocity) {
-                    component(falls) {
-                        component(light) {
-                            component(fading) {
-                                component(look) {
-                                    component(fuse) {
-                                        component(lands) {
-                                            component(grass) {
-                                                component(burning) {
-                                                    component(burnt) {
-                                                        play(frames)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    } given { Breeze, Seeded(20261226) }
+    play(frames)
+        <- component(position)
+        <- component(velocity)
+        <- component(falls)
+        <- component(light)
+        <- component(fading)
+        <- component(look)
+        <- component(fuse)
+        <- component(lands)
+        <- component(grass)
+        <- component(burning)
+        <- component(burnt)
+        <- world
+        given { Breeze, Seeded(20261226) }
 }
