@@ -18,8 +18,7 @@ test "the terminal and the environment decide how errors look" {
         ([utf8.clone(), ("TERM", "dumb")], .Some(100), .Explained)
         ([utf8.clone(), ("TERM", "linux")], .Some(100), .Drawn(draw.Look { unicode: false, ..colored }))
         ([utf8.clone(), ("LC_ALL", "C")], .Some(100), .Drawn(draw.Look { unicode: false, ..colored }))
-        ([("LC_CTYPE", "de_DE.utf8"), ("LANG", "C")], .Some(100), .Drawn(colored))
-        ([utf8, ("TELOS_AS_RUST", "1")], .Some(100), .AsRust)]
+        ([("LC_CTYPE", "de_DE.utf8"), ("LANG", "C")], .Some(100), .Drawn(colored))]
     for c in cases { provide { std.sys.Env.Fixed(std.sys.EnvMap.from(c.0)?) } { assert chosen(c.1) == c.2 } }
 }
 
@@ -31,7 +30,7 @@ test "no file can move the cursor by its name, its text or a message" {
     d.advise(core.Advice { related: [core.Related { span: core.Span.new(2, 5), message: "here" }] })
     let line = "a␛[2J.telos:1:1: error[some-code]: Got ␛[31m"
     let explained = "$line\n    1:3  \"␇\"  here"
-    assert Shown.Explained.unlinked(sources, d) == explained && Shown.AsRust.unlinked(sources, d) == line && Shown.Explained.one(source, d) == explained
+    assert Shown.Explained.unlinked(sources, d) == explained && Shown.Explained.one(source, d) == explained
     assert Shown.Explained.whole(source.name, "read", "No") == "a␛[2J.telos: error[read]: No"
     assert Shown.Explained.verdict(source.name, "rejected", [d]) == "a␛[2J.telos: rejected\n"
 }

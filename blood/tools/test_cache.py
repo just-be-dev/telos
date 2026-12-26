@@ -279,8 +279,6 @@ expect("in XDG_CACHE_HOME", telos(RUN, env={"TELOS_CACHE": "", "XDG_CACHE_HOME":
 forget()
 expect("no home", telos(RUN, env={"TELOS_CACHE": "", "HOME": ""}) == good)
 expect("off", telos(RUN, env={"TELOS_CACHE": "off"}) == good and not os.path.exists(cache) and not os.path.exists(os.path.join(work, "off")))
-telos(RUN, env={"TELOS_AS_RUST": "1"})
-expect("not for the other form of the output", not os.path.exists(cache))
 
 # --- other builds, and other processes ------------------------------------------------------------------------------------
 

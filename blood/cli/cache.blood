@@ -43,10 +43,10 @@ fn Kind.name(k: Kind) -> str { match k { .Check => "check", .Types => "types", .
 /// A folder of entries, and what identifies this build.
 pub struct Cache { dir: str, build: str }
 
-/// The cache of this user, unless it is turned off: by `off`, for `--no-cache`, by TELOS_CACHE=off, or because the output is
-/// asked for in another form. `.None` also when there is no place for it that only this user can write to.
-pub fn open(off: bool) -> Option<Cache> needs { telos.front.Screen, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
-    if off || telos.front.Screen.shown(1) == telos.front.Shown.AsRust { return .None }
+/// The cache of this user, unless it is turned off: by `off`, for `--no-cache`, or by TELOS_CACHE=off. `.None` also when there
+/// is no place for it that only this user can write to.
+pub fn open(off: bool) -> Option<Cache> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    if off { return .None }
     let dir = folder()?
     let build = build_of(own_file()?)?
     if !own(dir) { return .None }

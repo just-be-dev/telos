@@ -35,8 +35,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLOOD = os.path.dirname(HERE)
 ROOT = os.path.dirname(BLOOD)
 GOLDEN = os.path.join(BLOOD, "golden")
-# One line for each diagnostic, as Rust prints it; the help below it is what tools/check_messages.py tries out.
-os.environ["TELOS_AS_RUST"] = "1"
 sys.path.insert(0, HERE)
 from integer_limits import limit_calls
 from mutate import mutate
@@ -227,7 +225,8 @@ COMPATIBILITY = re.compile(r'^  "compatibility": .*\n', re.M)
 def described(said, path, text):
     """The recording's lines for the sections `said`, before any command."""
     out = []
-    own = lambda t: "".join(re.sub(r"^" + re.escape(path) + r"(?=:)", "", l) for l in t.splitlines(True))
+    # The places and the help below an error, which tools/check_messages.py tries out, are not recorded.
+    own = lambda t: "".join(re.sub(r"^" + re.escape(path) + r"(?=:)", "", l) for l in t.splitlines(True) if not l.startswith("    "))
     refused = "error[syntax]" in said.get("check", "") or "error[nesting-too-deep]" in said.get("check", "")
     parse, check, fmt = said.get("parse"), said.get("check"), said.get("format")
     if said.get("tree"): out.append(f"parse {digest(parse)} {digest(said['tree'])}" if parse.startswith("ok ") else f"parse {digest(said['tree'])}")
@@ -247,8 +246,8 @@ def described(said, path, text):
         out.append(f"artifact v{int.from_bytes(a[8:12], 'little')} {len(a)} {digest(a)}")
     elif "refused" in said:
         # Rust and the port print what `check` does, without the types.
-        same = "".join(l for l in (check or "").splitlines(True) if not l.startswith("  "))
-        if said["refused"] != same: out += ["refused", *own(said["refused"]).splitlines()]
+        same = [l for l in own(check or "").splitlines() if not l.startswith("  ")]
+        if (why := own(said["refused"]).splitlines()) != same: out += ["refused", *why]
     if "contract" in said:
         c = said["contract"]
         out.append(f"contract {digest(COMPATIBILITY.sub('', c))}" if c.startswith("{") else f"contract {own(c).rstrip()}")

@@ -6,9 +6,6 @@ namespace telos.front
 pub enum Shown {
     /// In one line, with the places that led to it and the help below.
     Explained
-    /// As Rust does, one line for each and a requirement error at its declaration: what the parity scripts ask for
-    /// with `TELOS_AS_RUST=1`, to compare the rest byte for byte (differences/messages.md).
-    AsRust
     /// With the source around it.
     Drawn(draw.Look)
 }
@@ -39,7 +36,6 @@ const LOG_COLUMNS: u64 = 120
 /// NO_GRAPHICS=1 gives the lines on a terminal too, for a screen reader, and NO_GRAPHICS=0 the drawing in a log. NO_COLOR is
 /// https://no-color.org, and FORCE_COLOR asks for colors in a pipe.
 fn chosen(columns: Option<u64>) -> Shown needs { std.sys.Env } {
-    if std.sys.Env.var("TELOS_AS_RUST") is .Some(_) { return .AsRust }
     let dumb = (std.sys.Env.var("TERM") ?? "") == "dumb"
     let drawn = if std.sys.Env.var("NO_GRAPHICS") is .Some(v) { v == "0" } else { columns.is_some() && !dumb }
     if !drawn { return .Explained }
@@ -58,10 +54,10 @@ fn speaks_unicode() -> bool needs { std.sys.Env } {
 }
 
 /// `d`, which is about the linked program `l`.
-pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { match s { .Explained => core.visible(l.explain(d)), .AsRust => core.visible(l.render(check.as_rust(d))), .Drawn(look) => draw.explain(l.sources, l.for_reader(d), look) } }
+pub fn Shown.linked(s: Shown, l: modules.Linked, d: core.Diagnostic) -> str { match s { .Explained => core.visible(l.explain(d)), .Drawn(look) => draw.explain(l.sources, l.for_reader(d), look) } }
 
 /// `d`, which is about a graph that did not link.
-pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => core.visible(m.explain(d)), .AsRust => core.visible(m.render(d)), .Drawn(look) => draw.explain(m, d, look) } }
+pub fn Shown.unlinked(s: Shown, m: core.SourceMap, d: core.Diagnostic) -> str { match s { .Explained => core.visible(m.explain(d)), .Drawn(look) => draw.explain(m, d, look) } }
 
 /// `d`, which is about the source `s` by itself.
 pub fn Shown.one(s: Shown, source: core.Source, d: core.Diagnostic) -> str { s.unlinked(core.SourceMap { files: [core.PlacedSource { base: 0, source: source.clone() }] }, d) }
