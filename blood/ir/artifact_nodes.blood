@@ -8,11 +8,10 @@ impl Codec for ast.Ident {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Ident fails { ArtifactError } {
-        let x = ast.Ident {
+        ast.Ident {
             name: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -22,11 +21,10 @@ impl Codec for ast.FieldType {
         Codec.put(x.ty, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.FieldType fails { ArtifactError } {
-        let x = ast.FieldType {
+        ast.FieldType {
             name: Codec.get(src, mut r)?
             ty: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -36,11 +34,10 @@ impl Codec for ast.FieldPattern {
         Codec.put(x.pattern, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.FieldPattern fails { ArtifactError } {
-        let x = ast.FieldPattern {
+        ast.FieldPattern {
             name: Codec.get(src, mut r)?
             pattern: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -51,12 +48,11 @@ impl Codec for ast.Param {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Param fails { ArtifactError } {
-        let x = ast.Param {
+        ast.Param {
             name: Codec.get(src, mut r)?
             ty: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -69,14 +65,13 @@ impl Codec for ast.Requires {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Requires fails { ArtifactError } {
-        let x = ast.Requires {
+        ast.Requires {
             effects: Codec.get(src, mut r)?
             args: Codec.get(src, mut r)?
             bindings: Codec.get(src, mut r)?
             spreads: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -88,13 +83,12 @@ impl Codec for ast.Lambda {
         Codec.put(x.body, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Lambda fails { ArtifactError } {
-        let x = ast.Lambda {
+        ast.Lambda {
             params: Codec.get(src, mut r)?
             ret: Codec.get(src, mut r)?
             reqs: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -106,13 +100,12 @@ impl Codec for ast.MatchArm {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.MatchArm fails { ArtifactError } {
-        let x = ast.MatchArm {
+        ast.MatchArm {
             pattern: Codec.get(src, mut r)?
             guard: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -122,11 +115,10 @@ impl Codec for ast.Loop {
         Codec.put(x.body, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Loop fails { ArtifactError } {
-        let x = ast.Loop {
+        ast.Loop {
             kind: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -137,12 +129,11 @@ impl Codec for ast.Traversal {
         Codec.put(x.next, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Traversal fails { ArtifactError } {
-        let x = ast.Traversal {
+        ast.Traversal {
             anchor: Codec.get(src, mut r)?
             start: Codec.get(src, mut r)?
             next: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -155,14 +146,13 @@ impl Codec for ast.With {
         Codec.put(x.only, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.With fails { ArtifactError } {
-        let x = ast.With {
+        ast.With {
             body: Codec.get(src, mut r)?
             implementation: Codec.get(src, mut r)?
             alias: Codec.get(src, mut r)?
             with_span: Codec.get(src, mut r)?
             only: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -174,13 +164,12 @@ impl Codec for ast.Match {
         Codec.put(x.arms, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Match fails { ArtifactError } {
-        let x = ast.Match {
+        ast.Match {
             selected_row: Codec.get(src, mut r)?
             impossible_operations: Codec.get(src, mut r)?
             scrutinee: Codec.get(src, mut r)?
             arms: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -191,12 +180,11 @@ impl Codec for ast.OpParam {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.OpParam fails { ArtifactError } {
-        let x = ast.OpParam {
+        ast.OpParam {
             name: Codec.get(src, mut r)?
             ty: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -208,13 +196,12 @@ impl Codec for ast.OpCase {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.OpCase fails { ArtifactError } {
-        let x = ast.OpCase {
+        ast.OpCase {
             name: Codec.get(src, mut r)?
             params: Codec.get(src, mut r)?
             answer: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -228,7 +215,7 @@ impl Codec for ast.EffectDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.EffectDecl fails { ArtifactError } {
-        let x = ast.EffectDecl {
+        ast.EffectDecl {
             name: Codec.get(src, mut r)?
             type_params: Codec.get(src, mut r)?
             keys: Codec.get(src, mut r)?
@@ -236,7 +223,6 @@ impl Codec for ast.EffectDecl {
             includes: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -247,12 +233,11 @@ impl Codec for ast.Include {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Include fails { ArtifactError } {
-        let x = ast.Include {
+        ast.Include {
             name: Codec.get(src, mut r)?
             args: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -263,12 +248,11 @@ impl Codec for ast.ErrorDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.ErrorDecl fails { ArtifactError } {
-        let x = ast.ErrorDecl {
+        ast.ErrorDecl {
             name: Codec.get(src, mut r)?
             fields: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -280,13 +264,12 @@ impl Codec for ast.ErrorSetDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.ErrorSetDecl fails { ArtifactError } {
-        let x = ast.ErrorSetDecl {
+        ast.ErrorSetDecl {
             name: Codec.get(src, mut r)?
             members: Codec.get(src, mut r)?
             grouped: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -296,11 +279,10 @@ impl Codec for ast.ErrorSetMember {
         Codec.put(x.spread, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.ErrorSetMember fails { ArtifactError } {
-        let x = ast.ErrorSetMember {
+        ast.ErrorSetMember {
             name: Codec.get(src, mut r)?
             spread: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -313,14 +295,13 @@ impl Codec for ast.Clause {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Clause fails { ArtifactError } {
-        let x = ast.Clause {
+        ast.Clause {
             op: Codec.get(src, mut r)?
             patterns: Codec.get(src, mut r)?
             resume: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -341,7 +322,7 @@ impl Codec for ast.ImplDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.ImplDecl fails { ArtifactError } {
-        let x = ast.ImplDecl {
+        ast.ImplDecl {
             row: Codec.get(src, mut r)?
             kind: Codec.get(src, mut r)?
             name: Codec.get(src, mut r)?
@@ -356,7 +337,6 @@ impl Codec for ast.ImplDecl {
             completion: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -367,12 +347,11 @@ impl Codec for ast.Completion {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Completion fails { ArtifactError } {
-        let x = ast.Completion {
+        ast.Completion {
             pattern: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -387,7 +366,7 @@ impl Codec for ast.FnDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.FnDecl fails { ArtifactError } {
-        let x = ast.FnDecl {
+        ast.FnDecl {
             name: Codec.get(src, mut r)?
             type_params: Codec.get(src, mut r)?
             params: Codec.get(src, mut r)?
@@ -396,7 +375,6 @@ impl Codec for ast.FnDecl {
             body: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -407,12 +385,11 @@ impl Codec for ast.StateCase {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.StateCase fails { ArtifactError } {
-        let x = ast.StateCase {
+        ast.StateCase {
             name: Codec.get(src, mut r)?
             fields: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -426,7 +403,7 @@ impl Codec for ast.MachineClause {
         Codec.put(x.group, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.MachineClause fails { ArtifactError } {
-        let x = ast.MachineClause {
+        ast.MachineClause {
             state: Codec.get(src, mut r)?
             op: Codec.get(src, mut r)?
             patterns: Codec.get(src, mut r)?
@@ -434,7 +411,6 @@ impl Codec for ast.MachineClause {
             span: Codec.get(src, mut r)?
             group: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -452,7 +428,7 @@ impl Codec for ast.MachineDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.MachineDecl fails { ArtifactError } {
-        let x = ast.MachineDecl {
+        ast.MachineDecl {
             name: Codec.get(src, mut r)?
             params: Codec.get(src, mut r)?
             effect: Codec.get(src, mut r)?
@@ -464,7 +440,6 @@ impl Codec for ast.MachineDecl {
             clauses: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -476,13 +451,12 @@ impl Codec for ast.TypeDecl {
         Codec.put(x.span, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.TypeDecl fails { ArtifactError } {
-        let x = ast.TypeDecl {
+        ast.TypeDecl {
             name: Codec.get(src, mut r)?
             params: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -491,10 +465,9 @@ impl Codec for ast.Program {
         Codec.put(x.decls, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.Program fails { ArtifactError } {
-        let x = ast.Program {
+        ast.Program {
             decls: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -506,13 +479,12 @@ impl Codec for ast.RowPattern {
         Codec.put(x.alias, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.RowPattern fails { ArtifactError } {
-        let x = ast.RowPattern {
+        ast.RowPattern {
             payload_requirements: Codec.get(src, mut r)?
             hidden: get_sorted(src, mut r)?
             member: Codec.get(src, mut r)?
             alias: Codec.get(src, mut r)?
         }
-        move x
     }
 }
 
@@ -1405,11 +1377,10 @@ impl Codec for Insertion {
         Codec.put(x.target, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> Insertion fails { ArtifactError } {
-        let x = Insertion {
+        Insertion {
             span: Codec.get(src, mut r)?
             wrap: Codec.get(src, mut r)?
             target: Codec.get(src, mut r)?
         }
-        move x
     }
 }

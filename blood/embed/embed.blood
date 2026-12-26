@@ -32,7 +32,7 @@ pub enum HostValue {
     Opaque(str)
 }
 
-pub fn HostValue.int(n: i64) -> HostValue { HostValue.Int(ast.IntLiteral.from_digits(n < 0, "$n".strip_prefix("-") ?? "$n") ?? ast.IntLiteral { negative: false, digits: "0" }) }
+pub fn HostValue.int(n: i64) -> HostValue { HostValue.Int(ast.IntLiteral.parse("$n") ?? ast.IntLiteral { negative: false, digits: "0" }) }
 pub fn HostValue.string(s: str) -> HostValue { HostValue.String(s.clone()) }
 pub fn HostValue.ok(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Ok", fields: [move v] } }
 pub fn HostValue.err(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Err", fields: [move v] } }
@@ -44,8 +44,6 @@ pub fn HostValue.error(name: str, move fields: Vec<HostValue>) -> HostValue { Ho
 pub enum LoadError {
     /// Not an artifact this runtime reads: another version, damaged, malformed or over a limit.
     Artifact(str)
-    /// The program's completions were not decided by the checker.
-    Unchecked
     /// The runtime's own load-time checks.
     Runtime(core.Diagnostic)
 }
@@ -53,7 +51,6 @@ pub enum LoadError {
 pub fn LoadError.message(e: LoadError) -> str {
     match e {
         .Artifact(text) => text.clone()
-        .Unchecked => "only a program the checker verified can be loaded"
         .Runtime(d) => d.message.clone()
     }
 }

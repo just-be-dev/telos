@@ -52,7 +52,7 @@ fn tree(source: core.Source) -> std.bytes.Bytes {
     out.push_str("\n")
     if (try syntax.layout_tokens(source)) is .Ok(tokens) { for t in tokens { out.push_str("${t.role.constructor()} ${t.breaks} ${t.adjacent} ${t.text}\n") } }
     let program = std.mem.replace(mut module.program, ast.Program { decls: [] })
-    if (try ir.encode(ir.CheckedProgram.new(move program, .Checked([])))) is .Ok(bytes) { out.push_bytes(bytes) }
+    if (try ir.encode(ir.CheckedProgram.new(move program, []))) is .Ok(bytes) { out.push_bytes(bytes) }
     out
 }
 

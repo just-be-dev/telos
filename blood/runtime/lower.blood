@@ -57,13 +57,7 @@ fn target_code(t: ir.Target) -> u64 {
 /// Lower the checked program `p` into `m` and build its globals.
 pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     let completions: Map<Tail, u8> = Map.new()
-    if p.completion is .Checked(insertions) {
-        for i in insertions {
-            completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8())
-        }
-    } else {
-        fail core.Diagnostic.error(.Runtime, "unsupported", "This program has no checked completions", .None)
-    }
+    for i in p.completion { completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8()) }
     let program = p.program
     check_duplicates(program)?
     let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new() }

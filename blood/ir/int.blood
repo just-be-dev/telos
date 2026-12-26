@@ -23,6 +23,9 @@ pub fn IntLiteral.from_digits(negative: bool, digits: str) -> Option<IntLiteral>
     .Some(IntLiteral { negative: negative && !is_zero, digits: move kept })
 }
 
+/// The literal that `show` writes as `text`.
+pub fn IntLiteral.parse(text: str) -> Option<IntLiteral> { IntLiteral.from_digits(text.starts_with("-"), text.strip_prefix("-") ?? text) }
+
 pub fn IntLiteral.negated(x: IntLiteral) -> IntLiteral {
     IntLiteral { negative: !x.negative && x.digits != "0", digits: x.digits.clone() }
 }

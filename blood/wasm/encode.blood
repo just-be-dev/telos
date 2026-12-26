@@ -121,8 +121,7 @@ fn text_part(j: Json, tag: str, name: str) -> str fails { Malformed } {
 
 fn int_part(j: Json, tag: str, name: str) -> ast.IntLiteral fails { Malformed } {
     let text = text_part(j, tag, name)?
-    let negative = text.starts_with("-")
-    ast.IntLiteral.from_digits(negative, if negative { text[1..text.len()] } else { text }) ?? { fail malformed("$name of ${if tag == "int" { "an" } else { "a" }} $tag value must be decimal digits, got ${quote(text)}") }
+    ast.IntLiteral.parse(text) ?? { fail malformed("$name of ${if tag == "int" { "an" } else { "a" }} $tag value must be decimal digits, got ${quote(text)}") }
 }
 
 /// The host value `j` encodes. The recursion is bounded by the reader's nesting limit.

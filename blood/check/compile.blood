@@ -5,9 +5,7 @@ namespace check
 /// The executable checked program: `program`, as `Verdict.elaborated` gives it, with exactly the checker's
 /// completions (§8.3.2), row decisions (§5.8.1), fixed widths (§2.3.9) and requirement rows.
 pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
-    let insertions: Vec<ir.Insertion> = []
-    for i in report.elaboration.insertions { insertions.push(ir_insertion(i)) }
-    let out = ir.CheckedProgram.new(program.clone(), .Checked(insertions))
+    let out = ir.CheckedProgram.new(program.clone(), [ir_insertion(i) for i in report.elaboration.insertions])
     for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if inferred_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
     out.rows = ir_rows(report.elaboration)
     out.widths = report.elaboration.widths.clone()

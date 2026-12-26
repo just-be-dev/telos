@@ -342,10 +342,7 @@ fn Reader.int(mut r: Reader, number: str) -> embed.HostValue fails { Refused } {
     .Range { first, last: literal_of(last) }
 }
 
-fn literal_of(number: str) -> ast.IntLiteral {
-    let negative = number.starts_with("-")
-    ast.IntLiteral.from_digits(negative, if negative { number[1..] } else { number }) ?? ast.IntLiteral { negative: false, digits: "0" }
-}
+fn literal_of(number: str) -> ast.IntLiteral { ast.IntLiteral.parse(number) ?? ast.IntLiteral { negative: false, digits: "0" } }
 
 fn Reader.float(mut r: Reader, number: str) -> embed.HostValue fails { Refused } {
     let x = std.num.parse_f64(number) ?? std.f64.INFINITY

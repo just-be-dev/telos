@@ -5,7 +5,7 @@ namespace rt
 fn fixed_text(t: ir.FixedInt, op: ir.FixedOp, args: str) -> str {
     let m = Machine.new()
     // The constructors of the prelude.
-    let _ = try load(mut m, ir.CheckedProgram.new(ast.Program { decls: [] }, .Checked([])))
+    let _ = try load(mut m, ir.CheckedProgram.new(ast.Program { decls: [] }, []))
     for a in args.split(" ") {
         let w = int(mut m, a)
         m.args.push(w)

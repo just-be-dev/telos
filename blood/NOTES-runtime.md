@@ -110,11 +110,6 @@ interpreter still does.
   native stack with the nesting of the input. Evaluation, printing and equality do not.
 - A program is limited to 2^24 code words (refused loudly).
 
-## Unported
-
-- `fallible.rs`: programs without the checker's completions. Refused at load:
-  "This program has no checked completions". No artifact is one.
-
 ## Compiler limits met, each run with `blood run a.main`
 
 1. `Shared` is linear.

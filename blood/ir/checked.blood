@@ -5,7 +5,8 @@ namespace ir
 @derive(Eq)
 pub struct CheckedProgram {
     pub program: ast.Program
-    pub completion: Completion
+    /// Exactly these insertions complete its tails, decided by the checker (§8.3.2).
+    pub completion: Vec<Insertion>
     pub rows: Rows
     /// Where the checker found a fixed-width type that the runtime acts on (§2.3.9): an arithmetic
     /// operator whose result must fit the type, by `Expr.anchor` (one not listed is exact `Int` or
@@ -16,7 +17,7 @@ pub struct CheckedProgram {
 }
 
 /// `program` completed as `completion`, with no full-row functions, fixed widths or requirement rows.
-pub fn CheckedProgram.new(move program: ast.Program, move completion: Completion) -> CheckedProgram {
+pub fn CheckedProgram.new(move program: ast.Program, move completion: Vec<Insertion>) -> CheckedProgram {
     CheckedProgram { program: move program, completion: move completion, rows: Rows.new(), widths: Map.new<core.Span, FixedInt>(), requirements: Map.new<str, Vec<str>>() }
 }
 

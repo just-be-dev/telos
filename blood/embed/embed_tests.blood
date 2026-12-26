@@ -376,8 +376,6 @@ test "an entry's contract, and what a host may grant" {
 test "a program that is no checked artifact does not load" {
     let raw = try Program.load(std.bytes.of_str("not an artifact"))
     assert raw is .Err(e) && e is .Artifact(_)
-    let inferred = try Program.from_checked(ir.CheckedProgram.new(ast.Program { decls: [] }, .Inferred))
-    assert inferred is .Err(e) && e is .Unchecked
 }
 
 test "deeply nested values cross without native recursion" {

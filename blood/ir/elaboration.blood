@@ -54,12 +54,3 @@ pub struct Rows {
 pub fn Rows.new() -> Rows {
     Rows { functions: Set.new<str>(), evidence: Map.new<core.Span, RowArg>(), tails: Set.new<core.Span>() }
 }
-
-/// How the runtime completes the tails of a program.
-@derive(Eq)
-pub enum Completion {
-    /// Exactly these insertions, decided by the checker (§8.3.2).
-    Checked(Vec<Insertion>)
-    /// No checker decided: the runtime wraps by the TypeScript reference's run-time rule.
-    Inferred
-}
