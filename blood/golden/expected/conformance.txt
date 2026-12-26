@@ -5544,6 +5544,53 @@ check: rejected
   require_user: fn(Int) -> Result<String, NotFound | Unavailable>
 signatures c2c68341b3b7
 format same
+=== conformance/extensions/cases/rows/other-keys-required.telos
+parse c6bdf3e6eaa6 e83b19f99225
+check: rejected
+:13:5: error[requirements]: pure needs Reads, which its signature doesn't list
+  Holding: Holding('a) for Reads
+  holding: fn('a, fn() -> 'b) -> 'b
+  pure: fn() -> (Int, String)
+signatures e00170c54ffc
+format same
+=== conformance/extensions/cases/rows/other-keys.telos
+parse b0dcadd2f2a5 7aa2062d3548
+check: verified
+  Brackets: Brackets for Shows
+  Holding: Holding('a) for Reads
+  either_order: fn() -> ((Int, String), (Int, String))
+  holding: fn('a, fn() -> 'b) -> 'b
+  later: fn('a, Int, fn() -> 'b) -> 'b
+  named: fn() -> (Int, String)
+  nearest: fn() -> (Int, String)
+  nested: fn() -> (Bool, String, Int)
+  other_effect: fn() -> String
+  recursive: fn() -> (Int, String)
+signatures e3746157de5d
+format same
+artifact v5 4889 19b32f892519
+contract 42d2ee9cd2f1
+bindings refused e7bf759725e0 91d6754cc193
+> {"call":"either_order","args":[]}
+< {"tuple":[{"tuple":[{"int":"1"},{"string":"a"}]},{"tuple":[{"int":"2"},{"string":"b"}]}]} ((1, \"a\"), (2, \"b\"))
+> {"call":"named","args":[],"grant":["Reads"]}
+< {"suspended":{"args":[],"effect":"Reads","op":"Get"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Reads","op":"Get"}}
+> {"resume":{"int":"2"}}
+< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+> {"call":"named","args":[],"grant":["Reads"]}
+< {"suspended":{"args":[],"effect":"Reads","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"nearest","args":[]}
+< {"tuple":[{"int":"2"},{"string":"a"}]} (2, \"a\")
+> {"call":"nested","args":[]}
+< {"tuple":[{"bool":true},{"string":"a"},{"int":"1"}]} (true, \"a\", 1)
+> {"call":"other_effect","args":[]}
+< {"string":"<1>"} \"<1>\"
+> {"call":"recursive","args":[]}
+< {"tuple":[{"int":"1"},{"string":"a"}]} (1, \"a\")
 === conformance/extensions/cases/rows/spreads.telos
 parse 7b5a6c01de5a 86508acca2b8
 check: verified

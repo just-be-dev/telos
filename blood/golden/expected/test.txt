@@ -1773,7 +1773,7 @@ bindings 56120cb36c3d e00398ab283a 278c643c9c1d
 > {"call":"test_same_names","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"ok":{"int":"3"}},{"int":"1"},{"int":"500"}]} (Some(2), Ok(3), 1, 500)
 === test/std/inbox.telos
-parse 8808bf17d21c
+parse 657a09d1793f
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1781,8 +1781,10 @@ check: verified
   inbox.ask: fn(fn(Resolver<'a>) -> 'b) -> Result<'a, Abandoned>
   ask_and_leave: fn() -> Result<'a, Abandoned | Late>
   forgetful: fn(inbox.Inbox<Forgetful>) -> ()
-  impl Iterate#6994: impl Iterate#6994 for Iterate
+  impl Iterate#8049: impl Iterate#8049 for Iterate
   job_queue: fn(inbox.Inbox<JobMsg>) -> ()
+  lines: fn(inbox.Inbox<Line>) -> ()
+  notes: fn(inbox.Inbox<Note>) -> ()
   inbox.receive: fn() -> 'a?
   inbox.send: fn('a) -> ()
   inbox.serve: fn(fn(inbox.Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
@@ -1791,11 +1793,12 @@ check: verified
   test_forgotten: fn() -> Result<(Result<(Int?, Int?, Result<Int, Abandoned>), Never>, Result<Int, Abandoned>), Never>
   test_jobs: fn() -> Result<(Result<String, Abandoned>, Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>), Never>
   test_the_next_caller: fn() -> Result<Result<(Result<'a, Abandoned | Late>, Result<String, Abandoned>, Result<Int, Abandoned>), Abandoned>, Never>
-signatures c8113169dc45
+  test_two_actors: fn() -> Result<Result<(Result<Int, Abandoned>, Result<Int, Abandoned>), Never>, Never>
+signatures 87cb929173ef
 format same
-artifact v5 10090 f1f72fac4595
-contract 88055bc5f820
-bindings refused dfdfb8edcde0 refused
+artifact v5 12943 0f94f3ca451d
+contract fbc076ae1018
+bindings refused 3c26544ba3eb refused
 > {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
 < {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
 > {"resume":"unit"}

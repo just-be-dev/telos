@@ -1,0 +1,16 @@
+effect Reads<T> =
+    | Get -> T
+
+impl Holding<T>(value: T) for Reads<T> {
+    Get => value
+}
+
+fn holding<T, A, R>(value: T, body: fn() -> A requires { Reads<T>, R }) -> A requires R {
+    body() given Holding(value)
+}
+
+fn pure() requires {} {
+    holding(1, fn {
+        (Reads<Int>.Get, Reads<String>.Get)
+    })
+}

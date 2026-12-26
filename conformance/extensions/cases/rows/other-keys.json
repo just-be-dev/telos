@@ -1,0 +1,110 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A row variable beside a listed instance takes the other instances, also of the same effect",
+  "source": "other-keys.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.8"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "three keys, each from its own call",
+      "mode": "call",
+      "entry": "nested",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "bool": true
+            },
+            {
+              "string": "a"
+            },
+            {
+              "int": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the nearest call with the key answers",
+      "mode": "call",
+      "entry": "nearest",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "2"
+            },
+            {
+              "string": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "another generic effect",
+      "mode": "call",
+      "entry": "other_effect",
+      "args": [],
+      "expect": {
+        "value": {
+          "string": "<1>"
+        }
+      }
+    },
+    {
+      "name": "the order of the calls and of the clause can differ",
+      "mode": "call",
+      "entry": "either_order",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "a"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "2"
+                },
+                {
+                  "string": "b"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "through a function that calls itself",
+      "mode": "call",
+      "entry": "recursive",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "string": "a"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
