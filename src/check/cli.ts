@@ -19,16 +19,6 @@ import { moduleFailed, type SyncModuleLoader } from "../wasm/modules.ts";
 const USAGE = "usage: telos-check [--types] [--allow-incomplete] FILE.telos...";
 const FLAGS = new Set(["--types", "--allow-incomplete"]);
 
-type Status = "verified" | "incomplete" | "rejected";
-
-interface Outcome {
-  readonly file: string;
-  readonly status: Status;
-}
-
-const asStatus = (status: string): Status =>
-  status === "verified" || status === "incomplete" ? status : "rejected";
-
 /** Print a line, with signs for the characters of a file or its name that a terminal obeys (as `core.visible` in blood/core). */
 const say = (line: string) =>
   console.log(
@@ -90,13 +80,12 @@ const checkFile = (file: string, showTypes: boolean) =>
     for (const d of report.diagnostics) say(WasmCheck.formatDiagnostic(d, d.origin ?? file));
     if (showTypes)
       for (const [declared, type] of Object.entries(report.types)) say(`  ${declared}: ${type}`);
-    const status = asStatus(report.status);
-    say(`${file}: ${status}`);
-    return { file, status };
+    say(`${file}: ${report.status}`);
+    return report.status;
   }).pipe(
     Effect.catchTag("ReadError", (e) => {
       say(`${e.file}: error[read]: ${e.reason}`);
-      return Effect.succeed<Outcome>({ file: e.file, status: "rejected" });
+      return Effect.succeed("rejected");
     }),
   );
 
@@ -109,12 +98,10 @@ export const main = (argv: ReadonlyArray<string>) =>
       console.error(USAGE);
       return 64;
     }
-    const outcomes: Array<Outcome> = [];
-    for (const file of files) outcomes.push(yield* checkFile(file, flags.has("--types")));
-    if (outcomes.some((o) => o.status === "rejected")) return 1;
-    if (outcomes.some((o) => o.status === "incomplete") && !flags.has("--allow-incomplete"))
-      return 2;
-    return 0;
+    const statuses: Array<string> = [];
+    for (const file of files) statuses.push(yield* checkFile(file, flags.has("--types")));
+    if (statuses.includes("rejected")) return 1;
+    return statuses.includes("incomplete") && !flags.has("--allow-incomplete") ? 2 : 0;
   }).pipe(Effect.provide(WasmCheck.layerDefault), Effect.orDie);
 
 if (import.meta.main) {
