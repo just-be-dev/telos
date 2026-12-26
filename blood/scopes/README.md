@@ -14,7 +14,7 @@ of one flat scope.
 ## What is checked
 
 The programs are straight lines of steps (`language.blood`): ask the host, fail, fork, join, open a scope or a `boundary`, leave it with
-`exit`, hold a resource with `bracket`, start an actor, call it.
+`exit`, hold a resource with `bracket`, start an actor, call it, or make a request that a child task resumes.
 
 After each act of the host, the real run has to show what `meaning.blood` predicts from §7 to §9.4 and §9.7: which task asks what and in which order, what waits,
 what is taken back, how the run ends, and which failures it reports beside the result. The host can:
@@ -46,17 +46,21 @@ The laws are also checked on runs in the smallest steps that are interrupted aft
 | a scope inside a resource, a release or another scope | 416 | 30,751 | 27,943 |
 | children that call an actor | 348 | 11,748 | 25,903 |
 | acquires of all kinds: with steps, failures, tasks, joins, calls or an `exit` in them | 124 | 11,271 | 8,710 |
+| a request in a scope, an acquire, a release or an actor, whose clause asks the host and then has a child resume it | 236 | 9,260 | 17,584 |
 
-`blood test` runs the first three rows whole, also with two acts at a time, and a 512th part of the last five for each of its 8 seeds,
+`blood test` runs the first three rows whole, also with two acts at a time, and a 512th part of the next five for each of its 8 seeds,
 without two acts at a time (231,649 runs in all parts). Seeds 0 to 511 cover those five rows, and 512 to 1023 run them again with two acts
-at a time:
+at a time. Its 8 seeds run the last row whole, and seeds 8 to 15 do that with two acts at a time (61,363 runs):
 
     BLOOD_TEST_TIMEOUT_MS=600000 blood test scopes -k "cleanup, nested" --seeds 0:1024 --release
     blood test scopes -k "interrupted anywhere" --seeds 0:512 --release
     BLOOD_TEST_TIMEOUT_MS=600000 blood test scopes -k "random programs" --seeds 0:1600 --release
+    blood test scopes -k "a continuation that a child resumes" --seeds 0:16 --release
+    blood test scopes -k "hand on continuations" --seeds 0:800 --release
 
-These passed on 24 December 2026. The first takes about half an hour of one core, the others a few minutes. The last one draws 8,000 random
-programs of up to 16 steps, four of which ask, and tries every order for each. `blood test` draws 40.
+The first two passed on 24 December 2026, the others on 26 December. The first takes about half an hour of one core, the others a few minutes. The
+third draws 8,000 random programs of up to 16 steps, four of which ask, and tries every order for each. The last one draws as many in
+which a child can resume a request, and interrupts them too. `blood test` draws 40 and 80.
 
 ## Not tried
 
@@ -67,6 +71,8 @@ programs of up to 16 steps, four of which ask, and tries every order for each. `
   `embed/bracket_tests.blood` has a test for.
 - Joining in a release a task that was forked outside it.
 - An actor whose setup or clause fails.
+- A request in a release that a child resumes, in the random programs. When the release belongs to a continuation that was dropped, the
+  child can't go where its end leads: "A control transfer left a forked task".
 
 ## Found
 
@@ -77,8 +83,10 @@ programs of up to 16 steps, four of which ask, and tries every order for each. `
 - An acquire could be cancelled. When its answer and the cancel, or a sibling's failure, arrived together, the resource was never released.
   An acquire of two steps lost what its first step got. §9.7 settles it: an acquire that began finishes, and is then released.
 - A cancel that waited for a release was forgotten when the release left through an `exit`, and the run went on.
+- A child that resumed a request from inside a scope couldn't close it, and the run ended with an internal error.
+- A cancel that waited for an acquire was forgotten when a child of the clause resumed that acquire, and the run went on.
 
-All six are fixed, with tests in `embed/`.
+All eight are fixed, with tests in `embed/` or, for the last two, here.
 
 ## Open
 

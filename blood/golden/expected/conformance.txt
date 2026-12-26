@@ -1505,14 +1505,18 @@ bindings 2a9c1c567f3f 71beadfe52ee 81f6462c8c6a
 > {"call":"stateless","args":[]}
 < {"int":"14"} 14
 === conformance/extensions/cases/concurrency/resume-across-scopes.telos
-parse 4800aafd3359 0d8d67f13825
+parse 5a025bbcf131 18026a4827bc
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
   AfterFailure: AfterFailure for Quiz
   Dropped: Dropped for Quiz
   FromZero: FromZero for Counter
+  InChild: InChild for Quiz
   InScope: InScope for Quiz
+  Onward: Onward for Quiz
+  RelayInChild: RelayInChild for Relay
+  actor_in_child: fn() -> Int
   actor_in_scope: fn() -> Int
   asked_beside_a_child: fn() -> Int
   asked_in_actor: fn() -> Int
@@ -1521,15 +1525,22 @@ check: verified
   dropped_scope: fn() -> Int
   failed_beside: fn() -> Int
   fork_after: fn() -> Int
+  fork_from_child: fn() -> Int
   fork_into_resumed: fn() -> Int
+  held_by_a_clause: fn() -> Int
   join_beside_held_failure: fn() -> Int
+  named: fn() -> Int
+  named_from_child: fn() -> Int
+  scope_in_child: fn() -> Int
   scope_in_scope: fn() -> Int
   wrong: fn() -> Result<Int, Wrong>
-signatures 4f1c4e91015a
+signatures e3360224dd9c
 format same
-artifact v5 4585 925816d7d49b
-contract b39603807837
-bindings b396b93e7073 1e2841faeafe 6fbd5aaf20f9
+artifact v5 6424 47f86c8e6d48
+contract b523605e78d8
+bindings c1f9fe91f1f8 2685d48ef896 0151554f17bb
+> {"call":"actor_in_child","args":[]}
+< {"int":"22"} 22
 > {"call":"actor_in_scope","args":[]}
 < {"int":"22"} 22
 > {"call":"asked_beside_a_child","args":[],"grant":["Quiz"]}
@@ -1560,6 +1571,14 @@ bindings b396b93e7073 1e2841faeafe 6fbd5aaf20f9
 < {"int":"5"} 5
 > {"call":"dropped_scope","args":[]}
 < {"int":"5"} 5
+> {"call":"failed_beside","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"int":"100"} 100
+> {"call":"failed_beside","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
 > {"call":"fork_after","args":[],"grant":["Quiz"]}
 < {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
 > {"resume":{"int":"0"}}
@@ -1568,8 +1587,28 @@ bindings b396b93e7073 1e2841faeafe 6fbd5aaf20f9
 < {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
 > {"cancel":true}
 < {"cancelled":true}
+> {"call":"fork_from_child","args":[]}
+< {"int":"200"} 200
 > {"call":"fork_into_resumed","args":[]}
 < {"int":"200"} 200
+> {"call":"held_by_a_clause","args":[]}
+< {"int":"12"} 12
+> {"call":"join_beside_held_failure","args":[]}
+< {"int":"101"} 101
+> {"call":"named","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"int":"2"} 2
+> {"call":"named","args":[],"grant":["Quiz"]}
+< {"suspended":{"args":[],"effect":"Quiz","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"named_from_child","args":[]}
+< {"int":"84"} 84
+> {"call":"scope_in_child","args":[]}
+< {"int":"22"} 22
 > {"call":"scope_in_scope","args":[]}
 < {"int":"22"} 22
 > {"call":"wrong","args":[]}

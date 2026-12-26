@@ -3,7 +3,7 @@
   "title": "A continuation takes its task scopes and actors along",
   "source": "resume-across-scopes.telos",
   "tier": "normative",
-  "spec": ["§7", "§9"],
+  "spec": ["§6.4.2", "§7", "§9"],
   "load": "ok",
   "runs": [
     {
@@ -69,6 +69,61 @@
       "expect": {
         "value": {
           "int": "5"
+        }
+      }
+    },
+    {
+      "name": "a child of the clause resumes inside a scope",
+      "mode": "call",
+      "entry": "scope_in_child",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "22"
+        }
+      }
+    },
+    {
+      "name": "a child of the clause resumes inside an actor",
+      "mode": "call",
+      "entry": "actor_in_child",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "22"
+        }
+      }
+    },
+    {
+      "name": "the child forks into the scope that it took over",
+      "mode": "call",
+      "entry": "fork_from_child",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "200"
+        }
+      }
+    },
+    {
+      "name": "the child uses that scope by its name, and passes it on",
+      "mode": "call",
+      "entry": "named_from_child",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "84"
+        }
+      }
+    },
+    {
+      "name": "the child takes over what a clause in the continuation holds",
+      "mode": "call",
+      "entry": "held_by_a_clause",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "12"
         }
       }
     }

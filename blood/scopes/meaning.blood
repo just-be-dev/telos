@@ -67,6 +67,9 @@ enum Kind {
     Release(Way)
     /// The body of actor `i`.
     Serve(u64)
+    Given
+    /// The clause of a `Given`, with the continuation until its child resumes that.
+    Clause(Vec<Frame>)
 }
 
 @derive(Eq, Copy)
@@ -119,6 +122,8 @@ struct Run {
 }
 
 const NOWHERE: u64 = 0xFFFF
+/// The fork that `Pass(n)` makes is this and `n`.
+const CLAUSE: u64 = 0x1_0000
 
 fn begin(p: Program) -> Run {
     let r = Run { tasks: [], scopes: [], actors: [], of_fork: Map.new(), ready: [], seen: nothing_seen(), gone: [], causes: [] }
@@ -132,9 +137,13 @@ fn Run.new_task(mut r: Run, path: str, scope: u64, steps: Vec<Do>) {
     r.tasks.push(Task { path: path.clone(), scope, forks: 0, frames: [Frame { kind: .Task, steps: steps.clone(), at: 0 }], way: .On, place: .Ready, stop: false, now: false, stopping: false, desk: NOWHERE, owns: NOWHERE })
 }
 
-fn Run.in_release(r: Run, t: u64) -> bool { r.tasks[t].frames.any({ f => f.kind is .Release(_) }) }
+fn Run.in_release(r: Run, t: u64) -> bool { releases(r.tasks[t].frames) }
 
-fn Run.in_acquire(r: Run, t: u64) -> bool { r.tasks[t].frames.any({ f => f.kind is .Acquire { .. } }) }
+fn releases(fs: Vec<Frame>) -> bool { fs.any({ f => match f.kind { .Release(_) => true, .Clause(k) => releases(k), _ => false } }) }
+
+fn Run.in_acquire(r: Run, t: u64) -> bool { acquires(r.tasks[t].frames) }
+
+fn acquires(fs: Vec<Frame>) -> bool { fs.any({ f => match f.kind { .Acquire { .. } => true, .Clause(k) => acquires(k), _ => false } }) }
 
 /// Neither is interrupted: a task that began one finishes it first.
 fn Run.finishes(r: Run, t: u64) -> bool { r.in_acquire(t) || r.in_release(t) }
@@ -144,8 +153,12 @@ fn Run.must_finish(r: Run, t: u64) -> bool { r.finishes(t) || r.forked_to_finish
 
 fn Run.forked_to_finish(r: Run, t: u64) -> bool {
     let s = r.tasks[t].scope
-    s != NOWHERE && (r.scopes[s].masked || r.forked_to_finish(r.scopes[s].owner))
+    s != NOWHERE && (r.spares(s) || r.forked_to_finish(r.scopes[s].owner))
 }
+
+/// Whether a cancellation of its owner leaves the children of `s` alone for now: an acquire or a release that isn't over opened it, or
+/// its child is an actor's owner.
+fn Run.spares(r: Run, s: u64) -> bool { r.actors.any({ a => a.scope == s }) || r.scopes[s].masked && r.finishes(r.scopes[s].owner) }
 
 /// Tasks that one event wakes go on in the order they were made (§9.3).
 fn Run.wake(mut r: Run, move woken: Vec<u64>) {
@@ -176,7 +189,7 @@ fn Run.halt(mut r: Run, t: u64, now: bool, mut woken: Vec<u64>) {
         }
         if !(r.tasks[t].place is .Ready) && !woken.contains(t) { woken.push(t) }
     }
-    for s in 0..r.scopes.len() { if r.scopes[s].owner == t && !r.scopes[s].masked { for c in r.scopes[s].children.clone() { r.stop(c, mut woken) } } }
+    for s in 0..r.scopes.len() { if r.scopes[s].owner == t && !r.spares(s) { for c in r.scopes[s].children.clone() { r.stop(c, mut woken) } } }
 }
 
 fn Run.answer(mut r: Run, n: u64) {
@@ -223,7 +236,9 @@ fn Run.turn(mut r: Run, t: u64) {
         }
         let .Some(f) = (try r.tasks[t].frames.pop()).ok() else { return }
         match f.kind {
-            .Task => {}
+            .Task | .Given => {}
+            // Whoever holds a continuation that nobody resumed cleans it up (§7).
+            .Clause(k) => r.tasks[t].frames.append_move(k)
             .Boundary => if r.tasks[t].way == Way.Leave { r.tasks[t].way = .On }
             .Scope(s) => {
                 if r.tasks[t].way == Way.End(s) { r.tasks[t].way = .On }
@@ -305,11 +320,39 @@ fn Run.does(mut r: Run, t: u64, s: Do) -> bool {
             r.enter(t, .Scope(r.scopes.len() - 1), b)
         }
         .Boundary(b) => r.enter(t, .Boundary, b)
+        .Given(b) => r.enter(t, .Given, b)
+        .Pass(n) => {
+            // The clause takes the continuation, makes its request and has a child resume it.
+            let k: Vec<Frame> = []
+            loop {
+                let .Some(f) = (try r.tasks[t].frames.pop()).ok() else { break }
+                let last = f.kind is .Given
+                k.push(move f)
+                if last { break }
+            }
+            k.reverse()
+            r.enter(t, .Clause(move k), [.Ask(n), .Scope([.Fork(CLAUSE + n, [.Resume(t)]), .Join(CLAUSE + n)])])
+        }
+        .Resume(from) => {
+            // What is open in the continuation is this task's from now on (§6.4.2, §7).
+            let i = r.tasks[from].frames.len() - 2
+            let k: Vec<Frame> = []
+            if std.mem.replace(mut r.tasks[from].frames[i].kind, .Clause([])) is .Clause(held) { k = held }
+            for f in k { if f.kind is .Scope(s) { r.scopes[s].owner = t } else if f.kind is .Serve(a) { r.scopes[r.actors[a].scope].owner = t } }
+            r.tasks[t].frames.append_move(k)
+            // A cancellation that waited for an acquire in it starts now, and gets here from there.
+            if r.tasks[from].stop && !r.finishes(from) {
+                r.tasks[from].stop = false
+                let woken: Vec<u64> = []
+                r.stop(from, mut woken)
+                r.wake(move woken)
+            }
+        }
         .Serve(b) => {
             // The owner has a scope of its own. A cancellation of this task gets there once the body is left.
             let a = r.actors.len()
             r.actors.push(Actor { owner: r.tasks.len(), scope: r.scopes.len(), calls: [], serves: .None, next: .None, leaves: false })
-            r.scopes.push(Scope { owner: t, children: [r.tasks.len()], failures: [], masked: true })
+            r.scopes.push(Scope { owner: t, children: [r.tasks.len()], failures: [], masked: false })
             r.new_child(t, r.scopes.len() - 1, [])
             r.tasks[r.tasks.len() - 1].owns = a
             r.enter(t, .Serve(a), b)

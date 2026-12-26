@@ -368,8 +368,9 @@ fn cancel_tasks(mut m: Machine, w: HostWait, failed: bool) -> bool {
     if masks(m, m.sched.tasks[w.task].fiber.k) { return false }
     let s = m.sched.tasks[w.task].scope
     while s != NO_TASK {
-        if m.sched.scopes[s].masked { return false }
-        s = m.sched.tasks[m.sched.scopes[s].owner].scope
+        let owner = m.sched.scopes[s].owner
+        if m.sched.scopes[s].actor || (m.sched.scopes[s].masked && masks(m, m.sched.tasks[owner].fiber.k)) { return false }
+        s = m.sched.tasks[owner].scope
     }
     true
 }
