@@ -500,15 +500,19 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     for s in p.opaque { c.opaque.insert(s.name.clone(), s.home) }
     if c.library.contains(syntax.REVERSED) { c.opaque.insert(syntax.REVERSED.clone(), core.Span.new(0, 0)) }
     c.main = p.main
+    c.made = p.made.clone()
     c.infer_kinds(p)
     c.declare(p)
     c.check_requires(p)
+    c.check_actor_data()
     c.collect_canonicals(p)
     c.check_groups(p)
     c.validate_provisions()
     c.check_unnamed_actors()
     c.report_consequential()
     let types: Vec<DeclType> = []
+    // What stands for an actor has a signature, which says what a host has to give, and is no declaration of the program's.
+    let made: Vec<str> = []
     let signatures: Map<str, Signature> = Map.new()
     let has_error = Status.of(c.diags) == Status.Rejected
     for n in c.order.clone() {
@@ -516,8 +520,12 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         if n.starts_with("#members:") || c.library.contains(n) || n.starts_with(syntax.STANDARD_ITERATE) { continue }
         let .Some(g) = c.decls.lookup(n) else { continue }
         let .Some(scheme) = c.globals.lookup(n) else { continue }
+        if p.maker(p.decls[g.index].span()).is_some() || n.contains(syntax.HELD) {
+            made.push(n.clone())
+            continue
+        }
         if c.store.has_unknown(scheme.ty) && !has_error { c.incomplete("The type of $n is only partly known", p.decls[g.index].span()) }
-        types.push(DeclType { name: n.clone(), ty: c.fmt(scheme.ty) })
+        types.push(DeclType { name: n.clone(), ty: c.fmt(scheme.ty).replace(syntax.ACTOR_REF, "") })
     }
     // Hosts list the signatures in this order.
     types.sort_by { a, b => a.name.cmp(b.name) }
@@ -526,6 +534,11 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         let .Some(scheme) = c.globals.lookup(t.name) else { continue }
         signatures.insert(t.name.clone(), c.signature_data(p.decls[g.index], scheme.ty))
         t.name = core.written_name(t.name)
+    }
+    for n in made {
+        let .Some(g) = c.decls.lookup(n) else { continue }
+        let .Some(scheme) = c.globals.lookup(n) else { continue }
+        signatures.insert(n.clone(), c.signature_data(p.decls[g.index], scheme.ty))
     }
     types.sort_by { a, b => a.name.cmp(b.name) }
     let interfaces = c.export_interfaces(p)
@@ -546,6 +559,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         found.push(move o)
     }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
+    if !p.made.is_empty() { found = about_actors(p, found) }
     let diagnostics = sort_diagnostics(spoken_findings(found))
     let elaboration = c.elaboration()
     elaboration.canonical = c.canonical_wraps.clone()
@@ -556,5 +570,5 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.projections = move projections
     elaboration.modules = std.mem.replace(mut c.wanted_modules, [])
     elaboration.sort()
-    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone(), sends: c.sends.clone() }
 }

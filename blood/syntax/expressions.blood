@@ -294,10 +294,13 @@ pub fn Parser.expression(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     p.enter()?
     let start = p.start()
     let left = p.selection()?
-    if p.pipe_operator().is_some() || p.is_kw(.Given) { left = p.expression_tail(start, move left)? }
+    if p.pipe_operator().is_some() || p.at_given() { left = p.expression_tail(start, move left)? }
     p.depth -= 1
     left
 }
+
+/// Whether a `given` goes on with the expression before it.
+fn Parser.at_given(p: Parser) -> bool { p.is_kw(.Given) && !(p.header == Header.Actor && p.peek().newline_before) }
 
 /// The pipes and `given`s after the first operand of an expression.
 fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
@@ -310,7 +313,7 @@ fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> as
         let stage = p.binary(0)?
         left = p.lower_pipe(op, op_span, move left, move stage)?
     }
-    if p.is_kw(.Given) {
+    if p.at_given() {
         p.enter()?
         wraps += 1
         let with_span = p.next().span
@@ -323,7 +326,7 @@ fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> as
         }
         let installed = ast.With { body: move left, implementation: move implementation, alias: move alias, with_span, only: .None }
         left = ast.Expr { kind: .With(Box.new(move installed)), span: p.span_from(start) }
-        if p.is_kw(.Given) { fail p.error_here("Use given { a, b } to combine implementations, or parentheses for nested installations") }
+        if p.at_given() { fail p.error_here("Use given { a, b } to combine implementations, or parentheses for nested installations") }
     }
     p.depth -= wraps
     left
@@ -630,7 +633,7 @@ fn Parser.named_callee(p: Parser, expr: ast.Expr) -> bool { (expr.kind is .Var(_
 
 /// A `{` on the line of a name, member or call's `)`, outside the header of a `while`, `for` or
 /// `match`: a trailing closure (spec §3.1.1).
-fn Parser.at_trailing_closure(p: Parser) -> bool { p.header == Header.Open && (p.is_sym(.LBrace) || p.is_kw(.Fn)) && !p.peek().newline_before }
+fn Parser.at_trailing_closure(p: Parser) -> bool { (p.header == Header.Open || p.header == Header.Actor) && (p.is_sym(.LBrace) || p.is_kw(.Fn)) && !p.peek().newline_before }
 
 /// Only a top-level arrow starts the body. Arrows inside a match, a record or another closure
 /// belong to that nested expression.

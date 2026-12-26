@@ -78,6 +78,21 @@ test "a machine and its inline effect are one definition" {
     }
 }
 
+test "an actor is one definition, and lives as long as the input that gives it" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        let count = "actor Count(name: String) {\n    message = | Add(n: Int) | Sum -> Int\n\n    state: Int = 0\n    Add(n) => {\n        state += n * TIMES\n    }\n    Sum => state\n}"
+        let ask = "{\n    Count(\"a\").Add(2)\n    Count(\"a\").Sum\n} given Count"
+        assert value(mut s, count.replace("TIMES", "1")) == "defined Count"
+        assert value(mut s, ask) == "2 : Int"
+        assert value(mut s, ask) == "2 : Int"
+        assert value(mut s, count.replace("TIMES", "3")) == "defined Count"
+        assert value(mut s, ask) == "6 : Int"
+        assert value(mut s, "Count(\"b\")") == "Count(\"b\") : Count"
+        assert !repl.is_definition("actor(Lamp, f)")
+    }
+}
+
 test "a refused definition leaves the session as it was" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")

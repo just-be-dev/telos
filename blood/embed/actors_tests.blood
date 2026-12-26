@@ -1,0 +1,299 @@
+/// Actors in a program that gives them itself (spec §9.8). Those of a host are in test/actors.test.ts.
+namespace embed
+
+test "each name is an actor of its own, and takes one message after the other" {
+    assert run("""
+actor Room(name: String, floor: Int) {
+    message =
+        | Say(text: String)
+        | History -> String
+
+    state: { lines: List<String> } = { lines: [] }
+
+    Say(text) => {
+        state.lines = [..state.lines, text]
+    }
+    History => "{name} {floor}: {state.lines}"
+}
+
+fn main() {
+    {
+        let lobby = Room("lobby", 1)
+        lobby.Say("a")
+        Room("lobby", 2).Say("b")
+        lobby.Say("c")
+        let Room(name, _) = lobby
+        (lobby.History, Room("lobby", 2).History, name, lobby)
+    } given Room
+}
+""") == "(\"lobby 1: [a, c]\", \"lobby 2: [b]\", \"lobby\", Room(\"lobby\", 1))"
+}
+
+test "an answer can come later, and one that can't come ends the caller unless its type says so" {
+    let queue = """
+actor Jobs {
+    message =
+        | Put(job: String)
+        | Take -> Result<String, Abandoned>
+        | Must -> String
+        | Drop
+
+    mut waiting: List<Resolver<String>> = []
+
+    Put(job) => {
+        for reply in waiting {
+            let _ = reply(job)
+        }
+        waiting = []
+    }
+    Take, reply => {
+        waiting = [..waiting, reply]
+    }
+    Must, reply => {
+        waiting = [..waiting, reply]
+    }
+    Drop => {
+        waiting = []
+    }
+}
+
+"""
+    assert run("${queue}fn main() {\n    Task.scope(fn {\n        let first = Task.Fork(fn { Jobs.Take })\n        let second = Task.Fork(fn { Jobs.Must })\n        let _ = Task.Fork(fn { Jobs.Put(\"a\") })\n        (first.Join, second.Join)\n    }) given Jobs\n}\n") == "Ok((Ok(\"a\"), \"a\"))"
+    assert run("${queue}fn main() {\n    Task.scope(fn {\n        let job = Task.Fork(fn { Jobs.Take })\n        let _ = Task.Fork(fn { Jobs.Drop })\n        job.Join\n    }) given Jobs\n}\n") == "Err(Abandoned)"
+    assert run("${queue}fn main() {\n    Task.scope(fn {\n        let job = Task.Fork(fn { Jobs.Must })\n        let _ = Task.Fork(fn { Jobs.Drop })\n        job.Join\n    }) given Jobs\n}\n").contains("Jobs.Must has no answer: the actor stopped or dropped it before it gave one")
+}
+
+test "an answer's own errors stay beside Abandoned" {
+    let text = """
+error Full
+actor Lot {
+    message =
+        | Park(n: Int) -> Result<Int, Full | Abandoned>
+        | Leave(n: Int) -> Result<Int, Full>
+
+    state: Int = 0
+
+    Park(n) => {
+        state + n > 3 ? Full
+        state += n
+        state
+    }
+    Leave(n) => {
+        state < n ? Full
+        state = state - n
+        state
+    }
+}
+fn main() { (Lot.Park(2), Lot.Park(2), Lot.Leave(3), Lot.Leave(1)) given Lot }
+"""
+    assert run(text) == "(Ok(2), Err(Full), Err(Full), Ok(1))"
+}
+
+test "an actor that stops starts anew" {
+    assert run("""
+actor Count(name: String) {
+    message =
+        | Next -> Int
+        | Reset
+        | Bump(n: Int)
+
+    state: Int = 0
+
+    Next => {
+        state += 1
+        state
+    }
+    Reset => self.Stop
+    Bump(n) => {
+        state += 1
+        n > 0 ? self.Bump(n - 1)
+    }
+}
+fn main() {
+    {
+        let a = Count("a")
+        let first = (a.Next, a.Next)
+        a.Reset
+        let again = a.Next
+        a.Bump(3)
+        (first, again, a.Next, Count("b").Next)
+    } given Count
+}
+""") == "((1, 2), 1, 4, 1)"
+}
+
+test "an actor holds machines, whose names it chooses" {
+    assert run("""
+type Color = Playing | Done
+machine Light {
+    effect =
+        | Press -> Bool
+        | Off
+
+    state =
+        | Dark
+        | Lit(times: Int)
+
+    initial Dark
+
+    Dark, Press => (Lit(1), true)
+    Lit(n), Press => n > 1 ? (Dark, false) ?? (Lit(n + 1), true)
+    _, Off => Dark
+}
+actor House(name: String) {
+    message =
+        | Kitchen -> Bool
+        | Hall -> Bool
+        | Night
+
+    given Light as kitchen
+    given Light as hall
+
+    Kitchen => kitchen.Press
+    Hall => hall.Press
+    Night => {
+        kitchen.Off
+        hall.Off
+    }
+}
+fn main() {
+    {
+        let h = House("h")
+        let before = [h.Kitchen, h.Kitchen, h.Kitchen, h.Hall]
+        h.Night
+        (before, h.Kitchen, Light.Press given Light, Playing)
+    } given House
+}
+""") == "([true, true, false, true], true, true, Playing)"
+}
+
+test "actors talk to each other, and an error leaves the given" {
+    assert run("""
+error Unknown(name: String)
+actor Account(name: String) {
+    message =
+        | Add(n: Int)
+        | Total -> Int
+
+    state: Int = 0
+
+    Add(n) => {
+        state += n
+    }
+    Total => state
+}
+actor Bank {
+    message =
+        | Move(from: String, to: String, n: Int) -> Result<(), Unknown>
+        | Sum(names: List<String>) -> Int
+
+    Move(from, to, n) => {
+        from == "nobody" ? Unknown(from)
+        Account(from).Add(0 - n)
+        Account(to).Add(n)
+    }
+    Sum(names) => {
+        mut sum = 0
+        for name in names {
+            sum += Account(name).Total
+        }
+        sum
+    }
+}
+fn main() {
+    {
+        Bank.Move("a", "b", 3)!
+        let sum = (Account("a").Total, Account("b").Total, Bank.Sum(["a", "b"]))
+        let failed = Bank.Move("nobody", "b", 1)
+        (sum, failed)
+    } given { Account, Bank }
+}
+""") == "Ok(((-3, 3, 0), Err(Unknown(\"nobody\"))))"
+}
+
+test "messages sent at the end are still taken" {
+    assert run("""
+effect Out = | Say(text: String) -> ()
+impl Heard for Out {
+    mut all: List<String> = []
+    Say(text) => {
+        all = [..all, text]
+    }
+    return(value) => (value, all)
+}
+actor Echo(name: String) {
+    message = | Go(n: Int)
+
+    Go(n) => {
+        Out.Say("{name}{n}")
+        n > 0 ? Echo("b").Go(n - 1)
+    }
+}
+fn main() {
+    actor(Kept, fn {
+        Echo("a").Go(2) given Echo
+        Out.All
+    })
+}
+""".replace("effect Out = | Say(text: String) -> ()\nimpl Heard for Out {", "effect Out =\n    | Say(text: String) -> ()\n    | All -> List<String>\nimpl Kept for Out {").replace("    return(value) => (value, all)\n", "    All => all\n")) == "[\"a2\", \"b1\", \"b0\"]"
+}
+
+test "a host runs the actors that nothing gives" {
+    let text = """
+actor Room(name: String) {
+    message =
+        | Say(text: String)
+        | History -> List<String>
+        | Wait -> Result<Int, Abandoned>
+
+    state: List<String> = []
+
+    Say(text) => {
+        state = [..state, text]
+    }
+    History => {
+        Log.Write(name)
+        state
+    }
+    Wait, _ => ()
+}
+actor Log {
+    message = | Write(line: String)
+
+    Write(_) => ()
+}
+"""
+    let hosted = program("$text\nfn main() { Room(\"a\").History }\n")?
+    assert hosted.entries() == ["main"]
+    assert actors_text(hosted.actors()) == "{\"Log\": {\"keyed\": false, \"asks\": [], \"says\": []}, \"Room\": {\"keyed\": true, \"asks\": [\"History\", \"Wait\"], \"says\": [\"Wait\"]}}"
+    assert program("$text\nfn main() { Room(\"a\").History given { Log, Room } }\n")?.actors().is_empty()
+}
+
+test "a program with an actor can have the prelude's names for itself" {
+    let text = """
+type Task = Todo(name: String) | Nothing
+
+error Abandoned
+
+actor Tasks {
+    message =
+        | Add(task: Task)
+        | All -> List<Task>
+
+    state: List<Task> = []
+
+    Add(task) => {
+        state = [..state, task]
+    }
+    All => state
+}
+
+fn main() {
+    {
+        Tasks.Add(Todo("write"))
+        Tasks.All
+    } given Tasks
+}
+"""
+    assert linked(text)?.call("main", [])?.display() == "[Todo(\"write\")]"
+}

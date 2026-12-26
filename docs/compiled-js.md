@@ -28,6 +28,7 @@ import program, { Variant } from "./app.js";
 
 program.functions; // ["area", "main"]
 program.effects; // ["Ask", "Wait"]
+program.actors; // {}, or the actors that the host runs (actors.md)
 program.signature("main"); // { params: [], requirements: ["Ask"] }
 
 await program.run("main", [], {

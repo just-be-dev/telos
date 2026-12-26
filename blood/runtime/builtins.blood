@@ -47,6 +47,8 @@ pub const B_STR_FIND: u64 = 28
 pub const B_STR_SLICE: u64 = 29
 pub const B_STR_SPLIT: u64 = 30
 pub const B_STR_JOIN: u64 = 31
+/// The end of a caller whose actor never answers (syntax/actors.blood): the argument is the message's name.
+pub const B_LOST: u64 = 32
 
 pub fn builtin_name(f: u64) -> str {
     match f & 63 {
@@ -58,7 +60,7 @@ pub fn builtin_name(f: u64) -> str {
         B_CAUSED_BY => "caused_by", B_TASK_SCOPE => "Task.scope", B_TASK_FORK => "Task.Fork"
         B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope", B_RESOLVE => "resolve", B_TASK_DELEGATE => "Task.Delegate"
         B_STR_LENGTH => "String.length", B_STR_FIND => "String.find", B_STR_SLICE => "String.slice"
-        B_STR_SPLIT => "String.split", B_STR_JOIN => "String.join"
+        B_STR_SPLIT => "String.split", B_STR_JOIN => "String.join", B_LOST => "answer"
         B_FIXED => fixed_op(f).name(), _ => "?"
     }
 }
@@ -184,6 +186,7 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
             if !is_int(a) { fail trap(mut m, "type-mismatch", "seconds expects an Int, got ${show_value(m, a)}", site) }
             give(mut m, a)
         }
+        B_LOST => fail trap(mut m, "abandoned", "${text_of(m, a)} has no answer: the actor stopped or dropped it before it gave one", site)
         B_TASK_SCOPE => task_scope(mut m, a, site)?
         B_TASK_FORK => task_fork(mut m, f >> 14, a, site)?
         B_RESOLVE => resolve_delegated(mut m, f >> 14, a, site)?

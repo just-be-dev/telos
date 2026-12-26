@@ -59,9 +59,10 @@ export type Value = bigint | boolean | string | Unit | Tuple | Variant | Foreign
 /**
  * A declaration's name as its module wrote it: a module graph links the names of
  * imported modules' declarations as `name@module` (an error `NotFound@util/store`),
- * and values print without the suffix, as the runtime prints them.
+ * and values print without the suffix, as the runtime prints them. What makes an
+ * actor's name is `Room#new`.
  */
 export const sourceName = (name: string): string => {
-  const at = name.indexOf("@");
+  const at = name.search(/(?<!^)[@#]/);
   return at < 0 ? name : name.slice(0, at);
 };

@@ -17,6 +17,7 @@ import {
   RangeValue,
   RecordValue,
   TelosWasmError,
+  type ActorInfo,
   type Engine,
   type JsonFailure,
   type JsonValue,
@@ -27,6 +28,8 @@ import {
 export interface CompiledProgram {
   readonly effects: ReadonlyArray<string>;
   readonly functions: ReadonlyArray<string>;
+  /** What a host has to know to run the program's actors. */
+  readonly actors: Readonly<Record<string, ActorInfo>>;
   /** SHA-256 of the artifact that `telos compile` writes for the program, in hex. */
   readonly artifact: string;
   /** Make values of the host's classes. */
@@ -85,6 +88,7 @@ export function compiled(module: CompiledModule): Program {
   return new Program(new CompiledEngine(program), 1, {
     effects: program.effects,
     functions: program.functions,
+    actors: program.actors,
     diagnostics: [],
   });
 }

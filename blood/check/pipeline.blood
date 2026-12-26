@@ -8,6 +8,7 @@ struct CheckerRun {
     members: MemberExpansion
     /// The results that need a derived implementation.
     results: Vec<ResultNeed>
+    sends: Map<core.Span, Send>
 }
 
 /// A desugared program checked to a fixed point.
@@ -44,15 +45,24 @@ pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
 pub fn verify(written: ast.Program) -> Verdict {
     let linked = written.clone()
     let meant = modules.prelude_names(written)
+    let refused = syntax.expand_actors(mut linked)
     syntax.link(mut linked, meant)
-    let v = check_lifted(lift(move linked))
+    let v = check_lifted(refusing(lift(move linked), refused))
     if !v.report.elaboration.modules.is_empty() {
         let again = written.clone()
+        let _ = syntax.expand_actors(mut again)
         syntax.link(mut again, meant)
-        v = with_modules(again, v.report.elaboration.modules)
+        v = with_modules(again, refused, v.report.elaboration.modules)
     }
     keep_places(mut v.report.diagnostics, written.past())
     v
+}
+
+/// `lifted` with what is wrong with its actors.
+fn refusing(move lifted: Lifted, refused: Vec<core.Diagnostic>) -> Lifted {
+    let out = move lifted
+    for d in refused { if d.span is .Some(at) { out.errors.push(LiftError { code: d.code.clone(), message: d.message.clone(), at }) } }
+    out
 }
 
 /// Take the places from `past` on out of `found`: they are in declarations that the library added, which no reader has. An
@@ -70,7 +80,7 @@ fn keep_places(mut found: Vec<core.Diagnostic>, past: u32) {
 }
 
 /// Check `program` with the standard modules `wanted`, which its operators ask and nothing imports.
-fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
+fn with_modules(program: ast.Program, refused: Vec<core.Diagnostic>, wanted: Vec<str>) -> Verdict {
     let all = wanted.clone()
     while true {
         let whole = program.clone()
@@ -81,7 +91,7 @@ fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
                 whole.decls.push(move d)
             }
         }
-        let lifted = lift(move whole)
+        let lifted = refusing(lift(move whole), refused)
         lifted.library.append_move(move names)
         let v = check_lifted(move lifted)
         // The second module can be wanted only once the first is there.
@@ -89,7 +99,7 @@ fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
         for path in v.report.elaboration.modules { if names_add(mut all, path) { more = true } }
         if !more { return v }
     }
-    check_lifted(lift(program.clone()))
+    check_lifted(refusing(lift(program.clone()), refused))
 }
 
 pub const MAX_EXPANSIONS: u64 = 64
@@ -105,6 +115,10 @@ fn check_rows(move lifted: Lifted) -> CheckedRows {
             run.report.status = .Rejected
             let first = out.program.decls[0].name()
             run.report.diagnostics.push(check_error(LiftError { code: PATTERN, message: "Member expansion exceeded its depth limit", at: first.span }))
+        } else if !run.sends.is_empty() && run.report.status != Status.Rejected {
+            send_to_actors(mut out.program, run.sends)
+            depth += 1
+            continue
         } else if out.errors.is_empty() && run.grow(mut out) {
             if out.errors.is_empty() {
                 depth += 1
@@ -140,8 +154,10 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
 
 /// Check a parsed program.
 pub fn check(written: ast.Program) -> CheckReport {
-    let v = check_lifted(lift(written.clone()))
-    if !v.report.elaboration.modules.is_empty() { v = with_modules(written, v.report.elaboration.modules) }
+    let whole = written.clone()
+    let refused = syntax.expand_actors(mut whole)
+    let v = check_lifted(refusing(lift(whole.clone()), refused))
+    if !v.report.elaboration.modules.is_empty() { v = with_modules(whole, refused, v.report.elaboration.modules) }
     keep_places(mut v.report.diagnostics, written.past())
     v.report.clone()
 }

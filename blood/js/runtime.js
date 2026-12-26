@@ -555,11 +555,10 @@ $.ne = (a, b, site) => !equal(a, b, "!=", site);
 
 // --- printing ------------------------------------------------------------------------------------
 
-/** A name as written: without its module and the `#` of a constructor no program can write. */
+/** A name as written: without its module, the `#` of a constructor no program can write and the `#new` of an actor's. */
 function sourceName(name) {
   const from = name.startsWith("#") ? 1 : 0;
-  const to = name.indexOf("@");
-  return name.slice(from, to < from ? undefined : to);
+  return name.slice(from).split(/[@#]/, 1)[0];
 }
 
 /** The shortest digits that read back, always with a fraction or an exponent. */
@@ -1631,6 +1630,7 @@ const $b = {
   fork: new Builtin("fork", "Task.Fork", 1, -1),
   actor: new Builtin("actor", "actor", 2),
   seconds: new Builtin("seconds", "seconds", 1),
+  lost: new Builtin("lost", "answer", 1),
 };
 /** The function `op` of an integer type, as a value. */
 function $fixedFn(type, op, n) {
@@ -1869,6 +1869,14 @@ function builtin(d, f, args, site, capture) {
     //#if $b.caused_by
     case "caused_by":
       return $ret(a);
+    //#end
+    //#if $b.lost
+    case "lost":
+      throw trap(
+        "abandoned",
+        `${a} has no answer: the actor stopped or dropped it before it gave one`,
+        site,
+      );
     //#end
     //#if $b.seconds
     case "seconds":
@@ -2621,7 +2629,12 @@ function ask(d, effect, op, target, args, site, capture) {
 function describe(effect, op, args) {
   return `<op ${effect.name}.${effect.ops[op].name}(${args.map(show).join(", ")})>`;
 }
-const describeDef = (def) => (def.machine ? theMachine(def.name) : theImpl(def.name));
+const describeDef = (def) =>
+  def.name.endsWith("#client")
+    ? `the actor ${def.name.slice(0, -7)}`
+    : def.machine
+      ? theMachine(def.name)
+      : theImpl(def.name);
 
 /** Route a request: to its explicit `target`, else the nearest installation of its effect (or private `slot`), else the host. */
 function dispatch(effect, op, target, args, site, capture, slot) {
@@ -5144,7 +5157,13 @@ class Program {
   }
   /** The functions a host may call. */
   get functions() {
-    return Object.keys(P.entries).sort(textOrder);
+    return Object.keys(P.entries)
+      .filter((name) => !name.includes("#"))
+      .sort(textOrder);
+  }
+  /** What a host has to know to run the program's actors. */
+  get actors() {
+    return P.actors;
   }
   /** SHA-256 of the program's artifact, in hex: what a journal of its runs is tied to. */
   get artifact() {

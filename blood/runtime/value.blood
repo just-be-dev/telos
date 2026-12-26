@@ -287,13 +287,13 @@ pub fn push_json(mut out: str, s: str) {
 
 const HEX: str = "0123456789abcdef"
 
-/// A name as written: without its module (`map@std/iterate`) and the `#` of a prelude
-/// constructor no program can write.
+/// A name as written: without its module (`map@std/iterate`), the `#` of a prelude
+/// constructor no program can write, and the `#new` of an actor's.
 pub fn source_name(name: str) -> str {
     let from: u64 = if name.starts_with("#") { 1 } else { 0 }
-    let to: u64 = name.find("@") ?? name.len()
-    let end: u64 = if to < from { name.len() } else { to }
-    name[from..end].clone()
+    let to = from
+    while to < name.len() && name.byte(to) != '@' && name.byte(to) != '#' { to += 1 }
+    name[from..to].clone()
 }
 
 /// Rust's `{:?}` of an `f64`: the shortest round-trip digits, with a fraction or exponent.

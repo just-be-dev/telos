@@ -150,6 +150,7 @@ fn Analysis.record(mut a: Analysis, w: Workspace, move found: modules.Referenced
         if report.signatures.get_view(id.name) is .Some(s) { a.declare(w, linked, id, linked.source_names(interface(written, s), .None)) } else {
             match d {
                 .Effect(_) => a.declare(w, linked, id, "effect $written")
+                .Actor(_) => a.declare(w, linked, id, "actor $written")
                 .Error(_) | .ErrorSet(_) => a.declare(w, linked, id, "error $written")
                 _ => {}
             }
@@ -164,7 +165,7 @@ fn last_name(linked: str) -> str {
 }
 
 fn interface(written: str, s: check.Signature) -> str {
-    let text = "$written: ${s.ty}"
+    let text = "$written: ${check.spoken(s.ty)}"
     if !s.requires_.is_empty() { text.push(" requires { ${std.text.join(s.requires_, ", ")} }") }
     if !s.callback_params.is_empty() { text.push("\nAlso requires the effects of callback arguments.") }
     text

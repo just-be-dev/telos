@@ -99,6 +99,8 @@ fn is_signature(t: syntax.LayoutToken) -> bool { t.text == "requires" || t.text 
 fn always_continues(t: syntax.LayoutToken) -> bool {
     match t.role {
         .Variant | .VariantFirst | .VariantOnly => return true
+        // A machine that an actor holds, not one for the expression above.
+        .Held => return false
         _ => {}
     }
     match t.text {

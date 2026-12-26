@@ -10,7 +10,7 @@ const KEYWORDS =
 const NAME = R`(?!(?:${KEYWORDS})\b)${ID}`;
 // A declaration that starts a line at column 0: where an unclosed head or
 // parameter list gives up.
-const TOP = R`(?=^(?:pub\s+)?(?:opaque\s+)?(?:fn|effect|impl|type|error|machine|import)\b)`;
+const TOP = R`(?=^(?:pub\s+)?(?:opaque\s+)?(?:fn|effect|impl|type|error|machine|actor|import)\b)`;
 
 export const grammar = {
   $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
@@ -31,12 +31,15 @@ export const grammar = {
         { include: "#error-declaration" },
         { include: "#effect-declaration" },
         { include: "#machine-head" },
+        { include: "#actor-head" },
+        { include: "#actor-messages" },
         { include: "#impl-head" },
         { include: "#function-head" },
         { include: "#lambda" },
         { include: "#requires" },
         { include: "#bindings" },
         { include: "#machine-items" },
+        { include: "#actor-items" },
         { include: "#clause-operations" },
         { include: "#keywords" },
         { include: "#numbers" },
@@ -150,6 +153,20 @@ export const grammar = {
       },
       end: R`^(?=[^\s|/])|^(?=\s*(?:state|initial)\b)`,
       name: "meta.effect.telos",
+      patterns: [{ include: "#operations" }],
+    },
+
+    "actor-messages": {
+      comment:
+        "message = | Say(text: String) | History -> List<String> in an actor, up to its state, its other items or its first clause.",
+      begin: R`^\s*(message)\s*(?==(?![=>]))`,
+      beginCaptures: { 1: { name: "storage.type.message.telos" } },
+      end: R`^(?=[^\s|/])|^(?=\s*(?:(?:state|given|mut|let)\b|${UP}.*=>))`,
+      name: "meta.effect.telos",
+      patterns: [{ include: "#operations" }],
+    },
+
+    operations: {
       patterns: [
         { include: "#comment" },
         {
@@ -220,6 +237,18 @@ export const grammar = {
       },
       end: R`(?=[{}])|${TOP}`,
       name: "meta.machine.telos",
+      patterns: [{ include: "#head" }],
+    },
+
+    "actor-head": {
+      comment: "actor is contextual: an item keyword at the start of a line, before a name.",
+      begin: R`(?:^|(?<=\bpub\s))\s*(actor)\s+(${UP})`,
+      beginCaptures: {
+        1: { name: "storage.type.actor.telos" },
+        2: { name: "entity.name.type.actor.telos" },
+      },
+      end: R`(?=[{}])|${TOP}`,
+      name: "meta.actor.telos",
       patterns: [{ include: "#head" }],
     },
 
@@ -368,6 +397,18 @@ export const grammar = {
             4: { name: "entity.name.type.variant.telos" },
           },
         },
+      ],
+    },
+
+    "actor-items": {
+      comment:
+        "state: T = first inside an actor, with the = on the same line, since a field is written the same way, and self before what an actor sends itself.",
+      patterns: [
+        {
+          match: R`^\s*(state)(?=\s*:[^=]*=(?![=>]))`,
+          captures: { 1: { name: "storage.type.state.telos" } },
+        },
+        { match: R`\bself(?=\.[A-Z])`, name: "variable.language.self.telos" },
       ],
     },
 

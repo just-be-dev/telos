@@ -121,7 +121,7 @@ pub fn is_definition(input: str) -> bool {
     if w.len() < 2 { return false }
     let first = w[1].byte(0)
     match w[0] {
-        "effect" | "error" | "type" => first >= 'A' && first <= 'Z'
+        "effect" | "error" | "type" | "actor" => first >= 'A' && first <= 'Z'
         "fn" => is_word(first) && !(first >= '0' && first <= '9')
         "impl" => is_word(first) || first == '<'
         "machine" | "import" | "pub" => is_word(first)
@@ -339,7 +339,7 @@ fn typed(k: telos.front.Checked) -> Typed {
         let name = k.linked.source_names(r, .None)
         shown.push(if args.is_empty() { name } else { "$name<${std.text.join(args, ", ")}>" })
     }
-    Typed { ty: k.linked.source_names(s.result.clone() ?? "?", .None), requires_: check.host_requirements(s), shown }
+    Typed { ty: k.linked.source_names(s.result.clone() ?? "?", .None).replace(syntax.ACTOR_REF, ""), requires_: check.host_requirements(s), shown }
 }
 
 /// Take one input: keep its definitions, or start its expression.

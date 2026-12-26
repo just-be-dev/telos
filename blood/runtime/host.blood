@@ -29,6 +29,15 @@ pub fn Types.of(whole: ast.Program) -> Types {
             _ => {}
         }
     }
+    // The type of an actor's names is written as the actor.
+    for d in whole.decls {
+        let .Type(t) = d else { continue }
+        let name = t.name.clone()
+        if !name.name.ends_with(syntax.ACTOR_REF) { continue }
+        name.name = name.name[..name.name.len() - syntax.ACTOR_REF.len()].clone()
+        if !effects.contains(name.name) { continue }
+        kept.push(.Type(ast.TypeDecl { name, params: [], body: .Union([.Spread(ast.Type { kind: .Name { name: t.name.clone(), args: [] }, span: t.span })]), span: t.span }))
+    }
     let p = ast.Program { decls: move kept }
     let decls: Map<str, u64> = Map.new()
     let errors: Map<str, u64> = Map.new()

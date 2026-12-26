@@ -18,12 +18,13 @@ namespace syntax
 /// The default for `ParseOptions.max_depth`.
 pub const DEFAULT_MAX_DEPTH: u32 = 256
 
-@derive(Copy, Eq)
 pub struct ParseOptions {
     /// The deepest nesting accepted (see the Rust documentation of `ParseOptions::max_depth`).
     pub max_depth: u32 = 256
     /// Added to every span: where this source starts in the span space of a module graph.
     pub base: u32 = 0
+    /// The actor whose declarations the source is (actors.blood).
+    pub owner: str = ""
 }
 
 /// Parse a whole script with the default options.
@@ -142,6 +143,7 @@ fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens,
         grouped: Set.new()
         header: .Open
         trailing: Set.new()
+        owner: options.owner.clone()
     }
     let tree = p.module() catch { d => fail p.about_brackets(d) }
     let Parser { tokens: tokens_back, roles: roles_back, .. } = move p
@@ -185,6 +187,8 @@ pub enum Header {
     Block
     /// The scrutinee of a `match`: a `{` after a call starts the arms.
     Match
+    /// What an actor starts with: a `given` on a line of its own is a machine that it holds.
+    Actor
 }
 
 pub struct Parser {
@@ -209,6 +213,8 @@ pub struct Parser {
     trailing: Set<core.Span>
     /// The names this module's imports give to other modules.
     modules: Set<str> = Set.new()
+    /// The actor whose declarations are being written, for the names among them (actors.blood).
+    owner: str = ""
 }
 
 // --- shared helpers -----------------------------------------------------------
@@ -360,7 +366,7 @@ pub fn Parser.mark(mut p: Parser, pos: u64, role: LayoutRole) { if pos < p.roles
 
 pub fn Parser.text(p: Parser, token: Token) -> str {
     let part: str = p.source.text[(token.span.start - p.base).to_u64()..(token.span.end - p.base).to_u64()].clone()
-    part
+    if p.owner.is_empty() { part } else { made_name(part, p.owner) }
 }
 
 /// Whether the source text of `token` is `word`, without copying it.
@@ -569,8 +575,9 @@ fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails
         return decl
     }
     if p.is_word("machine") { return .Machine(p.machine_decl()?) }
+    if p.is_word("actor") && !p.is_sym_at(.LParen, 1) { return .Actor(p.actor_decl()?) }
     if p.is_word("type") { return .Type(p.type_decl()?) }
-    fail p.error_here("Expected a declaration (effect, error, impl, machine, type or fn) but found ${p.found()}")
+    fail p.error_here("Expected a declaration (effect, error, impl, machine, actor, type or fn) but found ${p.found()}")
 }
 
 /// `import a/b`, `import a/b as c`, `import a/b {x, Y as Z}`, at `import`; `public` is the `pub` before it.
@@ -989,6 +996,150 @@ fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic
         span: p.span_from(start.start)
     }
 }
+
+/// `actor Name(key: Type, ...) { message = ... state: T = first ... Op(p, ...), reply => ... }` (spec §9.8).
+fn Parser.actor_decl(mut p: Parser) -> ast.ActorDecl fails { core.Diagnostic } {
+    let start = p.next().span
+    let name = p.expect_upper()?
+    let actor = name.name.clone()
+    if p.is_sym(.Lt) { fail p.error_here("actor $actor cannot have type parameters; write the types of its messages out") }
+    let params = p.optional_param_list()?
+    for i in 0..params.len() {
+        let x = params[i]
+        if x.name.name == "_" { fail syntax_error("A parameter of an actor is part of its name, so it needs a name of its own", x.span) }
+        if x.name.name == "state" || x.name.name == "self" { fail syntax_error("`${x.name.name}` means something else in an actor; give this parameter another name", x.span) }
+        if x.ty.is_none() { fail syntax_error("${x.name.name} is part of what names one $actor, so it needs a type: ${x.name.name}: Type", x.span) }
+        for j in 0..i { if params[j].name.name == x.name.name { fail syntax_error("${x.name.name} is bound twice in the parameters", x.name.span) } }
+    }
+    let _ = p.expect_as(.LBrace, .BlockOpen)?
+    if !(p.is_word("message") && p.is_sym_at(.Eq, 1)) { fail p.error_here("actor $actor starts with its messages, `message = | ...`, but found ${p.found()}") }
+    let _ = p.next()
+    let _ = p.next()
+    let none: Vec<ast.Include> = []
+    let messages = p.op_cases(actor, false, mut none)?
+    if messages.len() == 0 { fail p.error_here("actor $actor declares no messages") }
+    for m in messages {
+        if m.name.name == "After" || m.name.name == "Stop" { fail syntax_error("Every actor has self.${m.name.name}, so it cannot have a message with that name", m.name.span) }
+    }
+    p.expect_new_line()?
+    let state: Option<ast.ActorState> = .None
+    let init: Vec<ast.Stmt> = []
+    let held: Vec<ast.Held> = []
+    let clauses: Vec<ast.Clause> = []
+    while !p.is_sym(.RBrace) {
+        if p.is_eof() { fail p.error_here("Unterminated actor $actor") }
+        let at = p.start()
+        if p.at_clause_start() && !(p.is_ident() && !p.is_upper_at(0)) {
+            let OperationHead { op, patterns, resume } = p.operation_head(true)?
+            let .Some(m) = message_named(messages, op.name) else { fail syntax_error("actor $actor has no message ${op.name}", op.span) }
+            for c in clauses { if c.op.name == op.name { fail syntax_error("actor $actor takes ${op.name} twice", op.span) } }
+            if messages[m].params.len() != patterns.len() {
+                fail syntax_error("$actor.${op.name} carries ${counted(messages[m].params.len(), "value")}, but this names ${patterns.len()}", op.span)
+            }
+            if resume is .Some(reply) { if messages[m].answer.is_none() { fail syntax_error("$actor.${op.name} has no answer, so nobody waits for `${reply.name}`", reply.span) } }
+            let body = p.expression()?
+            tell_self(mut body, actor, messages)?
+            let span = p.span_from(at)
+            clauses.push(ast.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span })
+        } else {
+            if clauses.len() > 0 { fail p.error_here("Only messages may follow the first message that $actor takes") }
+            if p.is_word("state") && p.is_sym_at(.Colon, 1) {
+                if state.is_some() { fail p.error_here("actor $actor has more than one state; keep what it saves in one record") }
+                let _ = p.next()
+                let _ = p.next()
+                let ty = p.ty()?
+                let _ = p.expect_sym(.Eq)?
+                let first = p.header_expression(.Actor)?
+                state = .Some(ast.ActorState { ty: move ty, first: move first, span: p.span_from(at) })
+            } else if p.is_word("state") && p.is_sym_at(.Eq, 1) {
+                fail p.error_here("An actor's state has a type and a first value: state: Type = value")
+            } else if p.is_word("initial") && !p.is_sym_at(.Eq, 1) {
+                fail p.error_here("An actor has no `initial`; its first state is the value in state: Type = value")
+            } else if p.is_kw(.Given) {
+                let _ = p.next_as(.Held)
+                let implementation = p.expression()?
+                let _ = p.expect_kw(.As)?
+                let alias = p.expect_ident()?
+                if alias.name == "state" || alias.name == "self" { fail syntax_error("`${alias.name}` means something else in an actor; give the machine another name", alias.span) }
+                held.push(ast.Held { implementation: move implementation, alias: move alias, span: p.span_from(at) })
+            } else {
+                let saved = p.set_header(.Actor)
+                p.statement(mut init)?
+                p.header = saved
+            }
+        }
+        p.expect_new_line()?
+    }
+    let _ = p.expect_as(.RBrace, .BlockClose)?
+    for m in messages {
+        let taken = false
+        for c in clauses { if c.op.name == m.name.name { taken = true } }
+        if !taken { fail syntax_error("actor $actor does not take ${m.name.name}; add ${m.name.name}${if m.params.len() > 0 { "(...)" } else { "" }} => ...", m.name.span) }
+    }
+    ast.ActorDecl {
+        name: move name
+        params: move params
+        messages: move messages
+        state: move state
+        init: move init
+        held: move held
+        clauses: move clauses
+        span: p.span_from(start.start)
+    }
+}
+
+/// What `body`, a clause of an actor, says to `self`: `self.After(seconds, Lapse)` gets a name of its own for the message, so
+/// that nothing else that the program calls `Lapse` is meant.
+fn tell_self(mut body: ast.Expr, actor: str, messages: Vec<ast.OpCase>) fails { core.Diagnostic } {
+    let wrong: Option<core.Diagnostic> = .None
+    visit_expr(mut body, { e =>
+        if e.kind is .Member { object, name } && object.view().kind is .Var(n) && n == "self" {
+            if message_named(messages, name.name) is .Some(m) {
+                if messages[m].answer.is_some() { wrong = .Some(syntax_error("This $actor takes one message at a time, so it would wait for itself here; call a function that both use", name.span)) }
+            }
+        }
+        if !(e.kind is .Call { .. }) { return }
+        let next: Option<ast.ExprKind> = .None
+        if e.kind is .Call { callee, args, open } && callee.view().kind is .Member { object, name } && object.view().kind is .Var(n) && n == "self" && name.name == "After" {
+            if args.len() != 2 {
+                wrong = .Some(syntax_error("self.After takes the seconds to wait and the message to send then", e.span))
+                return
+            }
+            if args[1] is .Expr(message) {
+                let said = message.clone()
+                let sent: Option<ast.Ident> = match said.kind {
+                    .Var(x) => .Some(ast.Ident { name: x.clone(), span: said.span })
+                    .Call { callee: c, .. } => if c.view().kind is .Var(x) { .Some(ast.Ident { name: x.clone(), span: c.view().span }) } else { .None }
+                    _ => .None
+                }
+                let known: Option<u64> = if sent is .Some(id) { message_named(messages, id.name) } else { .None }
+                let .Some(m) = known else {
+                    wrong = .Some(syntax_error("self.After sends a message of $actor, written out here", said.span))
+                    return
+                }
+                if messages[m].answer.is_some() {
+                    wrong = .Some(syntax_error("Nobody would get the answer of ${messages[m].name.name}; self.After sends a message without one", said.span))
+                    return
+                }
+                let told = "#timed:${messages[m].name.name}"
+                let kind: ast.ExprKind = match said.kind {
+                    .Call { callee: c, args: values, open: o } => .Call { callee: Box.new(ast.Expr { kind: .Var(told.clone()), span: c.view().span }), args: values.clone(), open: o }
+                    _ => .Var(told.clone())
+                }
+                next = .Some(.Call { callee: callee.clone(), args: [args[0].clone(), .Expr(ast.Expr { kind: move kind, span: said.span })], open })
+            }
+        }
+        if move next is .Some(kind) { e.kind = move kind }
+    }, { _ => })
+    if wrong is .Some(d) { fail d.clone() }
+}
+
+fn message_named(messages: Vec<ast.OpCase>, name: str) -> Option<u64> {
+    for i in 0..messages.len() { if messages[i].name.name == name { return .Some(i) } }
+    .None
+}
+
+fn counted(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
 
 fn Parser.state_cases(mut p: Parser) -> Vec<ast.StateCase> fails { core.Diagnostic } {
     let unmarked = p.first_bar()?
@@ -1451,4 +1602,19 @@ fn Parser.fn_decl(mut p: Parser) -> ast.FnDecl fails { core.Diagnostic } {
         body: move body
         span: p.span_from(start.start)
     }
+}
+
+/// The name `part` stands for in the declarations written for the actor `owner` (actors.blood): `Actor` is the actor, and
+/// `Actor_x` and `actor_x` are names that no program can write. The prelude's functions keep their meaning, whatever
+/// the program calls so.
+fn made_name(part: str, owner: str) -> str {
+    match part {
+        "Actor" => return owner.clone()
+        "actor_serve" => return "#actor"
+        "actor_boundary" => return "#boundary"
+        "actor_seconds" => return "#seconds"
+        "actor_lost" => return "#lost"
+        _ => {}
+    }
+    if part.starts_with("Actor_") || part.starts_with("actor_") { "$owner#${part[6..]}" } else { part.clone() }
 }

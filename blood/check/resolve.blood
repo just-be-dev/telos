@@ -203,7 +203,7 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
     if c.types.lookup(name) is .Some(d) { return c.resolve_declared(d, args, span) }
     if c.decls.lookup(name) is .Some(g) {
         if g.kind == GlobalKind.Effect {
-            if args.is_empty() { return .Live(name.clone()) }
+            if args.is_empty() { return c.actor_type(name) ?? .Live(name.clone()) }
             let written = written_type(ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span: node }, args: args.clone() }, span: node })
             c.error(UNKNOWN_TYPE, "$name is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: $written }`", node)
             return .Unknown

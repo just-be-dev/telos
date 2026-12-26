@@ -642,6 +642,8 @@ describe("answers", () => {
 describe("classification", () => {
   it("tells definitions from expressions", () => {
     expect(isDefinition("fn f() { 1 }")).toBe(true);
+    expect(isDefinition("actor A {}")).toBe(true);
+    expect(isDefinition("actor(Lamp, f)")).toBe(false);
     expect(isDefinition("// c\nmachine M for X {}")).toBe(true);
     expect(isDefinition("error Oops")).toBe(true);
     expect(isDefinition("error")).toBe(false);

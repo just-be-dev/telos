@@ -507,6 +507,37 @@ pub struct MachineDecl {
     pub span: core.Span
 }
 
+/// `state: T = first`, what an actor saves (spec §9.8).
+@derive(Eq)
+pub struct ActorState {
+    pub ty: Type
+    pub first: Expr
+    pub span: core.Span
+}
+
+/// `given Machine as alias` among an actor's declarations: an installation that lives as long as the actor.
+@derive(Eq)
+pub struct Held {
+    pub implementation: Expr
+    pub alias: Ident
+    pub span: core.Span
+}
+
+/// A clause's `resume` is the name of its reply, a resolver.
+@derive(Eq)
+pub struct ActorDecl {
+    pub name: Ident
+    /// What names one: every parameter has a type.
+    pub params: Vec<Param>
+    /// Each message, with an answer if the caller waits for one.
+    pub messages: Vec<OpCase>
+    pub state: Option<ActorState>
+    pub init: Vec<Stmt>
+    pub held: Vec<Held>
+    pub clauses: Vec<Clause>
+    pub span: core.Span
+}
+
 @derive(Eq)
 pub struct TypeDecl {
     pub name: Ident
@@ -540,6 +571,8 @@ pub enum Decl {
     Fn(FnDecl)
     Machine(MachineDecl)
     Type(TypeDecl)
+    /// Only before the checker, which writes it as other declarations (syntax/actors.blood).
+    Actor(ActorDecl)
 }
 
 @derive(Eq)
@@ -554,6 +587,21 @@ pub struct Program {
     pub opaque: Vec<Sealed> = []
     /// The text of the main file, whose default for an effect replaces an imported one (§5.6.3). Not in artifacts.
     pub main: Option<core.Span> = .None
+    /// The text that stands for each actor. Not in artifacts.
+    pub made: Vec<Made> = []
+}
+
+/// Text past the end of the program, whose names no program can write, and the actor that it is about.
+@derive(Copy, Eq)
+pub struct Made {
+    pub text: core.Span
+    pub actor: core.Span
+}
+
+/// The actor that `at` is the text of.
+pub fn Program.maker(p: Program, at: core.Span) -> Option<core.Span> {
+    for m in p.made { if at.start >= m.text.start && at.start < m.text.end { return .Some(m.actor) } }
+    .None
 }
 
 /// A declaration that only its own module names, or whose cases only its own module names.
@@ -698,6 +746,7 @@ pub fn Decl.span(d: Decl) -> core.Span {
         .Fn(x) => x.span
         .Machine(x) => x.span
         .Type(x) => x.span
+        .Actor(x) => x.span
     }
 }
 
@@ -730,5 +779,6 @@ pub fn Decl.name(d: Decl) -> Ident {
         .Fn(x) => x.name.clone()
         .Machine(x) => x.name.clone()
         .Type(x) => x.name.clone()
+        .Actor(x) => x.name.clone()
     }
 }

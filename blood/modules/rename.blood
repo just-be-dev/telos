@@ -237,6 +237,12 @@ fn Renamer.decl(mut r: Renamer, mut d: ast.Decl) {
             r.machine(mut x)
             .Machine(move x)
         }
+        .Actor(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.actor(mut x)
+            .Actor(move x)
+        }
     }
 }
 
@@ -348,6 +354,39 @@ fn Renamer.machine(mut r: Renamer, mut d: ast.MachineDecl) {
         r.push()
         r.pattern(mut c.state)
         r.patterns(mut c.patterns)
+        r.expr(mut c.body)
+        r.pop()
+    }
+    r.pop()
+}
+
+fn Renamer.actor(mut r: Renamer, mut d: ast.ActorDecl) {
+    // What its text says besides the program's own words (syntax/actors.blood).
+    for n in ["Ok", "Err", "Some", "None", "Bool", "Int", "Unit", "String", "List", "Option", "Result", "Task", "Abandoned"] { r.uses_prelude(n) }
+    for c in mut d.messages {
+        for p in mut c.params { r.ty(mut p.ty) }
+        r.opt_ty(mut c.answer)
+    }
+    r.push()
+    r.params(mut d.params)
+    if move std.mem.take(mut d.state) is .Some(moved) {
+        let state = move moved
+        r.ty(mut state.ty)
+        r.expr(mut state.first)
+        d.state = .Some(move state)
+    }
+    r.local("state")
+    r.stmts(mut d.init)
+    for h in mut d.held {
+        r.expr(mut h.implementation)
+        r.local(h.alias.name)
+    }
+    r.local("self")
+    for c in mut d.clauses {
+        r.push()
+        r.patterns(mut c.patterns)
+        let reply = c.resume.clone()
+        if reply is .Some(k) { r.local(k.name) }
         r.expr(mut c.body)
         r.pop()
     }

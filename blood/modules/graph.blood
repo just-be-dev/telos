@@ -679,6 +679,23 @@ fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
                 s.expr(c.body)
             }
         }
+        .Actor(x) => {
+            for c in x.messages {
+                for p in c.params { s.ty(p.ty) }
+                s.opt_ty(c.answer)
+            }
+            s.params(x.params)
+            if x.state is .Some(state) {
+                s.ty(state.ty)
+                s.expr(state.first)
+            }
+            s.stmts(x.init)
+            for h in x.held { s.expr(h.implementation) }
+            for c in x.clauses {
+                for p in c.patterns { s.pattern(p) }
+                s.expr(c.body)
+            }
+        }
     }
 }
 

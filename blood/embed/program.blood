@@ -11,6 +11,8 @@ pub struct Program {
     priv machine: rt.Machine
     priv types: rt.Types
     priv functions: Vec<Entry>
+    /// The actors that a host runs (actors.blood).
+    priv actors: Vec<HostActor>
     /// The effects a host may grant, sorted.
     priv grantable: Vec<str>
 }
@@ -42,10 +44,11 @@ pub fn Program.from_checked(checked: ir.CheckedProgram) -> Program fails { LoadE
 pub fn Program.of_loaded(move m: rt.Machine, checked: ir.CheckedProgram) -> Program {
     m.heap.truncate(m.hp)
     let functions: Vec<Entry> = []
+    let wakes = woken(checked, entry_names(checked))
     for d in checked.program.decls {
-        if d is .Fn(f) && is_entry(f) { functions.push(Entry { name: f.name.name.clone(), params: params_of(f), requirements: checked.requirements_of(f.name.name), instances: instances_of(f) }) }
+        if d is .Fn(f) && (is_entry(f) || wakes.contains(f.name.name)) { functions.push(Entry { name: f.name.name.clone(), params: params_of(f), requirements: checked.requirements_of(f.name.name), instances: instances_of(f) }) }
     }
-    Program { machine: move m, types: rt.Types.of(checked.program), functions: move functions, grantable: effects_of(checked) }
+    Program { machine: move m, types: rt.Types.of(checked.program), functions: move functions, actors: actors_of(checked, wakes), grantable: effects_of(checked) }
 }
 
 /// The effects that a host of `checked` may grant, sorted.
@@ -54,7 +57,8 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
     for d in checked.program.decls {
         match d {
             // The prelude's traversal effects (§2.2, §2.3.8) are answered by evidence, never by a host.
-            .Effect(e) => if e.name.name != "Iterate" && e.name.name != "Reverse" { effects.push(e.name.name.clone()) }
+            // Nor what an actor asks of its own program.
+            .Effect(e) => if e.name.name != "Iterate" && e.name.name != "Reverse" && (!e.name.name.contains("#") || e.name.name.ends_with(syntax.ACTOR_DESK)) { effects.push(e.name.name.clone()) }
             .Machine(x) => if x.inline_effect is .Some(e) { effects.push(e.name.name.clone()) }
             _ => {}
         }
@@ -67,7 +71,7 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
 }
 
 /// Whether a host may call `f`: a function of the main file. One of an imported module has a linked name, `name@module`.
-pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.starts_with("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
+pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.contains("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
 
 /// The parameters of `f` as its host sees them, for whom a type parameter of `f` is any type.
 pub fn params_of(f: ast.FnDecl) -> Vec<ast.Param> {
@@ -89,10 +93,19 @@ pub fn instances_of(f: ast.FnDecl) -> Vec<ast.Type> {
 
 /// `p`, which `m` has loaded, with only the functions, implementations and machines that a run of an entry can use.
 pub fn without_unused(m: rt.Machine, p: ir.CheckedProgram) -> ir.CheckedProgram {
-    let entries: Vec<str> = []
-    for d in p.program.decls { if d is .Fn(f) && is_entry(f) { entries.push(f.name.name.clone()) } }
+    let entries = entry_names(p)
+    entries.append_move(woken(p, entries))
     rt.without_unused(m, p, entries)
 }
+
+fn entry_names(p: ir.CheckedProgram) -> Vec<str> {
+    let entries: Vec<str> = []
+    for d in p.program.decls { if d is .Fn(f) && is_entry(f) { entries.push(f.name.name.clone()) } }
+    entries
+}
+
+/// What a host has to know to run the program's actors.
+pub fn Program.actors(p: Program) -> Vec<HostActor> { p.actors.clone() }
 
 /// Collect after every transition of the runs started from now on, to test the collector.
 pub fn Program.collect_always(mut p: Program) {
@@ -127,7 +140,7 @@ fn sorted(names: Map<str, u64>) -> Vec<str> {
 }
 
 /// The functions a host may call, in declaration order.
-pub fn Program.entries(p: Program) -> Vec<str> { [f.name.clone() for f in p.functions] }
+pub fn Program.entries(p: Program) -> Vec<str> { [f.name.clone() for f in p.functions if !f.name.contains("#")] }
 
 fn entry_of(p: Program, name: str) -> u64 fails { CallError } {
     for i in 0..p.functions.len() { if p.functions[i].name == name { return i } }

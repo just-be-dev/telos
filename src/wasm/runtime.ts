@@ -840,6 +840,7 @@ export class TelosWasm implements Engine {
       program: number;
       effects: ReadonlyArray<string>;
       functions: ReadonlyArray<string>;
+      actors?: Readonly<Record<string, ActorInfo>>;
       diagnostics: ReadonlyArray<Diagnostic>;
     }>("load", { source, ...(options.name === undefined ? {} : { name: options.name }) });
     const program = new Program(this, loaded.program, loaded);
@@ -865,6 +866,7 @@ export class TelosWasm implements Engine {
       program: number;
       effects: ReadonlyArray<string>;
       functions: ReadonlyArray<string>;
+      actors?: Readonly<Record<string, ActorInfo>>;
       diagnostics: ReadonlyArray<Diagnostic>;
     }> = JSON.parse(this.raw("load_artifact", artifact));
     if (response.error !== undefined) throw new TelosWasmError(response.error);
@@ -976,6 +978,7 @@ export class TelosWasm implements Engine {
     info: {
       effects: ReadonlyArray<string>;
       functions: ReadonlyArray<string>;
+      actors?: Readonly<Record<string, ActorInfo>>;
       diagnostics: ReadonlyArray<Diagnostic>;
       modules?: ReadonlyArray<string>;
     },
@@ -1052,6 +1055,16 @@ export interface Entrypoints {
   readonly modules: Readonly<Record<string, string>>;
 }
 
+/** One kind of actor that a host runs. */
+export interface ActorInfo {
+  /** Whether parameters name one, which every message then starts with. */
+  readonly keyed: boolean;
+  /** The messages whose sender waits for an answer. */
+  readonly asks: ReadonlyArray<string>;
+  /** Of those, the ones whose answer tells that it was abandoned. */
+  readonly says: ReadonlyArray<string>;
+}
+
 /** A loaded program. Dispose it (or let it be collected) to free its memory. */
 export class Program {
   readonly #telos: Engine;
@@ -1060,6 +1073,8 @@ export class Program {
   readonly effects: ReadonlyArray<string>;
   /** Top-level functions. */
   readonly functions: ReadonlyArray<string>;
+  /** The actors that nothing in the program gives, so that a host runs them (docs/actors.md). */
+  readonly actors: Readonly<Record<string, ActorInfo>>;
   /** Warnings and notes from the checker; errors would have refused the load. */
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   /**
@@ -1076,6 +1091,7 @@ export class Program {
     info: {
       effects: ReadonlyArray<string>;
       functions: ReadonlyArray<string>;
+      actors?: Readonly<Record<string, ActorInfo>>;
       diagnostics: ReadonlyArray<Diagnostic>;
       modules?: ReadonlyArray<string>;
     },
@@ -1084,6 +1100,7 @@ export class Program {
     this.#id = id;
     this.effects = Object.freeze([...info.effects]);
     this.functions = Object.freeze([...info.functions]);
+    this.actors = Object.freeze({ ...info.actors });
     this.diagnostics = Object.freeze([...info.diagnostics]);
     this.modules = Object.freeze([...(info.modules ?? [])]);
     telos.track(this, "drop_program", "program", id);

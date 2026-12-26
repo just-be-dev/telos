@@ -54,7 +54,7 @@ fn visited_pattern(move q: ast.Pattern, p: (mut ast.Pattern) -> ()) -> ast.Patte
 fn nothing() -> ast.Decl { .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
 
 fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
-    if !(d is .Fn(_) | .Impl(_) | .Machine(_)) { return }
+    if !(d is .Fn(_) | .Impl(_) | .Machine(_) | .Actor(_)) { return }
     d = match move std.mem.replace(mut d, nothing()) {
         .Fn(moved) => {
             let x = move moved
@@ -76,6 +76,21 @@ fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> 
                 visit_expr(mut c.body, f, p)
             }
             .Machine(move x)
+        }
+        .Actor(moved) => {
+            let x = move moved
+            if move std.mem.take(mut x.state) is .Some(kept) {
+                let state = move kept
+                visit_expr(mut state.first, f, p)
+                x.state = .Some(move state)
+            }
+            visit_stmts(mut x.init, f, p)
+            for h in mut x.held { visit_expr(mut h.implementation, f, p) }
+            for c in mut x.clauses {
+                visit_patterns(mut c.patterns, p)
+                visit_expr(mut c.body, f, p)
+            }
+            .Actor(move x)
         }
         .Effect(x) => .Effect(move x)
         .Error(x) => .Error(move x)

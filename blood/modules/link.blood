@@ -714,6 +714,8 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
                 .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.installer(mods[m], d.name, vis) } }
                 .Type(d) => t.type_(mods[m], d, vis)
                 .Machine(d) => t.machine(mods[m], d, vis)
+                // Its effect, its type and what makes a value of that share one name.
+                .Actor(d) => t.value(mods[m], d.name, vis)
                 .Effect(d) => t.value(mods[m], d.name, vis)
                 .Error(d) => t.value(mods[m], d.name, vis)
                 .ErrorSet(d) => t.value(mods[m], d.name, vis)

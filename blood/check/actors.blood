@@ -1,0 +1,118 @@
+/// Actors after syntax/actors.blood has written them as an effect and what serves it (spec §9.8).
+namespace check
+
+/// The actor whose values have the type `union`.
+fn actor_of(name: str) -> Option<str> { if name.ends_with(syntax.ACTOR_REF) { .Some(name[..name.len() - syntax.ACTOR_REF.len()].clone()) } else { .None } }
+
+/// The type of one of the actors `name`, if that is what `name` is.
+fn Checker.actor_type(c: Checker, name: str) -> Option<Ty> {
+    let own = "$name${syntax.ACTOR_REF}"
+    if c.types.contains(own) { .Some(.Union(own, [])) } else { .None }
+}
+
+/// `room.Say`, where `room` is an actor: the operation of its effect without the actor, which `send_to_actors` then puts
+/// in as the first argument.
+fn Checker.actor_message(mut c: Checker, actor: str, name: str, at: core.Span) -> Ty {
+    let found = c.effect_here(actor, at)
+    let sig: Option<OpSig> = .None
+    if found is .Some(u) { sig = u.sig.op(name) }
+    let .Some(op) = sig else {
+        c.unknown(UNKNOWN_OPERATION, "$actor takes no message $name", at, name, if found is .Some(u) { op_names(u.sig) } else { [] }, .Some(at))
+        return .Unknown
+    }
+    let keyed = !op.params.is_empty() && op.params[0] == Ty.Union("$actor${syntax.ACTOR_REF}", [])
+    c.sends.insert(at, Send { actor: actor.clone(), keyed })
+    let rest = if keyed { [op.params[i].clone() for i in 1..op.params.len()] } else { op.params.clone() }
+    if rest.is_empty() { return op.answer.clone() }
+    ty_fn(move rest, op.answer.clone(), c.store.req())
+}
+
+/// A message sent to a value: to whom, and whether the actors of that kind have parameters.
+@derive(Eq)
+struct Send {
+    actor: str
+    keyed: bool
+}
+
+/// Write `room.Say(text)` as `Room.Say(room, text)` where the checker found that `room` is a `Room`. The program is checked
+/// again then, so that the effect is asked for as any other.
+fn send_to_actors(mut program: ast.Program, sends: Map<core.Span, Send>) {
+    let made: Set<core.Span> = Set.new()
+    syntax.visit_expressions(mut program) { e =>
+        let next: Option<ast.ExprKind> = .None
+        if e.kind is .Member { object, name } && sends.lookup(name.span) is .Some(to) {
+            let member = ast.Expr { kind: .Member { object: Box.new(ast.Expr { kind: .Var(to.actor.clone()), span: name.span }), name: name.clone() }, span: name.span }
+            if to.keyed {
+                let _ = made.insert(e.span)
+                next = .Some(.Call { callee: Box.new(move member), args: [.Expr(object.view().to_owned())], open: name.span })
+            } else { next = .Some(member.kind.clone()) }
+        } else if e.kind is .Call { callee, args, open } && callee.view().kind is .Call { callee: op, args: first, .. } && made.contains(callee.view().span) && op.view().kind is .Member { .. } {
+            let all = first.clone()
+            for a in args { all.push(a.clone()) }
+            next = .Some(.Call { callee: op.clone(), args: move all, open })
+        }
+        if move next is .Some(kind) { e.kind = move kind }
+    }
+}
+
+/// What names an actor, its messages, their answers and its state are data: a host stores them and sends them elsewhere.
+fn Checker.check_actor_data(mut c: Checker) {
+    let told: Set<core.Span> = Set.new()
+    for name in names_of(c.types.keys()) {
+        if !name.contains(syntax.ACTOR_DATA) { continue }
+        let .Some(d) = c.types.lookup(name) else { continue }
+        let ty = c.resolve_declared(d, [], d.span)
+        if c.store.owned_data(ty) || c.store.has_unknown(ty) || !told.insert(d.span) { continue }
+        let bad = c.store.incomparable(ty) ?? ty
+        c.error(ACTOR_DATA, "An actor keeps and sends only data, since it can be in another place, and ${c.fmt(bad)} is not data; keep it in a `mut` of the actor", d.span)
+    }
+}
+
+/// The machine that an actor holds is a copy, and what the checker finds at a place is for one of them.
+fn place_held(mut out: Lifted) {
+    let held: Vec<u64> = []
+    for i in 0..out.program.decls.len() { if out.program.decls[i] is .Machine(m) && m.name.name.contains(syntax.HELD) { held.push(i) } }
+    for i in held {
+        let copied: Option<ast.MachineDecl> = if out.program.decls[i] is .Machine(m) { .Some(m.clone()) } else { .None }
+        let .Some(m) = move copied else { continue }
+        walk_stmts(mut m.init) { e => out.members.fresh_sites(mut e) }
+        walk_expr(mut m.initial) { e => out.members.fresh_sites(mut e) }
+        for c in mut m.clauses {
+            walk_expr(mut c.body) { e => out.members.fresh_sites(mut e) }
+            c.span = out.members.site(c.span)
+        }
+        m.span = out.members.site(m.span)
+        out.program.decls[i] = .Machine(move m)
+    }
+}
+
+/// Whether `callee` is a message of an actor with parameters, without the actor: `Room.Say("hi")`.
+fn Checker.actor_unnamed(c: Checker, callee: ast.Expr, params: Vec<Ty>) -> bool {
+    if callee.kind is .Member { object, .. } && object.view().kind is .Var(name) { !params.is_empty() && params[0] == Ty.Union("$name${syntax.ACTOR_REF}", []) } else { false }
+}
+
+/// What a message calls the closure with this body: a clause of an actor is one (syntax/actors.blood).
+fn Checker.closure_name(c: Checker, body: core.Span) -> str {
+    for m in c.made { if body.start >= m.text.start && body.start < m.text.end { return "This message" } }
+    "This closure"
+}
+
+/// `found`, without places in the text that stands for an actor. What is wrong there follows from something that is wrong in
+/// the actor, and is about its declaration if nothing else is.
+fn about_actors(p: ast.Program, found: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
+    let out: Vec<core.Diagnostic> = []
+    let told = false
+    for d in found { if d.span is .Some(at) { if p.maker(at).is_none() && d.severity == core.Severity.Error { told = true } } }
+    for d in found {
+        let next = d.clone()
+        if d.span is .Some(at) { if p.maker(at) is .Some(actor) {
+            if told { continue }
+            next.span = .Some(actor)
+        } }
+        let advice = next.advice()
+        advice.related = [r.clone() for r in advice.related if p.maker(r.span).is_none()]
+        next.advise(move advice)
+        if !out.contains(next) { out.push(move next) }
+    }
+    out
+}

@@ -99,7 +99,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
                 let c = ctor(mut m, FAM_ERROR, name, e.fields.len())
                 m.globals[name] = imm(IMM_CTOR, c)
             }
-            .Type(_) | .ErrorSet(_) => {}
+            .Type(_) | .ErrorSet(_) | .Actor(_) => {}
             .Effect(e) => declare_effect(mut m, lw, e.name.name)
             .Machine(d) => {
                 if d.inline_effect is .Some(e) { declare_effect(mut m, lw, e.name.name) }
@@ -169,6 +169,7 @@ fn prelude(mut m: Machine, mut lw: Lowerer) {
 /// The prelude's function that `name` means whatever the program declares (`syntax.outer_name`).
 fn outer_builtin(name: str) -> Option<u64> {
     if !name.starts_with("#") { return .None }
+    if name == syntax.LOST { return .Some(B_LOST) }
     match syntax.inner_name(name) { "actor" => .Some(B_ACTOR), "boundary" => .Some(B_BOUNDARY), "bracket" => .Some(B_BRACKET), "seconds" => .Some(B_SECONDS), _ => .None }
 }
 
