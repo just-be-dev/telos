@@ -28,6 +28,7 @@ pub type Kind = Text | Integer | Choice(List<String>) | Switch
 // including everything after `--` (`Rest`).
 pub type Role = Named | Positional | Rest
 
+// A parameter of a command. `flag`, `option`, `argument` and `rest` make one, and the functions below change it.
 pub type Param = {
     name: String,
     short: String,
@@ -150,6 +151,7 @@ pub type Command<A> =
     | Leaf(Info, fn(Matches) -> A)
     | Group(Info, List<Command<A>>)
 
+// What help says about a command.
 pub type Info = { name: String, about: String, version: String, params: List<Param> }
 
 // A command that runs `handler` with the parsed values.
@@ -194,6 +196,7 @@ impl CollectingParams for Parameters {
     All => params
 }
 
+// The subcommands of the block around it, which `on` and `branch` add to.
 pub effect Commands =
     | Add(child: Command<Output>) -> Unit
     | All -> List<Command<Output>>
@@ -206,6 +209,7 @@ impl CollectingCommands for Commands {
     All => children
 }
 
+// The root command. `body` declares the options that every command takes and adds the commands with `on` and `branch`.
 pub fn app(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) -> Command<Output> {
     {
         body()
@@ -213,12 +217,16 @@ pub fn app(name: String, about: String, body: fn() -> Unit requires { Parameters
     } given { CollectingParams, CollectingCommands }
 }
 
+// Adds a command with subcommands of its own, declared as in `app`.
 pub fn branch(name: String, about: String, body: fn() -> Unit requires { Parameters, Commands }) requires Commands {
     Commands.Add(app(name, about, body))
 }
 
+// What a command does with the values it was given.
 pub type Handler = fn(Matches) -> Output
 
+// A command without subcommands. `body` declares its parameters, with `word`, `number`, `numbers` or `bind`, and
+// ends with an `action` that reads them.
 pub fn leaf(name: String, about: String, body: fn() -> Handler requires Parameters) -> Command<Output> {
     {
         let handler = body()
@@ -226,6 +234,7 @@ pub fn leaf(name: String, about: String, body: fn() -> Handler requires Paramete
     } given CollectingParams
 }
 
+// Adds a command without subcommands, declared as in `leaf`.
 pub fn on(name: String, about: String, body: fn() -> Handler requires Parameters) requires Commands {
     Commands.Add(leaf(name, about, body))
 }
@@ -235,8 +244,10 @@ pub effect Inputs =
     | ParsedValues -> Matches
     | Missing(name: String) -> Never
 
+// Gives the value of a parameter, inside an `action`.
 pub type Reader<A> = fn() -> A requires Inputs
 
+// The handler of a command. The readers of its parameters give their values in `body`.
 pub fn action(body: fn() -> Output requires Inputs) -> Handler {
     fn(m: Matches) {
         body() given impl Inputs {
@@ -255,6 +266,7 @@ pub fn bind<A>(p: Param, get: fn(Matches, String) -> A) -> Reader<A> requires Pa
     read
 }
 
+// Declares a parameter of whole numbers. The reader gives all of them.
 pub fn numbers(p: Param) -> Reader<List<Int>> requires Parameters {
     bind(integer(p), ints)
 }
@@ -268,10 +280,12 @@ fn scalar<A>(p: Param, get: fn(Matches, String) -> A?) -> Reader<A> requires Par
     value
 }
 
+// Declares a parameter with one whole number. Required, unless it has a default.
 pub fn number(p: Param) -> Reader<Int> requires Parameters {
     scalar(integer(p), int)
 }
 
+// Declares a parameter with one text. Required, unless it has a default.
 pub fn word(p: Param) -> Reader<String> requires Parameters {
     scalar(p, text)
 }
@@ -281,6 +295,7 @@ pub fn word(p: Param) -> Reader<String> requires Parameters {
 // A converted value. Flags are `Present`; `Integer` options hold their number.
 pub type Value = Word(String) | Number(Int) | Present
 
+// A value and the name of its parameter.
 pub type Entry = { name: String, value: Value }
 
 // The chosen command and its values. `command` is the path of names from the
@@ -368,6 +383,7 @@ fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, Usage
     finish(state)
 }
 
+// The answer of the chosen handler, or the text that was asked for instead.
 pub type Outcome<A> = Done(A) | Help(String) | Version(String)
 
 // --- running -----------------------------------------------------------------

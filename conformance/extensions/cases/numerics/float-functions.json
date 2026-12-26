@@ -1,0 +1,139 @@
+{
+  "format": "telos-conformance/1",
+  "title": "from, floor and sqrt of Float",
+  "source": "float-functions.telos",
+  "tier": "normative",
+  "spec": ["§2.3.13", "§2.4"],
+  "note": "§2.3.13 (proposed) specifies three functions of Float. Each has one right answer, to the last bit; what has no finite one is a defect at the call (P9).",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "the nearest Float, the even one of two",
+      "mode": "call",
+      "entry": "conversions",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "float": "3.0"
+            },
+            {
+              "float": "9007199254740992.0"
+            },
+            {
+              "float": "9007199254740996.0"
+            },
+            {
+              "float": "-18446744073709552000.0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "down, also below zero, and exact past 2^53",
+      "mode": "call",
+      "entry": "floors",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "-2"
+            },
+            {
+              "int": "0"
+            },
+            {
+              "int": "9007199254740992"
+            },
+            {
+              "int": "-1000000000000000000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the nearest Float to the root",
+      "mode": "call",
+      "entry": "roots",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "float": "0.0"
+            },
+            {
+              "float": "1.4142135623730951"
+            },
+            {
+              "float": "0.1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "each is a function value",
+      "mode": "call",
+      "entry": "passed",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "int": "3"
+            },
+            {
+              "int": "9"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a negative number has no root",
+      "mode": "call",
+      "entry": "root",
+      "args": [
+        {
+          "float": "-1.0"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 21,
+            "col": 15
+          }
+        }
+      }
+    },
+    {
+      "name": "no Float is as large as 2^1024",
+      "mode": "call",
+      "entry": "power",
+      "args": [
+        {
+          "int": "1024"
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 29,
+            "col": 15
+          }
+        }
+      }
+    }
+  ]
+}

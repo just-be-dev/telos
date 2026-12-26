@@ -1,13 +1,17 @@
-// std/list builds, indexes and materializes lists. Only these three functions
-// need the representation-specific operations in the prelude.
+// std/list: building, reading and sorting lists. `length`, `get` and `filled` are the prelude's,
+// the rest is written with them.
+
+// How many items there are.
 pub fn length<T>(items: List<T>) -> Int {
     List.length(items)
 }
 
+// The item at `index`, counted from 0, or `None`.
 pub fn get<T>(items: List<T>, index: Int) -> T? {
     List.get(items, index)
 }
 
+// `count` times `item`. A negative count ends the run.
 pub fn filled<T>(count: Int, item: T) -> List<T> {
     List.filled(count, item)
 }

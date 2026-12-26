@@ -46,7 +46,7 @@ fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     let id = current_task(mut m)?
     let scope = open_scope(mut m, true)?
     let service = open_service(mut m)
-    let fiber = forked_fiber(mut m, F_ACTOR_START, config, raw(service))
+    let fiber = forked_fiber(mut m, F_ACTOR_START, config, raw(service), false)
     let owner = fork_into(mut m, scope, move fiber)?
     if m.trace.on { trace_fork(mut m, owner, def + 1) }
     // Wait for the owner's ready signal, or its exit if setup fails.

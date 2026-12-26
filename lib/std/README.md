@@ -20,6 +20,9 @@ Only the modules that the file names are loaded, so it checks as fast and compil
 separate imports. It also leaves the short names free: a variable called `list` hides `list.map`,
 and not `std.list.map`.
 
+`telos doc` prints all of this in a terminal: `telos doc std/list` a module, `telos doc list.sort_by` one function and
+`telos doc -k "sort list"` whatever is about that. It shows the comment above each declaration, so a new one needs a comment.
+
 Nothing here is ambient: a program sees a module only by importing it. There is no
 prelude extension, no host code and no I/O. Every function is ordinary Telos built on
 the language and the existing prelude (`List.get`, `List.filled`, `List.length`, `for`,
@@ -603,6 +606,52 @@ the `division-by-zero` defect, as for the operators.
 | `pow(base, exponent)` | `fn(Int, Int) -> Result<Int, NegativeExponent>` | exact; `pow(0, 0) == 1` |
 
 `error NegativeExponent(exponent: Int)` is exported with the module.
+
+### `std/float`
+
+```telos
+import std/float
+
+type Direction = { x: Float, y: Float }
+
+// As long as 1. One of no length stays.
+fn normalized(d: Direction) -> Direction {
+    let length = float.sqrt(d.x * d.x + d.y * d.y)
+    match {
+        length > 0.0 => { x: d.x / length, y: d.y / length }
+        _ => d
+    }
+}
+
+fn main() {
+    normalized({ x: 3.0, y: 4.0 }) // { x: 0.6, y: 0.8 }
+}
+```
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `from(n)` | `fn(Int) -> Float` | the nearest one; `float-overflow` defect past the largest |
+| `floor(x)`, `ceil(x)`, `round(x)` | `fn(Float) -> Int` | `round` takes a half away from zero |
+| `abs(x)` | `fn(Float) -> Float` | |
+| `min(a, b)`, `max(a, b)` | `fn(Float, Float) -> Float` | |
+| `clamp(x, low, high)` | `fn(Float, Float, Float) -> Float` | `max(low, min(x, high))` |
+| `mod_floor(x, d)` | `fn(Float, Float) -> Float` | `x` wrapped into `0` up to `d`, never `d` itself |
+| `sqrt(x)` | `fn(Float) -> Float` | negative `x`: `negative-root` defect |
+| `pi()` | `fn() -> Float` | |
+| `sin(angle)`, `cos(angle)` | `fn(Float) -> Float` | radians |
+| `atan2(y, x)` | `fn(Float, Float) -> Float` | the angle of the direction `(x, y)`; 0 for `(0, 0)` |
+
+**The same everywhere.** Every host gives the same answers to the last bit, so a run that was recorded on one replays on another.
+The math libraries of browsers and systems don't promise that for a sine. So `sin`, `cos` and `atan2` are Telos, and only
+`from`, `floor` and `sqrt`, with one right answer each, are built in. They are functions of the prelude too (`Float.sqrt(x)`,
+spec §2.3.13).
+
+**How exact.** `sin` and `cos` are within one unit of the last digit, and `atan2` within three. Past a million radians an angle is
+only as exact as the `Float` that holds it, and past 2^53 there's no angle left in one, though the answer stays between -1
+and 1.
+
+**No infinity.** A `Float` is always a number, so what has no answer is a defect where you ask, like dividing by zero. Check
+first if it can happen: `float.sqrt(float.max(x, 0.0))`.
 
 ### `std/string`
 

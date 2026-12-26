@@ -1,0 +1,17 @@
+/// Functions of `Float` that the runtime implements: the ones that no other target could give a different last bit of. The rest is
+/// Telos (lib/std/float.telos), whose arithmetic is the same everywhere.
+namespace rt
+
+fn float_function(mut m: Machine, b: u64, a: u64, site: u64) -> u64 fails { Trap } {
+    if b == B_FLOAT_FROM {
+        if !is_int(a) { fail trap(mut m, "type-mismatch", "Float.from expects an Int, got ${show_value(m, a)}", site) }
+        let x = int_f64(m, a)
+        if !x.is_finite() { fail trap(mut m, "float-overflow", "Float.from overflowed the Float range", site) }
+        return float_new(mut m, x)
+    }
+    if !is_obj(m, a, O_FLOAT) { fail trap(mut m, "type-mismatch", "${builtin_name(b)} expects a Float, got ${show_value(m, a)}", site) }
+    let x = float_of(m, a)
+    if b == B_FLOAT_FLOOR { return int_floor(mut m, x) }
+    if x < 0.0 { fail trap(mut m, "negative-root", "Float.sqrt needs a number of at least 0, got ${show_float(x)}", site) }
+    float_new(mut m, x.sqrt())
+}

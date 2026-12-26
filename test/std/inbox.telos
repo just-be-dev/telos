@@ -82,7 +82,7 @@ fn test_a_caller_that_left() {
 }
 
 // It goes to the next caller, if there is one.
-// expect: Ok((Err(Late), Ok("resize photo"), Ok(0)))
+// expect: Ok(Ok((Err(Late), Ok("resize photo"), Ok(0))))
 fn test_the_next_caller() {
     serve(job_queue, fn {
         let left = ask_and_leave()
@@ -198,7 +198,7 @@ fn lines(inbox: Inbox<Line>) requires { Mail<Line>, Mail<Note> } {
 }
 
 // One actor beside another: each message goes to the inbox for its type, also from the inner actor.
-// expect: Ok((Ok(5), Ok(12)))
+// expect: Ok(Ok((Ok(5), Ok(12))))
 fn test_two_actors() {
     serve(notes, fn {
         serve(lines, fn {

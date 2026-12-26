@@ -2,8 +2,11 @@ import std/json {Json}
 import std/codec {Codec, DecodeError, Schema}
 import std/list
 
+// An operation of an effect: its name, its arguments as a record and its answer.
 pub type Operation = { name: String, arguments: Schema, answer: Schema }
 
+// The operations of the effect `F` as data. `catalog` lists them, and `request` makes a request out of a name and
+// arguments, without performing it.
 pub effect Protocol<F> =
     | catalog(depth: Int) -> List<Operation>
     | request(name: String, arguments: Json) -> Result<Effect<F>, DecodeError>
