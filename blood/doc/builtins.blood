@@ -4,8 +4,8 @@
 namespace doc
 
 /// The pages, in the order of the overview: the name of each and its text.
-pub const BUILTINS: [(str, str); 13] = [
-    ("Option", OPTION), ("Result", RESULT), ("List", LIST), ("String", STRING), ("Range", RANGE), ("Int", INT), (FIXED, FIXED_WIDTH)
+pub const BUILTINS: [(str, str); 14] = [
+    ("Option", OPTION), ("Result", RESULT), ("List", LIST), ("String", STRING), ("Range", RANGE), ("Int", INT), (FIXED, FIXED_WIDTH), ("Float", FLOAT)
     ("Iterate", ITERATE), ("Effect", EFFECT), ("Task", TASK), ("Wait", WAIT), ("File", FILE), (FUNCTIONS, SCOPED)
 ]
 
@@ -141,6 +141,19 @@ Int8.shift_left(a: Int8, count: Int) -> Int8
 
 // Signed types fill with the sign, the others with zeros.
 Int8.shift_right(a: Int8, count: Int) -> Int8
+"#
+
+const FLOAT: str = r#"
+// Numbers with a fraction, in 64 bits. One is always finite: a result that isn't ends the run. std/float has more.
+
+// The same number as a `Float`, or the closest there is. A number too large for any ends the run.
+Float.from(n: Int) -> Float
+
+// The greatest whole number that isn't above `x`.
+Float.floor(x: Float) -> Int
+
+// The square root. A negative `x` ends the run.
+Float.sqrt(x: Float) -> Float
 "#
 
 const ITERATE: str = r#"

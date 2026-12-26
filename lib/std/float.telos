@@ -1,0 +1,192 @@
+// std/float: arithmetic on `Float`, a finite 64-bit number (spec §2.3.13).
+//
+// Every target gives the same answers, to the last bit: only `from`, `floor` and `sqrt` are built in, which have one right
+// answer each, and the rest is ordinary Telos on top of them. There is no infinity or NaN to pass on. What has no
+// finite answer is a defect at the call, as for `/`.
+//
+// Angles are in radians.
+
+// The `Float` nearest to `n`. Past 2^53 not every integer has one of its own.
+pub fn from(n: Int) -> Float {
+    Float.from(n)
+}
+
+// `x` without its sign.
+pub fn abs(x: Float) -> Float {
+    match {
+        x > 0.0 => x
+        _ => 0.0 - x
+    }
+}
+
+// The smaller of `a` and `b`.
+pub fn min(a: Float, b: Float) -> Float {
+    match {
+        b < a => b
+        _ => a
+    }
+}
+
+// The larger of `a` and `b`.
+pub fn max(a: Float, b: Float) -> Float {
+    match {
+        b > a => b
+        _ => a
+    }
+}
+
+// `x` limited to `low..high`: `low` below it, `high` above it. Bounds in the wrong
+// order give `low`, as for `int.clamp`.
+pub fn clamp(x: Float, low: Float, high: Float) -> Float {
+    max(low, min(x, high))
+}
+
+// The square root of `x`. A negative `x` is a defect.
+pub fn sqrt(x: Float) -> Float {
+    Float.sqrt(x)
+}
+
+// --- rounding ------------------------------------------------------------------------
+
+// The largest integer that isn't above `x`: `floor(-1.5) == -2`.
+pub fn floor(x: Float) -> Int {
+    Float.floor(x)
+}
+
+// The smallest integer that isn't below `x`: `ceil(-1.5) == -1`.
+pub fn ceil(x: Float) -> Int {
+    0 - Float.floor(0.0 - x)
+}
+
+// The integer nearest to `x`. A half goes away from zero: `round(2.5) == 3`, `round(-2.5) == -3`.
+pub fn round(x: Float) -> Int {
+    let below = Float.floor(x)
+    // Exact, so 0.49999999999999994 goes to 0.
+    let rest = x - Float.from(below)
+    match {
+        rest > 0.5 || rest == 0.5 && x > 0.0 => below + 1
+        _ => below
+    }
+}
+
+// `x` wrapped into the numbers from 0 up to `d`, which is not included: `mod_floor(-1.0, 360.0) == 359.0`. With a negative
+// `d`, those from 0 down to it. It goes with `floor(x / d)`, and a `d` of zero is the same defect.
+pub fn mod_floor(x: Float, d: Float) -> Float {
+    let r = x - Float.from(Float.floor(x / d)) * d
+    // Rounding can put what is next to a multiple of `d` on it, or just outside.
+    let inside = match {
+        d > 0.0 => r >= 0.0 && r < d
+        _ => r <= 0.0 && r > d
+    }
+    match {
+        inside => r
+        _ => 0.0
+    }
+}
+
+// --- angles --------------------------------------------------------------------------
+
+// Half the way round a circle, in radians: `x * float.pi() / 180.0` is `x` degrees.
+pub fn pi() -> Float {
+    3.141592653589793
+}
+
+// The sine of `angle`.
+pub fn sin(angle: Float) -> Float {
+    let (quarter, near, rest) = quarters(angle)
+    match quarter {
+        0 => sin_near(near, rest)
+        1 => cos_near(near, rest)
+        2 => 0.0 - sin_near(near, rest)
+        _ => 0.0 - cos_near(near, rest)
+    }
+}
+
+// The cosine of `angle`.
+pub fn cos(angle: Float) -> Float {
+    let (quarter, near, rest) = quarters(angle)
+    match quarter {
+        0 => cos_near(near, rest)
+        1 => 0.0 - sin_near(near, rest)
+        2 => 0.0 - cos_near(near, rest)
+        _ => sin_near(near, rest)
+    }
+}
+
+// The angle of the direction `(x, y)`, above -pi and up to pi: `atan2(1.0, 0.0)` is a quarter turn. It takes `y` first, as
+// everywhere. `(0, 0)` has no direction and gives 0.
+pub fn atan2(y: Float, x: Float) -> Float {
+    let wide = abs(x)
+    let high = abs(y)
+    // The smaller by the larger, so nothing overflows.
+    let longest = max(wide, high)
+    let slope = min(wide, high) / match {
+        longest > 0.0 => longest
+        _ => 1.0
+    }
+    let eighth = atan_near(slope)
+    let quarter = match {
+        high > wide => 1.5707963267948966 - eighth
+        _ => eighth
+    }
+    let half = match {
+        x < 0.0 => 3.141592653589793 - quarter
+        _ => quarter
+    }
+    match {
+        y < 0.0 => 0.0 - half
+        _ => half
+    }
+}
+
+// The number of quarter turns next to `angle`, from 0 to 3, and what is left, as a sum of two numbers.
+//
+// A quarter turn is taken as the sum of three numbers here. The first two have so few digits that their products with the
+// number of turns are exact, and what the subtraction of the second loses is added to the third.
+fn quarters(angle: Float) -> (Int, Float, Float) {
+    // Past a million those products aren't exact any more, so whole turns go first.
+    let a = match {
+        abs(angle) > 1000000.0 => mod_floor(angle, 6.283185307179586)
+        _ => angle
+    }
+    let turns = Float.floor(a * 0.6366197723675814 + 0.5)
+    let n = Float.from(turns)
+    let first = a - n * 1.5707963267341256
+    let second = n * 0.00000000006077100506303966
+    let left = first - second
+    let lost = n * 0.0000000000000000000020222662487959506 - (first - left - second)
+    let near = left - lost
+    ((turns % 4 + 4) % 4, near, left - near - lost)
+}
+
+// The sine of `x + rest`, for at most an eighth of a turn: `x - x^3 / 6 + ..`, with the factors that are the best for this
+// many terms. `rest` is so small that only its product with the cosine counts.
+fn sin_near(x: Float, rest: Float) -> Float {
+    let z = x * x
+    let terms = -0.16666666666666632 + z * (0.008333333333322285 + z * (-0.00019841269829700008 + z * (0.000002755731365296125 + z * (-0.000000025050751788698904 + z * (0.00000000015896416607216965)))))
+    x + (x * z * terms + rest * (1.0 - 0.5 * z))
+}
+
+// The cosine of `x + rest`, the same way: `1 - x^2 / 2 + x^4 / 24 - ..`.
+fn cos_near(x: Float, rest: Float) -> Float {
+    let z = x * x
+    let terms = 0.0416666666666666 + z * (-0.001388888888887395 + z * (0.000024801587289368336 + z * (-0.00000027557314318025003 + z * (0.0000000020875718429402114 + z * (-0.000000000011359388212287113)))))
+    let half = 0.5 * z
+    let most = 1.0 - half
+    most + (1.0 - most - half + (z * z * terms - x * rest))
+}
+
+// The angle whose tangent is `t`, from 0 to 1. The upper part goes by its distance from an eighth of a turn.
+fn atan_near(t: Float) -> Float {
+    let upper = t > 0.41421356237309503
+    let x = match {
+        upper => (t - 1.0) / (t + 1.0)
+        _ => t
+    }
+    let z = x * x
+    let terms = -0.3333333333333319 + z * (0.1999999999995202 + z * (-0.14285714280030096 + z * (0.11111110774753027 + z * (-0.09090897497226229 + z * (0.0769205541385461 + z * (-0.06663047693342805 + z * (0.05847467018280527 + z * (-0.05037349900878435 + z * (0.038013645365936585 + z * (-0.01785015706483781))))))))))
+    match {
+        upper => 0.7853981633974483 + (x + x * z * terms)
+        _ => x + x * z * terms
+    }
+}

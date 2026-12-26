@@ -41,6 +41,18 @@ pub fn int_u64(m: Machine, w: u64) -> Option<u64> {
     (try m.bigs[w >> 3].to_u64_checked()).ok()
 }
 
+/// The nearest `f64`, the even one of two as near. An infinity if there is none.
+fn int_f64(m: Machine, w: u64) -> f64 { if is_small(w) { small(w).to_f64() } else { m.bigs[w >> 3].to_f64() } }
+
+/// The largest integer that is not above the finite `x`.
+fn int_floor(mut m: Machine, x: f64) -> u64 {
+    // From 2^53 on every f64 is an integer: 53 bits and an exponent.
+    if x.abs() < 9007199254740992.0 { return int_word(mut m, x.floor().to_i64()) }
+    let bits = x.to_bits()
+    let whole = std.bigint.BigInt.from_u64(bits & 0xF_FFFF_FFFF_FFFF | 0x10_0000_0000_0000).shl((bits >> 52 & 0x7FF) - 1075)
+    if x < 0.0 { from_big(mut m, whole.neg()) } else { from_big(mut m, move whole) }
+}
+
 /// Decimal digits, as the lexer or a host gives them.
 pub fn int_parse(mut m: Machine, negative: bool, digits: str) -> u64 {
     if digits.len() <= 18 {

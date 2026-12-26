@@ -26,8 +26,6 @@ KNOWN = {
     "conformance/cases/failures/intrinsic-errors/typed.telos", "conformance/cases/patterns/match.telos",
     # Two instances of an effect have one handler, and nothing in a request says which it is for.
     "conformance/extensions/cases/rows/other-keys.telos", "host-types",
-    # `Task.scope` in a generic function: the type says `Result<Result<A, E>, Never>`, and the value is a `Result<A, E>`.
-    "test/std/inbox.telos",
     # Calls `keep(n, f)` with `()` for the function.
     "eval-a4ccbd8b",
 }

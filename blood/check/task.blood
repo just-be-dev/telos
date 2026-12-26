@@ -46,6 +46,20 @@ fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: 
     Callback { req, ret: c.store.prune(ret) }
 }
 
+/// Whether only a type argument tells what a value of type `t` is. If that is a result, it's data, and an `Err` in it is no
+/// failure: that is decided where the type is still a parameter (§8.3.3).
+fn is_abstract(t: Ty) -> bool { t is .Var(_) | .Full(_, _) }
+
+/// Name `Task.scope` and `Fork` at each of `data` for what the runtime does there: it takes what the callback gives as data.
+fn mark_data_tasks(mut program: ast.Program, data: Set<core.Span>) {
+    if data.is_empty() { return }
+    syntax.visit_expressions(mut program) { e =>
+        let next: Option<ast.ExprKind> = .None
+        if e.kind is .Member { object, name } { if data.contains(name.span) { next = .Some(.Member { object: object.clone(), name: ast.Ident { name: syntax.data_task(name.name), span: name.span } }) } }
+        if move next is .Some(k) { e.kind = move k }
+    }
+}
+
 /// Whether `args` is one callback, reporting it otherwise.
 fn Checker.one_callback(mut c: Checker, args: Vec<ast.Arg>, what: str, at: core.Span) -> bool {
     if args.len() == 1 && args[0] is .Expr(_) { return true }
@@ -57,14 +71,15 @@ fn Checker.one_callback(mut c: Checker, args: Vec<ast.Arg>, what: str, at: core.
 /// Check the arguments of a call whose shape was already reported.
 fn Checker.discard_args(mut c: Checker, args: Vec<ast.Arg>) { for a in args { if a is .Expr(x) { let _ = c.expr(x) } } }
 
-/// `Task.scope(callback)`.
-fn Checker.task_scope(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+/// `Task.scope(callback)`, with `scope` at `name`.
+fn Checker.task_scope(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: core.Span) -> Ty {
     if !c.one_callback(args, "Task.scope", at) { return .Unknown }
     let .Expr(body) = args[0] else { return .Unknown }
     let params: Vec<Ty> = []
     if body.kind is .Lambda(l) { if l.view().params.len() == 1 { params.push(.Union(TASK_SCOPE, [])) } }
     c.task_scopes.push([])
     let done = c.task_callback(body, params, "The callback of Task.scope", at, .None)
+    if is_abstract(done.ret) { let _ = c.data_tasks.insert(name) }
     let children = (try c.task_scopes.pop()).ok() ?? []
     let out = done.ret.clone()
     if !is_result(out) {
@@ -80,12 +95,13 @@ fn Checker.task_scope(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     out
 }
 
-/// `Task.Fork(callback)` or `tasks.Fork(callback)`.
-fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+/// `Task.Fork(callback)` or `tasks.Fork(callback)`, with `Fork` at `name`.
+fn Checker.task_fork(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: core.Span) -> Ty {
     if !c.one_callback(args, "Fork", at) { return .Unknown }
     let .Expr(f) = args[0] else { return .Unknown }
     if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)", at) }
     let done = c.task_callback(f, [], "The callback of Fork", at, .None)
+    if is_abstract(done.ret) { let _ = c.data_tasks.insert(name) }
     // The child's effects also reach the fork site as fork tokens (§9.2).
     c.store.reqs.fork_edge(done.req, c.current_req(), if is_lambda(f) { .None } else { .Some(f.span) })
     let n = c.task_scopes.len()

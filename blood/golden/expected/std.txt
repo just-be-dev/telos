@@ -394,6 +394,136 @@ format same
 artifact v5 811 5f59baeecc71
 contract be1a7c44c0e3
 bindings 6f7f6ca534b2 e7084b0731be c590f03c4b09
+=== lib/std/float.telos
+parse faa93b76e3a3 7330b2af92ed
+check: verified
+  abs: fn(Float) -> Float
+  atan2: fn(Float, Float) -> Float
+  atan_near: fn(Float) -> Float
+  ceil: fn(Float) -> Int
+  clamp: fn(Float, Float, Float) -> Float
+  cos: fn(Float) -> Float
+  cos_near: fn(Float, Float) -> Float
+  floor: fn(Float) -> Int
+  from: fn(Int) -> Float
+  max: fn(Float, Float) -> Float
+  min: fn(Float, Float) -> Float
+  mod_floor: fn(Float, Float) -> Float
+  pi: fn() -> Float
+  quarters: fn(Float) -> (Int, Float, Float)
+  round: fn(Float) -> Int
+  sin: fn(Float) -> Float
+  sin_near: fn(Float, Float) -> Float
+  sqrt: fn(Float) -> Float
+signatures 0f8911048c49
+format same
+artifact v5 7019 65253e731699
+contract 935c9a51d381
+bindings dba71f6f7c82 9570f5d8cb0a f7a58de58f8b
+> {"call":"abs","args":[{"float":"1.5"}]}
+< {"float":"1.5"} 1.5
+> {"call":"abs","args":[{"float":"0.0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"abs","args":[{"float":"-2.25"}]}
+< {"float":"2.25"} 2.25
+> {"call":"atan2","args":[{"float":"1.5"},{"float":"0.0"}]}
+< {"float":"1.5707963267948966"} 1.5707963267948966
+> {"call":"atan2","args":[{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"3.141592653589793"} 3.141592653589793
+> {"call":"atan2","args":[{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"-0.982793723247329"} -0.982793723247329
+> {"call":"atan_near","args":[{"float":"1.5"}]}
+< {"float":"0.982793723247329"} 0.982793723247329
+> {"call":"atan_near","args":[{"float":"0.0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"atan_near","args":[{"float":"-2.25"}]}
+< {"float":"1503685.52357553"} 1503685.52357553
+> {"call":"ceil","args":[{"float":"1.5"}]}
+< {"int":"2"} 2
+> {"call":"ceil","args":[{"float":"0.0"}]}
+< {"int":"0"} 0
+> {"call":"ceil","args":[{"float":"-2.25"}]}
+< {"int":"-2"} -2
+> {"call":"clamp","args":[{"float":"1.5"},{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"0.0"} 0.0
+> {"call":"clamp","args":[{"float":"0.0"},{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"0.0"} 0.0
+> {"call":"clamp","args":[{"float":"-2.25"},{"float":"1.5"},{"float":"0.0"}]}
+< {"float":"1.5"} 1.5
+> {"call":"cos","args":[{"float":"1.5"}]}
+< {"float":"0.0707372016677029"} 0.0707372016677029
+> {"call":"cos","args":[{"float":"0.0"}]}
+< {"float":"1.0"} 1.0
+> {"call":"cos","args":[{"float":"-2.25"}]}
+< {"float":"-0.6281736227227391"} -0.6281736227227391
+> {"call":"cos_near","args":[{"float":"1.5"},{"float":"0.0"}]}
+< {"float":"0.07073720165810496"} 0.07073720165810496
+> {"call":"cos_near","args":[{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"1.0"} 1.0
+> {"call":"cos_near","args":[{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"2.7468263648905005"} 2.7468263648905005
+> {"call":"floor","args":[{"float":"1.5"}]}
+< {"int":"1"} 1
+> {"call":"floor","args":[{"float":"0.0"}]}
+< {"int":"0"} 0
+> {"call":"floor","args":[{"float":"-2.25"}]}
+< {"int":"-3"} -3
+> {"call":"from","args":[{"int":"3"}]}
+< {"float":"3.0"} 3.0
+> {"call":"from","args":[{"int":"0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"from","args":[{"int":"1"}]}
+< {"float":"1.0"} 1.0
+> {"call":"max","args":[{"float":"1.5"},{"float":"0.0"}]}
+< {"float":"1.5"} 1.5
+> {"call":"max","args":[{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"0.0"} 0.0
+> {"call":"max","args":[{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"1.5"} 1.5
+> {"call":"min","args":[{"float":"1.5"},{"float":"0.0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"min","args":[{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"-2.25"} -2.25
+> {"call":"min","args":[{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"-2.25"} -2.25
+> {"call":"mod_floor","args":[{"float":"1.5"},{"float":"0.0"}]}
+< {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[2229,2230]}}
+> {"call":"mod_floor","args":[{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"0.0"} 0.0
+> {"call":"mod_floor","args":[{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"0.75"} 0.75
+> {"call":"pi","args":[]}
+< {"float":"3.141592653589793"} 3.141592653589793
+> {"call":"quarters","args":[{"float":"1.5"}]}
+< {"tuple":[{"int":"1"},{"float":"-0.07079632679489661"},{"float":"-5.721188726109832e-18"}]} (1, -0.07079632679489661, -5.721188726109832e-18)
+> {"call":"quarters","args":[{"float":"0.0"}]}
+< {"tuple":[{"int":"0"},{"float":"0.0"},{"float":"0.0"}]} (0, 0.0, 0.0)
+> {"call":"quarters","args":[{"float":"-2.25"}]}
+< {"tuple":[{"int":"3"},{"float":"-0.6792036732051033"},{"float":"-4.9789962505147994e-17"}]} (3, -0.6792036732051033, -4.9789962505147994e-17)
+> {"call":"round","args":[{"float":"1.5"}]}
+< {"int":"2"} 2
+> {"call":"round","args":[{"float":"0.0"}]}
+< {"int":"0"} 0
+> {"call":"round","args":[{"float":"-2.25"}]}
+< {"int":"-2"} -2
+> {"call":"sin","args":[{"float":"1.5"}]}
+< {"float":"0.9974949866040544"} 0.9974949866040544
+> {"call":"sin","args":[{"float":"0.0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"sin","args":[{"float":"-2.25"}]}
+< {"float":"-0.7780731968879212"} -0.7780731968879212
+> {"call":"sin_near","args":[{"float":"1.5"},{"float":"0.0"}]}
+< {"float":"0.9974949867174824"} 0.9974949867174824
+> {"call":"sin_near","args":[{"float":"0.0"},{"float":"-2.25"}]}
+< {"float":"-2.25"} -2.25
+> {"call":"sin_near","args":[{"float":"-2.25"},{"float":"1.5"}]}
+< {"float":"-3.074948288595535"} -3.074948288595535
+> {"call":"sqrt","args":[{"float":"1.5"}]}
+< {"float":"1.224744871391589"} 1.224744871391589
+> {"call":"sqrt","args":[{"float":"0.0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"sqrt","args":[{"float":"-2.25"}]}
+< {"failed":{"code":"negative-root","kind":"runtime","message":"Float.sqrt needs a number of at least 0, got -2.25","span":[1225,1226]}}
 === lib/std/inbox.telos
 parse a2c33aa10472 4e7ab063babb
 check: verified
@@ -407,7 +537,7 @@ check: verified
   serve: fn(fn(Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
 signatures 567acef6d027
 format same
-artifact v5 4003 9556fba97f31
+artifact v5 4004 20a1c5eee9ef
 contract 3a5ae960d2a1
 bindings refused 0931f429c83b refused
 > {"call":"receive","args":[],"grant":["Mail"]}
@@ -913,7 +1043,7 @@ artifact v5 1916 0974526b5431
 contract 72fe31cbecf8
 bindings 737279c3498e 140acfeeed01 843def051b84
 === lib/std/schedule.telos
-parse a67e4f14ed1a 3121eb096011
+parse 7986e4aa7365 2014cf60db5b
 check: verified
   capped: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
   exponential: fn(Int) -> fn(Int) -> Int?
@@ -924,7 +1054,7 @@ check: verified
   up_to: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
 signatures dfeb080c2f38
 format same
-artifact v5 3006 866077f59388
+artifact v5 2938 199548b4a4c1
 contract e74fe19cf9aa
 bindings refused bf3b24dbc22d refused
 > {"call":"exponential","args":[{"int":"3"}]}

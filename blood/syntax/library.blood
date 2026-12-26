@@ -107,6 +107,10 @@ fn declared_name(d: ast.Decl) -> str {
 
 /// `Task.Delegate`, as the runtime has it. It takes `outcome` and `abandoned()` below.
 pub const DELEGATE: str = "#Delegate"
+/// `Task.scope` and `Fork` of a callback whose value is data, also when that is an `Err`: the checker names them so.
+pub const DATA_SCOPE: str = "#scope"
+pub const DATA_FORK: str = "#Fork"
+pub fn data_task(name: str) -> str { if name == "scope" { DATA_SCOPE } else { DATA_FORK } }
 /// The hidden constructor of a `Resolver`. Only a program that delegates a task has it.
 pub const FINISH: str = "#Finish"
 /// The type of a resolver. A value of it is called like a function, and has `Waiting`.

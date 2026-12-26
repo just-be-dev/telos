@@ -1,0 +1,30 @@
+// §2.3.13 from, floor and sqrt of Float: the nearest binary64, the largest Int
+// that is not above, and the correctly rounded square root.
+fn conversions() {
+    (Float.from(3), Float.from(9007199254740993), Float.from(9007199254740995), Float.from(-18446744073709551617))
+}
+
+fn floors() {
+    [Float.floor(1.5), Float.floor(-1.5), Float.floor(-0.0), Float.floor(9007199254740993.0), Float.floor(-1000000000000000000000.0)]
+}
+
+fn roots() {
+    (Float.sqrt(0.0), Float.sqrt(2.0), Float.sqrt(0.010000000000000002))
+}
+
+// Each is an ordinary function value.
+fn passed() {
+    List.map(List.map(List.map([10, 99], Float.from), Float.sqrt), Float.floor)
+}
+
+fn root(x: Float) {
+    Float.sqrt(x)
+}
+
+fn power(n: Int) {
+    mut p = 1
+    for _ in 1..n {
+        p = p * 2
+    }
+    Float.from(p)
+}
