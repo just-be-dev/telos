@@ -1,0 +1,149 @@
+// Tests for std/float: `mise run std:test float`. A Float is shown in the shortest form that reads back as the same number, so
+// what is expected here is expected to the last bit, of every host.
+
+import std/float
+import std/list
+
+// expect: (3.0, -2.0, 9007199254740992.0, 9007199254740996.0)
+fn test_from() {
+    (float.from(3), float.from(-2), float.from(9007199254740993), float.from(9007199254740995))
+}
+
+fn two_to(n: Int) -> Int {
+    mut p = 1
+    for _ in 1..n {
+        p = p * 2
+    }
+    p
+}
+
+// The largest Float is below 2^1024 by 2^971, and an integer less than half of that above it still goes to it.
+// expect: true
+fn test_from_largest() {
+    float.floor(float.from(two_to(1024) - two_to(970) - 1)) == two_to(1024) - two_to(971)
+}
+
+// expect-defect: float-overflow
+fn test_from_too_large() {
+    float.from(two_to(1024) - two_to(970))
+}
+
+// expect: (1.5, 1.5, 0.0, 2.0, -3.0, 5.0, 0.0, 10.0, 2.5, 3.0)
+fn test_abs_min_max_clamp() {
+    (float.abs(1.5), float.abs(-1.5), float.abs(0.0), float.min(5.0, 2.0), float.min(-3.0, 2.0), float.max(5.0, 2.0), float.clamp(-1.0, 0.0, 10.0), float.clamp(11.0, 0.0, 10.0), float.clamp(2.5, 0.0, 10.0), float.clamp(2.0, 3.0, 1.0))
+}
+
+// expect: (0.0, 2.0, 1.4142135623730951, 0.1, true)
+fn test_sqrt() {
+    (float.sqrt(0.0), float.sqrt(4.0), float.sqrt(2.0), float.sqrt(0.010000000000000002), float.sqrt(float.from(two_to(200))) == float.from(two_to(100)))
+}
+
+// expect-defect: negative-root
+fn test_sqrt_negative() {
+    float.sqrt(-0.0000001)
+}
+
+// expect: ([-3, -3, -2, -1, -1, 0, 0, 0, 1, 2, 2], [-3, -2, -2, 0, 0, 0, 1, 1, 1, 2, 3], [-3, -3, -2, -1, 0, 0, 0, 1, 1, 2, 3])
+fn test_rounding() {
+    let xs = [-3.0, -2.5, -2.0, -0.5, -0.1, 0.0, 0.49999999999999994, 0.5, 1.0, 2.0, 2.5]
+    (list.map(xs, float.floor), list.map(xs, float.ceil), list.map(xs, float.round))
+}
+
+// From 2^53 on every Float is an integer, and an Int holds each of them.
+// expect: (9007199254740992, -9007199254740992, 4503599627370496, 1000000000000000000000, -1180591620717411303424)
+fn test_rounding_large() {
+    (float.floor(9007199254740992.0), float.floor(-9007199254740992.0), float.round(4503599627370495.5), float.ceil(1000000000000000000000.0), float.floor(float.from(0 - two_to(70))))
+}
+
+// expect: (1.0, 359.0, 0.0, 0.0, 0.5, -0.5, -1.5, 0.0)
+fn test_mod_floor() {
+    (float.mod_floor(361.0, 360.0), float.mod_floor(-1.0, 360.0), float.mod_floor(720.0, 360.0), float.mod_floor(0.0, 360.0), float.mod_floor(-5.5, 2.0), float.mod_floor(5.5, -2.0), float.mod_floor(-5.5, -2.0), float.mod_floor(-6.0, -2.0))
+}
+
+// Never the end that isn't included, also where only rounding would give it.
+// expect: (0.0, 0.0)
+fn test_mod_floor_rounded() {
+    (float.mod_floor(-0.00000000000000000001, 10.0), float.mod_floor(100000000000000000000.0, 360.0))
+}
+
+// expect-defect: division-by-zero
+fn test_mod_floor_zero() {
+    float.mod_floor(1.0, 0.0)
+}
+
+// expect: ([0.0, 0.479425538604203, 0.7071067811865476, -0.9589242746631385, -0.5063656411097588, 0.8268795405320025], [1.0, 0.8775825618903728, 0.7071067811865476, 0.28366218546322625, 0.8623188722876839, 0.5623790762907029])
+fn test_sin_cos() {
+    let angles = [0.0, 0.5, 0.7853981633974483, 5.0, 100.0, 1000.0]
+    (list.map(angles, float.sin), list.map(angles, float.cos))
+}
+
+// `pi()` is a little less than half a turn, and the sine says by how much.
+// expect: (true, -1.0, 1.0, true)
+fn test_sin_cos_quarters() {
+    let quarter = float.pi() / 2.0
+    (float.sin(float.pi()) == 0.00000000000000012246467991473532, float.cos(float.pi()), float.sin(quarter), float.cos(quarter) == 0.00000000000000006123233995736766)
+}
+
+// Every direction by eighths of a turn, none, and two that a division the other way round could not do.
+// expect: ([0.0, 0.7853981633974483, 1.5707963267948966, 2.356194490192345, 3.141592653589793, -2.356194490192345, -1.5707963267948966, -0.7853981633974483, 0.0], 1.5707963267948966, 0.0)
+fn test_atan2() {
+    let around = [(0.0, 2.0), (2.0, 2.0), (2.0, 0.0), (2.0, -2.0), (0.0, -2.0), (-2.0, -2.0), (-2.0, 0.0), (-2.0, 2.0), (0.0, 0.0)]
+    let huge = float.from(two_to(1000))
+    (list.map(around, fn((y, x)) {
+        float.atan2(y, x)
+    }), float.atan2(huge, 1.0 / huge), float.atan2(1.0 / huge, huge))
+}
+
+// An angle past a million is as exact as the Float that holds it. Past 2^53 there is no angle left in one, but the answer is
+// still a sine.
+// expect: (-0.34999350217129294, 0.8731196989547878, true)
+fn test_large_angles() {
+    let huge = [9007199254740993.0, 1000000000000000000000.0, 0.0 - float.from(two_to(1024) - two_to(971))]
+    let inside = list.map(huge, fn(x: Float) {
+        float.abs(float.sin(x)) <= 1.0 && float.abs(float.cos(x)) <= 1.0
+    })
+    (float.sin(1000000.0), float.cos(10000000000.0), inside == [true, true, true])
+}
+
+// One number that a different last bit anywhere among 4,000 answers changes.
+// expect: 156.7125167129825
+fn test_same_bits() {
+    mut all = 0.0
+    for i in 1..1000 {
+        let x = float.from(i * i - 250000) / 977.0
+        let (s, c) = (float.sin(x), float.cos(x))
+        all = float.mod_floor(all * 1.618033988749895 + s + 3.0 * c + float.atan2(s, x) + float.sqrt(float.abs(x)), 1024.0)
+    }
+    all
+}
+
+fn is_near(a: Float, b: Float) -> Bool {
+    float.abs(a - b) < 0.000000000000001
+}
+
+// expect: true
+fn test_circle() {
+    mut near = true
+    for i in -500..500 {
+        let angle = float.from(i) * float.pi() / 501.0
+        let (x, y) = (float.cos(angle), float.sin(angle))
+        near = near && is_near(x * x + y * y, 1.0) && is_near(float.atan2(y, x), angle)
+    }
+    near
+}
+
+type Direction = { x: Float, y: Float }
+
+// What a rule of a game does with a direction: as long as 1, and one of no length stays.
+fn normalized(d: Direction) -> Direction {
+    let length = float.sqrt(d.x * d.x + d.y * d.y)
+    match {
+        length > 0.0 => { x: d.x / length, y: d.y / length }
+        _ => d
+    }
+}
+
+// expect: ({ x: 0.6, y: -0.8 }, { x: 0.0, y: 0.0 })
+fn test_normalized() {
+    (normalized({ x: 3.0, y: -4.0 }), normalized({ x: 0.0, y: 0.0 }))
+}

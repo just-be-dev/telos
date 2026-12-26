@@ -730,6 +730,7 @@ fn main() {
       "std/codec",
       "std/display",
       "std/equal",
+      "std/float",
       "std/inbox",
       "std/int",
       "std/iterate",
