@@ -1,15 +1,8 @@
 // The REPL engine as the browser's worker has it (support/compiler.ts): programs are checked and
 // compiled in the Wasm module, and run as JavaScript.
 import { describe, expect, it } from "vitest";
-import {
-  LONGEST_TEXT,
-  ReplEngine,
-  constructorsOf,
-  hintFor,
-  isDefinition,
-  parseAnswer,
-  type Outcome,
-} from "../repl/engine.ts";
+import { constructorsOf, hintFor, parseAnswer } from "../repl/answer.ts";
+import { LONGEST_TEXT, ReplEngine, isDefinition, type Outcome } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
 import {
   RangeValue,
@@ -270,7 +263,7 @@ describe("REPL engine", () => {
     const b = newEngine();
     b.restore(a.definitions());
     expect(text(await b.submit("one()"))).toBe("1");
-    b.reset();
+    b.restore([]);
     expect(errorOf(await b.submit("one()")).message).toMatch(/Unknown name one/);
   });
 
@@ -382,7 +375,7 @@ describe("REPL engine", () => {
     await repl.submit("go()");
     await repl.submit("1 + 1"); // abandons the waiting run
     await repl.submit("go()");
-    repl.reset();
+    repl.restore([]);
     expect(telos.stats()).toEqual({ programs: 0, executions: 0, graphs: 0 });
   });
 

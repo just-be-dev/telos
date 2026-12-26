@@ -64,9 +64,6 @@ async function handle(repl: ReplEngine, msg: ToWorker): Promise<void> {
     case "restore":
       repl.restore(msg.defs);
       return;
-    case "reset":
-      repl.reset();
-      return;
     case "submit":
     case "answer":
     case "choose":
@@ -96,12 +93,11 @@ let before: Promise<void> = Promise.resolve();
 self.addEventListener("message", (event) => {
   const msg: ToWorker = event.data;
   if (msg.type === "restore") restored = msg.defs;
-  if (msg.type === "reset") restored = [];
   const done = before.then(() =>
     engine.then(
       (repl) => handle(repl, msg),
       (error: unknown) => {
-        if (msg.type === "restore" || msg.type === "reset") return;
+        if (msg.type === "restore") return;
         reply({ id: msg.id, outcome: unavailable(error), defs: restored, pending: false });
       },
     ),

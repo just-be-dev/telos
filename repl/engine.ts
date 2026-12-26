@@ -234,15 +234,6 @@ function splitDeclarations(
 // When an expression performs an effect nobody handles, the REPL asks the user
 // for the answer (answer.ts reads it, as the operation's answer type when known).
 
-export {
-  NO_CONSTRUCTORS,
-  constructorsOf,
-  hintFor,
-  parseAnswer,
-  type Constructors,
-  type Expectation,
-} from "./answer.ts";
-
 /** The parts of the host contract the answers need (docs/host-contract.md). */
 const AnswerContract = Schema.Struct({
   effects: Schema.Record(Schema.String, ContractEffect),
@@ -343,11 +334,6 @@ export class ReplEngine {
 
   hasPendingRequest(): boolean {
     return this.#pending !== null;
-  }
-
-  reset(): void {
-    this.#drop();
-    this.#defs = [];
   }
 
   /** Replace the session with previously accepted definitions (after a worker restart). */
@@ -615,9 +601,7 @@ export class ReplEngine {
       if (e instanceof TelosWasmError) {
         return { type: "error", error: toReplError(e, []) };
       }
-      return this.#guard(pending.composed, () => {
-        throw e;
-      });
+      return this.#failed(e, pending.composed);
     }
     this.#pending = null;
     return this.#guard(pending.composed, () =>

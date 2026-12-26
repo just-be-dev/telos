@@ -3,7 +3,6 @@ import type { Definition, Outcome } from "./engine.ts";
 
 export type ToWorker =
   | { readonly type: "restore"; readonly defs: ReadonlyArray<Definition> }
-  | { readonly type: "reset" }
   | { readonly type: "submit"; readonly id: number; readonly input: string }
   | { readonly type: "answer"; readonly id: number; readonly text: string }
   | { readonly type: "choose"; readonly id: number; readonly index: number }
