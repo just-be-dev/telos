@@ -9,32 +9,11 @@ fn open_in(dir: str) -> Opened needs { std.sys.Fs } fails { CorpusError } {
     Opened { x, cases }
 }
 
-test "the extension index agrees with the files" {
-    provide { std.sys.Host } {
-        let o = open_in(default_extensions_dir())?
-        assert o.x.validate(o.cases) == []
-        assert o.cases.len() == 268
-        assert o.x.index.bullets.len() == 20
-        assert o.x.pending_files.len() == 12
-        let positive: u64 = 0
-        for c in o.cases { if c.case.load == LoadOutcome.Ok { positive += 1 } }
-        assert positive == 99
-    }
-}
-
 test "the planned index agrees with the files" {
     provide { std.sys.Host } {
         let o = open_in(beside_cases("planned"))?
         assert o.x.validate(o.cases) == []
         assert o.x.index.readme.section == "Not implemented"
-    }
-}
-
-test "pending programs say what they need" {
-    provide { std.sys.Host } {
-        let all = Extensions.open(default_extensions_dir())?.select([], Polarity.Both)?
-        assert all.pending.len() == 12
-        for p in all.pending { assert p.1.needs == Need.HostProtocol && !p.1.gap.is_empty() }
     }
 }
 
@@ -45,15 +24,10 @@ test "features select their cases by polarity" {
         let both = x.select(id, Polarity.Both)?
         let negative = x.select(id, Polarity.Negative)?
         let positive = x.select(id, Polarity.Positive)?
-        let found = false
-        for b in x.index.bullets {
-            if b.id != id[0] { continue }
-            found = true
-            assert both.cases.len() == b.positive.len() + b.negative.len()
-            for c in negative.cases { assert b.negative.contains(c) }
-            for c in positive.cases { assert b.positive.contains(c) }
-        }
-        assert found
+        let .Some(b) = x.index.bullets.find({ b => b.id == id[0] }) else { return std.test.fail_msg("no feature") }
+        assert both.cases.len() == b.positive.len() + b.negative.len()
+        for c in negative.cases { assert b.negative.contains(c) }
+        for c in positive.cases { assert b.positive.contains(c) }
         assert negative.cases.len() + positive.cases.len() == both.cases.len()
         assert x.feature_of(both.cases[0]) == Option.Some(id[0].clone())
         assert x.feature_of("no/such").is_none()

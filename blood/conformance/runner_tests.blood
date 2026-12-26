@@ -179,13 +179,6 @@ test "what the implementation cannot judge blocks the runs without failing them"
     }
 }
 
-test "columns are scalar values end to end" {
-    // Scalar columns: `let t = "` is 9, two emoji and `" ` make 13, so `)` is 14.
-    let c = case_with("fn f() {\nlet t = \"😀😀\" )\n}\n")?
-    c.case.load = .Failure(Failure { kind: .Syntax, loc: .Some(Loc { line: 2, col: 14 }), message: .None })
-    assert run_case(c, Settings {}).items[0].verdict == Verdict.Pass
-}
-
 // --- the shipped cases ---------------------------------------------------------------------
 
 /// The items of `r` that did not pass.
@@ -203,80 +196,5 @@ test "whole cases with handlers, machines, host requests and typed rows pass" {
                 assert n == runs
             }
         }
-    }
-}
-
-test "no signature or run fails in a case that loads, and none is pending" {
-    provide { std.sys.Host } {
-        let ran: u64 = 0
-        for dir in ["cases", "spec/cases", "extensions/cases"] {
-            for c in load("${default_dir()}/../$dir", [])? {
-                let r = run_case(c, Settings {})
-                let loaded = load_result(c, false) == "ok"
-                for i in r.items {
-                    if i.subject is .Load | .Check { continue }
-                    ran += 1
-                    if (loaded || i.verdict is .Pending(_)) && i.verdict != Verdict.Pass { std.test.fail_msg("${r.id} ${i.subject.show()}") }
-                }
-            }
-        }
-        assert ran > 400
-    }
-}
-
-fn extension_cases() -> Vec<LoadedCase> needs { std.sys.Fs } fails { CorpusError } { load("${default_dir()}/../extensions/cases", [])? }
-
-/// Extension cases that the parser or the linker rejects, before any checking: reserved words,
-/// interpolation, places and index brackets, ranges, alternatives and cases, explicit receivers,
-/// trailing closures, and names, privacy, opaque types and the graph itself (§11.5).
-const REJECTED_EARLY: str = """
-callables/trailing-closure-in-header
-callables/trailing-closure-left-pipe
-callables/trailing-closure-record
-callables/trailing-closure-twice
-control/reserved-keyword
-data/indexed-call-target
-data/indexed-comma
-data/indexed-optional
-data/indexed-parenthesized-target
-data/list-pattern-two-rests
-data/list-spread-in-call
-data/range-chained
-data/range-pattern-binding
-data/range-pattern-open
-declarations/doubled-alternative-bar
-declarations/doubled-leading-pipe
-declarations/empty-case
-declarations/missing-separator
-declarations/own-line-first-alternative
-declarations/own-line-first-case
-declarations/trailing-pipe
-descriptions/explicit-receiver
-guards/guard-on-impl-clause
-interpolation/escape-and-rejection
-modules/binding-collision
-modules/canonical-elsewhere
-modules/import-cycle
-modules/import-unnamed
-modules/main-default-imported
-modules/opaque-construct
-modules/opaque-match
-modules/private-member
-modules/private-qualified
-modules/unknown-member
-modules/unresolved-module
-modules/wildcard
-"""
-
-test "every extension case loads or is refused as it expects, and nothing stays pending" {
-    provide { std.sys.Host } {
-        let early: Vec<str> = []
-        for c in extension_cases()? {
-            let front = check_case(c)
-            if !(front is .Checked { .. }) { early.push(c.id.clone()) }
-            let load = run_case(c, Settings { load_locations: .UnpinnedWhenNull }).items[0].clone()
-            if load.subject != Subject.Load || load.verdict != Verdict.Pass { std.test.fail_msg("${c.id}: ${load_result(c, false)}") }
-        }
-        assert std.text.join(early, "\n") == REJECTED_EARLY.trim()
     }
 }

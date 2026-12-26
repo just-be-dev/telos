@@ -5,9 +5,8 @@ fn float(text: str) -> FloatText fails { InvalidFloat } { FloatText.new(text)? }
 test "float text accepts decimal forms and compares values" {
     assert float("0.5")? == float("5e-1")?
     assert float("3")? == float("3.0")?
-    let sum = 0.1 + 0.2
-    let .Some(x) = FloatText.finite(sum) else { return }
-    assert float("0.30000000000000004")? == x
+    let x = float("0.30000000000000004")?
+    assert FloatText.finite(0.1 + 0.2) == .Some(x)
     assert float("0.3")? != x
     assert float("-0.0")? != float("0.0")?
     assert float("2.5E+300")?.get() == 2.5e300
