@@ -95,8 +95,6 @@ The index defines no P8. Also provisional, outside that list: the spelling of th
 ## Conformance
 
 `mise run conformance` runs the portable cases on the implementation in `blood/`.
-The core cases keep the expectations recorded from the snapshot at `41710c4`;
-where those differ from the language specification, the runner applies a
-[reviewed override](../conformance/spec/README.md).
+Their expectations come from the language specification.
 
 The [conformance guide](../conformance/README.md) explains how to read the results.

@@ -32,7 +32,7 @@ test "a changed value is a normative failure" {
 
 test "a shifted column fails on the column" {
     provide { std.sys.Host } {
-        let c = unchecked("spec/cases/calls/direct-calls/invalid-partial")?
+        let c = unchecked("cases/calls/direct-calls/invalid-partial")?
         let at = Loc { line: 78, col: 27 }
         c.case.runs = []
         c.case.load = .Failure(Failure { kind: .Runtime, loc: .Some(at), message: .None })
@@ -124,7 +124,7 @@ fn judge_of(c: LoadedCase, subject: Subject) -> Vec<str> {
 
 test "legacy divergences do not fail the corpus" {
     provide { std.sys.Host } {
-        let c = shipped("spec/cases/calls/direct-calls/typed")?
+        let c = shipped("cases/calls/direct-calls/typed")?
         assert c.case.run_tier(c.case.runs[10]) == Tier.Legacy
         c.case.runs[10].expect = .Value { value: .Unit, display: .None }
         let s = Summary.of([run_case(c, Settings {})])
@@ -137,7 +137,7 @@ test "legacy divergences do not fail the corpus" {
 test "a wrong report fails the corpus, whatever the tier of its case" {
     provide { std.sys.Host } {
         let c = shipped("cases/machines/door-missing-reply")?
-        assert c.case.tier == Tier.Legacy
+        c.case.tier = .Legacy
         let .Some(k) = c.case.check else { return std.test.fail_msg("no report") }
         let check = k.clone()
         check.diagnostics[0].code = "made-up"
@@ -187,7 +187,7 @@ test "whole cases with handlers, machines, host requests and typed rows pass" {
     provide { std.sys.Host } {
         for artifacts in [false, true] {
             let settings = Settings { artifacts }
-            for (id, runs) in [("cases/patterns/match", 6u64), ("cases/machines/atm", 9), ("cases/effects/host-boundary", 9), ("spec/cases/calls/direct-calls/typed", 11)] {
+            for (id, runs) in [("cases/patterns/match", 6u64), ("cases/machines/atm", 9), ("cases/effects/host-boundary", 9), ("cases/calls/direct-calls/typed", 11)] {
                 let r = run_case(shipped(id)?, settings)
                 assert unpassed(r) == ""
                 let n: u64 = 0

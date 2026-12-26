@@ -1,0 +1,31 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Intrinsic failure, propagation and capture: Err of a String instead of an error (ill-typed part)",
+  "source": "err-of-string.telos",
+  "tier": "normative",
+  "spec": ["§8.1", "§8.2", "12.27", "§2", "§10", "§8.3.3"],
+  "note": "raise returns n, of the generic type 'a, from a body that can fail. Completion is decided once, at the generic definition with 'a rigid: a rigid parameter is a payload, so the tail completes as Ok(n) and raise is fn(Result<'a, Never>) -> Result<'a, Never>. One of the programs of failures/intrinsic-errors/: the same functions in the same places, the others blanked out.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 62,
+        "col": 26
+      }
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "err-operand",
+        "severity": "error",
+        "loc": {
+          "line": 62,
+          "col": 26
+        }
+      }
+    ]
+  },
+  "runs": []
+}

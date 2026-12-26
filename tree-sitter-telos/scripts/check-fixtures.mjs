@@ -78,7 +78,6 @@ const sources = [
     ...telosFiles(join(repoRoot, "examples")),
     ...telosFiles(fixtureDir),
     ...telosFiles(join(repoRoot, "conformance/cases")),
-    ...telosFiles(join(repoRoot, "conformance/spec/cases")),
     ...telosFiles(join(repoRoot, "conformance/extensions/cases")),
   ].map(fileSource),
   ...corpusSources(),

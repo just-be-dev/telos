@@ -1,0 +1,32 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Effects, impls, installations and resume: a closure that retains an installation reference beyond its installation (ill-typed part)",
+  "source": "escaped-reference.telos",
+  "tier": "normative",
+  "spec": ["§2.1", "§6.1", "§7", "§12.4", "§6.3", "§6.4.2"],
+  "note": "A closure that captures the installation reference c is the result of c's own `given`, so it outlives the installation. The escape is rejected at the `given`. One of the programs of effects/handlers/: the same functions in the same places, the others blanked out.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 102,
+        "col": 33
+      }
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 102,
+          "col": 33
+        },
+        "message": "The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)"
+      }
+    ]
+  },
+  "runs": []
+}

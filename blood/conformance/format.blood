@@ -157,7 +157,7 @@ pub struct Failure {
     pub kind: FailureKind
     /// Normative; `.None` when the failure has no location.
     pub loc: Option<Loc>
-    /// Informative: the reference wording, without the location suffix.
+    /// Informative: the wording, without the location suffix.
     pub message: Option<str>
 }
 
@@ -170,7 +170,7 @@ pub struct Request { pub effect: str, pub op: str, pub args: Vec<Value> }
 /// How a run ended.
 @derive(Eq)
 pub enum Outcome {
-    /// Completed with a value. `display` is informative: the reference rendering.
+    /// Completed with a value. `display` is informative: how the value is shown.
     Value { value: Value, display: Option<str> }
     /// A Telos failure (a host failure in a script step also ends the run here).
     Failure(Failure)
@@ -206,7 +206,7 @@ pub enum Exchange {
 
 // --- cases ---------------------------------------------------------------------------
 
-/// `Normative`: the spec requires the outcome. `Legacy`: what the prototype does; a conforming
+/// `Normative`: the spec requires the outcome. `Legacy`: behavior the spec leaves open; a conforming
 /// implementation may differ as the `quirk` says.
 @derive(Copy, Eq, Ord, Hash)
 pub enum Tier { Normative, Legacy }
@@ -289,7 +289,7 @@ pub struct CheckExpect {
     pub status: CheckStatus
     /// In order.
     pub diagnostics: Vec<Diagnostic>
-    /// Informative: the reference rendering of top-level types, by name.
+    /// Informative: the types of top-level names, as they are shown.
     pub types: Option<Vec<(str, str)>>
 }
 

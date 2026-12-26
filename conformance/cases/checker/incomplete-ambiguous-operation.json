@@ -3,19 +3,27 @@
   "title": "An operation on an untyped parameter is ambiguous",
   "source": "incomplete-ambiguous-operation.telos",
   "tier": "normative",
-  "spec": ["§2"],
-  "load": "ok",
+  "spec": ["§2", "§5", "§10"],
+  "note": "Both A and B declare Get, and nothing in f's declaration group determines x's effect. The ambiguity is reported at its source: annotate x.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 5,
+        "col": 13
+      }
+    }
+  },
   "check": {
-    "status": "incomplete",
+    "status": "rejected",
     "diagnostics": [
       {
-        "code": "unchecked",
-        "severity": "incomplete",
+        "code": "ambiguous",
+        "severity": "error",
         "loc": {
           "line": 5,
           "col": 13
-        },
-        "message": "Cannot tell which effect's Get this selects; annotate the receiver with its effect"
+        }
       }
     ]
   },

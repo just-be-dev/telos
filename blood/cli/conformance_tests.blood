@@ -49,7 +49,6 @@ test "effects, handlers and machines run, and what is incomplete stays pending" 
         let e = telos("--cases c")
         assert e.status == PASSED
         assert counts(e.out, "pending by component:") == [0, 1, 0]
-        assert !e.out.contains("spec overrides")
         let strict = telos("--strict --cases c")
         assert strict.status == FAILED
         assert strict.out.contains("pend receiver-decided-later")
@@ -67,7 +66,7 @@ test "a strict run fails when nothing is selected" {
 
 test "bad arguments and malformed corpora exit 2, and every malformed case is named" {
     provide { std.sys.MemFs } {
-        for line in ["--frobnicate", "--cases", "--feature", "--positive --negative", "--json", "--spec --extensions"] {
+        for line in ["--frobnicate", "--cases", "--feature", "--positive --negative", "--json"] {
             let e = telos(line)
             assert e.status == UNUSABLE && e.out == "" && !e.err.is_empty()
         }
@@ -86,37 +85,12 @@ test "bad arguments and malformed corpora exit 2, and every malformed case is na
     }
 }
 
-test "spec mode applies the reviewed overrides, without being asked to" {
+test "the whole core corpus passes strictly" {
     provide { std.sys.Host } {
         let e = telos("--strict --quiet")
-        assert e.status == PASSED
-        assert counts(e.out, "pending by component:") == [0, 0, 0]
-        assert counts(e.out, "runs:")[0] > 0
-        assert counts(e.out, "spec overrides applied:")[0] > 0
-        let moved = counts(e.out, "runs moved unchanged to split fixtures:")
-        let superseded = counts(e.out, "runs superseded by a static rejection (not executed):")
-        assert moved[0] > 0 && superseded[0] > 0
-        assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
-        assert e.out.ends_with("PASS\n")
-        assert telos("--spec --strict --quiet") == e
-
-        // An overridden case fails as it is written.
-        assert telos("--spec checker/missing-ok checker/unused-result-warning").status == PASSED
-        let written = telos("--cases ${conformance.default_dir()} checker/missing-ok")
-        assert written.status == FAILED && written.out.contains("FAIL (normative mismatches)")
-    }
-}
-
-test "a broken overrides file is malformed input, not a quiet pass" {
-    provide { std.sys.MemFs } {
-        write("c/x.json", CASE.replace("NAME", "x"))?
-        write("c/x.telos", "fn main() { 1 }\n")?
-        std.sys.Fs.make_dir_all("s/cases")?
-        write("s/overrides.json", r#"{"format":"telos-spec-overrides/1","overrides":[{"case":"x","basis":"load-time-typing","cite":[],"reason":"","load":"ok"}]}"#)?
-        let e = telos("--cases c --spec-dir s")
-        assert e.status == UNUSABLE && e.out == ""
-        assert e.err.starts_with("malformed corpus: x: cites no spec section")
-        assert e.err.contains("\nx: gives no reason\n")
+        assert e.status == PASSED && e.out.ends_with("PASS\n")
+        let items = counts(e.out, "all items:")
+        assert items[0] > 0 && items[1] == 0 && items[2] == 0 && items[3] > 0 && items[4] == 0 && items[5] == 0
     }
 }
 
@@ -186,66 +160,6 @@ test "pending programs run as host checks" {
         let failed = run(words("--quiet --extensions durability/replay"))
         assert failed.status == FAILED && failed.out.ends_with("  host fail    durability/replay#D4: no\nFAIL (host checks)\n")
         assert run(words("--strict --extensions no/such")).status == FAILED
-    }
-}
-
-// --- judging in spec mode --------------------------------------------------------------------
-
-struct Judged { id: str, subject: conformance.Subject, item: conformance.Item }
-
-fn judged(reports: Vec<conformance.CaseReport>) -> Vec<Judged> {
-    let out: Vec<Judged> = []
-    for r in reports { for i in r.items { out.push(Judged { id: r.id.clone(), subject: i.subject.clone(), item: i.clone() }) } }
-    out
-}
-
-fn find(all: Vec<Judged>, id: str, subject: conformance.Subject) -> Option<conformance.Item> {
-    for j in all { if j.id == id && j.subject == subject { return .Some(j.item.clone()) } }
-    .None
-}
-
-test "spec mode changes only what it declares" {
-    provide { std.sys.Host, rt.Code.None } {
-        let before = judged(conformance.run_all_with(conformance.load(conformance.default_dir(), [])?, conformance.Settings {}))
-        let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
-        let after = judged(judge(c, conformance.Settings {}))
-        let declared = c.overridden([(j.id.clone(), j.subject.clone()) for j in after])
-        let changed: u64 = 0
-        let overridden: u64 = 0
-        for at in 0..after.len() {
-            let j = after[at]
-            if declared[at] {
-                overridden += 1
-                assert j.item.tier == conformance.Tier.Normative
-            }
-            let .Some(was) = find(before, j.id, j.subject) else { continue }
-            if was == j.item { continue }
-            // An override's own item is the only one to change its verdict.
-            if !declared[at] { std.test.fail_msg("${j.id} ${j.subject.show()} changed without an override") }
-            changed += 1
-        }
-        // 14 of them belong to split fixtures; each of the others changes its verdict.
-        assert overridden == 60
-        assert changed == 46
-        // What is gone was displaced, or is a signature that moved with the runs.
-        for j in before {
-            if find(after, j.id, j.subject) is .Some(_) { continue }
-            let accounted = c.displaced.any { d => d.case == j.id && (j.subject is .Signature(_) || j.subject == conformance.Subject.Run { index: d.index, name: d.name.clone() }) }
-            if !accounted { std.test.fail_msg("${j.id} ${j.subject.show()} vanished from spec mode") }
-        }
-    }
-}
-
-test "spec mode leaves no failure, and the rejected runs' loads are judged" {
-    provide { std.sys.Host, rt.Code.None } {
-        let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
-        let all = judged(judge(c, conformance.Settings {}))
-        for j in all { if j.item.verdict != conformance.Verdict.Pass { std.test.fail_msg("${j.id} ${j.subject.show()}") } }
-        for d in c.displaced {
-            if !(d.to is .Rejected) || d.tier == conformance.Tier.Legacy { continue }
-            let .Some(i) = find(all, d.case, .Load) else { return std.test.fail_msg(d.case) }
-            assert i.verdict == conformance.Verdict.Pass
-        }
     }
 }
 

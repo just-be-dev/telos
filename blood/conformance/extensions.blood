@@ -14,14 +14,11 @@ namespace conformance
 /// The `format` of `index.json`.
 pub const INDEX_FORMAT: str = "telos-conformance-index/1"
 
-/// A directory beside the shipped corpus (`default_dir`).
-pub fn beside_cases(name: str) -> str needs { std.sys.Fs } {
-    let cases = default_dir()
-    "${cases[..cases.len() - 5]}$name"
-}
-
 /// The extension corpus shipped in this repository.
-pub fn default_extensions_dir() -> str needs { std.sys.Fs } { beside_cases("extensions") }
+pub fn default_extensions_dir() -> str needs { std.sys.Fs } {
+    let cases = default_dir()
+    "${cases[..cases.len() - 5]}extensions"
+}
 
 /// `index.json`.
 @derive(Eq)

@@ -9,7 +9,7 @@ fn case_with(text: str) -> LoadedCase fails { core.SourceTooLarge } {
 /// The case `id` below `conformance/`, e.g. `cases/calls/pipes`.
 fn shipped(id: str) -> LoadedCase needs { std.sys.Fs } fails { CorpusError } {
     for c in load("${default_dir()}/..", [id.clone()])? { if c.id == id { return c.clone() } }
-    fail CorpusError.Spec(["no case $id"])
+    fail CorpusError.Io { path: id.clone(), reason: "no such case" }
 }
 
 /// `ok`, `pending: ` and why, or the kind, place and message of the failure.

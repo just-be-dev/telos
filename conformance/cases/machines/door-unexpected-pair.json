@@ -2,10 +2,17 @@
   "format": "telos-conformance/1",
   "title": "A clause for an operation without a reply returns only the next state",
   "source": "door-unexpected-pair.telos",
-  "tier": "legacy",
-  "spec": ["§6.5", "12.27"],
-  "quirk": "The spec rejects this statically; the reference detects it only when the clause runs.",
-  "load": "ok",
+  "tier": "normative",
+  "spec": ["§6.5", "12.27", "§2", "§10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 19,
+        "col": 17
+      }
+    }
+  },
   "check": {
     "status": "rejected",
     "diagnostics": [
@@ -20,22 +27,5 @@
       }
     ]
   },
-  "runs": [
-    {
-      "name": "A clause for an operation without a reply returns only the next state",
-      "mode": "call",
-      "entry": "main",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 19,
-            "col": 17
-          },
-          "message": "DoorMachine: the Close clause must return the next state, not a pair; Close has no reply"
-        }
-      }
-    }
-  ]
+  "runs": []
 }

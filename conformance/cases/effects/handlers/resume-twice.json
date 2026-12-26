@@ -1,0 +1,32 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Effects, impls, installations and resume: a clause that resumes its one-shot continuation twice (ill-typed part)",
+  "source": "resume-twice.telos",
+  "tier": "normative",
+  "spec": ["§2.1", "§6.1", "§7", "§12.4", "12a"],
+  "note": "impl Twice resumes its continuation twice on one path; the second use is rejected. One of the programs of effects/handlers/: the same functions in the same places, the others blanked out.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 59,
+        "col": 23
+      }
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "affine",
+        "severity": "error",
+        "loc": {
+          "line": 59,
+          "col": 23
+        },
+        "message": "This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)"
+      }
+    ]
+  },
+  "runs": []
+}

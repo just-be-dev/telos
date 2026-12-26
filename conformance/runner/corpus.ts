@@ -14,8 +14,8 @@ export class HarnessError extends Schema.TaggedError<
 >()("HarnessError", { message: Schema.String }) {}
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-/** The folders with cases: the core corpus, its split fixtures (spec/README.md) and the extensions. */
-const CASES = ["cases", "spec/cases", "extensions/cases"].map((d) => join(ROOT, d));
+/** The folders with cases: the core corpus and the extensions. */
+const CASES = ["cases", "extensions/cases"].map((d) => join(ROOT, d));
 export const SCHEMA_FILE = join(ROOT, "case.schema.json");
 
 export interface CaseFile {

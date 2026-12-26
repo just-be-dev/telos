@@ -25,11 +25,7 @@ fn run(args: Vec<str>, native: u32 = 0) -> Ended needs { rt.Code, std.sys.Fs, co
     }
     match parsed {
         .Err(e) => Ended { status: UNUSABLE, err: "${e.message}\n" }
-        .Ok(o) => match o.suite {
-            .Spec => spec(o)
-            .AsWritten => as_written(o)
-            .Extensions => extensions(o)
-        }
+        .Ok(o) => if o.extensions { extensions(o) } else { core_cases(o) }
     }
 }
 
@@ -52,39 +48,12 @@ fn read_cases(dir: str, filters: Vec<str>) -> Read needs { std.sys.Fs } {
 
 fn settings(o: conformance.Options) -> conformance.Settings { conformance.Settings { strictness: o.strictness, artifacts: o.artifacts, native: o.native } }
 
-fn as_written(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs } {
+fn core_cases(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs } {
     let read = read_cases(o.cases ?? conformance.default_dir(), o.filters)
     if !read.errors.is_empty() { return malformed(read.errors) }
     let reports = conformance.run_all_with(read.cases, settings(o))
     let summary = conformance.Summary.of(reports)
     ended(summary.passes(o.policy), conformance.render(reports, summary, o.policy, o.quiet))
-}
-
-/// Run every case of `c`. An item whose expectation an override supplies is normative.
-fn judge(c: conformance.SpecCorpus, how: conformance.Settings) -> Vec<conformance.CaseReport> needs { rt.Code } {
-    let reports = conformance.run_all_with(c.cases, how)
-    let items: Vec<(str, conformance.Subject)> = []
-    for r in reports { for i in r.items { items.push((r.id.clone(), i.subject.clone())) } }
-    let normative = c.overridden(items)
-    let at: u64 = 0
-    for r in mut reports { for i in mut r.items {
-        if normative[at] { i.tier = .Normative }
-        at += 1
-    } }
-    reports
-}
-
-fn spec(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs } {
-    let opened = try conformance.SpecCorpus.open(o.cases ?? conformance.default_dir(), o.spec_dir ?? conformance.default_spec_dir())
-    match move opened {
-        .Err(e) => malformed([move e])
-        .Ok(all) => {
-            let c = all.select(o.filters)
-            let reports = judge(c, settings(o))
-            let summary = conformance.Summary.of(reports)
-            ended(summary.passes(o.policy), "${conformance.render_body(reports, summary, o.quiet)}${c.render_ledger(!o.quiet)}${conformance.verdict_line(summary, o.policy)}\n")
-        }
-    }
 }
 
 /// Read the extension corpus and validate the index against every case, whatever is selected.

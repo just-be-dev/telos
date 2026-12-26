@@ -1,10 +1,15 @@
 {
   "format": "telos-conformance/1",
-  "title": "Value pipes and closure pipes",
-  "source": "pipes.telos",
+  "title": "Value pipes and closure pipes (well-typed part)",
+  "source": "typed.telos",
   "tier": "normative",
   "spec": ["§3", "12.26"],
+  "note": "One of the programs of calls/pipes/: the same functions in the same places, the others blanked out.",
   "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
   "signatures": {
     "flow": {
       "params": [],
@@ -88,24 +93,6 @@
       "expect": {
         "value": {
           "int": "8"
-        }
-      }
-    },
-    {
-      "name": "piping into a saturated call fails before the first request",
-      "mode": "start",
-      "entry": "overfull",
-      "args": [],
-      "capabilities": ["Counter"],
-      "script": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 34,
-            "col": 19
-          },
-          "message": "make expects 0 argument(s), got 1"
         }
       }
     },

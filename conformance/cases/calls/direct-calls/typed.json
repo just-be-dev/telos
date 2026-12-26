@@ -1,10 +1,15 @@
 {
   "format": "telos-conformance/1",
-  "title": "Direct calls, partial application and closures",
-  "source": "direct-calls.telos",
+  "title": "Direct calls, partial application and closures (well-typed part)",
+  "source": "typed.telos",
   "tier": "normative",
   "spec": ["§3", "12.26"],
+  "note": "One of the programs of calls/direct-calls/: the same functions in the same places, the others blanked out.",
   "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
   "signatures": {
     "callbacks": {
       "params": [],
@@ -272,58 +277,6 @@
           "kind": "host",
           "loc": null,
           "message": "No function named missing"
-        }
-      }
-    },
-    {
-      "name": "script calls with the wrong arity",
-      "mode": "call",
-      "entry": "wrong_arity",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 75,
-            "col": 23
-          },
-          "message": "add expects 2 argument(s), got 1"
-        }
-      },
-      "tier": "legacy",
-      "quirk": "The spec rejects this statically; without the checker the reference fails at run time."
-    },
-    {
-      "name": "calling a non-function",
-      "mode": "call",
-      "entry": "not_callable",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 77,
-            "col": 6
-          },
-          "message": "3 is not callable"
-        }
-      },
-      "tier": "legacy",
-      "quirk": "The spec rejects this statically; without the checker the reference fails at run time."
-    },
-    {
-      "name": "a partial application must account for every parameter",
-      "mode": "call",
-      "entry": "invalid_partial",
-      "args": [],
-      "expect": {
-        "failure": {
-          "kind": "runtime",
-          "loc": {
-            "line": 78,
-            "col": 27
-          },
-          "message": "Invalid partial application: account for every parameter"
         }
       }
     },

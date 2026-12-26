@@ -3,22 +3,12 @@
   "title": "Intrinsic failure, propagation and capture (well-typed part)",
   "source": "typed.telos",
   "tier": "normative",
-  "spec": ["§8.1", "§8.2", "12.27"],
-  "note": "Spec-mode split of cases/failures/intrinsic-errors: its well-typed part, line for line, with the ill-typed functions blanked out. Runs and signatures are copied from it.",
+  "spec": ["§8.1", "§8.2", "12.27", "§8.3.3"],
+  "note": "raise returns n, of the generic type 'a, from a body that can fail. Completion is decided once, at the generic definition with 'a rigid: a rigid parameter is a payload, so the tail completes as Ok(n) and raise is fn(Result<'a, Never>) -> Result<'a, Never>. One of the programs of failures/intrinsic-errors/: the same functions in the same places, the others blanked out.",
   "load": "ok",
   "check": {
-    "status": "incomplete",
-    "diagnostics": [
-      {
-        "code": "unchecked",
-        "severity": "incomplete",
-        "loc": {
-          "line": 44,
-          "col": 13
-        },
-        "message": "raise can fail and its value has a generic type here; whether it is wrapped in Ok is decided at run time"
-      }
-    ]
+    "status": "verified",
+    "diagnostics": []
   },
   "runs": [
     {

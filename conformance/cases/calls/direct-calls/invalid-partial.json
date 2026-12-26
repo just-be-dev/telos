@@ -1,0 +1,32 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Direct calls, partial application and closures: a partial application that leaves a parameter unaccounted for (ill-typed part)",
+  "source": "invalid-partial.telos",
+  "tier": "normative",
+  "spec": ["§3", "12.26", "§2", "§10", "§3.1"],
+  "note": "One of the programs of calls/direct-calls/: the same functions in the same places, the others blanked out.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 78,
+        "col": 27
+      }
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "arity",
+        "severity": "error",
+        "loc": {
+          "line": 78,
+          "col": 27
+        },
+        "message": "Invalid partial application: account for every parameter"
+      }
+    ]
+  },
+  "runs": []
+}

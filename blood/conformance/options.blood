@@ -1,24 +1,12 @@
 /// The command line of `telos.conformance.main`.
 namespace conformance
 
-/// Which cases to run, and what they are judged by.
-@derive(Copy, Eq)
-pub enum Suite {
-    /// The core corpus with the reviewed overrides and the split fixtures (`SpecCorpus`).
-    Spec
-    /// Another core corpus, judged by its case files alone.
-    AsWritten
-    /// The extension corpus (`Extensions`).
-    Extensions
-}
-
 @derive(Eq)
 pub struct Options {
-    pub suite: Suite = .Spec
+    /// The extension corpus (`Extensions`), not the core corpus: `--extensions` or a flag about it.
+    pub extensions: bool = false
     /// `--cases`: the corpus directory, or the extension root. Default: the shipped one.
     pub cases: Option<str> = .None
-    /// `--spec-dir`: the directory of the overrides and splits. Default: the shipped one.
-    pub spec_dir: Option<str> = .None
     /// `--strict`: pending normative items fail the run.
     pub policy: Policy = .Lenient
     /// `--informative`: also compare messages, displays and types the cases record.
@@ -45,7 +33,6 @@ pub struct BadArguments { pub message: str }
 
 const USAGE_TEXT: str = """
 usage: telos-conformance [--strict] [--informative] [--quiet] [--artifacts] [--cases DIR]
-                         [--spec] [--spec-dir DIR]
                          [--extensions] [--feature ID ...] [--positive | --negative]
                          [--list-features] [--json] [ID-PREFIX ...]
 """
@@ -60,12 +47,9 @@ fn value_after(args: Vec<str>, mut i: u64, what: str) -> str fails { BadArgument
     args[i].clone()
 }
 
-/// Parse arguments (without the program's name). The core corpus runs in spec mode, `--spec` or not.
-/// Only `--cases` alone names a corpus the overrides do not know, so its cases count as written.
+/// Parse arguments (without the program's name).
 pub fn Options.parse(given: Vec<str>) -> Options fails { BadArguments } {
     let o = Options { filters: [], features: [] }
-    let spec = false
-    let extensions = false
     // `--artifacts` counts wherever it stands, even after a flag that takes a value.
     let args = [a.clone() for a in given if a != "--artifacts"]
     o.artifacts = args.len() < given.len()
@@ -77,24 +61,22 @@ pub fn Options.parse(given: Vec<str>) -> Options fails { BadArguments } {
             "--informative" => o.strictness = .Informative
             "--quiet" => o.quiet = true
             "--json" => o.json = true
-            "--extensions" => extensions = true
+            "--extensions" => o.extensions = true
             "--feature" => {
                 o.features.push(value_after(args, mut i, "a feature id")?)
-                extensions = true
+                o.extensions = true
             }
             "--positive" | "--negative" => {
                 let p: Polarity = if a == "--positive" { .Positive } else { .Negative }
                 if o.polarity != Polarity.Both && o.polarity != p { fail misused("--positive and --negative exclude each other") }
                 o.polarity = p
-                extensions = true
+                o.extensions = true
             }
             "--list-features" => {
                 o.list_features = true
-                extensions = true
+                o.extensions = true
             }
             "--cases" => o.cases = .Some(value_after(args, mut i, "a directory")?)
-            "--spec" => spec = true
-            "--spec-dir" => o.spec_dir = .Some(value_after(args, mut i, "a directory")?)
             "-h" | "--help" => fail BadArguments { message: USAGE_TEXT.trim() }
             _ => {
                 if a.starts_with("-") { fail misused("unknown flag $a") }
@@ -103,9 +85,6 @@ pub fn Options.parse(given: Vec<str>) -> Options fails { BadArguments } {
         }
         i += 1
     }
-    if extensions && spec { fail misused("--spec applies to the core corpus only") }
-    if extensions && o.spec_dir.is_some() { fail misused("--spec-dir applies to the core corpus only") }
-    if o.json && !extensions { fail misused("--json applies to the extension corpus only") }
-    o.suite = if extensions { .Extensions } else if o.cases.is_some() && !spec && o.spec_dir.is_none() { .AsWritten } else { .Spec }
+    if o.json && !o.extensions { fail misused("--json applies to the extension corpus only") }
     o
 }

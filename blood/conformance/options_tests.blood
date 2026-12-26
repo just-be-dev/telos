@@ -13,18 +13,17 @@ fn misuse(line: str) -> (str, bool) {
 test "the options are read, prefixes anywhere among them" {
     assert parsed("")? == Options { filters: [], features: [] }
     assert parsed("a/ --strict --informative --quiet --artifacts b/")? == Options { policy: .Strict, strictness: .Informative, quiet: true, artifacts: true, filters: ["a/", "b/"], features: [] }
-    assert parsed("--extensions --feature one --positive --feature two --json --cases d")? == Options { suite: .Extensions, polarity: .Positive, json: true, cases: .Some("d"), filters: [], features: ["one", "two"] }
+    assert parsed("--extensions --feature one --positive --feature two --json --cases d")? == Options { extensions: true, polarity: .Positive, json: true, cases: .Some("d"), filters: [], features: ["one", "two"] }
     // The value of a flag may look like one.
-    assert parsed("--cases --strict --cases --quiet")? == Options { suite: .AsWritten, cases: .Some("--quiet"), filters: [], features: [] }
+    assert parsed("--cases --strict --cases --quiet")? == Options { cases: .Some("--quiet"), filters: [], features: [] }
     // --artifacts is no such value.
-    assert parsed("--spec-dir --artifacts d")? == Options { spec_dir: .Some("d"), artifacts: true, filters: [], features: [] }
+    assert parsed("--cases --artifacts d")? == Options { cases: .Some("d"), artifacts: true, filters: [], features: [] }
     assert Options.parse([""])?.filters == [""]
 }
 
-test "the options say which corpus runs and by what it is judged" {
-    for line in ["", "--spec", "--spec --cases d", "--spec-dir s --cases d", "a/"] { assert parsed(line)?.suite == Suite.Spec }
-    assert parsed("--cases d a/")?.suite == Suite.AsWritten
-    for line in ["--extensions", "--feature f", "--negative", "--list-features", "--extensions --cases d"] { assert parsed(line)?.suite == Suite.Extensions }
+test "the options say which corpus runs" {
+    for line in ["", "--cases d a/"] { assert !parsed(line)?.extensions }
+    for line in ["--extensions", "--feature f", "--negative", "--list-features", "--extensions --cases d"] { assert parsed(line)?.extensions }
 }
 
 test "bad arguments are refused with what is wrong" {
@@ -32,11 +31,9 @@ test "bad arguments are refused with what is wrong" {
         ("--frobnicate --strict", "unknown flag --frobnicate", true)
         ("-", "unknown flag -", true)
         ("--cases", "--cases needs a directory", false)
-        ("--spec-dir --artifacts", "--spec-dir needs a directory", false)
+        ("--cases --artifacts", "--cases needs a directory", false)
         ("--feature", "--feature needs a feature id", false)
         ("--positive --positive --negative", "--positive and --negative exclude each other", true)
-        ("--extensions --spec", "--spec applies to the core corpus only", true)
-        ("--extensions --spec-dir s", "--spec-dir applies to the core corpus only", true)
         ("--json", "--json applies to the extension corpus only", true)
     ] { assert misuse(line) == (message.clone(), usage) }
     assert misuse("a -h --frobnicate").0.starts_with("usage: telos-conformance ")

@@ -43,8 +43,6 @@ pub enum CorpusError {
     TooLarge { id: str }
     /// The extension index is malformed or disagrees with the files: every problem found.
     Extensions(Vec<str>)
-    /// The spec overrides are malformed or break a rule: every problem found.
-    Spec(Vec<str>)
 }
 
 pub fn CorpusError.message(e: CorpusError) -> str {
@@ -52,7 +50,7 @@ pub fn CorpusError.message(e: CorpusError) -> str {
         .Io { path, reason } => "$path: $reason"
         .Case { id, error } => "$id: ${error.message()}"
         .TooLarge { id } => "$id: source too large"
-        .Extensions(problems) | .Spec(problems) => std.text.join(problems, "\n")
+        .Extensions(problems) => std.text.join(problems, "\n")
     }
 }
 

@@ -63,17 +63,37 @@ bindings eb576ca63f15 668255f8efa2 288c18c3637a
 < {"tuple":[{"int":"7"},{"tuple":[{"int":"7"},{"string":"x"}]}]} (7, (7, \"x\"))
 > {"call":"installation_aliases","args":[]}
 < {"tuple":[{"tuple":[{"int":"1"},{"int":"11"},{"int":"2"}]},{"tuple":[{"int":"12"},{"int":"13"},{"int":"14"}]},{"int":"3"}]} ((1, 11, 2), (12, 13, 14), 3)
-=== conformance/cases/calls/direct-calls.telos
-parse a4b64c95c683 db0854d7fda0
+=== conformance/cases/calls/direct-calls/invalid-partial.telos
+parse 4529d9a4d35e 3c2e35bc9733
 check: rejected
-:75:23: error[arity]: add expects 2 argument(s), got 1
-:77:6: error[not-callable]: Int is not callable
 :78:27: error[arity]: Invalid partial application: account for every parameter
   Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
   callbacks: fn() -> Int
   draw: fn() -> Int
   invalid_partial: fn() -> Never
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+signatures f798b2178a86
+format a0fa4910e8b5
+=== conformance/cases/calls/direct-calls/not-callable.telos
+parse f141ecbfb016 ea97227e0d3a
+check: rejected
+:77:6: error[not-callable]: Int is not callable
+  Count: Count(Int) for Counter
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  draw: fn() -> Int
   later: fn() -> fn() -> Int
   next: fn() -> Int
   not_callable: fn() -> Never
@@ -87,10 +107,78 @@ check: rejected
   stored: fn() -> (Int, Int, Int)
   tag: fn('a, Int) -> ('a, Int)
   twice: fn(Int) -> Int
+signatures 4d3f19ff16f8
+format 7ef008801918
+=== conformance/cases/calls/direct-calls/typed.telos
+parse 0cf85afbee5a 9d793e959728
+check: verified
+  Count: Count(Int) for Counter
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  draw: fn() -> Int
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
+signatures 844a844254b2
+format 9432c13f52e0
+artifact v5 2866 d4adbcd0284a
+contract 67aeeea9c213
+bindings refused 73101350a320 refused
+> {"call":"callbacks","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"now"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"constructed"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"int":"1"} 1
+> {"call":"partial","args":[]}
+< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"0"},{"int":"2"}]}]} ((0, 1), (0, 2))
+> {"call":"returned_closure","args":[]}
+< {"tuple":[{"int":"10"},{"int":"20"},{"int":"1"}]} (10, 20, 1)
+> {"call":"stored","args":[]}
+< {"tuple":[{"int":"5"},{"int":"5"},{"int":"6"}]} (5, 5, 6)
+> {"call":"shared_location","args":[]}
+< {"int":"9"} 9
+> {"call":"saved","args":[]}
+< {"tuple":[{"int":"1"},{"tuple":[{"int":"8"},{"int":"9"}]},{"int":"2"}]} (1, (8, 9), 2)
+> {"call":"add","args":[{"int":"40"},{"int":"2"}]}
+< {"int":"42"} 42
+=== conformance/cases/calls/direct-calls/wrong-arity.telos
+parse a6423ed0ea22 ef9cdd4db146
+check: rejected
+:75:23: error[arity]: add expects 2 argument(s), got 1
+  Count: Count(Int) for Counter
+  add: fn(Int, Int) -> Int
+  callbacks: fn() -> Int
+  draw: fn() -> Int
+  later: fn() -> fn() -> Int
+  next: fn() -> Int
+  pair: fn() -> (Int, Int)
+  partial: fn() -> ((Int, Int), (Int, Int))
+  returned_closure: fn() -> (Int, Int, Int)
+  save: fn() -> fn() -> (Int, Int)
+  saved: fn() -> (Int, (Int, Int), Int)
+  shared_location: fn() -> Int
+  step: fn(String) -> ()
+  stored: fn() -> (Int, Int, Int)
+  tag: fn('a, Int) -> ('a, Int)
+  twice: fn(Int) -> Int
   wrong_arity: fn() -> Never
-signatures 9c530c46c48a
-format 5ed9425df39c
-=== conformance/cases/calls/pipes.telos
+signatures 3e4ac2b1eac1
+format 1353089d4ae0
+=== conformance/cases/calls/pipes/overfull.telos
 parse 39d92942ec77 dbfda3dd6477
 check: rejected
 :34:19: error[arity]: make expects 0 argument(s), got 1
@@ -112,6 +200,53 @@ check: rejected
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
 signatures 762e6e1314ea
 format 5b02a3e5004c
+=== conformance/cases/calls/pipes/typed.telos
+parse 809829afb8e5 fb970a1f9b0c
+check: verified
+  Count: Count(Int) for Counter
+  apply: fn(fn('a) -> 'b, 'a) -> 'b
+  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
+  double: fn(Int) -> Int
+  flow: fn() -> (Int, Int)
+  ignored: fn() -> Int
+  make: fn() -> fn(Int, Int) -> Int
+  nested: fn() -> ((Int, Int), (Int, Int))
+  next: fn() -> Int
+  ordered: fn() -> Int
+  skip: fn('a, 'b) -> 'b
+  sub: fn(Int, Int) -> Int
+  twice: fn(fn() -> 'a) -> ('a, 'a)
+  values: fn() -> (Int, Int, Int, Int, Int)
+  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
+signatures f8851a592b94
+format b4df702b1f35
+artifact v5 2634 506d3bb3bd75
+contract 91ad24854260
+bindings refused 07cb6785b424 refused
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
+> {"call":"ordered","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"2"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"6"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"10"}}
+< {"int":"8"} 8
+> {"call":"closures","args":[]}
+< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
+> {"call":"ignored","args":[]}
+< {"int":"5"} 5
+> {"call":"nested","args":[],"grant":["Counter"]}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"2"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
+> {"resume":{"int":"4"}}
+< {"tuple":[{"tuple":[{"int":"1"},{"int":"2"}]},{"tuple":[{"int":"3"},{"int":"4"}]}]} ((1, 2), (3, 4))
 === conformance/cases/checker/arity.telos
 parse 614faa63284f bde796e6bb85
 check: rejected
@@ -437,35 +572,140 @@ check: rejected
   bad: fn() -> Int
 signatures 0d4dd0b00dae
 format 43c7298c0913
+=== conformance/cases/effects/handlers/answers-not-callable.telos
+parse 59b4ee881105 3fd38e487e0a
+check: rejected
+:99:41: error[not-callable]: Int is not callable
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  answers_not_callable: fn() -> Never
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  explicit_resume: fn() -> Int
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+signatures 0f66b6480671
+format 4392d1e77a90
+=== conformance/cases/effects/handlers/escaped-reference.telos
+parse 3e8501041a0b 88193ab658f0
+check: rejected
+:102:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  escaped_reference: fn() -> Int
+  explicit_resume: fn() -> Int
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+signatures 67ce2acb3865
+format bc91a452e6c3
+=== conformance/cases/effects/handlers/missing-clause.telos
+parse d214ca954a4c 20051ea965b3
+check: rejected
+:94:1: error[handler]: impl OnlyA has no clause for Two.B
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  OnlyA: OnlyA for Two
+  Stop: Stop for Counter
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  explicit_resume: fn() -> Int
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  missing_clause: fn() -> Int
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+signatures 0a03ace95e7c
+format af42af059a70
+=== conformance/cases/effects/handlers/resume-twice.telos
+parse c472571540f3 a84476951599
+check: rejected
+:59:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
+  Twice: Twice for Counter
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  explicit_resume: fn() -> Int
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+  second_resume: fn() -> Int
+signatures e06004dd3ed4
+format 685010ebfc43
+=== conformance/cases/effects/handlers/typed.telos
+parse cb8f7e366598 950bf35cc77c
+check: verified
+  AddOne: AddOne for Choose
+  CountingFrom: CountingFrom(Int) for Counter
+  Fixed: Fixed(Int) for Counter
+  MockDirectory: MockDirectory for Directory
+  Stop: Stop for Counter
+  a: fn(Int) -> Int
+  abort_discards_rest: fn() -> Int
+  b: fn(Int) -> Int
+  block_with_installation: fn() -> Int
+  c: fn() -> Int
+  clauses_in_source_order: fn() -> (String, String)
+  explicit_resume: fn() -> Int
+  fixed_resumes_once_per_request: fn() -> (Int, Int)
+  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
+  rows_bound_recursion: fn() -> Int
+signatures 05a00abafa0b
+format eae3074fd211
+artifact v5 3466 ea80593f48fe
+contract cf1387e79787
+bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
+> {"call":"block_with_installation","args":[]}
+< {"int":"21"} 21
+> {"call":"nested_and_scoped","args":[]}
+< {"tuple":[{"int":"10"},{"tuple":[{"int":"50"},{"int":"11"},{"int":"51"}]},{"int":"12"}]} (10, (50, 11, 51), 12)
+> {"call":"explicit_resume","args":[]}
+< {"int":"21"} 21
+> {"call":"fixed_resumes_once_per_request","args":[]}
+< {"tuple":[{"int":"7"},{"int":"7"}]} (7, 7)
+> {"call":"abort_discards_rest","args":[],"grant":["Logger"]}
+< {"suspended":{"args":[{"string":"before"}],"effect":"Logger","op":"Info"}}
+> {"resume":"unit"}
+< {"int":"0"} 0
+> {"call":"clauses_in_source_order","args":[]}
+< {"tuple":[{"string":"alice"},{"string":"nobody"}]} (\"alice\", \"nobody\")
+> {"call":"rows_bound_recursion","args":[]}
+< {"int":"4"} 4
 === conformance/cases/failures/catch-block.telos
 check: rejected
 :4:12: error[syntax]: catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line
-=== conformance/cases/failures/intrinsic-errors.telos
-parse ee316002e656 e90a2f12b869
-check: rejected
-:62:26: error[err-operand]: Err expects an error construction or a bound error, not a computation
-  call: fn(fn() -> 'a) -> 'a
-  callback_boundary: fn() -> (Result<Never, Missing>, Int)
-  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
-  check: fn(Int) -> Result<Int, Odd>
-  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
-  err_of_string: fn() -> Result<'a, Never>
-  find: fn(Int) -> Result<Int, Unavailable>
-  forward: fn(Bool) -> Result<Int, NotFound>
-  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
-  missing: fn() -> Result<Never, Missing>
-  nested: fn() -> Result<'a, Unavailable>
-  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
-  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
-  raise: fn(Result<'a, Never>) -> Result<'a, Never>
-  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
-  require: fn(Int) -> Result<Int, NotFound | Unavailable>
-  stop: fn() -> Result<Int, NotFound>
-  twice: fn(Int) -> Result<Int, Odd>
-signatures 1b9a0f5981f0
-format a6a1d69e9f42
 === conformance/cases/failures/runtime-defects.telos
-parse c10ff61a7adc ec959d045607
+parse c10ff61a7adc 149e95a5727d
 check: rejected
 :4:30: error[type-mismatch]: + operand: expected Int, found String
 :5:22: error[type-mismatch]: Negation: expected Int, found String
@@ -489,9 +729,76 @@ check: rejected
   short_circuit: fn() -> (Bool, Bool)
   unknown_name: fn() -> Never
 signatures 5d301309cb7f
-format 4b016341ab8f
+format ab1a4a62e89f
+=== conformance/cases/failures/intrinsic-errors/err-of-string.telos
+parse ee316002e656 e90a2f12b869
+check: rejected
+:62:26: error[err-operand]: Err expects an error construction or a bound error, not a computation
+  call: fn(fn() -> 'a) -> 'a
+  callback_boundary: fn() -> (Result<Never, Missing>, Int)
+  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
+  check: fn(Int) -> Result<Int, Odd>
+  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  err_of_string: fn() -> Result<'a, Never>
+  find: fn(Int) -> Result<Int, Unavailable>
+  forward: fn(Bool) -> Result<Int, NotFound>
+  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
+  missing: fn() -> Result<Never, Missing>
+  nested: fn() -> Result<'a, Unavailable>
+  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
+  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
+  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
+  require: fn(Int) -> Result<Int, NotFound | Unavailable>
+  stop: fn() -> Result<Int, NotFound>
+  twice: fn(Int) -> Result<Int, Odd>
+signatures 1b9a0f5981f0
+format a6a1d69e9f42
+=== conformance/cases/failures/intrinsic-errors/typed.telos
+parse 551a3193e8fa baa2bc01a85e
+check: verified
+  call: fn(fn() -> 'a) -> 'a
+  callback_boundary: fn() -> (Result<Never, Missing>, Int)
+  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
+  check: fn(Int) -> Result<Int, Odd>
+  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  find: fn(Int) -> Result<Int, Unavailable>
+  forward: fn(Bool) -> Result<Int, NotFound>
+  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
+  missing: fn() -> Result<Never, Missing>
+  nested: fn() -> Result<'a, Unavailable>
+  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
+  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
+  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
+  require: fn(Int) -> Result<Int, NotFound | Unavailable>
+  stop: fn() -> Result<Int, NotFound>
+  twice: fn(Int) -> Result<Int, Odd>
+signatures 6e470ee5e7bf
+format 8dec7ced6ee4
+artifact v5 3145 d0bf3693fc8c
+contract 0224a8a1e6b1
+bindings 14492dd28dd4 2309b9a2560d dbdb2dd34d74
+> {"call":"propagation","args":[]}
+< {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"ok":{"int":"12"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"bool":true}]} (Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)
+> {"call":"capture_and_raise","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}},{"ok":{"int":"3"}},{"err":{"error":{"fields"... 375 characters 1838fcf8f775
+> {"call":"inside_match","args":[]}
+< {"tuple":[{"ok":{"int":"21"}},{"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}}]} (Ok(21), Err(NotFound(1)), Err(Unavailable(\"offline\")))
+> {"call":"nested_arms","args":[]}
+< {"tuple":[{"ok":{"int":"3"}},{"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"x"}],"name":"Unavailable"}}}]} (Ok(3), Err(NotFound(0)), Err(Unavailable(\"x\")))
+> {"call":"missing","args":[]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"raise","args":[{"ok":{"int":"7"}}]}
+< {"ok":{"int":"7"}} Ok(7)
+> {"call":"raise","args":[{"err":{"error":{"name":"Missing","fields":[]}}}]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"recapture","args":[{"err":{"error":{"name":"Missing","fields":[]}}}]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"0"}]} (Err(Missing), 0)
+> {"call":"callback_boundary","args":[]}
+< {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"5"}]} (Err(Missing), 5)
 === conformance/cases/machines/atm.telos
-parse f352bf40035e 695920a2d914
+parse f352bf40035e a93bc0cff15d
 check: verified
   Atm: Atm for ATM
   AuditedBank: AuditedBank(Int) for Bank
@@ -510,8 +817,8 @@ check: verified
   withdraw_while_locked: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
 signatures 8cfdf9beccf3
-format d77a02505b09
-artifact v5 5405 2ed65eccdcaa
+format dc8ad9ef0e87
+artifact v5 5405 1f6a33167479
 contract 5ade191e51d1
 bindings f3c6ec6d00b6 b901c63d1f4f 9b1ecb797c5a
 > {"call":"offline","args":[]}
@@ -728,23 +1035,6 @@ format 91b4255b5fcc
 === conformance/cases/machines/door-with-resume.telos
 check: rejected
 :19:13: error[syntax]: A machine clause cannot take an explicit continuation; its value is the transition
-=== conformance/cases/machines/instances.telos
-parse ef085be05aa4 d8f93c6cd693
-check: rejected
-:96:22: error[unknown-name]: Unknown name On
-  CountingFrom: CountingFrom(Int) for Counter
-  MeterMachine: MeterMachine(Int) for Meter
-  StepsMachine: StepsMachine for Steps
-  Toggle: Toggle for Toggle
-  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
-  inline_effect: fn() -> (Bool, Bool, Bool)
-  live_reference: fn() -> (Int, Int, Int)
-  private_state: fn() -> Never
-  setup_once_per_installation: fn() -> (Int, Int, Int)
-  shared: fn() -> (Int, Int, Int)
-  three: fn() -> (Int, Int, Int)
-signatures e1972e4f2bb6
-format c9f64f182731
 === conformance/cases/machines/missing-initial.telos
 check: rejected
 :5:5: error[syntax]: machine M needs an `initial` state
@@ -788,6 +1078,49 @@ check: rejected
   main: fn() -> Int
 signatures d8d9b47ce6fb
 format c67e95a022ef
+=== conformance/cases/machines/instances/private-state.telos
+parse ef085be05aa4 d8f93c6cd693
+check: rejected
+:96:22: error[unknown-name]: Unknown name On
+  CountingFrom: CountingFrom(Int) for Counter
+  MeterMachine: MeterMachine(Int) for Meter
+  StepsMachine: StepsMachine for Steps
+  Toggle: Toggle for Toggle
+  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
+  inline_effect: fn() -> (Bool, Bool, Bool)
+  live_reference: fn() -> (Int, Int, Int)
+  private_state: fn() -> Never
+  setup_once_per_installation: fn() -> (Int, Int, Int)
+  shared: fn() -> (Int, Int, Int)
+  three: fn() -> (Int, Int, Int)
+signatures e1972e4f2bb6
+format c9f64f182731
+=== conformance/cases/machines/instances/typed.telos
+parse 4aaf931e472d 303fb2fbdc95
+check: verified
+  CountingFrom: CountingFrom(Int) for Counter
+  MeterMachine: MeterMachine(Int) for Meter
+  StepsMachine: StepsMachine for Steps
+  Toggle: Toggle for Toggle
+  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
+  inline_effect: fn() -> (Bool, Bool, Bool)
+  live_reference: fn() -> (Int, Int, Int)
+  setup_once_per_installation: fn() -> (Int, Int, Int)
+  shared: fn() -> (Int, Int, Int)
+  three: fn() -> (Int, Int, Int)
+signatures dce7fec1477b
+format d79befb3dcbd
+artifact v5 3077 b8c9b235c7a3
+contract 5328163993af
+bindings f4244d4dad2b 58f6755b6101 01b467dbf3c8
+> {"call":"live_reference","args":[]}
+< {"tuple":[{"int":"115"},{"int":"116"},{"int":"11"}]} (115, 116, 11)
+> {"call":"setup_once_per_installation","args":[]}
+< {"tuple":[{"int":"1"},{"int":"2"},{"int":"4"}]} (1, 2, 4)
+> {"call":"commit_on_success","args":[]}
+< {"tuple":[{"ok":{"int":"1"}},{"err":{"error":{"fields":[],"name":"Refused"}}},{"err":{"error":{"fields":[],"name":"Refused"}}},{"ok":{"int":"2"}}]} (Ok(1), Err(Refused), Err(Refused), Ok(2))
+> {"call":"inline_effect","args":[]}
+< {"tuple":[{"bool":false},{"bool":true},{"bool":false}]} (false, true, false)
 === conformance/cases/patterns/empty-match.telos
 check: rejected
 :1:19: error[syntax]: A match needs at least one arm
@@ -3026,7 +3359,7 @@ format same
 === conformance/extensions/cases/guards/impure-guard.telos
 parse 9f1874fec90a 3e27be3b14a1
 check: rejected
-:6:14: error[requirements]: This guard requires Counter outside its declared requirements
+:6:18: error[requirements]: This guard requires Counter outside its declared requirements
   f: fn(Int) -> Int
 signatures 7f9e7ba204ce
 format same
@@ -3155,7 +3488,7 @@ bindings 12ca120b6644 a843af731d99 5a6882f5dcc4
 === conformance/extensions/cases/implementations/self-forwarding.telos
 parse 126010e98031 6aa54b459a5a
 check: rejected
-:11:1: error[requirements]: main requires Kv outside its declared requirements
+:12:24: error[requirements]: main needs Kv, which its signature doesn't list
   Selfish: Selfish for Kv
   main: fn() -> Int
 signatures 0ccb9415a8a5
@@ -5195,7 +5528,7 @@ bindings df0a2700376d 05364baf33eb a20b715d52ba
 === conformance/extensions/cases/rows/undeclared-requirement.telos
 parse 3abbc917d415 9875740cfa44
 check: rejected
-:4:1: error[requirements]: sneaky requires Counter outside its declared requirements
+:5:11: error[requirements]: sneaky needs Counter, which its signature doesn't list
   sneaky: fn(fn() -> Int) -> Int
 signatures 6f6caea99057
 format same
@@ -5542,426 +5875,3 @@ contract c483ccddde9d
 bindings b1288288dba8 a22c2ebd1f11 0d903b6123c7
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"},{"int":"1"}]} (1, 2, 1)
-=== conformance/spec/cases/calls/direct-calls/invalid-partial.telos
-parse 4529d9a4d35e 3c2e35bc9733
-check: rejected
-:78:27: error[arity]: Invalid partial application: account for every parameter
-  Count: Count(Int) for Counter
-  add: fn(Int, Int) -> Int
-  callbacks: fn() -> Int
-  draw: fn() -> Int
-  invalid_partial: fn() -> Never
-  later: fn() -> fn() -> Int
-  next: fn() -> Int
-  pair: fn() -> (Int, Int)
-  partial: fn() -> ((Int, Int), (Int, Int))
-  returned_closure: fn() -> (Int, Int, Int)
-  save: fn() -> fn() -> (Int, Int)
-  saved: fn() -> (Int, (Int, Int), Int)
-  shared_location: fn() -> Int
-  step: fn(String) -> ()
-  stored: fn() -> (Int, Int, Int)
-  tag: fn('a, Int) -> ('a, Int)
-  twice: fn(Int) -> Int
-signatures f798b2178a86
-format a0fa4910e8b5
-=== conformance/spec/cases/calls/direct-calls/not-callable.telos
-parse f141ecbfb016 ea97227e0d3a
-check: rejected
-:77:6: error[not-callable]: Int is not callable
-  Count: Count(Int) for Counter
-  add: fn(Int, Int) -> Int
-  callbacks: fn() -> Int
-  draw: fn() -> Int
-  later: fn() -> fn() -> Int
-  next: fn() -> Int
-  not_callable: fn() -> Never
-  pair: fn() -> (Int, Int)
-  partial: fn() -> ((Int, Int), (Int, Int))
-  returned_closure: fn() -> (Int, Int, Int)
-  save: fn() -> fn() -> (Int, Int)
-  saved: fn() -> (Int, (Int, Int), Int)
-  shared_location: fn() -> Int
-  step: fn(String) -> ()
-  stored: fn() -> (Int, Int, Int)
-  tag: fn('a, Int) -> ('a, Int)
-  twice: fn(Int) -> Int
-signatures 4d3f19ff16f8
-format 7ef008801918
-=== conformance/spec/cases/calls/direct-calls/typed.telos
-parse 0cf85afbee5a 9d793e959728
-check: verified
-  Count: Count(Int) for Counter
-  add: fn(Int, Int) -> Int
-  callbacks: fn() -> Int
-  draw: fn() -> Int
-  later: fn() -> fn() -> Int
-  next: fn() -> Int
-  pair: fn() -> (Int, Int)
-  partial: fn() -> ((Int, Int), (Int, Int))
-  returned_closure: fn() -> (Int, Int, Int)
-  save: fn() -> fn() -> (Int, Int)
-  saved: fn() -> (Int, (Int, Int), Int)
-  shared_location: fn() -> Int
-  step: fn(String) -> ()
-  stored: fn() -> (Int, Int, Int)
-  tag: fn('a, Int) -> ('a, Int)
-  twice: fn(Int) -> Int
-signatures 844a844254b2
-format 9432c13f52e0
-artifact v5 2866 d4adbcd0284a
-contract 67aeeea9c213
-bindings refused 73101350a320 refused
-> {"call":"callbacks","args":[],"grant":["Logger"]}
-< {"suspended":{"args":[{"string":"now"}],"effect":"Logger","op":"Info"}}
-> {"resume":"unit"}
-< {"suspended":{"args":[{"string":"constructed"}],"effect":"Logger","op":"Info"}}
-> {"resume":"unit"}
-< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
-> {"resume":"unit"}
-< {"suspended":{"args":[{"string":"work"}],"effect":"Logger","op":"Info"}}
-> {"resume":"unit"}
-< {"int":"1"} 1
-> {"call":"partial","args":[]}
-< {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"0"},{"int":"2"}]}]} ((0, 1), (0, 2))
-> {"call":"returned_closure","args":[]}
-< {"tuple":[{"int":"10"},{"int":"20"},{"int":"1"}]} (10, 20, 1)
-> {"call":"stored","args":[]}
-< {"tuple":[{"int":"5"},{"int":"5"},{"int":"6"}]} (5, 5, 6)
-> {"call":"shared_location","args":[]}
-< {"int":"9"} 9
-> {"call":"saved","args":[]}
-< {"tuple":[{"int":"1"},{"tuple":[{"int":"8"},{"int":"9"}]},{"int":"2"}]} (1, (8, 9), 2)
-> {"call":"add","args":[{"int":"40"},{"int":"2"}]}
-< {"int":"42"} 42
-=== conformance/spec/cases/calls/direct-calls/wrong-arity.telos
-parse a6423ed0ea22 ef9cdd4db146
-check: rejected
-:75:23: error[arity]: add expects 2 argument(s), got 1
-  Count: Count(Int) for Counter
-  add: fn(Int, Int) -> Int
-  callbacks: fn() -> Int
-  draw: fn() -> Int
-  later: fn() -> fn() -> Int
-  next: fn() -> Int
-  pair: fn() -> (Int, Int)
-  partial: fn() -> ((Int, Int), (Int, Int))
-  returned_closure: fn() -> (Int, Int, Int)
-  save: fn() -> fn() -> (Int, Int)
-  saved: fn() -> (Int, (Int, Int), Int)
-  shared_location: fn() -> Int
-  step: fn(String) -> ()
-  stored: fn() -> (Int, Int, Int)
-  tag: fn('a, Int) -> ('a, Int)
-  twice: fn(Int) -> Int
-  wrong_arity: fn() -> Never
-signatures 3e4ac2b1eac1
-format 1353089d4ae0
-=== conformance/spec/cases/calls/pipes/overfull.telos
-parse 39d92942ec77 dbfda3dd6477
-check: rejected
-:34:19: error[arity]: make expects 0 argument(s), got 1
-  Count: Count(Int) for Counter
-  apply: fn(fn('a) -> 'b, 'a) -> 'b
-  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
-  double: fn(Int) -> Int
-  flow: fn() -> (Int, Int)
-  ignored: fn() -> Int
-  make: fn() -> fn(Int, Int) -> Int
-  nested: fn() -> ((Int, Int), (Int, Int))
-  next: fn() -> Int
-  ordered: fn() -> Int
-  overfull: fn() -> Never
-  skip: fn('a, 'b) -> 'b
-  sub: fn(Int, Int) -> Int
-  twice: fn(fn() -> 'a) -> ('a, 'a)
-  values: fn() -> (Int, Int, Int, Int, Int)
-  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures 762e6e1314ea
-format 5b02a3e5004c
-=== conformance/spec/cases/calls/pipes/typed.telos
-parse 809829afb8e5 fb970a1f9b0c
-check: verified
-  Count: Count(Int) for Counter
-  apply: fn(fn('a) -> 'b, 'a) -> 'b
-  closures: fn() -> ((Int, Int), (Int, Int), (Int, Int))
-  double: fn(Int) -> Int
-  flow: fn() -> (Int, Int)
-  ignored: fn() -> Int
-  make: fn() -> fn(Int, Int) -> Int
-  nested: fn() -> ((Int, Int), (Int, Int))
-  next: fn() -> Int
-  ordered: fn() -> Int
-  skip: fn('a, 'b) -> 'b
-  sub: fn(Int, Int) -> Int
-  twice: fn(fn() -> 'a) -> ('a, 'a)
-  values: fn() -> (Int, Int, Int, Int, Int)
-  wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures f8851a592b94
-format b4df702b1f35
-artifact v5 2634 506d3bb3bd75
-contract 91ad24854260
-bindings refused 07cb6785b424 refused
-> {"call":"values","args":[]}
-< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
-> {"call":"ordered","args":[],"grant":["Counter"]}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"2"}}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"6"}}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"10"}}
-< {"int":"8"} 8
-> {"call":"closures","args":[]}
-< {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
-> {"call":"ignored","args":[]}
-< {"int":"5"} 5
-> {"call":"nested","args":[],"grant":["Counter"]}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"1"}}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"2"}}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"3"}}
-< {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
-> {"resume":{"int":"4"}}
-< {"tuple":[{"tuple":[{"int":"1"},{"int":"2"}]},{"tuple":[{"int":"3"},{"int":"4"}]}]} ((1, 2), (3, 4))
-=== conformance/spec/cases/effects/handlers/answers-not-callable.telos
-parse 59b4ee881105 3fd38e487e0a
-check: rejected
-:99:41: error[not-callable]: Int is not callable
-  AddOne: AddOne for Choose
-  CountingFrom: CountingFrom(Int) for Counter
-  Fixed: Fixed(Int) for Counter
-  MockDirectory: MockDirectory for Directory
-  Stop: Stop for Counter
-  a: fn(Int) -> Int
-  abort_discards_rest: fn() -> Int
-  answers_not_callable: fn() -> Never
-  b: fn(Int) -> Int
-  block_with_installation: fn() -> Int
-  c: fn() -> Int
-  clauses_in_source_order: fn() -> (String, String)
-  explicit_resume: fn() -> Int
-  fixed_resumes_once_per_request: fn() -> (Int, Int)
-  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  rows_bound_recursion: fn() -> Int
-signatures 0f66b6480671
-format 4392d1e77a90
-=== conformance/spec/cases/effects/handlers/escaped-reference.telos
-parse 3e8501041a0b 88193ab658f0
-check: rejected
-:102:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-  AddOne: AddOne for Choose
-  CountingFrom: CountingFrom(Int) for Counter
-  Fixed: Fixed(Int) for Counter
-  MockDirectory: MockDirectory for Directory
-  Stop: Stop for Counter
-  a: fn(Int) -> Int
-  abort_discards_rest: fn() -> Int
-  b: fn(Int) -> Int
-  block_with_installation: fn() -> Int
-  c: fn() -> Int
-  clauses_in_source_order: fn() -> (String, String)
-  escaped_reference: fn() -> Int
-  explicit_resume: fn() -> Int
-  fixed_resumes_once_per_request: fn() -> (Int, Int)
-  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  rows_bound_recursion: fn() -> Int
-signatures 67ce2acb3865
-format bc91a452e6c3
-=== conformance/spec/cases/effects/handlers/missing-clause.telos
-parse d214ca954a4c 20051ea965b3
-check: rejected
-:94:1: error[handler]: impl OnlyA has no clause for Two.B
-  AddOne: AddOne for Choose
-  CountingFrom: CountingFrom(Int) for Counter
-  Fixed: Fixed(Int) for Counter
-  MockDirectory: MockDirectory for Directory
-  OnlyA: OnlyA for Two
-  Stop: Stop for Counter
-  a: fn(Int) -> Int
-  abort_discards_rest: fn() -> Int
-  b: fn(Int) -> Int
-  block_with_installation: fn() -> Int
-  c: fn() -> Int
-  clauses_in_source_order: fn() -> (String, String)
-  explicit_resume: fn() -> Int
-  fixed_resumes_once_per_request: fn() -> (Int, Int)
-  missing_clause: fn() -> Int
-  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  rows_bound_recursion: fn() -> Int
-signatures 0a03ace95e7c
-format af42af059a70
-=== conformance/spec/cases/effects/handlers/resume-twice.telos
-parse c472571540f3 a84476951599
-check: rejected
-:59:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
-  AddOne: AddOne for Choose
-  CountingFrom: CountingFrom(Int) for Counter
-  Fixed: Fixed(Int) for Counter
-  MockDirectory: MockDirectory for Directory
-  Stop: Stop for Counter
-  Twice: Twice for Counter
-  a: fn(Int) -> Int
-  abort_discards_rest: fn() -> Int
-  b: fn(Int) -> Int
-  block_with_installation: fn() -> Int
-  c: fn() -> Int
-  clauses_in_source_order: fn() -> (String, String)
-  explicit_resume: fn() -> Int
-  fixed_resumes_once_per_request: fn() -> (Int, Int)
-  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  rows_bound_recursion: fn() -> Int
-  second_resume: fn() -> Int
-signatures e06004dd3ed4
-format 685010ebfc43
-=== conformance/spec/cases/effects/handlers/typed.telos
-parse cb8f7e366598 950bf35cc77c
-check: verified
-  AddOne: AddOne for Choose
-  CountingFrom: CountingFrom(Int) for Counter
-  Fixed: Fixed(Int) for Counter
-  MockDirectory: MockDirectory for Directory
-  Stop: Stop for Counter
-  a: fn(Int) -> Int
-  abort_discards_rest: fn() -> Int
-  b: fn(Int) -> Int
-  block_with_installation: fn() -> Int
-  c: fn() -> Int
-  clauses_in_source_order: fn() -> (String, String)
-  explicit_resume: fn() -> Int
-  fixed_resumes_once_per_request: fn() -> (Int, Int)
-  nested_and_scoped: fn() -> (Int, (Int, Int, Int), Int)
-  rows_bound_recursion: fn() -> Int
-signatures 05a00abafa0b
-format eae3074fd211
-artifact v5 3466 ea80593f48fe
-contract cf1387e79787
-bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
-> {"call":"block_with_installation","args":[]}
-< {"int":"21"} 21
-> {"call":"nested_and_scoped","args":[]}
-< {"tuple":[{"int":"10"},{"tuple":[{"int":"50"},{"int":"11"},{"int":"51"}]},{"int":"12"}]} (10, (50, 11, 51), 12)
-> {"call":"explicit_resume","args":[]}
-< {"int":"21"} 21
-> {"call":"fixed_resumes_once_per_request","args":[]}
-< {"tuple":[{"int":"7"},{"int":"7"}]} (7, 7)
-> {"call":"abort_discards_rest","args":[],"grant":["Logger"]}
-< {"suspended":{"args":[{"string":"before"}],"effect":"Logger","op":"Info"}}
-> {"resume":"unit"}
-< {"int":"0"} 0
-> {"call":"clauses_in_source_order","args":[]}
-< {"tuple":[{"string":"alice"},{"string":"nobody"}]} (\"alice\", \"nobody\")
-> {"call":"rows_bound_recursion","args":[]}
-< {"int":"4"} 4
-=== conformance/spec/cases/failures/intrinsic-errors/err-of-string.telos
-parse ee316002e656 e90a2f12b869
-check: rejected
-:62:26: error[err-operand]: Err expects an error construction or a bound error, not a computation
-  call: fn(fn() -> 'a) -> 'a
-  callback_boundary: fn() -> (Result<Never, Missing>, Int)
-  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
-  check: fn(Int) -> Result<Int, Odd>
-  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
-  err_of_string: fn() -> Result<'a, Never>
-  find: fn(Int) -> Result<Int, Unavailable>
-  forward: fn(Bool) -> Result<Int, NotFound>
-  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
-  missing: fn() -> Result<Never, Missing>
-  nested: fn() -> Result<'a, Unavailable>
-  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
-  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
-  raise: fn(Result<'a, Never>) -> Result<'a, Never>
-  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
-  require: fn(Int) -> Result<Int, NotFound | Unavailable>
-  stop: fn() -> Result<Int, NotFound>
-  twice: fn(Int) -> Result<Int, Odd>
-signatures 1b9a0f5981f0
-format a6a1d69e9f42
-=== conformance/spec/cases/failures/intrinsic-errors/typed.telos
-parse 551a3193e8fa baa2bc01a85e
-check: verified
-  call: fn(fn() -> 'a) -> 'a
-  callback_boundary: fn() -> (Result<Never, Missing>, Int)
-  capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
-  check: fn(Int) -> Result<Int, Odd>
-  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
-  find: fn(Int) -> Result<Int, Unavailable>
-  forward: fn(Bool) -> Result<Int, NotFound>
-  inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
-  missing: fn() -> Result<Never, Missing>
-  nested: fn() -> Result<'a, Unavailable>
-  nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
-  propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
-  raise: fn(Result<'a, Never>) -> Result<'a, Never>
-  recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
-  require: fn(Int) -> Result<Int, NotFound | Unavailable>
-  stop: fn() -> Result<Int, NotFound>
-  twice: fn(Int) -> Result<Int, Odd>
-signatures 6e470ee5e7bf
-format 8dec7ced6ee4
-artifact v5 3145 d0bf3693fc8c
-contract 0224a8a1e6b1
-bindings 14492dd28dd4 2309b9a2560d dbdb2dd34d74
-> {"call":"propagation","args":[]}
-< {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"ok":{"int":"12"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"bool":true}]} (Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)
-> {"call":"capture_and_raise","args":[]}
-< {"tuple":[{"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"down"}],"name":"Unavailable"}}},{"ok":{"int":"3"}},{"err":{"error":{"fields"... 375 characters 1838fcf8f775
-> {"call":"inside_match","args":[]}
-< {"tuple":[{"ok":{"int":"21"}},{"err":{"error":{"fields":[{"int":"1"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"offline"}],"name":"Unavailable"}}}]} (Ok(21), Err(NotFound(1)), Err(Unavailable(\"offline\")))
-> {"call":"nested_arms","args":[]}
-< {"tuple":[{"ok":{"int":"3"}},{"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}},{"err":{"error":{"fields":[{"string":"x"}],"name":"Unavailable"}}}]} (Ok(3), Err(NotFound(0)), Err(Unavailable(\"x\")))
-> {"call":"missing","args":[]}
-< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
-> {"call":"raise","args":[{"ok":{"int":"7"}}]}
-< {"ok":{"int":"7"}} Ok(7)
-> {"call":"raise","args":[{"err":{"error":{"name":"Missing","fields":[]}}}]}
-< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
-> {"call":"recapture","args":[{"err":{"error":{"name":"Missing","fields":[]}}}]}
-< {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"0"}]} (Err(Missing), 0)
-> {"call":"callback_boundary","args":[]}
-< {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"5"}]} (Err(Missing), 5)
-=== conformance/spec/cases/machines/instances/private-state.telos
-parse ef085be05aa4 d8f93c6cd693
-check: rejected
-:96:22: error[unknown-name]: Unknown name On
-  CountingFrom: CountingFrom(Int) for Counter
-  MeterMachine: MeterMachine(Int) for Meter
-  StepsMachine: StepsMachine for Steps
-  Toggle: Toggle for Toggle
-  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
-  inline_effect: fn() -> (Bool, Bool, Bool)
-  live_reference: fn() -> (Int, Int, Int)
-  private_state: fn() -> Never
-  setup_once_per_installation: fn() -> (Int, Int, Int)
-  shared: fn() -> (Int, Int, Int)
-  three: fn() -> (Int, Int, Int)
-signatures e1972e4f2bb6
-format c9f64f182731
-=== conformance/spec/cases/machines/instances/typed.telos
-parse 4aaf931e472d 303fb2fbdc95
-check: verified
-  CountingFrom: CountingFrom(Int) for Counter
-  MeterMachine: MeterMachine(Int) for Meter
-  StepsMachine: StepsMachine for Steps
-  Toggle: Toggle for Toggle
-  commit_on_success: fn() -> (Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>, Result<Int, Refused>)
-  inline_effect: fn() -> (Bool, Bool, Bool)
-  live_reference: fn() -> (Int, Int, Int)
-  setup_once_per_installation: fn() -> (Int, Int, Int)
-  shared: fn() -> (Int, Int, Int)
-  three: fn() -> (Int, Int, Int)
-signatures dce7fec1477b
-format d79befb3dcbd
-artifact v5 3077 b8c9b235c7a3
-contract 5328163993af
-bindings f4244d4dad2b 58f6755b6101 01b467dbf3c8
-> {"call":"live_reference","args":[]}
-< {"tuple":[{"int":"115"},{"int":"116"},{"int":"11"}]} (115, 116, 11)
-> {"call":"setup_once_per_installation","args":[]}
-< {"tuple":[{"int":"1"},{"int":"2"},{"int":"4"}]} (1, 2, 4)
-> {"call":"commit_on_success","args":[]}
-< {"tuple":[{"ok":{"int":"1"}},{"err":{"error":{"fields":[],"name":"Refused"}}},{"err":{"error":{"fields":[],"name":"Refused"}}},{"ok":{"int":"2"}}]} (Ok(1), Err(Refused), Err(Refused), Ok(2))
-> {"call":"inline_effect","args":[]}
-< {"tuple":[{"bool":false},{"bool":true},{"bool":false}]} (false, true, false)

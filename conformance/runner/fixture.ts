@@ -90,7 +90,7 @@ export const FailureKind = Schema.Literals(["syntax", "runtime", "host"]);
 export const Failure = Schema.Struct({
   kind: FailureKind,
   loc: Schema.NullOr(Loc),
-  /** Informative: the reference wording, without the location suffix. */
+  /** Informative: the wording, without the location suffix. */
   message: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "Failure" });
 
@@ -103,7 +103,7 @@ export const Request = Schema.Struct({
 export const Outcome = Schema.Union([
   Schema.Struct({
     value: Value,
-    /** Informative: the reference rendering (`formatValue`). */
+    /** Informative: how the value is shown. */
     display: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ failure: Failure }),
@@ -175,7 +175,7 @@ export const Diagnostic = Schema.Struct({
 export const CheckExpect = Schema.Struct({
   status: Schema.Literals(["verified", "incomplete", "rejected"]),
   diagnostics: Schema.Array(Diagnostic),
-  /** Informative: the reference rendering of top-level types, by name. */
+  /** Informative: the types of top-level names, as they are shown. */
   types: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 }).annotate({ identifier: "CheckExpect" });
 
