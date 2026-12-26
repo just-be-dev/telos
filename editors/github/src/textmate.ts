@@ -65,7 +65,7 @@ interface PatternList {
 }
 
 /** The rules a list stands for, in order, each once (an earlier copy wins every tie anyway). */
-export const rulesOf = (list: PatternList): ReadonlyArray<Rule> => {
+const rulesOf = (list: PatternList): ReadonlyArray<Rule> => {
   if (list.flat !== undefined) return list.flat;
   const out: Array<Rule> = [];
   const seenRules = new Set<Rule>();
@@ -226,17 +226,6 @@ export const compile = (raw: RawGrammar): Grammar => {
   };
 
   const root = list(raw.patterns, [rootRepo], "patterns");
-  // Flatten every list now, so tokenizing never meets a list still being built.
-  const all = new Set<PatternList>([root]);
-  for (const c of compiled.values()) {
-    if ("items" in c) all.add(c);
-    else if (c.kind === "beginEnd") all.add(c.patterns);
-    if (!("items" in c)) {
-      const caps = c.kind === "match" ? c.captures : [...c.beginCaptures, ...c.endCaptures];
-      for (const cap of caps) if (cap?.patterns) all.add(cap.patterns);
-    }
-  }
-  for (const l of all) rulesOf(l);
   return { scopeName: raw.scopeName, root };
 };
 
@@ -254,7 +243,6 @@ export interface StackFrame {
   readonly contentScopes: ReadonlyArray<string>;
   /** Scan position on the current line when the frame was pushed; -1 from an earlier line. */
   readonly enterPos: number;
-  readonly depth: number;
 }
 
 export const initialStack = (grammar: Grammar): StackFrame => ({
@@ -265,7 +253,6 @@ export const initialStack = (grammar: Grammar): StackFrame => ({
   nameScopes: [grammar.scopeName],
   contentScopes: [grammar.scopeName],
   enterPos: -1,
-  depth: 1,
 });
 
 /** A token: columns [start, end) of the line and its scope stack, outermost first. */
@@ -278,8 +265,6 @@ export interface Token {
 export interface LineResult {
   readonly tokens: ReadonlyArray<Token>;
   readonly stack: StackFrame;
-  /** The step budget ran out and the rest of the line kept the scopes it had. */
-  readonly stoppedEarly: boolean;
 }
 
 export interface Limits {
@@ -357,7 +342,6 @@ const search = (re: RegExp, line: string, pos: number, cache: SearchCache): RegE
 
 interface Budget {
   steps: number;
-  stopped: boolean;
 }
 
 /** Tokenize one line (without its line break), from the stack the previous line left. */
@@ -367,10 +351,8 @@ export const tokenizeLine = (
   limits: Limits = DEFAULT_LIMITS,
 ): LineResult => {
   const producer = new Producer();
-  const budget: Budget = { steps: limits.stepsPerLine, stopped: false };
-  const stack = run(line, fromEarlierLine(start), 0, producer, budget);
-  producer.produce(stack.contentScopes, line.length);
-  return { tokens: producer.tokens, stack, stoppedEarly: budget.stopped };
+  const stack = run(line, fromEarlierLine(start), 0, producer, { steps: limits.stepsPerLine });
+  return { tokens: producer.tokens, stack };
 };
 
 // vscode-textmate's _tokenizeString, for the rules this engine compiles.
@@ -387,7 +369,6 @@ const run = (
   let pos = from;
   for (;;) {
     if (budget.steps-- <= 0) {
-      budget.stopped = true;
       producer.produce(stack.contentScopes, length);
       return stack;
     }
@@ -458,7 +439,6 @@ const run = (
       nameScopes,
       contentScopes: nameScopes,
       enterPos: pos,
-      depth: before.depth + 1,
     };
     handleCaptures(line, stack, nameScopes, rule.beginCaptures, m, producer, budget);
     producer.produce(nameScopes, mEnd);
@@ -517,10 +497,8 @@ const handleCaptures = (
         nameScopes: scopes,
         contentScopes: scopes,
         enterPos: cs,
-        depth: stack.depth + 1,
       };
-      const after = run(line.slice(0, ce), frame, cs, producer, budget);
-      producer.produce(after.contentScopes, ce);
+      run(line.slice(0, ce), frame, cs, producer, budget);
       continue;
     }
     if (capture.name !== undefined) open.push({ scopes: withScope(outer, capture.name), end: ce });
@@ -528,17 +506,15 @@ const handleCaptures = (
   for (let top = open.pop(); top !== undefined; top = open.pop()) producer.produce(top.scopes, top.end);
 };
 
-/** Tokenize lines in order, carrying the stack from `start` (the grammar's root by default). */
+/** Tokenize lines in order, carrying the stack from the grammar's root. */
 export const tokenizeLines = (
   grammar: Grammar,
   lines: ReadonlyArray<string>,
-  start: StackFrame = initialStack(grammar),
-  limits: Limits = DEFAULT_LIMITS,
 ): { readonly lines: ReadonlyArray<LineResult>; readonly stack: StackFrame } => {
-  let stack = start;
+  let stack = initialStack(grammar);
   const out: Array<LineResult> = [];
   for (const line of lines) {
-    const r = tokenizeLine(line, stack, limits);
+    const r = tokenizeLine(line, stack);
     out.push(r);
     stack = r.stack;
   }

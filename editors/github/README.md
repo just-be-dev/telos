@@ -43,8 +43,7 @@ beyond what the page you are already viewing shows.
   implements what the Telos grammar uses (`match`, `begin`/`end`, captures with nested
   patterns, `include` of `$self` and repository rules, back-references in `end`) and
   refuses grammars that need more. `test/engine.test.ts` checks it against
-  vscode-textmate on Oniguruma, scope for scope, on every Telos sample in the repository
-  (about 19 000 lines).
+  vscode-textmate on Oniguruma, scope for scope, on every Telos sample in the repository.
 - **Where the Telos is** ([`src/github.ts`](src/github.ts)): reads GitHub's markup. A file
   is tokenized from its full text (the code view keeps it in a hidden textarea), so a
   string or comment that opens above the visible lines is right even when GitHub renders
@@ -79,7 +78,7 @@ serve [`test/fixtures`](test/fixtures) (GitHub markup captured from just-be-dev/
 that unified, split and React diffs colour the same line the same way; that the DOM and
 the copied text are byte-for-byte what they are without the extension; that comments added,
 edited and removed after load are followed; and that a 20 000-line file causes no task
-over 50 ms. Screenshots in light and dark go to `test-results/`.
+over 50 ms. The live checks leave screenshots in light and dark in `test-results/`.
 
 ## Limits
 

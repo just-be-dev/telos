@@ -19,12 +19,10 @@ interface Entry {
 }
 
 export interface Painter {
-  /** Colour `el` with `spans`, replacing what it had. Returns the number of ranges made. */
-  readonly paint: (el: Element, spans: ReadonlyArray<Span>) => number;
-  /** Forget elements that left the page, or that are not in `keep` when it is given. */
-  readonly prune: (keep?: ReadonlySet<Element>) => void;
-  /** Ranges currently registered. */
-  readonly size: () => number;
+  /** Colour `el` with `spans`, replacing what it had. */
+  readonly paint: (el: Element, spans: ReadonlyArray<Span>) => void;
+  /** Forget elements that left the page, or that are not in `keep`. */
+  readonly prune: (keep: ReadonlySet<Element>) => void;
 }
 
 const textNodes = (el: Element): Array<Text> => {
@@ -61,20 +59,18 @@ export const makePainter = (doc: Document): Painter | undefined => {
     highlights.set(cls, h);
   }
   const entries = new Map<Element, Entry>();
-  let count = 0;
 
   const clear = (el: Element) => {
     const entry = entries.get(el);
     if (entry === undefined) return;
     for (const [h, r] of entry.ranges) h.delete(r);
-    count -= entry.ranges.length;
     entries.delete(el);
   };
 
-  const paint = (el: Element, spans: ReadonlyArray<Span>): number => {
+  const paint = (el: Element, spans: ReadonlyArray<Span>): void => {
     const key = keyOf(el, spans);
     const old = entries.get(el);
-    if (old !== undefined && old.key === key && stillValid(el, old)) return 0;
+    if (old !== undefined && old.key === key && stillValid(el, old)) return;
     clear(el);
     const nodes = textNodes(el);
     const ranges: Array<readonly [Highlight, StaticRange]> = [];
@@ -110,15 +106,13 @@ export const makePainter = (doc: Document): Painter | undefined => {
       ranges.push([h, range]);
     }
     entries.set(el, { key, nodes, ranges });
-    count += ranges.length;
-    return ranges.length;
   };
 
-  const prune = (keep?: ReadonlySet<Element>) => {
+  const prune = (keep: ReadonlySet<Element>) => {
     for (const el of [...entries.keys()]) {
-      if (!el.isConnected || (keep !== undefined && !keep.has(el))) clear(el);
+      if (!el.isConnected || !keep.has(el)) clear(el);
     }
   };
 
-  return { paint, prune, size: () => count };
+  return { paint, prune };
 };

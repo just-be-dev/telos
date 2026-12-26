@@ -1,8 +1,7 @@
 // The built extension (dist/) in a real Chromium, on GitHub markup captured from
 // github.com (test/fixtures, served at github.com URLs through request routing, so the
 // manifest's match pattern and the URL checks apply as on the site). Run with
-// `npm run test:browser` after `npm run build`; TELOS_LIVE=1 adds the same checks on live
-// github.com pages.
+// `npm run test:browser`; TELOS_LIVE=1 checks live github.com pages instead.
 //
 // The colours are read back from the page's CSS highlight registry, so what is checked is
 // what the browser paints: for every line element, the [start, end) class spans in its
@@ -418,17 +417,6 @@ describe.skipIf(LIVE)("fixtures from github.com", () => {
     for (const l of lines) expect(l.spans, l.key).toEqual(want[Number(l.key.slice(2)) - 1]);
     expect(longest).toBeLessThan(50);
     await page.close();
-  });
-
-  it("uses GitHub's colours in light and dark", async () => {
-    for (const name of Object.keys(URLS) as Array<keyof typeof URLS>) {
-      for (const scheme of ["light", "dark"] as const) {
-        const page = await open(name, scheme);
-        await settled(page);
-        await page.screenshot({ path: join(shots, `${name}-${scheme}.png`) });
-        await page.close();
-      }
-    }
   });
 });
 

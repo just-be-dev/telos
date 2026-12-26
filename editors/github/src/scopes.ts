@@ -43,21 +43,12 @@ const RULES: ReadonlyArray<readonly [prefix: string, cls: HighlightClass | null]
 const matches = (scope: string, prefix: string): boolean =>
   scope === prefix || (scope.startsWith(prefix) && scope.charCodeAt(prefix.length) === 46); // "."
 
-const cache = new Map<string, HighlightClass | null>();
+const cache = new Map<string, HighlightClass | null | undefined>();
 
 /** The highlight class for one scope, or null when the scope has no colour of its own. */
 const classOfScope = (scope: string): HighlightClass | null | undefined => {
-  const cached = cache.get(scope);
-  if (cached !== undefined || cache.has(scope)) return cached;
-  let found: HighlightClass | null | undefined;
-  for (const [prefix, cls] of RULES) {
-    if (matches(scope, prefix)) {
-      found = cls;
-      break;
-    }
-  }
-  if (found !== undefined) cache.set(scope, found);
-  return found;
+  if (!cache.has(scope)) cache.set(scope, RULES.find(([prefix]) => matches(scope, prefix))?.[1]);
+  return cache.get(scope);
 };
 
 /** The class of a token's scope stack (outermost first): the innermost scope with a rule wins. */
