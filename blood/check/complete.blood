@@ -166,19 +166,16 @@ fn Checker.pop_req_frame(mut c: Checker) {
     }
 }
 
-/// The current body row.
-fn Checker.current_req(c: Checker) -> Option<u64> {
-    let n = c.req_frames.len()
-    if n == 0 { .None } else { .Some(c.req_frames[n - 1].body) }
-}
+/// The current body row: every expression is checked inside a frame.
+fn Checker.current_req(c: Checker) -> u64 { c.req_frames[c.req_frames.len() - 1].body }
 
 fn Checker.set_req(mut c: Checker, row: u64) { c.req_frames[c.req_frames.len() - 1].body = row }
 
 /// The request written at `at` requires `effect`.
-fn Checker.require(mut c: Checker, effect: str, at: core.Span) { if c.current_req() is .Some(r) { c.store.reqs.ask(r, effect, at, .None) } }
+fn Checker.require(mut c: Checker, effect: str, at: core.Span) { c.store.reqs.ask(c.current_req(), effect, at, .None) }
 
 /// The body here requires everything `row` requires: the call or installation at `at`, or a callback written in place.
-fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { if c.current_req() is .Some(r) { c.store.reqs.edge_at(row, r, [], at) } }
+fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { c.store.reqs.edge_at(row, c.current_req(), [], at) }
 
 /// The end of an installation's body: its requirements other than what `handled`
 /// discharges flow to the enclosing row.
@@ -200,8 +197,7 @@ fn Checker.define_cell(mut c: Checker, name: str, ty: Ty) {
     c.cells += 1
     let token = "$CELL${c.cells}"
     c.cell_sites.insert(token.clone(), CellSite { name: name.clone(), captured: .None })
-    let n = c.req_frames.len()
-    if n > 0 { c.req_frames[n - 1].owned.push(token.clone()) }
+    c.req_frames[c.req_frames.len() - 1].owned.push(token.clone())
     let depth = c.scope.depth
     c.scope.bind(name, Binding { ty: ty.clone(), mutable: true, cell: .Some(token), depth })
 }

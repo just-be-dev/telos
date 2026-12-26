@@ -30,8 +30,7 @@ struct OperatorSite {
 }
 
 fn Checker.operator_site(mut c: Checker, effect: str, ty: Ty, span: core.Span) {
-    let .Some(row) = c.current_req() else { return }
-    c.sites.push(.Operator(OperatorSite { effect: effect.clone(), ty: ty.clone(), row, span, env: c.site_env.clone() }))
+    c.sites.push(.Operator(OperatorSite { effect: effect.clone(), ty: ty.clone(), row: c.current_req(), span, env: c.site_env.clone() }))
 }
 
 /// Whether the text of a `t` is the language's own.

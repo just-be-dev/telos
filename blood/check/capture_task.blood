@@ -131,7 +131,7 @@ fn Analyzer.argument(a: Analyzer, root: u64, val: Val) -> Argument { Argument { 
 
 /// The installations that are the defaults here (§5.6.1), innermost first, for a task whose scope is at `ctx`.
 fn Analyzer.layers_here(a: Analyzer, ctx: Ctx) -> Vec<Layer> {
-    let base: u64 = if a.frames.is_empty() { 0 } else { a.frames[a.body_frame()].with_base }
+    let base = a.frames[a.body_frame()].with_base
     let out: Vec<Layer> = []
     let i = a.withs.len() - a.hidden
     while i > base {
@@ -144,9 +144,8 @@ fn Analyzer.layers_here(a: Analyzer, ctx: Ctx) -> Vec<Layer> {
 
 /// Whether the scope that opened last at `ctx` is still open and around the innermost body.
 fn Analyzer.around_body(a: Analyzer, ctx: Ctx) -> bool {
-    let n = a.frames.len()
-    if n == 0 || ctx.withs.is_empty() { return false }
-    for i in 0..a.frames[n - 1].with_base { if a.withs[i].id == ctx.withs[ctx.withs.len() - 1] { return true } }
+    if ctx.withs.is_empty() { return false }
+    for i in 0..a.frames[a.here()].with_base { if a.withs[i].id == ctx.withs[ctx.withs.len() - 1] { return true } }
     false
 }
 
@@ -158,7 +157,7 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
     // The innermost body doesn't tell what is around it. Whoever calls it finds out.
     for l in a.layers_here(to.ctx) { if !all.contains(l) { all.push(l.clone()) } }
     let rest = Place { ctx: if a.around_body(to.ctx) { to.ctx.clone() } else { anywhere().ctx }, ..to.clone() }
-    let n = a.frames.len()
+    let n = a.here()
     let out: Vec<Place> = []
     let work: Vec<str> = []
     if to.callback is .Some(f) { if a.live_param(f) { out.push(Place { under: all.clone(), ..rest.clone() }) } } else if to.effect is .Some(e) { work.push(e.clone()) }
@@ -175,7 +174,7 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
         work = names_of(next)
     }
     for e in work { out.push(Place { effect: .Some(e.clone()), under: [], ..rest.clone() }) }
-    if n > 0 { a.frames[n - 1].forks = places(a.frames[n - 1].forks, out) }
+    a.frames[n].forks = places(a.frames[n].forks, out)
 }
 
 /// A forked task uses the installation `l` as its default for `e`. `at`: where it is forked, when that is in sight.

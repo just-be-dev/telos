@@ -28,7 +28,7 @@ struct WithFrame {
     /// The implemented effect's arguments; `.None` for a live reference.
     args: Option<Vec<Ty>>
     /// The requirement row outside it.
-    outer: Option<u64>
+    outer: u64
     /// The call itself installs it (`actor`), so nothing around the call hides it.
     inside: bool = false
 }
@@ -222,14 +222,14 @@ fn Checker.projections(c: Checker) -> Map<core.Span, Vec<Projection>> {
 /// Record a requirement of `effect<args>` at `span`, joining the current row unless a
 /// canonical implementation is selected at the end of the group.
 fn Checker.require_at(mut c: Checker, effect: str, args: Vec<Ty>, span: core.Span) {
-    let .Some(row) = c.current_req() else { return }
+    let row = c.current_req()
     // A `for` loop's `Start` and `Next` requests share their anchor: they are one
     // requirement, resolved once.
     if c.traversal_sources.contains(span) {
         let earlier: Option<Vec<Ty>> = .None
         for q in c.sites { if q is .Site(s) { if earlier.is_none() && s.span == span && s.effect == effect && s.row == row { earlier = .Some(s.args.clone()) } } }
         if earlier is .Some(e) {
-            let _ = c.unify_args(e, args)
+            let _ = c.try_unify_all(e, args)
             return
         }
     }
@@ -276,7 +276,7 @@ fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
 /// A call of a function value at `span`, whose row is `req`: what the value leaves unresolved is resolved here, at the end of the
 /// group; the rest of its row joins the caller's, from `from_`.
 fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<core.Span>, span: core.Span, within: Option<WithFrame>, routed: bool) {
-    let .Some(here) = c.current_req() else { return }
+    let here = c.current_req()
     let generic = c.generic_effects()
     c.store.reqs.edge_at(req, here, generic, from_)
     c.store.reqs.resolves(here, req, generic, span)
@@ -323,7 +323,7 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
         for d in declared { if d.name == n.name { candidates.push(d.args.clone()) } }
         let found: Option<u64> = .None
         for i in 0..candidates.len() { if found.is_none() && candidates[i].len() == n.args.len() && c.store.same_first(candidates[i], n.args, k) { found = .Some(i) } }
-        if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.unify_args(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
+        if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.try_unify_all(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
         if found is .Some(i) {
             c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
             let j = next.take_next(n.name)
@@ -603,7 +603,7 @@ fn Checker.unroutable(mut c: Checker, move message: str, span: core.Span, mut pl
 /// The first installation around the site that offers `effect`: a requirement passed on
 /// from the body joins the row outside it.
 fn Checker.passed_on(c: Checker, env: SiteEnv, effect: str) -> Option<u64> {
-    for w in env.withs { if c.offers(w.effect, effect) { return w.outer } }
+    for w in env.withs { if c.offers(w.effect, effect) { return .Some(w.outer) } }
     .None
 }
 
@@ -663,14 +663,14 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         }
         // The innermost installation whose instance the request can be: arguments inference
         // left open take it. §5.6.6: by key only; the determined arguments are improved.
-        if written.len() == args.len() && c.unify_args(first_of(written, k), keys) {
+        if written.len() == args.len() && c.try_unify_all(first_of(written, k), keys) {
             c.improve(effect, args, written, "The installation around it", span)
             c.dynamic(env, effect, args, start, .With(i), mut plan, mut leftover)
             return
         }
     }
     // The instance that the call around this closure answers inside it: arguments inference left open take it.
-    if env.served is .Some(s) { if s.name == effect && s.args.len() == args.len() && c.unify_args(first_of(s.args, k), keys) {
+    if env.served is .Some(s) { if s.name == effect && s.args.len() == args.len() && c.try_unify_all(first_of(s.args, k), keys) {
         c.improve(effect, args, s.args, "The actor around it", span)
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
@@ -686,7 +686,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
             if declared.is_none() && d.args.len() == args.len() && c.could_unify(d.args, args, k) { declared = .Some(DeclaredKey { slot, args: d.args.clone() }) }
             slot += 1
         }
-        if declared.clone() is .Some(d) { if !c.unify_args(first_of(d.args, k), keys) { declared = .None } }
+        if declared.clone() is .Some(d) { if !c.try_unify_all(first_of(d.args, k), keys) { declared = .None } }
     }
     if declared is .Some(d) {
         c.improve(effect, args, d.args, "The declared requirement", span)

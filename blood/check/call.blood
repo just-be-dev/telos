@@ -263,7 +263,7 @@ fn Checker.arguments_fit(mut c: Checker, given: Vec<Option<ArgTy>>, params: Vec<
 fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: Vec<Inst>, callbacks: Vec<CallbackArg>, stored: Vec<StoredArg>, at: core.Span) {
     let except: Vec<str> = []
     for i in tracked { let _ = names_add(mut except, without_slot(i.name)) }
-    let .Some(here) = c.current_req() else { return }
+    let here = c.current_req()
     let direct = callbacks.is_empty() && stored.is_empty()
     if direct && tracked.is_empty() {
         if named is .Some(n) { if c.group_alias.contains(n) { c.group_calls.push(GroupCall { callee: n.clone(), env: c.site_env.clone(), span: at, row: here }) } }

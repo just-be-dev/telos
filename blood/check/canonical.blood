@@ -201,12 +201,6 @@ fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
     ok
 }
 
-/// Whether two instances' arguments can be the same; if so, make them so.
-fn Checker.unify_args(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
-    if a.len() != b.len() { return false }
-    c.try_unify_all(a, b)
-}
-
 // --- declarations -----------------------------------------------------------------
 
 /// Collect the canonical implementations and reject overlapping heads (§5.6.3).

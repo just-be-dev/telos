@@ -49,16 +49,11 @@ fn Checker.block(mut c: Checker, b: ast.Block, tail: bool) -> Ty {
 }
 
 fn Checker.push_tail(mut c: Checker, span: core.Span, ty: Ty) {
-    let n = c.boundaries.len()
-    if n == 0 { return }
     let tail = Tail { span, ty: ty.clone(), sites: c.tail_sites.clone(), equations: c.store.in_force() }
-    c.boundaries[n - 1].tails.push(move tail)
+    c.boundaries[c.boundaries.len() - 1].tails.push(move tail)
 }
 
-fn Checker.expected(c: Checker) -> Option<Ty> {
-    let n = c.boundaries.len()
-    if n == 0 { .None } else { c.boundaries[n - 1].expected.clone() }
-}
+fn Checker.expected(c: Checker) -> Option<Ty> { c.boundaries[c.boundaries.len() - 1].expected.clone() }
 
 /// An expression in return position (§8.3.2): blocks and the arms of paired conditionals
 /// and `match` pass it on; anything else is a tail.
@@ -169,9 +164,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
 
 /// Record a failure at the nearest boundary (§8.1).
 fn Checker.fail_at(mut c: Checker, row: u64, span: core.Span) {
-    let n = c.boundaries.len()
-    if n == 0 { return }
-    let i = n - 1
+    let i = c.boundaries.len() - 1
     c.boundaries[i].fallible = true
     if c.boundaries[i].dynamic.clone() is .Some(dynamic) {
         if !c.boundaries[i].reported_dynamic {
@@ -996,14 +989,12 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
         let depth = c.scope.depth
         c.scope.bind(a.name, Binding { ty: if effect is .Some(e) { .Live(e.clone()) } else { .Unknown }, mutable: false, cell: .None, depth, instance: written.clone() })
     }
-    if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written, outer: c.current_req() }) }
-    let body: Ty = .Unit
-    if c.current_req() is .Some(outer) {
-        let inner = c.store.req()
-        c.set_req(inner)
-        body = c.expr(w.body)
-        c.leave_install(outer, inner, effect, installed, deps, at)
-    } else { body = c.expr(w.body) }
+    let outer = c.current_req()
+    if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written, outer }) }
+    let inner = c.store.req()
+    c.set_req(inner)
+    let body = c.expr(w.body)
+    c.leave_install(outer, inner, effect, installed, deps, at)
     if effect.is_some() { let _ = try c.site_env.withs.pop() }
     c.scope.leave()
     if input is .Some(i) {
@@ -1211,16 +1202,14 @@ fn Checker.guard(mut c: Checker, g: ast.Expr) {
     let outer = c.current_req()
     let level = c.store.level
     let inner = c.store.reqs.at_most([EQUAL], Origin { span: g.span, owner: "This guard" }, level)
-    if outer.is_some() { c.set_req(inner) }
+    c.set_req(inner)
     c.boundaries.push(Boundary { row, no_layer: .Some("A guard must be a pure, infallible Bool; it cannot fail"), guard: .Some(c.scope.bindings.len()) })
     let loops = std.mem.replace(mut c.loops, [])
     let t = c.expr(g)
     c.loops = move loops
     let _ = c.pop_boundary()
-    if outer is .Some(o) {
-        c.set_req(o)
-        c.store.reqs.edge(inner, o, [])
-    }
+    c.set_req(outer)
+    c.store.reqs.edge(inner, outer, [])
     let _ = c.unify(TYPE_MISMATCH, g.anchor(), "A guard must be a Bool", t, .Bool)
 }
 

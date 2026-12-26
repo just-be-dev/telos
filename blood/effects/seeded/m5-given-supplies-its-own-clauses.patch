@@ -1,9 +1,9 @@
 Found as: unsound: A isn't in its row
 diff --git a/blood/check/expr.blood b/blood/check/expr.blood
-index 8d6293b..03889ee 100644
+index f71e63c8..dd7971f1 100644
 --- a/blood/check/expr.blood
 +++ b/blood/check/expr.blood
-@@ -970,7 +970,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+@@ -966,7 +966,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
      match q {
          .Config(b) | .Handler(b) => {
              let h = b.view()
@@ -11,11 +11,11 @@ index 8d6293b..03889ee 100644
              c.install_fails(h, at)
              if !configured && !h.params.is_empty() {
                  c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
-@@ -997,6 +996,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
-     if c.current_req() is .Some(outer) {
-         let inner = c.store.req()
-         c.set_req(inner)
-+        if deps is .Some(d) { c.require_row(d, .Some(w.implementation.span)) }
-         body = c.expr(w.body)
-         c.leave_install(outer, inner, effect, installed, deps, at)
-     } else { body = c.expr(w.body) }
+@@ -992,6 +991,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+     if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written, outer }) }
+     let inner = c.store.req()
+     c.set_req(inner)
++    if deps is .Some(d) { c.require_row(d, .Some(w.implementation.span)) }
+     let body = c.expr(w.body)
+     c.leave_install(outer, inner, effect, installed, deps, at)
+     if effect.is_some() { let _ = try c.site_env.withs.pop() }
