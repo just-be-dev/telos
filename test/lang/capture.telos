@@ -187,10 +187,9 @@ fn test_loops() {
     let found = loop {
         n += 1
         let r = ({
-            n == 7 ? {
-                break n
-            } ?? {
-                load(0)!
+            match {
+                n == 7 => break n
+                _ => load(0)!
             }
         })
         match r {

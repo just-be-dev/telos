@@ -247,13 +247,12 @@ impl<k, T, R> Codec<{ [k](T), ..R }> requires { payload: Codec<T>, rest: Codec<R
         }
         ..other => rest.encode(other)
     }
-    decode(tag, body) => tag == k ? {
-        match payload.decode("", body) {
+    decode(tag, body) => match {
+        tag == k => match payload.decode("", body) {
             Some(v) => Some([k](v))
             None => None
         }
-    } ?? {
-        rest.decode(tag, body)
+        _ => rest.decode(tag, body)
     }
 }
 

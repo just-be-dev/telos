@@ -470,19 +470,22 @@ fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, Usage
     let total = list.length(args)
     while index < total {
         let arg = args[index]
-        literal ? {
-            state = positional(state, arg)
-            index = index + 1
-        } ?? {
-            match read(state, args, index) {
-                Continue(next, used) => {
-                    state = next
-                    index = index + used
-                }
-                Finish(resolved) => return resolved
-                Wrong(message, at) => return usage_error(at, message)
+        match {
+            literal => {
+                state = positional(state, arg)
+                index = index + 1
             }
-            literal = arg == "--"
+            _ => {
+                match read(state, args, index) {
+                    Continue(next, used) => {
+                        state = next
+                        index = index + used
+                    }
+                    Finish(resolved) => return resolved
+                    Wrong(message, at) => return usage_error(at, message)
+                }
+                literal = arg == "--"
+            }
         }
     }
     finish(state)
@@ -635,7 +638,7 @@ fn help_text<A>(c: Command<A>, path: List<String>, scope: List<Param>) -> String
         lines = [..lines, "", "Arguments:", ..table(list.map(positionals, argument_row))]
     }
     mut rows = [..list.map(scope, option_row), ("-h, --help", "Print help")]
-    info.version == "" ? () ?? {
+    info.version != "" ? {
         rows = [..rows, ("    --version", "Print version")]
     }
     lines = [..lines, "", "Options:", ..table(rows)]
@@ -741,12 +744,13 @@ fn table(rows: List<(String, String)>) -> List<String> {
 fn read<A>(state: State<A>, args: List<String>, index: Int) -> Step<A> {
     let arg = args[index]
     let next = list.get(args, index + 1)
-    arg == "--" ? Continue(state, 1) ?? {
-        string.starts_with(arg, "--") ? long_option(state, string.drop(arg, 2), next) ?? {
-            string.starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false ? {
-                short_options(state, string.drop(arg, 1), next)
-            } ?? read_word(state, arg)
+    match {
+        arg == "--" => Continue(state, 1)
+        string.starts_with(arg, "--") => long_option(state, string.drop(arg, 2), next)
+        string.starts_with(arg, "-") && arg != "-" && looks_numeric(arg) == false => {
+            short_options(state, string.drop(arg, 1), next)
         }
+        _ => read_word(state, arg)
     }
 }
 
@@ -756,27 +760,27 @@ fn long_option<A>(state: State<A>, body: String, next: String?) -> Step<A> {
         Some((name, value)) => (name, Some(value))
         None => (body, None)
     }
-    name == "help" ? Finish(HelpText(help_text(state.current, state.path, state.scope))) ?? {
-        name == "version" && info_of(state.current).version != "" && list.length(state.path) == 1 ? {
+    match {
+        name == "help" => Finish(HelpText(help_text(state.current, state.path, state.scope)))
+        name == "version" && info_of(state.current).version != "" && list.length(state.path) == 1 => {
             let info = info_of(state.current)
             Finish(VersionText("{info.name} {info.version}\n"))
-        } ?? {
-            match long_param(state.scope, name) {
-                None => {
-                    let hint = suggest_among(name, "--", list.map(state.scope, fn(p: Param) { p.name }))
-                    Wrong("unexpected option '--{name}'{hint}", state)
+        }
+        _ => match long_param(state.scope, name) {
+            None => {
+                let hint = suggest_among(name, "--", list.map(state.scope, fn(p: Param) { p.name }))
+                Wrong("unexpected option '--{name}'{hint}", state)
+            }
+            Some(p) => match p.kind {
+                Switch => match inline {
+                    Some(_) => Wrong("the flag '--{name}' does not take a value", state)
+                    None => record(state, p, "", 1)
                 }
-                Some(p) => match p.kind {
-                    Switch => match inline {
-                        Some(_) => Wrong("the flag '--{name}' does not take a value", state)
-                        None => record(state, p, "", 1)
-                    }
-                    _ => match inline {
-                        Some(value) => record(state, p, value, 1)
-                        None => match value_after(next) {
-                            Some(value) => record(state, p, value, 2)
-                            None => Wrong("the option '--{name} <{p.value_name}>' needs a value", state)
-                        }
+                _ => match inline {
+                    Some(value) => record(state, p, value, 1)
+                    None => match value_after(next) {
+                        Some(value) => record(state, p, value, 2)
+                        None => Wrong("the option '--{name} <{p.value_name}>' needs a value", state)
                     }
                 }
             }
@@ -791,10 +795,9 @@ fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
     for letter in scalars(body) {
         i = i + 1
         match short_param(current.scope, letter) {
-            None => return letter == "h" ? {
-                Finish(HelpText(help_text(current.current, current.path, current.scope)))
-            } ?? {
-                Wrong("unexpected option '-{letter}'", current)
+            None => return match {
+                letter == "h" => Finish(HelpText(help_text(current.current, current.path, current.scope)))
+                _ => Wrong("unexpected option '-{letter}'", current)
             }
             Some(p) => match p.kind {
                 Switch => match record(current, p, "", 1) {
@@ -844,10 +847,11 @@ fn positional<A>(state: State<A>, arg: String) -> State<A> {
 
 // Converts `raw` for `p` and records it; `used` is how many arguments it took.
 fn record<A>(state: State<A>, p: Param, raw: String, used: Int) -> Step<A> {
-    p.repeated == false && p.role == Named && count_named(state.values, p.name) > 0 ? {
-        Wrong("the option '--{p.name}' was supplied more than once", state)
-    } ?? {
-        match convert(p, raw) {
+    match {
+        p.repeated == false && p.role == Named && count_named(state.values, p.name) > 0 => {
+            Wrong("the option '--{p.name}' was supplied more than once", state)
+        }
+        _ => match convert(p, raw) {
             Ok(value) => {
                 mut next = state
                 next.values = [..state.values, { name: p.name, value }]
@@ -871,10 +875,13 @@ fn convert(p: Param, raw: String) -> Result<Value, ConversionFailed> {
                 Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected a whole number"))
             }
         }
-        Choice(words) => list_has(words, raw) ? Ok(Word(raw)) ?? {
-            let shown = label(p)
-            let listed = string.join(words, ", ")
-            Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
+        Choice(words) => match {
+            list_has(words, raw) => Ok(Word(raw))
+            _ => {
+                let shown = label(p)
+                let listed = string.join(words, ", ")
+                Err(ConversionFailed("invalid value '{raw}' for '{shown}': expected one of {listed}"))
+            }
         }
     }
 }
@@ -897,15 +904,19 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
             let supplied = state.positionals
             let total = list.length(supplied)
             for p in list_positionals(state.current) {
-                p.role == Rest ? {
-                    for raw in iterate.drop(supplied, index) {
-                        current = keep(current, p, raw)!
+                match {
+                    p.role == Rest => {
+                        for raw in iterate.drop(supplied, index) {
+                            current = keep(current, p, raw)!
+                        }
+                        index = total
                     }
-                    index = total
-                } ?? index < total ? {
-                    current = keep(current, p, supplied[index])!
-                    index = index + 1
-                } ?? ()
+                    index < total => {
+                        current = keep(current, p, supplied[index])!
+                        index = index + 1
+                    }
+                    _ => ()
+                }
             }
             index < total ? {
                 let extra = supplied[index]
@@ -918,11 +929,14 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
                         Some(raw) => {
                             current = keep(current, p, raw)!
                         }
-                        None => p.required ? {
-                            let shown = label(p)
-                            let what = p.role == Named ? "option" ?? "argument"
-                            return usage_error(current, "the {what} '{shown}' is required")
-                        } ?? ()
+                        None => match {
+                            p.required => {
+                                let shown = label(p)
+                                let what = p.role == Named ? "option" ?? "argument"
+                                return usage_error(current, "the {what} '{shown}' is required")
+                            }
+                            _ => ()
+                        }
                     }
                 }
             }
@@ -989,7 +1003,7 @@ fn merge(outer: List<Param>, inner: List<Param>) -> List<Param> {
     mut kept: List<Param> = []
     for p in outer {
         let shadowed = long_param(inner, p.name) != None || (p.short != "" && short_param(inner, p.short) != None)
-        shadowed ? () ?? {
+        shadowed == false ? {
             kept = [..kept, p]
         }
     }
@@ -1248,10 +1262,9 @@ impl<A, B> Codec<(A, B)> requires { first: Codec<A>, second: Codec<B> } {
         Array([x, y]) => (first.decode(x)!, second.decode(y)!)
         _ => DecodeError("expected an array of length 2")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        STuple([first.schema(depth - 1), second.schema(depth - 1)])
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => STuple([first.schema(depth - 1), second.schema(depth - 1)])
     }
 }
 
@@ -1261,10 +1274,9 @@ impl<A, B, C> Codec<(A, B, C)> requires { first: Codec<A>, second: Codec<B>, thi
         Array([x, y, z]) => (first.decode(x)!, second.decode(y)!, third.decode(z)!)
         _ => DecodeError("expected an array of length 3")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        STuple([first.schema(depth - 1), second.schema(depth - 1), third.schema(depth - 1)])
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => STuple([first.schema(depth - 1), second.schema(depth - 1), third.schema(depth - 1)])
     }
 }
 
@@ -1275,15 +1287,16 @@ fn take_field(key: String, fields: Members) -> Result<(Json, Members), DecodeErr
     mut found = None
     mut others: Members = []
     for (name, value) in fields {
-        name == key ? {
-            match found {
+        match {
+            name == key => match found {
                 Some(_) => DecodeError("duplicate field {key}")
                 None => {
                     found = Some(value)
                 }
             }
-        } ?? {
-            others = [..others, (name, value)]
+            _ => {
+                others = [..others, (name, value)]
+            }
         }
     }
     (found ?? DecodeError("missing field {key}"), others)
@@ -1356,11 +1369,12 @@ impl<k, T, R> Codec<{ [k]: T, ..R }> requires { field: Codec<T>, rest: Fields<R>
         }
         _ => DecodeError("expected object")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        let entry = (k, field.schema(depth - 1))
-        SObject([entry, ..rest.describe_fields(depth - 1)])
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => {
+            let entry = (k, field.schema(depth - 1))
+            SObject([entry, ..rest.describe_fields(depth - 1)])
+        }
     }
 }
 
@@ -1377,18 +1391,18 @@ impl<k, T, R> Codec<{ [k](T), ..R } as U> requires { payload: Codec<T>, rest: Co
         ..other => rest.encode(other)
     }
     decode(v) => match v {
-        Object([(tag, part)]) => tag == k ? {
-            let x = payload.decode(part)!
-            U.[k](x)
-        } ?? {
-            rest.decode(v)
+        Object([(tag, part)]) => match {
+            tag == k => {
+                let x = payload.decode(part)!
+                U.[k](x)
+            }
+            _ => rest.decode(v)
         }
         _ => DecodeError("expected a single tagged property")
     }
-    schema(depth) => depth <= 0 ? {
-        Truncated
-    } ?? {
-        match rest.schema(depth) {
+    schema(depth) => match {
+        depth <= 0 => Truncated
+        _ => match rest.schema(depth) {
             SUnion(tags) => SUnion([(k, payload.schema(depth - 1)), ..tags])
             _ => Truncated
         }
@@ -1470,10 +1484,9 @@ impl<A, B, C, D> Display<(A, B, C, D)> requires { first: Display<A>, second: Dis
 // Only the outer record adds braces. Even an empty field value has a label,
 // so an empty suffix always means there are no more fields.
 fn join_field(label: String, value: String, more: String) -> String {
-    more == "" ? {
-        "{label}: {value}"
-    } ?? {
-        "{label}: {value}, {more}"
+    match {
+        more == "" => "{label}: {value}"
+        _ => "{label}: {value}, {more}"
     }
 }
 
@@ -1812,39 +1825,34 @@ pub error NegativeExponent(exponent: Int)
 
 // `n` without its sign.
 pub fn abs(n: Int) -> Int {
-    n < 0 ? {
-        0 - n
-    } ?? {
-        n
+    match {
+        n < 0 => 0 - n
+        _ => n
     }
 }
 
 // `-1`, `0` or `1`, following the sign of `n`.
 pub fn sign(n: Int) -> Int {
-    n < 0 ? {
-        -1
-    } ?? n > 0 ? {
-        1
-    } ?? {
-        0
+    match {
+        n < 0 => -1
+        n > 0 => 1
+        _ => 0
     }
 }
 
 // The smaller of `a` and `b`.
 pub fn min(a: Int, b: Int) -> Int {
-    b < a ? {
-        b
-    } ?? {
-        a
+    match {
+        b < a => b
+        _ => a
     }
 }
 
 // The larger of `a` and `b`.
 pub fn max(a: Int, b: Int) -> Int {
-    b > a ? {
-        b
-    } ?? {
-        a
+    match {
+        b > a => b
+        _ => a
     }
 }
 
@@ -1867,10 +1875,9 @@ pub fn is_odd(n: Int) -> Bool {
 // `n / d` rounded toward negative infinity: `div_floor(-7, 2) == -4`.
 pub fn div_floor(n: Int, d: Int) -> Int {
     let q = n / d
-    (n % d != 0) && ((n < 0) != (d < 0)) ? {
-        q - 1
-    } ?? {
-        q
+    match {
+        (n % d != 0) && ((n < 0) != (d < 0)) => q - 1
+        _ => q
     }
 }
 
@@ -1878,10 +1885,9 @@ pub fn div_floor(n: Int, d: Int) -> Int {
 // `mod_floor(-7, 3) == 2`, so `mod_floor(i, length)` is always a valid index.
 pub fn mod_floor(n: Int, d: Int) -> Int {
     let r = n % d
-    r != 0 && ((r < 0) != (d < 0)) ? {
-        r + d
-    } ?? {
-        r
+    match {
+        r != 0 && ((r < 0) != (d < 0)) => r + d
+        _ => r
     }
 }
 
@@ -1899,10 +1905,9 @@ pub fn gcd(a: Int, b: Int) -> Int {
 
 // The least common multiple, never negative; `0` if either is `0`.
 pub fn lcm(a: Int, b: Int) -> Int {
-    a == 0 || b == 0 ? {
-        0
-    } ?? {
-        abs(a / gcd(a, b) * b)
+    match {
+        a == 0 || b == 0 => 0
+        _ => abs(a / gcd(a, b) * b)
     }
 }
 
@@ -2072,10 +2077,9 @@ pub fn take<S>(source: S, count: Int) -> Taken<S> requires {} {
 impl<S, T, St> Iterate<Taken<S>, T, (Int, St)> requires Iterate<S, T, St> {
     Start(Taken(inner, count)) => (count, Iterate.Start(inner))
     Next(Taken(inner, _), (left, state)) => {
-        left <= 0 ? {
-            None
-        } ?? {
-            match Iterate.Next(inner, state) {
+        match {
+            left <= 0 => None
+            _ => match Iterate.Next(inner, state) {
                 Some((item, next)) => (item, (left - 1, next))
                 None => None
             }
@@ -2101,12 +2105,15 @@ impl<S, T, St> Iterate<Dropped<S>, T, (Int, St)> requires Iterate<S, T, St> {
         while searching {
             match Iterate.Next(inner, current) {
                 Some((item, next)) => {
-                    skip > 0 ? {
-                        skip -= 1
-                        current = next
-                    } ?? {
-                        answer = Some((item, (0, next)))
-                        searching = false
+                    match {
+                        skip > 0 => {
+                            skip -= 1
+                            current = next
+                        }
+                        _ => {
+                            answer = Some((item, (0, next)))
+                            searching = false
+                        }
                     }
                 }
                 None => {
@@ -2175,11 +2182,14 @@ impl<S, T, St, R> Iterate<Filtered<S, fn(T) -> Bool requires R>, T, St>
         while searching {
             match Iterate.Next(inner, current) {
                 Some((item, next)) => {
-                    keep(item) ? {
-                        answer = Some((item, next))
-                        searching = false
-                    } ?? {
-                        current = next
+                    match {
+                        keep(item) => {
+                            answer = Some((item, next))
+                            searching = false
+                        }
+                        _ => {
+                            current = next
+                        }
                     }
                 }
                 None => {
@@ -2290,12 +2300,15 @@ pub fn sort_by<T, R>(items: List<T>, less: fn(T, T) -> Bool requires R) -> List<
                 take_left && j < high ? {
                     take_left = less(source[j], source[i]) == false
                 }
-                take_left ? {
-                    target[k] = source[i]
-                    i += 1
-                } ?? {
-                    target[k] = source[j]
-                    j += 1
+                match {
+                    take_left => {
+                        target[k] = source[i]
+                        i += 1
+                    }
+                    _ => {
+                        target[k] = source[j]
+                        j += 1
+                    }
                 }
                 k += 1
             }
@@ -2313,20 +2326,22 @@ pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<
     mut yes = []
     mut no = []
     for item in items {
-        keep(item) ? {
-            yes = [..yes, item]
-        } ?? {
-            no = [..no, item]
+        match {
+            keep(item) => {
+                yes = [..yes, item]
+            }
+            _ => {
+                no = [..no, item]
+            }
         }
     }
     (yes, no)
 }
 
 fn smaller(a: Int, b: Int) -> Int {
-    a < b ? {
-        a
-    } ?? {
-        b
+    match {
+        a < b => a
+        _ => b
     }
 }
 "#
@@ -2531,15 +2546,14 @@ pub type Search =
 // An integer from `low` to `high`, both included. The simplest is the one nearest 0,
 // a positive one before its opposite. An empty range fails the property.
 pub fn int_in(low: Int, high: Int) -> Int requires Draw {
-    low >= 0 || high < low ? {
-        low + Draw.Pick(high - low + 1)
-    } ?? high <= 0 ? {
-        high - Draw.Pick(high - low + 1)
-    } ?? Draw.Pick(2) == 0 ? {
-        // The sign is a draw of its own, so lowering the size moves straight toward 0.
-        Draw.Pick(high + 1)
-    } ?? {
-        -1 - Draw.Pick(0 - low)
+    match {
+        low >= 0 || high < low => low + Draw.Pick(high - low + 1)
+        high <= 0 => high - Draw.Pick(high - low + 1)
+        Draw.Pick(2) == 0 => {
+            // The sign is a draw of its own, so lowering the size moves straight toward 0.
+            Draw.Pick(high + 1)
+        }
+        _ => -1 - Draw.Pick(0 - low)
     }
 }
 
@@ -2555,10 +2569,9 @@ pub fn one_of<A>(choices: List<A>) -> A requires Draw {
 
 // `None`, which is simpler, or a value from `item`, three times in four.
 pub fn option_of<A, R>(item: fn() -> A requires R) -> A? requires { Draw, R } {
-    Draw.Pick(4) == 0 ? {
-        None
-    } ?? {
-        Some(item())
+    match {
+        Draw.Pick(4) == 0 => None
+        _ => Some(item())
     }
 }
 
@@ -2697,15 +2710,18 @@ impl DrawingFrom(from: Source) for Draw {
     mut fits = true
 
     Pick(bound), resume => {
-        bound < 1 ? {
-            let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
-            { verdict, tape, notes, rest: source, fits }
-        } ?? {
-            let answer = next(source, bound)
-            source = answer.rest
-            tape = [..tape, answer.value]
-            fits = fits && answer.fits
-            resume(answer.value)
+        match {
+            bound < 1 => {
+                let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
+                { verdict, tape, notes, rest: source, fits }
+            }
+            _ => {
+                let answer = next(source, bound)
+                source = answer.rest
+                tape = [..tape, answer.value]
+                fits = fits && answer.fits
+                resume(answer.value)
+            }
         }
     }
     Note(line) => {
@@ -2790,17 +2806,21 @@ fn shrink(run: Run, body: fn() -> () requires { Draw, Assert }) -> Shrink {
 
 // Runs `tape`, and keeps the run if it fails and is simpler than the best so far.
 fn attempt(s: Shrink, tape: List<Int>, body: fn() -> () requires { Draw, Assert }) -> Shrink {
-    s.runs_left == 0 || simpler(tape, s.best.tape) == false ? s ?? {
-        let run = run_from(Source.Tape(tape, 0), body)
-        let broke = match run.verdict {
-            Broke(_) => true
-            _ => false
-        }
-        // The tape of the run can differ from `tape`: it holds what the body took.
-        broke && simpler(run.tape, s.best.tape) ? {
-            { best: run, shrinks: s.shrinks + 1, runs_left: s.runs_left - 1 }
-        } ?? {
-            { best: s.best, shrinks: s.shrinks, runs_left: s.runs_left - 1 }
+    match {
+        s.runs_left == 0 || simpler(tape, s.best.tape) == false => s
+        _ => {
+            let run = run_from(Source.Tape(tape, 0), body)
+            let broke = match run.verdict {
+                Broke(_) => true
+                _ => false
+            }
+            // The tape of the run can differ from `tape`: it holds what the body took.
+            match {
+                broke && simpler(run.tape, s.best.tape) => {
+                    { best: run, shrinks: s.shrinks + 1, runs_left: s.runs_left - 1 }
+                }
+                _ => { best: s.best, shrinks: s.shrinks, runs_left: s.runs_left - 1 }
+            }
         }
     }
 }
@@ -2808,13 +2828,16 @@ fn attempt(s: Shrink, tape: List<Int>, body: fn() -> () requires { Draw, Assert 
 // Whether `a` is the smaller tape: shorter, or as long and lower where they first differ.
 fn simpler(a: List<Int>, b: List<Int>) -> Bool {
     let n = List.length(a)
-    n != List.length(b) ? n < List.length(b) ?? {
-        for i in 0..n - 1 {
-            a[i] != b[i] ? {
-                return a[i] < b[i]
+    match {
+        n != List.length(b) => n < List.length(b)
+        _ => {
+            for i in 0..n - 1 {
+                a[i] != b[i] ? {
+                    return a[i] < b[i]
+                }
             }
+            false
         }
-        false
     }
 }
 
@@ -2891,10 +2914,13 @@ fn descend(start: Shrink, i: Int, j: Int, way: Int, body: fn() -> () requires { 
     while high - low > 1 {
         let middle = (low + high) / 2
         let next = attempt(s, moved(middle), body)
-        next.shrinks > s.shrinks ? {
-            low = middle
-        } ?? {
-            high = middle
+        match {
+            next.shrinks > s.shrinks => {
+                low = middle
+            }
+            _ => {
+                high = middle
+            }
         }
         s = next
     }
@@ -2923,11 +2949,12 @@ impl<k, P, A, R> Protocol<{ [k](P) -> A, ..R } as F>
         let entry = { name: k, arguments: params.schema(depth), answer: answer.schema(depth) }
         list.prepend(rest.catalog(depth), entry)
     }
-    request(name, arguments) => name == k ? {
-        let args = params.decode(arguments)!
-        Effect<F>.[k](args)
-    } ?? {
-        rest.request(name, arguments)
+    request(name, arguments) => match {
+        name == k => {
+            let args = params.decode(arguments)!
+            Effect<F>.[k](args)
+        }
+        _ => rest.request(name, arguments)
     }
 }
 
@@ -3303,10 +3330,13 @@ fn inside(s: String) -> (Int, Int) {
     mut at = 0
     for scalar in String.scalars(s) {
         at += 1
-        is_white(scalar) ? {
-            start = end == 0 ? at ?? start
-        } ?? {
-            end = at
+        match {
+            is_white(scalar) => {
+                start = end == 0 ? at ?? start
+            }
+            _ => {
+                end = at
+            }
         }
     }
     (start, end)
@@ -3519,28 +3549,25 @@ pub fn require(ok: Bool, message: String) requires Assert {
 
 // `actual == expected`; a failure shows both.
 pub fn expect_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
-    actual == expected ? {
-        Assert.Pass
-    } ?? {
-        Assert.Fail(differs("{expected}", "{actual}"))
+    match {
+        actual == expected => Assert.Pass
+        _ => Assert.Fail(differs("{expected}", "{actual}"))
     }
 }
 
 // Like `expect_equal`, but a failure ends the case.
 pub fn require_equal<T>(actual: T, expected: T) requires { Equal<T>, Display<T>, Assert } {
-    actual == expected ? {
-        Assert.Pass
-    } ?? {
-        Assert.Stop(differs("{expected}", "{actual}"))
+    match {
+        actual == expected => Assert.Pass
+        _ => Assert.Stop(differs("{expected}", "{actual}"))
     }
 }
 
 // `actual != unexpected`.
 pub fn expect_not_equal<T>(actual: T, unexpected: T) requires { Equal<T>, Display<T>, Assert } {
-    actual == unexpected ? {
-        Assert.Fail("expected a value other than {actual}")
-    } ?? {
-        Assert.Pass
+    match {
+        actual == unexpected => Assert.Fail("expected a value other than {actual}")
+        _ => Assert.Pass
     }
 }
 
@@ -3647,12 +3674,13 @@ fn trace(body: fn() -> () requires { Assert, Snapshot }) -> Trace {
 
 // Runs one case of `suite`.
 pub fn run_test(suite: String, case: Test) -> Outcome {
-    case.skip ? {
-        { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
-    } ?? {
-        let { checks, failures } = trace(case.body)
-        let status = List.length(failures) == 0 ? Passed ?? Failed
-        { suite, name: case.name, status, checks, failures }
+    match {
+        case.skip => { suite, name: case.name, status: Skipped, checks: 0, failures: [] }
+        _ => {
+            let { checks, failures } = trace(case.body)
+            let status = List.length(failures) == 0 ? Passed ?? Failed
+            { suite, name: case.name, status, checks, failures }
+        }
     }
 }
 

@@ -222,12 +222,11 @@ A factory may return an installer when its captures permit escape. Acquire resou
 
 ```telos
 fn make_logger(debug: Bool) {
-    debug ? {
-        impl Logger {
+    match {
+        debug => impl Logger {
             Info(message) => Console.Print(message)
         }
-    } ?? {
-        impl Logger {
+        _ => impl Logger {
             Info(message) => ()
         }
     }

@@ -49,15 +49,14 @@ pub type Search =
 // An integer from `low` to `high`, both included. The simplest is the one nearest 0,
 // a positive one before its opposite. An empty range fails the property.
 pub fn int_in(low: Int, high: Int) -> Int requires Draw {
-    low >= 0 || high < low ? {
-        low + Draw.Pick(high - low + 1)
-    } ?? high <= 0 ? {
-        high - Draw.Pick(high - low + 1)
-    } ?? Draw.Pick(2) == 0 ? {
-        // The sign is a draw of its own, so lowering the size moves straight toward 0.
-        Draw.Pick(high + 1)
-    } ?? {
-        -1 - Draw.Pick(0 - low)
+    match {
+        low >= 0 || high < low => low + Draw.Pick(high - low + 1)
+        high <= 0 => high - Draw.Pick(high - low + 1)
+        Draw.Pick(2) == 0 => {
+            // The sign is a draw of its own, so lowering the size moves straight toward 0.
+            Draw.Pick(high + 1)
+        }
+        _ => -1 - Draw.Pick(0 - low)
     }
 }
 
@@ -73,10 +72,9 @@ pub fn one_of<A>(choices: List<A>) -> A requires Draw {
 
 // `None`, which is simpler, or a value from `item`, three times in four.
 pub fn option_of<A, R>(item: fn() -> A requires R) -> A? requires { Draw, R } {
-    Draw.Pick(4) == 0 ? {
-        None
-    } ?? {
-        Some(item())
+    match {
+        Draw.Pick(4) == 0 => None
+        _ => Some(item())
     }
 }
 
@@ -215,15 +213,18 @@ impl DrawingFrom(from: Source) for Draw {
     mut fits = true
 
     Pick(bound), resume => {
-        bound < 1 ? {
-            let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
-            { verdict, tape, notes, rest: source, fits }
-        } ?? {
-            let answer = next(source, bound)
-            source = answer.rest
-            tape = [..tape, answer.value]
-            fits = fits && answer.fits
-            resume(answer.value)
+        match {
+            bound < 1 => {
+                let verdict = Verdict.Broke("nothing to draw from: the bound is {bound}")
+                { verdict, tape, notes, rest: source, fits }
+            }
+            _ => {
+                let answer = next(source, bound)
+                source = answer.rest
+                tape = [..tape, answer.value]
+                fits = fits && answer.fits
+                resume(answer.value)
+            }
         }
     }
     Note(line) => {
@@ -308,17 +309,21 @@ fn shrink(run: Run, body: fn() -> () requires { Draw, Assert }) -> Shrink {
 
 // Runs `tape`, and keeps the run if it fails and is simpler than the best so far.
 fn attempt(s: Shrink, tape: List<Int>, body: fn() -> () requires { Draw, Assert }) -> Shrink {
-    s.runs_left == 0 || simpler(tape, s.best.tape) == false ? s ?? {
-        let run = run_from(Source.Tape(tape, 0), body)
-        let broke = match run.verdict {
-            Broke(_) => true
-            _ => false
-        }
-        // The tape of the run can differ from `tape`: it holds what the body took.
-        broke && simpler(run.tape, s.best.tape) ? {
-            { best: run, shrinks: s.shrinks + 1, runs_left: s.runs_left - 1 }
-        } ?? {
-            { best: s.best, shrinks: s.shrinks, runs_left: s.runs_left - 1 }
+    match {
+        s.runs_left == 0 || simpler(tape, s.best.tape) == false => s
+        _ => {
+            let run = run_from(Source.Tape(tape, 0), body)
+            let broke = match run.verdict {
+                Broke(_) => true
+                _ => false
+            }
+            // The tape of the run can differ from `tape`: it holds what the body took.
+            match {
+                broke && simpler(run.tape, s.best.tape) => {
+                    { best: run, shrinks: s.shrinks + 1, runs_left: s.runs_left - 1 }
+                }
+                _ => { best: s.best, shrinks: s.shrinks, runs_left: s.runs_left - 1 }
+            }
         }
     }
 }
@@ -326,13 +331,16 @@ fn attempt(s: Shrink, tape: List<Int>, body: fn() -> () requires { Draw, Assert 
 // Whether `a` is the smaller tape: shorter, or as long and lower where they first differ.
 fn simpler(a: List<Int>, b: List<Int>) -> Bool {
     let n = List.length(a)
-    n != List.length(b) ? n < List.length(b) ?? {
-        for i in 0..n - 1 {
-            a[i] != b[i] ? {
-                return a[i] < b[i]
+    match {
+        n != List.length(b) => n < List.length(b)
+        _ => {
+            for i in 0..n - 1 {
+                a[i] != b[i] ? {
+                    return a[i] < b[i]
+                }
             }
+            false
         }
-        false
     }
 }
 
@@ -409,10 +417,13 @@ fn descend(start: Shrink, i: Int, j: Int, way: Int, body: fn() -> () requires { 
     while high - low > 1 {
         let middle = (low + high) / 2
         let next = attempt(s, moved(middle), body)
-        next.shrinks > s.shrinks ? {
-            low = middle
-        } ?? {
-            high = middle
+        match {
+            next.shrinks > s.shrinks => {
+                low = middle
+            }
+            _ => {
+                high = middle
+            }
         }
         s = next
     }

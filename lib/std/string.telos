@@ -129,10 +129,13 @@ fn inside(s: String) -> (Int, Int) {
     mut at = 0
     for scalar in String.scalars(s) {
         at += 1
-        is_white(scalar) ? {
-            start = end == 0 ? at ?? start
-        } ?? {
-            end = at
+        match {
+            is_white(scalar) => {
+                start = end == 0 ? at ?? start
+            }
+            _ => {
+                end = at
+            }
         }
     }
     (start, end)

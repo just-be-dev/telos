@@ -84,12 +84,15 @@ pub fn sort_by<T, R>(items: List<T>, less: fn(T, T) -> Bool requires R) -> List<
                 take_left && j < high ? {
                     take_left = less(source[j], source[i]) == false
                 }
-                take_left ? {
-                    target[k] = source[i]
-                    i += 1
-                } ?? {
-                    target[k] = source[j]
-                    j += 1
+                match {
+                    take_left => {
+                        target[k] = source[i]
+                        i += 1
+                    }
+                    _ => {
+                        target[k] = source[j]
+                        j += 1
+                    }
                 }
                 k += 1
             }
@@ -107,19 +110,21 @@ pub fn partition<T, R>(items: List<T>, keep: fn(T) -> Bool requires R) -> (List<
     mut yes = []
     mut no = []
     for item in items {
-        keep(item) ? {
-            yes = [..yes, item]
-        } ?? {
-            no = [..no, item]
+        match {
+            keep(item) => {
+                yes = [..yes, item]
+            }
+            _ => {
+                no = [..no, item]
+            }
         }
     }
     (yes, no)
 }
 
 fn smaller(a: Int, b: Int) -> Int {
-    a < b ? {
-        a
-    } ?? {
-        b
+    match {
+        a < b => a
+        _ => b
     }
 }

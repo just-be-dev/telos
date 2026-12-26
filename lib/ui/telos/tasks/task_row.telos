@@ -45,10 +45,9 @@ pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<
         ClickedCancelEdit => stop_editing(task)
         SubmittedDraft => {
             let title = string.trim(model.draft)
-            string.is_empty(title) ? {
-                ui.set(model) |> ui.focus(element_id(task, "title"))
-            } ?? {
-                stop_editing(task) |> ui.emit(RequestedRename(title))
+            match {
+                string.is_empty(title) => ui.set(model) |> ui.focus(element_id(task, "title"))
+                _ => stop_editing(task) |> ui.emit(RequestedRename(title))
             }
         }
         ClickedRemove => ui.set(model) |> ui.emit(RequestedRemove)
@@ -60,8 +59,8 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
     ui.li(fn {
         ui.key(domain.key_of(task))
         ui.class(task.done ? "task done" ?? "task")
-        model.editing ? {
-            ui.form(fn {
+        match {
+            model.editing => ui.form(fn {
                 ui.class("edit")
                 ui.aria("label", "Edit task")
                 ui.on_submit(send(SubmittedDraft))
@@ -91,32 +90,33 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
                     ui.text("Cancel")
                 })
             })
-        } ?? {
-            ui.input(fn {
-                ui.id(element_id(task, "done"))
-                ui.attr("type", "checkbox")
-                ui.checked(task.done)
-                ui.on_toggle(fn(done: Bool) -> M {
-                    send(ToggledDone(done))
+            _ => {
+                ui.input(fn {
+                    ui.id(element_id(task, "done"))
+                    ui.attr("type", "checkbox")
+                    ui.checked(task.done)
+                    ui.on_toggle(fn(done: Bool) -> M {
+                        send(ToggledDone(done))
+                    })
                 })
-            })
-            ui.label(fn {
-                ui.class("title")
-                ui.attr("for", element_id(task, "done"))
-                ui.text(title)
-            })
-            ui.button(fn {
-                ui.id(element_id(task, "edit"))
-                ui.aria("label", "Edit “{title}”")
-                ui.on_click(send(ClickedEdit))
-                ui.text("Edit")
-            })
-            ui.button(fn {
-                ui.class("remove")
-                ui.aria("label", "Delete “{title}”")
-                ui.on_click(send(ClickedRemove))
-                ui.text("Delete")
-            })
+                ui.label(fn {
+                    ui.class("title")
+                    ui.attr("for", element_id(task, "done"))
+                    ui.text(title)
+                })
+                ui.button(fn {
+                    ui.id(element_id(task, "edit"))
+                    ui.aria("label", "Edit “{title}”")
+                    ui.on_click(send(ClickedEdit))
+                    ui.text("Edit")
+                })
+                ui.button(fn {
+                    ui.class("remove")
+                    ui.aria("label", "Delete “{title}”")
+                    ui.on_click(send(ClickedRemove))
+                    ui.text("Delete")
+                })
+            }
         }
     })
 }

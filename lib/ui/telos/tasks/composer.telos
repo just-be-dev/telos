@@ -30,10 +30,9 @@ pub fn update(model: ComposerModel, message: ComposerMessage) -> Step<ComposerMo
         UpdatedNewTitle(text) => ui.set({ draft: text, invalid: false })
         SubmittedNewTask => {
             let title = string.trim(model.draft)
-            string.is_empty(title) ? {
-                ui.set({ ..model, invalid: true }) |> ui.focus(field_id())
-            } ?? {
-                ui.set(init()) |> ui.emit(Submitted(title)) |> ui.focus(field_id())
+            match {
+                string.is_empty(title) => ui.set({ ..model, invalid: true }) |> ui.focus(field_id())
+                _ => ui.set(init()) |> ui.emit(Submitted(title)) |> ui.focus(field_id())
             }
         }
     }

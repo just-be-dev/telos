@@ -17,10 +17,9 @@ impl Summing for Emit {
 }
 
 impl StopAt(limit: Int) for Probe {
-    Look(value), k => value >= limit ? {
-        value
-    } ?? {
-        k(value)
+    Look(value), k => match {
+        value >= limit => value
+        _ => k(value)
     }
 }
 

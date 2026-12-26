@@ -620,10 +620,9 @@ type Countdown = Countdown(Int)
 impl Iterate<Countdown, Int, Int> {
     Start(Countdown(n)) => n
     Next(_, n) => {
-        n <= 0 ? {
-            None
-        } ?? {
-            (n, n - 1)
+        match {
+            n <= 0 => None
+            _ => (n, n - 1)
         }
     }
 }
@@ -787,11 +786,12 @@ type DarkSquares = | DarkSquares
 impl Iterate<DarkSquares, Square, Int> {
     Start(_) => 0
     Next(_, i) => {
-        i >= 32 ? {
-            None
-        } ?? {
-            let row = i / 4 + 1
-            ({ row, col: first_dark(row) + (i % 4) * 2 }, i + 1)
+        match {
+            i >= 32 => None
+            _ => {
+                let row = i / 4 + 1
+                ({ row, col: first_dark(row) + (i % 4) * 2 }, i + 1)
+            }
         }
     }
 }
@@ -851,10 +851,9 @@ fn first_over(tree: Tree, limit: Int) -> Int? {
         None
     } given impl Yield<Int> {
         Emit(v), k => {
-            v > limit ? {
-                Some(v)
-            } ?? {
-                k(())
+            match {
+                v > limit => Some(v)
+                _ => k(())
             }
         }
     }
@@ -1038,10 +1037,9 @@ equivalent (problem 1) is not diagnosed at all: the check says `verified`.
 impl Backwards<T> for Iterate<List<T>, T, Int> {
     Start(xs) => List.length(xs) - 1
     Next(xs, i) => {
-        i < 0 ? {
-            None
-        } ?? {
-            (xs[i], i - 1)
+        match {
+            i < 0 => None
+            _ => (xs[i], i - 1)
         }
     }
 }
@@ -1169,10 +1167,14 @@ The real example is unchanged. With N1–N4:
 fn initial_board() -> Board {
     mut board = empty_board()
     for square in DarkSquares {
-        square.row <= 3 ? {
-            board = put(board, square, Some(Piece(White, Man)))
-        } ?? square.row >= 6 ? {
-            board = put(board, square, Some(Piece(Black, Man)))
+        match {
+            square.row <= 3 => {
+                board = put(board, square, Some(Piece(White, Man)))
+            }
+            square.row >= 6 => {
+                board = put(board, square, Some(Piece(Black, Man)))
+            }
+            _ => ()
         }
     }
     board

@@ -54,16 +54,22 @@ fn app() -> cli.Command<cli.Output> {
 
 fn sum(values: List<Int>, verbose: Bool) -> cli.Output {
     let total = iterate.sum(values)
-    verbose && list.length(values) > 0 ? {
-        let working = string.join(texts(values), " + ")
-        cli.print("{working} = {total}")
-    } ?? cli.print("{total}")
+    match {
+        verbose && list.length(values) > 0 => {
+            let working = string.join(texts(values), " + ")
+            cli.print("{working} = {total}")
+        }
+        _ => cli.print("{total}")
+    }
 }
 
 fn range(from: Int, to: Int, by: Int, separator: String) -> cli.Output {
-    by < 1 ? cli.failure("--step must be at least 1, got {by}") ?? {
-        let numbers = texts(list.collect(Range.by(from..to, by)))
-        cli.print(string.join(numbers, separator))
+    match {
+        by < 1 => cli.failure("--step must be at least 1, got {by}")
+        _ => {
+            let numbers = texts(list.collect(Range.by(from..to, by)))
+            cli.print(string.join(numbers, separator))
+        }
     }
 }
 

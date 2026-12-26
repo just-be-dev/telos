@@ -10,10 +10,9 @@ import std/test {Failed, Outcome, Passed, Skipped, Suite, TestsFailed,
 error Missing(key: String)
 
 fn lookup(key: String) -> Result<Int, Missing> {
-    key == "one" ? {
-        Ok(1)
-    } ?? {
-        Err(Missing(key))
+    match {
+        key == "one" => Ok(1)
+        _ => Err(Missing(key))
     }
 }
 

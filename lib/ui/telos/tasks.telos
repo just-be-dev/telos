@@ -171,13 +171,12 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
     let (shown, _) = list.partition(model.tasks) fn(t) {
         domain.shows(model.filter, model.query, t)
     }
-    List.length(shown) == 0 ? {
-        ui.p {
+    match {
+        List.length(shown) == 0 => ui.p {
             ui.class("empty")
             ui.text(List.length(model.tasks) == 0 ? "Nothing to do. Add a task above." ?? "No task matches this filter.")
         }
-    } ?? {
-        ui.ul {
+        _ => ui.ul {
             ui.class("tasks")
             ui.aria("label", "Tasks")
             for t in shown {

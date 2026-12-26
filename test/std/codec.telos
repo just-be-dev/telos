@@ -53,10 +53,9 @@ fn test_invalid_tags() requires {} {
 }
 
 impl YesNo for Codec<Bool> {
-    encode(b) => b ? {
-        Text("yes")
-    } ?? {
-        Text("no")
+    encode(b) => match {
+        b => Text("yes")
+        _ => Text("no")
     }
     decode(v) => match v {
         Text("yes") => Ok(true)

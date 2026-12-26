@@ -14,12 +14,15 @@ fn update(model: Model, message: Message) -> Step<Model, Never> {
     match message {
         TypedName(by) => ui.set({ ..model, by, missing: false })
         TypedText(text) => ui.set({ ..model, text, missing: false })
-        Sent => model.by == "" || model.text == "" ? {
-            ui.set({ ..model, missing: true }) |> ui.focus(model.by == "" ? "comment-by" ?? "comment-text")
-        } ?? {
-            let comment = { by: model.by, text: model.text }
-            ui.set({ comments: [..model.comments, comment], by: model.by, text: "", missing: false })
-                |> ui.focus("comment-text")
+        Sent => match {
+            model.by == "" || model.text == "" => {
+                ui.set({ ..model, missing: true }) |> ui.focus(model.by == "" ? "comment-by" ?? "comment-text")
+            }
+            _ => {
+                let comment = { by: model.by, text: model.text }
+                ui.set({ comments: [..model.comments, comment], by: model.by, text: "", missing: false })
+                    |> ui.focus("comment-text")
+            }
         }
     }
 }
