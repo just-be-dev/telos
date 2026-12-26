@@ -13,8 +13,7 @@ deterministic by default, with algebraic effects and scoped handlers.
 [Language spec](spec/README.md)
 
 > **Status:** Telos is an experimental project. The language will change, and
-> the syntax is not stable. The compiler is in the middle of a rewrite.
-> Contributions may or may not be accepted.
+> the syntax is not stable. Contributions may or may not be accepted.
 
 See [implementation status](docs/implementation.md) for which parts of the
 draft spec work today.
@@ -82,8 +81,8 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 ## Local development
 
 Install [mise](https://mise.jdx.dev) and your system's C compiler, then run these commands
-from the repository root. The [development guide](docs/development.md) says how, and lists
-the full set of tasks.
+from the repository root. The [development guide](docs/development.md) says how, and
+`mise tasks` lists every task.
 
 ```sh
 mise run setup                              # toolchains and dependencies
