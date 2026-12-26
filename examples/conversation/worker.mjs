@@ -10,7 +10,8 @@ import { FolderStore } from "../../src/journal/node.ts";
 import { ok } from "../../src/values.ts";
 
 const [folder, version, ...rest] = process.argv.slice(2);
-const load = async (v) => durable(await import(pathToFileURL(join(folder, v, "chat.mjs")).href));
+const load = async (v) =>
+  durable(await import(pathToFileURL(join(folder, v, "chat.telos.js")).href));
 const say = (who, what) => console.log(`  ${who.padEnd(8)} ${what}`);
 
 // A script in place of a model. It gets what a real one would, and knows only that.

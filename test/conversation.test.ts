@@ -1,4 +1,4 @@
-// lib/agent/conversation.telos and its host, with the plugins of examples/conversation: what's in the log
+// `open` of lib/agent and its host, with the plugins of examples/conversation: what's in the log
 // after a worker was lost at every place where one can be.
 
 import { assert, describe, it } from "@effect/vitest";
@@ -14,6 +14,7 @@ import {
   type ModelMessage,
   type ModelReply,
   type ModelRequest,
+  type Sent,
 } from "telos-js/agent";
 import {
   Conversation,
@@ -41,8 +42,8 @@ const compile = async (name: string, over?: string) => {
   ]) {
     cpSync(join(root, from), at, { recursive: true });
   }
-  execFileSync(TELOS, ["compile", "--js", "--out", "chat.mjs", "chat.telos"], { cwd: at });
-  return durable(await import(pathToFileURL(join(at, "chat.mjs")).href));
+  execFileSync(TELOS, ["compile", "--js", "chat.telos"], { cwd: at });
+  return durable(await import(pathToFileURL(join(at, "chat.telos.js")).href));
 };
 const v1 = await compile("v1");
 const v2 = await compile("v2", "examples/conversation/v2");
@@ -55,6 +56,9 @@ const bindings: Bindings = {
   [FILES]: { version: "v1", class: "observation" },
 };
 
+/** Milliseconds for a test that loses a worker everywhere. */
+const SLOW = 120_000;
+
 class Lost extends Error {}
 
 /** Everything outside of a worker: what it stored, and what its tools did. */
@@ -66,6 +70,10 @@ class World {
   places = 0;
   /** The worker that is alive. What an earlier one still tries goes nowhere. */
   alive = 0;
+  /** How many were lost. */
+  lost = 0;
+  /** What else happens while a command runs. */
+  during: (what: string, sent: Sent) => Promise<void> = () => Promise.resolve();
 
   place(worker: number): void {
     if (this.alive !== worker) throw new Lost("the worker is gone");
@@ -73,6 +81,7 @@ class World {
     if (--this.left < 0) {
       this.left = Infinity;
       this.alive++;
+      this.lost++;
       throw new Lost("the worker is lost here");
     }
   }
@@ -98,12 +107,16 @@ class World {
   }
   host(worker: number, generate: Model): Readonly<Record<string, Handlers>> {
     return {
-      ...modelHost((request) => generate(request)),
+      ...modelHost((request, sent) => generate(request, sent)),
       [FILES]: {
         Read: (path) => `text of ${this.does(worker, `read ${String(path)}`).slice(5)}`,
       },
       [SHELL]: {
-        Run: (command) => ok(this.does(worker, `ran ${String(command)}`)),
+        Run: async (command, sent) => {
+          const what = this.does(worker, `ran ${String(command)}`);
+          await this.during(what, sent);
+          return ok(what);
+        },
         Deploy: (version) => ok(this.does(worker, `deployed ${String(version)}`)),
       },
     };
@@ -113,9 +126,9 @@ class World {
     return new Conversation({
       stores: (name) => this.store(worker, name),
       bindings,
-      host: this.host(worker, (request) => {
+      host: this.host(worker, (request, sent) => {
         this.place(worker);
-        return generate(request);
+        return generate(request, sent);
       }),
       ...options,
     });
@@ -192,26 +205,191 @@ describe("a conversation", () => {
     const world = new World();
     const asked: Array<ModelRequest> = [];
     await play(world, asked);
-    assert.deepStrictEqual(
-      asked.map(({ instructions }) => instructions.split("\n\n")[1]),
-      [
-        "To do:",
-        "To do:\n- build\n- ship",
-        "To do:\n- build\n- ship",
-        "To do:\n- [ ] build\n- [ ] ship",
-        "To do:\n- [x] build\n- [ ] ship",
-      ],
-    );
-    assert.deepStrictEqual(
-      asked[3]?.tools.map(({ name }) => name),
-      ["Deploy", "Run", "Read", "Finish", "Plan"],
-    );
+    assert.deepStrictEqual(asked.map(todo), [
+      "To do:",
+      "To do:\n- build\n- ship",
+      "To do:\n- build\n- ship",
+      "To do:\n- [ ] build\n- [ ] ship",
+      "To do:\n- [x] build\n- [ ] ship",
+    ]);
     assert.deepStrictEqual(world.did, ["read notes", "ran make", "ran make check", "deployed 7"]);
   });
 
-  it("goes on correctly wherever its worker is lost", async () => {
-    await everywhere(play, ["4", "5", "7"]);
+  it("only ever adds to what the model saw", async () => {
+    const asked: Array<ModelRequest> = [];
+    await play(new World(), asked);
+    for (const [i, { messages, ...first }] of asked.entries()) {
+      const before = asked[i - 1];
+      if (before === undefined) continue;
+      const { messages: seen, ...same } = before;
+      assert.deepStrictEqual(first, same);
+      assert.deepStrictEqual(messages.slice(0, seen.length), seen);
+      assert.isAbove(messages.length, seen.length);
+    }
+    // The new list has another tool, and only that is told.
+    const told = asked[3]?.messages.flatMap((m) => (m.role === "system" ? [m] : [])) ?? [];
+    assert.deepStrictEqual(
+      told.map(({ tools, gone }) => [tools.map(({ name }) => name), gone]),
+      [
+        [[], []],
+        [["Finish"], []],
+      ],
+    );
   });
+
+  it("gives thinking back as it was, and counts what everything used", async () => {
+    // JavaScript would write some of this in another way.
+    const raw = [
+      { type: "thinking", thinking: "", signature: 'Eo8B+/=\u2028"' },
+      { type: "redacted_thinking", data: "x" },
+      { type: "tool_use", input: { b: 1, a: [0.5, null, -1e-7] } },
+    ];
+    const usage = { input: 10, output: 5, cacheRead: 1000, cacheWrite: 20, dollars: 0.25 };
+    const world = new World();
+    const asked: Array<ModelRequest> = [];
+    const generate = (request: ModelRequest): ModelReply => {
+      asked.push(request);
+      return asked.length === 1
+        ? { calls: [call("1", "Plan", { item: "a" })], thinking: "A list?", raw, usage }
+        : { text: "Done.", usage: { ...usage, dollars: 1 } };
+    };
+    const worker = world.worker(generate, { program: v1 });
+    await worker.tell({ id: "m1", text: "Plan it" });
+    await worker.go();
+    const said = asked[1]?.messages[1];
+    assert.deepStrictEqual(said, {
+      role: "assistant",
+      text: "",
+      calls: [call("1", "Plan", { item: "a" })],
+      raw,
+    });
+    assert.strictEqual(JSON.stringify(said?.role === "assistant" && said.raw), JSON.stringify(raw));
+    const spent = world.entries.flatMap(({ Spent }) => (Spent === undefined ? [] : [Spent]));
+    const used = { input: 10, output: 5, cache_read: 1000, cache_write: 20 };
+    assert.deepStrictEqual(spent, [
+      { ...used, dollars: 0.25 },
+      { ...used, dollars: 1 },
+    ]);
+  });
+
+  it("shows text as it's written, and keeps it if somebody stops it there", async () => {
+    const world = new World();
+    const events: Array<string> = [];
+    const asked: Array<ModelRequest> = [];
+    let aborted = false;
+    const worker: Conversation = world.worker(
+      async (request, { signal, write }) => {
+        asked.push(request);
+        if (asked.length > 1) return { text: "Fine." };
+        write("Once ");
+        write("upon");
+        await worker.stop("s1");
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+        aborted = true;
+        write(" a time");
+        return { text: "Once upon a time" };
+      },
+      {
+        program: v1,
+        watch: (event) => events.push(event.type === "wrote" ? event.piece : event.type),
+      },
+    );
+    await worker.tell({ id: "m1", text: "Tell me a story" });
+    await worker.tell({ id: "m2", text: "And another", when: "later" });
+    assert.deepStrictEqual(await worker.go(), { status: "rest" });
+    assert.isTrue(aborted);
+    assert.deepStrictEqual(events, ["sent", "Once ", "upon", "withdrawn", "added"]);
+    assert.strictEqual(world.entries.findLast(({ Stopped }) => Stopped)?.Stopped, "s1");
+    await worker.tell({ id: "m3", text: "Shorter" });
+    await worker.go();
+    assert.deepStrictEqual(
+      asked.map(({ messages }) => messages.flatMap((m) => ("text" in m ? m.text : []))),
+      [
+        ["Tell me a story"],
+        ["Tell me a story", "Once upon", "Shorter"],
+        ["Tell me a story", "Once upon", "Shorter", "Fine.", "And another"],
+      ],
+    );
+  });
+
+  it("stops between two calls, and keeps the answers it has", async () => {
+    const world = new World();
+    const script = [
+      {
+        calls: [
+          call("1", "Plan", { item: "a" }),
+          call("2", "Run", { command: "sleep" }),
+          call("3", "Deploy", { version: "8" }),
+        ],
+      },
+    ];
+    let asked = 0;
+    const worker = world.worker((request) => (asked++, says(script)(request)), { program: v1 });
+    world.during = async (what, { signal }) => {
+      if (what !== "ran sleep") return;
+      // From another process, which has the same stores.
+      const other = new Conversation({
+        stores: (name) => world.store(world.alive, name),
+        program: v1,
+        host: {},
+      });
+      await other.stop("s1");
+      worker.wake();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    };
+    await worker.tell({ id: "m1", text: "Go" });
+    assert.deepStrictEqual(await worker.go(), { status: "rest" });
+    assert.deepStrictEqual(answer(world, "1"), { Gave: { Null: null } });
+    assert.deepStrictEqual(answer(world, "2"), INTERRUPTED);
+    assert.deepStrictEqual(answer(world, "3"), INTERRUPTED);
+    assert.deepStrictEqual([asked, world.did], [1, ["ran sleep"]]);
+    // It's over with the next message, and there's nothing to stop at rest.
+    await worker.tell({ id: "m2", text: "Go on" });
+    await worker.go();
+    await worker.stop("s2");
+    assert.deepStrictEqual(await worker.go(), { status: "rest" });
+    await worker.tell({ id: "m3", text: "Go on" });
+    await worker.go();
+    assert.strictEqual(asked, 3);
+  });
+
+  it("stops a run before its next step", async () => {
+    const world = new World();
+    let paused = false;
+    let asked = 0;
+    const generate = (request: ModelRequest) => {
+      asked++;
+      paused = true;
+      return says(SCRIPT)(request);
+    };
+    const worker = world.worker(generate, { program: v1, pause: () => paused });
+    await worker.tell({ id: "m1", text: "Build it" });
+    await worker.go();
+    paused = false;
+    await worker.stop("s1");
+    // Said after the stop: the calls are still not made.
+    await worker.tell({ id: "m2", text: "What's left?" });
+    await worker.go();
+    assert.deepStrictEqual([asked, world.did], [2, []]);
+    assert.deepStrictEqual(answer(world, "4"), INTERRUPTED);
+  });
+
+  it(
+    "goes on correctly after a stop and a withdrawn question, wherever its worker is lost",
+    async () => {
+      const { places } = await eachPlace(interrupted);
+      assert.isAbove(places, 50);
+    },
+    SLOW,
+  );
+
+  it(
+    "goes on correctly wherever its worker is lost",
+    async () => {
+      await everywhere(play, ["4", "5", "7"]);
+    },
+    SLOW,
+  );
 
   it("finishes a step on the program that began it", async () => {
     const world = new World();
@@ -314,6 +492,7 @@ describe("a conversation", () => {
       "tool",
       "tool",
       "Use clang",
+      "system",
     ]);
     assert.deepStrictEqual(roles(asked[3])?.slice(-2), ["assistant", "Then ship it"]);
   });
@@ -325,59 +504,157 @@ describe("a conversation", () => {
     // Up to the answer to the first message, before anything was finished.
     const steps = world.log.findIndex(({ again }) => !again) + 1;
     await fork(world.store(world.alive, "log"), branch.store(branch.alive, "log"), steps);
-    const asked: Array<ModelRequest> = [];
+    let seen = "";
     const worker = branch.worker(
       (request) => {
-        asked.push(request);
+        seen = todo(request);
         return { text: "Two things." };
       },
       { program: v2 },
     );
     await worker.tell({ id: "m2", text: "What's left?" });
     assert.deepStrictEqual(await worker.go(), { status: "rest" });
-    assert.include(asked[0]?.instructions, "- [ ] build\n- [ ] ship");
+    assert.include(seen, "- [ ] build\n- [ ] ship");
   });
 
-  it("sums up a long conversation, and goes on correctly if that is cut short", async () => {
-    const lengths: Array<number> = [];
-    const long = async (world: World): Promise<void> => {
-      const generate = ({ messages, tools }: ModelRequest): ModelReply => {
-        lengths.push(messages.length);
-        if (tools.length === 0) return { text: `sum of ${messages.length - 1}` };
+  it("ends a run that never comes to an answer, however often it's summed up", async () => {
+    const world = new World();
+    let asked = 0;
+    const worker = world.worker(
+      ({ messages }) => {
         const last = messages.at(-1);
-        const n = last?.role === "user" ? last.text : undefined;
-        return n === undefined
-          ? { text: "Noted." }
-          : { calls: [call(`c${n}`, "Plan", { item: `item ${n}` })] };
-      };
-      await through(world, ["1", "2", "3", "4"], () => world.worker(generate, { program: brief }));
-    };
-    const calm = await everywhere(long, []);
-    const whole = calm.log.findIndex((commit) => commit.whole);
-    assert.isAbove(whole, 0);
-    assert.isAtMost(Math.max(...lengths), 8);
-    // From there on the log is all that a step needs: the state of the list is in it.
-    const alone = new World();
-    const rest = alone.store(alone.alive, "log");
-    for (const [i, commit] of calm.log.slice(calm.log.findLastIndex((c) => c.whole)).entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- a store takes them in order
-      await rest.append(i, new TextEncoder().encode(JSON.stringify(commit)));
-    }
-    let seen = "";
-    const worker = alone.worker(
-      ({ instructions }) => {
-        seen = instructions;
-        return { text: "Four." };
+        if (last?.role === "user" && last.text.startsWith("Sum up")) return { text: "Plans." };
+        return { calls: [call(`c${asked++}`, "Plan", { item: "one more" })] };
       },
       { program: brief },
     );
-    await worker.tell({ id: "last", text: "How many?" });
-    await worker.go();
-    assert.include(seen, "To do:\n- item 1\n- item 2\n- item 3\n- item 4");
+    await worker.tell({ id: "m1", text: "Plan" });
+    assert.deepStrictEqual(await worker.go(), { status: "rest" });
+    assert.strictEqual(asked, 20);
+    assert.isTrue(world.log.some(({ whole }) => whole));
+    const ends = world.entries.flatMap(({ Ended }) => Ended ?? []);
+    assert.deepStrictEqual(ends, ["no answer after 20 turns"]);
   });
+
+  it(
+    "sums up a long conversation, and goes on correctly if that is cut short",
+    async () => {
+      const lengths: Array<number> = [];
+      const long = async (world: World): Promise<void> => {
+        const generate = ({ messages }: ModelRequest): ModelReply => {
+          lengths.push(messages.length);
+          const last = messages.findLast(({ role }) => role !== "system");
+          if (last?.role === "user" && last.text.startsWith("Sum up")) {
+            return { text: `sum of ${messages.length - 1}` };
+          }
+          const n = last?.role === "user" && last.text.length === 1 ? last.text : undefined;
+          return n === undefined
+            ? { text: "Noted." }
+            : { calls: [call(`c${n}`, "Plan", { item: `item ${n}` })] };
+        };
+        await through(world, ["1", "2"], () => world.worker(generate, { program: brief }));
+      };
+      const calm = await everywhere(long, []);
+      const whole = calm.log.findIndex((commit) => commit.whole);
+      assert.isAbove(whole, 0);
+      assert.isAtMost(Math.max(...lengths), 6);
+      // From there on the log is all that a step needs: the state of the list is in it.
+      const alone = new World();
+      const records = calm.stores.get("log")?.records() ?? [];
+      const rest = alone.store(alone.alive, "log");
+      for (const [i, record] of records.slice(calm.log.findLastIndex((c) => c.whole)).entries()) {
+        // oxlint-disable-next-line no-await-in-loop -- a store takes them in order
+        await rest.append(i, record);
+      }
+      let seen = "";
+      const worker = alone.worker(
+        (request) => {
+          seen = todo(request);
+          return { text: "Two." };
+        },
+        { program: brief },
+      );
+      await worker.tell({ id: "last", text: "How many?" });
+      assert.deepStrictEqual(await worker.go(), { status: "rest" });
+      assert.include(seen, "To do:\n- item 1\n- item 2");
+    },
+    SLOW,
+  );
 });
 
-type Model = (request: ModelRequest) => ModelReply | Promise<ModelReply>;
+/** The to-do list, as the model knows it. */
+const todo = ({ instructions, messages }: ModelRequest): string =>
+  [instructions, ...messages.flatMap((m) => (m.role === "system" ? m.told : []))]
+    .flatMap((text) => text.split("\n\n"))
+    .findLast((text) => text.startsWith("To do:")) ?? "";
+
+/** A run that somebody stops during a command, and one where they say something else than yes or no. */
+async function interrupted(world: World, lost = "nowhere"): Promise<void> {
+  const script = [
+    { calls: [call("1", "Plan", { item: "a" }), call("2", "Run", { command: "sleep" })] },
+    { calls: [call("3", "Plan", { item: "b" }), call("4", "Deploy", { version: "7" })] },
+    { text: "I won't." },
+  ];
+  const next = () => world.worker(says(script), { program: v1 });
+  let running: Conversation | undefined;
+  world.during = async (_, { signal }) => {
+    await running?.stop("s1");
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+  };
+  await until(world, async () => {
+    running = next();
+    await running.tell({ id: "m1", text: "Go" });
+    // They stop it in any case, and maybe before the command.
+    if (world.entries.some(({ Said }) => Said !== undefined)) await running.stop("s1");
+    assert.deepStrictEqual(await running.go(), { status: "rest" }, lost);
+  });
+  assert.deepStrictEqual(
+    world.entries.flatMap(({ Stopped }) => Stopped ?? []),
+    ["s1"],
+    lost,
+  );
+  assert.deepStrictEqual(answer(world, "2"), INTERRUPTED, lost);
+  assert.isAtMost(world.did.length, 1, lost);
+  let asked = false;
+  await until(world, async () => {
+    const worker = next();
+    await worker.tell({ id: "m2", text: "Deploy" });
+    if (asked) await worker.tell({ id: "m3", text: "Wait" });
+    let standing = await worker.go();
+    if (standing.status === "waiting") {
+      asked = true;
+      assert.deepStrictEqual(
+        standing.operations.map(({ op }) => op),
+        ["Approve"],
+      );
+      await worker.tell({ id: "m3", text: "Wait" });
+      standing = await worker.go();
+    }
+    assert.deepStrictEqual(standing, { status: "rest" }, lost);
+  });
+  assert.isTrue(asked);
+  assert.isAtMost(world.did.length, 1, lost);
+  assert.match(JSON.stringify(answer(world, "4")), /Refused.*said something else/, lost);
+  assert.strictEqual(world.entries.findLast(({ Said }) => Said)?.Said?.text, "I won't.", lost);
+  // Every call has one answer.
+  const done = world.entries.flatMap(({ Done }) => Done?.[0] ?? []);
+  assert.deepStrictEqual(done, ["1", "2", "3", "4"], lost);
+}
+
+/** `run`, again and again while the worker that did it is lost. */
+async function until(world: World, run: () => Promise<void>): Promise<void> {
+  for (;;) {
+    const before = world.lost;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one worker after the other
+      return await run();
+    } catch (error) {
+      if (world.lost === before) throw error;
+    }
+  }
+}
+
+type Model = (request: ModelRequest, sent: Sent) => ModelReply | Promise<ModelReply>;
 function says(script: ReadonlyArray<ModelReply>): (request: ModelRequest) => ModelReply {
   return ({ messages }) => script[replies(messages)] ?? {};
 }
@@ -429,41 +706,52 @@ async function through(
 
 /**
  * `run`, once for each place where its worker can be lost: before and after each record that it stores,
- * and before and after what each handler does. The log has to come out as if nothing had happened, but
- * for the answers of `commands`, which may be `Interrupted`. Gives the world where nothing happened.
+ * and before and after what each handler does. Gives the world where nothing happened.
+ */
+async function eachPlace(run: (world: World, lost?: string) => Promise<void>): Promise<World> {
+  const calm = new World();
+  await run(calm);
+  for (let at = 0; at < calm.places; at++) {
+    const world = new World();
+    world.left = at;
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    await run(world, `lost at ${at}`);
+  }
+  return calm;
+}
+
+/**
+ * Wherever the worker of `run` is lost, the log has to come out as if nothing had happened, but for the
+ * answers of `commands`, which may be `Interrupted`.
  */
 async function everywhere(
   run: (world: World) => Promise<void>,
   commands: ReadonlyArray<string>,
 ): Promise<World> {
-  const calm = new World();
-  await run(calm);
   const answersOf = (world: World) =>
     new Map(
       world.entries.flatMap(({ Done }) =>
         Done === undefined ? [] : [[String(Done[0]), Done[1]] as const],
       ),
     );
-  const answers = answersOf(calm);
   const without = (w: World) => w.entries.filter(({ Done }) => Done === undefined);
   const cut = new Set<string>();
-  for (let at = 0; at < calm.places; at++) {
-    const world = new World();
-    world.left = at;
-    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+  const first = new World();
+  await run(first);
+  const answers = answersOf(first);
+  const calm = await eachPlace(async (world, lost) => {
     await run(world);
-    const lost = `lost at ${at}`;
     const others = answersOf(world);
     assert.deepStrictEqual([...others.keys()].toSorted(), [...answers.keys()].toSorted(), lost);
     for (const [id, got] of others) {
       if (JSON.stringify(got) === JSON.stringify(INTERRUPTED)) cut.add(id);
       else assert.deepStrictEqual(got, answers.get(id), lost);
     }
-    assert.deepStrictEqual(without(world), without(calm), lost);
+    assert.deepStrictEqual(without(world), without(first), lost);
     // A command is never sent twice. Reading may be.
     const did = world.did.filter((what) => !what.startsWith("read"));
     assert.strictEqual(did.length, new Set(did).size, lost);
-  }
+  });
   assert.deepStrictEqual([...cut].toSorted(), commands);
   assert.isAbove(calm.places, 50);
   return calm;

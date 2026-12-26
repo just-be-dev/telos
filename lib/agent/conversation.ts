@@ -1,4 +1,4 @@
-// The host side of conversation.telos: keeps a conversation in stores that only grow, and goes on with it
+// The host side of `open` in agent.telos: keeps a conversation in stores that only grow, and goes on with it
 // whoever was lost. The log has one record for each step. Each step has a journal of its own, which only
 // matters until the step is in the log.
 
@@ -14,14 +14,25 @@ import {
   type Store,
 } from "../../src/journal/index.ts";
 import { parseJson, printJson } from "../../src/remote.ts";
-import { err, errorValue, Variant, type Value } from "../../src/values.ts";
+import { err, errorValue, Tuple, UNIT, Variant, type Value } from "../../src/values.ts";
 import { RecordValue } from "../../src/wasm/runtime.ts";
+import { MODEL, type Sent } from "./host.ts";
 
-/** Answers the operations of an effect. */
-export type Handlers = Readonly<Record<string, (...args: ReadonlyArray<Value>) => unknown>>;
+/** Answers the operations of an effect. After its arguments each gets a `Sent`. */
+export type Handlers = Readonly<Record<string, (...args: ReadonlyArray<never>) => unknown>>;
 
-/** An entry of conversation.telos in the JSON of its codec: its name, and what it holds. */
-export type Entry = Readonly<Record<string, ReadonlyArray<unknown>>>;
+/** An entry of agent.telos in the JSON of its codec: its name, and what it holds. */
+export interface Entry {
+  readonly Heard?: readonly [id: string, text: string];
+  readonly Said?: { readonly text: string; readonly thinking: string };
+  readonly Done?: readonly [id: string, answer: unknown];
+  readonly Spent?: Readonly<
+    Record<"input" | "output" | "cache_read" | "cache_write" | "dollars", number>
+  >;
+  readonly Stopped?: string;
+  readonly Ended?: string;
+  readonly [other: string]: unknown;
+}
 
 /** What a step added to the log. */
 export interface Commit {
@@ -40,6 +51,27 @@ export interface Message {
   /** `now`: at the next step (unless it says otherwise). `later`: once the agent has answered. */
   readonly when?: "now" | "later";
 }
+
+/** A person stopped the run that was under way then. It's in the inbox, so a crash doesn't undo it. */
+interface Stop {
+  readonly id: string;
+  readonly stop: true;
+}
+
+/** What `watch` hears of the step under way. None of it is stored, but for `added`. */
+export type Event =
+  /** An operation goes out. With an `id` that was there before, what it wrote starts over. */
+  | {
+      readonly type: "sent";
+      readonly id: string;
+      readonly attempt: number;
+      readonly operation: PendingOperation;
+    }
+  | { readonly type: "wrote"; readonly id: string; readonly piece: string }
+  | { readonly type: "answered"; readonly id: string }
+  /** Nobody wants its answer any more. */
+  | { readonly type: "withdrawn"; readonly id: string }
+  | { readonly type: "added"; readonly step: number; readonly commit: Commit };
 
 export type Standing =
   /** It has answered, or given up, and the next message goes on. */
@@ -69,23 +101,46 @@ export interface ConversationOptions {
   readonly find?: (operation: PendingOperation) => Promise<Value | undefined> | Value | undefined;
   /** Asked before each step. */
   readonly pause?: () => boolean;
+  /** Hears what the worker does while it does it, such as the text of the model as it's written. */
+  readonly watch?: (event: Event) => void;
 }
 
 /** How often an operation is sent that never comes back. It may be what ends the process. */
 const TRIES = 3;
-const INTERRUPTED = "Interrupted@conversation";
+const INTERRUPTED = "Interrupted@agent";
+
+/** The operations that `go` answers by itself, from the inbox. */
+const SIGNALS = "Signals@agent";
 
 const bytes = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+const texts = async (store: Store): Promise<ReadonlyArray<string>> =>
+  (await store.records()).map((record) => new TextDecoder().decode(record));
 const parsed = async <A>(store: Store): Promise<ReadonlyArray<A>> =>
-  (await store.records()).map((record): A => JSON.parse(new TextDecoder().decode(record)));
+  (await texts(store)).map((text): A => JSON.parse(text));
 
-/** What `open` of conversation.telos gave. */
+/** The entries in the text of a commit, for the program. In JavaScript 1.0 would become 1, which is an Int. */
+function entriesOf(commit: string): ReadonlyArray<Value> {
+  const held = (value: Value): ReadonlyArray<Value> =>
+    value instanceof Variant && Array.isArray(value.fields[0]) ? value.fields[0] : [];
+  return held(parseJson(commit)).flatMap((member) =>
+    member instanceof Tuple && member.items[0] === "entries" ? held(member.items[1]) : [],
+  );
+}
+
+/** What `open` of agent.telos gave. */
 function added(value: Value): { next: Variant; whole: boolean; entries: ReadonlyArray<Value> } {
   const { next, whole, entries } = value instanceof RecordValue ? value.fields : {};
   if (next instanceof Variant && Array.isArray(entries)) {
     return { next, whole: whole === true, entries };
   }
-  throw new TelosError("host", "Expected what `open` of conversation.telos gives");
+  throw new TelosError("host", "Expected what `open` of agent.telos gives");
+}
+
+/** The ids of the messages in a `Turn`. */
+function heardOf(turn: unknown): ReadonlyArray<string> {
+  const heard = turn instanceof RecordValue ? turn.fields["heard"] : undefined;
+  if (!Array.isArray(heard)) return [];
+  return heard.map((one) => String(one instanceof RecordValue ? one.fields["id"] : ""));
 }
 
 /** One worker on a conversation. Of two workers only one can add each step to the log. */
@@ -94,6 +149,13 @@ export class Conversation {
   /** The step that this worker is at, and the artifact that runs it. */
   #run: DurableRun | undefined;
   #source = "";
+  /** The ids of the messages that the step got. */
+  #during: ReadonlyArray<string> = [];
+  /** What was sent and has no answer yet, by its id. */
+  readonly #sent = new Map<string, { readonly stop: AbortController; written: string }>();
+  #going: Promise<Standing> | undefined;
+  /** Ends the wait of `#finish`, to look at the inbox. */
+  #wake: () => void = () => undefined;
 
   constructor(options: ConversationOptions) {
     this.#options = options;
@@ -104,31 +166,63 @@ export class Conversation {
   }
 
   /** Leave a message. One whose `id` was there before is dropped. */
-  async tell(message: Message): Promise<void> {
+  tell(message: Message): Promise<void> {
+    return this.#leave(message);
+  }
+
+  /**
+   * Stop the run that is under way, also in the middle of a step. Calls without an answer count as
+   * interrupted. What waited in the inbox stays there until the next message. At rest this does nothing.
+   */
+  stop(id: string): Promise<void> {
+    return this.#leave({ id, stop: true });
+  }
+
+  /** Look at the inbox again. Needed if another process put something there. */
+  wake(): void {
+    this.#wake();
+  }
+
+  async #leave(message: Message | Stop): Promise<void> {
     const inbox = this.#options.stores("inbox");
     for (;;) {
       // oxlint-disable no-await-in-loop -- until nobody else gets in between
-      const before = await parsed<Message>(inbox);
-      if (before.some(({ id }) => id === message.id)) return;
+      const before = await parsed<Message | Stop>(inbox);
+      if (before.some(({ id }) => id === message.id)) break;
       try {
         await inbox.append(before.length, bytes(message));
-        return;
+        break;
       } catch (error) {
         if (!(error instanceof StoreConflict)) throw error;
       }
       // oxlint-enable no-await-in-loop
     }
+    this.wake();
   }
 
   /** Go on until there's nothing to do, or nothing without somebody else. */
   async go(): Promise<Standing> {
+    while (this.#going !== undefined) {
+      this.wake();
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await this.#going.catch(() => undefined);
+    }
+    this.#going = this.#on();
+    try {
+      return await this.#going;
+    } finally {
+      this.#going = undefined;
+    }
+  }
+
+  async #on(): Promise<Standing> {
     for (;;) {
       // oxlint-disable no-await-in-loop -- one step after the other
       const log = await this.log();
       const journal = await this.#journal(log.length);
       if (journal.next === 0) {
-        const heard = await this.#unheard(log);
-        if (heard.length === 0 && log.at(-1)?.again !== true) return { status: "rest" };
+        const { heard, again } = await this.#inbox(log);
+        if (heard.length === 0 && !again) return { status: "rest" };
         if (this.#options.pause?.() === true) return { status: "paused" };
         await this.#start(log, journal.name(0), heard, false);
       } else {
@@ -141,6 +235,8 @@ export class Conversation {
       } catch (error) {
         // As if this worker was lost. The next `go` starts from the stores.
         this.#run = undefined;
+        for (const { stop } of this.#sent.values()) stop.abort();
+        this.#sent.clear();
         throw error;
       }
       // oxlint-enable no-await-in-loop
@@ -155,6 +251,8 @@ export class Conversation {
     const operation = this.#run?.pending.find((o) => o.id === id);
     if (operation === undefined) throw new TelosError("host", `${id} waits for nothing`);
     await this.#run?.answer(operation.correlation, value);
+    this.#withdraw();
+    this.wake();
   }
 
   /**
@@ -165,7 +263,8 @@ export class Conversation {
     const log = await this.log();
     const journal = await this.#journal(log.length);
     if (journal.next === 0) return;
-    await this.#start(log, journal.name(journal.next), await this.#unheard(log), true);
+    const { heard } = await this.#inbox(log);
+    await this.#start(log, journal.name(journal.next), heard, true);
   }
 
   // --- a step ----------------------------------------------------------------------------
@@ -179,15 +278,40 @@ export class Conversation {
     return { next, name };
   }
 
-  /** The messages that aren't in the log. Those for later only when the agent has nothing to do. */
-  async #unheard(log: ReadonlyArray<Commit>): Promise<ReadonlyArray<Message>> {
-    const heard = log.flatMap(({ entries }) => entries.map((entry) => entry["Heard"]?.[0]));
-    const ids = new Set(heard);
-    const left = (await parsed<Message>(this.#options.stores("inbox"))).filter(
-      ({ id }) => !ids.has(id),
-    );
+  /**
+   * What the inbox means for the step after `log`, or for the one that has heard `during`.
+   *
+   * A stop is for the run that was under way: it ends with the first message after the stop that somebody
+   * heard. Until then the messages from before it wait.
+   */
+  async #inbox(
+    log: ReadonlyArray<Commit>,
+    during: ReadonlyArray<string> = [],
+  ): Promise<{
+    readonly stop: string | undefined;
+    /** Whether somebody said something since the model's last reply. */
+    readonly spoken: boolean;
+    readonly heard: ReadonlyArray<Message>;
+    readonly again: boolean;
+  }> {
+    const inbox = await parsed<Message | Stop>(this.#options.stores("inbox"));
+    const entries = log.flatMap((commit) => commit.entries);
+    const logged = new Set(entries.map((entry) => entry.Heard?.[0]));
+    const known = (id: string): boolean => logged.has(id) || during.includes(id);
+    const at = inbox.findLastIndex((left) => "stop" in left);
+    const after = at < 0 || inbox.slice(at).some((left) => !("stop" in left) && known(left.id));
+    const last = after ? undefined : inbox[at]?.id;
+    const done = last !== undefined && entries.some((entry) => entry.Stopped === last);
+    const again = log.at(-1)?.again === true;
+    const stop = done || (!again && during.length === 0) ? undefined : last;
+
+    const left = inbox.filter((m): m is Message => !("stop" in m) && !logged.has(m.id));
     const now = left.filter(({ when }) => when !== "later");
-    return now.length > 0 || log.at(-1)?.again === true ? now : left.slice(0, 1);
+    const blocked = (m: Message): boolean => last !== undefined && inbox.indexOf(m) < at;
+    // The calls that are open have to be cut short before anything is heard.
+    if (stop !== undefined) return { stop, spoken: false, heard: [], again };
+    const heard = again || !now.every(blocked) ? now : left.filter((m) => !blocked(m)).slice(0, 1);
+    return { stop, spoken: now.length > 0, heard, again };
   }
 
   async #start(
@@ -200,15 +324,16 @@ export class Conversation {
       0,
       log.findLastIndex(({ whole }) => whole),
     );
-    const entries = log.slice(from).flatMap((commit) => commit.entries);
+    const commits = (await texts(this.#options.stores("log"))).slice(from, log.length);
     const turn = new RecordValue({
-      log: entries.map((entry) => parseJson(JSON.stringify(entry))),
+      log: commits.flatMap(entriesOf),
       heard: heard.map(({ id, text }) => new RecordValue({ id, text })),
       lost,
     });
     const { program, stores } = this.#options;
     const bindings = this.#bindings(program);
     this.#source = program.version.source;
+    this.#during = heard.map(({ id }) => id);
     this.#run = await DurableRun.start(program, stores(name), {
       run: name,
       args: [turn],
@@ -229,6 +354,7 @@ export class Conversation {
       return { status: "held", reason: `the step under way needs the program ${source}` };
     }
     this.#source = source;
+    this.#during = header?.record === "header" ? heardOf(header.args[0]) : [];
     try {
       this.#run = await DurableRun.recover(began, store, { bindings: this.#bindings(began) });
       return undefined;
@@ -255,50 +381,92 @@ export class Conversation {
   async #finish(at: number): Promise<Standing | undefined> {
     const run = this.#run;
     if (run === undefined) throw new TelosError("host", "There is no step under way");
-    const sent = new Map<string, Promise<void>>();
+    const answering = new Map<string, Promise<void>>();
     let held: Standing | undefined;
-    while (run.status.status === "waiting" && held === undefined) {
-      for (const operation of run.pending) {
-        if (operation.binding.class === "wait" || sent.has(operation.id)) continue;
-        const answering = this.#answer(run, operation).then((standing) => {
-          sent.delete(operation.id);
+    while (run.status.status === "waiting") {
+      const woken = new Promise<void>((resolve) => (this.#wake = resolve));
+      // The signals come first: after a stop nothing new is sent.
+      // oxlint-disable-next-line no-await-in-loop -- an answer can bring new operations
+      if (await this.#signal(run)) continue;
+      for (const operation of held === undefined ? run.pending : []) {
+        const { id, binding } = operation;
+        if (binding.class === "wait" || answering.has(id)) continue;
+        const one = this.#answer(run, operation).then((standing) => {
+          answering.delete(id);
           held ??= standing;
         });
         // If one fails this worker is out, and nobody listens to the others.
-        answering.catch(() => undefined);
-        sent.set(operation.id, answering);
+        one.catch(() => undefined);
+        answering.set(id, one);
       }
-      if (sent.size === 0) return { status: "waiting", operations: run.pending };
+      // One that was withdrawn may never come back.
+      const wanted = run.pending.flatMap(({ id }) => answering.get(id) ?? []);
+      if (wanted.length === 0) return held ?? { status: "waiting", operations: asked(run) };
       // oxlint-disable-next-line no-await-in-loop -- an answer can bring new operations
-      await Promise.race(sent.values());
+      await Promise.race([woken, ...wanted]);
     }
-    await Promise.all(sent.values());
-    if (held !== undefined) return held;
     const { status } = run;
-    if (status.status !== "finished") return this.#finish(at);
     if (status.outcome !== "done") {
       return { status: "held", reason: status.outcome === "failed" ? status.message : "cancelled" };
     }
     const { next, whole, entries } = added(status.value);
     if (next.tag === "Hold") return { status: "held", reason: String(next.fields[0]) };
-    const commit: Commit = {
-      program: this.#source,
-      entries: entries.map((entry): Entry => JSON.parse(printJson(entry))),
-      whole,
-      again: next.tag === "Again",
-    };
+    const about = JSON.stringify({ program: this.#source, whole, again: next.tag === "Again" });
+    const text = `${about.slice(0, -1)},"entries":[${entries.map(printJson).join(",")}]}`;
     this.#run = undefined;
-    await this.#options.stores("log").append(at, bytes(commit));
+    await this.#options.stores("log").append(at, new TextEncoder().encode(text));
+    this.#options.watch?.({ type: "added", step: at, commit: JSON.parse(text) });
     return undefined;
+  }
+
+  /** Answer the first signal that's due. */
+  async #signal(run: DurableRun): Promise<boolean> {
+    const signals = run.pending.filter(({ effect }) => effect === SIGNALS);
+    if (signals.length === 0) return false;
+    const { stop, spoken } = await this.#inbox(await this.log(), this.#during);
+    const due = signals.find(({ op }) => (op === "Halted" ? stop !== undefined : spoken));
+    // An answer that came in between may have withdrawn it.
+    if (due === undefined || !run.pending.some(({ id }) => id === due.id)) return false;
+    const model = run.pending.find(({ effect }) => effect === MODEL);
+    const written = this.#sent.get(model?.id ?? "")?.written ?? "";
+    await run.answer(due.correlation, due.op === "Halted" ? new Tuple([stop, written]) : UNIT);
+    this.#withdraw();
+    return true;
+  }
+
+  /** Stop what the step doesn't want any more. */
+  #withdraw(): void {
+    for (const { id } of this.#run?.takeWithdrawn() ?? []) {
+      const sent = this.#sent.get(id);
+      if (sent === undefined) continue;
+      this.#sent.delete(id);
+      sent.stop.abort();
+      this.#options.watch?.({ type: "withdrawn", id });
+    }
   }
 
   /** Send one operation, or find out what became of it. */
   async #answer(run: DurableRun, operation: PendingOperation): Promise<Standing | undefined> {
-    const { effect, op, args, attempts, binding, correlation } = operation;
+    try {
+      return await this.#send(run, operation);
+    } catch (error) {
+      // It was withdrawn in the meantime, and nobody wants to know.
+      const stale = error instanceof JournalError && error.kind === "stale";
+      if (stale && !run.pending.some(({ id }) => id === operation.id)) return undefined;
+      throw error;
+    }
+  }
+
+  async #send(run: DurableRun, operation: PendingOperation): Promise<Standing | undefined> {
+    const { id, effect, op, args, attempts, binding, correlation } = operation;
+    const { find, host, watch } = this.#options;
+    const wanted = (): boolean => run.pending.some((o) => o.id === id);
     if (attempts > 0 && binding.class === "command") {
-      const found = await this.#options.find?.(operation);
+      const found = await find?.(operation);
+      if (!wanted()) return undefined;
       try {
         await run.answer(correlation, found ?? err(errorValue(INTERRUPTED)));
+        this.#withdraw();
         return undefined;
       } catch (error) {
         if (!(error instanceof JournalError) || error.kind !== "refused") throw error;
@@ -310,15 +478,44 @@ export class Conversation {
       const reason = `${effect}.${op} was sent ${attempts} times and never answered`;
       return { status: "held", reason, operation };
     }
-    const handler = this.#options.host[effect]?.[op];
+    const handler = host[effect]?.[op];
     if (handler === undefined) {
       return { status: "held", reason: `Nothing answers ${effect}.${op}`, operation };
     }
-    await run.beginDispatch(correlation);
-    await run.answer(correlation, await handler(...args));
+    const attempt = await run.beginDispatch(correlation);
+    const here = { stop: new AbortController(), written: "" };
+    this.#sent.set(id, here);
+    watch?.({ type: "sent", id, attempt, operation });
+    const sent: Sent = {
+      id,
+      attempt,
+      signal: here.stop.signal,
+      write: (piece) => {
+        if (here.stop.signal.aborted || this.#sent.get(id) !== here) return;
+        here.written += piece;
+        watch?.({ type: "wrote", id, piece });
+      },
+    };
+    let value: unknown;
+    try {
+      value = await Reflect.apply(handler, undefined, [...args, sent]);
+    } catch (error) {
+      // What fails after it was withdrawn failed because of that.
+      if (here.stop.signal.aborted) return undefined;
+      throw error;
+    }
+    if (!wanted()) return undefined;
+    await run.answer(correlation, value);
+    this.#sent.delete(id);
+    watch?.({ type: "answered", id });
+    this.#withdraw();
     return undefined;
   }
 }
+
+/** What the step waits for, but for the signals, which come from the inbox. */
+const asked = (run: DurableRun): ReadonlyArray<PendingOperation> =>
+  run.pending.filter(({ effect }) => effect !== SIGNALS);
 
 /** Copy the first `steps` steps of a conversation. The plugins' states are in them. */
 export async function fork(from: Store, to: Store, steps: number): Promise<void> {

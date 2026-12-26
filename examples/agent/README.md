@@ -31,7 +31,7 @@ pub fn run_agent(prompt: String, turns: Int) {
 }
 ```
 
-1. The library reads the tools off the effect, once per run. The checker works out what the agent needs from its host:
+1. The library reads the tools off the effect. The checker works out what the agent needs from its host:
    here `Model` and `Research`.
 2. Each turn asks for `Model.Generate`. `modelHost` in [host.ts](../../lib/agent/host.ts) hands the model the
    instructions, the messages and the tools as plain JSON.

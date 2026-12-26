@@ -11,7 +11,7 @@ const folder = mkdtempSync(join(tmpdir(), "telos-conversation-"));
 const compile = (version, ...sources) => {
   for (const source of sources) cpSync(source, join(folder, version), { recursive: true });
   const cwd = join(folder, version);
-  execFileSync(TELOS, ["compile", "--js", "--out", "chat.mjs", "chat.telos"], { cwd });
+  execFileSync(TELOS, ["compile", "--js", "chat.telos"], { cwd });
 };
 const worker = (title, args, env = {}) => {
   console.log(`\n${title}`);

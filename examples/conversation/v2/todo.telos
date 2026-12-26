@@ -1,5 +1,5 @@
 // The to-do list, a version later: an item can be done now. It takes over the list of version 1.
-import conversation {Agent, change, keep, kept, tools}
+import agent {Agent, change, keep, kept, tools}
 import std/codec {Codec, DecodeError}
 import std/json {Json}
 import std/list
@@ -21,7 +21,7 @@ pub fn todo<A, R>(body: fn() -> A requires { Agent, R }) {
                 ..Agent
                 Instructions => {
                     let items: Items = kept("todo")
-                    [..Agent.Instructions, listing(items)]
+                    [..Agent.Instructions, { name: "The to-do list", text: listing(items) }]
                 }
             },
             impl Todo {

@@ -1,40 +1,56 @@
-// A base for agents: a model, the tools it may call, and the loop between them. See the
-// README.md.
+// An agent: a model, the tools it may call, and a conversation that outlives its process and its
+// plugins. See the README.md.
 //
-// The tools are the operations of an effect you declare, and an agent is a function:
+// What happened is a log of entries. A step reads the log, does one thing (asks the model once, or makes the
+// calls that are open) and gives the entries to add. A plugin is a function around the step:
 //
-//     fn editor(question: String) {
-//         let settings = { instructions: "You edit files.", turns: 20 }
-//         agent.ask(settings, Protocol<Files>.request, question)
+//     pub fn main(turn: Turn) {
+//         step({ instructions: "You edit files.", turns: 20, at_once: 4 })
+//             <- asking(["Run"])
+//             <- notes
+//             <- shell
+//             <- open(turn)
 //     }
 
-import std/codec {DecodeError}
-import std/json {Json}
+import std/codec {Codec, DecodeError}
+import std/json {Array, Json}
+import std/list
 import std/protocol {Operation, Protocol, perform_encoded}
+import std/task
+
+// --- what the model gets and says
 
 // A tool the model wants to use. `id` ties the answer to it.
 pub type Call = { id: String, tool: String, arguments: Json }
 
-// What the model says in one turn. Without calls it is done.
-pub type Reply = { text: String, calls: List<Call> }
+// What a reply used: tokens, and dollars if the host knows the prices.
+pub type Usage = { input: Int, output: Int, cache_read: Int, cache_write: Int, dollars: Float }
 
-// `Gave` is what the tool answered, an `Err` included. `Refused` says why the call was not made:
-// there is no such tool, or the arguments don't fit it.
+// What the model says in one turn. Without calls it is done. `thinking` is for people to read. `raw` is the
+// reply as the provider gave it, for the host to send back as it was: Claude wants its thinking back that
+// way. A plugin that changes a reply has to empty `raw`.
+pub type Reply = { text: String, calls: List<Call>, thinking: String, raw: String, usage: Usage }
+
+// `Gave` is what the tool answered, an `Err` included. `Refused` says why the call was not made.
 pub type Answer =
     | Gave(Json)
     | Refused(String)
+
+// What changed for the model since the conversation began: instructions to add, tools that are new or
+// different, and the names of those that are gone.
+pub type Change = { told: List<String>, tools: List<Operation>, gone: List<String> }
 
 // `Returned` has the id of a call and its answer.
 pub type Message =
     | User(String)
     | Assistant(Reply)
     | Returned(String, Answer)
+    | Told(Change)
 
-// `turns` is how often the model may reply before the loop gives up.
-pub type Settings = { instructions: String, turns: Int }
-
-// Everything the model gets to see.
-pub type Prompt = { instructions: String, messages: List<Message>, tools: List<Operation> }
+// Everything the model gets to see. From one request to the next only `messages` grows, so that a provider
+// can keep a cache of it, and Claude its thinking. The instructions and tools are those of the beginning; a
+// `Told` has what changed.
+pub type Prompt = { instructions: String, tools: List<Operation>, messages: List<Message> }
 
 // No reply came back, or one that makes no sense.
 pub error ModelFailed(reason: String)
@@ -44,75 +60,506 @@ pub error ModelFailed(reason: String)
 pub effect Model =
     | Generate(prompt: Prompt) -> Result<Reply, ModelFailed>
 
-// `Stopped` has the reason of a `ModelFailed`.
-pub type End =
-    | Answered(String)
-    | OutOfTurns
+// A reply without anything that only a provider knows.
+pub fn reply(text: String, calls: List<Call>) -> Reply {
+    let usage = { input: 0, output: 0, cache_read: 0, cache_write: 0, dollars: 0.0 }
+    { text, calls, thinking: "", raw: "", usage }
+}
+
+// --- the log
+
+// A part of the instructions. The name is how the model hears that a part is gone.
+pub type Section = { name: String, text: String }
+
+type Brief = { sections: List<Section>, tools: List<Operation> }
+
+// One thing that happened. A log only grows, and it's kept as JSON, so it can be read without the program.
+pub type Entry =
+    // Somebody said something. A message is only heard once, by its id.
+    | Heard(String, String)
+    // What the model is told before anything else. Then what changed since, and the instructions there are now.
+    | Briefed(Brief)
+    | Informed(Change, List<Section>)
+    | Said(Reply)
+    | Done(String, Answer)
+    // What a request to the model used, whoever made it: the summaries and the agents in tools count too.
+    | Spent(Usage)
+    // The state of a plugin from here on: its name, the version of the state, and the state.
+    | Kept(String, Int, Json)
+    // Everything before this in fewer words, the messages that nobody has answered yet, and the replies since
+    // the last message that was answered.
+    | Shortened(String, List<Message>, Int)
+    // A person stopped the run, with this id.
     | Stopped(String)
+    // The run stopped without an answer. The next message goes on.
+    | Ended(String)
 
-// The whole conversation, however it ended. Run it again to go on.
-pub type Run = { messages: List<Message>, end: End }
+// What the host calls a step with. `lost` when the last try of this step was given up: its calls are
+// answered with `Interrupted` and not made.
+pub type Turn = { log: List<Json>, heard: List<{ id: String, text: String }>, lost: Bool }
 
-// Carries `conversation` on until the model answers without a call. Each reply is one turn, and
-// its calls run one after the other. Requires `Model` and the effect behind `tools`, which
-// is `Protocol<ThatEffect>.request`.
-pub fn run<F, R>(
-    settings: Settings,
-    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
-    conversation: List<Message>
+pub type Next =
+    // There's another step to do.
+    | Again
+    // It's somebody's turn to say something.
+    | Rest
+    // This program can't go on with this log. Nothing was added.
+    | Hold(String)
+
+// `whole`: later steps only need the log from here.
+pub type Added = { entries: List<Json>, whole: Bool, next: Next }
+
+// `turns` is how often the model may reply to one message.
+pub type Settings = { instructions: String, turns: Int }
+
+pub type Verdict =
+    | Allowed
+    | Denied(String)
+
+// The answer of a tool that was under way when its process was lost, or when a person stopped the run. It may
+// have done its work. An operation that can answer with it isn't sent again; the model hears about it.
+pub error Interrupted
+
+// --- what a plugin can change
+
+// An agent is made of these. A plugin is an `impl Agent` that takes over the ones it cares about and
+// leaves the rest to the plugins around it with `..Agent`.
+pub effect Agent =
+    | Tools -> List<Operation>
+    // The model hears a section again when its text changes. So nothing from a file or a page that you
+    // wouldn't let give orders.
+    | Instructions -> List<Section>
+    // Asks the model.
+    | Think(prompt: Prompt) -> Result<Reply, ModelFailed>
+    // The conversation in fewer words, if it got too long. The next request starts over from them.
+    | Shorten(prompt: Prompt) -> String?
+    // The call as it will be made, before anybody judges it.
+    | Prepare(call: Call) -> Call
+    // Whether to make it.
+    | Allow(call: Call) -> Verdict
+    // Makes it.
+    | Use(call: Call) -> Answer
+
+// The log, with what this step has added. What's added is stored together, at the end of the step.
+pub effect Log =
+    | Entries -> List<Entry>
+    | Add(entry: Entry) -> ()
+    // The state that a plugin has now.
+    | Kept(plugin: String) -> (Int, Json)?
+    // Replaces it, unless it isn't `from` any more.
+    | Swap(plugin: String, from: Json, to: Json) -> Bool
+
+// Stops the step, and nothing of it is stored.
+effect Halt = Halt(reason: String) -> Never
+
+// A person, who may take days.
+pub effect Person = Approve(call: Call) -> Bool
+
+// What can happen while a step is under way. The host answers each of them once it does.
+pub effect Signals =
+    // Somebody stops the run: the id of that, and what the model had written by then.
+    | Halted -> (String, String)
+    // Somebody said something that this step hasn't heard.
+    | Spoken -> ()
+
+// An agent without plugins.
+impl Bare for Agent requires Model {
+    Tools => []
+    Instructions => []
+    Think(prompt) => Model.Generate(prompt)
+    Shorten(prompt) => None
+    Prepare(call) => call
+    Allow(call) => Allowed
+    Use(call) => Refused("There is no tool {call.tool}.")
+}
+
+// Runs `body` with the operations of an effect as tools: `Protocol<Files>.request`.
+pub fn tools<F, A, Q, R>(
+    request: fn(String, Json) -> Result<Effect<F>, DecodeError> requires Q,
+    body: fn() -> A requires { Agent, R }
 ) {
-    let catalog = Protocol<F>.catalog(8)
-    mut messages = conversation
-    for _ in 1..settings.turns {
-        match Model.Generate({ instructions: settings.instructions, messages, tools: catalog }) {
-            Err(ModelFailed(reason)) => return { messages, end: Stopped(reason) }
-            Ok(reply) => {
-                match repeated(messages, reply.calls) {
-                    Some(id) => return { messages, end: Stopped("call id {id} is used twice") }
-                    None => ()
+    let mine = Protocol<F>.catalog(8)
+    let use = fn(call: Call) {
+        match request(call.tool, call.arguments) {
+            Ok(request) => Gave(perform_encoded(request))
+            Err(DecodeError(reason)) => Refused(reason)
+        }
+    }
+    body() given impl Agent {
+        ..Agent
+        Tools => {
+            let others = Agent.Tools
+            for tool in mine {
+                named(others, tool.name) ? {
+                    Halt.Halt("two plugins have a tool {tool.name}")
                 }
-                messages = [..messages, Assistant(reply)]
-                match reply.calls {
-                    [] => return { messages, end: Answered(reply.text) }
-                    calls => for call in calls {
-                        messages = [..messages, Returned(call.id, dispatch(tools, call))]
-                    }
+            }
+            list.concat(others, mine)
+        }
+        Use(call) => match named(mine, call.tool) {
+            true => use(call)
+            false => Agent.Use(call)
+        }
+    }
+}
+
+fn named(tools: List<Operation>, name: String) -> Bool {
+    for tool in tools {
+        tool.name == name ? return true
+    }
+    false
+}
+
+// Runs `body` with a section more in the instructions.
+pub fn telling<A, R>(section: Section, body: fn() -> A requires { Agent, R }) {
+    body() given impl Agent {
+        ..Agent
+        Instructions => [..Agent.Instructions, section]
+    }
+}
+
+// Asks a person before a call of one of `names`, with the arguments that the tool will get. If they say
+// something else instead, the question is withdrawn.
+pub fn asking<A, R>(names: List<String>, body: fn() -> A requires { Agent, R }) {
+    body() given impl Agent {
+        ..Agent
+        Allow(call) => match Agent.Allow(call) {
+            Allowed => match has(names, call.tool) {
+                true => approved(call)
+                false => Allowed
+            }
+            denied => denied
+        }
+    }
+}
+
+fn approved(call: Call) -> Verdict requires { Person, Signals } {
+    let answer = boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            let asked = tasks.Fork(fn { (Person.Approve(call), ()) })
+            tasks.Fork(fn {
+                Signals.Spoken
+                Interrupted
+            })
+            let (yes, _) = asked.Join
+            exit(Ok(yes))
+        })
+    })
+    match answer {
+        Ok(true) => Allowed
+        Ok(false) => Denied("The person said no.")
+        Err(Interrupted) => Denied("The person didn't say yes or no. They said something else, which comes next.")
+    }
+}
+
+fn has(names: List<String>, name: String) -> Bool {
+    for other in names {
+        other == name ? return true
+    }
+    false
+}
+
+// Gives the plugin `name` a state that's stored with the log. It's `first` in a conversation that has none
+// yet, and `upgrade` gets one of an older version.
+pub fn keep<S, Q>(
+    name: String,
+    version: Int,
+    first: S,
+    upgrade: fn(Int, Json) -> Result<S, DecodeError> requires Q
+) requires { Log, Halt, Q, codec: Codec<S> } {
+    match Log.Kept(name) {
+        None => Log.Add(Kept(name, version, codec.encode(first)))
+        Some((from, state)) => match {
+            from == version => {
+                let _ = fitting(name, codec.decode(state))
+            }
+            from < version => Log.Add(Kept(name, version, codec.encode(fitting(name, upgrade(from, state)))))
+            _ => Halt.Halt("the state of {name} has version {from}, which is newer than {version}")
+        }
+    }
+}
+
+// The state of the plugin `name`.
+pub fn kept<S>(name: String) -> S requires { Log, Halt, codec: Codec<S> } {
+    match Log.Kept(name) {
+        Some((_, state)) => fitting(name, codec.decode(state))
+        None => Halt.Halt("{name} keeps nothing")
+    }
+}
+
+// Changes it. Calls that run at the same time do that one after the other.
+pub fn change<S>(name: String, with: fn(S) -> S) requires { Log, Halt, codec: Codec<S> } {
+    loop {
+        match Log.Kept(name) {
+            Some((_, state)) => {
+                Log.Swap(name, state, codec.encode(with(fitting(name, codec.decode(state))))) ? return ()
+            }
+            None => Halt.Halt("{name} keeps nothing")
+        }
+    }
+}
+
+fn fitting<S>(name: String, state: Result<S, DecodeError>) -> S requires Halt {
+    match state {
+        Ok(state) => state
+        Err(DecodeError(reason)) => Halt.Halt("the state of {name}: {reason}")
+    }
+}
+
+fn last_kept(entries: List<Entry>, name: String) -> (Int, Json)? {
+    mut found = None
+    for entry in entries {
+        match entry {
+            Kept(other, version, state) => {
+                found = other == name ? Some((version, state)) ?? found
+            }
+            _ => ()
+        }
+    }
+    found
+}
+
+// Has the model sum up a conversation of more than `most` messages, and goes on from that.
+pub fn shortening<A, R>(most: Int, body: fn() -> A requires { Agent, R }) {
+    body() given impl Agent {
+        ..Agent
+        Shorten(prompt) => match {
+            list.length(prompt.messages) <= most => Agent.Shorten(prompt)
+            _ => {
+                let ask = User("Sum up everything so far: what was asked, what was done, what is left. You go on from only that.")
+                // The same request as always with one message more, so that a cache still fits.
+                match Agent.Think({ ..prompt, messages: [..prompt.messages, ask] }) {
+                    Ok({ text, calls: [], .._ }) ?> text != "" => Some(text)
+                    // It's still the whole conversation, so nothing is lost by going on with it.
+                    _ => None
                 }
             }
         }
     }
-    { messages, end: OutOfTurns }
 }
 
-pub error Unanswered(reason: String)
+// --- what the log comes to
 
-// One question in a conversation of its own, and only the answer. This is how an agent asks
-// another one.
-pub fn ask<F, R>(
-    settings: Settings,
-    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
-    question: String
-) {
-    match run(settings, tools, [User(question)]).end {
-        Answered(text) => Ok(text)
-        OutOfTurns => Unanswered("no answer after {settings.turns} turns")
-        Stopped(reason) => Unanswered(reason)
+// `first` is what the model was told at the beginning, and `known` what it knows by now.
+type Standing = {
+    messages: List<Message>,
+    open: List<Call>,
+    first: Brief?,
+    known: Brief?,
+    turns: Int,
+    ended: Bool
+}
+
+fn standing(entries: List<Entry>) -> Standing {
+    mut messages: List<Message> = []
+    mut open: List<Call> = []
+    mut first: Brief? = None
+    mut known: Brief? = None
+    mut turns = 0
+    mut ended = false
+    for entry in entries {
+        match entry {
+            Heard(_, text) => {
+                messages = [..messages, User(text)]
+                turns = 0
+                ended = false
+            }
+            Briefed(brief) => {
+                first = Some(brief)
+                known = Some(brief)
+            }
+            Informed(change, sections) => {
+                messages = [..messages, Told(change)]
+                known = Some({ sections, tools: tools_after(change, known) })
+            }
+            Said(reply) => {
+                messages = [..messages, Assistant(reply)]
+                open = reply.calls
+                turns += 1
+            }
+            Done(id, answer) => {
+                messages = [..messages, Returned(id, answer)]
+                open = without(open, id)
+            }
+            Shortened(summary, fresh, taken) => {
+                messages = [User("What happened so far: {summary}"), ..fresh]
+                first = None
+                known = None
+                turns = taken
+            }
+            Stopped(_) | Ended(_) => {
+                ended = true
+            }
+            Spent(_) | Kept(_, _, _) => ()
+        }
+    }
+    { messages, open, first, known, turns, ended }
+}
+
+fn without(calls: List<Call>, id: String) -> List<Call> {
+    let (_, others) = list.partition(calls, fn(call: Call) { call.id == id })
+    others
+}
+
+// The messages up to the last reply and its answers, and those that nobody has answered yet.
+fn parted(messages: List<Message>) -> (List<Message>, List<Message>) {
+    mut old: List<Message> = []
+    mut fresh: List<Message> = []
+    for message in messages {
+        match message {
+            Assistant(_) | Returned(_, _) => {
+                old = [..old, ..fresh, message]
+                fresh = []
+            }
+            _ => {
+                fresh = [..fresh, message]
+            }
+        }
+    }
+    (old, fresh)
+}
+
+fn written(sections: List<Section>) -> String {
+    mut text = ""
+    for section in sections {
+        text = text == "" ? section.text ?? "{text}\n\n{section.text}"
+    }
+    text
+}
+
+fn changed(known: Brief, now: Brief) -> Change {
+    mut told: List<String> = []
+    for section in now.sections {
+        told = has_section(known.sections, section) ? told ?? [..told, section.text]
+    }
+    for { name, .._ } in known.sections {
+        told = names_section(now.sections, name) ? told ?? [..told, "{name} no longer applies."]
+    }
+    mut tools: List<Operation> = []
+    for tool in now.tools {
+        tools = has_tool(known.tools, tool) ? tools ?? [..tools, tool]
+    }
+    mut gone: List<String> = []
+    for { name, .._ } in known.tools {
+        gone = named(now.tools, name) ? gone ?? [..gone, name]
+    }
+    { told, tools, gone }
+}
+
+fn tools_after(change: Change, known: Brief?) -> List<Operation> {
+    mut kept: List<Operation> = []
+    for tool in (known ?? { sections: [], tools: [] }).tools {
+        kept = named(change.tools, tool.name) || has(change.gone, tool.name) ? kept ?? [..kept, tool]
+    }
+    [..kept, ..change.tools]
+}
+
+fn has_section(sections: List<Section>, wanted: Section) -> Bool {
+    for section in sections {
+        section == wanted ? return true
+    }
+    false
+}
+
+fn names_section(sections: List<Section>, name: String) -> Bool {
+    for section in sections {
+        section.name == name ? return true
+    }
+    false
+}
+
+fn has_tool(tools: List<Operation>, wanted: Operation) -> Bool {
+    for tool in tools {
+        tool == wanted ? return true
+    }
+    false
+}
+
+// --- the loop
+
+// Gets the next request to the model ready, or gives `None` when there's nothing to ask. What the model is
+// told goes to the log first, so that the next request can say it again word for word.
+fn prepare(settings: Settings) -> Prompt? requires { Agent, Log } {
+    let now = standing(Log.Entries)
+    match now.messages {
+        _ ?> now.ended => return None
+        [] | [.., Assistant(_)] => return None
+        _ => ()
+    }
+    match now.turns >= settings.turns {
+        true => {
+            Log.Add(Ended("no answer after {settings.turns} turns"))
+            return None
+        }
+        false => ()
+    }
+    shorten(now)
+    let brief = {
+        sections: [{ name: "The first instruction", text: settings.instructions }, ..Agent.Instructions],
+        tools: Agent.Tools
+    }
+    let { first, known, .._ } = standing(Log.Entries)
+    match known {
+        None => Log.Add(Briefed(brief))
+        Some(known) => match changed(known, brief) {
+            { told: [], tools: [], gone: [] } => ()
+            change => Log.Add(Informed(change, brief.sections))
+        }
+    }
+    Some(prompt_of(standing(Log.Entries)))
+}
+
+fn prompt_of({ messages, first, .._ }: Standing) -> Prompt {
+    match first {
+        Some({ sections, tools }) => { instructions: written(sections), tools, messages }
+        None => { instructions: "", tools: [], messages }
     }
 }
 
-// A request is only performed once its name and arguments are right.
-fn dispatch<F, R>(
-    tools: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
-    call: Call
-) {
-    match tools(call.tool, call.arguments) {
-        Ok(request) => Gave(perform_encoded(request))
-        Err(DecodeError(reason)) => Refused(reason)
+fn shorten(now: Standing) requires { Agent, Log } {
+    let (old, fresh) = parted(now.messages)
+    match old {
+        [] => ()
+        _ => match Agent.Shorten({ ..prompt_of(now), messages: old }) {
+            Some(summary) => Log.Add(Shortened(summary, fresh, now.turns))
+            None => ()
+        }
+    }
+}
+
+// Asks the model once and logs what it says.
+fn think(prompt: Prompt) -> Next requires { Agent, Log } {
+    match Agent.Think(prompt) {
+        Err(ModelFailed(reason)) => {
+            Log.Add(Ended(reason))
+            Rest
+        }
+        Ok(reply) => match repeated(prompt.messages, reply.calls) {
+            Some(id) => {
+                Log.Add(Ended("call id {id} is used twice"))
+                Rest
+            }
+            None => {
+                Log.Add(Said(reply))
+                match reply.calls {
+                    [] => Rest
+                    _ => Again
+                }
+            }
+        }
+    }
+}
+
+fn make(call: Call) -> Answer requires Agent {
+    let ready = Agent.Prepare(call)
+    match Agent.Allow(ready) {
+        Allowed => Agent.Use(ready)
+        Denied(reason) => Refused(reason)
     }
 }
 
 // The first id of `calls` that was there before. Its answer would be taken for the other one's.
-pub fn repeated(messages: List<Message>, calls: List<Call>) -> String? {
+fn repeated(messages: List<Message>, calls: List<Call>) -> String? {
     mut ids: List<String> = []
     for message in messages {
         match message {
@@ -131,4 +578,287 @@ pub fn repeated(messages: List<Message>, calls: List<Call>) -> String? {
         ids = [..ids, call.id]
     }
     None
+}
+
+pub error Unanswered(reason: String)
+
+// One question in a conversation of its own, and only the answer. It isn't stored: it's for an agent inside a
+// program, such as the tool of another one. Its calls are made one after the other.
+pub fn ask<F, Q>(
+    settings: Settings,
+    request: fn(String, Json) -> Result<Effect<F>, DecodeError> requires Q,
+    question: String
+) -> Result<String, Unanswered> {
+    {
+        Log.Add(Heard("question", question))
+        loop {
+            match prepare(settings) {
+                None => break
+                Some(prompt) => match think(prompt) {
+                    Again => for call in standing(Log.Entries).open {
+                        Log.Add(Done(call.id, make(call)))
+                    }
+                    _ => break
+                }
+            }
+        }
+        match Log.Entries {
+            [.., Said(reply)] => Ok(reply.text)
+            [.., Ended(reason)] => Unanswered(reason)
+            _ => Unanswered("no answer")
+        }
+    }
+        <- tools(request) given { Bare, Book([]), Failing }
+}
+
+impl Failing for Halt {
+    Halt(reason), _ => unanswered(reason)
+    return(answer) => answer
+}
+
+fn unanswered(reason: String) -> Result<String, Unanswered> {
+    Unanswered(reason)
+}
+
+// --- a step that is stored
+
+// The messages that came in, and whether the calls are lost.
+effect Incoming =
+    | Messages -> List<(String, String)>
+    | Lost -> Bool
+
+// Which calls are done.
+effect Desk =
+    | Put(id: String, answer: Answer) -> ()
+    | Find(id: String) -> Answer?
+
+impl Answers for Desk {
+    mut answers: List<(String, Answer)> = []
+    Put(id, answer) => {
+        answers = [..answers, (id, answer)]
+    }
+    Find(id) => {
+        mut found = None
+        for (other, answer) in answers {
+            found = other == id ? Some(answer) ?? found
+        }
+        found
+    }
+}
+
+error Halting(id: String, written: String)
+
+// The answer of `body`, or who stopped it.
+fn until_stopped<A, R>(body: fn() -> A requires R) -> Result<A, Halting> requires { Signals, R } {
+    boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            let work = tasks.Fork(fn { (body(), ()) })
+            tasks.Fork(fn {
+                let (id, written) = Signals.Halted
+                Halting(id, written)
+            })
+            let (answer, _) = work.Join
+            exit(Ok(answer))
+        })
+    })
+}
+
+// Does one thing: makes the calls that are open, up to `at_once` at the same time, or else asks the model, or
+// else nothing. A message that came in is heard before the model is asked, and never between a call and its
+// answer.
+pub fn step(
+    settings: { instructions: String, turns: Int, at_once: Int }
+) -> Next requires { Agent, Log, Incoming, Signals } {
+    match standing(Log.Entries).open {
+        [] => {
+            hear()
+            ask_model({ instructions: settings.instructions, turns: settings.turns })
+        }
+        calls => make_all(calls, settings.at_once)
+    }
+}
+
+fn hear() requires { Log, Incoming } {
+    for (id, text) in Incoming.Messages {
+        Log.Add(Heard(id, text))
+    }
+}
+
+fn ask_model(settings: Settings) -> Next requires { Agent, Log, Signals } {
+    match until_stopped(fn { prepare(settings) }) {
+        Err(Halting(id, _)) => stopped(id)
+        Ok(None) => Rest
+        Ok(Some(prompt)) => match until_stopped(fn { think(prompt) }) {
+            Ok(next) => next
+            Err(Halting(id, written)) => {
+                written != "" ? Log.Add(Said(reply(written, [])))
+                stopped(id)
+            }
+        }
+    }
+}
+
+fn make_all(calls: List<Call>, at_once: Int) -> Next requires { Agent, Log, Incoming, Signals } {
+    actor(Answers, fn {
+        let halted = match Incoming.Lost {
+            true => Ok(())
+            false => until_stopped(fn {
+                let _ = task.map(calls, at_once, fn(call: Call) {
+                    Desk.Put(call.id, make(call))
+                })
+            })
+        }
+        for call in calls {
+            Log.Add(Done(call.id, Desk.Find(call.id) ?? cut_short()))
+        }
+        match halted {
+            Err(Halting(id, _)) => stopped(id)
+            Ok(_) => {
+                hear()
+                Again
+            }
+        }
+    })
+}
+
+fn stopped(id: String) -> Next requires Log {
+    Log.Add(Stopped(id))
+    Rest
+}
+
+// What the model sees of a call that was cut short, whatever tool it was for.
+fn cut_short() -> Answer {
+    Gave(Codec.encode(interrupted()))
+}
+
+fn interrupted() -> Result<(), Interrupted> {
+    Interrupted
+}
+
+// --- around a step
+
+impl Book(entries: List<Entry>) for Log {
+    mut all = entries
+    Entries => all
+    Add(entry) => {
+        all = [..all, entry]
+    }
+    Kept(plugin) => last_kept(all, plugin)
+    Swap(plugin, from, to) => match last_kept(all, plugin) {
+        Some((version, state)) ?> state == from => {
+            all = [..all, Kept(plugin, version, to)]
+            true
+        }
+        _ => false
+    }
+}
+
+impl Given(messages: List<(String, String)>, lost: Bool) for Incoming {
+    Messages => messages
+    Lost => lost
+}
+
+// Writes down what every request to the model used.
+impl Counted for Model requires { Model, Log } {
+    Generate(prompt) => {
+        let reply = Model.Generate(prompt)!
+        Log.Add(Spent(reply.usage))
+        reply
+    }
+}
+
+impl Stopping for Halt {
+    Halt(reason), _ => { entries: [], whole: false, next: Hold(reason) }
+    return(added) => added
+}
+
+// Runs a step and its plugins on the log of `turn`, and gives what to add to it.
+pub fn open<R>(
+    turn: Turn,
+    body: fn() -> Next requires { Agent, Log, Incoming, Signals, Model, Halt, R }
+) -> Added {
+    {
+        let before = read(turn.log)
+        actor(Book(before), fn {
+            let next = {
+                body() given Bare
+            } given { Counted, Given(new_messages(before, turn.heard), turn.lost) }
+            added(before, Log.Entries, next)
+        })
+    } given Stopping
+}
+
+fn read(log: List<Json>) -> List<Entry> requires Halt {
+    // All at once, because it takes a while to get the codec of an entry ready.
+    match Codec.decode(Array(log)) {
+        Ok(entries) => entries
+        Err(DecodeError(reason)) => Halt.Halt("the log: {reason}")
+    }
+}
+
+fn write(entries: List<Entry>) -> List<Json> {
+    match Codec.encode(entries) {
+        Array(written) => written
+        _ => []
+    }
+}
+
+fn new_messages(entries: List<Entry>, heard: List<{ id: String, text: String }>) -> List<(String, String)> {
+    mut ids = []
+    for entry in entries {
+        match entry {
+            Heard(id, _) => {
+                ids = [..ids, id]
+            }
+            _ => ()
+        }
+    }
+    mut fresh = []
+    for { id, text } in heard {
+        has(ids, id) == false ? {
+            ids = [..ids, id]
+            fresh = [..fresh, (id, text)]
+        }
+    }
+    fresh
+}
+
+// Only the last state of a plugin counts. After a `Shortened` the states of every plugin come again, so
+// that the log is whole from there.
+fn added(before: List<Entry>, all: List<Entry>, next: Next) -> Added {
+    mut fresh_entries = []
+    mut states: List<(String, (Int, Json))> = []
+    mut whole = false
+    mut index = 0
+    for entry in all {
+        let fresh = index >= list.length(before)
+        match entry {
+            Kept(name, version, state) => {
+                let (_, others) = list.partition(states, fn(kept: (String, (Int, Json))) {
+                    let (other, _) = kept
+                    other == name
+                })
+                states = [..others, (name, (version, state))]
+            }
+            _ => ()
+        }
+        match entry {
+            _ ?> fresh == false => ()
+            Kept(_, _, _) => ()
+            Shortened(_, _, _) => {
+                whole = true
+                fresh_entries = [..fresh_entries, entry]
+            }
+            _ => {
+                fresh_entries = [..fresh_entries, entry]
+            }
+        }
+        index += 1
+    }
+    for (name, (version, state)) in states {
+        whole || last_kept(before, name) != Some((version, state)) ? {
+            fresh_entries = [..fresh_entries, Kept(name, version, state)]
+        }
+    }
+    { entries: write(fresh_entries), whole, next }
 }

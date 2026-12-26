@@ -53,7 +53,7 @@ describe("lib/agent", () => {
   it("passes its own tests", () => {
     assert.strictEqual(
       formatValue(load(SUITE).call("main")),
-      'Ok("15 passed, 0 failed, 0 skipped, 15 total")',
+      'Ok("14 passed, 0 failed, 0 skipped, 14 total")',
     );
   });
 
