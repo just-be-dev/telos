@@ -1,85 +1,9 @@
-/// The post-order walk of the lift passes. It differs from
-/// `syntax.visit_expressions` in one way that shows in the result, because passes number what they
-/// make in visiting order: an implementation is visited before the body it handles.
+/// The post-order walk of the lift passes. It visits an implementation before the body it handles, which shows in the result,
+/// because passes number what they make in visiting order.
 namespace check
 
 /// Every expression of `stmts`.
-fn walk_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> ()) {
-    for s in mut stmts {
-        s.kind = match move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) {
-            .Let { name, mutable, ty, init } => .Let { name: move name, mutable, ty: move ty, init: walked(move init, f) }
-            .LetPattern { pattern, init } => .LetPattern { pattern: move pattern, init: walked(move init, f) }
-            .Assign { name, value } => .Assign { name: move name, value: walked(move value, f) }
-            .SetField { root, path, value } => {
-                let out: Vec<ast.Selector> = []
-                for selector in move path {
-                    match move selector {
-                        .Field(name) => out.push(.Field(move name))
-                        .Index { index, open } => out.push(.Index { index: walked(move index, f), open })
-                    }
-                }
-                .SetField { root: move root, path: move out, value: walked(move value, f) }
-            }
-            .Expr(e) => .Expr(walked(move e, f))
-        }
-    }
-}
-
-fn walked(move e: ast.Expr, f: (mut ast.Expr) -> ()) -> ast.Expr {
-    let x = move e
-    walk_expr(mut x, f)
-    x
-}
-
-fn walk_loop(mut l: ast.Loop, f: (mut ast.Expr) -> ()) {
-    l.kind = match move std.mem.replace(mut l.kind, .Loop) {
-        .Loop => .Loop
-        .While(c) => .While(walked(move c, f))
-        .For { binder, items, traversal } => {
-            let walked = walked(move items, f)
-            let next: Option<Box<ast.Traversal>> = .None
-            if move traversal is .Some(boxed) {
-                next = .Some(syntax.edited(move boxed) { t =>
-                    walk_expr(mut t.start, f)
-                    walk_expr(mut t.next, f)
-                })
-            }
-            .For { binder: move binder, items: move walked, traversal: move next }
-        }
-    }
-    walk_stmts(mut l.body.stmts, f)
-}
+fn walk_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> ()) { syntax.visit_stmts(mut stmts, f, { _ => }, true) }
 
 /// Every expression under `e`, children first, then `e`.
-fn walk_expr(mut e: ast.Expr, f: (mut ast.Expr) -> ()) {
-    if !syntax.is_leaf(e.kind) { e.kind = walk_kind(std.mem.replace(mut e.kind, .Unit), f) }
-    f(mut e)
-}
-
-fn walk_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> ()) -> ast.ExprKind {
-    match move kind {
-        .Lambda(boxed) => .Lambda(syntax.edited(move boxed) { l => walk_stmts(mut l.body.stmts, f) })
-        .With(boxed) => .With(syntax.edited(move boxed) { w =>
-            walk_expr(mut w.implementation, f)
-            walk_expr(mut w.body, f)
-        })
-        .Match(boxed) => .Match(syntax.edited(move boxed) { m =>
-            walk_expr(mut m.scrutinee, f)
-            for a in mut m.arms {
-                if move std.mem.take(mut a.guard) is .Some(g) { a.guard = .Some(walked(move g, f)) }
-                walk_expr(mut a.body, f)
-            }
-        })
-        .Loop(boxed) => .Loop(syntax.edited(move boxed) { l => walk_loop(mut l, f) })
-        .Impl(boxed) => .Impl(syntax.edited(move boxed) { d =>
-            walk_stmts(mut d.init, f)
-            for c in mut d.clauses { walk_expr(mut c.body, f) }
-            if move std.mem.take(mut d.completion) is .Some(moved) {
-                let c = move moved
-                walk_expr(mut c.body, f)
-                d.completion = .Some(move c)
-            }
-        })
-        other => syntax.each_part(move other) { e, block => if block { syntax.in_block(mut e) { b => walk_stmts(mut b.stmts, f) } } else { walk_expr(mut e, f) } }
-    }
-}
+fn walk_expr(mut e: ast.Expr, f: (mut ast.Expr) -> ()) { syntax.visit_expr(mut e, f, { _ => }, true) }
