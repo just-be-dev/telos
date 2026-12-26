@@ -33,58 +33,48 @@ fn unreadable(message: str) -> Unreadable { Unreadable { message: message.clone(
 
 pub fn Recording.read(text: str) -> Recording fails { Unreadable } {
     let j = wasm.parse(text) catch { wasm.ParseError { message, offset } => fail unreadable("not JSON: $message at byte $offset") }
-    if string_at(j, "format") != .Some("telos.recording") { fail unreadable("not a recording of a Telos run") }
-    if number_at(j, "version") != .Some(1) { fail unreadable("a recording of another version") }
-    let entry = string_at(j, "entry") ?? { fail unreadable("no entry") }
+    if wasm.string_in(j, "format") != .Some("telos.recording") { fail unreadable("not a recording of a Telos run") }
+    if wasm.number_in(j, "version") != .Some(1) { fail unreadable("a recording of another version") }
+    let entry = wasm.string_in(j, "entry") ?? { fail unreadable("no entry") }
     let capabilities: Vec<str> = []
-    for c in list_at(j, "capabilities") { if c is .String(s) { capabilities.push(s.clone()) } }
+    for c in wasm.list_in(j, "capabilities") ?? [] { if c is .String(s) { capabilities.push(s.clone()) } }
     let deliveries: Vec<Delivery> = []
-    for d in list_at(j, "deliveries") { deliveries.push(delivery(d)?) }
+    for d in wasm.list_in(j, "deliveries") ?? [] { deliveries.push(delivery(d)?) }
     let limits = j.get("limits") ?? wasm.Json.Null
     Recording {
         entry: move entry
-        args: [value(a)? for a in list_at(j, "args")]
+        args: [value(a)? for a in wasm.list_in(j, "args") ?? []]
         capabilities: move capabilities
-        limits: embed.Limits { max_frames: number_at(limits, "maxFrames") ?? 0, max_scopes: number_at(limits, "maxScopes") ?? 0, max_list_items: number_at(limits, "maxListItems") ?? 0 }
+        limits: embed.Limits { max_frames: wasm.number_in(limits, "maxFrames") ?? 0, max_scopes: wasm.number_in(limits, "maxScopes") ?? 0, max_list_items: wasm.number_in(limits, "maxListItems") ?? 0 }
         deliveries: move deliveries
         modules: if j.get("modules") is .Some(m) { .Some(modules_of(m)?) } else { .None }
     }
 }
 
 fn delivery(j: wasm.Json) -> Delivery fails { Unreadable } {
-    if number_at(j, "cancel") is .Some(request) { return .Cancel { request, failed: j.get("failed") is .Some(.Bool(b)) && b } }
+    if wasm.number_in(j, "cancel") is .Some(request) { return .Cancel { request, failed: j.get("failed") is .Some(.Bool(b)) && b } }
     let out: Vec<Given> = []
-    for a in list_at(j, "answers") {
-        let request = number_at(a, "request") ?? { fail unreadable("an answer to no request") }
-        out.push(Given { request, op: string_at(a, "op") ?? "", value: value(a.get("answer") ?? wasm.Json.Null)? })
+    for a in wasm.list_in(j, "answers") ?? [] {
+        let request = wasm.number_in(a, "request") ?? { fail unreadable("an answer to no request") }
+        out.push(Given { request, op: wasm.string_in(a, "op") ?? "", value: value(a.get("answer") ?? wasm.Json.Null)? })
     }
     .Answers(move out)
 }
 
 fn modules_of(j: wasm.Json) -> Modules fails { Unreadable } {
     let imports: Vec<Import> = []
-    for i in list_at(j, "imports") {
+    for i in wasm.list_in(j, "imports") ?? [] {
         if i is .Array(x) && x.len() == 3 && x[0] is .String(a) && x[1] is .String(b) && x[2] is .String(c) { imports.push(Import { importer: a.clone(), specifier: b.clone(), id: c.clone() }) } else { fail unreadable("an import is three strings") }
     }
     let sources: Vec<ModuleText> = []
-    for s in list_at(j, "sources") {
-        let id = string_at(s, "id") ?? { fail unreadable("a source has no id") }
-        sources.push(ModuleText { origin: string_at(s, "origin") ?? id.clone(), text: string_at(s, "text") ?? "", id: move id })
+    for s in wasm.list_in(j, "sources") ?? [] {
+        let id = wasm.string_in(s, "id") ?? { fail unreadable("a source has no id") }
+        sources.push(ModuleText { origin: wasm.string_in(s, "origin") ?? id.clone(), text: wasm.string_in(s, "text") ?? "", id: move id })
     }
-    Modules { entry: string_at(j, "entry") ?? { fail unreadable("the modules have no entry") }, imports: move imports, sources: move sources }
+    Modules { entry: wasm.string_in(j, "entry") ?? { fail unreadable("the modules have no entry") }, imports: move imports, sources: move sources }
 }
 
 fn value(j: wasm.Json) -> embed.HostValue fails { Unreadable } { wasm.read_value(j) catch { wasm.Malformed { message } => fail unreadable(message) } }
-
-fn string_at(j: wasm.Json, key: str) -> Option<str> { if j.get(key) is .Some(.String(s)) { .Some(s.clone()) } else { .None } }
-
-fn number_at(j: wasm.Json, key: str) -> Option<u64> {
-    let .Some(.Number(text)) = j.get(key) else { return .None }
-    let n: Option<u64> = try std.num.parse_u64(text)
-    n
-}
-
-fn list_at(j: wasm.Json, key: str) -> Vec<wasm.Json> { if j.get(key) is .Some(.Array(items)) { items.clone() } else { [] } }
 
 /// The modules of a recording, for the loader.
 pub layer modules.Host.Recorded(move all: Modules): modules.Host {

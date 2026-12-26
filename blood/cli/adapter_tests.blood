@@ -5,15 +5,15 @@ namespace telos
 fn retold(message: str) -> str {
     let j = wasm.parse(message) catch { wasm.ParseError { .. } => return "not JSON: $message" }
     let body = j.get("body") ?? wasm.Json.Null
-    if dap.string_in(j, "type") == .Some("event") {
-        let name = dap.string_in(j, "event") ?? ""
-        if name == "output" { return "output ${dap.string_in(body, "output") ?? ""}".trim_end().clone() }
+    if wasm.string_in(j, "type") == .Some("event") {
+        let name = wasm.string_in(j, "event") ?? ""
+        if name == "output" { return "output ${wasm.string_in(body, "output") ?? ""}".trim_end().clone() }
         if name != "stopped" { return "$name ${wasm.written(body)}" }
-        let about = [dap.string_in(body, k) ?? "" for k in ["reason", "description", "text"]]
-        return "stopped in thread ${dap.number_in(body, "threadId") ?? 0}: ${std.text.join([x.clone() for x in about if !x.is_empty()], ", ")}"
+        let about = [wasm.string_in(body, k) ?? "" for k in ["reason", "description", "text"]]
+        return "stopped in thread ${wasm.number_in(body, "threadId") ?? 0}: ${std.text.join([x.clone() for x in about if !x.is_empty()], ", ")}"
     }
-    let command = dap.string_in(j, "command") ?? ""
-    if dap.flag_in(j, "success") == .Some(true) { "$command ${wasm.written(body)}" } else { "$command refused: ${dap.string_in(j, "message") ?? ""}" }
+    let command = wasm.string_in(j, "command") ?? ""
+    if wasm.flag_in(j, "success") == .Some(true) { "$command ${wasm.written(body)}" } else { "$command refused: ${wasm.string_in(j, "message") ?? ""}" }
 }
 
 /// What the adapter says to `requests`, each a command and its arguments, one message on a line.

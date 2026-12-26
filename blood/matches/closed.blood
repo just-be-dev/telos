@@ -29,7 +29,7 @@ fn checked(text: str) -> Checked {
         }
     }
     if out.status is .Verified {
-        match move (try embed.Program.from_checked(check.compile(v.program, v.report))) {
+        match move (try embed.Program.from_checked(check.compile(v.elaborated(), v.report))) {
             .Ok(p) => out.program = .Some(move p)
             .Err(e) => out.refused = e.message()
         }

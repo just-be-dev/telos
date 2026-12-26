@@ -1,37 +1,15 @@
 namespace lifetimes
 
-struct Checked {
-    codes: Vec<str>
-    text: str
-    program: Option<embed.Program>
-}
-
-/// What the checker says of a program, and the program ready to run if it's verified.
-fn checked(text: str) -> Checked {
-    let out = Checked { codes: [], text: "", program: .None }
-    let made = try core.Source.new("t", text.clone())
-    let .Ok(source) = made else { return out }
-    let parsed = try syntax.parse(source)
-    if parsed is .Err(d) { out.codes.push("syntax"); out.text = d.render(source) }
-    let .Ok(program) = parsed else { return out }
-    let v = check.verify(program)
-    for d in v.report.diagnostics { if d.severity is .Error | .Incomplete { out.codes.push(d.code.clone()); out.text.push("${d.render(source)}; ") } }
-    if v.report.status is .Verified {
-        match move (try embed.Program.from_checked(check.compile(v.elaborated(), v.report))) { .Ok(p) => out.program = .Some(move p), .Err(e) => out.text = e.message() }
-    }
-    out
-}
-
 /// What is wrong with how Telos treats this way out, or "".
 fn judge(l: Language, w: Way) -> str {
     let .Some(text) = written(l, w) else { return "" }
     let want = meaning(l, w)
-    let got = checked(text)
-    for code in got.codes { if code != "capture" && code != "affine" { return "unexpected: ${got.text}\n$text" } }
+    let got = matches.checked(text)
+    if got.status is .Incomplete || got.errors.any({ e => e.0 != "capture" && e.0 != "affine" }) { return "unexpected: ${got.text}\n$text" }
     let ran = "refused"
     if got.program is .Some(p) { ran = match (try p.call("main", [])) { .Ok(r) => r.display(), .Err(e) => "stopped: ${e.message()}" } }
     if want.refuse != "" { return if ran == "refused" { "" } else { "unsound: verified, but ${want.refuse}: $ran" } }
-    if ran == "refused" { return if may_refuse(l, w) { "" } else { "strict: ${got.text}" } }
+    if ran == "refused" { return if may_refuse(l, w) { "" } else { "strict: ${got.text}${got.refused}" } }
     if ran != "${want.gives}" { return "runtime: gives $ran, not ${want.gives}\n$text" }
     ""
 }
@@ -53,14 +31,6 @@ impl verify.Model<Way, (u64, bool)> for Ways {
     }
 }
 
-fn found<A>(p: verify.Proof<A>) -> str {
-    match p {
-        .Violated { id, detail, .. } => match (try std.text.split_once(detail, "trace: ")) { .Ok(s) => s.after.clone(), .Err(_) => id.text() }
-        .Unknown { detail, .. } => "nothing was tried: $detail"
-        _ => ""
-    }
-}
-
 /// Every way with up to one step out of the scope named `source`, by every other sink from `half` on. `counts`: how many have to be refused, have to run, may do
 /// either, and can't be written.
 fn every(source: str, half: u64, counts: str) needs { std.test.Asserts } {
@@ -68,7 +38,7 @@ fn every(source: str, half: u64, counts: str) needs { std.test.Asserts } {
     let at = l.sources.len()
     for i in 0..l.sources.len() { if l.sources[i].name == source { at = i } }
     let g = verify.spec<Ways, Way, (u64, bool)>(Ways { l: l.clone(), source: at, half }).try_explore(verify.ExploreOptions { name: "lifetimes" })
-    assert found(g.verdict) == ""
+    assert matches.found(g.verdict) == ""
     assert g.verdict is .Proved(_)
     assert g.space.states_len() == (l.sinks.len() + 1 - half) / 2 * (1 + l.steps.len())
     let refused: u64 = 0
