@@ -1,0 +1,106 @@
+// The program of test/worker-actors.test.ts on the branch `worker-actors`, with the library.
+import http
+import http {Request, Response}
+import std/protocol {Protocol}
+import actor {Actor, At, Desk, Kept, KeptOpen, Letter, after, receive, stop}
+import machine {Machine}
+import rooms {Jobs, jobs, jobs_object as jobs_letter}
+
+error Taken(by: String)
+
+effect Holding =
+    | Hold(who: String) -> Result<(), Taken>
+    | Free -> ()
+    | Holder -> String
+
+type Hold = Open | Held(by: String)
+
+impl<A> Machine<Holding, A, Hold> {
+    start => Open
+    step(state, request) => match (state, request) {
+        (Open, Holding.Hold(who)) => (Held(who), Ok(()))
+        (Held(by), Holding.Hold(_)) => (state, Err(Taken(by)))
+        (_, Holding.Free) => (Open, ())
+        (Open, Holding.Holder) => (state, "nobody")
+        (Held(by), Holding.Holder) => (state, by)
+    }
+}
+
+effect Seat =
+    | Hold(who: String) -> Result<(), Taken>
+    | Holder -> String
+    | Times -> Int
+    | Lapse
+    | Forget
+    | Break -> Int
+
+type Kept_seat = { hold: Hold, times: Int }
+
+impl<A> Actor<Seat, A, Kept_seat> requires Desk {
+    start => { hold: Machine<Holding, ()>.start, times: 0 }
+    step(seat, request) => match request {
+        Seat.Hold(who) => {
+            let (hold, held) = Machine.step(seat.hold, Effect<Holding>.Hold(who))
+            held == Ok(()) ? {
+                after(1, Effect<Seat>.Lapse)
+                ({ hold, times: seat.times + 1 }, held)
+            } ?? (seat, held)
+        }
+        Seat.Holder => {
+            let (_, holder) = Machine.step(seat.hold, Effect<Holding>.Holder)
+            (seat, holder)
+        }
+        Seat.Times => (seat, seat.times)
+        Seat.Lapse => {
+            let (hold, _) = Machine.step(seat.hold, Effect<Holding>.Free)
+            ({ ..seat, hold }, ())
+        }
+        Seat.Forget => (seat, stop())
+        Seat.Break => {
+            let empty = { hold: Open, times: 0 }
+            (empty, 1 / empty.times)
+        }
+    }
+}
+
+fn seat(id: String) {
+    At<Seat>("Seat", id)
+}
+
+fn seat_object(letter: Letter) {
+    receive(Protocol<Seat>.request, letter) given Kept<Seat>
+}
+
+fn jobs_object(letter: Letter) {
+    jobs_letter(letter)
+}
+
+fn fetch(request: Request) -> Response {
+    let who = request.body
+    let id = http.find(request.query, "id") ?? "A"
+    match request.path {
+        "/put" => {
+            Jobs.Put(who)
+            http.text("sent")
+        }
+        "/take" => http.text(Jobs.Take)
+        "/hold" => match Seat.Hold(who) {
+            Ok(()) => http.text("held")
+            Err(Taken(by)) => http.text("taken by {by}")
+        }
+        "/holder" => http.text(Seat.Holder)
+        "/held" => {
+            let times = Seat.Times
+            http.text("{times}")
+        }
+        "/forget" => {
+            Seat.Forget
+            http.text("sent")
+        }
+        "/break" => {
+            let half = Seat.Break
+            http.text("{half}")
+        }
+        _ => http.text("up")
+    } given { jobs(), seat(id) }
+}

@@ -1,0 +1,198 @@
+// Runs actors in the program. Each name takes one message at a time, on the task of whoever sent it.
+import actor {Desk, Letter, Places}
+import std/json {Json}
+
+type Key = (String, String)
+
+type Timer = { to: Key, seconds: Int, operation: String, arguments: Json }
+
+// What the tasks share: the saved states, who's busy, and who waits for an answer.
+effect Shelf =
+    | Get(key: Key) -> Json?
+    | Put(key: Key, state: Json?) -> ()
+    | Enter(key: Key, go: Resolver<()>) -> ()
+    | Leave(key: Key) -> ()
+    | Expect(give: Resolver<Json>) -> Int
+    | Give(id: Int, answer: Json) -> Resolution
+    | Forget(id: Int) -> ()
+    | Set(timer: Timer) -> ()
+    | Timers(give: Resolver<Timer>) -> ()
+
+impl Shelves for Shelf {
+    mut kept: List<(Key, Json)> = []
+    mut busy: List<(Key, List<Resolver<()>>)> = []
+    mut expected: List<(Int, Resolver<Json>)> = []
+    mut last = 0
+    mut timers: List<Timer> = []
+    mut ringer: Resolver<Timer>? = None
+    Get(key) => find(kept, key)
+    Put(key, state) => {
+        kept = without(kept, key)
+        match state {
+            Some(state) => {
+                kept = [(key, state), ..kept]
+            }
+            None => ()
+        }
+    }
+    Enter(key, go) => match find(busy, key) {
+        Some(line) => {
+            busy = [(key, [..line, go]), ..without(busy, key)]
+        }
+        None => {
+            busy = [(key, []), ..busy]
+            let _ = go(())
+        }
+    }
+    Leave(key) => {
+        mut line = find(busy, key) ?? []
+        busy = without(busy, key)
+        loop {
+            match line {
+                [go, ..rest] => match go(()) {
+                    Ok(Delivered) => {
+                        busy = [(key, rest), ..busy]
+                        break
+                    }
+                    _ => {
+                        line = rest
+                    }
+                }
+                [] => break
+            }
+        }
+    }
+    Expect(give) => {
+        last += 1
+        expected = [(last, give), ..expected]
+        last
+    }
+    Give(id, answer) => match find(expected, id) {
+        Some(give) => {
+            expected = without(expected, id)
+            match give(answer) {
+                Ok(outcome) => outcome
+                Err(_) => Cancelled
+            }
+        }
+        None => Cancelled
+    }
+    Forget(id) => {
+        expected = without(expected, id)
+    }
+    Set(timer) => match ringer {
+        Some(give) => {
+            ringer = None
+            let _ = give(timer)
+        }
+        None => {
+            timers = [..timers, timer]
+        }
+    }
+    Timers(give) => match timers {
+        [timer, ..rest] => {
+            timers = rest
+            let _ = give(timer)
+        }
+        [] => {
+            ringer = Some(give)
+        }
+    }
+}
+
+fn find<K, V>(pairs: List<(K, V)>, key: K) -> V? {
+    match pairs {
+        [(k, value), ..rest] => k == key ? Some(value) ?? find(rest, key)
+        [] => None
+    }
+}
+
+fn without<K, V>(pairs: List<(K, V)>, key: K) -> List<(K, V)> {
+    match pairs {
+        [(k, value), ..rest] => k == key ? rest ?? [(k, value), ..without(rest, key)]
+        [] => []
+    }
+}
+
+impl DeskOf(key: Key) for Desk requires Shelf {
+    mut stopped = false
+    Load => Shelf.Get(key)
+    Save(state) => stopped ? () ?? Shelf.Put(key, Some(state))
+    Unreadable(reason) => {
+        let reasons: List<Never> = []
+        reasons[0]
+    }
+    Answer(id, answer) => Shelf.Give(id, answer)
+    After(seconds, operation, arguments) => Shelf.Set({ to: key, seconds, operation, arguments })
+    Stop => {
+        stopped = true
+        Shelf.Put(key, None)
+    }
+}
+
+impl InProgram<R>(objects: List<(String, fn(Letter) -> Json? requires { Desk, R })>) for Places requires { R, Shelf } {
+    Call(actor, name, operation, arguments) => match find(objects, actor) {
+        Some(object) => Task.scope(fn {
+            let (answer, give) = Task.Delegate
+            let id = Shelf.Expect(give)
+            let (turn, go) = Task.Delegate
+            let key = (actor, name)
+            let _ = bracket(fn {
+                Shelf.Enter(key, go)
+                turn.Join!
+            }, fn(_) { Shelf.Leave(key) }, fn(_) {
+                match object({ operation, arguments, id }) given DeskOf(key) {
+                    Some(answer) => {
+                        let _ = Shelf.Give(id, answer)
+                    }
+                    None => ()
+                }
+            })
+            answer.Join!
+        })
+        None => Abandoned
+    }
+}
+
+// `objects` are the actors that there are, by the name that `At` has. Timers that are still set when
+// `use` is done are dropped.
+pub fn memory<A, R, U>(
+    objects: List<(String, fn(Letter) -> Json? requires { Desk, R })>,
+    use: fn() -> A requires { Places, U }
+) -> A requires { R, U, Wait } {
+    let done: Result<A, Never> = actor(Shelves, fn {
+        boundary(fn(exit) {
+            Task.scope(fn(tasks) {
+                tasks.Fork(ring)
+                exit(Ok(use()))
+            })
+        }) given InProgram(objects)
+    })
+    match done {
+        Ok(out) => out
+    }
+}
+
+fn ring() requires { Shelf, Places, Wait } {
+    let _ = Task.scope(fn(tasks) {
+        loop {
+            let { to: (actor_name, name), seconds: wait, operation, arguments } = next_timer()
+            tasks.Fork(fn {
+                Wait.Sleep(seconds(wait))
+                let _ = Places.Call(actor_name, name, operation, arguments)
+            })
+        }
+    })
+}
+
+fn next_timer() -> Timer requires Shelf {
+    let next = Task.scope(fn {
+        let (timer, give) = Task.Delegate
+        Shelf.Timers(give)
+        timer.Join!
+    })
+    match next {
+        Ok(timer) => timer
+        Err(Abandoned) => next_timer()
+    }
+}

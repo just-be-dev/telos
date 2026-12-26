@@ -1,0 +1,125 @@
+// The actors of examples/actors.telos on the branch `actors`, written with the library: a chat room for
+// each name, one job queue, and tables that each hold a game. `Room` clears itself too.
+import std/protocol {Protocol}
+import actor {Actor, Answering, At, Desk, Kept, KeptOpen, Letter, Reply, after, answer, receive, stop}
+import machine {Machine, or_stay}
+
+// --- a room for each name
+
+pub effect Room =
+    | Say(who: String, text: String)
+    | History -> List<String>
+    | ClearIn(seconds: Int)
+    | Clear
+    | Close
+
+impl<A> Actor<Room, A, List<String>> requires Desk {
+    start => []
+    step(lines, request) => match request {
+        Room.Say(who, text) => ([..lines, "{who}: {text}"], ())
+        Room.History => (lines, lines)
+        Room.ClearIn(seconds) => (lines, after(seconds, Effect<Room>.Clear))
+        Room.Clear => ([], ())
+        Room.Close => (lines, stop())
+    }
+}
+
+pub fn room(name: String) {
+    At<Room>("Room", name)
+}
+
+pub fn room_object(letter: Letter) {
+    receive(Protocol<Room>.request, letter) given Kept<Room>
+}
+
+// --- a queue that answers when there's a job
+
+pub effect Jobs =
+    | Put(job: String)
+    | Take -> String
+
+type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
+
+impl<A> Answering<Jobs, A, Queue> requires Desk {
+    first => { jobs: [], waiting: [] }
+    take(queue, request, reply) => match request {
+        Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
+        Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
+    }
+}
+
+fn hand_out(queue: Queue) -> Queue requires Desk {
+    match (queue.jobs, queue.waiting) {
+        ([job, ..left], [reply, ..rest]) => match answer(reply, job) {
+            Delivered => hand_out({ jobs: left, waiting: rest })
+            Cancelled => hand_out({ jobs: queue.jobs, waiting: rest })
+        }
+        _ => queue
+    }
+}
+
+pub fn jobs() {
+    At<Jobs>("Jobs", "")
+}
+
+pub fn jobs_object(letter: Letter) {
+    receive(Protocol<Jobs>.request, letter) given KeptOpen<Jobs>(letter.id)
+}
+
+// --- a table that holds a game
+
+pub type Player = X | O
+
+pub error NotYourTurn
+pub error Over(winner: Player)
+
+pub effect Game =
+    | Move(player: Player, taken: Int) -> Result<(), NotYourTurn | Over>
+    | Left -> Int
+
+type Nim =
+    | Playing(turn: Player, left: Int)
+    | Won(by: Player)
+
+impl<A> Machine<Game, A, Nim> {
+    start => Playing(X, 5)
+    step(state, request) => match (state, request) {
+        (Playing(turn, left), Game.Move(player, taken)) => or_stay(state) {
+            player != turn ? NotYourTurn
+            (left <= taken ? Won(turn) ?? Playing(turn == X ? O ?? X, left - taken), ())
+        }
+        (Won(by), Game.Move(_, _)) => (state, Err(Over(by)))
+        (Playing(_, left), Game.Left) => (state, left)
+        (Won(_), Game.Left) => (state, 0)
+    }
+}
+
+pub effect Table =
+    | Play(player: Player, taken: Int) -> Result<(), NotYourTurn | Over>
+    | Left -> Int
+    | Moves -> Int
+
+type Seated = { game: Nim, moves: Int }
+
+impl<A> Actor<Table, A, Seated> {
+    start => { game: Machine<Game, ()>.start, moves: 0 }
+    step(table, request) => match request {
+        Table.Play(player, taken) => {
+            let (game, played) = Machine.step(table.game, Effect<Game>.Move(player, taken))
+            ({ game, moves: played == Ok(()) ? table.moves + 1 ?? table.moves }, played)
+        }
+        Table.Left => {
+            let (_, left) = Machine.step(table.game, Effect<Game>.Left)
+            (table, left)
+        }
+        Table.Moves => (table, table.moves)
+    }
+}
+
+pub fn table(id: String) {
+    At<Table>("Table", id)
+}
+
+pub fn table_object(letter: Letter) {
+    receive(Protocol<Table>.request, letter) given Kept<Table>
+}

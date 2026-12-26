@@ -1,0 +1,54 @@
+import machine {Machine, Run, or_stay}
+
+error BankError
+error NotAuthenticated
+
+effect Bank =
+    | Authenticate(pin: String) -> Result<Int, BankError>
+    | Withdraw(account: Int, amount: Int) -> Result<(Int, Int), BankError>
+
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
+    | Logout -> Unit
+
+type Atm = Locked | Authenticated(account: Int)
+
+impl<A> Machine<ATM, A, Atm> requires Bank {
+    start => Locked
+    step(state, request) => match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+            let account = Bank.Authenticate(pin)!
+            (Authenticated(account), ())
+        }
+        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
+            let receipt = Bank.Withdraw(account, amount)!
+            (state, receipt)
+        }
+        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+        (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
+        (_, ATM.Logout) => (Locked, ())
+    }
+}
+
+fn session() {
+    ATM.Authenticate("1234")!
+    let receipt = ATM.Withdraw(50)!
+    ATM.Logout
+    receipt
+}
+
+fn wrong_pin() {
+    let first = ATM.Authenticate("0000")
+    let second = ATM.Withdraw(50)
+    (first, second)
+}
+
+impl TestBank(pin: String) for Bank {
+    Authenticate(provided) => provided == pin ? 7 ?? BankError
+    Withdraw(account, amount) => (account, amount)
+}
+
+fn main() {
+    (session() given Run<ATM>, wrong_pin() given Run<ATM>) given TestBank("1234")
+}

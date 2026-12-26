@@ -1,0 +1,148 @@
+// Actors as a library: something that keeps a state under a name and takes one message at a time.
+//
+// The messages are the operations of an ordinary effect, `Room`. What each of them does is
+//
+//     impl<A> Actor<Room, A, List<String>> {
+//         start => []
+//         step(lines, request) => match request {
+//             Room.Say(who, text) => ([..lines, "{who}: {text}"], ())
+//             Room.History => (lines, lines)
+//         }
+//     }
+//
+// and two functions join it to this library, one for each side:
+//
+//     fn room(name: String) { At<Room>("Room", name) }
+//     fn room_object(letter: Letter) { receive(Protocol<Room>.request, letter) }
+//
+// Then `Room.History given room("lobby")` asks. `memory([("Room", room_object)], fn { ... })` runs the
+// actors in the program, and a host such as a Durable Object calls `room_object` itself.
+import std/codec {Codec, DecodeError, encode}
+import std/json {Json}
+import std/protocol {perform_encoded}
+import std/remote {Outgoing, described}
+
+// What an actor starts with, and what a message does to its state. `S` is saved after each message.
+pub effect Actor<F, A -> S> =
+    | start -> S
+    | step(state: S, request: Effect<F, A>) -> (S, A)
+
+// The same for an actor that can answer later: `None` for now, and `answer(reply, ..)` when it can.
+pub effect Answering<F, A -> S> =
+    | first -> S
+    | take(state: S, request: Effect<F, A>, reply: Reply<A>) -> (S, A?)
+
+// Who waits for an answer. It's data, so it can be in the state.
+pub type Reply<A> = Reply(Int)
+
+pub type Letter = { operation: String, arguments: Json, id: Int }
+
+// What an actor asks of whoever runs it, during a message.
+pub effect Desk =
+    | Load -> Json?
+    | Save(state: Json) -> ()
+    | Unreadable(reason: String) -> Never
+    | Answer(id: Int, answer: Json) -> Resolution
+    | After(seconds: Int, operation: String, arguments: Json) -> ()
+    | Stop -> ()
+
+// What a caller asks: the answer of a message to `name`, or `Abandoned` when none can come.
+pub effect Places =
+    | Call(actor: String, name: String, operation: String, arguments: Json) -> Result<Json, Abandoned>
+
+// --- the caller's side
+
+// Answers `F` with the actor `name`. If no answer can come, the caller stops too.
+pub impl At<F>(actor: String, name: String) for F requires Places {
+    [k](args) => {
+        let (operation, arguments) = described(Effect<F>.[k](args))
+        answered(actor, name, operation, arguments)
+    }
+}
+
+fn answered<A>(actor: String, name: String, operation: String, arguments: Json) -> A requires { Places, codec: Codec<A> } {
+    match Places.Call(actor, name, operation, arguments) {
+        Ok(answer) => match codec.decode(answer) {
+            Ok(answer) => answer
+            Err(_) => none()
+        }
+        Err(Abandoned) => none()
+    }
+}
+
+// There's no way to stop with a message of our own.
+fn none<A>() -> A {
+    let answers: List<A> = []
+    answers[0]
+}
+
+// --- the actor's side
+
+// Does one message with what is kept, and keeps the next state.
+pub impl Kept<F> for F requires Desk {
+    [k](args) => {
+        let state = kept_or(fn { Actor<F, ()>.start })
+        let (next, answer) = Actor.step(state, Effect<F>.[k](args))
+        keep(next)
+        answer
+    }
+}
+
+// The same for an `Answering` actor. A message that isn't answered yet ends here, without an answer.
+pub impl KeptOpen<F>(id: Int) for F requires Desk {
+    [k](args), resume => {
+        let state = kept_or(fn { Answering<F, ()>.first })
+        let (next, answer) = Answering.take(state, Effect<F>.[k](args), Reply(id))
+        keep(next)
+        match answer {
+            Some(answer) => resume(answer)
+            None => None
+        }
+    }
+    return(answer) => answer
+}
+
+fn kept_or<S, R>(first: fn() -> S requires R) -> S requires { R, Desk, codec: Codec<S> } {
+    match Desk.Load {
+        Some(kept) => match codec.decode(kept) {
+            Ok(state) => state
+            Err(DecodeError(reason)) => Desk.Unreadable(reason)
+        }
+        None => first()
+    }
+}
+
+fn keep<S>(state: S) requires { Desk, codec: Codec<S> } {
+    Desk.Save(codec.encode(state))
+}
+
+// One message for an actor, in the way it travels. `None` when the answer comes later.
+pub fn receive<F, R>(
+    decode: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
+    letter: Letter
+) {
+    match decode(letter.operation, letter.arguments) {
+        Ok(message) => Some(perform_encoded(message))
+        Err(DecodeError(reason)) => Desk.Unreadable(reason)
+    }
+}
+
+// --- for an actor's steps
+
+// Gives the answer that a message still waits for. `Cancelled` when nobody waits for it any more.
+pub fn answer<A>(reply: Reply<A>, value: A) -> Resolution requires { Desk, codec: Codec<A> } {
+    match reply {
+        Reply(id) => Desk.Answer(id, codec.encode(value))
+    }
+}
+
+// Sends the actor `message` in `seconds` seconds. The same message again replaces the first.
+pub fn after<F>(seconds: Int, message: Effect<F>) requires { Desk, outgoing: Outgoing<F> } {
+    let (operation, arguments) = outgoing.pack(message)
+    Desk.After(seconds, operation, arguments)
+}
+
+// Ends the actor after this message and forgets its state.
+pub fn stop() requires Desk {
+    Desk.Stop
+}

@@ -1,0 +1,463 @@
+// Checkers (American / English draughts) for two players at one terminal.
+//
+// Only text crosses the terminal boundary, a line at a time without its ending.
+// None means end of input.
+
+import machine {Machine, Run, or_stay}
+
+effect Terminal =
+    | ReadLine -> String?
+    | Write(text: String) -> Unit
+
+fn say(text: String) -> Unit requires Terminal {
+    Terminal.Write("{text}\n")
+}
+
+// Black starts at the top and moves toward row 1; White moves toward row 8.
+// Files a..h are columns 1..8. Dark squares have even row + column.
+type Player = Black | White
+type Piece = Man(Player) | King(Player)
+type Square = { row: Int, col: Int }
+
+// A board is an immutable snapshot. Only the game machine can commit a move.
+// Rows and columns count from 1 here and lists index from 0, so the two
+// functions below convert at that boundary.
+type Board = List<List<Piece?>>
+
+fn empty_board() -> Board {
+    List.filled(8, List.filled(8, None))
+}
+
+fn cell(board: Board, square: Square) -> Piece? {
+    on_board(square) ? board[square.row - 1][square.col - 1] ?? None
+}
+
+fn put(board: Board, square: Square, piece: Piece?) -> Board {
+    let { row, col } = square
+    on_board(square) == false || (row + col) % 2 != 0 ? return board
+    mut next = board
+    next[row - 1][col - 1] = piece
+    next
+}
+
+// --- pure helpers ------------------------------------------------------------
+
+fn abs(n: Int) -> Int {
+    n < 0 ? 0 - n ?? n
+}
+
+fn unit_step(d: Int) -> Int {
+    d > 0 ? 1 ?? -1
+}
+
+fn opponent(player: Player) -> Player {
+    match player {
+        Black => White
+        White => Black
+    }
+}
+
+fn on_board(square: Square) -> Bool {
+    match square {
+        { row: 1..8, col: 1..8 } => true
+        _ => false
+    }
+}
+
+fn owned_piece(board: Board, player: Player, square: Square) -> Piece? {
+    match cell(board, square) {
+        Some(Man(owner) | King(owner)) as cell ?> owner == player => cell
+        _ => None
+    }
+}
+
+fn may_go(piece: Piece, dr: Int) -> Bool {
+    match piece {
+        Man(Black) => dr < 0
+        Man(White) => dr > 0
+        King(_) => true
+    }
+}
+
+fn crown_row(player: Player) -> Int {
+    match player {
+        Black => 1
+        White => 8
+    }
+}
+
+fn starting_piece(row: Int) -> Piece? {
+    match row {
+        1..3 => Man(.White)
+        6..8 => Man(.Black)
+        _ => None
+    }
+}
+
+// --- opening position ----------------------------------------------------------
+
+// Odd rows start at file a, even rows at file b.
+fn first_dark(row: Int) -> Int {
+    2 - row % 2
+}
+
+fn new_board() -> Board {
+    mut board = empty_board()
+    for row in 1..8 {
+        let piece = starting_piece(row)
+        for col in Range.by(first_dark(row)..8, 2) {
+            board = put(board, { row, col }, piece)
+        }
+    }
+    board
+}
+
+// --- searching the dark squares -----------------------------------------------
+
+type Search = AnyMove | JumpsOnly
+
+// Generate diagonal candidates, then use the same path checks as a typed move.
+fn can_move_from(board: Board, player: Player, from: Square, search: Search) -> Bool {
+    owned_piece(board, player, from) == None ? return false
+    let distances = search == .JumpsOnly ? [2] ?? [1, 2]
+    for dr in [1, -1] {
+        for dc in [1, -1] {
+            for distance in distances {
+                let to = { row: from.row + distance * dr, col: from.col + distance * dc }
+                on_board(to) == false ? continue
+                match check_path(board, player, from, to) {
+                    Ok(_) => return true
+                    Err(_) => ()
+                }
+            }
+        }
+    }
+    false
+}
+
+fn can_move(board: Board, player: Player, search: Search) -> Bool {
+    for row in 1..8 {
+        for col in Range.by(first_dark(row)..8, 2) {
+            can_move_from(board, player, { row, col }, search) ? return true
+        }
+    }
+    false
+}
+
+// --- rules for one typed move --------------------------------------------------
+
+error IllegalMove(reason: String)
+
+fn check_squares(from: Square, to: Square) -> Result<Unit, IllegalMove> {
+    on_board(from) == false || on_board(to) == false ? IllegalMove("That square is off the board.") ?? ()
+}
+
+// Both live states check the same path. Only the turn decides whether a step is allowed.
+type Path = Step | Jump(captured: Square)
+
+fn check_path(board: Board, player: Player, from: Square, to: Square) -> Result<Path, IllegalMove> {
+    let piece = owned_piece(board, player, from) ?? IllegalMove("You have no piece on that square.")
+    let dr = to.row - from.row
+    let dc = to.col - from.col
+    dr == 0 || abs(dr) != abs(dc) || abs(dr) > 2 ? {
+        IllegalMove("Move diagonally: one square, or two to jump.")
+    }
+    may_go(piece, dr) == false ? {
+        IllegalMove("Only kings move backward.")
+    }
+    cell(board, to) != None ? {
+        IllegalMove("That square is occupied.")
+    }
+    abs(dr) == 1 ? return Step
+    let captured = { row: from.row + unit_step(dr), col: from.col + unit_step(dc) }
+    owned_piece(board, opponent(player), captured) == None ? {
+        IllegalMove("You can only jump over an opponent's piece.")
+    }
+    Jump(captured)
+}
+
+type EndReason = NoLegalMoves | Resignation
+type Outcome = Won(winner: Player, reason: EndReason)
+type MoveResult = Moved | Crowned
+
+type TurnState =
+    | Choosing(player: Player)
+    | Jumping(player: Player, forced: Square)
+    | Over(outcome: Outcome)
+
+fn start_turn(board: Board, player: Player) -> TurnState {
+    can_move(board, player, .AnyMove) ? return .Choosing(player)
+    .Over(.Won(opponent(player), .NoLegalMoves))
+}
+
+// The machine's state: whose turn it is, and the board.
+type Position = (TurnState, Board)
+
+fn apply_move(board: Board, player: Player, from: Square, to: Square, path: Path) -> (Position, MoveResult) {
+    let piece = cell(board, from)
+    let crowned = piece == Some(Man(player)) && to.row == crown_row(player)
+    let cleared = put(board, from, None)
+    let landed = put(cleared, to, crowned ? Some(King(player)) ?? piece)
+    let next = match path {
+        Step => landed
+        Jump(captured) => {
+            let after = put(landed, captured, None)
+            // Crowning ends the turn even if the new king could jump again.
+            crowned == false && can_move_from(after, player, to, .JumpsOnly) ? {
+                return ((Jumping(player, to), after), Moved)
+            }
+            after
+        }
+    }
+    ((start_turn(next, opponent(player)), next), crowned ? Crowned ?? Moved)
+}
+
+// --- the turn machine (spec §6.5.1) ---------------------------------------------
+
+error GameOver
+
+effect Game =
+    | Move(from: Square, to: Square) -> Result<MoveResult, IllegalMove | GameOver>
+    | Resign -> Unit
+    | Turn -> TurnState
+    | Snapshot -> Board
+
+// The library can't take the settings of `Checkers(first, opening)`, so an effect gives them.
+effect Setup =
+    | First -> Player
+    | Opening -> Board
+
+impl Table(first: Player, opening: Board) for Setup {
+    First => first
+    Opening => opening
+}
+
+impl<A> Machine<Game, A, Position> requires Setup {
+    start => (start_turn(Setup.Opening, Setup.First), Setup.Opening)
+    step(state, request) => match (state, request) {
+        ((Choosing(player), board), Game.Move(from, to)) => or_stay(state) {
+            check_squares(from, to)!
+            let path = check_path(board, player, from, to)!
+            path == Step && can_move(board, player, .JumpsOnly) ? {
+                IllegalMove("A jump is available, and jumping is mandatory.")
+            }
+            apply_move(board, player, from, to, path)
+        }
+        ((Jumping(player, forced), board), Game.Move(from, to)) => or_stay(state) {
+            check_squares(from, to)!
+            from != forced ? {
+                IllegalMove("You must keep jumping with the piece that just jumped.")
+            }
+            match check_path(board, player, from, to)! {
+                Step => IllegalMove("You must jump again with this piece.")
+                Jump(_) as path => apply_move(board, player, from, to, path)
+            }
+        }
+        ((Over(_), _), Game.Move(_, _)) => (state, Err(GameOver))
+        ((Choosing(player) | Jumping(player, _), board), Game.Resign) => {
+            ((Over(Won(opponent(player), Resignation)), board), ())
+        }
+        ((Over(_), _), Game.Resign) => (state, ())
+        ((turn, _), Game.Turn) => (state, turn)
+        ((_, board), Game.Snapshot) => (state, board)
+    }
+}
+
+// --- drawing the board and prompt --------------------------------------------
+
+fn symbol(cell: Piece?) -> String {
+    match cell {
+        Some(Man(Black)) => "b"
+        Some(King(Black)) => "B"
+        Some(Man(White)) => "w"
+        Some(King(White)) => "W"
+        None => "."
+    }
+}
+
+fn render(board: Board) -> String {
+    let files = "   a b c d e f g h"
+    mut text = files
+    for row in reversed(1..8) {
+        text = "{text}\n{row} "
+        for col in 1..8 {
+            let mark = (row + col) % 2 == 0 ? symbol(cell(board, { row, col })) ?? " "
+            text = "{text} {mark}"
+        }
+        text = "{text}  {row}"
+    }
+    "{text}\n{files}"
+}
+
+fn show() -> Unit requires { Game, Terminal } {
+    let text = render(Game.Snapshot)
+    say("\n{text}")
+}
+
+fn prompt(turn: TurnState) -> String {
+    match turn {
+        Choosing(Black) => "Black to move (? help, q quit): "
+        Choosing(White) => "White to move (? help, q quit): "
+        Jumping(player, { row, col }) => {
+            let name = player == Black ? "Black" ?? "White"
+            let file = ["a", "b", "c", "d", "e", "f", "g", "h"][col - 1]
+            "{name}, jump again from {file}{row}: "
+        }
+        Over(_) => ""
+    }
+}
+
+// --- reading commands ---------------------------------------------------------
+
+type Command =
+    | Quit
+    | Help
+    | Unreadable
+    | ExpectedJump
+    | Move(Square, Square)
+
+fn file(ch: String) -> Int {
+    match ch {
+        "a" | "A" => 1
+        "b" | "B" => 2
+        "c" | "C" => 3
+        "d" | "D" => 4
+        "e" | "E" => 5
+        "f" | "F" => 6
+        "g" | "G" => 7
+        "h" | "H" => 8
+        _ => 0
+    }
+}
+
+fn rank(ch: String) -> Int {
+    match ch {
+        "1" => 1
+        "2" => 2
+        "3" => 3
+        "4" => 4
+        "5" => 5
+        "6" => 6
+        "7" => 7
+        "8" => 8
+        _ => 0
+    }
+}
+
+type Notation = EitherMove | CaptureOnly
+
+// Keep only the part of the command seen so far. In particular, "h" may
+// mean help, start "help", or name a file as in "h6-g5".
+type Reading =
+    | Start
+    | Prefix(String)
+    | FirstFile(Int)
+    | From(Square)
+    | Separated(Square, Notation)
+    | ToFile(Square, Notation, Int)
+    | Complete(Command)
+
+fn finish(state: Reading) -> Command {
+    match state {
+        Complete(command) => command
+        FirstFile(8) => Help
+        Prefix("q") => Quit
+        _ => Unreadable
+    }
+}
+
+fn parse(line: String) -> Command {
+    mut state = Start
+    for ch in String.scalars(line) {
+        let col = file(ch)
+        let row = rank(ch)
+        state = match (state, ch) {
+            (Start, " " | "\t") => Start
+            (Start, "?") => Complete(Help)
+            (Start, "q" | "Q") => Prefix("q")
+            (Prefix("q"), "u" | "U") => Prefix("qu")
+            (Prefix("qu"), "i" | "I") => Prefix("qui")
+            (Prefix("qui"), "t" | "T") => Complete(Quit)
+            (FirstFile(8), "e" | "E") => Prefix("he")
+            (Prefix("he"), "l" | "L") => Prefix("hel")
+            (Prefix("hel"), "p" | "P") => Complete(Help)
+
+            (From(_) | Separated(_, _), " " | "\t") => state
+            (_, " " | "\t") => Complete(finish(state))
+
+            (Start, _) ?> col != 0 => FirstFile(col)
+            (FirstFile(from_col), _) ?> row != 0 => From({ row, col: from_col })
+            (From(from), "-") => Separated(from, .EitherMove)
+            (From(from), "x" | "X") => Separated(from, .CaptureOnly)
+            (From(from), _) ?> col != 0 => ToFile(from, .EitherMove, col)
+            (Separated(from, notation), _) ?> col != 0 => ToFile(from, notation, col)
+            (ToFile(from, notation, dest), _) ?> row != 0 => {
+                let to = { row, col: dest }
+                let jump = abs(to.row - from.row) == 2 && abs(to.col - from.col) == 2
+                notation == .CaptureOnly && jump == false ? return ExpectedJump
+                Complete(.Move(from, to))
+            }
+            _ => return Unreadable
+        }
+    }
+    finish(state)
+}
+
+// --- game flow ----------------------------------------------------------------
+
+fn message(outcome: Outcome) -> String {
+    match outcome {
+        Won(Black, NoLegalMoves) => "White has no legal moves. Black wins!"
+        Won(White, NoLegalMoves) => "Black has no legal moves. White wins!"
+        Won(Black, Resignation) => "White quits. Black wins."
+        Won(White, Resignation) => "Black quits. White wins."
+    }
+}
+
+fn help() -> Unit requires Terminal {
+    say("Type a move as two squares, file then rank: f6-e5 (also f6 e5 or f6e5).")
+    say("Use x only for a jump, e.g. e5xc3. Enter one jump at a time.")
+    say("Black (b) moves down, White (w) moves up; kings (B, W) move both ways.")
+    say("Jumping is mandatory. After a jump, keep jumping with the same piece while you can.")
+    say("Reaching the far row crowns a man and ends the turn. No legal moves loses. q quits.")
+}
+
+fn step(turn: TurnState) -> Unit requires { Terminal, Game } {
+    Terminal.Write(prompt(turn))
+    let line = Terminal.ReadLine ?? {
+        say("")
+        return Game.Resign
+    }
+    match parse(line) {
+        Quit => Game.Resign
+        Help => help()
+        ExpectedJump => say("Use x only for a jump of two diagonal squares.")
+        Unreadable => say("Could not read that. Type a move like f6-e5, ? for help, or q to quit.")
+        Move(from, to) => match Game.Move(from, to) {
+            Ok(result) => {
+                say("Crowned! That piece is now a king.") ?> result == .Crowned
+                show()
+            }
+            Err(IllegalMove(reason)) => say(reason)
+            Err(GameOver) => say("The game is over.")
+        }
+    }
+}
+
+fn play_game() -> Outcome requires { Game, Terminal } {
+    show()
+    loop {
+        match Game.Turn {
+            Over(outcome) => {
+                say(message(outcome))
+                break outcome
+            }
+            turn => step(turn)
+        }
+    }
+}
+
+fn play() -> Outcome requires Terminal {
+    say("Checkers: Black moves first. Type ? for help.")
+    play_game() given { Run<Game>, Table(Black, new_board()) }
+}

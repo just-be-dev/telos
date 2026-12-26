@@ -1,0 +1,28 @@
+// A machine as a library: one state value, and what each request to `F` does to it.
+//
+//     impl<A> Machine<ATM, A, Atm> {
+//         start => Locked
+//         step(state, request) => match (state, request) { ... }
+//     }
+//
+// `session() given Run<ATM>` runs it.
+pub effect Machine<F, A -> S> =
+    | start -> S
+    | step(state: S, request: Effect<F, A>) -> (S, A)
+
+pub impl Run<F> for F {
+    mut state = Machine<F, ()>.start
+    [k](args) => {
+        let (next, answer) = Machine.step(state, Effect<F>.[k](args))
+        state = next
+        answer
+    }
+}
+
+// The next state and the answer of `clause`, or the old state if it fails.
+pub fn or_stay(state, clause) {
+    match clause() {
+        Ok((next, answer)) => (next, Ok(answer))
+        Err(e) => (state, Err(e))
+    }
+}
