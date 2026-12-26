@@ -1,0 +1,18 @@
+error Gone(id: Int)
+error Slow
+
+fn unless_slow<A, E>(r: Result<A, Slow | E>, other: A) -> Result<A, E> {
+    match r {
+        Ok(value) => value
+        Err(Slow) => other
+        Err(err) => err
+    }
+}
+
+fn read(id: Int) -> Result<Int, Gone | Slow> {
+    Gone(id)
+}
+
+fn patient(id: Int) -> Result<Int, Slow> {
+    unless_slow(read(id), 7)
+}

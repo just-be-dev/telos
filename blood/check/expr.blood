@@ -738,7 +738,7 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
         if c.store.incomparable(l) is .Some(bad) { c.error(NOT_COMPARABLE, "${c.fmt(bad)} values cannot be compared with $sym", at) } else {
             c.store.require_comparable(l)
             if c.store.contains_var(l) { c.deferred_compare.push(DeferredCompare { ty: l.clone(), at }) }
-            if c.store.contains_var(l) || !c.store.own_equal.is_empty() { c.operator_site(EQUAL, l, at) }
+            if c.store.contains_var(l) || c.store.generic_errors(l) || !c.store.own_equal.is_empty() { c.operator_site(EQUAL, l, at) }
         }
         return .Bool
     }
@@ -1057,7 +1057,7 @@ fn Checker.from_callers(c: Checker, row: u64) -> bool {
             _ => {}
         }
     }
-    rows.contains(c.store.find_row(row))
+    c.store.row_reached(move rows, row)
 }
 
 /// `open`: the family of the label arms is the caller's (`Checker.open_row`).

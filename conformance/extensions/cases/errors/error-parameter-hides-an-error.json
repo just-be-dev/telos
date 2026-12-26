@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An error passed for a set with a parameter is one of the parameter's",
+  "source": "error-parameter-hides-an-error.telos",
+  "tier": "normative",
+  "spec": ["§5", "§8.1"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "undeclared-error",
+        "severity": "error",
+        "loc": {
+          "line": 16,
+          "col": 42
+        },
+        "message": "patient returns: Gone is not in the declared error set Slow (expected Result<Int, Slow>, found Result<Int, Gone>)"
+      }
+    ]
+  },
+  "runs": []
+}

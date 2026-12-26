@@ -120,6 +120,7 @@ fn Store.by_evidence(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> 
 
 fn Store.errors_by_evidence(s: Store, row: u64, generic: Set<u64>, mut seen: Set<str>) -> bool {
     for name in s.row_names(row) {
+        if is_error_param(name) { return true }
         if !seen.insert("error $name") { continue }
         if s.any_by_evidence(s.error_fields(name), generic, mut seen) { return true }
     }

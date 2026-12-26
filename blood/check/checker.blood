@@ -374,6 +374,8 @@ struct Checker {
     // --- implementation selection (canonical.blood, evidence.blood) ---
     /// The effect parameters among the written type parameters (kinds.blood).
     kind_params: Set<core.Span>
+    /// The error parameters among them.
+    error_kinds: Set<core.Span>
     /// The slots `Owner#index` that take an effect.
     interfaces: Set<str>
     effect_vars: Set<u64>
@@ -467,7 +469,7 @@ fn Checker.new() -> Checker {
     Checker {
         store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
         widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
-        kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
+        kind_params: Set.new(), error_kinds: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), generic: Set.new()

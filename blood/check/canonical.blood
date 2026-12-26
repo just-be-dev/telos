@@ -174,7 +174,7 @@ fn Checker.any_flexible(c: Checker, items: Vec<Ty>) -> bool {
 fn Checker.known_type(c: Checker, t: Ty) -> bool {
     let vars: Set<u64> = Set.new()
     c.store.free_vars(t, mut vars)
-    vars.is_empty() && !c.store.has_unknown(t)
+    vars.is_empty() && !c.store.has_unknown(t) && !c.store.generic_errors(t)
 }
 
 /// Unify the pairs if all of them can be; otherwise change nothing.

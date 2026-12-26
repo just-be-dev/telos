@@ -3087,6 +3087,46 @@ check: rejected
   f: fn() -> ?unchecked
 signatures 7d700c377434
 format same
+=== conformance/extensions/cases/errors/error-parameter-hides-an-error.telos
+parse 3fd0cb4881bf c2641139c3f0
+check: rejected
+:16:42: error[undeclared-error]: patient returns: Gone is not in the declared error set Slow (expected Result<Int, Slow>, found Result<Int, Gone>)
+  patient: fn(Int) -> Result<Int, Slow>
+  read: fn(Int) -> Result<Int, Gone | Slow>
+  unless_slow: fn(Result<'a, Slow | E>, 'a) -> Result<'a, E>
+signatures ce07a59fbba7
+format same
+=== conformance/extensions/cases/errors/error-parameters.telos
+parse 434c4deb6608 015979f1c8e7
+check: verified
+  both: fn(Int) -> Result<(Int, Int), Gone | Slow>
+  patient: fn(Int) -> Result<Int, Gone>
+  read: fn(Int) -> Result<Int, Gone | Slow>
+  twice: fn(fn() -> Result<'a, E>) -> Result<('a, 'a), E>
+  unless_slow: fn(Result<'a, Slow | E>, 'a) -> Result<'a, E>
+signatures c69dd9fa67f0
+format same
+artifact v5 1629 ccb52a1c5e98
+contract bd951bdb6f11
+bindings 5d1b733e9c52 dfded617ef32 2659d9306c7e
+> {"call":"both","args":[{"int":"3"}]}
+< {"ok":{"tuple":[{"int":"3"},{"int":"3"}]}} Ok((3, 3))
+> {"call":"both","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Gone"}}} Err(Gone(0))
+> {"call":"both","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Slow"}}} Err(Slow)
+> {"call":"patient","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"patient","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Gone"}}} Err(Gone(0))
+> {"call":"patient","args":[{"int":"1"}]}
+< {"ok":{"int":"7"}} Ok(7)
+> {"call":"read","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"read","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[{"int":"0"}],"name":"Gone"}}} Err(Gone(0))
+> {"call":"read","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Slow"}}} Err(Slow)
 === conformance/extensions/cases/errors/named-sets.telos
 parse a553a3b52e38 7bbbfca9a9c8
 check: verified

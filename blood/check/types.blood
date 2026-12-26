@@ -95,6 +95,17 @@ struct RowSlot {
     fixed: bool
     level: u32
     comparable: bool
+    /// Where the errors that this row gets go too, now and later.
+    into: Vec<RowEdge>
+    /// Written where a function only gives results to its callers.
+    output: bool
+}
+
+/// Whatever a row gets, `to` gets as well, unless it is one of `except`. So `to` can't be generalized while the row isn't:
+/// its level is at most that of the row.
+struct RowEdge {
+    to: u64
+    except: Vec<str>
 }
 
 /// A generalized type: variables deeper than `level` are copied on each use.
@@ -113,7 +124,11 @@ struct Maps {
     tmap: Map<u64, Ty>
     rmap: Map<u64, u64>
     qmap: Map<u64, u64>
+    /// What this use has for each error parameter.
+    emap: Map<str, u64>
 }
+
+fn Maps.new() -> Maps { Maps { tmap: Map.new(), rmap: Map.new(), qmap: Map.new(), emap: Map.new() } }
 
 /// One alternative of a tagged union: its identity and its payload.
 pub struct Alt {
@@ -144,6 +159,8 @@ pub linear struct Trial {
 pub struct Store {
     vars: undo.Table<VarSlot>
     rows: undo.Table<RowSlot>
+    /// How many error parameters there are.
+    error_params: u64
     pub reqs: Reqs
     pub level: u32
     equations: Vec<Equation>
@@ -161,7 +178,7 @@ pub struct Store {
 }
 
 pub fn Store.new() -> Store {
-    Store { vars: undo.Table.new(), rows: undo.Table.new(), reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new(), own_equal: Set.new(), resumes_unseen: Set.new() }
+    Store { vars: undo.Table.new(), rows: undo.Table.new(), error_params: 0, reqs: Reqs.new(), level: 0, equations: [], refining: false, unions: Map.new(), errors: Map.new(), includes: Map.new(), own_equal: Set.new(), resumes_unseen: Set.new() }
 }
 
 /// Try something: what follows changes the store until the trial ends.
@@ -187,7 +204,23 @@ pub fn Store.keep(mut s: Store, move t: Trial) {
 /// An implementation without a name a program can write.
 fn anonymous(name: str) -> bool { name.is_empty() || name.starts_with("impl ") }
 
-fn row_text(names: Vec<str>) -> str { if names.is_empty() { "Never" } else { std.text.join(names, " | ") } }
+fn row_text(names: Vec<str>) -> str {
+    if names.is_empty() { return "Never" }
+    let shown = [n.clone() for n in names if !is_error_param(n)]
+    for n in names { if is_error_param(n) { shown.push(error_name(n)) } }
+    std.text.join(shown, " | ")
+}
+
+/// In an error row a type parameter `E` stands for the errors its callers choose. Its body can't look inside, so there it is
+/// one more error, `#param:E:4`, that only `E` has.
+fn is_error_param(name: str) -> bool { name.starts_with(PARAM_SLOT) }
+
+/// An error or error parameter as the program writes it.
+fn error_name(name: str) -> str {
+    if !is_error_param(name) { return name.clone() }
+    let rest = name[PARAM_SLOT.len()..name.len()]
+    rest[0..rest.find(":") ?? rest.len()].clone()
+}
 
 /// Whether effect `outer` includes `inner`.
 pub fn Store.has_included(s: Store, outer: str, inner: str) -> bool {
@@ -287,8 +320,38 @@ pub fn Store.pure_fn(mut s: Store, move params: Vec<Ty>, move ret: Ty) -> Ty {
 
 pub fn Store.row(mut s: Store, names: Vec<str>, fixed: bool) -> u64 {
     let level = s.level
-    s.rows.push(RowSlot { link: .None, names: names_of(names), fixed, level, comparable: false })
+    s.rows.push(RowSlot { link: .None, names: names_of(names), fixed, level, comparable: false, into: [], output: false })
 }
+
+/// The row of a new error parameter `name`.
+fn Store.error_param(mut s: Store, name: str) -> u64 {
+    s.error_params += 1
+    s.row(["$PARAM_SLOT$name:${s.error_params}"], true)
+}
+
+/// Note the error sets of `t`, the result of a function, in which callers only get errors. `gives`: a caller gets the value
+/// at this place, and does not supply it.
+fn Store.note_outputs(mut s: Store, t: Ty, gives: bool) {
+    let p = s.prune(t)
+    match p {
+        .Result(ok, row) => {
+            if gives {
+                let root = s.find_row(row)
+                s.rows.edit(root) { mut r => r.output = true }
+            }
+            s.note_outputs(ok.view(), gives)
+        }
+        .Fn(params, ret, _) => {
+            for q in params { s.note_outputs(q, !gives) }
+            s.note_outputs(ret.view(), gives)
+        }
+        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => { for i in parts(p) { s.note_outputs(i, gives) } }
+        _ => {}
+    }
+}
+
+/// Whether `r` names an error parameter: which errors it holds is for callers to say.
+pub fn Store.row_generic(s: Store, r: u64) -> bool { s.rows.at(s.find_row(r)).names.any({ n => is_error_param(n) }) }
 
 pub fn Store.open_row(mut s: Store) -> u64 { s.row([], false) }
 
@@ -336,7 +399,9 @@ pub fn Store.format_row(s: Store, r: u64) -> str { row_text(s.row_names(r)) }
 
 fn Store.lower_row_level(mut s: Store, r: u64, level: u32) {
     let root = s.find_row(r)
-    if s.rows.at(root).level > level { s.rows.edit(root) { mut r => r.level = level } }
+    if s.rows.at(root).level <= level { return }
+    s.rows.edit(root) { mut r => r.level = level }
+    for e in s.rows.at(root).into.clone() { s.lower_row_level(e.to, level) }
 }
 
 fn Store.link_row(mut s: Store, r: u64, to: u64) { s.rows.edit(r) { mut x => x.link = .Some(to) } }
@@ -356,6 +421,7 @@ pub fn Store.unify_rows(mut s: Store, a: u64, b: u64) fails { Mismatch } {
             fail row_error("error sets differ: ${row_text(s.rows.at(x).names)} vs ${row_text(s.rows.at(y).names)}")
         }
         s.link_row(y, x)
+        if s.rows.at(x).output && !s.rows.at(y).output { s.rows.edit(x) { mut r => r.output = false } }
         if s.rows.at(y).comparable { s.compare_row(x) }
         s.check_comparable_row(x)?
         return
@@ -366,19 +432,35 @@ pub fn Store.unify_rows(mut s: Store, a: u64, b: u64) fails { Mismatch } {
     if s.rows.at(keep).fixed {
         let extra = names_minus(gone_names, s.rows.at(keep).names)
         if !extra.is_empty() { fail s.not_declared(extra, keep) }
-    } else { s.name_row(keep, gone_names) }
+    } else { s.add_to_row(keep, gone_names)? }
     let gone_level = s.rows.at(gone).level
     s.lower_row_level(keep, gone_level)
     if s.rows.at(gone).comparable { s.compare_row(keep) }
     s.link_row(gone, keep)
     s.check_comparable_row(keep)?
+    for e in s.rows.at(gone).into.clone() { s.include_row(keep, e.to, e.except)? }
+}
+
+/// From now on `into` gets every error that `from_` gets, unless it is one of `except`.
+fn Store.include_row(mut s: Store, from_: u64, into: u64, except: Vec<str>) fails { Mismatch } {
+    let a = s.find_row(from_)
+    let e = s.find_row(into)
+    if a == e { return }
+    let names = names_minus(s.rows.at(a).names, except)
+    s.add_to_row(e, names)?
+    let level = s.rows.at(a).level
+    s.lower_row_level(e, level)
+    if s.rows.at(a).fixed || s.rows.at(a).into.any({ x => x.to == e && x.except == except }) { return }
+    s.rows.edit(a) { mut r => r.into.push(RowEdge { to: e, except: except.clone() }) }
 }
 
 /// A compared error set may hold only errors whose payloads are comparable.
 fn Store.check_comparable_row(s: Store, r: u64) fails { Mismatch } {
     let root = s.find_row(r)
     if !s.rows.at(root).comparable { return }
-    for name in s.rows.at(root).names {
+    for i in 0..s.rows.at(root).names.len() {
+        let name = s.rows.at(root).names[i].clone()
+        if is_error_param(name) { fail row_error("${error_name(name)} stands for errors that callers choose, and values of this error set are compared") }
         for field in s.error_fields(name) {
             if s.incomparable(field) is .Some(bad) {
                 fail row_error("error $name carries ${s.format(bad)} values, which cannot be compared with == or !=, and values of this error set are compared")
@@ -409,7 +491,7 @@ pub fn Store.flow_row(mut s: Store, actual: u64, expected: u64) fails { Mismatch
     }
     if s.rows.at(a).fixed {
         let names = names_minus(s.rows.at(a).names, [TAKEN])
-        s.name_row(e, names)
+        s.add_to_row(e, names)?
         let level = s.rows.at(a).level
         s.lower_row_level(e, level)
         s.check_comparable_row(e)?
@@ -418,14 +500,28 @@ pub fn Store.flow_row(mut s: Store, actual: u64, expected: u64) fails { Mismatch
     s.unify_rows(a, e)?
 }
 
-/// Add failures to an inferred row, or check them against a fixed one.
+/// Fail if a row that gets what `r` gets is closed and lacks one of `names`, before any row changes.
+fn Store.can_grow(s: Store, r: u64, names: Vec<str>, mut seen: Set<u64>) fails { Mismatch } {
+    for e in s.rows.at(r).into {
+        let to = s.find_row(e.to)
+        if !seen.insert(to) { continue }
+        let extra = names_minus(names_minus(names, e.except), s.rows.at(to).names)
+        if s.rows.at(to).fixed && !extra.is_empty() { fail s.not_declared(extra, to) }
+        s.can_grow(to, extra, mut seen)?
+    }
+}
+
+/// Add failures to an inferred row and to those that get what it gets, or check them against a fixed one.
 pub fn Store.add_to_row(mut s: Store, r: u64, names: Vec<str>) fails { Mismatch } {
     let root = s.find_row(r)
     let extra = names_minus(names, s.rows.at(root).names)
     if extra.is_empty() { return }
     if s.rows.at(root).fixed { fail s.not_declared(extra, root) }
-    s.name_row(root, names)
+    let seen: Set<u64> = Set.new()
+    s.can_grow(root, extra, mut seen)?
+    s.name_row(root, extra)
     s.check_comparable_row(root)?
+    for e in s.rows.at(root).into.clone() { s.add_to_row(e.to, names_minus(extra, e.except))? }
 }
 
 /// The types directly inside a pruned type, always in the same order.
@@ -811,10 +907,10 @@ fn Store.copy_insts(mut s: Store, mut insts: Vec<Inst>, level: u32, mut m: Maps)
 }
 
 pub fn Store.instantiate_rows(mut s: Store, scheme: Scheme) -> Instantiated {
-    let m = Maps { tmap: Map.new(), rmap: Map.new(), qmap: Map.new() }
+    let m = Maps.new()
     let ty = s.copy_ty(scheme.ty, scheme.level, mut m)
     s.copy_needs(scheme.level, mut m)
-    let Maps { tmap, rmap, qmap } = move m
+    let Maps { qmap, .. } = move m
     Instantiated { ty: move ty, rows: move qmap }
 }
 
@@ -880,17 +976,18 @@ fn Store.member_types(s: Store, ty: Ty, k: Contract) -> MemberTypes {
 /// parameters of its own. Only those are copied. What the rows hold is still being learned, so every use shares it, and
 /// a requirement row is a new one only so that it can list other instances.
 pub fn Store.instantiate_member(mut s: Store, ty: Ty, mut k: Contract) -> Instantiated {
-    let m = Maps { tmap: Map.new(), rmap: Map.new(), qmap: Map.new() }
+    let m = Maps.new()
     let MemberTypes { types, rows } = s.member_types(ty, k)
     let errors: Set<u64> = Set.new()
     for t in types { s.error_rows(t, mut errors) }
-    for r in errors.items_view() { m.rmap.insert(r, r) }
+    // A row with an error parameter is written, and this use has its own.
+    for r in errors.items_view() { if !s.row_generic(r) { m.rmap.insert(r, r) } }
     let level = s.level
     for q in rows { m.qmap.insert(q, s.reqs.twin(q, level)) }
     let copy = s.copy_ty(ty, 0, mut m)
     s.copy_needs(0, mut m)
     s.copy_contract(mut k, 0, mut m)
-    let Maps { tmap, rmap, qmap } = move m
+    let Maps { qmap, .. } = move m
     Instantiated { ty: move copy, rows: move qmap }
 }
 
@@ -905,14 +1002,40 @@ fn Store.callable_rows(s: Store, t: Ty, mut out: Set<u64>) {
     for i in parts(p) { s.callable_rows(i, mut out) }
 }
 
-fn Store.copy_error_row(mut s: Store, r: u64, level: u32, mut rmap: Map<u64, u64>) -> u64 {
+/// The errors that this use has for parameter `name`.
+fn Store.argument_row(mut s: Store, name: str, mut m: Maps) -> u64 {
+    if m.emap.lookup(name) is .Some(r) { return r }
+    let r = s.open_row()
+    m.emap.insert(name.clone(), r)
+    r
+}
+
+fn Store.copy_error_row(mut s: Store, r: u64, level: u32, mut m: Maps) -> u64 {
     let root = s.find_row(r)
-    if s.rows.at(root).fixed || s.rows.at(root).level <= level { return root }
-    if rmap.lookup(root) is .Some(c) { return c }
-    let names = s.rows.at(root).names.clone()
+    // An error parameter is rigid inside its declaration, whose schemes have other levels.
+    let params = if level == 0 { [n.clone() for n in s.rows.at(root).names if is_error_param(n)] } else { [] }
+    if params.is_empty() && (s.rows.at(root).fixed || s.rows.at(root).level <= level) { return root }
+    if m.rmap.lookup(root) is .Some(c) { return c }
+    let names = names_minus(s.rows.at(root).names, params)
+    if s.rows.at(root).fixed && names.is_empty() && params.len() == 1 {
+        let own = s.argument_row(params[0], mut m)
+        m.rmap.insert(root, own)
+        return own
+    }
     let copy = s.row(names, false)
+    m.rmap.insert(root, copy)
+    // What is included in a new row fits it.
+    for p in params {
+        let own = s.argument_row(p, mut m)
+        let _ = try s.include_row(own, copy, [])
+        // An error that a caller passes for `Gone | E` and that is no `Gone` is one of `E`.
+        if s.rows.at(root).fixed && !s.rows.at(root).output { let _ = try s.include_row(copy, own, names) }
+    }
+    for e in s.rows.at(root).into.clone() {
+        let to = s.copy_error_row(e.to, level, mut m)
+        let _ = try s.include_row(copy, to, e.except)
+    }
     if s.rows.at(root).comparable { s.compare_row(copy) }
-    rmap.insert(root, copy)
     copy
 }
 
@@ -935,7 +1058,7 @@ fn Store.copy_handler(mut s: Store, h: HandlerTy, level: u32, mut m: Maps) -> Ha
     let input = s.copy_opt(h.input, level, mut m)
     let at = s.level
     let deps = s.reqs.copy_row(h.deps, level, at, mut m.qmap)
-    let fails = s.copy_error_row(h.fails, level, mut m.rmap)
+    let fails = s.copy_error_row(h.fails, level, mut m)
     HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args, params, answer, input, resumes: h.resumes, fails, deps }
 }
 
@@ -956,7 +1079,7 @@ fn Store.copy_pruned(mut s: Store, p: Ty, level: u32, mut m: Maps) -> Ty {
         .Tuple(items) => .Tuple(s.copy_all(items, level, mut m))
         .Result(ok, row) => {
             let ok = s.copy_box(ok, level, mut m)
-            .Result(move ok, s.copy_error_row(row, level, mut m.rmap))
+            .Result(move ok, s.copy_error_row(row, level, mut m))
         }
         .Option(i) => .Option(s.copy_box(i, level, mut m))
         .List(i) => .List(s.copy_box(i, level, mut m))
@@ -970,7 +1093,7 @@ fn Store.copy_pruned(mut s: Store, p: Ty, level: u32, mut m: Maps) -> Ty {
         }
         .Union(name, args) => .Union(name.clone(), s.copy_all(args, level, mut m))
         .Interface(name, args) => .Interface(name.clone(), s.copy_all(args, level, mut m))
-        .Error(row) => .Error(s.copy_error_row(row, level, mut m.rmap))
+        .Error(row) => .Error(s.copy_error_row(row, level, mut m))
         .Fn(params, ret, req) => {
             let ps = s.copy_all(params, level, mut m)
             let r = s.copy_box(ret, level, mut m)
@@ -988,7 +1111,7 @@ fn Store.copy_pruned(mut s: Store, p: Ty, level: u32, mut m: Maps) -> Ty {
             .Full(move x, s.copy_box(b, level, mut m))
         }
         .Shape(row, absent) => {
-            if row is .Some(r) { .Shape(.Some(s.copy_error_row(r, level, mut m.rmap)), absent) } else { .Shape(.None, absent) }
+            if row is .Some(r) { .Shape(.Some(s.copy_error_row(r, level, mut m)), absent) } else { .Shape(.None, absent) }
         }
         _ => p.clone()
     }

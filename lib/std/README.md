@@ -516,13 +516,8 @@ with `Err` arms.
 | `unwrap_or(r, fallback)` | `fn(Result<A, E>, A) -> A` | `fallback` evaluated even for `Ok` |
 | `map(r, f)` | `fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R` | `f` runs only for `Ok` |
 | `and_then(r, f)` | `fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E \| F> requires R` | error sets union |
-| `values(results)` | `fn(List<Result<A, E>>) -> List<A>` | skips errors |
-| `traverse(items, f)` | `fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R` | stops at the first error |
-
-The `std/result` functions are unannotated: a generic error-set parameter cannot be
-written yet (`Result<A, E>` with a type parameter `E` is `error-type-position`), but
-inference generalizes the error set, so callers with declared error types check as
-the table says.
+| `values(results)` | `fn(S) -> List<A> requires Iterate<S, Result<A, E>>` | skips errors |
+| `traverse(items, f)` | `fn(S, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires { Iterate<S, A>, R }` | stops at the first error |
 
 ### `std/list`
 

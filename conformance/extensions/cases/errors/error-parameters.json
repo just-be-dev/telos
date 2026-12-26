@@ -1,0 +1,119 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A type parameter stands for the errors a caller passes",
+  "source": "error-parameters.telos",
+  "tier": "normative",
+  "spec": ["§5", "§8.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "the callback's error",
+      "mode": "call",
+      "entry": "both",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Gone",
+              "fields": [
+                {
+                  "int": "0"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "another of its errors",
+      "mode": "call",
+      "entry": "both",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Slow",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "no error",
+      "mode": "call",
+      "entry": "both",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "int": "2"
+              },
+              {
+                "int": "2"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "an error of the parameter stays",
+      "mode": "call",
+      "entry": "patient",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Gone",
+              "fields": [
+                {
+                  "int": "0"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the named error is caught",
+      "mode": "call",
+      "entry": "patient",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "7"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -218,6 +218,24 @@ fn Store.error_rows(s: Store, t: Ty, mut out: Set<u64>) {
     for i in parts(p) { s.error_rows(i, mut out) }
 }
 
+/// Whether an error set in `t` has an error parameter, so that callers decide it.
+fn Store.generic_errors(s: Store, t: Ty) -> bool {
+    let rows: Set<u64> = Set.new()
+    s.error_rows(t, mut rows)
+    rows.items_view().any({ r => s.row_generic(r) })
+}
+
+/// Whether what a row in `from_` gets reaches `row`.
+fn Store.row_reached(s: Store, move from_: Set<u64>, row: u64) -> bool {
+    let to = s.find_row(row)
+    let work = from_.items()
+    while (try work.pop()).ok() is .Some(r) {
+        if r == to { return true }
+        for e in s.rows.at(r).into { if from_.insert(s.find_row(e.to)) { work.push(s.find_row(e.to)) } }
+    }
+    false
+}
+
 /// The bodies of the group are checked, so an inferred error set that no signature mentions has all its
 /// members: close it before a request for a result of a known type selects an implementation.
 fn Checker.close_result(mut c: Checker, keys: Vec<Ty>) {
@@ -226,7 +244,7 @@ fn Checker.close_result(mut c: Checker, keys: Vec<Ty>) {
     if c.store.row_fixed(row) { return }
     let generic: Set<u64> = Set.new()
     for s in c.group_sigs { c.store.error_rows(s, mut generic) }
-    if !generic.contains(c.store.find_row(row)) { c.store.fix_row(row) }
+    if !c.store.row_reached(move generic, row) { c.store.fix_row(row) }
 }
 
 /// No implementation of `effect` matches `keys`: ask for a derived one when they are one result whose
@@ -234,7 +252,7 @@ fn Checker.close_result(mut c: Checker, keys: Vec<Ty>) {
 fn Checker.want_result(mut c: Checker, effect: str, keys: Vec<Ty>, at: core.Span) {
     if keys.len() != 1 || !c.result_effects.contains(effect) { return }
     let .Result(_, row) = c.store.prune(keys[0]) else { return }
-    if !c.store.row_fixed(row) { return }
+    if !c.store.row_fixed(row) || c.store.row_generic(row) { return }
     let names = c.store.row_names(row)
     let failure = names_has(names, TAKEN)
     let errors = names_minus(names, [TAKEN])

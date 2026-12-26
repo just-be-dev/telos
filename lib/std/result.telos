@@ -8,14 +8,9 @@
 // The error set `E` passes through unchanged; `and_then` unions the two sets. An
 // error occurrence is never passed to a callback (an occurrence used alone re-raises
 // it, §8.1), so there is no `map_err` here: match `r` with an arm such as `Err(NotFound(id)) => ...`.
-//
-// Signatures are not annotated because a generic error-set parameter cannot be
-// written in this revision (`error-type-position`); the inferred types are the
-// ones in the comments.
 
 // Whether `r` is `Ok`.
-// is_ok: fn(Result<A, E>) -> Bool
-pub fn is_ok(r) {
+pub fn is_ok<A, E>(r: Result<A, E>) -> Bool {
     match r {
         Ok(_) => true
         Err(_) => false
@@ -23,8 +18,7 @@ pub fn is_ok(r) {
 }
 
 // Whether `r` is `Err`.
-// is_err: fn(Result<A, E>) -> Bool
-pub fn is_err(r) {
+pub fn is_err<A, E>(r: Result<A, E>) -> Bool {
     match r {
         Ok(_) => false
         Err(_) => true
@@ -32,8 +26,7 @@ pub fn is_err(r) {
 }
 
 // The success value, or `None` (the error is dropped).
-// ok: fn(Result<A, E>) -> A?
-pub fn ok(r) {
+pub fn ok<A, E>(r: Result<A, E>) -> A? {
     match r {
         Ok(value) => value
         Err(_) => None
@@ -42,8 +35,7 @@ pub fn ok(r) {
 
 // The success value, or `fallback` for any error. The argument is evaluated even
 // on success. A `match` with `Err(_) => fallback()` runs recovery only on failure.
-// unwrap_or: fn(Result<A, E>, A) -> A
-pub fn unwrap_or(r, fallback) {
+pub fn unwrap_or<A, E>(r: Result<A, E>, fallback: A) -> A {
     match r {
         Ok(value) => value
         Err(_) => fallback
@@ -51,20 +43,20 @@ pub fn unwrap_or(r, fallback) {
 }
 
 // `Ok(f(value))`, or the same error without calling `f`.
-// map: fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R
-pub fn map(r, f) {
+pub fn map<A, B, E, R>(r: Result<A, E>, f: fn(A) -> B requires R) -> Result<B, E> requires R {
     f(r!)
 }
 
 // `f(value)` for a fallible step, or the same error without calling `f`.
-// and_then: fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E | F> requires R
-pub fn and_then(r, f) {
+pub fn and_then<A, B, E, F, R>(
+    r: Result<A, E>,
+    f: fn(A) -> Result<B, F> requires R
+) -> Result<B, E | F> requires R {
     f(r!)!
 }
 
 // The success values of `results`, in order; errors are skipped.
-// values: fn(List<Result<A, E>>) -> List<A>
-pub fn values(results) {
+pub fn values<S, A, E>(results: S) -> List<A> requires Iterate<S, Result<A, E>> {
     mut out = []
     for r in results {
         match r {
@@ -79,8 +71,10 @@ pub fn values(results) {
 
 // Calls `f` on each item in order and collects the values, or stops at the first
 // error and returns it (the remaining items are not visited).
-// traverse: fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R
-pub fn traverse(items, f) {
+pub fn traverse<S, A, B, E, R>(
+    items: S,
+    f: fn(A) -> Result<B, E> requires R
+) -> Result<List<B>, E> requires { Iterate<S, A>, R } {
     mut out = []
     for item in items {
         out = [..out, f(item)!]

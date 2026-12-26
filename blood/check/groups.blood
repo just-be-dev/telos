@@ -382,11 +382,16 @@ fn Checker.signature_of(mut c: Checker, d: ast.Decl) -> Ty {
     sig
 }
 
-fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>) {
+/// `errors`: some of `params` can stand for errors.
+fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>, errors: bool = false) {
     let written: Vec<NamedTy> = []
     for q in params {
         if named_ty(written, q.name).is_some() {
             c.declared_again(name, params, q)
+            continue
+        }
+        if errors && c.error_kinds.contains(q.span) {
+            written.push(NamedTy { name: q.name.clone(), ty: .Error(c.store.error_param(q.name)) })
             continue
         }
         let t = c.store.rigid(q.name)
@@ -403,13 +408,15 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
     let sig: Ty = .Unknown
     match d {
         .Fn(f) => {
-            c.type_param_scope(f.name.name, f.type_params)
+            c.type_param_scope(f.name.name, f.type_params, true)
             let params = c.param_types(f.params)
             let needs: Vec<ParamInsts> = []
             for k in 0..c.param_needs_here.len() { if c.param_needs_here[k].clone() is .Some(insts) { needs.push(ParamInsts { index: k, insts: insts.clone() }) } }
             c.param_needs_here = []
             if !needs.is_empty() { c.decl_param_needs.insert(f.name.name.clone(), needs) }
             let ret = if f.ret is .Some(t) { c.resolve(t) } else { c.store.fresh() }
+            for q in params { c.store.note_outputs(q, false) }
+            c.store.note_outputs(ret, true)
             c.note_full_row(f.name.name, ret)
             let full: Vec<ast.Ident> = if f.ret is .Some(t) { full_rows_of(t) } else { [] }
             let req = c.decl_row(f.reqs, full, f.name.name, f.span)

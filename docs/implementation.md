@@ -88,8 +88,9 @@ The index defines no P8. Also provisional, outside that list: the spelling of th
   callable types without their rows, which hides inferred effects.
 - **In the spec, but refused here:** an effect that includes two operations of one name
   (§5.6.5), more than one spread in an implementation (§6.1.2), an implementation
-  expression with parameters that captures a local (§6.1.7), and a type parameter as the
-  error set of a `Result` (§5).
+  expression with parameters that captures a local (§6.1.7), and a type parameter of a
+  type, an effect or an implementation as the error set of a `Result` (§8.1). One of a
+  function can stand for errors.
 - **CLI:** no flag for execution limits; `run` refuses `incomplete` programs.
 - **REPL:** re-loads the whole session each input.
 

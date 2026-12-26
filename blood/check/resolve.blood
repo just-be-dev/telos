@@ -172,6 +172,10 @@ fn simple_type(name: str) -> Option<Ty> {
 fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: core.Span) -> Ty {
     let span = c.type_at(node)
     let own: Option<Ty> = if named_ty(c.type_params, name) is .Some(t) { .Some(t) } else if named_ty(c.decl_params, name) is .Some(t) { .Some(t) } else { simple_type(name) }
+    if own is .Some(.Error(_)) {
+        c.error(ERROR_TYPE_POSITION, "$name stands for errors, so it can only appear in the error set of a Result (§8.1)", span)
+        return .Unknown
+    }
     if own is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if name == "Impl" { return c.resolve_installer(args, span) }
     // `Effect<F, A>`: a request description of effect F answering A (spec §5.9).
@@ -214,14 +218,21 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
     .Unknown
 }
 
+/// Add what the error parameter `name` has, if there is one.
+fn Checker.error_param(c: Checker, name: str, mut names: Vec<str>) -> bool {
+    let .Some(.Error(row)) = named_ty(c.type_params, name) else { return false }
+    names_extend(mut names, c.store.row_names(row))
+    true
+}
+
 /// The members of `Result<T, E>`'s error set: error names, `A | B`, or `Never`.
 fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
     match t.kind {
         .Union(items) => { for i in items { c.visit_error_set(i, mut names) } }
         .Name { name, args } => {
             if args.is_empty() {
-                if name.name == "Never" { return }
-                if name.name == TAKEN || c.store.errors.contains(name.name) {
+                if c.error_param(name.name, mut names) || name.name == "Never" { return }
+                if name.name == TAKEN || is_error_param(name.name) || c.store.errors.contains(name.name) {
                     names.push(name.name.clone())
                     return
                 }
@@ -231,6 +242,15 @@ fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
                 }
             }
             c.error(ERROR_TYPE_POSITION, "The error set of a Result names declared errors; ${name.name} is not an error", c.type_at(t.span))
+        }
+        .Spread(name) => {
+            if c.error_param(name.name, mut names) { return }
+            if c.error_sets.lookup(name.name) is .Some(members) {
+                for m in members { names.push(m.clone()) }
+                return
+            }
+            let known = c.store.errors.contains(name.name)
+            c.error(ERROR_TYPE_POSITION, if known { "${name.name} is an error, not a set; write it without .." } else { "The error set of a Result names declared errors; ..${name.name} is no set of them" }, c.type_at(t.span))
         }
         .Hole => c.error(ERROR_TYPE_POSITION, "Name the errors here; `_` infers them only alone, and only for a function, a closure or a `let`", c.type_at(t.span))
         _ => c.error(ERROR_TYPE_POSITION, "The error set of a Result names declared errors; this type is not an error", c.type_at(t.span))
