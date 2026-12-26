@@ -1,7 +1,7 @@
 // Support for code `telos bind --target typescript` generates ("telos-js/bind"):
 // codecs between host values and runtime values, the contract check a binding
 // runs when it is bound to a program, and the driver its entries run on. See
-// docs/telos-bind.md#typescript.
+// docs/telos-bind.md#typescript-and-effect-ts.
 //
 // Effect-free, as the synchronous API is: "telos-js/bind/effect" adds the Effect
 // flavour on top. Generated code builds its codecs from the pieces here; a codec's

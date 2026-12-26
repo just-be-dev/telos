@@ -71,7 +71,6 @@ export const time = (ms) =>
       ? `${Math.round(ms)} ms`
       : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
 
-/** The spans of `run` in the order to show them, each under the one it happened in. */
 export function outline(run) {
   const under = new Map();
   const known = new Set(run.spans.map((s) => s.id));
@@ -91,7 +90,6 @@ export function outline(run) {
   return out;
 }
 
-/** What a run that still goes waits for: the open operations with nothing open inside. */
 export function waits(run) {
   if (run.status !== "running") return [];
   const open = run.spans.filter((s) => s.end === undefined);

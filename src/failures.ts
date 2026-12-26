@@ -17,7 +17,7 @@ const failureFields = {
   loc: Schema.optional(Location),
 };
 
-/** The source is not in the supported subset (lexer or parser). */
+/** The source was rejected before it ran: it does not parse, or the checker refused it (`load`). */
 export class TelosSyntaxError extends Schema.TaggedError<
   TelosSyntaxError,
   { readonly brand: unique symbol }

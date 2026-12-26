@@ -22,7 +22,6 @@ export class TelosError extends Error {
     this.name = "TelosError";
     this.kind = kind;
     this.reason = message;
-    // Only errors with a position carry `loc`, as before the port.
     if (loc) this.loc = { line: loc.line, col: loc.col };
   }
 }

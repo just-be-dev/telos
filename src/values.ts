@@ -12,7 +12,7 @@ export const UNIT: Unit = Object.freeze({ toString: () => "()" });
 export class Tuple {
   readonly items: ReadonlyArray<Value>;
   constructor(items: ReadonlyArray<Value>) {
-    // Freezes the array it is given, as the JS prototype did.
+    // Freezes the array it is given.
     this.items = Object.freeze(items);
     Object.freeze(this);
   }

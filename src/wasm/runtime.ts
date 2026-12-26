@@ -1,5 +1,4 @@
-// The Telos runtime (blood/wasm) as a WebAssembly module, behind the
-// embedding shape the JS API has always had:
+// The Telos runtime (blood/wasm) as a WebAssembly module, behind the JS embedding API:
 //
 //   const telos = await TelosWasm.instantiate(bytes);   // target/wasm/telos.wasm
 //   const program = telos.load(source);                 // every load gate runs in the module
@@ -19,9 +18,6 @@
 // value is a `Variant` whose `family` is the union that declares its constructor
 // (its nominal identity, spec §2.3.3); `Some`/`None` have the family "Option".
 // Functions and other values that cannot leave the runtime arrive as `Opaque`.
-//
-// A failure here is the runtime's answer; there is no other implementation
-// to fall back to.
 
 import { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
 import type { HostContract } from "./contract.ts";
@@ -379,9 +375,9 @@ export interface Diagnostic {
    * the loader gave it. `span`, `line`, `col` and `range` are within that module.
    */
   readonly origin?: string;
-  /** What led to it, in order: the calls down to a request, say. Only the module built from `blood/` has it. */
+  /** What led to it, in order: the calls down to a request, say. */
   readonly related?: ReadonlyArray<RelatedPlace>;
-  /** What to write instead. Only the module built from `blood/` has it. */
+  /** What to write instead. */
   readonly help?: DiagnosticHelp;
 }
 
@@ -810,8 +806,8 @@ export class TelosWasm implements Engine {
   /**
    * Whether the module has operation `op`. Every operation of protocol
    * `ABI_VERSION` is required except those added within it (`contract`,
-   * `load_artifact`): a module built before one still loads, and only that operation
-   * throws. The runtime-only module has none of the compile side's (`runtimeOnly`).
+   * `load_artifact`, `compile`, `draw`): a module without one still loads, and only that
+   * operation throws. The runtime-only module has none of the compile side's (`runtimeOnly`).
    */
   supports(op: string): boolean {
     return isOperation(op) && this.#exports.ops[op] !== undefined;
