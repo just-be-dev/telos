@@ -819,6 +819,13 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         c.error(UNKNOWN_NAME, "String has no function $name; it has scalars, length, find, slice, split and join", at)
         return .Unknown
     }
+    if c.names_prelude(object, "Float") {
+        if name == "from" { return c.store.pure_fn([.Int], .Float) }
+        if name == "floor" { return c.store.pure_fn([.Float], .Int) }
+        if name == "sqrt" { return c.store.pure_fn([.Float], .Float) }
+        c.error(UNKNOWN_NAME, "Float has no function $name; it has from, floor and sqrt. std/float has more", at)
+        return .Unknown
+    }
     if c.names_prelude(object, "Effect") {
         c.error(UNKNOWN_NAME, if name == "perform" { "Effect.perform must be called directly with one request description" } else { "Effect has no function $name; it has Effect.perform(request)" }, at)
         return .Unknown

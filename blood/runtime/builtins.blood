@@ -47,6 +47,10 @@ pub const B_STR_FIND: u64 = 28
 pub const B_STR_SLICE: u64 = 29
 pub const B_STR_SPLIT: u64 = 30
 pub const B_STR_JOIN: u64 = 31
+// Functions of `Float` (floats.blood).
+pub const B_FLOAT_FROM: u64 = 32
+pub const B_FLOAT_FLOOR: u64 = 33
+pub const B_FLOAT_SQRT: u64 = 34
 
 pub fn builtin_name(f: u64) -> str {
     match f & 63 {
@@ -59,6 +63,7 @@ pub fn builtin_name(f: u64) -> str {
         B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope", B_RESOLVE => "resolve", B_TASK_DELEGATE => "Task.Delegate"
         B_STR_LENGTH => "String.length", B_STR_FIND => "String.find", B_STR_SLICE => "String.slice"
         B_STR_SPLIT => "String.split", B_STR_JOIN => "String.join"
+        B_FLOAT_FROM => "Float.from", B_FLOAT_FLOOR => "Float.floor", B_FLOAT_SQRT => "Float.sqrt"
         B_FIXED => fixed_op(f).name(), _ => "?"
     }
 }
@@ -158,6 +163,10 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
         }
         B_STR_LENGTH | B_STR_FIND | B_STR_SLICE | B_STR_SPLIT | B_STR_JOIN => {
             let v = string_function(mut m, b, site)?
+            give(mut m, v)
+        }
+        B_FLOAT_FROM | B_FLOAT_FLOOR | B_FLOAT_SQRT => {
+            let v = float_function(mut m, b, a, site)?
             give(mut m, v)
         }
         B_ITER_START => traversal_start(mut m, site)?

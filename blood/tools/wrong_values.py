@@ -96,6 +96,7 @@ ONE = [
     'List.filled(x, 0)',
     'List.filled(2, x)',
     'String.scalars(x)',
+    'Float.from(x)', 'Float.floor(x)', 'Float.sqrt(x)',
     'Range.by(1..5, x)',
     'Range.by(x, 2)',
     'x..5',

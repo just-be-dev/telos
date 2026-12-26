@@ -604,6 +604,52 @@ the `division-by-zero` defect, as for the operators.
 
 `error NegativeExponent(exponent: Int)` is exported with the module.
 
+### `std/float`
+
+```telos
+import std/float
+
+type Direction = { x: Float, y: Float }
+
+// As long as 1. One of no length stays.
+fn normalized(d: Direction) -> Direction {
+    let length = float.sqrt(d.x * d.x + d.y * d.y)
+    match {
+        length > 0.0 => { x: d.x / length, y: d.y / length }
+        _ => d
+    }
+}
+
+fn main() {
+    normalized({ x: 3.0, y: 4.0 }) // { x: 0.6, y: 0.8 }
+}
+```
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `from(n)` | `fn(Int) -> Float` | the nearest one; `float-overflow` defect past the largest |
+| `floor(x)`, `ceil(x)`, `round(x)` | `fn(Float) -> Int` | `round` takes a half away from zero |
+| `abs(x)` | `fn(Float) -> Float` | |
+| `min(a, b)`, `max(a, b)` | `fn(Float, Float) -> Float` | |
+| `clamp(x, low, high)` | `fn(Float, Float, Float) -> Float` | `max(low, min(x, high))` |
+| `mod_floor(x, d)` | `fn(Float, Float) -> Float` | `x` wrapped into `0` up to `d`, never `d` itself |
+| `sqrt(x)` | `fn(Float) -> Float` | negative `x`: `negative-root` defect |
+| `pi()` | `fn() -> Float` | |
+| `sin(angle)`, `cos(angle)` | `fn(Float) -> Float` | radians |
+| `atan2(y, x)` | `fn(Float, Float) -> Float` | the angle of the direction `(x, y)`; 0 for `(0, 0)` |
+
+**The same everywhere.** Every host gives the same answers to the last bit, so a run that was recorded on one replays on another.
+The math libraries of browsers and systems don't promise that for a sine. So `sin`, `cos` and `atan2` are Telos, and only
+`from`, `floor` and `sqrt`, with one right answer each, are built in. They are functions of the prelude too (`Float.sqrt(x)`,
+spec §2.3.13).
+
+**How exact.** `sin` and `cos` are within one unit of the last digit, and `atan2` within three. Past a million radians an angle is
+only as exact as the `Float` that holds it, and past 2^53 there's no angle left in one, though the answer stays between -1
+and 1.
+
+**No infinity.** A `Float` is always a number, so what has no answer is a defect where you ask, like dividing by zero. Check
+first if it can happen: `float.sqrt(float.max(x, 0.0))`.
+
 ### `std/string`
 
 These functions keep Unicode text as given. A length or a position counts **Unicode scalar values**,
