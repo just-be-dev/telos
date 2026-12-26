@@ -29,4 +29,5 @@ in what a usage error prints. Diagnostics come with help (`messages.md`); `TELOS
 - `telos help` names the port's `embed.Program.load` where Rust's names `telos_embed::Program::load`.
 - `telos fmt -`, `check -` and `run -` with standard input closed (`<&-`) say that it cannot be read; Rust's runtime opens /dev/null in its place
   (`fmt.md`). As the source of answers, a closed input is one that has ended, in both.
-- A program too large for the port's runtime (2^24 code words) is unsupported (69). No program known to us is.
+- A program too large for the port's runtime (2^24 code words, or a function that keeps more than 65,520 values at once) is unsupported (69).
+  No program known to us is.

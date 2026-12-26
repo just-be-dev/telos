@@ -222,7 +222,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             b.expected = c.literal_context(op.answer)
             c.boundaries.push(move b)
             c.tail(clause.body)
-            let _ = c.complete(c.pop_boundary(), .Some(op.answer.clone()), "The ${op.name} clause of impl $name answers", .Value, .None)
+            for tail in c.pop_boundary().tails { c.complete_tail(tail, op.answer, "The ${op.name} clause of impl $name answers", .Value, tail.span) }
         }
         c.scope.leave()
         let at = by_op.len()
@@ -239,7 +239,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             for k in d.clauses { if k.op.name == op.name { written = true } }
             if !written {
                 let before = c.diags.len()
-                c.error(HANDLER, "impl $name has no clause for ${effect.name}.${op.name}; performing it under this implementation fails at run time", d.span)
+                c.error(HANDLER, "impl $name has no clause for ${effect.name}.${op.name}", d.span)
                 c.point(before, .Operation(effect.name.clone(), op.name.clone()))
             }
             continue

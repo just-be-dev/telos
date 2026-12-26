@@ -242,7 +242,8 @@ fn Checker.union_ctor(mut c: Checker, name: str, span: core.Span) -> Option<Ty> 
     let owners = c.owners_of(name)
     if owners.is_empty() { return .None }
     if owners.len() > 1 {
-        c.error(TYPE_DECLARATION, "$name is declared by ${std.text.join(owners, " and ")}; write ${owners[0]}.$name (§2.3.3)", span)
+        let help = [core.Help { message: "write `$o.$name`", edit: .Some(core.Edit { span, text: "$o.$name" }) } for o in owners]
+        c.report(TYPE_DECLARATION, .Error, "$name is declared by ${std.text.join(owners, " and ")} (§2.3.3)", span, move help)
         return .Some(.Unknown)
     }
     if c.instantiate_ctor(owners[0], name) is .Some(k) { .Some(c.ctor_value(k)) } else { .None }

@@ -6,7 +6,7 @@ Tree-sitter grammar in [`../../tree-sitter-telos`](../../tree-sitter-telos).
 The grammar follows the canonical Telos spec (`Notes/Projects/Telos/spec.md`):
 direct calls, `requires` rows, delayed work with `fn { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
-`with ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
+`given ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
 field assignment `grid[r][c] = v` (spec 5.3.1), inclusive Int ranges `1..3`
 in expressions, `for n in 1..3 { ... }` loops and `-9..-1` range patterns,
 `match`, `error` declarations and

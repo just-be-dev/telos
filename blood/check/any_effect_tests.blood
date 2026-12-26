@@ -32,8 +32,8 @@ test "the clauses check at the types of each operation" {
     // The arguments are a record of the declared names.
     assert refusals("impl Zone<F> for F { [k](args) => args.zone == \"utc\" ? 1 ?? 2 }\neffect Only = At(zone: String) -> Int\nfn f() -> Int requires {} { Only.At(\"utc\") given Zone<Only> }\n") == []
     assert refusals("impl Name<F> for F { [k] => k }\nfn f() { Clock.Now given Name<Clock> }\n") == [
-        "The Now clause of impl Name<Clock> answers returns: expected Int, found String"
-        "The At clause of impl Name<Clock> answers returns: expected Int, found String"
+        "The Now clause of impl Name<Clock> answers: expected Int, found String"
+        "The At clause of impl Name<Clock> answers: expected Int, found String"
     ]
 }
 

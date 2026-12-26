@@ -903,7 +903,7 @@ fn Checker.referenced_instance(mut c: Checker, object: ast.Expr, effect: str, na
         for i in 0..args.len() { let _ = c.unify(TYPE_MISMATCH, at, "", args[i], written[i]) }
         return
     } }
-    c.incomplete("This reference to the generic effect $effect does not say which instance it is; this prototype checks $name through a reference only on the alias a `with ... as` binds", at)
+    c.incomplete("This reference to the generic effect $effect does not say which instance it is; this prototype checks $name through a reference only on the alias a `given ... as` binds", at)
 }
 
 fn Checker.propagate(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {

@@ -143,7 +143,7 @@ interpreter still does.
 ## Unported
 
 - `fallible.rs`: programs without the checker's completions. Refused at load:
-  "unported: a program without checked completions (fallible.rs)". No artifact is one.
+  "This program has no checked completions". No artifact is one.
 - Of `lib.rs` and telos-embed, what the protocol does not reach: reporting several outstanding
   requests at once (only the oldest is reported, as the protocol says), answering a batch,
   the lists of issued and withdrawn requests for durable hosts, `abandon`, and the exit report's

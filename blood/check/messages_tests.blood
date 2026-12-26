@@ -81,6 +81,9 @@ t:5:13: error[requirements]: This implementation of Show needs Show<T>, which it
     help: write `requires { Show<T> }`, or handle Show inside it
 
 """
+    // Never its own effect for the type it is for, which would not end.
+    let own = explained("effect Show<T> = show(value: T) -> String\nimpl<S, R> Show<(S, fn(S) -> Int requires R)> requires {} {\n    show((x, f)) => Show.show(x)\n}\n")
+    assert own.contains("This implementation of Show needs Show,") && !own.contains("help:")
     // One with a name is installed where its needs show, so it infers them.
     assert with_effects("effect Greet = | Hi -> String\nimpl Loud for Greet { Hi => {\n    Log.Write(\"a\")\n    \"a\"\n} }\n") == ""
 }
@@ -88,6 +91,16 @@ t:5:13: error[requirements]: This implementation of Show needs Show<T>, which it
 test "a clause is given only when it can be written" {
     let out = explained("effect Build<M> = | Add(m: Option<M>) -> ()\nfn f() requires {} { Build.Add(None) }\n")
     assert out.contains("help: list Build in the signature with the type it is used at, or handle it inside f")
+}
+
+test "a hole in a request of Wait is one error" {
+    assert explained("fn main() {\n    let c = Effect<Wait>.Choose(_)\n    let d = Effect<Wait>.Map(_, fn(x) { x })\n}\n") == "t:2:33: error[handler]: A request constructor needs every argument\nt:3:30: error[handler]: A request constructor needs every argument\n"
+    assert explained("fn main() { let c = Effect<Wait>.Choose() }\n") == "t:1:21: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 0\n"
+}
+
+test "a generic effect is known, but no type yet" {
+    assert explained("effect Store<T> = | Load -> T\nfn read(s: Store<Int>) -> Int { 1 }\n") == "t:2:12: error[unknown-type]: Store is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: Store<Int> }`\n"
+    assert explained("effect Store<T> = | Load -> T\nfn read() -> Int requires { name: Store<Int> } { name.Load }\n") == ""
 }
 
 test "an unknown name, field or operation suggests a close one" {
@@ -113,7 +126,7 @@ test "Rust's words and place are kept for the comparison" {
 test "the checker's own names are not for a reader" {
     for t in [
         ("impl impl Show#264 has no clause for Show.show", "This implementation of Show has no clause for Show.show")
-        ("The a clause of impl impl It@a/b#7#structEvent_0 answers returns", "The a clause of the implementation of It@a/b answers returns")
+        ("The a clause of impl impl It@a/b#7#structEvent_0 answers", "The a clause of the implementation of It@a/b answers")
         ("expected impl E#240(Int) for E, found impl E#2() for E", "expected impl(Int) for E, found impl() for E")
         ("A is not a case of Two@a#row12", "A is not a case of the rest of Two@a")
         ("Argument 1 of #members:label@a:F:Pair@b: expected Int", "Argument 1 of label@a: expected Int")

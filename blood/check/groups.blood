@@ -450,7 +450,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
             let deps = c.decl_row(c.impl_requires(i), [], "impl $name", i.span)
             let n = c.clauses.len()
-            if n > 0 && c.clauses[n - 1].owner == i.span { c.clauses[n - 1].answers = written_type(ast.Type { kind: .Name { name: i.effect.clone(), args: i.effect_args.clone() }, span: i.span }) }
+            if n > 0 && c.clauses[n - 1].owner == i.span { c.clauses[n - 1].answers = c.fmt_instance(i.effect.name, c.effect_args_here[0].args) }
             // The header's own arguments are first.
             sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, resumes: resumes || i.completion.is_some(), fails: c.store.open_row(), deps }))
         }

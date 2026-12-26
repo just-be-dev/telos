@@ -74,8 +74,8 @@ pub struct Compiler {
     fixed: Vec<(u64, u64)>
     /// The constants that are no heap objects, by word.
     words: Map<u64, u64>
-    /// The first body that needs too many registers.
-    problem: Option<core.Span>
+    /// Whether a body needed more than `MAX_REGS` registers.
+    full: bool
 }
 
 const MAX_REGS: u64 = 0xFFF0
@@ -84,7 +84,7 @@ const LONG_LIST: u64 = 256
 
 /// Compile every body of the loaded program.
 pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
-    let c = Compiler { debug: m.debug.on, within: 0, names: Names.new(), stops: [], units: [], fixed: [], words: Map.new(), problem: .None }
+    let c = Compiler { debug: m.debug.on, within: 0, names: Names.new(), stops: [], units: [], fixed: [], words: Map.new(), full: false }
     for i in 0..m.globals.len() {
         let g = m.globals[i]
         if !is_imm(g, IMM_FN) { continue }
@@ -98,11 +98,21 @@ pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
         if is_imm(g, IMM_FN) {
             c.within = s + 1
             compile_function(mut m, mut c, g >> 8, [], true)
+            if c.full { fail too_large(m, m.syms[s], m.code[fun_of(m, g >> 8) + FN_BODY].to_u64()) }
         }
     }
     c.within = 0
-    for d in 0..m.defs.len() { compile_handler(mut m, mut c, d) }
-    if c.problem is .Some(span) { fail load_error("unsupported", "unported: a function needs more than $MAX_REGS registers", span) }
+    for d in 0..m.defs.len() {
+        compile_handler(mut m, mut c, d)
+        if c.full {
+            let name = m.syms[m.defs[d].name]
+            fail too_large(m, if m.defs[d].machine { core.the_machine(name) } else { core.the_impl(name) }, m.defs[d].setup)
+        }
+    }
+}
+
+fn too_large(m: Machine, name: str, node: u64) -> core.Diagnostic {
+    load_error("unsupported", "$name is too large: it keeps more than $MAX_REGS values at once", node_span(m, node) ?? core.Span.empty(0))
 }
 
 // --- units ------------------------------------------------------------------------------------
@@ -165,7 +175,7 @@ fn regs(mut c: Compiler, n: u64) -> u64 {
     let i = c.units.len() - 1
     let r = c.units[i].next
     if r + n > MAX_REGS {
-        if c.problem is .None { c.problem = .Some(core.Span.empty(0)) }
+        c.full = true
         return 0
     }
     c.units[i].next = r + n

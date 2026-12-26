@@ -108,7 +108,7 @@ fn resolve_deferred(mut m: Machine, v: u64) -> u64 fails { Trap } {
 
 fn optional_sym(mut m: Machine, name: Option<str>) -> u64 { if name is .Some(n) { sym(mut m, n) } else { NO_SYM } }
 
-/// `body with implementation as alias`. The implementation is evaluated first.
+/// `body given implementation as alias`. The implementation is evaluated first.
 fn lower_with(mut m: Machine, mut lw: Lowerer, w: ast.With, span: core.Span) -> u64 {
     let implementation = lower_expr(mut m, mut lw, w.implementation)
     let body = lower_expr(mut m, mut lw, w.body)

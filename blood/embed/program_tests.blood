@@ -670,7 +670,7 @@ impl Plus for Display<Int> {
 }
 """
 
-// §5.6: a request through a `with ... as` alias checks against the installed
+// §5.6: a request through a `given ... as` alias checks against the installed
 // instance's type arguments, called directly, partially applied or bound. Before,
 // a live reference's arguments were unconstrained and `d.Show(\"s\")` failed only at
 // run time inside `plus`.
@@ -688,7 +688,7 @@ test "a receiver alias checks the instance arguments" {
     for call in calls { rejected("$PLUS\nfn main() { { $call } given Plus as d }", "expected Int, found String") }
 }
 
-// §5.6, §6.1.1: a live reference of a generic effect that is not a `with ... as`
+// §5.6, §6.1.1: a live reference of a generic effect that is not a `given ... as`
 // alias does not say which instance it is; this prototype rejects requests through
 // it rather than check them against unconstrained arguments.
 test "rejects requests through an untracked generic reference" {
@@ -696,7 +696,7 @@ test "rejects requests through an untracked generic reference" {
         $PLUS
         fn show_through(r) { r.Show("s") }
         fn main() { { show_through(d) } given Plus as d }
-        """, "does not say which instance it is")
+        """, "checks Show through a reference only on the alias a `given ... as` binds")
     rejected("""
         $PLUS
         fn main() {

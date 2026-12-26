@@ -70,7 +70,7 @@ test "errors render like the reference with UTF-16 columns" {
     assert rendered("fn main() { \"😀é\" x }")? == "test.telos:1:19: error[syntax]: Expected a new line but found 'x'"
     assert rendered("// 中文\nfn main() {\n\t\"ü\" + #\n}")? == "test.telos:3:8: error[syntax]: Unexpected character '#'"
     assert rendered("fn main() {")? == "test.telos:1:12: error[syntax]: Unterminated block"
-    assert rendered("fn main() {}\r\nfn")? == "test.telos:2:3: error[syntax]: Expected ident but found end of input"
+    assert rendered("fn main() {}\r\nfn")? == "test.telos:2:3: error[syntax]: Expected a name but found end of input"
     assert rendered("fn main(xs) {\n    xs?[0]\n}")? == "test.telos:2:8: error[syntax]: There is no optional indexing: write `(xs?)[i]` to propagate absence, or use `List.get(xs, i)`"
 }
 
@@ -104,15 +104,19 @@ test "types records and absence parse" {
 }
 
 test "rejected syntax reports a syntax diagnostic" {
-    assert_rejected("type t = Int", "Expected a declaration (effect, error, impl, machine or fn) but found 'type'", 1, 1)?
-    assert_rejected("type T = | ..", "Expected upper but found end of input", 1, 14)?
+    assert_rejected("type t = Int", "Expected a name that starts with a capital letter but found 't'", 1, 6)?
+    assert_rejected("pub opaque type t = Int", "Expected a name that starts with a capital letter but found 't'", 1, 17)?
+    assert_rejected("error bad", "Expected a name that starts with a capital letter but found 'bad'", 1, 7)?
+    assert_rejected("fn Area(x) { x }", "Expected a name that starts with a lowercase letter but found 'Area'", 1, 4)?
+    assert_rejected("effect E<K, -> D> = | X(k: K) -> D", "Expected a name that starts with a capital letter but found '->'", 1, 13)?
+    assert_rejected("type T = | ..", "Expected a name that starts with a capital letter but found end of input", 1, 14)?
     assert_rejected("fn main() { { a: 1 b: 2 } }", "Expected , but found 'b'", 1, 20)?
-    assert_rejected("effect E = | A(..R)", "Expected upper but found '..'", 1, 16)?
-    assert_rejected("effect E = | A\neffect F = | B(x: List<..R>)", "Row spreads are not supported by this prototype", 2, 24)?
+    assert_rejected("effect E = | A(..R)", "Expected a name that starts with a capital letter but found '..'", 1, 16)?
+    assert_rejected("effect E = | A\neffect F = | B(x: List<..R>)", "`..R` extends a row, as in `E | ..R`. Alone it is no type argument", 2, 24)?
     assert_rejected("fn f(l: Impl<Log requires Clock>) { 1 }", "`requires` inside Impl<...> is not supported yet (§6.1.8); leave it out, and what the implementation needs is inferred", 1, 18)?
     assert_rejected("fn f(l: Impl<{ Clock, Log }>) { 1 }", "Impl<{ A, B }>, one implementation of several effects, is not supported yet (§6.1.8); take one Impl<...> for each effect", 1, 14)?
     assert_rejected("impl H for E {\n  A ?> true => 1\n}", "Guards are allowed on match arms only, not on operation clauses", 2, 5)?
-    assert_rejected("fn main() {\n  let loop = 1\n}", "Expected ident but found 'loop'", 2, 7)?
+    assert_rejected("fn main() {\n  let loop = 1\n}", "Expected a name but found 'loop'", 2, 7)?
     assert_rejected("fn main() { for 1 xs { } }", "Expected in but found 'xs'", 1, 19)?
     assert_rejected("impl H for E { A as a => 1 }", "An operation pattern cannot take `as`; alias its arguments instead, as in A(x as y)", 1, 18)?
     assert_rejected("fn main() { x |> f(_, _) }", "A value pipe can fill only one hole", 1, 15)?
@@ -123,7 +127,7 @@ test "rejected syntax reports a syntax diagnostic" {
     assert_rejected("effect E = A | | B", "Expected a member name but found '|'", 1, 16)?
     assert_rejected("effect E = | | A", "Expected a member name but found '|'", 1, 14)?
     assert_rejected("effect E = A |", "Expected a member name but found end of input", 1, 15)?
-    assert_rejected("effect E = A\nB", "Expected a declaration (effect, error, impl, machine or fn) but found 'B'", 2, 1)?
+    assert_rejected("effect E = A\nB", "Expected a declaration (effect, error, impl, machine, type or fn) but found 'B'", 2, 1)?
     assert_rejected("effect E =\n    A -> Int", "An operation case on its own line starts with `|`", 2, 5)?
     assert_rejected("effect E =\n    ..F", "An operation case on its own line starts with `|`", 2, 5)?
     assert_rejected("effect E =", "Effect E declares no operations", 1, 1)?
