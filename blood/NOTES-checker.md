@@ -27,7 +27,7 @@ their evidence and their tails: `tools/parity_compile.py` compared them through 
 
 ## Bugs of the Rust checker
 
-`differences/checker.md` lists those fixed here, with a program for each; `tools/check_differences.py` checks them.
+`differences/checker.md` has the rules that came of them, with a program for each; `tools/golden.py` checks them.
 
 ## The compiled program
 

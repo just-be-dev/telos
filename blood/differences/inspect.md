@@ -1,9 +1,6 @@
-# `telos inspect`: what the port adds to Rust
+# `telos inspect --host`: where an entry can run
 
-The tests are in `cli/hosts_tests.blood`. Without `--host` the output is Rust's but for bugs that are fixed here: a type parameter in a
-row (`requires R`) was an effect for the host to provide, a function inside a union or an error went unnoticed, the row of a
-callback lost its type arguments and its `..R` in `written`, `Equal@std/equal` belonged to no module, and a file without
-declarations was the module `main`.
+The tests are in `cli/hosts_tests.blood`.
 
 ## `--host NAME=EFFECT,EFFECT,...`
 

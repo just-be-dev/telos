@@ -1,4 +1,4 @@
-# One implementation for any effect: a form Rust did not have
+# One implementation for any effect
 
 Program: `programs/every-effect.telos`. Tests: `check/any_effect_tests.blood`, `syntax/any_effect_tests.blood`. Spec: §5.6.8.
 
@@ -10,10 +10,7 @@ Program: `programs/every-effect.telos`. Tests: `check/any_effect_tests.blood`, `
     }
     fn f() { Visits.Count given Logged<Visits> }
 
-Rust refused both parts: the clause with a syntax error, since `[k]` starts a list, and the use as a comparison of `Logged` with `Visits`.
-
-`std/cache` uses the form. `std/remote` has `send` and `receive` and no `remote<F>()`. It could not while Rust still checked `std/`;
-nothing stops it now.
+`std/cache` uses the form. `std/remote` has `send` and `receive` and no `remote<F>()`, though nothing stops it.
 
 ## How it works
 

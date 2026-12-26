@@ -94,8 +94,7 @@ test "the load gate sums up why it refused a program" {
     assert refusal("fn f( {\n", .RequireVerified) == "1 | Type check failed with 1 error(s); first: Expected a name but found end of input | t:2:1: error[syntax]: Expected a name but found end of input"
 }
 
-/// The intended differences from Rust (differences/checker.md), one check each; the programs beside
-/// that file say more.
+/// The rules of differences/checker.md, one check each; the programs beside that file say more.
 fn status(text: str) -> str {
     let v = verdict(text)
     if v.ends_with("; verified") || v == "verified" { "verified" } else { v.clone() }
