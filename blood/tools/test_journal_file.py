@@ -44,13 +44,8 @@ def whole_frame(data, at):
 
 
 def could_start_header(text):
-    """Whether some well-formed header begins with `text`: complete it, then match the whole."""
-    for fill in (b"TJ1 1 " + b"0" * 64 + b"\n")[len(text) :], b"1 " + b"0" * 64 + b"\n", b" " + b"0" * 64 + b"\n", b"0" * (75 - len(text)) + b"\n":
-        whole = text + fill
-        if re.fullmatch(rb"TJ1 (0|[1-9a-f][0-9a-f]{0,15}) [0-9a-f]{64}\n", whole):
-            return True
-    m = re.fullmatch(rb"TJ1 (?:0|[1-9a-f][0-9a-f]{0,15}) ([0-9a-f]{0,64})", text)
-    return m is not None
+    """Whether some well-formed header begins with `text`."""
+    return b"TJ1 ".startswith(text) or re.fullmatch(rb"TJ1 (0|[1-9a-f][0-9a-f]{0,15})( ([0-9a-f]{0,64}|[0-9a-f]{64}\n))?", text) is not None
 
 
 def append_could_leave(data, at):

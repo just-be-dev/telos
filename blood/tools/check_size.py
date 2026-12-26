@@ -13,7 +13,7 @@ import argparse, gzip, os, re, subprocess, sys, tempfile
 BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STD = os.path.join(os.path.dirname(BLOOD), "lib/std")
 
-HANDLERS = ["$given", "installed", "resumeHandler/CLAUSE", "resumeKont"]
+HANDLERS = ["$given", "installed", "case CLAUSE:", "resumeKont"]
 TASKS = ["switchTask", "taskScope", "joinTask", "closeTasks"]
 ACTORS = ["startActor", "callActor", "leaveActor"]
 DELEGATES = ["taskDelegate", "abandonTasks"]
@@ -47,14 +47,9 @@ PROGRAMS = {
 }
 
 
-def carried(text):
-    """The names that the runtime in front of a compiled program declares, and `function/CASE` for the cases in one."""
-    runtime = text[:text.index("\n{\n")]
-    names, here = set(), ""
-    for line in runtime.split("\n"):
-        if m := re.match(r"(?:const|let|class|function\*?) ([\w$]+)", line): names.add(here := m[1])
-        elif m := re.match(r"case ([A-Z_]+):", line): names.add(f"{here}/{m[1]}")
-    return names
+def carried(runtime):
+    """What js/runtime.js, or the runtime in front of a compiled program, has: the names it declares, and its cases."""
+    return set(re.findall(r"^(?:const|let|class|function\*?) ([\w$]+)", runtime, re.M)) | set(re.findall(r"case [A-Z_]+:", runtime))
 
 
 def main():
@@ -62,7 +57,7 @@ def main():
     a.add_argument("--binary", default=os.path.join(BLOOD, "out/telos"))
     a = a.parse_args()
     wrong = []
-    known = set(re.findall(r"^(?:const|let|class|function\*?) ([\w$]+)", open(os.path.join(BLOOD, "js/runtime.js"), encoding="utf-8").read(), re.M))
+    known = carried(open(os.path.join(BLOOD, "js/runtime.js"), encoding="utf-8").read())
     print(f"{'':30}{'JavaScript':>12}{'gzip':>10}{'limit':>10}")
     with tempfile.TemporaryDirectory() as tmp:
         for name, (text, limit, useless) in PROGRAMS.items():
@@ -73,9 +68,9 @@ def main():
             size = len(js.encode())
             print(f"{name:30}{size:12,}{len(gzip.compress(js.encode(), 9)):10,}{limit * 1000:10,}")
             if size > limit * 1000: wrong.append(f"{name}: {size:,} bytes of JavaScript, and the limit is {limit * 1000:,}")
-            there = carried(js)
+            there = carried(js[:js.index("\n{\n")])
             for part in useless:
-                if part.split("/")[0] not in known: wrong.append(f"js/runtime.js has no {part}: update this script")
+                if part not in known: wrong.append(f"js/runtime.js has no {part}: update this script")
                 if part in there: wrong.append(f"{name}: carries {part}, which it can't use")
     for w in wrong: print(w)
     sys.exit(1 if wrong else 0)

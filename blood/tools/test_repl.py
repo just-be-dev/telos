@@ -48,7 +48,6 @@ def main():
     if pid == 0:
         os.environ.update(TERM="xterm", LC_ALL="C.UTF-8")
         os.execv(binary, [binary, "repl"])
-    seen = ""
     for keys, wanted in STEPS:
         # Drop what the previous step still printed: only what these keys cause counts.
         while keys and select.select([fd], [], [], 0.05)[0]:

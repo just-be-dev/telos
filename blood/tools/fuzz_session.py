@@ -15,7 +15,7 @@ the seed, the repository and the reference's answers.
 
   transcript  the recorded test/fixtures/wasm/{protocol,artifact}.jsonl, also checked
               against their recorded responses. The only mode that goes on after a difference.
-  runs        programs of tools/runtime/gen-tasks.py and of examples/, test/, bench/ and
+  runs        programs of tools/gen_tasks.py and of examples/, test/, bench/ and
               conformance/, from source, module graph or artifact: interleaved executions, answers
               well and ill typed (from the reference's `contract`), batches, bad tokens, limits.
   values      generated types; arguments and answers right, slightly wrong and malformed.
@@ -34,12 +34,12 @@ reduced and kept as NAME.log (the requests; a server reads it as it is, but for 
 (both answers). Exit status 1 if there are differences.
 """
 import argparse, collections, hashlib, json, multiprocessing, os, random, re, resource, select, shlex, signal, string
-import subprocess, sys, tempfile, time, types
+import subprocess, sys, tempfile, time
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, TOOLS)
-import mutate  # noqa: E402
+import gen_tasks, mutate  # noqa: E402
 
 sys.setrecursionlimit(20000)
 MODES = ("transcript", "runs", "values", "compile")
@@ -149,7 +149,7 @@ def parse(answer):
     return value if isinstance(value, dict) else {}
 
 
-def outcome(op, answer):
+def outcome(answer):
     """A response in a few words, for the histogram and to group differences."""
     if answer[:1] == "!":
         return answer[1:].split(":")[0]
@@ -208,7 +208,7 @@ class Duel:
         self.log.append((op, request))
         a, b = self.exchange(op, request)
         self.ops[op] += 1
-        self.outcomes[f"{op}: {outcome(op, b)}"] += 1
+        self.outcomes[f"{op}: {outcome(b)}"] += 1
         if a != b or b[:1] == "!" or expected is not None and a != expected:
             self.difference = (a, b if a != b or expected is None else "(recorded) " + expected)
             if not go_on or a[:1] == "!" or b[:1] == "!":
@@ -226,7 +226,7 @@ class Duel:
 
     def reduce(self, log, a, b):
         """Drop requests the difference does not need."""
-        kind = lambda op, a, b: (op, outcome(op, a), outcome(op, b))
+        kind = lambda op, a, b: (op, outcome(a), outcome(b))
         want, end = kind(log[-1][0], a, b), time.monotonic() + 5
         if "!timeout" in (a, b):
             return log, a, b
@@ -505,20 +505,9 @@ def sources(repo, under=("",)):
     return found
 
 
-def task_generator():
-    """The class of tools/runtime/gen-tasks.py, without its command line."""
-    path = os.path.join(TOOLS, "runtime/gen-tasks.py")
-    module = types.ModuleType("gen_tasks")
-    module.__file__ = path
-    text, found, _ = read(path).partition("\nout, count, seed = ")
-    assert found, f"{path}: its command line has moved"
-    exec(compile(text, path, "exec"), module.__dict__)
-    return module
-
-
-def task_program(label, rng, gen):
-    body = gen.G(rng).e(rng.randint(2, 4), False, False)
-    return Program(label, {"main": f"{gen.PRE}fn main() {{\n{body}\n}}\n"})
+def task_program(label, rng):
+    body = gen_tasks.G(rng).e(rng.randint(2, 4), False, False)
+    return Program(label, {"main": f"{gen_tasks.PRE}fn main() {{\n{body}\n}}\n"})
 
 
 def typed_program(label, rng):
@@ -572,7 +561,6 @@ class Worker:
         side = lambda command: Side(command, options.timeout, options.memory)
         self.duel = Duel(side(options.bin), side(options.against), options.split_budgets)
         self.oracle = side(options.against)
-        self.gen = task_generator()
 
     # What the oracle knows is not in the log.
 
@@ -666,7 +654,7 @@ class Worker:
 
     # The modes.
 
-    def transcript(self, rng, path):
+    def transcript(self, path):
         """A generator: one difference after another."""
         duel = self.duel
         for line in open(path, encoding="utf-8"):
@@ -703,7 +691,7 @@ class Worker:
             if rng.random() < 0.1:
                 names = {"maxFrames": [0, 1, 3, 10, 50, 1000], "maxScopes": [0, 1, 2, 5], "maxListItems": [0, 1, 3, 100]}
                 limits = {k: rng.choice(names[k]) for k in rng.sample(sorted(names), rng.randint(1, 2))}
-                if not self.options.no_limits: request["limits"] = limits
+                request["limits"] = limits
             if rng.random() < 0.02: request = garble(rng, request, keep=("limits",))
             begun = send("start", request)
             if "ok" in begun:
@@ -895,15 +883,15 @@ class Worker:
         duel.reset()
         try:
             if mode == "transcript":
-                for _ in self.transcript(rng, what):
+                for _ in self.transcript(what):
                     found.append(([*duel.log], *duel.difference))
             elif mode == "values": self.values(rng, f"values {seed} {what}")
             else:
-                program = task_program(f"tasks {seed} {what}", rng, self.gen) if isinstance(what, int) else program_of(what, self.options.repo)
+                program = task_program(f"tasks {seed} {what}", rng) if isinstance(what, int) else program_of(what, self.options.repo)
                 getattr(self, mode)(rng, program, *more)
         except Over:
             a, b = duel.difference
-            crashed = a[:1] == b[:1] == "!" and outcome("", a) == outcome("", b)
+            crashed = a[:1] == b[:1] == "!" and outcome(a) == outcome(b)
             if crashed or duel.slow and "!timeout" in (a, b): both = ([*duel.log], a, b)
             else: found.append(([*duel.log], a, b))
         return found, both
@@ -975,7 +963,7 @@ def log_lines(log):
     return "".join(f"{op}\t{request}\n" for op, request in log)
 
 
-def report(title, group, options):
+def report(title, group):
     label, (log, a, b), path = group[0]
     print(f"\n=== {title}: {len(group)} time(s), first in {label}\n  {len(log)} request(s), {path}.log")
     for op, request in log[-6:]:
@@ -998,7 +986,6 @@ def main():
     p.add_argument("--timeout", type=float, default=10)
     p.add_argument("--memory", type=int, default=8, help="GB of address space a side may take, 0 for any")
     p.add_argument("--split-budgets", action="store_true")
-    p.add_argument("--no-limits", action="store_true", help="set none: engines count frames and scopes differently")
     p.add_argument("--replay", metavar="LOG")
     options = p.parse_args()
     options.repo, options.keep = os.path.abspath(options.repo), os.path.abspath(options.keep)
@@ -1029,7 +1016,7 @@ def main():
                 open(path + ".log", "w", encoding="utf-8", newline="").write(log_lines(log))
                 open(path + ".txt", "w", encoding="utf-8", newline="").write(f"{label}\n--- ours\n{a}\n--- reference\n{b}\n")
                 where = alike if one is both else groups
-                where[f"{op}: ours {outcome(op, a)}, reference {outcome(op, b.removeprefix('(recorded) '))}"].append((label, one, path))
+                where[f"{op}: ours {outcome(a)}, reference {outcome(b.removeprefix('(recorded) '))}"].append((label, one, path))
     total = sum(len(g) for g in groups.values())
     print(f"sessions {sum(modes.values())} {dict(modes)}, requests {sum(ops.values())}, {time.monotonic() - began:.0f} s")
     print("ops:", ", ".join(f"{k} {n}" for k, n in ops.most_common()))
@@ -1037,8 +1024,8 @@ def main():
     for op, _ in ops.most_common():
         kinds = [(k[len(op) + 2:], n) for k, n in outcomes.most_common() if k.startswith(op + ": ")]
         print(f"  {op}: " + ", ".join(f"{k} {n}" for k, n in kinds))
-    for title, group in sorted(groups.items(), key=lambda g: -len(g[1]))[: options.show]: report(title, group, options)
-    for title, group in alike.items(): report("not compared, the reference fails or is slow too: " + title, group, options)
+    for title, group in sorted(groups.items(), key=lambda g: -len(g[1]))[: options.show]: report(title, group)
+    for title, group in alike.items(): report("not compared, the reference fails or is slow too: " + title, group)
     print(f"\ndifferences {total} in {len(groups)} group(s), not compared {sum(map(len, alike.values()))}")
     sys.exit(1 if total else 0)
 

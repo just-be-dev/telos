@@ -1,6 +1,6 @@
 """Programs that grow lists where other bindings, closures and handlers hold them too, for check_js.py. What one binding does to its
 list must not show in another."""
-import json, random
+import random
 
 HEAD = """effect Tell =
     | Now -> Int

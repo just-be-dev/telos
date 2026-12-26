@@ -27,7 +27,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="telos-seeded-") as tmp:
         # One copy for all, so that Blood only checks again what a patch changes.
         root = os.path.join(tmp, "telos")
-        shutil.copytree(HERE, os.path.join(root, "blood"), ignore=shutil.ignore_patterns(".blood", "out", "golden", "reference"))
+        shutil.copytree(HERE, os.path.join(root, "blood"), ignore=shutil.ignore_patterns(".blood", "out", "golden"))
         # Some tests read these.
         for part in ("examples", "conformance", "lib"): os.symlink(os.path.join(os.path.dirname(HERE), part), os.path.join(root, part))
         for folder, name, patch in picked:

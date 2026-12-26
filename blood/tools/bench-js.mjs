@@ -7,28 +7,12 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { gzipSync, brotliCompressSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
+import { TelosWasm } from "../../src/wasm/runtime.ts";
 const B = fileURLToPath(new URL("../", import.meta.url));
 const programs = B + "../bench/vm";
 const W = mkdtempSync(tmpdir() + "/bench-js-") + "/";
-const bytes = readFileSync(B + "out/telos-runtime.wasm");
-const wasm = new WebAssembly.Module(bytes);
-const engine = (artifact) => {
-  const e = new WebAssembly.Instance(wasm).exports;
-  const raw = (op, req) => {
-    const at = e.telos_input(req.length) >>> 0;
-    new Uint8Array(e.memory.buffer, at, req.length).set(req);
-    const n = e["telos_" + op](req.length) >>> 0;
-    return JSON.parse(Buffer.from(e.memory.buffer, e.telos_output() >>> 0, n).toString());
-  };
-  const p = raw("load_artifact", artifact);
-  if (!p.ok) throw new Error(JSON.stringify(p));
-  return (op, r) => {
-    const a = raw(op, Buffer.from(JSON.stringify({ program: 1, ...r })));
-    if (a.error) throw new Error(a.error.message);
-    return a.ok;
-  };
-};
+const wasm = TelosWasm.instantiateSync(readFileSync(B + "out/telos-runtime.wasm"));
 const med = (f, budget = 700) => {
   const ts = [];
   const t0 = performance.now();
@@ -70,34 +54,22 @@ for (const n of names) {
     });
     if (q.status) throw new Error(q.stderr);
   }
-  const w = engine(readFileSync(W + n + ".telosc")),
-    m = await import(W + n + ".mjs");
-  const p = m.default,
-    needs = p.signature("main").requirements;
-  let a, b;
-  if (needs.length === 0) {
-    a = () => w("call", { entry: "main" });
-    b = () => p.call("main");
-  } else {
-    a = () => {
-      const x = w("start", { entry: "main", capabilities: needs }).execution;
-      let i = 0;
-      for (;;) {
-        const s = w("step", { execution: x });
-        if (s.status !== "suspended") return s;
-        w("complete", { execution: x, token: s.token, answer: { t: "int", v: String(i++ % 7) } });
-      }
-    };
-    b = () => {
-      const x = p.execution(p.start("main", [], { capabilities: needs }));
-      let i = 0;
-      for (;;) {
-        const s = x.step();
-        if (s.status !== "suspended") return s;
-        x.complete(s.token, BigInt(i++ % 7));
-      }
-    };
-  }
+  const p = (await import(W + n + ".mjs")).default;
+  const needs = p.signature("main").requirements;
+  const w = wasm.loadArtifact(readFileSync(W + n + ".telosc"));
+  const answered = (start) => () => {
+    const x = start("main", [], { capabilities: needs });
+    let i = 0;
+    for (;;) {
+      const s = x.step();
+      if (s.status !== "suspended") return s;
+      x.complete(s.token, BigInt(i++ % 7));
+    }
+  };
+  const [a, b] =
+    needs.length === 0
+      ? [() => w.call("main"), () => p.call("main")]
+      : [answered((...run) => w.open(...run)), answered((...run) => p.execution(p.start(...run)))];
   const [wf, wm] = med(a),
     [jf, jm] = med(b);
   console.log(
@@ -110,12 +82,4 @@ for (const n of names) {
     (gzipSync(readFileSync(W + n + ".mjs")).length / 1024).toFixed(1).padStart(8),
   );
 }
-console.log(
-  "wasm",
-  bytes.length,
-  "gz",
-  gzipSync(bytes).length,
-  "br",
-  brotliCompressSync(bytes).length,
-);
 rmSync(W, { recursive: true });

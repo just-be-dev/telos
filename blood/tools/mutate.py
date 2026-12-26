@@ -1,4 +1,4 @@
-"""Token mutations of Telos programs, shared by the differential tests of the checker."""
+"""Token mutations of Telos programs, for golden.py and fuzz_session.py."""
 import re
 
 TOKEN = re.compile(r'\s+|//[^\n]*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|\d+|->|=>|==|!=|<=|>=|&&|\|\||\|>|<\||\?\?|\?\.|\.\.|.', re.S)
@@ -63,8 +63,3 @@ def completion_edit(rng, text):
     v = m.group()
     new = rng.choice(["Some({})", "Ok({})", "None", "{{ {} }}", "return {}", "if true {{ {} }} else {{ {} }}", "{}?", "{}!", "match 1 {{ _ => {} }}", "match 1 {{ 1 => {}, _ => None }}", "()", "{} ?? {}", "Err(" + rng.choice(errors) + ")", "{{ {}! }}", "let _ = {}", "{}\n{}", "fn() {{ {} }}()", "try {{ {} }}", "loop {{ break {} }}"])
     return text[: m.start()] + new.replace("{}", v).replace("{{", "{").replace("}}", "}") + text[m.end() :]
-
-
-def corpus(files):
-    """The texts of `files` the mutations start from."""
-    return [t for t in (open(f).read() for f in files) if len(t) < 6000 and "import" not in t]
