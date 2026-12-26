@@ -80,6 +80,7 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 - [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
 - [A game engine](examples/engine/README.md) in Blood owns its data, and Telos scripts change it.
 - [Downloads](examples/tui/README.md) fills the terminal with a list of files that load at the same time. The program describes its screen, and the host draws it.
+- [Fireworks](examples/ecs/README.md) over a dry meadow, in a browser: a small entity component system, where the effects of a system say which components it reads and writes.
 
 ## Local development
 
