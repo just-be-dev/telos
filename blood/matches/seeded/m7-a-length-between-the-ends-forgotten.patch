@@ -12,16 +12,3 @@ index 2484d4f..8e1fa85 100644
      out.push(Lengths { before, after, more: true })
      if within is .Some(w) { out.retain { x => lengths_cover(w, x) } }
      out
-diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
-index e4a8a5e..a6af1cc 100644
---- a/blood/runtime/coverage.blood
-+++ b/blood/runtime/coverage.blood
-@@ -108,7 +108,7 @@ fn list_cases(heads: Vec<Head>, within: Option<Lengths>) -> Vec<Lengths> {
-     // One item more than any pattern without `..` has.
-     if before + after < exact { before = exact - after }
-     let out: Vec<Lengths> = []
--    for n in 0..before + after { out.push(Lengths { before: n, after: 0, more: false }) }
-+    for n in 0..before { out.push(Lengths { before: n, after: 0, more: false }) }
-     out.push(Lengths { before, after, more: true })
-     if within is .Some(w) { out.retain { x => lengths_cover(w, x) } }
-     out

@@ -11,15 +11,3 @@ diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
                      after(row, mut one)
                      out.push(one)
                  }
-diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
---- a/blood/runtime/coverage.blood
-+++ b/blood/runtime/coverage.blood
-@@ -417,7 +417,7 @@
-             }
-             .Ctor(head, args) => {
-                 if head_covers(head, h) {
--                    let one = case_args(head, args, h)
-+                    let one = if h.lengths.is_some() { case_args(head, args, h) } else { wilds(h.arity) }
-                     after(row, mut one)
-                     out.push(one)
-                 }

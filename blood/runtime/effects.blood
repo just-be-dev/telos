@@ -1,5 +1,4 @@
-/// Loading `effect`, `impl` and `machine` declarations (port of the loading half of
-/// handlers.rs).
+/// Loading `effect`, `impl` and `machine` declarations.
 namespace rt
 
 /// An `effect` declaration.
@@ -120,9 +119,7 @@ fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
         let d = p.decls[i]
         if d is .Type(t) && t.body is .Alias(_) { aliases.insert(t.name.name.clone(), i) }
         if d is .Effect(e) {
-            let names: Vec<str> = []
-            for x in e.includes { names.push(x.name.name.clone()) }
-            direct.insert(e.name.name.clone(), move names)
+            direct.insert(e.name.name.clone(), [x.name.name.clone() for x in e.includes])
         }
     }
     for d in p.decls {
@@ -147,8 +144,7 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
         includes.push(next.clone())
         for x in direct.lookup(next) ?? [] { work.push(x.clone()) }
     }
-    let inc: Vec<u64> = []
-    for n in includes { inc.push(sym(mut m, n)) }
+    let inc = [sym(mut m, n) for n in includes]
     let ops: Vec<OpDef> = []
     for c in e.cases {
         request_ctor(mut m, mut lw, e.name.name, c.name.name, c.params.len())
@@ -156,6 +152,7 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
     }
     let name = sym(mut m, e.name.name)
     lw.effects.insert(name.to_u32(), m.effects.len().to_u32())
+    m.globals[name] = imm(IMM_EFFECT, m.effects.len())
     m.effects.push(EffectDef { name, params: e.type_params.clone(), ops: move ops, includes: move inc, host_only: false, prelude_wait: false })
 }
 
@@ -179,11 +176,6 @@ fn load_wait(mut m: Machine, mut lw: Lowerer) {
     m.globals[m.sym_wait] = imm(IMM_EFFECT, i)
 }
 
-fn declare_effect(mut m: Machine, lw: Lowerer, name: str) {
-    let s = sym(mut m, name)
-    if find_effect(lw, s) is .Some(e) { m.globals[s] = imm(IMM_EFFECT, e) }
-}
-
 pub fn find_op(m: Machine, effect: u64, name: u64) -> Option<u64> {
     for i in 0..m.effects[effect].ops.len() { if m.effects[effect].ops[i].name == name { return .Some(i) } }
     .None
@@ -191,11 +183,7 @@ pub fn find_op(m: Machine, effect: u64, name: u64) -> Option<u64> {
 
 // --- implementations -----------------------------------------------------------------------------
 
-fn param_syms(mut m: Machine, ps: Vec<ast.Param>) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for p in ps { out.push(sym(mut m, p.name.name)) }
-    out
-}
+fn param_syms(mut m: Machine, ps: Vec<ast.Param>) -> Vec<u64> { [sym(mut m, p.name.name) for p in ps] }
 
 /// The setup statements as a block whose final statement is `N_INSTALLED`: it runs with
 /// the scope the statements built.
@@ -217,12 +205,7 @@ fn impl_def(mut m: Machine, mut lw: Lowerer, d: ast.ImplDecl) -> u64 fails { cor
     for c in d.clauses {
         let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
         let patterns = lower_patterns(mut m, lw, c.patterns)?
-        let names = check_binders(c.patterns, c.span)?
-        let resume: u64 = NO_SYM
-        if c.resume is .Some(k) {
-            if names.contains(k.name) { fail load_error("pattern", "${k.name} is bound twice in one pattern; use a different name", k.span) }
-            resume = sym(mut m, k.name)
-        }
+        let resume = if c.resume is .Some(k) { sym(mut m, k.name) } else { NO_SYM }
         let body = tail_expr(mut m, mut lw, c.body, T_VALUE)
         take_error(mut lw)?
         clauses.push(ClauseDef { op, patterns: move patterns, resume, body, state: 0, at: c.span })
@@ -232,8 +215,6 @@ fn impl_def(mut m: Machine, mut lw: Lowerer, d: ast.ImplDecl) -> u64 fails { cor
     let done_at = d.span
     if d.completion is .Some(c) {
         done_pattern = lower_pattern(mut m, lw, c.pattern)?
-        let _ = check_binders([c.pattern.clone()], c.span)?
-        check_irrefutable(m, lw, c.pattern, "impl ${d.name.name}")?
         done_body = lower_expr(mut m, mut lw, c.body)
         done_at = c.span
         take_error(mut lw)?
@@ -282,13 +263,8 @@ fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails
         let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
         let state = lower_pattern(mut m, lw, c.state)?
         let patterns = lower_patterns(mut m, lw, c.patterns)?
-        if has_states { check_state_pattern(mut m, states, c.state, d.name.name, c.span)? }
-        let all: Vec<ast.Pattern> = [c.state.clone()]
-        for p in c.patterns { all.push(p.clone()) }
-        let _ = check_binders(all, c.span)?
         clauses.push(ClauseDef { op, patterns: move patterns, resume: NO_SYM, body: 0, state, at: c.body.anchor() })
     }
-    check_transitions(m, lw, d, effect, clauses)?
     let setup = setup_block(mut m, mut lw, d.init, d.span, d.params.len() > 0)
     let initial = lower_expr(mut m, mut lw, d.initial)
     // The checker records a reply completion at the clause body itself: its value is one
@@ -304,19 +280,4 @@ fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails
         has_states, states: move states, family, initial, setup_unit: 0, units: [], done_unit: 0
     })
     m.defs.len() - 1
-}
-
-/// The top-level alternatives of a state pattern, under any alias, name states or are `_`.
-fn check_state_pattern(mut m: Machine, states: Vec<(u64, u64)>, p: ast.Pattern, machine: str, span: core.Span) fails { core.Diagnostic } {
-    match p.kind {
-        .Alias { pattern, .. } => check_state_pattern(mut m, states, pattern.view(), machine, span)?
-        .Or(alts) => { for a in alts { check_state_pattern(mut m, states, a, machine, span)? } }
-        .Wild | .Bind(_) => {}
-        .Ctor { name, .. } => {
-            let s = sym(mut m, name.name)
-            for x in states { if x.0 == s { return } }
-            fail load_error("pattern", "${name.name} is not a state of ${core.the_machine(machine)}", span)
-        }
-        _ => fail load_error("pattern", "${core.the_machine(machine)}: a state pattern names a state or is _", span)
-    }
 }

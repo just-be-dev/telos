@@ -99,7 +99,7 @@ fn fail_fast_journaled(p: journal.DurableProgram) -> str fails { Unmet } {
 struct Choice { x: embed.Execution, receive: embed.Token, timer: embed.Token }
 
 fn start_choice(p: embed.Program) -> Choice fails { Unmet } {
-    let x = start_in_memory(p, "main", [], ["Wait"], no_limits())?
+    let x = start_in_memory(p, "main", [], ["Wait"], embed.Limits {})?
     let now = run_in_memory(mut x)?
     expect(now is .Suspended(_), "the run ended with ${show_progress(now)}")?
     let asked = x.outstanding()

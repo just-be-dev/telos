@@ -4636,7 +4636,7 @@ function conforms(type, value, what, deep) {
         throw new Refused(`${showType(ty)} expands too deeply to check ${what}`);
       const d = P.types[name];
       if (d.union === undefined) check(substitute(d.alias, d.params, args), v, depth + 1);
-      else if (!conformsUnion(name, args, v, what, work, check)) throw mismatch();
+      else if (!conformsUnion(name, args, v, what, check)) throw mismatch();
     }
   }
 }
@@ -4653,25 +4653,13 @@ function conformsBuiltin(name, args, v, work, check) {
   else check(args[0], v._0);
   return true;
 }
-function conformsUnion(decl, given, v, what, work, check) {
+function conformsUnion(decl, given, v, what, check) {
   if (!(v instanceof $V)) return false;
   const todo = [{ name: decl, args: given, depth: 0 }];
-  const follow = (ty, depth) => {
-    const [name, ...args] = typeof ty === "string" ? [ty] : Array.isArray(ty) ? ty : [""];
-    if (name === "Option" || name === "Result") return conformsBuiltin(name, args, v, work, check);
-    if (Object.hasOwn(P.types, name)) todo.push({ name, args, depth: depth + 1 });
-    return false;
-  };
   while (todo.length > 0) {
     const { name, args, depth } = todo.pop();
     if (depth > MAX_EXPANSION) return false;
     const d = P.types[name];
-    if (d.union === undefined) {
-      const ty = substitute(d.alias, d.params, args);
-      const to = typeof ty === "string" ? ty : Array.isArray(ty) ? ty[0] : "";
-      if (Object.hasOwn(P.types, to)) follow(ty, depth);
-      continue;
-    }
     for (const alt of d.union) {
       if (Array.isArray(alt)) {
         const [tag, fields] = alt;
@@ -4681,7 +4669,11 @@ function conformsUnion(decl, given, v, what, work, check) {
           fields.forEach((t, i) => check(substitute(t, d.params, args), v["_" + i]));
           return true;
         }
-      } else if (follow(substitute(alt.spread, d.params, args), depth)) return true;
+      } else {
+        // A union can only spread another union.
+        const [name, ...more] = [substitute(alt.spread, d.params, args)].flat();
+        todo.push({ name, args: more, depth: depth + 1 });
+      }
     }
   }
   return false;

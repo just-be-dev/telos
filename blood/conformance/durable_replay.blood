@@ -40,7 +40,7 @@ fn finish_run(mut r: journal.DurableRun) -> Finished needs { journal.Store } fai
 
 /// `entry(args...)` on the plain in-memory API: its requests and its value.
 fn answered_in_memory(p: embed.Program, entry: str, args: Vec<embed.HostValue>, capabilities: Vec<str>) -> (Vec<str>, embed.HostValue) fails { Unmet } {
-    let x = start_in_memory(p, entry, args, capabilities, no_limits())?
+    let x = start_in_memory(p, entry, args, capabilities, embed.Limits {})?
     let now = run_in_memory(mut x)?
     let asked: Vec<str> = []
     loop {

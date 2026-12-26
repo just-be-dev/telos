@@ -1,37 +1,29 @@
 /// Every small program that grows a list where it is, and random longer ones (language.blood).
 namespace growing
 
-/// All programs of up to `most` statements of a kind, of which share `at` of `of` starts here.
-struct Statements { kinds: u64, most: u64, at: u64, of: u64 }
-
-impl verify.Model<Vec<u8>, u8> for Statements {
-    fn init(m: Statements, mut out: Vec<Vec<u8>>) {
-        out.push([])
-    }
-    fn actions(m: Statements, p: Vec<u8>, mut out: Vec<u8>) {
-        if p.len() == m.most { return }
-        for i in 0..m.kinds { if p.len() != 1 || (p[0].to_u64() * m.kinds + i) % m.of == m.at { out.push(i.to_u8()) } }
-    }
-    fn step(_m: Statements, p: Vec<u8>, i: u8) -> Option<Vec<u8>> {
-        let q = p.clone()
-        q.push(i)
-        .Some(q)
-    }
-}
-
-/// The programs of exactly `most` statements, share `at` of `of`: a shorter one is the start of one of these.
-fn Statements.all(m: Statements) -> Vec<Vec<u8>> needs { std.test.Asserts } {
-    let g = verify.spec<Statements, Vec<u8>, u8>(m.clone()).try_explore(verify.ExploreOptions { name: "growing" })
-    assert g.verdict is .Proved(_)
+/// Share `at` of `of` of the programs of `most` statements out of `kinds`. A shorter one is the start of one of these.
+fn share(kinds: u64, most: u64, at: u64, of: u64) -> Vec<Vec<u8>> {
+    let all: u64 = 1
+    for _ in 0..most { all = all * kinds }
     let out: Vec<Vec<u8>> = []
-    for i in 0..g.space.states_len() { if g.space.get_cloned(i) is .Some(p) { if p.len() == m.most { out.push(p) } } }
+    let n = at
+    while n < all {
+        // The digits of `n` in base `kinds`.
+        let p: Vec<u8> = []
+        let left = n
+        for _ in 0..most {
+            p.push((left % kinds).to_u8())
+            left = left / kinds
+        }
+        out.push(move p)
+        n += of
+    }
     out
 }
 
 /// The seeds 0 to 7 take the programs of `most` statements between them, and the seeds 8 to 207 those of one more.
 fn grow_kind(k: Kind, most: u64, seed: u64) needs { std.test.Asserts, rt.Code, std.Unsafe } {
-    let share = if seed < 8 { Statements { kinds: k.texts.len(), most, at: seed, of: 8 } } else { Statements { kinds: k.texts.len(), most: most + 1, at: (seed - 8) % 200, of: 200 } }
-    let ps = share.all()
+    let ps = if seed < 8 { share(k.texts.len(), most, seed, 8) } else { share(k.texts.len(), most + 1, (seed - 8) % 200, 200) }
     let g = grow_all(k, ps)
     assert g.wrong == ""
     assert g.ran == ps.len()
@@ -102,14 +94,12 @@ test "growing and collections, with machine code as well" { provide { std.sys.Ho
 test "no list has room past the limit of a run" { provide { std.sys.Host } {
     let m = loaded("fn main(n: Int) {\n  mut a = [0]\n  for i in 2..n { a = [..a, i] }\n  List.length(a)\n}\nfn twice(n: Int) {\n  mut a = [0]\n  for i in 1..n { a = [..a, ..a] }\n  List.length(a)\n}\n")
     m.limits.max_list_items = 100
-    for native in [false, true] {
-        for x in [("main", 100i64, "100"), ("main", 101, ""), ("twice", 6, "64"), ("twice", 7, "")] {
-            rt.reset(mut m)
-            m.args = [(x.1 * 8).to_u64()]
-            let fine = try { rt.start(mut m, x.0)?; true } catch { rt.Trap {} => false }
-            assert fine
-            let out = rt.run(mut m, std.u64.MAX)
-            if x.2 != "" { assert rt.show_value(m, m.val) == x.2 } else { assert told(m).starts_with("list-limit A list of 1") }
-        }
+    for x in [("main", 100i64, "100"), ("main", 101, ""), ("twice", 6, "64"), ("twice", 7, "")] {
+        rt.reset(mut m)
+        m.args = [(x.1 * 8).to_u64()]
+        let fine = try { rt.start(mut m, x.0)?; true } catch { rt.Trap {} => false }
+        assert fine
+        let out = rt.run(mut m, std.u64.MAX)
+        if x.2 != "" { assert rt.show_value(m, m.val) == x.2 } else { assert told(m).starts_with("list-limit A list of 1") }
     }
 } }

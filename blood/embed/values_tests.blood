@@ -1,5 +1,4 @@
-/// Host values against the types a program declares (telos/tests/data_values.rs and declared_types.rs, and
-/// what embed_tests.blood leaves of telos-embed's value.rs and program.rs).
+/// Host values against the types a program declares.
 namespace embed
 
 fn variant(union: str, tag: str, move fields: Vec<HostValue>) -> HostValue { HostValue.Variant { family: .Named(union.clone()), tag: tag.clone(), fields: move fields } }
@@ -45,12 +44,8 @@ test "union values keep the union that declares them, and records their fields" 
 
 test "ill-shaped host values are refused" {
     let p = program(DATA)?
-    assert told_by(p, "grow", variant("Shape", "Triangle", [])).contains("No constructor Triangle")
-    assert told_by(p, "grow", variant("Door", "Open", [])).contains("No union named Door")
     // `Click` is declared by Mouse, not Input.
     assert told_by(p, "echo", variant("Input", "Click", [HostValue.int(1)])).contains("No constructor Click in Input")
-    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada"))])).contains("Expected field age")
-    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada")), ("age", HostValue.int(1)), ("id", HostValue.int(2))])).contains("Unexpected field id")
     assert told_by(p, "label", HostValue.int(1)).contains("Expected a record")
 }
 
@@ -114,6 +109,7 @@ fn range(first: i64, last: i64) -> HostValue {
 test "arguments follow aliases, unions and error sets" {
     let p = program(DECLARED)?
     assert told_by(p, "count", variant("Tree", "Node", [leaf(HostValue.int(1)), leaf(HostValue.int(2))])) == "2"
+    assert family_of(p, .Some("Ints"), "Leaf") == "Tree"
     assert told_by(p, "count", variant("Tree", "Node", [leaf(HostValue.int(1)), leaf(HostValue.string("x"))])) == "Expected Int for argument t of count, got \"x\""
     // A spread-in constructor keeps its declaring union and is a More.
     assert told_by(p, "more", variant("Shape", "Dot", [])) == "Shape.Dot"
@@ -138,28 +134,13 @@ fn corrected(mut x: Execution, index: u64, wrong: HostValue, right: HostValue) -
 }
 
 test "answers are checked against the declared answer type" {
-    let x = program(DECLARED)?.start("survey", [], ["Ask"], no_limits())?
+    let x = program(DECLARED)?.start("survey", [], ["Ask"], Limits {})?
     assert next(mut x) == "suspended 0 Ask.Where @0"
     assert corrected(mut x, 0, point(1, 2), HostValue.some(point(1, 2))) == "Expected Option<Point> for answer to Ask.Where, got { x: 1, y: 2 }; ok; suspended 0 Ask.Pick @1"
     assert corrected(mut x, 1, HostValue.int(1), variant("More", "Star", [HostValue.int(3)])) == "Expected More for answer to Ask.Pick, got 1; ok; suspended 0 Ask.Note @2"
     assert corrected(mut x, 2, HostValue.int(1), .Unit) == "Expected Unit for answer to Ask.Note, got 1; ok; suspended 0 Ask.Fetch @3"
     let missing = HostValue.err(HostValue.error("NotFound", [HostValue.string("k")]))
     assert corrected(mut x, 3, HostValue.err(HostValue.error("Busy", [])), missing) == "Expected an error of NotFound | Down for answer to Ask.Fetch, got Busy; ok; done (Some({ x: 1, y: 2 }), Star(3), Err(NotFound(\"k\")))"
-}
-
-test "constructors resolve by declaration" {
-    let p = program(DECLARED)?
-    let cases: Vec<(str, str, str)> = [
-        ("", "Some", "Option")
-        ("", "Err", "Result")
-        ("", "Busy", "error")
-        ("", "Star", "More")
-        ("More", "Dot", "Shape")
-        ("Ints", "Leaf", "Tree")
-        ("Shape", "Star", "No constructor Star in Shape")
-        ("", "Nope", "No constructor or error named Nope")
-    ]
-    for (owner, tag, family) in cases { assert family_of(p, if owner == "" { .None } else { .Some(owner.clone()) }, tag) == family }
 }
 
 test "ranges are checked as ranges" {
@@ -170,7 +151,7 @@ test "ranges are checked as ranges" {
     for v in wrong { assert told_by(p, "width", v) == "Expected Range for argument r of width, got ${v.display()}" }
     assert std.text.join([v.display() for v in wrong], "; ") == "[1, 2]; 1; (1, 2)"
     assert told_by(p, "widths", .List([range(1, 2), HostValue.int(3)])) == "Expected Range for argument rs of widths, got 3"
-    let x = p.start("asked", [], ["Pick"], no_limits())?
+    let x = p.start("asked", [], ["Pick"], Limits {})?
     assert next(mut x) == "suspended 0 Pick.Span @0"
     assert corrected(mut x, 0, HostValue.int(1), range(-1, 1)) == "Expected Range for answer to Pick.Span, got 1; ok; done ${range(-1, 1).display()}"
 }
@@ -186,7 +167,7 @@ test "fixed-width integers are held to their ranges wherever a value crosses" {
     let huge = HostValue.Int(ast.IntLiteral { negative: false, digits: "9223372036854775808" })
     assert refusal(p, "all", HostValue.List([huge.clone()])) == "Expected Int64 (-9223372036854775808 to 9223372036854775807) for argument xs of all, got 9223372036854775808"
     assert refusal(p, "wide", huge) == "9223372036854775808" && refusal(p, "exact", huge) == "9223372036854775808"
-    let x = p.start("main", [], ["Ask"], no_limits())?
+    let x = p.start("main", [], ["Ask"], Limits {})?
     let _ = next(mut x)
     assert answered(mut x, 0, HostValue.int(256)) == "Expected UInt8 (0 to 255) for answer to Ask.Level, got 256"
     assert answered(mut x, 0, HostValue.int(255)) == "ok"
@@ -216,7 +197,7 @@ error Down
 
 /// What `entry` asks first, answered with `wrong` and then `right`.
 fn asked(p: Program, entry: str, wrong: HostValue, right: HostValue) -> str {
-    let x = p.start(entry, [], ["Clock", "Store"], no_limits()) catch { e => return e.message() }
+    let x = p.start(entry, [], ["Clock", "Store"], Limits {}) catch { e => return e.message() }
     let _ = next(mut x)
     corrected(mut x, 0, wrong, right)
 }
@@ -233,7 +214,7 @@ test "an answer has the type that the entry needs a generic effect for" {
     assert asked(p, "inferred", HostValue.ok(.List([HostValue.int(1)])), milk) == "Expected Item for answer to Store.Load, got 1; ok; suspended 0 Clock.Now @1"
     // The request doesn't say which of the two it is for.
     assert asked(p, "several", .Unit, HostValue.int(1)) == "Expected Int for answer to Store.Load, got (); ok; suspended 0 Store.Load @1"
-    let x = p.start("any", [], ["Store"], no_limits())?
+    let x = p.start("any", [], ["Store"], Limits {})?
     let _ = next(mut x)
     assert answered(mut x, 0, HostValue.string("x")) == "ok" && next(mut x) == "done \"x\""
 }

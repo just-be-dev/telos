@@ -39,8 +39,6 @@ const MAX_REQUESTS: u64 = 64
 
 fn expect(holds: bool, otherwise: str) fails { Unmet } { if !holds { fail Unmet { message: otherwise.clone() } } }
 
-fn no_limits() -> embed.Limits { embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 } }
-
 fn load_durable(i: ScenarioInput) -> journal.DurableProgram fails { Unmet } { load_text(i.program, i.source)? }
 
 fn load_text(program: str, text: str) -> journal.DurableProgram fails { Unmet } {

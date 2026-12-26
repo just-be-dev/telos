@@ -3,7 +3,7 @@ namespace embed
 
 /// The defect that ends `main` of `text`, then a line for each place that led to it.
 fn way_to(text: str) -> str fails { LoadError, CallError } {
-    let x = program(text)?.start("main", [], [], no_limits())?
+    let x = program(text)?.start("main", [], [], Limits {})?
     way_of(text, mut x)
 }
 
@@ -120,7 +120,7 @@ fn main() {
     n
 }
 """
-    let x = linked(text)?.start("main", [], [], no_limits())?
+    let x = linked(text)?.start("main", [], [], Limits {})?
     assert way_of(text, mut x) == """
 Division by zero in /
 9:17 per(0) | in impl Files
@@ -144,7 +144,7 @@ impl Shared<F> for F requires F {
 fn work() -> Int requires Rate { Rate.Now(1) }
 fn main() { (work() given Shared<Rate>) given Fixed }
 """
-    let x = linked(text)?.start("main", [], [], no_limits())?
+    let x = linked(text)?.start("main", [], [], Limits {})?
     assert way_of(text, mut x) == """
 Division by zero in /
 11:34 Rate.Now(1) | in work, answered by impl Shared<Rate>

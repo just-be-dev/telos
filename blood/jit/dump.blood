@@ -49,9 +49,5 @@ pub fn dump_low(m: Machine, unit: u64) -> str {
         }
         out.push("\n")
     }
-    for u in 0..m.jit.count.len() { if m.jit.count[u] == NEVER { out.push("  unit $u was left to the interpreter\n") } }
-    out.push("  turns ${m.jit.turns}, patience ${m.jit.patience}, retired ${m.jit.retired.len()}:")
-    for i in m.jit.retired { out.push(" ${m.jit.entries[i.to_u64()].pc}") }
-    out.push("\n")
     out
 }

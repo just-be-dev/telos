@@ -715,19 +715,9 @@ fn answering_as(x: HandlerTy, y: HandlerTy) -> HandlerTy {
     out
 }
 
-/// The declared family of a member row and its depth: `F#row2`.
-pub fn row_family(name: str) -> (str, u64) {
-    let at = name.find("#row") ?? name.len()
-    if at < name.len() {
-        let n = (try std.num.parse_u64(name[at + 4..name.len()].clone())).ok()
-        if n is .Some(i) { return (name[0..at].clone(), i) }
-    }
-    (name.clone(), 0)
-}
-
 pub fn proper_suffix(src: str, dst: str) -> bool {
-    let a = row_family(src)
-    let b = row_family(dst)
+    let a = ast.row_family(src)
+    let b = ast.row_family(dst)
     a.0 == b.0 && a.1 > b.1
 }
 

@@ -168,9 +168,8 @@ pub fn owner_name(m: Machine, at_: u32) -> str {
 fn rows(m: Machine, ls: Vec<Level>, first: str) -> Vec<core.Related> {
     let out: Vec<core.Related> = []
     for i in 0..ls.len() {
-        let .Some(span) = ls[i].span(m) else { continue }
         // What the checker added has no place of its own.
-        if span.is_empty() { continue }
+        let .Some(span) = ls[i].span(m) else { continue }
         if out.any({ r => r.span == span }) {
             // A recursion says so once.
             for j in 0..out.len() { if out[j].span == span && !out[j].message.ends_with(AGAIN) { out[j].message.push(AGAIN) } }

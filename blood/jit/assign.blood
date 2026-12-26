@@ -20,6 +20,13 @@ pub struct Places {
     pub slots: u64
 }
 
+/// The constant that `y` is, or `k` when there is no `y`.
+fn Places.constant(p: Places, y: u32, k: u64) -> Option<u64> {
+    if y == NO_V { return .Some(k) }
+    let at_ = p.of[y.to_u64()]
+    if at_ >= P_CONST && at_ != P_NONE { .Some(p.consts[(at_ & 0x7FFF_FFFF).to_u64()]) } else { .None }
+}
+
 struct Block { from: u64, to: u64, next: Vec<u64> }
 
 fn ends_block(op: u8) -> bool { op == L_JUMP || op == L_LEAVE || op == L_RETURN || op == L_TAIL || op == L_BRANCH }
@@ -137,7 +144,7 @@ fn find_root(mut parent: Vec<u32>, a: u32) -> u32 {
 
 fn renamed(names: Vec<u32>, v: u32) -> u32 { if v == NO_V { NO_V } else { names[v.to_u64()] } }
 
-/// Rename the virtual registers of `u` to their lives; the number of lives.
+/// Rename the virtual registers of `u` to their lives.
 fn split_lives(mut u: LowUnit, blocks: Vec<Block>) {
     let words = (u.vregs + 63) / 64
     let live = live_blocks(u, blocks, words)

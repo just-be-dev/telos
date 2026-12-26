@@ -1,9 +1,7 @@
 /// The run's heap: tagged 64-bit words in one growable buffer, collected by copying.
 ///
-/// The Rust shares immutable values with `Rc` and keeps only scopes in a traced heap.
-/// Blood has no unsynchronised reference count, so everything a run makes (values,
-/// scopes, frames, installations, continuations) is an object in this heap and is named
-/// by a plain `u64` word. See NOTES-runtime.md, "Values".
+/// Everything a run makes (values, scopes, frames, installations, continuations) is an object in
+/// this heap and is named by a plain `u64` word. See NOTES-runtime.md, "Values".
 ///
 /// Word tags (low three bits):
 ///   0  a small `Int` (61 bits, shifted left by three) or a raw field of an object
@@ -74,15 +72,11 @@ const MIN_STRING_BYTES: u64 = 4194304
 
 pub fn header(kind: u64, size: u64, aux: u64) -> u64 { kind | (size << 8) | (aux << 40) }
 pub fn imm(sub: u64, payload: u64) -> u64 { TAG_IMM | (sub << 3) | (payload << 8) }
-pub fn imm_payload(w: u64) -> u64 { w >> 8 }
 pub fn is_imm(w: u64, sub: u64) -> bool { w & 255 == (TAG_IMM | (sub << 3)) }
 pub fn raw(n: u64) -> u64 { n << 3 }
-pub fn unraw(w: u64) -> u64 { w >> 3 }
 pub fn boolean(b: bool) -> u64 { if b { TRUE } else { FALSE } }
 pub fn is_ptr(w: u64) -> bool { w & 7 == TAG_PTR }
 
-/// The header of the object `p` points at.
-pub fn head(m: Machine, p: u64) -> u64 { m.heap[p >> 3] }
 pub fn kind_of(m: Machine, p: u64) -> u64 { m.heap[p >> 3] & 255 }
 pub fn size_of_obj(m: Machine, p: u64) -> u64 { (m.heap[p >> 3] >> 8) & 0xFFFF_FFFF }
 pub fn aux_of(m: Machine, p: u64) -> u64 { m.heap[p >> 3] >> 40 }

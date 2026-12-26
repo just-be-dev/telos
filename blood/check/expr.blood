@@ -1038,7 +1038,7 @@ fn Checker.row_subject(mut c: Checker, m: ast.Match, arm: ast.MatchArm, subject:
     let .Some(selected) = m.selected_row else { return subject.clone() }
     let owner = selected.0.clone()
     let narrow = selected.1 == Option.Some(arm.pattern.span)
-    let at = row_family(owner)
+    let at = ast.row_family(owner)
     let tail = "${at.0}#row${at.1 + 1}"
     let q = c.store.prune(subject)
     if q is .Union(n, args) { if n == owner { return if narrow { .Union(tail, args.clone()) } else { subject.clone() } } }

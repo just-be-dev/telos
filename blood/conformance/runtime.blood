@@ -36,7 +36,7 @@ pub fn call(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>)
 
 /// An execution of `entry` that may use `capabilities`; `advance` runs it.
 pub fn start(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>, capabilities: Vec<str>) -> embed.Execution fails { Stopped } {
-    p.start(entry, [to_host(a) for a in args], capabilities, embed.Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }) catch { e => fail stopped(source, e) }
+    p.start(entry, [to_host(a) for a in args], capabilities, embed.Limits {}) catch { e => fail stopped(source, e) }
 }
 
 /// Run `x` until it returns or waits on the host.

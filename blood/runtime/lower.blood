@@ -1,5 +1,4 @@
-/// Lowering the checked tree to node records and building a program's globals
-/// (port of lower.rs and of the loading half of data.rs).
+/// Lowering the checked tree to node records and building a program's globals.
 namespace rt
 
 /// What a pattern needs to know about a constructor it names.
@@ -99,10 +98,8 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
                 let c = ctor(mut m, FAM_ERROR, name, e.fields.len())
                 m.globals[name] = imm(IMM_CTOR, c)
             }
-            .Type(_) | .ErrorSet(_) => {}
-            .Effect(e) => declare_effect(mut m, lw, e.name.name)
+            .Type(_) | .ErrorSet(_) | .Effect(_) => {}
             .Machine(d) => {
-                if d.inline_effect is .Some(e) { declare_effect(mut m, lw, e.name.name) }
                 let def = machine_def(mut m, mut lw, d)?
                 let name = sym(mut m, d.name.name)
                 m.globals[name] = imm(IMM_HANDLER, def)
@@ -305,8 +302,7 @@ fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ast.Param>, body:
     operand(mut m, params.len() + (if full { 1 } else { 0 }))
     operand(mut m, name)
     operand(mut m, id)
-    let syms: Vec<u64> = []
-    for p in params { syms.push(sym(mut m, p.name.name)) }
+    let syms = param_syms(mut m, params)
     operands(mut m, syms)
     if full { operand(mut m, m.sym_row) }
     new_unit(mut m, fun)
@@ -397,18 +393,12 @@ fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ast.Stmt, mut open: bool) -> u
     }
 }
 
-/// A pattern lowered and its binders checked; the wildcard when that is rejected.
+/// A pattern lowered; the wildcard when that is rejected.
 fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ast.Pattern) -> u64 {
-    try {
-        let id = lower_pattern(mut m, lw, p)?
-        check_binders([p.clone()], p.span)?
-        id
-    } catch {
-        core.Diagnostic { phase, severity, code, message, span, .. } => {
-            reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span })
-            m.wild
-        }
-    }
+    try { lower_pattern(mut m, lw, p)? } catch { d => {
+        reject(mut lw, d.clone())
+        m.wild
+    } }
 }
 
 /// Lower an expression in return position for `target` (§8.3.2): blocks and the arms of
@@ -463,11 +453,7 @@ fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If, tail: u64) -> u64 {
     }
 }
 
-fn lower_all(mut m: Machine, mut lw: Lowerer, es: Vec<ast.Expr>) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for e in es { out.push(lower_expr(mut m, mut lw, e)) }
-    out
-}
+fn lower_all(mut m: Machine, mut lw: Lowerer, es: Vec<ast.Expr>) -> Vec<u64> { [lower_expr(mut m, mut lw, e) for e in es] }
 
 fn emit_list(mut m: Machine, op: u32, span: core.Span, ids: Vec<u64>) -> u64 {
     let id = emit1(mut m, op, span, ids.len())
@@ -480,13 +466,7 @@ const MOST_PARTS: u64 = 256
 
 /// The list of `parts`, each `(1, node)` for a spread or `(0, node)` for an item.
 fn emit_items(mut m: Machine, span: core.Span, move parts: Vec<(u64, u64)>) -> u64 {
-    let spreads = false
-    for p in parts { if p.0 == 1 { spreads = true } }
-    if !spreads {
-        let ids: Vec<u64> = []
-        for p in parts { ids.push(p.1) }
-        return emit_list(mut m, N_LIST, span, ids)
-    }
+    if !parts.any({ p => p.0 == 1 }) { return emit_list(mut m, N_LIST, span, [p.1 for p in parts]) }
     while parts.len() > MOST_PARTS {
         // The first stays as it is: it may be the list that grows (compile.blood).
         let fewer: Vec<(u64, u64)> = [parts[0]]
@@ -788,13 +768,7 @@ fn lower_member(mut m: Machine, mut lw: Lowerer, object: ast.Expr, name: ast.Ide
     emit2(mut m, N_FIELD, span, v, field)
 }
 
-fn starts_upper(name: str) -> bool {
-    if name.is_empty() { return false }
-    let b = name.byte(0)
-    if b < 128 { return b >= 'A' && b <= 'Z' }
-    for c in name.chars() { return std.text.lower_char(c) != c }
-    false
-}
+fn starts_upper(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
 
 fn lower_loop(mut m: Machine, mut lw: Lowerer, l: ast.Loop, span: core.Span) -> u64 {
     let kind = LOOP_LOOP

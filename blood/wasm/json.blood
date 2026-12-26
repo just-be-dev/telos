@@ -34,6 +34,18 @@ pub fn Json.get(j: Json, key: str) -> Option<view Json> {
     }
 }
 
+pub fn string_in(j: Json, key: str) -> Option<str> { if j.get(key) is .Some(.String(s)) { .Some(s.clone()) } else { .None } }
+
+pub fn flag_in(j: Json, key: str) -> Option<bool> { if j.get(key) is .Some(.Bool(b)) { .Some(b) } else { .None } }
+
+pub fn number_in(j: Json, key: str) -> Option<u64> {
+    let .Some(.Number(text)) = j.get(key) else { return .None }
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
+
+pub fn list_in(j: Json, key: str) -> Option<Vec<Json>> { if j.get(key) is .Some(.Array(items)) { .Some(items.clone()) } else { .None } }
+
 /// What is not JSON, and at which byte of the message.
 pub struct ParseError { pub message: str, pub offset: u64 }
 

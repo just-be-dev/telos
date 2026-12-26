@@ -1,5 +1,5 @@
-/// Prelude functions the runtime implements (port of builtins.rs): `List.each`,
-/// `boundary`, `bracket` and the rest. Each runs its callbacks through ordinary frames.
+/// Prelude functions the runtime implements: `List.each`, `boundary`, `bracket` and the rest.
+/// Each runs its callbacks through ordinary frames.
 ///
 /// `bracket(acquire, release, use)` is the cleanup primitive: after a successful acquire,
 /// release runs exactly once on every exit of `use`, innermost first. A release is masked:
@@ -192,9 +192,6 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
         _ => fail internal(mut m, "an unknown builtin")
     }
 }
-
-/// Something this port does not run yet: reported to the harness as `unsupported`.
-pub fn unported(mut m: Machine, what: str, site: u64) -> Trap { trap(mut m, "unported", "unported: $what", site) }
 
 /// Call `f` on item `next` of `list`, or complete. The `F_EACH` frame is on top.
 fn each(mut m: Machine, f: u64, list: u64, next: u64, out: u64) fails { Trap } {

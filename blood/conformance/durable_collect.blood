@@ -110,9 +110,9 @@ fn state_discharged(p: embed.Program) -> str fails { Unmet } {
     expect(s.requirements.is_empty(), "main advertises ${joined(s.requirements)}")?
     let value = p.call("main", []) catch { e => fail Unmet { message: "call: ${e.message()}" } }
     expect(same_value(value, counter_result()), "main returned ${value.display()}")?
-    let started = done_value(run_in_memory(mut start_in_memory(p, "main", [], [], no_limits())?)?)?
+    let started = done_value(run_in_memory(mut start_in_memory(p, "main", [], [], embed.Limits {})?)?)?
     expect(same_value(started, counter_result()), "started main returned ${started.display()}")?
-    let granted = try p.start("main", [], ["Heap"], no_limits())
+    let granted = try p.start("main", [], ["Heap"], embed.Limits {})
     expect(granted is .Err(.Host(_)), "granting Heap as a capability was not refused")?
     "main advertises no requirement; call and start with no capabilities return (1, 2, 1); offering Heap as a capability is refused"
 }
@@ -122,7 +122,7 @@ fn state_collected_journaled(i: ScenarioInput, p: journal.DurableProgram) -> str
     let always = collections_of(checked, true)?
     expect(always > 3, "forced collection ran only $always times")?
     let forcing = load_durable(i)?.collect_always()
-    let value = done_value(run_in_memory(mut start_in_memory(forcing.program(), "main", [], [], no_limits())?)?)?
+    let value = done_value(run_in_memory(mut start_in_memory(forcing.program(), "main", [], [], embed.Limits {})?)?)?
     expect(same_value(value, counter_result()), "collected main returned ${value.display()}")?
     provide { journal.MemoryStore([]) } {
         let r = start_run(forcing, "hc", "main", [], [])?

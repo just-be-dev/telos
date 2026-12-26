@@ -121,7 +121,7 @@ fn Checker.effect_perform(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> 
     match q {
         .Request(effect, answer) => {
             let f = c.store.prune(effect.view())
-            if f is .Interface(n, keys) { c.require_at(row_family(n).0.clone(), keys, at) }
+            if f is .Interface(n, keys) { c.require_at(ast.row_family(n).0.clone(), keys, at) }
             if f is .Var(v) { c.require_at(syntax.PERFORM_SLOT, [.Var(v)], at) }
             return answer.view().to_owned()
         }

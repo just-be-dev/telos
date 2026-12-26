@@ -1,6 +1,5 @@
-/// The runtime's side of the host boundary: the check of host values against declared types (port
-/// of telos-embed's conform.rs, on words instead of a `HostValue` tree), and a run's requests by
-/// id. `embed/` is the API over it.
+/// The runtime's side of the host boundary: the check of host values against declared types, and
+/// a run's requests by id. `embed/` is the API over it.
 namespace rt
 
 /// Why a host value cannot enter a program.
@@ -145,9 +144,8 @@ const MAX_EXPANSION: u64 = 64
 
 fn refuse(m: Machine, expected: str, what: str, v: u64) -> Refused { Refused { message: "Expected $expected for $what, got ${show_value(m, v)}" } }
 
-/// Check that `value` has type `ty`. `deep` follows the program's declarations, as
-/// telos-embed does for arguments and answers; otherwise only the built-in types are checked,
-/// as the runtime itself does for an answer (`check_type`).
+/// Check that `value` has type `ty`. `deep` follows the program's declarations, as for arguments
+/// and answers; otherwise only the built-in types are checked.
 pub fn conforms(m: Machine, t: Types, ty: Option<ast.Type>, value: u64, what: str, deep: bool) fails { Refused } {
     let work: Vec<Check> = [Check { ty: ty.clone(), error: false, value, depth: 0 }]
     while (try work.pop()).ok() is .Some(c) { conform_step(m, t, c, what, deep, mut work)? }
@@ -236,18 +234,16 @@ fn mismatch(m: Machine, ty: ast.Type, what: str, v: u64) -> Refused {
     Refused { message: "Expected ${show_type(ty)} for $what, got ${show_value(m, v)}$of" }
 }
 
-fn type_arg(args: Vec<ast.Type>, i: u64) -> Option<ast.Type> { args.get_cloned(i) }
-
 fn builtin_variant(m: Machine, name: str, args: Vec<ast.Type>, v: u64, mut work: Vec<Check>) -> bool {
     let c = ctor_of(m, v)
     if name == "Option" {
         if c == C_NONE { return true }
         if c != C_SOME { return false }
-        work.push(Check { ty: type_arg(args, 0), error: false, value: at(m, v, 0), depth: 0 })
+        work.push(Check { ty: args.get_cloned(0), error: false, value: at(m, v, 0), depth: 0 })
         return true
     }
     if c > C_ERR { return false }
-    work.push(Check { ty: type_arg(args, c), error: c == C_ERR, value: at(m, v, 0), depth: 0 })
+    work.push(Check { ty: args.get_cloned(c), error: c == C_ERR, value: at(m, v, 0), depth: 0 })
     true
 }
 
@@ -267,30 +263,21 @@ fn union_variant(m: Machine, t: Types, decl: u64, args: Vec<ast.Type>, v: u64, w
     let todo: Vec<Union> = [Union { decl, args: args.clone(), depth: 0 }]
     while (try todo.pop()).ok() is .Some(u) {
         if u.depth > MAX_EXPANSION { return false }
-        if t.program.decls[u.decl] is .Type(d) {
-            match d.body {
-                .Alias(body) => {
-                    let s = substitute(body, d.params, u.args)
-                    if s.kind is .Name { name, args: inner } && t.decls.get_cloned(name.name) is .Some(n) { todo.push(Union { decl: n, args: inner.clone(), depth: u.depth + 1 }) }
-                }
-                .Union(alts) => for alt in alts {
-                    match alt {
-                        .Ctor { name, fields, .. } => {
-                            if family >= FAM_NAMED && m.syms[(family - FAM_NAMED).to_u64()] == d.name.name && name.name == tag {
-                                let n = field_count(m, v)
-                                if fields.len() != n { fail Refused { message: "$tag takes ${fields.len()} field(s), got $n ($what)" } }
-                                for i in 0..n { work.push(Check { ty: .Some(substitute(fields[i].ty, d.params, u.args)), error: false, value: at(m, v, i), depth: 0 }) }
-                                return true
-                            }
+        if t.program.decls[u.decl] is .Type(d) && d.body is .Union(alts) {
+            for alt in alts {
+                match alt {
+                    .Ctor { name, fields, .. } => {
+                        if family >= FAM_NAMED && m.syms[(family - FAM_NAMED).to_u64()] == d.name.name && name.name == tag {
+                            let n = field_count(m, v)
+                            if fields.len() != n { fail Refused { message: "$tag takes ${fields.len()} field(s), got $n ($what)" } }
+                            for i in 0..n { work.push(Check { ty: .Some(substitute(fields[i].ty, d.params, u.args)), error: false, value: at(m, v, i), depth: 0 }) }
+                            return true
                         }
-                        .Spread(x) => {
-                            let s = substitute(x, d.params, u.args)
-                            if s.kind is .Name { name, args: inner } {
-                                if name.name == "Option" || name.name == "Result" {
-                                    if builtin_variant(m, name.name, inner, v, mut work) { return true }
-                                } else if t.decls.get_cloned(name.name) is .Some(n) { todo.push(Union { decl: n, args: inner.clone(), depth: u.depth + 1 }) }
-                            }
-                        }
+                    }
+                    // A union can only spread another union.
+                    .Spread(x) => {
+                        let s = substitute(x, d.params, u.args)
+                        if s.kind is .Name { name, args: inner } && t.decls.get_cloned(name.name) is .Some(n) { todo.push(Union { decl: n, args: inner.clone(), depth: u.depth + 1 }) }
                     }
                 }
             }
@@ -352,25 +339,16 @@ pub fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> 
         .Tuple(items) => ast.Type { kind: .Tuple(substitute_all(items, params, args)), span: ty.span }
         .Union(items) => ast.Type { kind: .Union(substitute_all(items, params, args)), span: ty.span }
         .Record { fields, rest } => {
-            let out: Vec<ast.FieldType> = []
-            for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute(f.ty, params, args) }) }
+            let out = [ast.FieldType { name: f.name.clone(), ty: substitute(f.ty, params, args) } for f in fields]
             ast.Type { kind: .Record { fields: move out, rest: rest.clone() }, span: ty.span }
         }
         _ => ty.clone()
     }
 }
 
-fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> {
-    let out: Vec<ast.Type> = []
-    for t in ts { out.push(substitute(t, params, args)) }
-    out
-}
+fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> { [substitute(t, params, args) for t in ts] }
 
-fn show_types(ts: Vec<ast.Type>, sep: str) -> str {
-    let out: Vec<str> = []
-    for t in ts { out.push(show_type(t)) }
-    std.text.join(out, sep)
-}
+fn show_types(ts: Vec<ast.Type>, sep: str) -> str { std.text.join([show_type(t) for t in ts], sep) }
 
 /// A type as written: `List<Int>`, `(Int, String)`, `{ x: Int, ..R }`.
 pub fn show_type(ty: ast.Type) -> str {
@@ -380,8 +358,7 @@ pub fn show_type(ty: ast.Type) -> str {
         .Tuple(items) => "(${show_types(items, ", ")})"
         .Union(items) => show_types(items, " | ")
         .Record { fields, rest } => {
-            let parts: Vec<str> = []
-            for f in fields { parts.push("${f.name.name}: ${show_type(f.ty)}") }
+            let parts = ["${f.name.name}: ${show_type(f.ty)}" for f in fields]
             if rest is .Some(r) { parts.push("..${r.name}") }
             "{ ${std.text.join(parts, ", ")} }"
         }
@@ -525,10 +502,7 @@ pub fn cancel(mut m: Machine, failed: bool) -> bool {
         m.cancel_requested = true
         return false
     }
-    trace_unasked(mut m, TO_CANCELLED, "")
-    m.pending = false
-    m.pend_args.clear()
-    transfer(mut m, TR_CANCEL, 0, 0)
+    cancel_current(mut m, 0)
     true
 }
 

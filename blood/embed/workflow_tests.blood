@@ -10,15 +10,7 @@ fn main() -> (String?, String) requires Wait {
 }
 """
 
-fn approval() -> Execution fails { LoadError, CallError } {
-    let texts: Map<str, str> = Map.new()
-    texts.insert("main", APPROVAL.clone())
-    let l = provide { modules.Host.Memory(move texts) } { try modules.load_graph("main") }
-    let .Ok(graph) = move l else { fail LoadError.Artifact("not linked") }
-    let v = check.verify(graph.program)
-    if v.report.status != check.Status.Verified { fail LoadError.Artifact("not verified") }
-    Program.from_checked(check.compile(v.elaborated(), v.report))?.start("main", [], ["Wait"], no_limits())?
-}
+fn approval() -> Execution fails { LoadError, CallError } { linked(APPROVAL)?.start("main", [], ["Wait"], Limits {})? }
 
 test "a message in time withdraws the deadline" {
     let x = approval()?

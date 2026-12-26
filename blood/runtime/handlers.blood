@@ -1,11 +1,9 @@
-/// Effects, operations, implementations, `given` and one-shot continuations (port of the
-/// running half of handlers.rs).
+/// Effects, operations, implementations, `given` and one-shot continuations.
 ///
-/// `body with impl(args)` runs the impl's setup, then pushes `F_OWNER | F_PROMPT` and runs
+/// `body given impl(args)` runs the impl's setup, then pushes `F_OWNER | F_PROMPT` and runs
 /// the body above them. A request finds its installation's prompt through the chain of
 /// prompts (`Machine.prompt`), and an `O_KONT` takes the frames from the prompt to the top by
-/// their two ends. The Rust ends an installation when its `Owner` is dropped; here every path
-/// that drops frames says so (`drop_top`, `drop_kont`).
+/// their two ends. Every path that drops frames ends the installations in them (`drop_top`, `drop_kont`).
 namespace rt
 
 // O_INST: aux the definition; [env, context outside, active, state, forward]
@@ -61,11 +59,7 @@ pub fn is_handler(m: Machine, v: u64) -> bool {
 }
 
 /// Whether an installation of `effect` answers requests of the effect named `name`.
-fn provides(m: Machine, effect: u64, name: u64) -> bool {
-    if m.effects[effect].name == name { return true }
-    for x in m.effects[effect].includes { if x == name { return true } }
-    false
-}
+fn provides(m: Machine, effect: u64, name: u64) -> bool { m.effects[effect].name == name || m.effects[effect].includes.contains(name) }
 
 /// The innermost link of the context that answers `name`, or 0.
 fn resolve_link(m: Machine, name: u64) -> u64 {
@@ -79,8 +73,7 @@ fn resolve_link(m: Machine, name: u64) -> u64 {
     0
 }
 
-/// The installation a link stands for, or 0. The Rust holds a recursive one weakly, so it is
-/// gone once its owner ended; here it is then inactive.
+/// The installation a link stands for, or 0. A recursive one counts as gone once it is inactive.
 fn link_installation(m: Machine, l: u64) -> u64 {
     if l == 0 { return 0 }
     if at(m, l, L_REC) == 0 { return at(m, l, L_INST) }
@@ -148,15 +141,9 @@ fn lower_request(mut m: Machine, mut lw: Lowerer, x: ast.Expr, span: core.Span) 
     }
     let .Some(o) = object else { return unsupported(mut m, mut lw, "Expected a request constructor Effect<F>.Name", span) }
     let owner: str = if o.kind is .Var(n) { n.clone() } else { "" }
-    if owner == "" { return unsupported(mut m, mut lw, "Expected an effect interface", span) }
-    if find_effect(lw, sym(mut m, owner)).is_none() { return unsupported(mut m, mut lw, "Expected an interface type, found instance $owner", span) }
-    let family = row_family(owner)
+    let family = ast.row_family(owner).0
     let .Some(effect) = find_effect(lw, sym(mut m, family)) else { return unsupported(mut m, mut lw, "Expected an effect interface", span) }
     let .Some(op) = find_op(m, effect, sym(mut m, name.name)) else { return unsupported(mut m, mut lw, "$family has no operation ${name.name}", span) }
-    let arity = m.effects[effect].ops[op].arity
-    if args.len() != arity {
-        return unsupported(mut m, mut lw, "Supply every argument of $family.${name.name}: it takes $arity, got ${args.len()}", span)
-    }
     let ids: Vec<u64> = []
     for a in args {
         match a {
@@ -488,8 +475,7 @@ fn no_clause(mut m: Machine, op: u64) -> Trap {
     let site = aux_of(m, f)
     let def = aux_of(m, inst)
     let effect = m.defs[def].effect
-    let saw = false
-    for c in m.defs[def].clauses { if c.op == op { saw = true } }
+    let saw = m.defs[def].clauses.any({ c => c.op == op })
     take_args(mut m, frame_base(m), m.effects[effect].ops[op].arity)
     let name: str = m.syms[m.defs[def].name].clone()
     if m.defs[def].machine {
@@ -608,6 +594,12 @@ fn walk_kont(mut m: Machine, k0: u64, drop: bool) -> bool {
     false
 }
 
+/// End the installations in `k`, which nothing continues any more.
+fn drop_kont(mut m: Machine, k: u64) {
+    if m.trace.on { trace_dropped(mut m, k) }
+    let _ = walk_kont(mut m, k, true)
+}
+
 /// Whether a cancellation of the task whose stack ends in frame `top` has to wait (§9.7): a `bracket` on the stack, or in a
 /// continuation a clause on it holds, has begun to acquire and not finished, or releases.
 fn masks(m: Machine, top: u64) -> bool { within(m, top, F_RELEASE) || within(m, top, F_ACQUIRE) }
@@ -626,31 +618,20 @@ fn end_mask(mut m: Machine) -> bool {
 /// Whether the stack below frame `top`, or a continuation a clause on it holds, has a frame `wanted`.
 fn within(m: Machine, top: u64, wanted: u64) -> bool { find_frame(m, top, wanted) != 0 }
 
-/// The first such frame, or 0.
+/// Such a frame, or 0.
 fn find_frame(m: Machine, top: u64, wanted: u64) -> u64 {
-    let f = top
-    while f != 0 {
-        let kind = kind_of(m, f)
-        if kind == wanted { return f }
-        if kind == F_CLAUSE && still_held(m, f) != 0 {
-            let inner = find_in_kont(m, still_held(m, f), wanted)
-            if inner != 0 { return inner }
-        }
-        f = at(m, f, 0)
-    }
-    0
-}
-
-fn find_in_kont(m: Machine, k0: u64, wanted: u64) -> u64 {
-    let work: Vec<u64> = [k0]
-    while (try work.pop()).ok() is .Some(k) {
-        let bottom = at(m, k, K_BOTTOM)
-        let f = at(m, k, K_TOP)
+    // Stacks to look through: the top frame of each and the bottom one, 0 for the end.
+    let work: Vec<(u64, u64)> = [(top, 0)]
+    while (try work.pop()).ok() is .Some(w) {
+        let f = w.0
         while f != 0 {
             let kind = kind_of(m, f)
             if kind == wanted { return f }
-            if kind == F_CLAUSE && still_held(m, f) != 0 { work.push(still_held(m, f)) }
-            if f == bottom { break }
+            if kind == F_CLAUSE && still_held(m, f) != 0 {
+                let k = still_held(m, f)
+                work.push((at(m, k, K_TOP), at(m, k, K_BOTTOM)))
+            }
+            if f == w.1 { break }
             f = at(m, f, 0)
         }
     }
@@ -735,8 +716,7 @@ fn resume_handler(mut m: Machine, kind: u64) fails { Trap } {
             m.trace.span = around
             if left != 0 {
                 if walk_kont(mut m, left, false) { return discard(mut m, left, NX_GIVE, v, capture, ctx) }
-                if m.trace.on { trace_dropped(mut m, left) }
-                let _ = walk_kont(mut m, left, true)
+                drop_kont(mut m, left)
             }
             m.ctx = ctx
             give_checked(mut m, v, capture != 0)
@@ -784,8 +764,7 @@ fn abandon(mut m: Machine, kind: u64) -> bool {
                 discard(mut m, k, NX_TRANSFER, raw(m.t_kind), m.t_val, goal(m))
                 return true
             }
-            if m.trace.on { trace_dropped(mut m, k) }
-            let _ = walk_kont(mut m, k, true)
+            drop_kont(mut m, k)
         }
         m.ctx = ctx
         return false
@@ -810,27 +789,17 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
         let ctx = field(m, f, 5)
         let site = aux_of(m, f)
         pop(mut m)
-        if ck == CK_EXPLICIT {
-            let left = take_kont(mut m, k)
+        // With `to` it isn't the clause that failed: its request is abandoned too.
+        if ck == CK_EXPLICIT || to != 0 {
+            let left = if ck == CK_EXPLICIT { take_kont(mut m, k) } else { k }
             if left != 0 {
                 if walk_kont(mut m, left, false) {
                     discard(mut m, left, NX_FAIL, error, to, 0)
                     return true
                 }
-                if m.trace.on { trace_dropped(mut m, left) }
-                let _ = walk_kont(mut m, left, true)
+                drop_kont(mut m, left)
             }
-            m.ctx = ctx
-            return false
-        }
-        if to != 0 {
-            // It isn't the clause that failed: its request is abandoned too.
-            if walk_kont(mut m, k, false) {
-                discard(mut m, k, NX_FAIL, error, to, 0)
-                return true
-            }
-            if m.trace.on { trace_dropped(mut m, k) }
-            let _ = walk_kont(mut m, k, true)
+            if ck == CK_EXPLICIT { m.ctx = ctx }
             return false
         }
         // A failed transition leaves the state cell as it was.
@@ -839,8 +808,7 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
         if !m.effects[effect].ops[op].fallible {
             let name: str = m.syms[m.effects[effect].ops[op].name].clone()
             let prefix: str = if m.defs[def].machine { "${m.syms[m.defs[def].name]}: the" } else { "The" }
-            if m.trace.on { trace_dropped(mut m, k) }
-            let _ = walk_kont(mut m, k, true)
+            drop_kont(mut m, k)
             fail trap(mut m, "undeclared-error", "$prefix $name clause failed with ${show_value(m, error)}, but $name declares no error", site)
         }
         let capture = reinstate(mut m, k)
@@ -910,7 +878,7 @@ fn resume_kont(mut m: Machine, cell: u64, site: u64, capture: bool) fails { Trap
     put(mut m, cell, 1, 0)
     // The resumed body's value returns here, to the `resume(v)` call; or, when that call ends
     // its own clause, past the clause, so a handler that resumes in tail position runs in
-    // constant stack (`tail_resume`, on in the default engine).
+    // constant stack.
     let ctx = m.ctx
     let after = capture
     let f = m.k

@@ -1,5 +1,4 @@
-/// Unit tests of the runtime's own parts (from telos-runtime's int.rs and scheduler/tests.rs).
-/// Whole programs are compared with the Rust runtime instead: see NOTES-runtime.md.
+/// Unit tests of the runtime's own parts. What whole programs do is recorded (tools/golden.py).
 namespace rt
 
 fn int(mut m: Machine, text: str) -> u64 {
@@ -35,7 +34,7 @@ test "integers promote and demote at the edge of a word" {
     assert(!small_mul(h, h).1)
 }
 
-test "floats print as Rust's Debug" {
+test "floats print their shortest digits" {
     assert(show_float(999999999999997.25) == "999999999999997.3")
     assert(show_float(0.0001) == "0.0001")
     assert(show_float(0.00003) == "3e-5")

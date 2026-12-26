@@ -1,10 +1,9 @@
-/// Operators, lists, records, places and loops (port of data.rs, lists.rs and views.rs).
+/// Operators, lists, records, places and loops.
 ///
-/// Edit tokens. The Rust updates `xs[i] = v` in place when the binding holds the only
-/// reference to the list (`Rc::make_mut`). A traced heap cannot count references, so a list
-/// or record made by a place statement is stamped with a token its `mut` binding also holds,
+/// Edit tokens. `xs[i] = v` may update a list in place only if nothing else holds it. A traced heap
+/// cannot count references, so a list or record made by a place statement is stamped with a token its `mut` binding also holds,
 /// and a later place statement through that binding updates it in place. Reading the binding
-/// in any way that could keep the value (compile.blood, `load` and `keep`) clears its token,
+/// in any way that could keep the value (compile.blood, `load_local` and `keep`) clears its token,
 /// and the next place statement copies the path once, under a new token. A function that only
 /// reads from a parameter is lent the binding's value and leaves the token; should it keep
 /// a list or record out of it, all tokens given so far end (`Machine.loans`).

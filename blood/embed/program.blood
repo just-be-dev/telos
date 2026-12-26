@@ -1,5 +1,4 @@
-/// Loading checked programs and running their entries (port of telos-embed's program.rs and
-/// entries.rs).
+/// Loading checked programs and running their entries.
 namespace embed
 
 /// A function the host may call.
@@ -24,17 +23,13 @@ fn classify(d: core.Diagnostic) -> CallError { if d.phase is .Host { CallError.H
 fn defect_of(m: rt.Machine) -> CallError { if m.defect is .Some(d) { classify(d) } else { host("Internal error: a failure without a diagnostic") } }
 
 pub fn Program.load(bytes: [u8]) -> Program fails { LoadError } {
-    let decoded = try ir.decode(bytes)
-    if decoded is .Err(e) { fail LoadError.Artifact(e.message()) }
-    let .Ok(checked) = decoded else { fail LoadError.Unchecked }
-    Program.from_checked(checked)?
+    Program.from_checked(ir.decode(bytes) catch { e => fail LoadError.Artifact(e.message()) })?
 }
 
 pub fn Program.from_checked(checked: ir.CheckedProgram) -> Program fails { LoadError } {
     if !(checked.completion is .Checked(_)) { fail LoadError.Unchecked }
     let m = rt.Machine.new()
-    let loaded = try rt.load(mut m, checked)
-    if loaded is .Err(d) { fail LoadError.Runtime(d.clone()) }
+    rt.load(mut m, checked) catch { d => fail LoadError.Runtime(d.clone()) }
     Program.of_loaded(move m, checked)
 }
 
@@ -171,12 +166,12 @@ pub fn Program.call(p: Program, entry: str, args: Vec<HostValue>) -> HostValue f
 pub fn Program.call_with(p: Program, entry: str, args: Vec<HostValue>) -> HostValue needs { rt.Code } fails { CallError } {
     let i = entry_of(p, entry)?
     if p.functions[i].requirements.len() > 0 { fail host("$entry requires host capabilities; use start() or run() to execute it") }
-    let x = begin(p, i, args, [], Limits { max_frames: 0, max_scopes: 0, max_list_items: 0 }, .None)?
+    let x = begin(p, i, args, [], Limits {}, .None)?
     // `.clone()` recurses with the nesting of a value, so the result is moved.
     match move (x.step_with(std.u64.MAX)?) {
         .Done(v) => move v
-        .Suspended(o) => fail host("The execution waits on ${o.request.effect}.${o.request.op}; resume or cancel it")
-        _ => fail host("The execution was cancelled")
+        // Without a capability nothing waits on the host, and nobody can cancel.
+        _ => fail host("Internal error: a call that stopped")
     }
 }
 

@@ -14,21 +14,9 @@ pub fn Request.read(content: std.bytes.Bytes) -> Option<Request> {
     let text: Option<str> = (try content.to_str()).ok()
     let parsed: Option<wasm.Json> = (try wasm.parse(text?)).ok()
     let j = parsed?
-    if string_in(j, "type") != .Some("request") { return .None }
-    .Some(Request { seq: number_in(j, "seq") ?? 0, command: string_in(j, "command")?, arguments: (j.get("arguments") ?? wasm.Json.Null).to_owned() })
+    if wasm.string_in(j, "type") != .Some("request") { return .None }
+    .Some(Request { seq: wasm.number_in(j, "seq") ?? 0, command: wasm.string_in(j, "command")?, arguments: (j.get("arguments") ?? wasm.Json.Null).to_owned() })
 }
-
-pub fn string_in(j: wasm.Json, key: str) -> Option<str> { if j.get(key) is .Some(.String(s)) { .Some(s.clone()) } else { .None } }
-
-pub fn flag_in(j: wasm.Json, key: str) -> Option<bool> { if j.get(key) is .Some(.Bool(b)) { .Some(b) } else { .None } }
-
-pub fn number_in(j: wasm.Json, key: str) -> Option<u64> {
-    let .Some(.Number(text)) = j.get(key) else { return .None }
-    let n: Option<u64> = try std.num.parse_u64(text)
-    n
-}
-
-pub fn list_in(j: wasm.Json, key: str) -> Option<Vec<wasm.Json>> { if j.get(key) is .Some(.Array(items)) { .Some(items.clone()) } else { .None } }
 
 /// The messages to the editor, numbered from 1.
 pub struct Writer { sent: u64 }

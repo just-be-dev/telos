@@ -23,7 +23,7 @@ and the machine code of `jit/`. These tests compare them on single instructions 
 
 ## How it decides
 
-`step` alone isn't an engine: it lacks 21 instructions, and has nine more only for the operands that `fast` refuses. `slow.blood` adds
+`step` alone isn't an engine: it lacks 23 instructions, and has twelve more only for the operands that `fast` refuses. `slow.blood` adds
 those, written from the comments in `bytecode.blood`. Its first test runs 60 whole programs that way and compares them with the
 interpreter, steps included. Two machines are compared by `rt.difference` (`jit/compare.blood`). After each instruction comes one that may read any
 register, so no register escapes the comparison.
@@ -39,9 +39,9 @@ errors, functions, and what has the wrong type.
 | operators, both operands next to 0 or a power of two | 343,396 pairs |
 | functions of `Int8` and `UInt8` | all values: 131,072 pairs, and 73 counts for a shift |
 | functions of the other types | the same edges, all counts from -3 to 69 |
-| each instruction | 1,048 cases, 1,735,354 states |
-| each program of one or two instructions, out of 56 with their jumps | 11,992, from 20 to 80 states of 576 |
-| each program of three | 1,143,574, from 20 states |
+| each instruction | 1,170 cases, 1,956,266 states |
+| each program of one or two instructions, out of 60 with their jumps | 13,272, from 20 to 80 states of 576 |
+| each program of three | 1,317,006, from 20 states |
 | programs of 4 to 9 instructions | 4,000 random ones |
 
 `blood test` runs a 16th of the states and a 128th of the programs of three instructions. The rest take more seeds:
@@ -50,7 +50,7 @@ errors, functions, and what has the wrong type.
     BLOOD_TEST_TIMEOUT_MS=600000 blood test engines -k "three instructions" --seeds 0:1024 --release
     BLOOD_TEST_TIMEOUT_MS=600000 blood test engines -k "longer programs" --seeds 0:2000 --release
 
-These passed on 24 December 2026, in about 1, 5 and 7 minutes.
+A smaller set of these passed on 24 December 2026, in about 1, 5 and 7 minutes.
 
 Only the row of `Int8` and `UInt8` covers all inputs. For 64 bits this is a search, not a proof: Blood 0.0.20 has no prover for all inputs of a function.
 

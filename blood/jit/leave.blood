@@ -264,12 +264,8 @@ fn rebuild_frames(mut m: Machine, mut p: Pace, id: u64, below: u64, aside: u64) 
         let mode = if capture { MODE_CAPTURE } else { MODE_PROPAGATE }
         let body: u64 = 0
         let resumption: u64 = 0
-        if cell != NO_V {
-            resumption = open_answer(mut m, cell.to_u64(), inst, way.taken)
-            mode = 0
-            body = 1
-        }
-        if given {
+        if cell != NO_V { resumption = open_answer(mut m, cell.to_u64(), inst, way.taken) }
+        if cell != NO_V || given {
             mode = 0
             body = 1
         }

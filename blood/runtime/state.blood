@@ -1,10 +1,8 @@
 /// The state of one run, and its frames.
 ///
-/// The Rust keeps frames in vectors, one per installation, so that capturing a
-/// continuation moves whole vectors. Here a frame is a heap object linked to the one below
-/// it: a continuation is the link, capturing and resuming it touch only its two ends, and
-/// the collector traces frames like anything else. Popping a frame that is the newest
-/// object gives its words back, so ordinary evaluation runs in place like a stack.
+/// A frame is a heap object linked to the one below it: a continuation is the link, capturing
+/// and resuming it touch only its two ends, and the collector traces frames like anything else.
+/// Popping a frame that is the newest object gives its words back, so ordinary evaluation runs in place like a stack.
 ///
 /// A frame is `[below, fields...]` with its node in the header's `aux`.
 namespace rt
@@ -57,14 +55,14 @@ const TAIL_SITE: u64 = 2
 
 @inline(always) fn tail_site(pc: u64) -> u64 { if pc >> 22 == 0 { pc << TAIL_SITE } else { 0 } }
 
-// What the machine does next (`Control`).
+// What the machine does next.
 pub const M_RUN: u64 = 0      // the unit whose frame is on top
 pub const M_RETURN: u64 = 1   // val
 pub const M_FAIL: u64 = 2     // val
 pub const M_TRANSFER: u64 = 3 // t_kind, t_val, t_id
 pub const M_STOPPED: u64 = 4
 
-// Control transfers (`Transfer`).
+// Control transfers.
 pub const TR_RETURN: u64 = 2
 pub const TR_EXIT: u64 = 3    // t_id
 pub const TR_DISCARD: u64 = 4
@@ -77,13 +75,13 @@ pub const TR_LOOP: u64 = 8
 /// A runtime defect was raised; its diagnostic is in `Machine.defect`.
 pub struct Trap { }
 
-/// Resource limits of a run (`Limits`).
+/// Resource limits of a run.
 @derive(Copy)
 pub struct Limits {
     pub max_frames: u64 = 2097152
     pub max_scopes: u64 = 4194304
     pub max_list_items: u64 = 16777216
-    /// Collect after every transition (`Collection::EverySafePoint`), to test the collector.
+    /// Collect after every transition, to test the collector.
     pub collect_always: bool = false
 }
 

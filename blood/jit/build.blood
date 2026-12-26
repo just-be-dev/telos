@@ -27,9 +27,8 @@ struct Builder {
     dry: bool
     grew: bool
     pc: u64
-    /// The exits of the instruction at `pc` by kind, so that its checks share them.
+    /// The exit of the instruction at `pc`, which its checks share.
     slow: u32
-    step: u32
     /// The words of the heap that it has asked for.
     asked: u64
     /// The unit is a clause, called as `Low.L_CALL` says.
@@ -79,7 +78,7 @@ fn build_with(m: Machine, unit: u64, lazy: bool) -> Option<Builder> {
         u: LowUnit { unit, code: [], vregs: regs, labels: 0, held: [], exits: [], sites: [], entries: [], needs: [], args: [], rows: [], body: m.unit_fun[unit] == 0, cells: [] }
         regs, start, end, live: liveness(m, start, end, regs)
         label: Vec.filled(n, NO_V), known: [], reached: [], entry: Vec.filled(n, false), quiet: Vec.filled(n, false)
-        now: Vec.filled(regs + 1, fact(K_NONE)), dry: true, grew: true, pc: start, slow: NO_V, step: NO_V, asked: 0
+        now: Vec.filled(regs + 1, fact(K_NONE)), dry: true, grew: true, pc: start, slow: NO_V, asked: 0
         clause: unit < m.jit.called.len() && m.jit.called[unit] != CALLED_NOT, lazy, bad: false, cells_at: m.jit.cells_at + CELL_WORDS * m.jit.cells.len()
     }
     b.find_labels(m)
@@ -358,7 +357,22 @@ fn Builder.need_fine(mut b: Builder, m: Machine, r: u64) {
     b.now[r] = fact(K_FINE)
 }
 
-/// Register `r` points at an object of this kind and `aux`; its header.
+/// Register `r` holds a Bool; false if it can't, and this leaves.
+fn Builder.need_bool(mut b: Builder, r: u64) -> bool {
+    let f = b.now[r]
+    if f.boolean() { return true }
+    if f.kind == K_WORD || f.kind == K_SMALL || f.kind == K_OBJECT {
+        b.leave()
+        return false
+    }
+    // TRUE and FALSE differ in one bit.
+    let t = b.with_k(L_OR, r.to_u32(), TRUE ^ FALSE)
+    b.leave_if(t, NE, TRUE | FALSE)
+    b.know(r, fact(K_BOOL))
+    true
+}
+
+/// Register `r` points at an object of this kind and `aux`.
 fn Builder.need_object(mut b: Builder, r: u64, kind: u64, aux: u64) {
     let f = b.now[r]
     if f == object(kind, aux) { return }
@@ -455,7 +469,6 @@ fn Builder.pass(mut b: Builder, m: Machine) {
     for pc in b.start..b.end {
         b.pc = pc
         b.slow = NO_V
-        b.step = NO_V
         b.asked = 0
         let i = pc - b.start
         if b.label[i] != NO_V {
@@ -636,30 +649,10 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
                 }
                 return true
             }
-            if f.kind == K_WORD || f.kind == K_SMALL || f.kind == K_OBJECT {
-                b.leave()
-                return false
-            }
-            if f.kind != K_BOOL {
-                // TRUE and FALSE differ in one bit.
-                let t = b.with_k(L_OR, a.to_u32(), TRUE ^ FALSE)
-                b.leave_if(t, NE, TRUE | FALSE)
-                b.know(a, fact(K_BOOL))
-            }
+            if !b.need_bool(a) { return false }
             b.go_if(m, a.to_u32(), EQ, NO_V, wanted, c)
         }
-        I_BOOL => {
-            let f = b.now[a]
-            if !f.boolean() {
-                if f.kind == K_WORD {
-                    b.leave()
-                    return false
-                }
-                let t = b.with_k(L_OR, a.to_u32(), TRUE ^ FALSE)
-                b.leave_if(t, NE, TRUE | FALSE)
-                b.know(a, fact(K_BOOL))
-            }
-        }
+        I_BOOL => return b.need_bool(a)
         I_COALESCE => return b.coalesce(m, a, x, c)
         I_NEXT => b.next(m, a, x, c)
         I_TUPLE => b.object(a, O_TUPLE | (c << 8), false, x, c)
@@ -703,19 +696,16 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
                 b.put(Low { op: L_LOAD_AT, d, x: list, y: i, k: 16 })
                 b.set(a, d, fact(K_ANY))
             } else {
-                let none = b.new_label()
                 let done = b.new_label()
                 let d = b.fresh()
                 b.put(Low { op: L_CONST, d, k: NONE })
-                b.put(Low { op: L_BRANCH, cond: ABOVE, x: i, y: last, t: none })
+                b.put(Low { op: L_BRANCH, cond: ABOVE, x: i, y: last, t: done })
                 let v = b.fresh()
                 b.put(Low { op: L_LOAD_AT, d: v, x: list, y: i, k: 16 })
                 let o = b.alloc(2)
                 b.fill_word(o, 0, O_VARIANT | (1 << 8) | (C_SOME << 40))
                 b.put(Low { op: L_STORE, x: o, y: v, k: 8 })
                 b.put(Low { op: L_MOVE, d, x: o })
-                b.jump(done)
-                b.place(none)
                 b.place(done)
                 b.set(a, d, fact(K_FINE))
             }
@@ -1350,7 +1340,7 @@ fn Builder.fits_clause(b: Builder, m: Machine, op: u64, a: u64, x: u64, c: u64) 
     e.reads.all({ r => !b.resumes(r) })
 }
 
-/// L_LT.. of the comparison instructions, in their order.
+/// The condition of the comparison instructions, in their order.
 fn cond_of(i: u8) -> u8 { match i { 0 => LT, 1 => LE, 2 => GT, 3 => GE, 4 => EQ, _ => NE } }
 
 fn Builder.compare(mut b: Builder, m: Machine, op: u64, a: u64, x: u64, k: u64, to: u64) -> bool {
@@ -1432,11 +1422,9 @@ fn Builder.keep(mut b: Builder, a: u64, x: u64, c: u64) {
 fn Builder.coalesce(mut b: Builder, m: Machine, a: u64, x: u64, to: u64) -> bool {
     let f = b.now[x]
     if f.kind == K_WORD && f.k == NONE { return true }
-    if f.kind != K_OBJECT || f.k != object(O_VARIANT, C_SOME).k {
-        if f.kind == K_WORD || f.kind == K_SMALL || f.kind == K_BOOL || f.kind == K_OBJECT {
-            b.leave()
-            return false
-        }
+    if f != object(O_VARIANT, C_SOME) && (f.kind == K_WORD || f.kind == K_SMALL || f.kind == K_BOOL || f.kind == K_OBJECT) {
+        b.leave()
+        return false
     }
     let none = b.new_label()
     b.branch(x.to_u32(), EQ, NONE, none)
@@ -1535,10 +1523,7 @@ fn Builder.replace_item(mut b: Builder, a: u64, x: u64, boxed: bool) {
         b.put(Low { op: L_MOVE, d: list, x: l })
         b.put(Low { op: L_MOVE, d: token, x: t })
     }
-    let t = b.with_k(L_AND, list, 7)
-    b.leave_if(t, NE, TAG_PTR)
-    let h = b.load(list, 0)
-    let kind = b.with_k(L_AND, h, 255)
+    let kind = b.kind_of(list)
     b.leave_if(kind, NE, O_LIST)
     let size = b.list_bytes(list)
     let last = b.with_k(L_SUB_WRAP, size, 8)
@@ -1763,12 +1748,13 @@ fn Builder.count_call(mut b: Builder, frame: bool) {
 /// A call site whose arguments are the `n` registers from `from`, then `env` if there is one.
 fn Builder.site(mut b: Builder, a: u64, from: u64, n: u64, env: u32, capture: bool, tail: bool) -> u32 {
     if b.dry { return 0 }
-    let args: Vec<u32> = []
-    for i in 0..n { args.push(b.reg(from + i)) }
-    if env != NO_V { args.push(env) }
     let first = b.u.args.len().to_u32()
-    let count = args.len().to_u32()
-    for v in args { b.u.args.push(v) }
+    for i in 0..n {
+        let v = b.reg(from + i)
+        b.u.args.push(v)
+    }
+    if env != NO_V { b.u.args.push(env) }
+    let count = b.u.args.len().to_u32() - first
     let (kept, to) = if tail { (0u32, 0u32) } else { b.hold(b.pc + 1, a) }
     let taken = if tail { false } else { b.taken() }
     b.u.sites.push(Site { pc: (b.pc + 1).to_u32(), capture, from: kept, to, first, count, cell: NO_V, taken })
@@ -1817,15 +1803,13 @@ fn Builder.call_value(mut b: Builder, m: Machine, op: u64, a: u64, x: u64, n: u6
         b.put(Low { op: L_RETURN, x: r })
         return false
     }
-    if f.kind == K_WORD && op != I_TAIL_VALUE || f.kind == K_WORD && !b.resumes(x) {
-        if f.k == imm(IMM_BUILTIN, B_ITER_START) && n == 1 {
-            b.first_state(a, x + 1)
-            return true
-        }
-        if f.k == imm(IMM_BUILTIN, B_ITER_STEP) && n == 2 && b.maybe_small(x + 2) {
-            b.next_state(a, x + 1)
-            return true
-        }
+    if f.kind == K_WORD && f.k == imm(IMM_BUILTIN, B_ITER_START) && n == 1 {
+        b.first_state(a, x + 1)
+        return true
+    }
+    if f.kind == K_WORD && f.k == imm(IMM_BUILTIN, B_ITER_STEP) && n == 2 && b.maybe_small(x + 2) {
+        b.next_state(a, x + 1)
+        return true
     }
     if f.kind == K_WORD && f.k == imm(IMM_BUILTIN, B_LIST_FILLED) && n == 2 && b.maybe_small(x + 1) {
         b.filled(a, x + 1, if m.limits.max_list_items < 4096 { m.limits.max_list_items } else { 4096 })

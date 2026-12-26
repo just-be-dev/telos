@@ -75,8 +75,8 @@ fn adapt() needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, s
         let .Some(r) = dap.Request.read(content) else { continue }
         match r.command {
             "initialize" => {
-                if dap.flag_in(r.arguments, "linesStartAt1") == .Some(false) { wishes.first_line = 0 }
-                if dap.flag_in(r.arguments, "columnsStartAt1") == .Some(false) { wishes.first_column = 0 }
+                if wasm.flag_in(r.arguments, "linesStartAt1") == .Some(false) { wishes.first_line = 0 }
+                if wasm.flag_in(r.arguments, "columnsStartAt1") == .Some(false) { wishes.first_column = 0 }
                 out.respond(r, dap.object([(name.clone(), "true") for name in ["supportsConfigurationDoneRequest", "supportsFunctionBreakpoints", "supportsStepBack", "supportsEvaluateForHovers", "supportsExceptionInfoRequest", "supportsClipboardContext"]]))?
             }
             "launch" => {
@@ -84,10 +84,10 @@ fn adapt() needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, s
                 match move loaded {
                     .Err(stop) => out.refuse(r, reason(stop), true)?
                     .Ok(d) => {
-                        wishes.only_run = dap.flag_in(r.arguments, "noDebug") ?? false
-                        wishes.on_entry = dap.flag_in(r.arguments, "stopOnEntry") ?? false
-                        wishes.at_end = dap.flag_in(r.arguments, "stopAtEnd") ?? true
-                        wishes.ask_in_event = dap.flag_in(r.arguments, "askInEvent") ?? false
+                        wishes.only_run = wasm.flag_in(r.arguments, "noDebug") ?? false
+                        wishes.on_entry = wasm.flag_in(r.arguments, "stopOnEntry") ?? false
+                        wishes.at_end = wasm.flag_in(r.arguments, "stopAtEnd") ?? true
+                        wishes.ask_in_event = wasm.flag_in(r.arguments, "askInEvent") ?? false
                         out.respond(r)?
                         out.event("initialized")?
                         let a = Adapter { files: listed(d), d: move d, out: move out, wishes: move wishes, lines: [], names: [], tasks: ["0"], frames: [], shelves: [], way: "continue", told: [], ended: false }
@@ -118,18 +118,18 @@ fn Adapter.serve(mut a: Adapter, mut input: lsp.Reader) needs { std.sys.Fs, std.
 
 /// Load what a `launch` request names, as the command line would.
 fn launch(j: wasm.Json) -> Debugger needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
-    let program = dap.string_in(j, "program")
-    if dap.string_in(j, "replay") is .Some(recording) {
+    let program = wasm.string_in(j, "program")
+    if wasm.string_in(j, "replay") is .Some(recording) {
         let args: Vec<str> = ["--replay", recording.clone()]
         if program is .Some(p) { args.push(p.clone()) }
         return replaying(args)?
     }
     let .Some(program) = program else { fail telos.front.usage("the launch configuration names no program") }
-    let args: Vec<str> = ["--entry", dap.string_in(j, "entry") ?? "main"]
-    let granted = dap.list_in(j, "grant")
+    let args: Vec<str> = ["--entry", wasm.string_in(j, "entry") ?? "main"]
+    let granted = wasm.list_in(j, "grant")
     for g in granted ?? [] { if g is .String(name) { args.append_move(["--grant", name.clone()]) } }
     args.append_move(["--", program.clone()])
-    for x in dap.list_in(j, "args") ?? [] { match x {
+    for x in wasm.list_in(j, "args") ?? [] { match x {
         .String(s) | .Number(s) => args.push(s.clone())
         .Bool(b) => args.push("$b")
         _ => fail telos.front.usage("an argument is a Telos literal, written as a string: \"[1, 2]\"")
@@ -182,14 +182,14 @@ fn Adapter.take(mut a: Adapter, r: dap.Request) needs { std.sys.Fs, std.sys.Stdi
         }
         "threads" => a.out.respond(r, a.threads())?
         "stackTrace" => a.out.respond(r, a.stack(args))?
-        "scopes" => a.out.respond(r, a.scopes(dap.number_in(args, "frameId") ?? 0))?
+        "scopes" => a.out.respond(r, a.scopes(wasm.number_in(args, "frameId") ?? 0))?
         "variables" => a.out.respond(r, a.variables(args))?
         "evaluate" => a.evaluate(r)?
         // Of our own, for an editor that heard `telosAsks`.
-        "telosAnswer" => a.answer(r, dap.string_in(args, "answer") ?? "")?
+        "telosAnswer" => a.answer(r, wasm.string_in(args, "answer") ?? "")?
         "exceptionInfo" => a.out.respond(r, a.failure())?
         "source" => {
-            let n = dap.number_in(args, "sourceReference") ?? 0
+            let n = wasm.number_in(args, "sourceReference") ?? 0
             if n == 0 || n > a.files.len() { return a.out.refuse(r, "There is no such source.")? }
             a.out.respond(r, dap.object([("content", syntax.json_string(a.files[n - 1].text))]))?
         }
@@ -294,7 +294,7 @@ fn Adapter.thread(mut a: Adapter, task: str) -> u64 {
 // --- breakpoints ----------------------------------------------------------------------------------------------
 
 fn Adapter.set_lines(mut a: Adapter, args: wasm.Json) -> str needs { std.sys.Fs } {
-    let wanted = [dap.number_in(b, "line") ?? 0 for b in dap.list_in(args, "breakpoints") ?? []]
+    let wanted = [wasm.number_in(b, "line") ?? 0 for b in wasm.list_in(args, "breakpoints") ?? []]
     let file = a.file_of(args.get("source") ?? wasm.Json.Null)
     let set: Vec<str> = []
     let stops: Vec<debug.Stop> = []
@@ -317,9 +317,9 @@ fn refused(why: str) -> str { dap.object([("verified", "false"), ("message", syn
 
 /// The number of the source that the editor means.
 fn Adapter.file_of(a: Adapter, source: wasm.Json) -> Option<u64> needs { std.sys.Fs } {
-    let n = dap.number_in(source, "sourceReference") ?? 0
+    let n = wasm.number_in(source, "sourceReference") ?? 0
     if n > 0 { return if n <= a.files.len() { .Some(n - 1) } else { .None } }
-    let path = dap.string_in(source, "path")?
+    let path = wasm.string_in(source, "path")?
     for i in 0..a.files.len() { if a.files[i].path is .Some(p) && p == path { return .Some(i) } }
     // It may have come there by a symbolic link.
     let real = (try std.sys.Fs.resolve(path)).ok()?
@@ -331,8 +331,8 @@ fn Adapter.file_of(a: Adapter, source: wasm.Json) -> Option<u64> needs { std.sys
 fn Adapter.set_names(mut a: Adapter, args: wasm.Json) -> str {
     let set: Vec<str> = []
     a.names.clear()
-    for b in dap.list_in(args, "breakpoints") ?? [] {
-        let name = (dap.string_in(b, "name") ?? "").trim().clone()
+    for b in wasm.list_in(args, "breakpoints") ?? [] {
+        let name = (wasm.string_in(b, "name") ?? "").trim().clone()
         let stop = a.d.stop_at_operation(name) ?? a.d.stop_in(name) ?? {
             set.push(refused("No effect, operation or function is called $name."))
             continue
@@ -374,10 +374,10 @@ fn Adapter.threads(mut a: Adapter) -> str {
 }
 
 fn Adapter.stack(mut a: Adapter, args: wasm.Json) -> str {
-    let t = dap.number_in(args, "threadId") ?? 1
+    let t = wasm.number_in(args, "threadId") ?? 1
     let calls: Vec<embed.Call> = if a.d.busy || t == 0 || t > a.tasks.len() { [] } else { a.d.calls_of(a.tasks[t - 1], MAX_FRAMES) }
-    let from = std.num.min(dap.number_in(args, "startFrame") ?? 0, calls.len())
-    let most = dap.number_in(args, "levels") ?? 0
+    let from = std.num.min(wasm.number_in(args, "startFrame") ?? 0, calls.len())
+    let most = wasm.number_in(args, "levels") ?? 0
     let to = if most == 0 { calls.len() } else { std.num.min(calls.len(), from + most) }
     let out: Vec<str> = []
     for c in calls[from..to] {
@@ -419,7 +419,7 @@ fn Adapter.scopes(mut a: Adapter, frame: u64) -> str {
 }
 
 fn Adapter.variables(mut a: Adapter, args: wasm.Json) -> str {
-    let n = dap.number_in(args, "variablesReference") ?? 0
+    let n = wasm.number_in(args, "variablesReference") ?? 0
     let out: Vec<str> = []
     if n > 0 && n <= a.shelves.len() { match a.shelves[n - 1].clone() {
         .Locals(c) => {
@@ -432,8 +432,8 @@ fn Adapter.variables(mut a: Adapter, args: wasm.Json) -> str {
             }
         }
         .Parts { at: c, path } => {
-            let from = dap.number_in(args, "start") ?? 0
-            let count = dap.number_in(args, "count") ?? 0
+            let from = wasm.number_in(args, "start") ?? 0
+            let count = wasm.number_in(args, "count") ?? 0
             for v in a.d.session.run().parts_at(c, path, from, if count == 0 { std.u64.MAX } else { count }) { out.push(a.variable(c, v.name.strip_prefix(".") ?? v.name, "$path${v.name}", v)) }
         }
         .Handlers => {
@@ -481,9 +481,9 @@ fn Adapter.failure(a: Adapter) -> str {
 /// Show a variable or a part of one, for the console, a watch or a hover. In the console it may also be the answer to what
 /// the run asks, or a word of the debugger's.
 fn Adapter.evaluate(mut a: Adapter, r: dap.Request) needs { std.sys.Stdio } fails { lsp.Broken } {
-    let text = (dap.string_in(r.arguments, "expression") ?? "").trim().clone()
-    let context = dap.string_in(r.arguments, "context") ?? ""
-    let frame = dap.number_in(r.arguments, "frameId") ?? 0
+    let text = (wasm.string_in(r.arguments, "expression") ?? "").trim().clone()
+    let context = wasm.string_in(r.arguments, "context") ?? ""
+    let frame = wasm.number_in(r.arguments, "frameId") ?? 0
     if a.d.busy { return a.out.refuse(r, "The run goes on. Pause it to look at it.")? }
     let calls = a.d.calls()
     let at: Option<embed.Call> = if frame > 0 && frame <= a.frames.len() { .Some(a.frames[frame - 1].clone()) } else if calls.is_empty() { .None } else { .Some(calls[0].clone()) }
