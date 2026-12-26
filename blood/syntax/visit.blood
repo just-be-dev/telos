@@ -1,8 +1,4 @@
-/// A post-order walk over every expression (the end of crates/telos-syntax/src/library.rs).
-///
-/// Rust matches on `&mut e.kind` and recurses into the payloads. A Blood `match` arm binds an enum's
-/// payload read-only, and `Box` has no `mut` access, so each node's kind is moved out, its payload
-/// edited, and the kind built again around it.
+/// A post-order walk over every expression and pattern.
 namespace syntax
 
 /// Visit every expression in the program, children before parents.
@@ -49,7 +45,6 @@ fn visited_pattern(move q: ast.Pattern, p: (mut ast.Pattern) -> ()) -> ast.Patte
     visit_pattern(mut out, p)
     out
 }
-
 
 fn nothing() -> ast.Decl { .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
 
@@ -98,23 +93,6 @@ fn visit_impl(mut d: ast.ImplDecl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern)
     }
 }
 
-fn visit_exprs(mut items: Vec<ast.Expr>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) { for e in mut items { visit_expr(mut e, f, p) } }
-
-fn visit_box(move b: Box<ast.Expr>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) -> Box<ast.Expr> {
-    let held = move b
-    let e = held.take()
-    visit_expr(mut e, f, p)
-    held.set(move e)
-    held
-}
-
-fn visit_opt_box(move b: Option<Box<ast.Expr>>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) -> Option<Box<ast.Expr>> {
-    match move b {
-        .Some(x) => .Some(visit_box(move x, f, p))
-        .None => .None
-    }
-}
-
 fn visit_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
     for s in mut stmts {
         s.kind = match move std.mem.replace(mut s.kind, .Expr(node(.Unit, s.span))) {
@@ -142,30 +120,6 @@ fn visited(move e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()
     x
 }
 
-fn visited_block(move b: ast.Block, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) -> ast.Block {
-    let x = move b
-    visit_stmts(mut x.stmts, f, p)
-    x
-}
-
-fn visit_if(mut i: ast.If, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
-    visit_expr(mut i.cond, f, p)
-    visit_stmts(mut i.then.stmts, f, p)
-    i.otherwise = match move std.mem.take(mut i.otherwise) {
-        .None => .None
-        .Some(other) => match move other {
-            .Block(b) => .Some(.Block(visited_block(move b, f, p)))
-            .If(boxed) => {
-                let held = move boxed
-                let inner = held.take()
-                visit_if(mut inner, f, p)
-                held.set(move inner)
-                .Some(.If(move held))
-            }
-        }
-    }
-}
-
 fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
     l.kind = match move std.mem.replace(mut l.kind, .Loop) {
         .Loop => .Loop
@@ -174,12 +128,10 @@ fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> 
             let walked = visited(move items, f, p)
             let next: Option<Box<ast.Traversal>> = .None
             if move traversal is .Some(boxed) {
-                let held = move boxed
-                let t = held.take()
-                visit_expr(mut t.start, f, p)
-                visit_expr(mut t.next, f, p)
-                held.set(move t)
-                next = .Some(move held)
+                next = .Some(edited(move boxed) { t =>
+                    visit_expr(mut t.start, f, p)
+                    visit_expr(mut t.next, f, p)
+                })
             }
             .For { binder: visited_pattern(move binder, p), items: move walked, traversal: move next }
         }
@@ -188,132 +140,27 @@ fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> 
 }
 
 fn visit_expr(mut e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
-    e.kind = visit_kind(std.mem.replace(mut e.kind, .Unit), f, p)
+    if !is_leaf(e.kind) { e.kind = visit_kind(std.mem.replace(mut e.kind, .Unit), f, p) }
     f(mut e)
 }
 
 fn visit_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) -> ast.ExprKind {
     match move kind {
-        .Impl(boxed) => {
-            let held = move boxed
-            let d = held.take()
-            visit_impl(mut d, f, p)
-            held.set(move d)
-            .Impl(move held)
-        }
-        .Interp(parts) => {
-            let out: Vec<ast.InterpPart> = []
-            for part in move parts {
-                match move part {
-                    .Text(t) => out.push(.Text(move t))
-                    .Expr(e) => out.push(.Expr(visited(move e, f, p)))
-                }
-            }
-            .Interp(move out)
-        }
-        .List(items) => {
-            let xs = move items
-            visit_exprs(mut xs, f, p)
-            .List(move xs)
-        }
-        .Tuple(items) => {
-            let xs = move items
-            visit_exprs(mut xs, f, p)
-            .Tuple(move xs)
-        }
-        .Provision(items) => {
-            let xs = move items
-            visit_exprs(mut xs, f, p)
-            .Provision(move xs)
-        }
-        .Block(b) => .Block(visited_block(move b, f, p))
-        .Capture(b) => .Capture(visited_block(move b, f, p))
-        .Lambda(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            visit_stmts(mut l.body.stmts, f, p)
-            held.set(move l)
-            .Lambda(move held)
-        }
-        .If(boxed) => {
-            let held = move boxed
-            let i = held.take()
-            visit_if(mut i, f, p)
-            held.set(move i)
-            .If(move held)
-        }
-        .Negate(x) => .Negate(visit_box(move x, f, p))
-        .Spread(x) => .Spread(visit_box(move x, f, p))
-        .Member { object, name } => .Member { object: visit_box(move object, f, p), name: move name }
-        .Propagate { operand, bang } => .Propagate { operand: visit_box(move operand, f, p), bang }
-        .Forward { operand, star } => .Forward { operand: visit_box(move operand, f, p), star }
-        .Absent { operand, question } => .Absent { operand: visit_box(move operand, f, p), question }
-        .OptionalMember { object, name, question } => .OptionalMember { object: visit_box(move object, f, p), name: move name, question }
-        .Request(x, t) => .Request(visit_box(move x, f, p), move t)
-        .Binary { op, op_span, left, right } => .Binary { op, op_span, left: visit_box(move left, f, p), right: visit_box(move right, f, p) }
-        .Index { object, index, open } => .Index { object: visit_box(move object, f, p), index: visit_box(move index, f, p), open }
-        .CausedBy { error, cause, keyword } => .CausedBy { error: visit_box(move error, f, p), cause: visit_box(move cause, f, p), keyword }
-        .Call { callee, args, open } => {
-            let target = visit_box(move callee, f, p)
-            let out: Vec<ast.Arg> = []
-            for a in move args {
-                match move a {
-                    .Expr(x) => out.push(.Expr(visited(move x, f, p)))
-                    .Hole(span) => out.push(.Hole(span))
-                }
-            }
-            .Call { callee: move target, args: move out, open }
-        }
-        .With(boxed) => {
-            let held = move boxed
-            let w = held.take()
+        .Impl(boxed) => .Impl(edited(move boxed) { d => visit_impl(mut d, f, p) })
+        .Lambda(boxed) => .Lambda(edited(move boxed) { l => visit_stmts(mut l.body.stmts, f, p) })
+        .With(boxed) => .With(edited(move boxed) { w =>
             visit_expr(mut w.body, f, p)
             visit_expr(mut w.implementation, f, p)
-            held.set(move w)
-            .With(move held)
-        }
-        .Match(boxed) => {
-            let held = move boxed
-            let m = held.take()
+        })
+        .Match(boxed) => .Match(edited(move boxed) { m =>
             visit_expr(mut m.scrutinee, f, p)
             for a in mut m.arms {
                 visit_pattern(mut a.pattern, p)
                 if move std.mem.take(mut a.guard) is .Some(g) { a.guard = .Some(visited(move g, f, p)) }
                 visit_expr(mut a.body, f, p)
             }
-            held.set(move m)
-            .Match(move held)
-        }
-        .Record(entries) => {
-            let out: Vec<ast.RecordEntry> = []
-            for entry in move entries {
-                match move entry {
-                    .Field { name, value } => out.push(.Field { name: move name, value: visited(move value, f, p) })
-                    .Spread(value) => out.push(.Spread(visited(move value, f, p)))
-                }
-            }
-            .Record(move out)
-        }
-        .Coalesce { value, fallback, op_span } => .Coalesce { value: visit_box(move value, f, p), fallback: visit_box(move fallback, f, p), op_span }
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            visit_loop(mut l, f, p)
-            held.set(move l)
-            .Loop(move held)
-        }
-        .Break(v) => .Break(visit_opt_box(move v, f, p))
-        .Return(v) => .Return(visit_opt_box(move v, f, p))
-        // No expressions inside: names, literals, type paths.
-        .TypePath(t, member) => .TypePath(move t, move member)
-        .Int(x) => .Int(move x)
-        .Float(x) => .Float(move x)
-        .Str(x) => .Str(move x)
-        .Bool(x) => .Bool(x)
-        .Unit => .Unit
-        .Var(x) => .Var(move x)
-        .Incoming { effect, slot } => .Incoming { effect: move effect, slot }
-        .Evidence(x) => .Evidence(move x)
-        .Continue => .Continue
+        })
+        .Loop(boxed) => .Loop(edited(move boxed) { l => visit_loop(mut l, f, p) })
+        other => each_part(move other) { e, block => if block { in_block(mut e) { b => visit_stmts(mut b.stmts, f, p) } } else { visit_expr(mut e, f, p) } }
     }
 }

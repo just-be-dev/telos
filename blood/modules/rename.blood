@@ -588,44 +588,18 @@ fn Renamer.block(mut r: Renamer, mut b: ast.Block) {
     r.pop()
 }
 
-fn Renamer.in_block(mut r: Renamer, move b: ast.Block) -> ast.Block {
-    let x = move b
-    r.block(mut x)
-    x
-}
-
 fn Renamer.in_expr(mut r: Renamer, move e: ast.Expr) -> ast.Expr {
     let x = move e
     r.expr(mut x)
     x
 }
 
-fn Renamer.in_box(mut r: Renamer, move b: Box<ast.Expr>) -> Box<ast.Expr> {
-    let held = move b
-    let e = held.take()
-    r.expr(mut e)
-    held.set(move e)
-    held
-}
-
-fn Renamer.in_opt_box(mut r: Renamer, move b: Option<Box<ast.Expr>>) -> Option<Box<ast.Expr>> {
-    match move b {
-        .Some(x) => .Some(r.in_box(move x))
-        .None => .None
-    }
-}
-
-fn Renamer.in_exprs(mut r: Renamer, move items: Vec<ast.Expr>) -> Vec<ast.Expr> {
-    let list = move items
-    for e in mut list { r.expr(mut e) }
-    list
-}
-
-fn unit_at(span: core.Span) -> ast.Expr { ast.Expr { kind: .Unit, span } }
+/// What stands directly in an expression, a block or not.
+fn Renamer.part(mut r: Renamer, mut e: ast.Expr, block: bool) { if block { syntax.in_block(mut e) { b => r.block(mut b) } } else { r.expr(mut e) } }
 
 fn Renamer.stmts(mut r: Renamer, mut stmts: Vec<ast.Stmt>) {
     for s in mut stmts {
-        s.kind = match move std.mem.replace(mut s.kind, .Expr(unit_at(s.span))) {
+        s.kind = match move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) {
             .Let { name, mutable, ty, init } => {
                 let t = move ty
                 r.opt_ty(mut t)
@@ -735,7 +709,7 @@ fn Renamer.member_expr(mut r: Renamer, mut e: ast.Expr) {
     match found {
         .Failed => {}
         .Not => {
-            if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name: n } { e.kind = .Member { object: r.in_box(move object), name: move n } }
+            if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name: n } { e.kind = .Member { object: syntax.edited(move object) { x => r.expr(mut x) }, name: move n } }
             // Its scope or `Task` gives a resolver, whose types come with it.
             if name.name == "Delegate" { r.leave_to_prelude(syntax.RESOLVER) }
         }
@@ -757,10 +731,6 @@ fn Renamer.member_expr(mut r: Renamer, mut e: ast.Expr) {
 }
 
 fn Renamer.expr(mut r: Renamer, mut e: ast.Expr) {
-    match e.kind {
-        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Evidence(_) | .Continue => return
-        _ => {}
-    }
     if e.kind is .Var(n) {
         let name = n.clone()
         r.variable(mut e, name)
@@ -777,130 +747,33 @@ fn Renamer.expr(mut r: Renamer, mut e: ast.Expr) {
             r.value_name(mut n)
             .Incoming { effect: move n, slot }
         }
-        .Interp(parts) => {
-            let out: Vec<ast.InterpPart> = []
-            for part in move parts {
-                match move part {
-                    .Text(t) => out.push(.Text(move t))
-                    .Expr(x) => out.push(.Expr(r.in_expr(move x)))
-                }
-            }
-            .Interp(move out)
-        }
-        .List(items) => .List(r.in_exprs(move items))
-        .Spread(x) => .Spread(r.in_box(move x))
-        .Tuple(items) => .Tuple(r.in_exprs(move items))
-        .Provision(items) => .Provision(r.in_exprs(move items))
-        .Block(b) => .Block(r.in_block(move b))
-        .Capture(b) => .Capture(r.in_block(move b))
-        .Lambda(boxed) => {
-            let held = move boxed
-            let l = held.take()
+        .Lambda(boxed) => .Lambda(syntax.edited(move boxed) { l =>
             r.push()
             r.params(mut l.params)
             r.opt_ty(mut l.ret)
             r.requirements(mut l.reqs)
             r.block(mut l.body)
             r.pop()
-            held.set(move l)
-            .Lambda(move held)
-        }
-        .If(boxed) => .If(r.if_box(move boxed))
-        .Negate(x) => .Negate(r.in_box(move x))
-        .Request(x, t) => .Request(r.in_box(move x), move t)
-        .Propagate { operand, bang } => .Propagate { operand: r.in_box(move operand), bang }
-        .Forward { operand, star } => .Forward { operand: r.in_box(move operand), star }
-        .Absent { operand, question } => .Absent { operand: r.in_box(move operand), question }
-        .OptionalMember { object, name, question } => .OptionalMember { object: r.in_box(move object), name: move name, question }
-        .Binary { op, op_span, left, right } => {
-            let a = r.in_box(move left)
-            let b = r.in_box(move right)
-            .Binary { op, op_span, left: move a, right: move b }
-        }
-        .CausedBy { error, cause, keyword } => {
-            let a = r.in_box(move error)
-            let b = r.in_box(move cause)
-            .CausedBy { error: move a, cause: move b, keyword }
-        }
-        .Call { callee, args, open } => {
-            let target = r.in_box(move callee)
-            let out: Vec<ast.Arg> = []
-            for a in move args {
-                match move a {
-                    .Expr(x) => out.push(.Expr(r.in_expr(move x)))
-                    .Hole(span) => out.push(.Hole(span))
-                }
-            }
-            .Call { callee: move target, args: move out, open }
-        }
-        .Index { object, index, open } => {
-            let a = r.in_box(move object)
-            let b = r.in_box(move index)
-            .Index { object: move a, index: move b, open }
-        }
-        .With(boxed) => {
-            let held = move boxed
-            let w = held.take()
+        })
+        .With(boxed) => .With(syntax.edited(move boxed) { w =>
             r.expr(mut w.implementation)
             r.push()
             if w.alias is .Some(a) { r.local(a.name) }
             r.expr(mut w.body)
             r.pop()
-            held.set(move w)
-            .With(move held)
-        }
-        .Impl(boxed) => {
-            let held = move boxed
-            let d = held.take()
-            r.impl_decl(mut d)
-            held.set(move d)
-            .Impl(move held)
-        }
-        .Match(boxed) => {
-            let held = move boxed
-            let m = held.take()
+        })
+        .Impl(boxed) => .Impl(syntax.edited(move boxed) { d => r.impl_decl(mut d) })
+        .Match(boxed) => .Match(syntax.edited(move boxed) { m =>
             r.expr(mut m.scrutinee)
             r.arms(mut m.arms)
-            held.set(move m)
-            .Match(move held)
-        }
-        .Record(entries) => {
-            let out: Vec<ast.RecordEntry> = []
-            for entry in move entries {
-                match move entry {
-                    .Field { name, value } => out.push(.Field { name: move name, value: r.in_expr(move value) })
-                    .Spread(value) => out.push(.Spread(r.in_expr(move value)))
-                }
-            }
-            .Record(move out)
-        }
-        .Coalesce { value, fallback, op_span } => {
-            let a = r.in_box(move value)
-            let b = r.in_box(move fallback)
-            .Coalesce { value: move a, fallback: move b, op_span }
-        }
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
+        })
+        .Loop(boxed) => .Loop(syntax.edited(move boxed) { l =>
             r.push()
             l.kind = r.loop_kind(std.mem.replace(mut l.kind, .Loop))
             r.block(mut l.body)
             r.pop()
-            held.set(move l)
-            .Loop(move held)
-        }
-        .Break(v) => .Break(r.in_opt_box(move v))
-        .Return(v) => .Return(r.in_opt_box(move v))
-        // Done above.
-        .Member { object, name } => .Member { object: move object, name: move name }
-        .Int(x) => .Int(move x)
-        .Float(x) => .Float(move x)
-        .Str(x) => .Str(move x)
-        .Bool(x) => .Bool(x)
-        .Var(x) => .Var(move x)
-        .Evidence(x) => .Evidence(move x)
-        .Unit => .Unit
-        .Continue => .Continue
+        })
+        other => syntax.each_part(move other) { x, block => r.part(mut x, block) }
     }
 }
 
@@ -915,19 +788,4 @@ fn Renamer.loop_kind(mut r: Renamer, move kind: ast.LoopKind) -> ast.LoopKind {
             .For { binder: move p, items: move walked, traversal: move traversal }
         }
     }
-}
-
-fn Renamer.if_box(mut r: Renamer, move b: Box<ast.If>) -> Box<ast.If> {
-    let held = move b
-    let i = held.take()
-    r.expr(mut i.cond)
-    r.block(mut i.then)
-    if move std.mem.take(mut i.otherwise) is .Some(other) {
-        i.otherwise = match move other {
-            .Block(x) => .Some(.Block(r.in_block(move x)))
-            .If(x) => .Some(.If(r.if_box(move x)))
-        }
-    }
-    held.set(move i)
-    held
 }
