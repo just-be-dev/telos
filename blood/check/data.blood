@@ -26,6 +26,13 @@ fn is_builtin_type(name: str) -> bool { list_has(["String", "Bool", "Unit", "Nev
 
 // --- declarations -----------------------------------------------------------------
 
+/// A type parameter that is called as a built-in type would mean that type in the declaration.
+fn Checker.check_type_params(mut c: Checker, p: ast.Program) {
+    for d in p.decls { for q in type_params_of(d) { if simple_type(q.name).is_some() && !c.diags.any({ x => x.span == .Some(q.span) }) { c.error(DUPLICATE_DECLARATION, builtin_param(q.name), q.span) } } }
+}
+
+fn builtin_param(name: str) -> str { "$name is a built-in type; give the type parameter another name" }
+
 /// Collect `type` declarations, then expand every union's spreads and resolve every
 /// alias once, so cycles and unknown names are reported at the declaration.
 fn Checker.declare_types(mut c: Checker, p: ast.Program) {

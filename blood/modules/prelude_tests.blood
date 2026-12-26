@@ -69,3 +69,11 @@ test "a type of the program can be called List, Float, Effect or Impl, in every 
     assert verdict("${own}fn g() { len([1]) }").contains("expected List<Int>, found the prelude's List<Int>")
     assert verdict("${own}fn g() { same(1.0, Good, Yes) }").contains("expected Float, found the prelude's Float")
 }
+
+fn verdict_with(main: str, lib: str) -> str { verdict_of([Text { id: "main", text: main.clone() }, Text { id: "lib", text: lib.clone() }]) }
+
+test "a module can say what Option and Result are, and has the prelude's" {
+    let lib = "pub type Option<A> = None | Some(A)\ntype Result<T, E> = Ok(T) | Err(E)\nerror Odd\npub fn f() -> Option<Int> { Some(1) }\npub fn g() -> Result<Int?, Odd> { let x = f()?\n Some(x + 1) }\n"
+    assert verdict_with("import lib\nimport lib {Option, Some}\nfn k(o: Option<Int>) -> Int? { o }\nfn main() { (k(lib.f()), lib.g(), Option<Int>.Some(3) == Some(3)) }", lib) == "verified"
+    assert verdict_with("import lib\nfn main() { lib.f() }", "type Option<T> = Some(T) | None | Unasked\npub fn f() -> Option<Int> { Some(1) }\n").contains("expected Option<Int>, found the prelude's Int?")
+}

@@ -174,8 +174,8 @@ fn simple_type(name: str) -> Option<Ty> {
 
 fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: core.Span) -> Ty {
     let span = c.type_at(node)
-    if simple_type(name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
-    if named_ty(c.type_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
+    let own: Option<Ty> = if named_ty(c.type_params, name) is .Some(t) { .Some(t) } else if named_ty(c.decl_params, name) is .Some(t) { .Some(t) } else { simple_type(name) }
+    if own is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if name == "Impl" { return c.resolve_installer(args, span) }
     // `Effect<F, A>`: a request description of effect F answering A (spec §5.9).
     if name == "Effect" {
@@ -200,7 +200,6 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
         if args.len() == 2 { c.visit_error_set(args[1], mut names) }
         return ty_result(ok, c.store.row(names, true))
     }
-    if named_ty(c.decl_params, name) is .Some(t) { return if c.arity(name, args, 0, span) { t.clone() } else { .Unknown } }
     if c.types.lookup(name) is .Some(d) { return c.resolve_declared(d, args, span) }
     if c.decls.lookup(name) is .Some(g) {
         if g.kind == GlobalKind.Effect {

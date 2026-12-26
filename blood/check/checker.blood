@@ -609,6 +609,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
     for n in errors { c.store.errors.insert(n.clone(), []) }
     // Aliases and union fields may name Result errors, including named sets.
     c.declare_error_sets(p)
+    c.check_type_params(p)
     c.declare_types(p)
     for n in errors {
         let .Some(d) = error_decl(p, c.index_of(n)) else { continue }
