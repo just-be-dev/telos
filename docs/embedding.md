@@ -21,7 +21,7 @@ WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or n
 | `telos-js/check`                      | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin                                                   |
 | `telos-js/remote`                     | Host of `std/remote`: `fetchWire(url)` for the caller, `wireHandler(serve)` for the server                                                           |
 | `telos-js/compiled`                   | `compiled(module)`: what `telos compile --js` wrote, as the same `Program`                                                                           |
-| `telos-js/ui`                         | Host of [`lib/ui`](../lib/ui/README.md) on a server: `pages()` draws a page as HTML                                                                  |
+| `telos-js/ui`, `telos-js/ui/build`    | Host of [`lib/ui`](../lib/ui/README.md) on a server: `pages(manifest)` draws a page as HTML, `buildIslands(folder, options)` compiles its islands    |
 | `telos-js/journal`                    | Durable runs: `durable(module)`, `DurableRun`, stores; `telos-js/journal/node` has `FolderStore`                                                     |
 | `telos-js/worker`                     | Host of [`lib/worker`](../lib/worker/README.md), a Cloudflare Worker: `worker(module, effects)`; `telos-js/worker/build` compiles the program for it |
 | `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                                                                  |

@@ -10,6 +10,9 @@
 // (and so its focus and caret) wherever it moves; an unkeyed child is matched by
 // position and tag. Form state the user owns (`value`, `checked`) is written only
 // when it differs, so typing is never interrupted.
+//
+// Asked to `adopt`, the first render goes on from HTML that the server drew from the same view: elements that fit are
+// kept as they are, with what the visitor has typed in them by then, and only what differs is changed.
 import {
   attrsOf,
   audit,
@@ -19,6 +22,14 @@ import {
   type HostNode,
   type Prop,
 } from "./nodes.ts";
+
+export interface RendererOptions {
+  /** Whether the root holds what the server drew. */
+  readonly adopt?: boolean;
+}
+
+/** What the server prints as attributes and a view sets as properties. */
+const PROPERTIES = new Set(["value", "checked", "disabled"]);
 
 /** What the renderer remembers about an element it drew. */
 interface Drawn {
@@ -33,8 +44,15 @@ export class Renderer {
   readonly #doc: Document;
   readonly #drawn = new WeakMap<Node, Drawn>();
   readonly #report: (event: DomEvent) => void;
+  #adopting: boolean;
+  readonly #edited = new Map<HTMLInputElement, string>();
 
-  constructor(root: HTMLElement, report: (event: DomEvent) => void) {
+  constructor(
+    root: HTMLElement,
+    report: (event: DomEvent) => void,
+    { adopt = false }: RendererOptions = {},
+  ) {
+    this.#adopting = adopt;
     this.#root = root;
     this.#doc = root.ownerDocument;
     this.#report = report;
@@ -48,6 +66,15 @@ export class Renderer {
   render(nodes: ReadonlyArray<HostNode>): void {
     audit(nodes);
     this.#patchChildren(this.#root, nodes);
+    this.#adopting = false;
+  }
+
+  /**
+   * The fields that the visitor had changed before the first render, each with the event that says so. The program
+   * hasn't heard of those yet: `tell` it. Until then they keep what they have.
+   */
+  get edited(): ReadonlyArray<readonly [string, HTMLInputElement]> {
+    return Array.from(this.#edited, ([field, type]) => [type, field]);
   }
 
   focus(id: string): void {
@@ -61,17 +88,23 @@ export class Renderer {
   }
 
   #deliver(type: string, event: Event): void {
-    const found = this.#handlerFor(event.target, type);
-    if (found === undefined) return;
-    const [owner, handler] = found;
+    const key = event instanceof KeyboardEvent ? event.key : "";
+    if (!this.tell(type, event.target, key)) return;
     // The program owns submit and Escape; every other default stays (Tab still
     // moves focus, Enter still submits the form).
-    if (type === "submit") event.preventDefault();
-    const key = event instanceof KeyboardEvent ? event.key : "";
-    if (type === "keydown" && key === "Escape") event.preventDefault();
+    if (type === "submit" || (type === "keydown" && key === "Escape")) event.preventDefault();
+  }
+
+  /** Report that `type` happened to `target`, whether or not it did just now. False if the view has no handler for it. */
+  tell(type: string, target: EventTarget | null, key = ""): boolean {
+    const found = this.#handlerFor(target, type);
+    if (target instanceof HTMLInputElement) this.#edited.delete(target);
+    if (found === undefined) return false;
+    const [owner, handler] = found;
     const value = owner instanceof HTMLInputElement ? owner.value : "";
     const checked = owner instanceof HTMLInputElement ? owner.checked : false;
     this.#report({ handler, value, key, checked });
+    return true;
   }
 
   /** The nearest drawn element, from the target up to the root, with a handler for `type`. */
@@ -111,7 +144,13 @@ export class Renderer {
     };
     for (const node of nodes) {
       if (node._tag === "HostText") {
-        const dom = nextUnkeyed((n) => n.nodeType === Node.TEXT_NODE);
+        // In HTML an empty text is nothing, and two in a row are one.
+        const nothing = this.#adopting && node.value === "";
+        const dom = nothing ? undefined : nextUnkeyed((n) => n.nodeType === Node.TEXT_NODE);
+        if (this.#adopting && dom instanceof Text && dom.data.startsWith(node.value)) {
+          if (dom.length > node.value.length)
+            existing.splice(cursor, 0, dom.splitText(node.value.length));
+        }
         if (dom === undefined) place(this.#doc.createTextNode(node.value));
         else {
           if (dom.textContent !== node.value) dom.textContent = node.value;
@@ -120,8 +159,9 @@ export class Renderer {
       } else {
         const e = node.value;
         const fits = (n: Node): n is HTMLElement =>
-          n instanceof HTMLElement && this.#drawn.get(n)?.tag === e.tag;
-        const found = e.key !== "" ? keyed.get(e.key) : nextUnkeyed(fits);
+          n instanceof HTMLElement &&
+          (this.#drawn.get(n)?.tag ?? (this.#adopting ? n.localName : "")) === e.tag;
+        const found = e.key !== "" && !this.#adopting ? keyed.get(e.key) : nextUnkeyed(fits);
         const el = found !== undefined && fits(found) ? found : this.#create(e);
         this.#patchElement(el, e);
         place(el);
@@ -144,6 +184,13 @@ export class Renderer {
   }
 
   #patchElement(el: HTMLElement, e: HostElement): void {
+    if (this.#adopting && !this.#drawn.has(el))
+      this.#drawn.set(el, {
+        tag: e.tag,
+        key: e.key,
+        attrs: el.getAttributeNames().filter((name) => !PROPERTIES.has(name)),
+        listeners: new Map(),
+      });
     const drawn = this.#drawn.get(el);
     if (drawn === undefined) return;
     const names = new Set<string>();
@@ -161,6 +208,11 @@ export class Renderer {
   }
 
   #setProp(el: HTMLElement, p: Prop): void {
+    if (this.#adopting && el instanceof HTMLInputElement) {
+      if (p._tag === "Value" && el.value !== el.defaultValue) this.#edited.set(el, "input");
+      if (p._tag === "Checked" && el.checked !== el.defaultChecked) this.#edited.set(el, "change");
+    }
+    if (p._tag !== "Disabled" && el instanceof HTMLInputElement && this.#edited.has(el)) return;
     switch (p._tag) {
       case "Value":
         if (el instanceof HTMLInputElement && el.value !== p.value) el.value = p.value;

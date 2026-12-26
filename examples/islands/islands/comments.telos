@@ -1,0 +1,73 @@
+// The comments on a post, and a form for one more. It has rules (a name, a text), so it has messages and an `update`.
+import ui
+import ui {Step}
+import posts {Comment}
+
+type Model = { comments: List<Comment>, by: String, text: String, missing: Bool }
+
+type Message =
+    | TypedName(String)
+    | TypedText(String)
+    | Sent
+
+fn update(model: Model, message: Message) -> Step<Model, Never> {
+    match message {
+        TypedName(by) => ui.set({ ..model, by, missing: false })
+        TypedText(text) => ui.set({ ..model, text, missing: false })
+        Sent => model.by == "" || model.text == "" ? {
+            ui.set({ ..model, missing: true }) |> ui.focus(model.by == "" ? "comment-by" ?? "comment-text")
+        } ?? {
+            let comment = { by: model.by, text: model.text }
+            ui.set({ comments: [..model.comments, comment], by: model.by, text: "", missing: false })
+                |> ui.focus("comment-text")
+        }
+    }
+}
+
+fn view(model: Model) -> Unit requires ui.View<Message> {
+    ui.h2 {
+        ui.text("Comments")
+    }
+    ui.ul {
+        for comment in model.comments {
+            ui.li {
+                ui.strong {
+                    ui.text(comment.by)
+                }
+                ui.p {
+                    ui.text(comment.text)
+                }
+            }
+        }
+    }
+    ui.form {
+        ui.on_submit(.Sent)
+        field("comment-by", "Name", model.by, TypedName)
+        field("comment-text", "Comment", model.text, TypedText)
+        ui.button {
+            ui.attr("type", "submit")
+            ui.text("Post it")
+        }
+        ui.p {
+            ui.attr("role", "alert")
+            ui.text("Both are needed.")
+        } ?> model.missing
+    }
+}
+
+fn field(id: String, name: String, value: String, typed: fn(String) -> Message) -> Unit requires ui.View<Message> {
+    ui.label {
+        ui.attr("for", id)
+        ui.text(name)
+    }
+    ui.input {
+        ui.id(id)
+        ui.attr("type", "text")
+        ui.value(value)
+        ui.on_input(typed)
+    }
+}
+
+pub fn main(comments: List<Comment>) {
+    ui.mount(ui.set({ comments, by: "", text: "", missing: false }), update, view)
+}

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   moduleFailed,
   TelosWasmError,
+  type Program,
   type SyncModuleLoader,
   type TelosWasm,
 } from "../../src/wasm/index.ts";
@@ -29,6 +30,8 @@ export interface CompileOptions {
   readonly entries?: ReadonlyArray<string>;
   /** Libraries besides `http`, by the name that `import` has. */
   readonly modules?: Readonly<Record<string, string>>;
+  /** What to compile as the main file, in place of the text of `file`, which need not exist then. */
+  readonly text?: string;
   /** The Telos that compiles: the one in artifacts/, or $TELOS_COMPILER_WASM, unless given. */
   readonly compiler?: TelosWasm;
 }
@@ -58,6 +61,19 @@ const compile = async (
   file: string,
   options: CompileOptions,
 ): Promise<{ readonly code: string; readonly sources: ReadonlyMap<string, string> }> => {
+  const { entries } = options;
+  const { value: code, sources } = await loadFile(file, options, (program) =>
+    program.compile(entries === undefined ? {} : { entries }),
+  );
+  return { code, sources };
+};
+
+/** Checks the program in `file` as `compileFile` does, and gives what `use` makes of it. */
+export const loadFile = async <A>(
+  file: string,
+  options: CompileOptions,
+  use: (program: Program) => A,
+): Promise<{ readonly value: A; readonly sources: ReadonlyMap<string, string> }> => {
   const main = resolve(file);
   const libraries: ReadonlyMap<string, string> = new Map(
     Object.entries({ ...workerModules, ...options.modules }),
@@ -78,7 +94,8 @@ const compile = async (
         ? specifier
         : moduleFailed(`no file ${pathOf(specifier)}`),
     load: ({ module }) => {
-      if (module === main) return read(main);
+      if (module === main)
+        return options.text === undefined ? read(main) : { origin: main, text: options.text };
       if (isFile(module)) return read(pathOf(module));
       const [origin, text] = [`${module}.telos`, libraries.get(module) ?? ""];
       drawn.set(origin, text);
@@ -86,12 +103,10 @@ const compile = async (
     },
   };
   const telos = options.compiler ?? (await compiler());
-  const { entries } = options;
   try {
     const program = telos.loadModulesSync(main, loader);
     try {
-      const code = program.compile(entries === undefined ? {} : { entries });
-      return { code, sources };
+      return { value: use(program), sources };
     } finally {
       program.dispose();
     }
@@ -134,8 +149,9 @@ export default program;
 
 /** Compiles `file`, say app.telos, to app.telos.js beside it, with its types in app.telos.d.ts. */
 export const buildWorker = async (file: string, options: BuildOptions = {}): Promise<void> => {
-  const sources = await write(file, options);
-  if (options.watch === true) watchSources(file, options, sources);
+  const build = () => write(file, options);
+  const sources = await build();
+  if (options.watch === true) watchSources(sources, build);
 };
 
 /** The text at `path`, or `before` when it can't be read, as in the middle of a save. */
@@ -147,22 +163,24 @@ const textOf = (path: string, before: string): string => {
   }
 };
 
-// It compares the text that was compiled, so that a save while the compiler runs isn't missed.
-const watchSources = (
-  file: string,
-  options: CompileOptions,
+/**
+ * Calls `build` whenever one of the files that the last one was made from is saved. It compares the text that was
+ * compiled, so that a save while the compiler runs isn't missed.
+ */
+export const watchSources = (
   compiled: ReadonlyMap<string, string>,
+  build: () => Promise<ReadonlyMap<string, string>>,
 ): void => {
   const look = async (): Promise<void> => {
     let now = new Map(Array.from(compiled, ([path, text]) => [path, textOf(path, text)]));
     if (Array.from(now).some(([path, text]) => text !== compiled.get(path))) {
       try {
-        now = new Map(await write(file, options));
+        now = new Map(await build());
       } catch (error) {
         console.error(error);
       }
     }
-    watchSources(file, options, now);
+    watchSources(now, build);
   };
   setTimeout(look, 200).unref();
 };

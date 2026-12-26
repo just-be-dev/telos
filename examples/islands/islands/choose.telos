@@ -1,0 +1,33 @@
+// The list of posts, and a box that leaves out what takes days. The state is whether it's ticked.
+import ui
+import posts {Post}
+
+pub fn main(posts: List<Post>) {
+    ui.local(false) fn(today) {
+        ui.label {
+            ui.input {
+                ui.attr("type", "checkbox")
+                ui.checked(today)
+                ui.on_toggle fn(ticked) {
+                    ticked
+                }
+            }
+            ui.text(" Only what's done today")
+        }
+        ui.ul {
+            for post in posts {
+                post.days == 0 || today == false ? {
+                    ui.li {
+                        ui.key(post.slug)
+                        ui.link("/posts/{post.slug}") {
+                            ui.text(post.title)
+                        }
+                        ui.p {
+                            ui.text(post.summary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
