@@ -72,6 +72,17 @@ test "a system" {
     }
 }
 
+test "square roots and rounding" {
+    let s = script("type Body = { x: Float, n: Int }
+pub fn root(b: Body) -> Body {
+    { x: Float.sqrt(Float.from(b.n)), n: Float.floor(b.x) }
+}
+")
+    let t = counted(s, ["Body"], 600)
+    provide { rt.Code.None } { s.run(index(s, "root"), mut t, [])? }
+    for row in 0..600 { assert t.columns[0].floats[row] == (row + 1).to_f64().sqrt() && t.columns[1].get(row) == .Int(row.to_i64()) }
+}
+
 test "what a script declares" {
     let s = script(GAME)
     assert [x.name.clone() for x in s.shapes] == ["Position", "Velocity", "Health"]

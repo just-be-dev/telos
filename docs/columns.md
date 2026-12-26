@@ -74,5 +74,5 @@ it may have happened somewhere in the 256 rows, and then those rows are called o
 ## Limits
 
 - `Int32` and the other fixed-width types, text, lists and types with several cases can't be in a column.
-- Telos has no square root and no way from `Int` to `Float` yet, so a script gets those from its host as arguments.
+- `Float.sqrt`, `Float.from` and `Float.floor` aren't instructions yet, so a function that uses them is a call for each row.
 - A script holds one machine, so two threads can't run functions of the same `Script`.
