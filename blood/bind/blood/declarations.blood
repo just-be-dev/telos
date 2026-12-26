@@ -1,0 +1,182 @@
+/// The Blood of a contract's records, unions, opaque types and errors, each with its `bound.Value`.
+namespace bindgen
+
+/// The parts of a struct, or of one case of an enum: their Blood names and types, and what an error calls them.
+struct BloodParts { names: Vec<str>, types: Vec<str>, shown: Vec<str> }
+
+/// What an error calls field `i`.
+fn shown_name(f: Field, i: u64) -> str { if f.name is .Some(n) { n.clone() } else { "$i" } }
+
+/// `impl` of `bound.Value` for `full`, from the bodies of its two functions.
+fn push_value(mut out: str, vars: Vec<BloodVar>, full: str, to: str, from: str) {
+    out.push("impl${vars_bound(vars)} bound.Value for $full {\n")
+    out.push("    fn to_word(v: $full, mut m: bound.Memory) -> u64 fails { bound.Stop } {\n$to    }\n")
+    out.push("    fn from_word(mut m: bound.Memory, w: u64) -> $full fails { bound.Stop } {\n$from    }\n}\n\n")
+}
+
+fn push_fields(mut out: str, p: BloodParts) {
+    if p.names.is_empty() { out.push(" { }\n") } else {
+        out.push(" {\n")
+        for i in 0..p.names.len() { out.push("    pub ${p.names[i]}: ${p.types[i]}\n") }
+        out.push("}\n")
+    }
+}
+
+/// `Name { a: ..., b: ... }`.
+fn built(name: str, names: Vec<str>, values: Vec<str>) -> str {
+    if names.is_empty() { "$name {}" } else { "$name { ${std.text.join(["${names[i]}: ${values[i]}" for i in 0..names.len()], ", ")} }" }
+}
+
+/// Struct `k`: its fields are written in the order of the alias, and cross in that of their names.
+fn BloodGen.push_struct(mut g: BloodGen, mut out: str, k: u64) fails { GenerateError } {
+    let params = g.structs[k].params.clone()
+    let vars = g.vars(params)
+    let name = g.structs[k].name.clone()
+    let written = g.structs[k].written.clone()
+    let t = g.structs[k].ty.clone()
+    let .Record { fields, .. } = t else { return }
+    let hosts = blood_fields([.Some(f.name.clone()) for f in fields], [])
+    let p = BloodParts { names: hosts, types: [], shown: [f.name.clone() for f in fields] }
+    for f in fields { p.types.push(g.ty(f.ty, written.field(f.name), vars) catch { Why { text } => fail unsupported_blood(.None, "the record $name", text) }) }
+    let shown = BloodParts { names: [], types: [], shown: [] }
+    let order: Vec<u64> = []
+    if written is .Record(all) { for w in all { for i in 0..fields.len() { if fields[i].name == w.0 { order.push(i) } } } }
+    if order.len() != fields.len() { order = [i for i in 0..fields.len()] }
+    for i in order {
+        shown.names.push(p.names[i].clone())
+        shown.types.push(p.types[i].clone())
+    }
+    let full = "$name${vars_text(vars)}"
+    out.push("/// ${g.structs[k].doc}\n${g.derives([f.ty.clone() for f in fields], !vars.is_empty())}pub struct $full")
+    push_fields(mut out, shown)
+    out.push("\n")
+    let from = g.fields.len()
+    let n = fields.len()
+    let to = "        let r = m.record($from, $n)\n"
+    let values: Vec<str> = []
+    for i in 0..n {
+        g.fields.push(fields[i].name.clone())
+        let label = blood_string(p.shown[i])
+        to.push("        m.put_field(r, $i, v.${p.names[i]}, $label)?\n")
+        values.push("m.field(w, $i, $label)?")
+    }
+    to.push("        r\n")
+    push_value(mut g.plumbing, vars, full, to, "        m.check_record(w, $from, $n)?\n        ${built(name, p.names, values)}\n")
+}
+
+/// The Blood of fields that are the parts of a constructor.
+fn BloodGen.parts(mut g: BloodGen, fields: Vec<Field>, vars: Vec<BloodVar>, at: str, inner: str, union: str) -> BloodParts fails { GenerateError } {
+    let types: Vec<str> = []
+    let shown: Vec<str> = []
+    for i in 0..fields.len() {
+        let t = g.ty(fields[i].ty, read_written(fields[i].written), vars) catch { Why { text } => fail unsupported_blood(.None, at, "$inner$text") }
+        types.push(if g.needs_box(fields[i].ty, union) { "Box<$t>" } else { t })
+        shown.push(shown_name(fields[i], i))
+    }
+    BloodParts { names: blood_fields(names_of_fields(fields), []), types, shown }
+}
+
+fn BloodGen.push_type(mut g: BloodGen, mut out: str, d: TypeDecl) fails { GenerateError } {
+    let name = g.types.lookup(d.key) ?? d.key.clone()
+    let origin = "`${comment(d.key)}`"
+    match d.body {
+        // A record's is a struct, and Blood has no name for another type.
+        .Alias(_) => {}
+        .Opaque => {
+            out.push("/// $origin, whose constructors only its module has: hold it and give it back.\npub struct $name { priv value: embed.HostValue }\n\n")
+            push_value(mut g.plumbing, [], name, "        embed.HostValue.to_word(v.value, mut m)?\n", "        $name { value: embed.HostValue.from_word(mut m, w)? }\n")
+        }
+        .Union(all) => g.push_union(mut out, d, name, origin, all)?
+    }
+}
+
+fn BloodGen.push_union(mut g: BloodGen, mut out: str, d: TypeDecl, name: str, origin: str, all: Vec<Alternative>) fails { GenerateError } {
+    let vars = g.vars(d.type_params)
+    let full = "$name${vars_text(vars)}"
+    let held: Vec<Type> = []
+    for a in all { for f in a.fields { held.push(f.ty.clone()) } }
+    let recursive = held.any({ t => g.holds(t, d.key) })
+    let scope = Scope.new()
+    let first = g.constructors.len()
+    for a in all { g.constructors.push((a.owner.clone(), a.name.clone(), a.fields.len())) }
+    let cases: str = ""
+    let to: str = ""
+    let from: str = ""
+    let end = if recursive { "            " } else { "        " }
+    for k in 0..all.len() {
+        let a = all[k]
+        let p = g.parts(a.fields, vars, "type ${d.key}", "constructor ${a.name}: ", d.key)?
+        let host = scope.claim(identifier(a.name, .Pascal, BLOOD_RESERVED))
+        let n = p.names.len()
+        let named = n > 0 && a.fields.all({ f => f.name.is_some() })
+        let locals = ["a$i" for i in 0..n]
+        let read = ["m.part(w, $i, ${blood_string(p.shown[i])})?" for i in 0..n]
+        let pattern: str = ".$host"
+        let made: str = ".$host"
+        if n == 0 { cases.push("    $host\n") } else if named {
+            cases.push("    $host { ${std.text.join(["${p.names[i]}: ${p.types[i]}" for i in 0..n], ", ")} }\n")
+            pattern = built(pattern, p.names, locals)
+            made = built(made, p.names, read)
+        } else {
+            cases.push("    $host(${std.text.join(p.types, ", ")})\n")
+            pattern.push("(${std.text.join(locals, ", ")})")
+            made.push("(${std.text.join(read, ", ")})")
+        }
+        if n == 0 { to.push("            $pattern => m.variant(${first + k}, 0)\n") } else {
+            to.push("            $pattern => {\n                let p = m.variant(${first + k}, $n)\n")
+            for i in 0..n { to.push("                m.put_part(p, $i, a$i, ${blood_string(p.shown[i])})?\n") }
+            to.push("                p\n            }\n")
+        }
+        from.push("            ${if k + 1 == all.len() { "_" } else { "$k" }} => $made\n")
+    }
+    out.push("/// The union $origin.\n${g.derives(held, !vars.is_empty())}pub enum $full {\n$cases}\n\n")
+    let which = "match m.constructor(w, $first, ${all.len()}, ${blood_string(d.key)})?"
+    // A recursive value goes as deep as it is nested, so it is counted.
+    if recursive {
+        push_value(mut g.plumbing, vars, full, "        m.enter()?\n        let made: u64 = match v {\n$to        }\n        m.leave()\n        made\n", "        m.enter()?\n        let made: $full = $which {\n$from        }\n        m.leave()\n        move made\n")
+    } else { push_value(mut g.plumbing, vars, full, "        match v {\n$to        }\n", "        $which {\n$from        }\n") }
+}
+
+fn BloodGen.push_error(mut g: BloodGen, mut out: str, e: ErrorDecl) fails { GenerateError } {
+    let name = g.errors.lookup(e.key) ?? e.key.clone()
+    let p = g.parts(e.fields, [], "error ${e.key}", "", "")?
+    out.push("/// The error `${comment(e.key)}`.\n${g.derives([f.ty.clone() for f in e.fields], false)}pub struct $name")
+    push_fields(mut out, p)
+    out.push("\n")
+    let k = g.constructors.len()
+    let n = p.names.len()
+    g.constructors.push(("", e.key.clone(), n))
+    let to = "        let p = m.variant($k, $n)\n"
+    let read: Vec<str> = []
+    for i in 0..n {
+        to.push("        m.put_part(p, $i, v.${p.names[i]}, ${blood_string(p.shown[i])})?\n")
+        read.push("m.part(w, $i, ${blood_string(p.shown[i])})?")
+    }
+    to.push("        p\n")
+    let from = "        let _ = m.constructor(w, $k, 1, ${blood_string(e.key)})?\n        ${built(name, p.names, read)}\n"
+    push_value(mut g.plumbing, [], name, if n == 0 { "        m.variant($k, 0)\n" } else { to }, from)
+}
+
+/// Several errors as one value.
+fn BloodGen.push_set(mut g: BloodGen, mut out: str, k: u64) {
+    let errors = g.sets[k].0.clone()
+    let name = g.sets[k].1.clone()
+    let hosts = [g.errors.lookup(e) ?? e.clone() for e in errors]
+    let first = g.constructors.len()
+    let cases: str = ""
+    let to: str = ""
+    let from: str = ""
+    for i in 0..errors.len() {
+        g.constructors.push(("", errors[i].clone(), g.arity(errors[i])))
+        cases.push("    ${hosts[i]}(${hosts[i]})\n")
+        to.push("            .${hosts[i]}(e) => ${hosts[i]}.to_word(e, mut m)?\n")
+        from.push("            ${if i + 1 == errors.len() { "_" } else { "$i" }} => .${hosts[i]}(${hosts[i]}.from_word(mut m, w)?)\n")
+    }
+    out.push("/// One of the errors `${comment(std.text.join(errors, " | "))}`.\n${g.derives([.Error(errors.clone())], false)}pub enum $name {\n$cases}\n\n")
+    push_value(mut g.plumbing, [], name, "        match v {\n$to        }\n", "        match m.constructor(w, $first, ${errors.len()}, ${blood_string(std.text.join(errors, " | "))})? {\n$from        }\n")
+}
+
+fn BloodGen.arity(g: BloodGen, error: str) -> u64 {
+    for e in g.c.errors { if e.key == error { return e.fields.len() } }
+    0
+}

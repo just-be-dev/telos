@@ -15,12 +15,12 @@ pub struct Program {
 }
 
 fn host_diagnostic(message: str) -> core.Diagnostic { core.Diagnostic.error(.Host, "host-call", message.clone(), .None) }
-fn host(message: str) -> CallError { CallError.Host(host_diagnostic(message)) }
+pub fn host(message: str) -> CallError { CallError.Host(host_diagnostic(message)) }
 
 fn classify(d: core.Diagnostic) -> CallError { if d.phase is .Host { CallError.Host(d.clone()) } else { CallError.Failed(d.clone()) } }
 
 /// The defect that ended `m`.
-fn defect_of(m: rt.Machine) -> CallError { if m.defect is .Some(d) { classify(d) } else { host("Internal error: a failure without a diagnostic") } }
+pub fn defect_of(m: rt.Machine) -> CallError { if m.defect is .Some(d) { classify(d) } else { host("Internal error: a failure without a diagnostic") } }
 
 pub fn Program.load(bytes: [u8]) -> Program fails { LoadError } {
     Program.from_checked(ir.decode(bytes) catch { e => fail LoadError.Artifact(e.message()) })?

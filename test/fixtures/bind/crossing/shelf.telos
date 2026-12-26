@@ -1,0 +1,12 @@
+// A type whose constructors stay in its module.
+pub opaque type Shelf = Shelf(count: Int, boxes: List<String>)
+
+pub fn stock(n: Int) -> Shelf {
+    Shelf(n, ["a", "b"])
+}
+
+pub fn count_of(s: Shelf) -> Int {
+    match s {
+        Shelf(n, _) => n
+    }
+}

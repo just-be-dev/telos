@@ -1,0 +1,55 @@
+/// How a program's contract differs from the one its bindings were made from.
+///
+/// Only what a host depends on counts. Aliases and annotations as written don't: the types they stand for are compared.
+namespace bindgen
+
+struct Section { name: str, text: str }
+
+/// A line for each part of `was` that `now` has differently, no longer has or adds.
+pub fn Contract.changes(was: Contract, now: Contract) -> Vec<str> {
+    let old = was.sections()
+    let new = now.sections()
+    let out: Vec<str> = []
+    for s in old {
+        let found: Option<str> = .None
+        for n in new { if n.name == s.name { found = .Some(n.text.clone()) } }
+        if found is .Some(text) { if text != s.text { out.push("${s.name} was `${s.text}` and is `$text`") } } else { out.push("${s.name} is gone") }
+    }
+    for n in new { if !old.any({ s => s.name == n.name }) { out.push("${n.name} is new") } }
+    out
+}
+
+fn Contract.sections(c: Contract) -> Vec<Section> {
+    let out: Vec<Section> = [Section { name: "the module", text: c.module.clone() }]
+    for e in c.entries {
+        let text = "fn${generics(e.type_params)}(${shown_fields(e.params)}) -> ${if e.result is .Some(t) { t.text() } else { "?" }}"
+        if !e.requires_.is_empty() {
+            let row: Vec<str> = []
+            for key in e.requires_ {
+                let args: Vec<str> = []
+                for i in e.instances { if i.effect == key { args = [a.text() for a in i.args] } }
+                row.push("$key${generics(args)}")
+            }
+            text.push(" requires ${std.text.join(row, ", ")}")
+        }
+        out.push(Section { name: "entry ${e.name}", text })
+    }
+    for e in c.effects {
+        let text = "effect${generics(e.type_params)}${if e.keys > 0 { " with ${e.keys} key(s)" } else { "" }} ="
+        for i in e.includes { text.push(" ..$i") }
+        for op in e.operations { text.push(" | ${op.name}(${shown_fields(op.params)}) -> ${op.answer.text()}") }
+        out.push(Section { name: "effect ${e.key}", text })
+    }
+    for t in c.types { match t.body {
+        .Alias(_) => {}
+        .Opaque => out.push(Section { name: "type ${t.key}", text: "opaque type${generics(t.type_params)}" })
+        .Union(alternatives) => {
+            let cases = ["${if a.owner == t.key { "" } else { "${a.owner}." }}${a.name}(${shown_fields(a.fields)})" for a in alternatives]
+            out.push(Section { name: "type ${t.key}", text: "type${generics(t.type_params)} = ${std.text.join(cases, " | ")}" })
+        }
+    } }
+    for e in c.errors { out.push(Section { name: "error ${e.key}", text: "error(${shown_fields(e.fields)})" }) }
+    out
+}
+
+fn shown_fields(fields: Vec<Field>) -> str { std.text.join([if f.name is .Some(n) { "$n: ${f.ty.text()}" } else { f.ty.text() } for f in fields], ", ") }

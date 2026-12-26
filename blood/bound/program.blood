@@ -1,0 +1,63 @@
+/// Loading a script for its bindings.
+namespace bound
+
+/// Why there is no program to call.
+pub enum LoadError {
+    /// It can't be read, or the checker refuses it.
+    Refused(str)
+    /// It isn't what its bindings were made from: what changed, a line each.
+    Stale(Vec<str>)
+}
+
+pub fn LoadError.message(e: LoadError) -> str {
+    match e {
+        .Refused(why) => why.clone()
+        .Stale(changes) => "The script changed after its bindings were made, so run telos bind again:\n  ${std.text.join(changes, "\n  ")}"
+    }
+}
+
+/// A checked program, ready for `bind` of its bindings.
+pub struct Program {
+    machine: rt.Machine
+    types: rt.Types
+    report: check.CheckReport
+    origins: contract.Origins
+}
+
+/// The program in the file `path`, which imports modules from its folder. As for `telos bind`, its module is named after the file.
+pub fn Program.open(path: str) -> Program needs { std.sys.Fs } fails { LoadError } {
+    let text = telos.load.read_file(path) catch { e => fail LoadError.Refused("$path: ${e.reason}") }
+    provide { modules.Host.Files(telos.load.FileHost.of(path, text)) } { Program.load(path)? }
+}
+
+/// The program `text`, the module `name`, which imports only the standard library.
+pub fn Program.of_text(name: str, text: str) -> Program fails { LoadError } {
+    let texts: Map<str, str> = Map.new()
+    texts.insert(name.clone(), text.clone())
+    provide { modules.Host.Memory(move texts) } { Program.load(name)? }
+}
+
+/// The program that the module host has under `entry`.
+pub fn Program.load(entry: str) -> Program needs { modules.Host } fails { LoadError } {
+    let linked = modules.load_graph(entry) catch { modules.Rejected { sources, diagnostics } => fail LoadError.Refused(std.text.join([sources.explain(d) for d in diagnostics], "\n")) }
+    let v = check.verify(linked.program)
+    if v.report.status != check.Status.Verified { fail LoadError.Refused(std.text.join([linked.explain(d) for d in v.report.diagnostics if !(d.severity is .Warning)], "\n")) }
+    let checked = check.compile(v.elaborated(), v.report)
+    let machine = rt.Machine.new()
+    rt.load(mut machine, checked) catch { d => fail LoadError.Refused(d.message.clone()) }
+    Program { machine: move machine, types: rt.Types.of(checked.program), report: v.report.clone(), origins: contract.Origins.linked(linked.declarations, linked.modules) }
+}
+
+/// Make machine code of what runs often, for a host that provides `rt.Code.Real` (../jit/README.md).
+pub fn Program.use_native(mut p: Program) { rt.use_native(mut p.machine) }
+
+/// What keeps `p` from being what `expected`, the contract in its bindings, describes.
+fn Program.changes(p: Program, expected: str) -> Vec<str> fails { bindgen.BadContract } {
+    let was = bindgen.Contract.parse(expected)?
+    let all = contract.contract(p.report, p.origins, []) catch { e => return [e.message()] }
+    let now = bindgen.Contract.read(all)?
+    let gone = [e.name.clone() for e in was.entries if !now.entries.any({ o => o.name == e.name })]
+    if !gone.is_empty() { return ["entry $name is gone" for name in gone] }
+    let same = contract.contract(p.report, p.origins, [e.name.clone() for e in was.entries]) catch { e => return [e.message()] }
+    was.changes(bindgen.Contract.read(same)?)
+}

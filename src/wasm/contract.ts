@@ -143,6 +143,8 @@ export const ContractTypeDecl = Schema.Union([
     kind: Schema.Literal("alias"),
     type_params: Names,
     target: ContractType,
+    /** The target as written; a module built before this field leaves it out. */
+    written: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 ]);
 export type ContractTypeDecl = Schema.Schema.Type<typeof ContractTypeDecl>;

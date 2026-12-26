@@ -295,7 +295,7 @@ def value(term, families, k, depth=0):
         return None if None in fields else {"error": {"name": name, "fields": fields}}
     of = families["types"].get(name, {}) if kind == "named" and not term["args"] else {}
     if of.get("kind") == "alias": return value(of["target"], families, k, depth + 1)
-    if of.get("kind") == "union":
+    if of.get("kind") == "union" and of["alternatives"]:
         cases = of["alternatives"]
         case = cases[k % len(cases)]
         fields = many([f["type"] for f in case["fields"]])

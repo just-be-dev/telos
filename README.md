@@ -78,6 +78,7 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 - [Durable release](blood/journal/README.md#try-it) runs a scan alongside a timed approval and recovers a publication after worker loss.
 - [Workflows](examples/workflow/README.md) book a trip that waits for an approval, and charge a subscription that never ends, with `telos workflow`.
 - [Two-player checkers](examples/checkers/README.md) pairs Telos game logic with a Node.js terminal interface.
+- [A game engine](examples/engine/README.md) in Blood owns its data, and Telos scripts change it.
 - [Downloads](examples/tui/README.md) fills the terminal with a list of files that load at the same time. The program describes its screen, and the host draws it.
 
 ## Local development

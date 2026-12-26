@@ -1,0 +1,281 @@
+/// The Blood type of each Telos type.
+namespace bindgen
+
+/// Blood's reserved words, and the names that the generated code uses unqualified.
+const BLOOD_RESERVED: [str; 35] = [
+    "Box", "Option", "Result", "Self", "Vec", "bound", "break", "const", "continue", "copy", "else", "ensures", "enum",
+    "false", "fn", "for", "if", "let", "loop", "match", "move", "mut", "namespace", "priv", "provide", "recur", "region",
+    "requires", "return", "self", "struct", "test", "true", "try", "while",
+]
+
+/// A record as a struct: an alias of one, or one that only has fields.
+struct BloodStruct {
+    /// Its type parameters are the variables in it, in this order.
+    ty: Type
+    params: Vec<str>
+    name: str
+    written: Written
+    doc: str
+}
+
+/// A type variable in scope and its Blood type.
+struct BloodVar { name: str, ty: str }
+
+struct BloodGen {
+    c: view Contract
+    /// Blood names by key.
+    types: Map<str, str>
+    errors: Map<str, str>
+    effects: Map<str, str>
+    /// Everything declared at the top.
+    scope: Scope
+    /// The struct that holds the bound program.
+    script: str
+    /// The aliases of records come first.
+    structs: Vec<BloodStruct>
+    aliases: u64
+    /// The sets of several errors that are a value, by their errors.
+    sets: Vec<(Vec<str>, str)>
+    /// The arguments of `bound.Caller.new`: record fields, constructors, and operations with the effect of each.
+    fields: Vec<str>
+    constructors: Vec<(str, str, u64)>
+    operations: Vec<(str, str)>
+    /// How the types cross and the requests are answered, which a reader of the bindings can leave.
+    plumbing: str = ""
+}
+
+/// A Blood string literal.
+fn blood_string(s: str) -> str {
+    let out: str = "\""
+    for c in s.chars() {
+        if c == 0x22 { out.push("\\\"") } else if c == 0x5c { out.push("\\\\") } else if c == 0x24 { out.push("$$") } else if c < 0x20 || c == 0x7f { out.push("\\u{${std.text.fmt_hex_u64(c.to_u64(), 0)}}") } else { std.text.push_scalar(mut out, c) }
+    }
+    out.push("\"")
+    out
+}
+
+/// The host names of fields: snake_case or `_0`, distinct.
+fn blood_fields(names: Vec<Option<str>>, reserved: [str]) -> Vec<str> {
+    let scope = Scope.new()
+    scope.reserve(reserved)
+    let out: Vec<str> = []
+    for i in 0..names.len() {
+        // `_` is a parameter that nobody uses.
+        let name: Option<str> = if names[i] is .Some(n) && !words(n).is_empty() { .Some(n.clone()) } else { .None }
+        out.push(scope.claim(field_name(name, i, .Snake, BLOOD_RESERVED)))
+    }
+    out
+}
+
+fn names_of_fields(fields: Vec<Field>) -> Vec<Option<str>> { [f.name.clone() for f in fields] }
+
+/// The type parameters of a declaration as Blood names.
+fn BloodGen.vars(g: BloodGen, params: Vec<str>) -> Vec<BloodVar> {
+    let scope = g.scope.clone()
+    let out: Vec<BloodVar> = []
+    for p in params { out.push(BloodVar { name: p.clone(), ty: scope.claim(identifier(p, .Pascal, BLOOD_RESERVED)) }) }
+    out
+}
+
+fn vars_text(vars: Vec<BloodVar>) -> str { generics([v.ty.clone() for v in vars]) }
+fn vars_bound(vars: Vec<BloodVar>) -> str { generics(["${v.ty}: bound.Value" for v in vars]) }
+
+fn BloodGen.alias(g: BloodGen, name: str) -> Option<view TypeDecl> { if g.c.type_decl(name) is .Some(d) { if d.body is .Alias(_) { return .Some(d) } }; .None }
+
+/// The Blood type of `t`, written as `w`. A variable that is not in `env` can be anything.
+fn BloodGen.ty(mut g: BloodGen, t: Type, w: Written, env: Vec<BloodVar>) -> str fails { Why } {
+    if w is .Name { name, args } {
+        if g.alias(name) is .Some(d) {
+            let body = if d.body is .Alias(target) { target.clone() } else { Type.Unknown }
+            let params = d.type_params.clone()
+            let host = g.types.lookup(name) ?? ""
+            for i in 0..g.aliases { if g.structs[i].name == host {
+                // What the parameters stand for here.
+                let given: Vec<str> = []
+                for p in g.structs[i].params.clone() {
+                    let k = params.index_of(p) ?? 0
+                    let arg = matched(body, t, p) ?? Type.Unknown
+                    given.push(g.ty(arg, if k < args.len() { args[k].clone() } else { .Unknown }, env)?)
+                }
+                return "${g.structs[i].name}${generics(given)}"
+            } }
+            let inner = read_written(d.written).given(params, args)
+            // An alias that is a struct for each use (instances.blood).
+            if t is .Record { fields, rest: .None } && d.body is .Alias(.Record { .. }) {
+                let k = g.struct_of(t, fields, inner, "${d.name}${std.text.join([" ${a.said()}" for a in args], "")}")
+                return g.applied(k, env)
+            }
+            return g.ty(t, inner, env)?
+        }
+    }
+    match t {
+        .Int => "i64"
+        .Fixed(name) => fixed_name(name)
+        .Float => "f64"
+        .String => "str"
+        .Bool => "bool"
+        .Unit => "()"
+        .Range => "bound.Range"
+        .Tuple(items) => {
+            if items.len() < 2 || items.len() > bound.MAX_TUPLE { fail Why { text: "a tuple of ${items.len()} has no Blood type here, only of 2 to ${bound.MAX_TUPLE}" } }
+            let out: Vec<str> = []
+            for i in 0..items.len() { out.push(g.ty(items[i], w.item(i), env)?) }
+            "(${std.text.join(out, ", ")})"
+        }
+        .List(i) => "Vec<${g.ty(i.view(), w.item(0), env)?}>"
+        .Option(i) => "Option<${g.ty(i.view(), w.item(0), env)?}>"
+        .Result { ok, errors } => {
+            if errors.is_empty() { fail Why { text: "a Result without errors inside another type" } }
+            "Result<${g.ty(ok.view(), w.item(0), env)?}, ${g.error_set(errors)}>"
+        }
+        .Error(errors) => {
+            if errors.is_empty() { fail Why { text: "an error of no kind has no host value" } }
+            g.error_set(errors)
+        }
+        .Record { fields, rest } => {
+            if rest.is_some() { fail Why { text: "an open record has no host type" } }
+            let k = g.struct_of(t, fields, w, "")
+            g.applied(k, env)
+        }
+        .Named { key, args } => {
+            let name = g.types.lookup(key) ?? key.clone()
+            if args.is_empty() || (if g.c.type_decl(key) is .Some(d) { d.body is .Opaque } else { false }) { return name }
+            let out: Vec<str> = []
+            for i in 0..args.len() { out.push(g.ty(args[i], w.item(i), env)?) }
+            "$name${generics(out)}"
+        }
+        .Var(name) => blood_var(name, env)
+        .Never => fail Why { text: "Never has no value" }
+        .Fn { .. } => fail Why { text: "a function has no host value" }
+        .Capability(effect) => fail Why { text: "the effect $effect used as a value has no host value" }
+        .View(name) => fail Why { text: "the view $name has no host value" }
+        .Internal(text) => fail Why { text: "`$text` has no host value" }
+        .Unknown => fail Why { text: "a type the checker did not establish" }
+    }
+}
+
+/// Struct `k` with its parameters as `env` has them.
+fn BloodGen.applied(g: BloodGen, k: u64, env: Vec<BloodVar>) -> str { "${g.structs[k].name}${generics([blood_var(p, env) for p in g.structs[k].params])}" }
+
+fn blood_var(name: str, env: Vec<BloodVar>) -> str {
+    for v in env { if v.name == name { return v.ty.clone() } }
+    "embed.HostValue"
+}
+
+/// `UInt8` as `u8`.
+fn fixed_name(name: str) -> str { if name.starts_with("UInt") { "u${name[4..name.len()]}" } else { "i${name[3..name.len()]}" } }
+
+/// What the variable `p` of `pattern` stands for in `t`, which is `pattern` with its variables replaced.
+fn matched(pattern: Type, t: Type, p: str) -> Option<Type> {
+    if pattern is .Var(name) { return if name == p { .Some(t.clone()) } else { .None } }
+    let a = pattern.parts()
+    let b = t.parts()
+    for i in 0..std.num.min(a.len(), b.len()) {
+        let found = matched(a[i], b[i], p)
+        if found.is_some() { return found }
+    }
+    .None
+}
+
+/// The types directly in `t`.
+fn Type.parts(t: Type) -> Vec<Type> {
+    match t {
+        .Tuple(items) | .Named { args: items, .. } => items.clone()
+        .List(i) | .Option(i) | .Result { ok: i, .. } => [i.get()]
+        .Record { fields, .. } => [f.ty.clone() for f in fields]
+        _ => []
+    }
+}
+
+/// The struct for the record `t` that no alias names: that of an alias of the same type, or one named `called`, or after its fields.
+fn BloodGen.struct_of(mut g: BloodGen, t: Type, fields: Vec<RecordField>, w: Written, called: str) -> u64 {
+    for i in 0..g.structs.len() { if g.structs[i].ty == t && (i >= g.aliases || g.structs[i].params.is_empty()) { return i } }
+    let words = bindgen.words(called)
+    if words.is_empty() { for f in fields { words.append_move(bindgen.words(f.name)) } }
+    let name = g.scope.claim(if words.is_empty() { "Empty" } else { from_words(words, .Pascal, BLOOD_RESERVED) })
+    let params: Vec<str> = []
+    variables(t, mut params)
+    g.structs.push(BloodStruct { ty: t.clone(), params, name, written: w.clone(), doc: "The record `${comment(t.text())}`." })
+    g.structs.len() - 1
+}
+
+/// One error as its struct, several as an enum of them.
+fn BloodGen.error_set(mut g: BloodGen, errors: Vec<str>) -> str {
+    if errors.len() == 1 { return g.errors.lookup(errors[0]) ?? errors[0].clone() }
+    for s in g.sets { if s.0 == errors { return s.1.clone() } }
+    let name = g.scope.claim(std.text.join([g.errors.lookup(e) ?? e.clone() for e in errors], "Or"))
+    g.sets.push((errors.clone(), name.clone()))
+    name
+}
+
+// --- what a type holds ----------------------------------------------------------------------------------------
+
+/// The unions that `t` can hold a value of, through any other.
+fn Contract.reach(c: Contract, t: Type, mut out: Set<str>) {
+    if t is .Named { key, .. } { if out.insert(key.clone()) { if c.type_decl(key) is .Some(d) { if d.body is .Union(all) { for a in all { for f in a.fields { c.reach(f.ty, mut out) } } } } } }
+    for p in t.parts() { c.reach(p, mut out) }
+}
+
+fn BloodGen.holds(g: BloodGen, t: Type, key: str) -> bool {
+    let seen: Set<str> = Set.new()
+    g.c.reach(t, mut seen)
+    seen.contains(key)
+}
+
+/// Whether the field `t` of the union `key` would hold the union by value, where an enum can't: Blood puts a part that is an enum
+/// elsewhere by itself, but not one in a tuple or a struct, or in a type that takes it as an argument.
+fn BloodGen.needs_box(g: BloodGen, t: Type, key: str) -> bool {
+    match t {
+        .Tuple(_) | .Record { .. } | .Named { .. } => t.parts().any({ p => g.holds(p, key) })
+        .Option(i) | .Result { ok: i, .. } => g.needs_box(i.view(), key)
+        _ => false
+    }
+}
+
+@derive(Copy, Eq)
+enum Ability { Copy, Eq }
+
+/// Whether Blood can derive `a` for a type that holds `t`. `within`: the declarations looked at already.
+fn BloodGen.is(g: BloodGen, t: Type, a: Ability, mut within: Vec<str>) -> bool {
+    match t {
+        .Int | .Fixed(_) | .Float | .Bool | .Unit | .Range => true
+        .String | .List(_) => { if a == Ability.Copy { return false }; if t is .List(i) { g.is(i.view(), a, mut within) } else { true } }
+        .Named { key, args } => {
+            // A recursive type is no copy.
+            if within.contains(key) { return a == Ability.Eq }
+            for i in args { if !g.is(i, a, mut within) { return false } }
+            within.push(key.clone())
+            let .Some(d) = g.c.type_decl(key) else { return false }
+            let ok = false
+            if d.body is .Union(all) {
+                ok = a == Ability.Eq || d.type_params.is_empty()
+                for x in all { for f in x.fields { if ok && !g.is(f.ty, a, mut within) { ok = false } } }
+            }
+            let _ = within.pop() catch { _ => "" }
+            ok
+        }
+        .Result { ok, errors } => g.is(ok.view(), a, mut within) && g.errors_are(errors, a, mut within)
+        .Error(errors) => g.errors_are(errors, a, mut within)
+        // In a generic type, which derives nothing but equality. `Any` is a host value, which has none.
+        .Var(name) => a == Ability.Eq && name != ANY
+        .Tuple(_) | .Option(_) | .Record { .. } => {
+            for p in t.parts() { if !g.is(p, a, mut within) { return false } }
+            true
+        }
+        _ => false
+    }
+}
+
+fn BloodGen.errors_are(g: BloodGen, errors: Vec<str>, a: Ability, mut within: Vec<str>) -> bool {
+    for e in g.c.errors { if errors.contains(e.key) { for f in e.fields { if !g.is(f.ty, a, mut within) { return false } } } }
+    true
+}
+
+/// `@derive(...)` for a declaration that holds `types`.
+fn BloodGen.derives(g: BloodGen, types: Vec<Type>, generic: bool) -> str {
+    let within: Vec<str> = []
+    let all: Vec<str> = []
+    if !generic && types.all({ t => g.is(t, .Copy, mut within) }) { all.push("Copy") }
+    if types.all({ t => g.is(t, .Eq, mut within) }) { all.push("Eq") }
+    if all.is_empty() { "" } else { "@derive(${std.text.join(all, ", ")})\n" }
+}

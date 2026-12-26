@@ -1,0 +1,170 @@
+/// Types with parameters that hold themselves, written once for each use.
+///
+/// Blood has no enum with parameters that holds itself (`enum Tree<T> { Leaf, Node(Tree<T>, T) }`), so `Tree<Int>` is an enum of
+/// its own, `TreeInt`. So is a type with parameters that holds such a type at its own ones.
+namespace bindgen
+
+/// How many uses of one type can be written. Only a type that holds itself at ever larger types has more.
+const MAX_INSTANCES: u64 = 100
+
+/// A variable that is not one of the type's own.
+const ANY: str = "Any"
+
+struct Instances {
+    c: view Contract
+    /// The types to write once for each use.
+    each: Set<str>
+    /// The ones written so far, by key (`Tree<Int>`).
+    made: Set<str>
+    todo: Vec<(TypeDecl, Vec<Type>, str)>
+}
+
+/// `c` with those types replaced by their uses, and the parameters of each effect by the arguments in `effects`.
+fn with_instances(c: Contract, effects: Vec<Instance>) -> Contract fails { GenerateError } {
+    let s = Instances { c, each: written_each(c), made: Set.new(), todo: [] }
+    let out = c.clone()
+    for e in mut out.entries {
+        for p in mut e.params { p.ty = s.ty(p.ty, [], [])? }
+        if e.result is .Some(t) {
+            let made = s.ty(t, [], [])?
+            e.result = .Some(made)
+        }
+    }
+    for e in mut out.effects {
+        let args: Vec<Type> = []
+        for i in effects { if i.effect == e.key { args = i.args.clone() } }
+        let params = e.type_params.clone()
+        for op in mut e.operations {
+            for p in mut op.params { p.ty = s.ty(p.ty, params, args)? }
+            op.answer = s.ty(op.answer, params, args)?
+        }
+    }
+    for e in mut out.errors { for f in mut e.fields { f.ty = s.ty(f.ty, [], [])? } }
+    let types: Vec<TypeDecl> = []
+    for d in c.types {
+        // An alias stays, for its name.
+        if s.each.contains(d.key) && !(d.body is .Alias(_)) { continue }
+        let plain = d.type_params.is_empty()
+        let body: TypeBody = match d.body {
+            .Opaque => .Opaque
+            .Union(all) => .Union(s.alternatives(all, [], [])?)
+            .Alias(t) => .Alias(if plain { s.ty(t, [], [])? } else { t.clone() })
+        }
+        let kept = d.clone()
+        kept.body = body
+        types.push(kept)
+    }
+    // Each may use others.
+    while true {
+        let next = s.todo.pop() catch { _ => break }
+        let d = next.0.clone()
+        let .Union(all) = d.body else { continue }
+        let made: TypeBody = .Union(s.alternatives(all, d.type_params, next.1)?)
+        types.push(TypeDecl { key: next.2.clone(), name: "${d.name} ${std.text.join([c.said(a) for a in next.1], " ")}", module: d.module.clone(), type_params: [], body: made, written: .None })
+    }
+    types.sort_by { a, b => std.Ord.cmp(a.key, b.key) }
+    out.types = types
+    out
+}
+
+/// Whether `t` names a type that is written for each use, which `c` has under other keys.
+fn Contract.lacks(c: Contract, t: Type) -> bool { (if t is .Named { key, .. } { c.type_decl(key).is_none() } else { false }) || t.parts().any({ p => c.lacks(p) }) }
+
+/// The types with parameters that hold themselves, or one of these at their own parameters.
+fn written_each(c: Contract) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let more = true
+    while more {
+        more = false
+        for d in c.types {
+            if d.type_params.is_empty() || out.contains(d.key) { continue }
+            let within: Vec<Type> = []
+            match d.body {
+                .Opaque => {}
+                .Union(all) => { for a in all { for f in a.fields { within.push(f.ty.clone()) } } }
+                .Alias(t) => { if t is .Record { .. } { within.push(t.clone()) } }
+            }
+            let seen: Set<str> = Set.new()
+            for t in within { c.reach(t, mut seen) }
+            if seen.contains(d.key) || within.any({ t => uses(t, out) }) {
+                let _ = out.insert(d.key.clone())
+                more = true
+            }
+        }
+    }
+    out
+}
+
+/// Whether `t` has one of `types` at a variable.
+fn uses(t: Type, types: Set<str>) -> bool {
+    if t is .Named { key, .. } && types.contains(key) {
+        let found: Vec<str> = []
+        variables(t, mut found)
+        if !found.is_empty() { return true }
+    }
+    t.parts().any({ p => uses(p, types) })
+}
+
+fn Instances.alternatives(mut s: Instances, all: Vec<Alternative>, params: Vec<str>, args: Vec<Type>) -> Vec<Alternative> fails { GenerateError } {
+    let out = all.clone()
+    for a in mut out { for f in mut a.fields { f.ty = s.ty(f.ty, params, args)? } }
+    out
+}
+
+/// `t` with `args` for `params`, and the uses of the types in `each` by their own keys.
+fn Instances.ty(mut s: Instances, t: Type, params: Vec<str>, args: Vec<Type>) -> Type fails { GenerateError } {
+    match t {
+        .Var(name) => {
+            if (try params.index_of(name)) is .Ok(i) && i < args.len() { return args[i].clone() }
+            t.clone()
+        }
+        .Tuple(items) => .Tuple([s.ty(i, params, args)? for i in items])
+        .List(i) => .List(Box.new(s.ty(i.view(), params, args)?))
+        .Option(i) => .Option(Box.new(s.ty(i.view(), params, args)?))
+        .Result { ok, errors } => .Result { ok: Box.new(s.ty(ok.view(), params, args)?), errors: errors.clone() }
+        .Record { fields, rest } => .Record { fields: [RecordField { name: f.name.clone(), ty: s.ty(f.ty, params, args)? } for f in fields], rest: rest.clone() }
+        .Named { key, args: given } => {
+            let made = [s.ty(a, params, args)? for a in given]
+            if !s.each.contains(key) { return .Named { key: key.clone(), args: made } }
+            let own = [anything(a) for a in made]
+            let full: str = Type.Named { key: key.clone(), args: own.clone() }.text()
+            if s.made.insert(full.clone()) { if s.c.type_decl(key) is .Some(found) {
+                let d = found.to_owned()
+                if s.made.len() > MAX_INSTANCES * s.each.len() { fail unsupported_blood(.None, "type $key", "it holds itself at ever other types") }
+                s.todo.push((move d, move own, full.clone()))
+            } }
+            .Named { key: full, args: [] }
+        }
+        _ => t.clone()
+    }
+}
+
+/// `t` where a variable is any value, whichever its name.
+fn anything(t: Type) -> Type {
+    match t {
+        .Var(_) => .Var(ANY.clone())
+        .Tuple(items) => .Tuple([anything(i) for i in items])
+        .List(i) => .List(Box.new(anything(i.view())))
+        .Option(i) => .Option(Box.new(anything(i.view())))
+        .Result { ok, errors } => .Result { ok: Box.new(anything(ok.view())), errors: errors.clone() }
+        .Record { fields, rest } => .Record { fields: [RecordField { name: f.name.clone(), ty: anything(f.ty) } for f in fields], rest: rest.clone() }
+        .Named { key, args } => .Named { key: key.clone(), args: [anything(a) for a in args] }
+        _ => t.clone()
+    }
+}
+
+/// `t` in the name of a use: the alias of a record, and words for the rest.
+fn Contract.said(c: Contract, t: Type) -> str {
+    for d in c.types { if d.type_params.is_empty() && d.body is .Alias(target) && target == t { return d.name.clone() } }
+    match t {
+        .Named { key, args } => {
+            let name = if c.type_decl(key) is .Some(d) { d.name.clone() } else { key.clone() }
+            for a in args { name.push(" ${c.said(a)}") }
+            name
+        }
+        .Option(i) => "Option ${c.said(i.view())}"
+        .List(i) => "List ${c.said(i.view())}"
+        .Tuple(items) => std.text.join([c.said(i) for i in items], " ")
+        _ => t.text()
+    }
+}

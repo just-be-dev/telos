@@ -1,0 +1,268 @@
+/// The `blood` target: bindings for a host written in Blood (docs/telos-bind.md, "`blood`").
+///
+/// They are one file with a namespace of its own: a struct or an enum for each type that crosses, a service for each effect the
+/// host answers, and `Script`, whose methods are the entries. An entry `needs` the services of its effects and `fails` with the
+/// errors of its `Result`. ../../bound is what the code runs on.
+///
+/// (`$$` below is Blood's escape for one `$`.)
+namespace bindgen
+
+fn unsupported_blood(move entry: Option<str>, at: str, why: str) -> GenerateError { .Unsupported { entry, reason: "$at: $why (the Blood target cannot bind it)" } }
+
+/// The namespace that `--option namespace=` gives, or that of the module's name.
+fn blood_namespace(c: Contract, options: Options) -> str fails { GenerateError } {
+    let .Some(given) = options.get("namespace") else { return identifier(c.module, .Snake, BLOOD_RESERVED) }
+    for part in given.split(".") {
+        let good = !part.is_empty() && !(part.byte(0) >= '0' && part.byte(0) <= '9') && (part == "bound" || !is_reserved(part))
+        for i in 0..part.len() {
+            let b = part.byte(i)
+            if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_') { good = false }
+        }
+        if !good { fail GenerateError.InvalidOption { name: "namespace", reason: "`$given` is not a namespace in lower case, like `game.rules`" } }
+    }
+    given.clone()
+}
+
+fn is_reserved(name: str) -> bool {
+    for r in BLOOD_RESERVED { if r == name { return true } }
+    false
+}
+
+fn blood_gen(c: Contract) -> BloodGen fails { GenerateError } {
+    let names = DeclarationNames.new(c)
+    let scope = Scope.new()
+    let types: Map<str, str> = Map.new()
+    let errors: Map<str, str> = Map.new()
+    let effects: Map<str, str> = Map.new()
+    let claimed: Vec<str> = []
+    for t in c.types { types.insert(t.key.clone(), scope.claim(names.identifier(t.key, .Pascal, BLOOD_RESERVED))) }
+    for e in c.errors { errors.insert(e.key.clone(), scope.claim(names.identifier(e.key, .Pascal, BLOOD_RESERVED))) }
+    for e in c.effects { effects.insert(e.key.clone(), scope.claim(names.identifier(e.key, .Pascal, BLOOD_RESERVED))) }
+    let script = scope.claim("Script")
+    let g = BloodGen { c, types, errors, effects, scope, script, structs: [], aliases: 0, sets: [], fields: [], constructors: [], operations: [] }
+    for t in c.types { if t.body is .Alias(target) { if target is .Record { rest: .None, .. } && !c.lacks(target) {
+        let params: Vec<str> = []
+        // A parameter that the record doesn't use would be one that Blood can't tell.
+        for p in t.type_params { if matched(target, target, p).is_some() { params.push(p.clone()) } }
+        g.structs.push(BloodStruct { ty: target.clone(), params, name: g.types.lookup(t.key) ?? "", written: read_written(t.written), doc: "The record `${comment(t.key)}`." })
+    } } }
+    g.aliases = g.structs.len()
+    g
+}
+
+/// The bindings, as one file.
+fn blood(c: Contract, options: Options) -> GeneratedFile fails { GenerateError } {
+    let namespace_ = blood_namespace(c, options)?
+    let shown = [[std.text.join([anything(a).text() for a in i.args], ", ") for i in e.instances] for e in c.entries]
+    blood_file(with_instances(c, one_instance_each(c, shown, "a service")?)?, namespace_)?
+}
+
+fn blood_file(c: Contract, namespace_: str) -> GeneratedFile fails { GenerateError } {
+    let g = blood_gen(c)?
+    let effects: str = ""
+    for e in c.effects { g.push_effect(mut effects, e)? }
+    let entries: str = ""
+    let methods = Scope.new()
+    for i in 0..c.entries.len() { g.push_entry(mut entries, i, c.entries[i], methods.claim(identifier(c.entries[i].name, .Snake, BLOOD_RESERVED)))? }
+    let types: str = ""
+    for t in c.types { g.push_type(mut types, t)? }
+    for e in c.errors { g.push_error(mut types, e)? }
+    // Either may turn up more of both.
+    let structs: u64 = 0
+    let sets: u64 = 0
+    while structs < g.structs.len() || sets < g.sets.len() {
+        if structs < g.structs.len() {
+            g.push_struct(mut types, structs)?
+            structs += 1
+        } else {
+            g.push_set(mut types, sets)
+            sets += 1
+        }
+    }
+    let out = header("blood", c, "//")
+    out.push("namespace $namespace_\n\n$types$effects${g.bind_text()}$entries")
+    out.push("// --- how it crosses ----------------------------------------------------------------\n\n${g.plumbing}")
+    out.push("/// The host contract that these bindings were made from.\nconst CONTRACT: str = ${contract_literal(c.canonical)}\n")
+    GeneratedFile { path: "${identifier(c.module, .Snake, BLOOD_RESERVED)}.blood", contents: out }
+}
+
+/// JSON as it is, unless something in it would end the literal.
+fn contract_literal(json: str) -> str { if json.contains("\"#") { blood_string(json) } else { "r#\"$json\"#" } }
+
+fn BloodGen.bind_text(g: BloodGen) -> str {
+    let module = comment(g.c.module)
+    let script = g.script
+    let entries = std.text.join([blood_string(e.name) for e in g.c.entries], ", ")
+    let fields = std.text.join([blood_string(f) for f in g.fields], ", ")
+    let constructors = std.text.join(["(${blood_string(c.0)}, ${blood_string(c.1)}, ${c.2})" for c in g.constructors], ", ")
+    let operations = std.text.join(["(${blood_string(o.0)}, ${blood_string(o.1)})" for o in g.operations], ", ")
+    """
+/// The script `$module`, checked. Each of its functions is one here.
+pub struct $script { priv caller: bound.Caller }
+
+/// Load the script in the file `path`. It is refused if it isn't the one that these bindings were made from.
+pub fn load(path: str) -> $script needs { std.sys.Fs } fails { bound.LoadError } { bind(bound.Program.open(path)?)? }
+
+/// Bind a program that is loaded already.
+pub fn bind(move program: bound.Program) -> $script fails { bound.LoadError } {
+    $script { caller: bound.Caller.new(move program, CONTRACT, [$entries], [$fields], [$constructors], [$operations])? }
+}
+
+/// Give back the memory that machine code took.
+pub fn close(move script: $script) needs { rt.Code } {
+    let $script { caller } = move script
+    caller.close()
+}
+
+
+"""
+}
+
+/// What the host implements for an effect, and the function that has it answer a request.
+fn BloodGen.push_effect(mut g: BloodGen, mut out: str, e: Effect) fails { GenerateError } {
+    // The operations that an effect includes are its own too, so one that no entry requires is no service.
+    if !g.c.entries.any({ x => x.requires_.contains(e.key) }) || e.operations.is_empty() { return }
+    let name = g.effects.lookup(e.key) ?? e.key.clone()
+    let known = e.type_params.is_empty() || g.c.entries.any({ x => x.instances.any({ i => i.effect == e.key }) })
+    if !known { fail unsupported_blood(.None, "effect ${e.key}", "a generic effect required without its arguments") }
+    let scope = Scope.new()
+    let members: str = ""
+    let cases: str = ""
+    for op in e.operations {
+        let at = "effect ${e.key}"
+        let method = scope.claim(identifier(op.name, .Snake, BLOOD_RESERVED))
+        let p = BloodParts { names: blood_fields(names_of_fields(op.params), ["c", "asked"]), types: [], shown: [] }
+        for i in 0..op.params.len() {
+            p.types.push(g.ty(op.params[i].ty, read_written(op.params[i].written), []) catch { Why { text } => fail unsupported_blood(.None, at, "operation ${op.name}: $text") })
+            p.shown.push(shown_name(op.params[i], i))
+        }
+        let written = read_written(op.written_answer)
+        let errors: Vec<str> = []
+        let answer: Type = op.answer.clone()
+        let fallible = false
+        if op.answer is .Result { ok, errors: all } {
+            answer = ok.get()
+            errors = all.clone()
+            written = written.item(0)
+            fallible = true
+        }
+        let ret: str = ""
+        if !(answer is .Unit | .Never) { ret = " -> ${g.ty(answer, written, []) catch { Why { text } => fail unsupported_blood(.None, at, "operation ${op.name}: $text") }}" }
+        let failures = [g.errors.lookup(k) ?? k.clone() for k in errors]
+        failures.push("bound.Stop")
+        let sig = std.text.join(["${p.names[i]}: ${p.types[i]}" for i in 0..p.names.len()], ", ")
+        let shown = "${op.name}(${outline_fields(op.params)}) -> ${op.written_answer ?? op.answer.text()}"
+        members.push("    /// `${comment(shown)}`${if op.answer is .Never { ", which ends the run" } else { "" }}\n    fn $method($sig)$ret fails { ${std.text.join(failures, ", ")} }\n")
+        let arm: Vec<str> = []
+        for i in 0..p.names.len() { arm.push("let ${p.names[i]}: ${p.types[i]} = c.asked($i, ${blood_string(p.shown[i])})?") }
+        let call = "$name.$method(${std.text.join(p.names, ", ")})?"
+        let give = if fallible { "answer_ok" } else { "answer" }
+        if op.answer is .Never {
+            arm.push(call)
+            arm.push("fail bound.Stop { why: \"the run ends here, as this has no answer\" }")
+        } else {
+            if !errors.is_empty() { arm.push("try {") }
+            let indent: str = if errors.is_empty() { "" } else { "    " }
+            if answer is .Unit {
+                arm.push("$indent$call")
+                arm.push("${indent}c.$give(())?")
+            } else { arm.push("${indent}c.$give($call)?") }
+            if !errors.is_empty() {
+                arm.push("} catch {")
+                for k in errors { arm.push("    ${g.caught(k)}") }
+                arm.push("    _ => ?")
+                arm.push("}")
+            }
+        }
+        cases.push("            ${g.operations.len()} => ${if arm.len() == 1 { arm[0].clone() } else { "{\n                ${std.text.join(arm, "\n                ")}\n            }" }}\n")
+        g.operations.push((e.key.clone(), op.name.clone()))
+    }
+    out.push("/// What the host answers for the effect `${comment(e.key)}`. Failing with `bound.Stop` ends the run.\npub service $name {\n$members}\n\n")
+    g.plumbing.push("fn answer_${identifier(name, .Snake, [])}(mut c: bound.Caller, asked: u64) needs { $name } {\n    try {\n        match asked {\n$cases            _ => {}\n        }\n    } catch { e => c.stop(e) }\n}\n\n")
+}
+
+/// The arm that answers with the error `key`.
+fn BloodGen.caught(mut g: BloodGen, key: str) -> str {
+    let name = g.errors.lookup(key) ?? key.clone()
+    let names: Vec<str> = []
+    let values: Vec<str> = []
+    let within: Vec<str> = []
+    for e in g.c.errors { if e.key == key {
+        names = blood_fields(names_of_fields(e.fields), [])
+        for i in 0..names.len() { values.push(if g.is(e.fields[i].ty, .Copy, mut within) { "a$i" } else { "a$i.clone()" }) }
+    } }
+    let pattern = built(name, names, ["a$i" for i in 0..names.len()])
+    "$pattern => c.answer_err(${built(name, names, values)})?"
+}
+
+/// An entry as a method: its arguments go in, its requests are answered by the services it needs, and its result comes out.
+fn BloodGen.push_entry(mut g: BloodGen, mut out: str, place: u64, e: Entry, method: str) fails { GenerateError } {
+    let hosts = blood_fields([p.name.clone() for p in e.params], ["script"])
+    let sig: Vec<str> = ["mut script: ${g.script}"]
+    let body: str = "    script.caller.begin()\n"
+    for i in 0..e.params.len() {
+        let p = e.params[i]
+        let t = g.ty(p.ty, read_written(p.written), []) catch { Why { text } => fail unsupported_blood(.Some(e.name.clone()), "parameter ${p.name ?? "_"}", text) }
+        sig.push("${hosts[i]}: $t")
+        body.push("    script.caller.give(${hosts[i]}, ${blood_string(shown_name(p, i))})?\n")
+    }
+    let result: Type = .Unit
+    if e.result is .Some(t) { result = t.clone() }
+    let written = read_written(e.written_result)
+    let failures: Vec<str> = []
+    let errors: Vec<str> = []
+    let fallible = false
+    if result is .Result { ok, errors: all } {
+        fallible = true
+        errors = all.clone()
+        failures = [g.errors.lookup(k) ?? k.clone() for k in all]
+        result = ok.get()
+        written = written.item(0)
+    }
+    failures.push("embed.CallError")
+    let ret = if result is .Never { "()" } else { g.ty(result, written, []) catch { Why { text } => fail unsupported_blood(.Some(e.name.clone()), "result", text) } }
+    let services: Vec<str> = ["rt.Code"]
+    // Which effect each operation is of, for the entry's own.
+    let arms: Vec<(str, str)> = []
+    for key in e.requires_ {
+        let numbers: Vec<str> = []
+        for i in 0..g.operations.len() { if g.operations[i].0 == key { numbers.push("$i") } }
+        if numbers.is_empty() { continue }
+        let service_ = g.effects.lookup(key) ?? key.clone()
+        services.push(service_.clone())
+        arms.push((std.text.join(numbers, " | "), "answer_${identifier(service_, .Snake, [])}(mut script.caller, asked)"))
+    }
+    if arms.is_empty() && !fallible { body.push("    script.caller.call<$ret>($place)?\n") } else {
+        body.push("    script.caller.start($place)?\n")
+        if arms.is_empty() { body.push("    let _ = script.caller.next()?\n") } else if arms.len() == 1 { body.push("    while script.caller.next()? is .Some(asked) { ${arms[0].1} }\n") } else {
+            body.push("    while script.caller.next()? is .Some(asked) {\n        match asked {\n")
+            for k in 0..arms.len() { body.push("            ${if k + 1 == arms.len() { "_" } else { arms[k].0.clone() }} => ${arms[k].1}\n") }
+            body.push("        }\n    }\n")
+        }
+        if !fallible { body.push("    script.caller.result<$ret>()?\n") } else {
+            if errors.is_empty() { body.push("    let _ = script.caller.outcome([])?\n    script.caller.payload<$ret>()?\n") } else {
+                let places: Vec<str> = []
+                let fails_: str = ""
+                for i in 0..errors.len() {
+                    places.push("${g.constructor_of(errors[i])}")
+                    fails_.push("        ${i + 1} => fail script.caller.payload<${g.errors.lookup(errors[i]) ?? errors[i].clone()}>()?\n")
+                }
+                body.push("    match script.caller.outcome([${std.text.join(places, ", ")}])? {\n$fails_        _ => script.caller.payload<$ret>()?\n    }\n")
+            }
+        }
+    }
+    let shown = if e.result is .Some(t) { t.text() } else { "()" }
+    out.push("/// `${comment("${e.name}(${outline_fields(e.params)}) -> ${e.written_result ?? shown}")}`\n")
+    out.push("pub fn ${g.script}.$method(${std.text.join(sig, ", ")})${if ret == "()" { "" } else { " -> $ret" }} needs { ${std.text.join(services, ", ")} } fails { ${std.text.join(failures, ", ")} } {\n$body}\n\n")
+}
+
+/// The place of the constructor of the error `key`: errors come after the constructors of the unions.
+fn BloodGen.constructor_of(g: BloodGen, key: str) -> u64 {
+    let n: u64 = 0
+    for t in g.c.types { if t.body is .Union(all) { n += all.len() } }
+    for e in g.c.errors {
+        if e.key == key { return n }
+        n += 1
+    }
+    n
+}

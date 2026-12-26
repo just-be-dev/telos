@@ -94,6 +94,8 @@ pub struct TypeDecl {
     pub module: str
     pub type_params: Vec<str>
     pub body: TypeBody
+    /// What an alias stands for as written, with linked names.
+    pub written: Option<str>
 }
 
 pub enum TypeBody {
@@ -301,7 +303,7 @@ fn read_type_decl(key: str, j: contract.Json) -> TypeDecl fails { BadContract } 
         for a in array(j, "alternatives")?.view_of() { all.push(Alternative { name: string(a, "name")?, owner: string(a, "owner")?, fields: read_fields(a, "fields")? }) }
         body = .Union(all)
     }
-    TypeDecl { key: key.clone(), name: string(j, "name")?, module: string(j, "module")?, type_params: strings(j, "type_params")?, body }
+    TypeDecl { key: key.clone(), name: string(j, "name")?, module: string(j, "module")?, type_params: strings(j, "type_params")?, body, written: optional(j, "written")? }
 }
 
 fn read_types(j: contract.Json, key: str) -> Vec<Type> fails { BadContract } {

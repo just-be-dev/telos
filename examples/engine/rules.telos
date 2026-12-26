@@ -1,0 +1,31 @@
+// The rules of a small game. Its engine, in host/, is written in Blood: it owns every position and velocity, and runs these.
+type Position = { x: Float, y: Float }
+
+type Velocity = { x: Float, y: Float }
+
+/// What the engine lets a rule see and change. An entity is its place in the engine's arrays.
+effect World =
+    | Count -> Int
+    | At(entity: Int) -> Position
+    | Going(entity: Int) -> Velocity
+    | Turn(entity: Int, to: Velocity) -> Unit
+
+/// Where something is after `dt` seconds. The engine calls this for each entity.
+pub fn drift(p: Position, v: Velocity, dt: Float) -> Position {
+    { x: p.x + v.x * dt, y: p.y + v.y * dt }
+}
+
+/// Turn whatever has left the field back towards it, and say how many did. The engine calls this once.
+pub fn bounce(width: Float) -> Int requires World {
+    mut turned = 0
+    for e in 0..World.Count - 1 {
+        let x = World.At(e).x
+        let v = World.Going(e)
+        let leaving = x < 0.0 && v.x < 0.0 || x > width && v.x > 0.0
+        leaving ? {
+            World.Turn(e, { ..v, x: 0.0 - v.x })
+            turned += 1
+        }
+    }
+    turned
+}
