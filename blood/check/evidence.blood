@@ -728,7 +728,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
 fn Checker.sealed_off(c: Checker, n: u64, keys: Vec<Ty>, span: core.Span) -> bool {
     if c.sealed.is_empty() || !c.canonicals[n].structural { return false }
     let made = c.canonicals[n].span.start
-    for t in keys { for name in c.store.families(t) { if c.sealed_from(name, made) && c.sealed_from(name, c.members.restore(span).start) { return true } } }
+    for t in keys { for name in c.store.families(t) { if c.sealed_from(name, made) && c.sealed_from(name, c.members.asked_at(span)) { return true } } }
     false
 }
 

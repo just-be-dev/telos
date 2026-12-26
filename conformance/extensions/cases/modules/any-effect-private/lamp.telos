@@ -1,0 +1,14 @@
+import marks {Lines, Log, Marked}
+
+type State = On | Off
+
+pub effect Lamp =
+    | Look -> State
+
+pub impl Lit for Lamp {
+    Look => On
+}
+
+pub fn look() -> (Bool, List<String>) {
+    ((Lamp.Look == On, Log.Said) given Marked<Lamp>) given { Lit, Lines }
+}

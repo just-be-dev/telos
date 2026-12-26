@@ -3,9 +3,10 @@
 /// From there the copy is checked and compiled as if it had been written out.
 namespace check
 
-/// One copy: the effect it answers and what it is called.
+/// One copy: the effect it answers, where it was first asked for and what it is called.
 struct EffectChoice {
     effect: ast.Type
+    from: u32
     name: str
 }
 
@@ -18,6 +19,8 @@ struct EffectChoices {
     /// The implementations for an effect parameter, by name.
     templates: Map<str, AnyEffect>
     effects: Map<str, ast.EffectDecl>
+    /// What is private to a module, which a copy may only take apart for that module.
+    sealed: Vec<ast.Sealed>
     /// Copies whose own bodies have not been visited.
     pending: Vec<ast.ImplDecl>
     made: u64
@@ -33,7 +36,7 @@ fn answers_any_effect(d: ast.ImplDecl) -> bool {
 }
 
 fn expand_effect_choices(mut out: Lifted) {
-    let x = EffectChoices { templates: Map.new(), effects: Map.new(), pending: [], made: 0, errors: [] }
+    let x = EffectChoices { templates: Map.new(), effects: Map.new(), sealed: out.program.sealed.clone(), pending: [], made: 0, errors: [] }
     let kept: Vec<ast.Decl> = []
     for d in move std.mem.replace(mut out.program.decls, []) {
         if d.effect() is .Some(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
@@ -121,12 +124,12 @@ fn EffectChoices.choose(mut x: EffectChoices, mut e: ast.Expr, generics: Vec<ast
     if e.kind is .TypePath(t, owner) { if owner == syntax.VALUE_PATH { written = .Some(t.view().to_owned()) } }
     let .Some(t) = written else { return }
     // The checker takes a use refused here as it is.
-    let .Some(name) = x.copy_for(t, generics, mut sites) else { return }
+    let .Some(name) = x.copy_for(t, sites.asked_at(e.span), generics, mut sites) else { return }
     e = syntax.var(name, e.span)
 }
 
-/// The name of the copy a use selects.
-fn EffectChoices.copy_for(mut x: EffectChoices, t: ast.Type, generics: Vec<ast.Ident>, mut sites: MemberExpansion) -> Option<str> {
+/// The name of the copy that a use at `from` selects.
+fn EffectChoices.copy_for(mut x: EffectChoices, t: ast.Type, from: u32, generics: Vec<ast.Ident>, mut sites: MemberExpansion) -> Option<str> {
     let .Name { name, args } = t.kind else { return .None }
     let .Some(any) = x.templates.lookup(name.name) else {
         x.fail_(HANDLER, "${name.name} takes no argument in <...>: only an implementation for an effect parameter does", t.span)
@@ -142,7 +145,7 @@ fn EffectChoices.copy_for(mut x: EffectChoices, t: ast.Type, generics: Vec<ast.I
         x.fail_(HANDLER, "${name.name}<...> needs a declared effect: its clauses are made from the operations, and those of the type parameter ${p.name} are not known here", effect.span)
         return .None
     }
-    for c in any.choices { if same_type(c.effect, effect) { return .Some(c.name.clone()) } }
+    for c in any.choices { if same_type(c.effect, effect) && x.same_module(c.from, from) { return .Some(c.name.clone()) } }
     let decl: Option<ast.EffectDecl> = .None
     let given: Vec<ast.Type> = []
     if effect.kind is .Name { name: head, args: inner } {
@@ -164,11 +167,18 @@ fn EffectChoices.copy_for(mut x: EffectChoices, t: ast.Type, generics: Vec<ast.I
     }
     let title = "${name.name}<${type_title(effect)}>"
     for c in any.choices { if c.name == title { title.push("#${x.made}") } }
+    sites.asker = .Some(from)
     let copy = specialize_effect(any.decl, d, effect, given, title, mut sites, mut x.errors)
-    any.choices.push(EffectChoice { effect, name: title.clone() })
+    sites.asker = .None
+    any.choices.push(EffectChoice { effect, from, name: title.clone() })
     x.templates.insert(name.name.clone(), any)
     x.pending.push(move copy)
     .Some(title)
+}
+
+/// Whether the same private names belong to the modules that `a` and `b` are in.
+fn EffectChoices.same_module(x: EffectChoices, a: u32, b: u32) -> bool {
+    !x.sealed.any({ s => (a >= s.home.start && a <= s.home.end) != (b >= s.home.start && b <= s.home.end) })
 }
 
 /// `t` with its parameter replaced by `effect`, and its clause by one for each operation of `d`.

@@ -1,0 +1,39 @@
+// The name of the case that a value has.
+pub effect Mark<T> =
+    | Mark(value: T) -> String
+
+impl Mark<Never> {
+    Mark(value) => ""
+}
+
+impl<k, T, R> Mark<{ [k](T), ..R }> requires rest: Mark<R> {
+    Mark(value) => match value {
+        [k](part) => k
+        ..other => rest.Mark(other)
+    }
+}
+
+pub effect Log =
+    | Say(text: String)
+    | Said -> List<String>
+
+pub impl Lines for Log {
+    mut lines = []
+    Say(text) => {
+        lines = [..lines, text]
+    }
+    Said => lines
+}
+
+fn say<T>(value: T) requires { Log, marks: Mark<T> } {
+    Log.Say(marks.Mark(value))
+}
+
+// Says each answer of `F`.
+pub impl Marked<F> for F requires { F, Log } {
+    [k](args) => {
+        let answer = Effect.perform(Effect<F>.[k](args))
+        say(answer)
+        answer
+    }
+}
