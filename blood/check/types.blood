@@ -642,13 +642,7 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
             }
             fail s.mismatch(a, e)
         }
-        (.Handler(xb), .Handler(yb)) => {
-            let x = xb.view()
-            let y = yb.view()
-            if !same_handler(x, y) { fail s.mismatch(a, e) }
-            s.relate_handlers(x, y, mode, a, e)?
-        }
-        (.Config(xb), .Config(yb)) => {
+        (.Handler(xb), .Handler(yb)) | (.Config(xb), .Config(yb)) => {
             let x = xb.view()
             let y = yb.view()
             if !same_handler(x, y) { fail s.mismatch(a, e) }

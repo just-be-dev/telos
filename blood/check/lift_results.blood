@@ -26,9 +26,6 @@ struct ResultNeed {
     at: core.Span
 }
 
-/// The name of a declaration as its module spells it.
-fn spelled(linked: str) -> str { linked[0..linked.find("@") ?? linked.len()].clone() }
-
 /// The errors as the family of a failure, or `.None` when one is not declared.
 fn Family.of_failure(errors: Vec<str>, decls: Vec<ast.Decl>, span: core.Span) -> Option<Family> {
     let members: Vec<ast.OpCase> = []
@@ -40,7 +37,7 @@ fn Family.of_failure(errors: Vec<str>, decls: Vec<ast.Decl>, span: core.Span) ->
         } }
     }
     if members.len() != errors.len() { return .None }
-    members.sort_by { a, b => spelled(a.name.name).cmp(spelled(b.name.name)) }
+    members.sort_by { a, b => core.plain_name(a.name.name).cmp(core.plain_name(b.name.name)) }
     .Some(Family { name: syntax.ident("Result", span), params: [], members, effect: false, result: .Failure })
 }
 
@@ -83,7 +80,7 @@ fn Family.result_suffix(f: Family, i: u64) -> ast.Type {
 }
 
 /// The spelling an implementation sees as its label.
-fn Family.label(f: Family, i: u64) -> str { if f.result != ResultFamily.No { spelled(f.members[i].name.name) } else { f.members[i].name.name.clone() } }
+fn Family.label(f: Family, i: u64) -> str { if f.result != ResultFamily.No { core.plain_name(f.members[i].name.name) } else { f.members[i].name.name.clone() } }
 
 /// Whether this case is the `Err` of a whole result.
 fn RowSite.is_err(x: RowSite) -> bool { x.family.result is .Whole(_) && x.index + 1 < x.family.members.len() }
@@ -105,7 +102,7 @@ fn RowSite.result_payload(x: RowSite, v: ast.Expr) -> ast.Expr {
 /// `Err(v)` as a failure of type `ty`.
 fn failure_of(v: ast.Expr, ty: ast.Type) -> ast.Expr {
     let made = syntax.ident("#failure", v.span)
-    with_typed(made, ty, err_of(v, v.span), syntax.var(made.name, v.span))
+    with_typed(made, .Some(ty.clone()), err_of(v, v.span), syntax.var(made.name, v.span))
 }
 
 /// `..rest => body` once a case is taken, with `rest` the smaller part: `Ok(v)` after `Err`, else another error.
@@ -116,9 +113,9 @@ fn RowSite.result_remainder(x: RowSite, mut arm: ast.MatchArm, name: ast.Ident) 
     arm.pattern.kind = .Ctor { name: syntax.ident(case, at), args: [ast.Pattern { kind: .Bind(rest.clone()), span: at }] }
     let value = syntax.call(syntax.var(case, at), [syntax.var(rest.name, at)], at, at)
     let ty = x.family.result_suffix(x.index + 1)
-    if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_typed(name, ty, value, move g)) }
+    if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_typed(name, .Some(ty.clone()), value, move g)) }
     let body = std.mem.replace(mut arm.body, syntax.node(.Unit, at))
-    arm.body = with_typed(name, ty, value, move body)
+    arm.body = with_typed(name, .Some(ty.clone()), value, move body)
 }
 
 /// The constructor that no value of this part has.
@@ -127,10 +124,10 @@ fn RowSite.result_impossible(x: RowSite) -> Option<str> { if x.family.result is 
 fn err_of(e: ast.Expr, span: core.Span) -> ast.Expr { syntax.call(syntax.var("Err", span), [e.clone()], span, span) }
 
 /// `{ let name: ty = value; body }` at the body.
-fn with_typed(name: ast.Ident, ty: ast.Type, value: ast.Expr, move body: ast.Expr) -> ast.Expr {
+fn with_typed(name: ast.Ident, ty: Option<ast.Type>, value: ast.Expr, move body: ast.Expr) -> ast.Expr {
     let span = body.span
     let stmts: Vec<ast.Stmt> = []
-    stmts.push(ast.Stmt { kind: .Let { name: name.clone(), mutable: false, ty: .Some(ty.clone()), init: value.clone() }, span: name.span })
+    stmts.push(ast.Stmt { kind: .Let { name: name.clone(), mutable: false, ty: ty.clone(), init: value.clone() }, span: name.span })
     stmts.push(ast.Stmt { kind: .Expr(move body), span })
     syntax.node(.Block(ast.Block { stmts: move stmts, span }), span)
 }
@@ -149,7 +146,7 @@ fn RowSite.result_value(x: RowSite, value: ast.Expr, payload: ast.Expr) -> ast.E
         let arm = ast.MatchArm { pattern, guard: .None, body: err_of(syntax.var(e.name, at), at), span: at }
         whole = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: ["Ok"], scrutinee: payload.clone(), arms: [arm] })), at)
     }
-    with_typed(made, x.family.suffix(x.index), whole, syntax.var(made.name, at))
+    with_typed(made, .Some(x.family.suffix(x.index)), whole, syntax.var(made.name, at))
 }
 
 /// Add the implementations `needs` asks for to a lifted program. Whether there were any new ones.
@@ -188,7 +185,7 @@ fn derive_results(mut out: Lifted, needs: Vec<ResultNeed>) -> bool {
                 for i in 0..f.members.len() {
                     if !open && i + 1 != f.members.len() { continue }
                     // Sets with the same last members share the implementations for them.
-                    if !out.derived.insert("$n ${part_name(f.suffix(i))}") { continue }
+                    if !out.derived.insert("$n ${written_type(f.suffix(i))}") { continue }
                     if out.derived.len() > 4096 {
                         out.errors.push(LiftError { code: CANONICAL, message: "Too many structural row specializations", at: t.span })
                         return true
@@ -206,17 +203,6 @@ fn derive_results(mut out: Lifted, needs: Vec<ResultNeed>) -> bool {
     out.program.decls.append_move(move made)
     lift_bodies(mut out)
     true
-}
-
-/// A part of a result by its success type and errors, in one spelling.
-fn part_name(t: ast.Type) -> str {
-    if t.kind is .Name { name, args } {
-        if args.is_empty() { return name.name.clone() }
-        return "${part_name(args[0])} ${part_name(args[1])}"
-    }
-    let names: Vec<str> = []
-    if t.kind is .Union(items) { for i in items { names.push(part_name(i)) } }
-    std.text.join(names, " ")
 }
 
 // --- what the checker asks for ------------------------------------------------------

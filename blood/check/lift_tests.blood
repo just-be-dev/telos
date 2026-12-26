@@ -33,14 +33,14 @@ fn over_cases(step: str) -> ast.Program { parsed("effect Dup<T> = dup(value: T) 
 
 test "a step uses its type parameters wherever a type stands" {
     for step in ["{ let same = fn(v: T) -> T { v }\n U.[k](same(p)) }", "{ let _ = fn(v) { Dup<R>.dup(v) }\n U.[k](Dup<T>.dup(p) given impl Dup<T> { dup(v) => v }) }", "k == \"Size\" ? { let q: T = p\n U.[k](q) } ?? { let q: U = value\n q }"] {
-        let said = [d.message.clone() for d in check(over_cases(step)).diagnostics]
+        let said = [d.message.clone() for d in verify(over_cases(step)).report.diagnostics]
         assert said.is_empty()
     }
 }
 
 test "a computed constructor with two payloads is one error" {
     for step in ["[k](p, p)", "U.[k](p, p)"] {
-        let messages = [d.message.clone() for d in check(over_cases(step)).diagnostics]
+        let messages = [d.message.clone() for d in verify(over_cases(step)).report.diagnostics]
         assert messages == ["A computed constructor takes one payload"]
     }
 }

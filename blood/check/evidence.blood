@@ -273,18 +273,8 @@ fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
     }
 }
 
-/// A call of a closure value at `span`, whose row is `req`: what the closure leaves
-/// unresolved is resolved here, at the end of the group; the rest of its row joins the
-/// caller's.
-fn Checker.invoke_closure(mut c: Checker, needs: Needs, req: u64, span: core.Span) {
-    let .Some(here) = c.current_req() else { return }
-    let generic = c.generic_effects()
-    c.store.reqs.edge_at(req, here, generic, .Some(span))
-    c.store.reqs.resolves(here, req, generic, span)
-    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env: c.site_env.clone(), routed: true })
-}
-
-/// The same for a callback, from `from_`, that a call in the language runs.
+/// A call of a function value at `span`, whose row is `req`: what the value leaves unresolved is resolved here, at the end of the
+/// group; the rest of its row joins the caller's, from `from_`.
 fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<core.Span>, span: core.Span, within: Option<WithFrame>, routed: bool) {
     let .Some(here) = c.current_req() else { return }
     let generic = c.generic_effects()
@@ -414,7 +404,7 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
         let needs = c.value_instances(v.value.needs)
         for j in 0..needs.len() {
             let n = needs[j]
-            if c.store.reqs.intercepted(v.input, callee, n.name) {
+            if c.store.reqs.shadowed(v.input, callee, n.name, []) {
                 c.error(CANONICAL, "The callback crosses a handler or fork for ${n.name}. Declare its instance on the callback parameter", v.value.span)
                 continue
             }
@@ -825,7 +815,7 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
         let open = !known || c.store.prune(args[0]) is .Result(_, row) && !c.store.row_fixed(row)
         // An error elsewhere can be why.
         if open && Status.of(c.diags) == Status.Rejected { return }
-        if open { c.error(AMBIGUOUS, "Nothing here decides the whole type of this value, so its ${bare(effect)} can't be chosen. Annotate it (spec §2.3.11)", span) } else { c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span) }
+        if open { c.error(AMBIGUOUS, "Nothing here decides the whole type of this value, so its ${core.plain_name(effect)} can't be chosen. Annotate it (spec §2.3.11)", span) } else { c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span) }
         return
     }
     // A source whose type is not known, in a body whose requirements are not inferred,
@@ -1076,7 +1066,7 @@ fn Checker.export_requirements(mut c: Checker, d: ast.FnDecl, sig: Ty) {
         // arguments (§5.6.6).
         let vars: Set<u64> = Set.new()
         for a in first_of(e.inst.args, c.keys_of(e.inst.name, e.inst.args.len())) { c.store.free_vars(a, mut vars) }
-        if !is_subset(vars, reachable) {
+        if !vars.is_subset(reachable) {
             c.error(AMBIGUOUS, "$name requires ${c.fmt_instance(e.inst.name, e.inst.args)}, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)", e.at)
             continue
         }

@@ -385,7 +385,7 @@ fn Checker.absent(mut c: Checker, operand: ast.Expr, span: core.Span, at: core.S
     if target == Absence.Unavailable {
         c.error(ABSENCE, "? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)", at)
     }
-    if target == Absence.ResultOption { c.insertions.push(Insertion { span, wrap: .Ok, target: .Absence }) }
+    if target == Absence.ResultOption { c.insertions.push(ir.Insertion { span, wrap: .Ok, target: .Absence }) }
     if target == Absence.Infer { if b is .Some(i) { c.boundaries[i].absence_sites.push(span) } }
     if payload is .Some(x) { return x.clone() }
     if c.store.is_never(t) { .Never } else { .Unknown }

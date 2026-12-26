@@ -377,22 +377,8 @@ pub fn Reqs.reaches(r: Reqs, source: u64, to: u64) -> bool {
     false
 }
 
-/// Whether a handler or a fork stands between two rows for `effect`.
-pub fn Reqs.intercepted(r: Reqs, source: u64, to: u64, effect: str) -> bool {
-    let seen: Set<u64> = Set.new()
-    let work: Vec<u64> = [source]
-    while (try work.pop()).ok() is .Some(q) {
-        if !seen.insert(q) || q == to { continue }
-        for e in r.slots.at(q).out {
-            if (e.fork || names_has(e.except, effect)) && r.reaches(e.to, to) { return true }
-            work.push(e.to)
-        }
-    }
-    false
-}
-
-/// `intercepted`, where a closure of the callee doesn't count: `generic` is what every closure leaves to its calls, and
-/// the evidence around the whole call reaches its body.
+/// Whether a handler or a fork stands between two rows for `effect`. A closure of the callee, which leaves `generic` to its
+/// calls, doesn't count: the evidence around the whole call reaches its body.
 pub fn Reqs.shadowed(r: Reqs, source: u64, to: u64, effect: str, generic: Vec<str>) -> bool {
     let seen: Set<u64> = Set.new()
     let work: Vec<u64> = [source]

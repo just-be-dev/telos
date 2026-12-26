@@ -93,15 +93,10 @@ fn decl_params_of(d: ast.Decl) -> Vec<ast.Param> {
     }
 }
 
-/// The effects a written `requires` bounds the row to (Rust: `Requires::bound`), as text. One of the type parameters
+/// The effects a written `requires` bounds the row to, as text. One of the type parameters
 /// `params` stands for effects, but is none that a host can provide.
 fn written_bound(r: Option<ast.Requires>, params: Vec<ast.Ident>) -> Option<Vec<str>> {
-    if r is .Some(q) { if q.effects is .Some(all) {
-        let out: Vec<str> = []
-        for n in all { if !params.any({ q => q.name == n.name }) { out.push(n.name.clone()) } }
-        return .Some(out)
-    } }
-    .None
+    if effects_of(r) is .Some(all) { .Some([n.name.clone() for n in all if !params.any({ q => q.name == n.name })]) } else { .None }
 }
 
 /// All independent member folds of a row, in first-use order.
@@ -200,8 +195,7 @@ fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> Effec
     let name = sig.name.clone()
     let names: Map<u64, str> = Map.new()
     let type_params = sig.param_names.clone()
-    let types: Vec<OpTypes> = []
-    for o in sig.ops { types.push(OpTypes { params: o.params.clone(), answer: o.answer.clone() }) }
+    let types = [OpTypes { params: o.params.clone(), answer: o.answer.clone() } for o in sig.ops]
     if sig.generic is .Some(scheme) { if c.store.prune(scheme.ty) is .Tuple(all) {
         // (type arguments, op 1 parameters, op 1 answer, op 2 parameters, ...)
         if !all.is_empty() && all[0] is .Tuple(args) {
@@ -235,11 +229,7 @@ fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> Effec
     EffectInterface { type_params, keys: sig.keys, operations, includes: c.store.includes.lookup(name) ?? [] }
 }
 
-fn ident_names(ids: Vec<ast.Ident>) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in ids { out.push(i.name.clone()) }
-    out
-}
+fn ident_names(ids: Vec<ast.Ident>) -> Vec<str> { [i.name.clone() for i in ids] }
 
 /// The payload fields constructor `ctor` of union `owner` was declared with.
 fn Checker.written_ctor(c: Checker, owner: str, ctor: str) -> Option<Vec<ast.OpParam>> {

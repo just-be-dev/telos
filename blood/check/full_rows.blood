@@ -60,7 +60,7 @@ fn Checker.decide_evidence(mut c: Checker) {
     for d in std.mem.replace(mut c.deferred_evidence, []) {
         let q = c.store.prune(d.row)
         if q is .Shape(fail_row, absent) {
-            let wrap: Option<Wrap> = if fail_row.is_some() { .Some(if absent { .OkSome } else { .Ok }) } else if absent { .Some(.Some) } else { .None }
+            let wrap: Option<ir.Wrap> = if fail_row.is_some() { .Some(if absent { .OkSome } else { .Ok }) } else if absent { .Some(.Some) } else { .None }
             c.evidence.push(RowEvidence { span: d.at, shape: .Known(wrap) })
             continue
         }

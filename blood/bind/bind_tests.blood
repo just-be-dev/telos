@@ -81,8 +81,8 @@ fn with_result(document: contract.Json, result: contract.Json) -> contract.Json 
     let .Object(fields) = document else { return .Null }
     let out: Vec<contract.JsonField> = []
     for f in fields {
-        if f.key == "result" { out.push(json_field("result", result.clone())) } else if f.value is .Array(items) && f.key == "entries" {
-            out.push(json_field(f.key, .Array([with_result(i, result) for i in items])))
+        if f.key == "result" { out.push(contract.field("result", result.clone())) } else if f.value is .Array(items) && f.key == "entries" {
+            out.push(contract.field(f.key, .Array([with_result(i, result) for i in items])))
         } else { out.push(f.clone()) }
     }
     .Object(out)
@@ -159,8 +159,8 @@ test "a nested shape takes the codecs of the type variables in it" {
 }
 
 test "a contract nests as deep as the program's types" {
-    let deep = contract.Json.Object([json_field("kind", .Str("int"))])
-    for _ in 0..300 { deep = .Object([json_field("kind", .Str("list")), json_field("item", deep.clone())]) }
+    let deep = contract.Json.Object([contract.field("kind", .Str("int"))])
+    for _ in 0..300 { deep = .Object([contract.field("kind", .Str("list")), contract.field("item", deep.clone())]) }
     let shallow = parse_json(document(entry("f", INT), "", "", "")) ?? contract.Json.Null
     assert Contract.read(with_result(shallow, deep))?.entries.len() == 1
 }

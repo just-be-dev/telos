@@ -492,7 +492,7 @@ fn Checker.reply_type(c: Checker, answer: Ty) -> Ty {
 /// `Ok`/`Some` layers are inserted for it.
 fn Checker.reply(mut c: Checker, what: str, answer: Ty, reply: Ty, span: core.Span, at: core.Span) {
     let payload = c.store.prune(answer)
-    let wrap: Option<Wrap> = .None
+    let wrap: Option<ir.Wrap> = .None
     if payload.clone() is .Result(ok, _) {
         payload = c.store.prune(ok.view())
         wrap = .Some(.Ok)

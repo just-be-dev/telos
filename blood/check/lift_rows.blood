@@ -334,7 +334,7 @@ fn RowSite.constructor_function(x: RowSite, mut e: ast.Expr, mut errors: Vec<Lif
     x.specialize(mut body, mut errors)
     if !(body.kind is .Block(_)) { return }
     let param = ast.Param { name: input, ty: .Some(payload_type(x.op(), x.family.effect)), span }
-    e.kind = .Lambda(Box.new(ast.Lambda { params: [param], ret: .None, reqs: .None, body: block_of(move body, span) }))
+    e.kind = .Lambda(Box.new(ast.Lambda { params: [param], ret: .None, reqs: .None, body: syntax.only_statement(move body) }))
 }
 
 fn RowSite.specialize(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
@@ -400,9 +400,9 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
                 for j in 0..vars.len() { entries.push(.Field { name: param_name(op.params[j], j), value: vars[j].clone() }) }
                 value = .Record(entries)
             } else if vars.len() == 1 { value = if of_result { x.result_payload(vars[0]).kind.clone() } else { vars[0].kind.clone() } } else if vars.len() > 1 { value = .Tuple(vars.clone()) }
-            if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_binding(n, value, move g)) }
+            if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_typed(n, .None, syntax.node(value.clone(), n.span), move g)) }
             let body = std.mem.replace(mut arm.body, syntax.node(.Unit, n.span))
-            arm.body = with_binding(n, value, move body)
+            arm.body = with_typed(n, .None, syntax.node(value.clone(), n.span), move body)
         }
         kept.push(move arm)
     }
@@ -415,15 +415,6 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
         // excludes the consumed tags.
         if !f.effect { for j in 0..x.index { m.impossible_operations.push(f.members[j].name.name.clone()) } }
     }
-}
-
-/// `{ let name = value; body }` at the body.
-fn with_binding(name: ast.Ident, value: ast.ExprKind, move body: ast.Expr) -> ast.Expr {
-    let span = body.span
-    let stmts: Vec<ast.Stmt> = []
-    stmts.push(syntax.let_stmt(name, false, syntax.node(value.clone(), name.span), name.span))
-    stmts.push(ast.Stmt { kind: .Expr(move body), span })
-    syntax.node(.Block(ast.Block { stmts: move stmts, span }), span)
 }
 
 /// The pattern under a whole-value alias.
@@ -502,8 +493,5 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
         let arm = ast.MatchArm { pattern: ast.Pattern { kind: .Tuple(parts), span }, guard: .None, body: move body, span }
         body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: input.clone(), arms: [arm] })), span)
     }
-    let stmts: Vec<ast.Stmt> = []
-    stmts.push(ast.Stmt { kind: .Let { name: binding, mutable: false, ty: .Some(payload_type(op, effect)), init }, span })
-    stmts.push(ast.Stmt { kind: .Expr(move body), span })
-    e.kind = .Block(ast.Block { stmts: move stmts, span })
+    e = with_typed(binding, .Some(payload_type(op, effect)), init, move body)
 }

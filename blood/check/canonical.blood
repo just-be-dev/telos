@@ -324,7 +324,7 @@ fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     c.store.undo(move saved)
     if !overlap { return }
     if derived && canonical_head(c.canonicals[written].scheme.ty).len() == 1 { if c.store.prune(canonical_head(c.canonicals[written].scheme.ty)[0]) is .Union(name, _) && c.at_home(written, name) {
-        c.error(CANONICAL, "$effect is derived for $name, so an implementation for only some of its arguments overlaps it. Implement it for every argument, as in `impl<T> ${bare(effect)}<${bare(name)}<T>>` (spec §5.6.3)", c.canonicals[written].span)
+        c.error(CANONICAL, "$effect is derived for $name, so an implementation for only some of its arguments overlaps it. Implement it for every argument, as in `impl<T> ${core.plain_name(effect)}<${core.plain_name(name)}<T>>` (spec §5.6.3)", c.canonicals[written].span)
         return
     } }
     if c.refuse_default(i, j, shown) { return }
@@ -363,7 +363,7 @@ fn Checker.check_coverage(mut c: Checker, d: ast.ImplDecl, head: Vec<Ty>, prereq
         for i in 0..prereqs.len() {
             let args = tuple_items(all[i + 1])
             let pk = c.keys_of(prereqs[i], args.len())
-            if !is_subset(c.store.collect_all(first_of(args, pk)), covered) { continue }
+            if !c.store.collect_all(first_of(args, pk)).is_subset(covered) { continue }
             let out = c.store.collect_all(rest_of(args, pk))
             for v in out.items_view() { if covered.insert(v) { grew = true } }
         }

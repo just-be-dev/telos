@@ -515,8 +515,8 @@ fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span
 /// No binding or declaration hides the prelude name `name`.
 fn Checker.is_prelude(c: Checker, name: str) -> bool { !c.scope.has(name) && !c.decls.contains(name) && !c.globals.contains(name) }
 
-/// Whether `callee` is the prelude's function `name`.
-fn Checker.names_function(c: Checker, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && c.is_prelude(n) } else { false } }
+/// Whether `e` is the prelude's `name`.
+fn Checker.names_prelude(c: Checker, e: ast.Expr, name: str) -> bool { if e.kind is .Var(n) { syntax.inner_name(n) == name && c.is_prelude(n) } else { false } }
 
 fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
     if c.scope.lookup(name) is .Some(local) {
@@ -793,8 +793,6 @@ fn Checker.selected_constructor(mut c: Checker, result: Ty, name: str, at: core.
     c.error(UNKNOWN_NAME, "${c.fmt(result)} has no constructor $name", at)
     .Unknown
 }
-
-fn Checker.names_prelude(c: Checker, object: ast.Expr, name: str) -> bool { if object.kind is .Var(n) { n == name && c.is_prelude(name) } else { false } }
 
 fn starts_uppercase(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
 

@@ -16,9 +16,6 @@ const DISPLAY_FIELDS: str = "Fields@std/display"
 /// The standard module that declares `effect`.
 fn module_of(effect: str) -> str { effect[(effect.find("@") ?? 0) + 1..].clone() }
 
-/// The name of `effect` in its module.
-fn bare(effect: str) -> str { effect[0..effect.find("@") ?? effect.len()].clone() }
-
 /// The operation of `effect` that its operator stands for.
 fn asked_operation(effect: str) -> str { if effect == EQUAL { "equal" } else { "display" } }
 
@@ -77,7 +74,7 @@ fn Checker.decide_operator(mut c: Checker, o: OperatorSite, last: bool) -> bool 
         return false
     }
     if last && o.env.closure.is_some() {
-        c.error(AMBIGUOUS, "The type of this value is known only after the closure around it. Annotate it in the closure, so that its ${bare(o.effect)} can be chosen there", o.span)
+        c.error(AMBIGUOUS, "The type of this value is known only after the closure around it. Annotate it in the closure, so that its ${core.plain_name(o.effect)} can be chosen there", o.span)
         return true
     }
     if !c.effects.contains(o.effect) {

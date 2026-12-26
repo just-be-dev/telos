@@ -8,28 +8,26 @@ pub const MANIFEST: str = "telos-bind.json"
 const MANIFEST_FORMAT: str = "telos.bind-manifest"
 const MANIFEST_VERSION: u64 = 1
 
-fn json_field(key: str, move value: contract.Json) -> contract.JsonField { contract.JsonField { key: key.clone(), value: move value } }
-
 /// The manifest's text for `bindings`, generated from `c`: indented JSON with a final newline.
 fn manifest_text(target: Target, c: Contract, options: Options, bindings: Bindings) -> str {
-    let settings: Vec<contract.JsonField> = [json_field(s.key, .Str(s.value.clone())) for s in options.settings]
+    let settings: Vec<contract.JsonField> = [contract.field(s.key, .Str(s.value.clone())) for s in options.settings]
     let entries: Vec<str> = [e.name.clone() for e in c.entries]
     let files: Vec<contract.Json> = []
     for i in by_path(bindings.files) {
         let f = bindings.files[i]
-        files.push(.Object([json_field("path", .Str(f.path.clone())), json_field("digest", .Str(digest(f.contents)))]))
+        files.push(.Object([contract.field("path", .Str(f.path.clone())), contract.field("digest", .Str(digest(f.contents)))]))
     }
     let out: str = ""
     push_pretty(mut out, .Object([
-        json_field("manifest", .Str(MANIFEST_FORMAT.clone()))
-        json_field("version", .Uint(MANIFEST_VERSION))
-        json_field("target", .Str(target.name()))
-        json_field("module", .Str(c.module.clone()))
-        json_field("entries", contract.json_strings(entries))
-        json_field("options", .Object(settings))
-        json_field("contract", .Object([json_field("version", .Uint(contract.VERSION)), json_field("fingerprint", .Str(c.fingerprint.clone()))]))
-        json_field("compatibility", .Object([json_field("implementation", .Str(c.implementation.clone())), json_field("std", .Str(c.std.clone()))]))
-        json_field("files", .Array(files))
+        contract.field("manifest", .Str(MANIFEST_FORMAT.clone()))
+        contract.field("version", .Uint(MANIFEST_VERSION))
+        contract.field("target", .Str(target.name()))
+        contract.field("module", .Str(c.module.clone()))
+        contract.field("entries", contract.json_strings(entries))
+        contract.field("options", .Object(settings))
+        contract.field("contract", .Object([contract.field("version", .Uint(contract.VERSION)), contract.field("fingerprint", .Str(c.fingerprint.clone()))]))
+        contract.field("compatibility", .Object([contract.field("implementation", .Str(c.implementation.clone())), contract.field("std", .Str(c.std.clone()))]))
+        contract.field("files", .Array(files))
     ]), 0)
     "$out\n"
 }

@@ -479,25 +479,19 @@ fn Tabulator.add(mut t: Tabulator, name: ast.Ident, b: Binding, exported: bool) 
     bind(mut t.table.scope, name, b, mut t.out)
 }
 
-fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
+fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility, installer: bool = false) {
     t.mark(name.name)
     t.keep(m, name.name)
-    t.add(name, Binding { value: .Some(t.linked(m, name.name)) }, vis.is_public())
+    t.add(name, Binding { value: .Some(t.linked(m, name.name)), installer }, vis.is_public())
 }
 
 /// A name that stays plain in the program, where other modules' cases must not meet it.
 fn Tabulator.keep(mut t: Tabulator, m: Parsed, name: str) { if t.linked(m, name) == name { let _ = t.taken.insert(name.clone()) } }
 
-fn Tabulator.installer(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
-    t.mark(name.name)
-    t.keep(m, name.name)
-    t.add(name, Binding { value: .Some(t.linked(m, name.name)), installer: true }, vis.is_public())
-}
-
 /// A machine, with the effect that it declares inline.
 fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.Visibility) {
     let .Some(e) = d.inline_effect else {
-        t.installer(m, d.name, vis)
+        t.value(m, d.name, vis, true)
         return
     }
     let both = Binding { value: .Some(t.linked(m, e.name.name)), machine: .Some(t.linked(m, machine_name(d))), installer: true }
@@ -512,7 +506,7 @@ fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.V
     let effect = ast.Ident { name: e.name.name.clone(), span: e.name.span }
     if vis.is_public() { bind(mut t.table.exports, effect, both, mut t.out) }
     bind(mut t.table.scope, effect, Binding { value: both.value.clone() }, mut t.out)
-    t.installer(m, d.name, vis)
+    t.value(m, d.name, vis, true)
 }
 
 fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibility) {
@@ -703,7 +697,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
             match mods[m].tree.program.decls[i] {
-                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.installer(mods[m], d.name, vis) } }
+                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.value(mods[m], d.name, vis, true) } }
                 .Type(d) => t.type_(mods[m], d, vis)
                 .Machine(d) => t.machine(mods[m], d, vis)
                 .Effect(d) => t.value(mods[m], d.name, vis)

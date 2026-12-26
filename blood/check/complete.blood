@@ -3,10 +3,10 @@
 /// requirement frames of checker/rows.rs.
 namespace check
 
-fn Checker.insert(mut c: Checker, span: core.Span, wrap: Wrap, target: Target) { c.insertions.push(Insertion { span, wrap, target }) }
+fn Checker.insert(mut c: Checker, span: core.Span, wrap: ir.Wrap, target: ir.Target) { c.insertions.push(ir.Insertion { span, wrap, target }) }
 
 /// The type a call of this destination returns; `what` names it in diagnostics.
-fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str, target: Target, body: Option<core.Span>) -> Ty {
+fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str, target: ir.Target, body: Option<core.Span>) -> Ty {
     if declared is .Some(d) {
         for tail in b.tails {
             let at = if tail.sites.is_empty() { body ?? tail.span } else { tail.span }
@@ -18,7 +18,7 @@ fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str
 }
 
 /// Check one tail against a declared destination, recording the insertion it needs.
-fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str, target: Target, at: core.Span) {
+fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str, target: ir.Target, at: core.Span) {
     let t = c.store.prune(tail.ty)
     if t is .Never || t is .Unknown { return }
     let mark = c.store.reassume(tail.equations)
@@ -27,11 +27,11 @@ fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str,
 }
 
 struct Attempt {
-    wrap: Option<Wrap>
+    wrap: Option<ir.Wrap>
     ty: Ty
 }
 
-fn Checker.complete_tail_under(mut c: Checker, tail: Tail, declared: Ty, context: str, target: Target, at: core.Span) {
+fn Checker.complete_tail_under(mut c: Checker, tail: Tail, declared: Ty, context: str, target: ir.Target, at: core.Span) {
     let t = c.store.prune(tail.ty)
     let d = c.store.prune(declared)
     if d is .Unit && !(t is .Unit) && !(t is .Never) && !(t is .Var(_)) && !(t is .Unknown) {
@@ -64,7 +64,7 @@ fn is_normal(t: Ty) -> bool { !(t is .Never) && !(t is .Unknown) }
 
 /// §8.3.3: the least outer shape that admits every tail and failure of a destination
 /// without a declared type.
-fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: Target, body: Option<core.Span>) -> Ty {
+fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: ir.Target, body: Option<core.Span>) -> Ty {
     let tails: Vec<Ty> = []
     for t in b.tails { tails.push(c.store.prune(t.ty)) }
     let absent = !b.absence_sites.is_empty()

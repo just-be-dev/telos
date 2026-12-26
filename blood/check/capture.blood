@@ -306,31 +306,28 @@ fn CheckedTypes.never(t: CheckedTypes, e: ast.Expr) -> bool {
     types.view_of().any({ i => t.store.is_never(i) })
 }
 
-/// The declarations whose implementations `e` may be.
-fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
-    let out: Vec<str> = []
+/// The implementations that `e` can be.
+fn CheckedTypes.handlers(t: CheckedTypes, e: ast.Expr) -> Vec<HandlerTy> {
+    let out: Vec<HandlerTy> = []
     if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { match t.store.prune(i) {
-        .Config(h) | .Handler(h) => out.push(h.view().name.clone())
+        .Config(h) | .Handler(h) => out.push(h.view().to_owned())
         _ => {}
     } } }
     out
 }
 
+/// The declarations of those.
+fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> { [h.name.clone() for h in t.handlers(e)] }
+
 /// The effect that the implementation `e` handles.
 fn CheckedTypes.handled(t: CheckedTypes, e: ast.Expr) -> Option<str> {
-    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { match t.store.prune(i) {
-        .Config(h) | .Handler(h) => { return .Some(h.view().effect.clone()) }
-        _ => {}
-    } } }
+    for h in t.handlers(e) { return .Some(h.effect.clone()) }
     .None
 }
 
 /// The effects that the clauses of the implementation `e` perform outside it.
 fn CheckedTypes.needs_of(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
-    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { match t.store.prune(i) {
-        .Config(h) | .Handler(h) => { return t.store.reqs.effects(h.view().deps) }
-        _ => {}
-    } } }
+    for h in t.handlers(e) { return t.store.reqs.effects(h.deps) }
     []
 }
 
@@ -1294,15 +1291,8 @@ fn Analyzer.forget_raised(mut a: Analyzer, roots: Vec<u64>) {
 }
 
 fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
-    a.state = Paths {}
     let name = i.name.name.clone()
-    let fi = a.push_frame()
-    let base = a.scopes.len()
-    a.handler = a.frames[fi].id
-    a.leaves = false
-    a.handler_params(fi, impl_key(name), i.params)
-    for s in i.init { let _ = a.stmt(s) }
-    let answers = a.outside_frame()
+    let (base, answers) = a.open_handler(name, i.params, i.init)
     let _ = a.raised_beyond(answers, [])
     let contracts: Map<str, Vec<u64>> = Map.new()
     // Once more when a clause may give back what a later one stores.
@@ -1320,15 +1310,8 @@ fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
 }
 
 fn Analyzer.machine_decl(mut a: Analyzer, m: ast.MachineDecl) {
-    a.state = Paths {}
     let name = m.name.name.clone()
-    let fi = a.push_frame()
-    let base = a.scopes.len()
-    a.handler = a.frames[fi].id
-    a.leaves = false
-    a.handler_params(fi, impl_key(name), m.params)
-    for s in m.init { let _ = a.stmt(s) }
-    let answers = a.outside_frame()
+    let (base, answers) = a.open_handler(name, m.params, m.init)
     let v = a.expr(m.initial)
     let _ = a.transfer(v, answers, m.initial.span, "The initial state")
     let _ = a.raised_beyond(answers, [])
@@ -1375,6 +1358,18 @@ fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, stat
     let out = done.contract(Val { puts: v.puts.clone() })
     out.keeps.retain { q => q.at.forked || !q.at.ctx.frames.contains(home) }
     add_call(mut a.calls, out)
+}
+
+/// Open the frame of an implementation or a machine and run its setup. Gives where its names begin and where its answers go.
+fn Analyzer.open_handler(mut a: Analyzer, name: str, params: Vec<ast.Param>, init: Vec<ast.Stmt>) -> (u64, Ctx) {
+    a.state = Paths {}
+    let fi = a.push_frame()
+    let base = a.scopes.len()
+    a.handler = a.frames[fi].id
+    a.leaves = false
+    a.handler_params(fi, impl_key(name), params)
+    for s in init { let _ = a.stmt(s) }
+    (base, a.outside_frame())
 }
 
 fn Analyzer.end_handler(mut a: Analyzer, name: str, contracts: Map<str, Vec<u64>>, base: u64) {

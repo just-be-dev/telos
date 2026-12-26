@@ -138,10 +138,10 @@ fn Analysis.record(mut a: Analysis, w: Workspace, move found: modules.Referenced
     for d in linked.program.decls {
         if d is .Machine(m) {
             // Its name is the machine's: the `effect` keyword stands for the declaration.
-            if m.inline_effect is .Some(e) { a.declare(w, linked, e.name, "effect ${last_name(e.name.name)}") }
+            if m.inline_effect is .Some(e) { a.declare(w, linked, e.name, "effect ${core.plain_name(e.name.name)}") }
         }
         let id = d.name()
-        let written = core.written_name(last_name(id.name))
+        let written = core.written_name(core.plain_name(id.name))
         if d is .Type(_) || id.name.starts_with("#") { continue }
         let .Some(at) = linked.sources.locate(id.span.start) else { continue }
         if (linked.sources.files[at.file].source.slice(core.Span.new(at.offset, at.offset + id.span.len())) ?? "") != written { continue }
@@ -154,12 +154,6 @@ fn Analysis.record(mut a: Analysis, w: Workspace, move found: modules.Referenced
             }
         }
     }
-}
-
-/// The name a linked name `name@id` stands for in its own module.
-fn last_name(linked: str) -> str {
-    let split = try std.text.split_once(linked, "@")
-    if split is .Ok(p) { p.before.clone() } else { linked.clone() }
 }
 
 fn interface(written: str, s: check.Signature) -> str {

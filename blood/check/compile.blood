@@ -5,7 +5,7 @@ namespace check
 /// The executable checked program: `program`, as `Verdict.elaborated` gives it, with exactly the checker's
 /// completions (§8.3.2), row decisions (§5.8.1), fixed widths (§2.3.9) and requirement rows.
 pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
-    let out = ir.CheckedProgram.new(program.clone(), [ir_insertion(i) for i in report.elaboration.insertions])
+    let out = ir.CheckedProgram.new(program.clone(), report.elaboration.insertions.clone())
     for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if inferred_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
     out.rows = ir_rows(report.elaboration)
     out.widths = report.elaboration.widths.clone()
@@ -89,29 +89,11 @@ pub fn host_requirements(s: Signature) -> Vec<str> {
     row
 }
 
-fn ir_wrap(w: Wrap) -> ir.Wrap {
-    match w { .Ok => .Ok, .Some => .Some, .OkSome => .OkSome, .Discard => .Discard }
-}
-
-/// One completion in the runtime's terms.
-fn ir_insertion(i: Insertion) -> ir.Insertion {
-    let target: ir.Target = match i.target { .Value => .Value, .Reply => .Reply, .Absence => .Absence }
-    ir.Insertion { span: i.span, wrap: ir_wrap(i.wrap), target }
-}
-
 /// The full-row decisions in the runtime's terms.
 fn ir_rows(e: Elaboration) -> ir.Rows {
     let out = ir.Rows.new()
     for f in e.row_functions { let _ = out.functions.insert(f.clone()) }
-    for ev in e.evidence {
-        let arg: ir.RowArg = .Inherited
-        if ev.shape is .Known(w) {
-            let wrap: Option<ir.Wrap> = .None
-            if w is .Some(x) { wrap = .Some(ir_wrap(x)) }
-            arg = .Known(wrap)
-        }
-        out.evidence.insert(ev.span, arg)
-    }
+    for ev in e.evidence { out.evidence.insert(ev.span, ev.shape) }
     for t in e.row_tails { let _ = out.tails.insert(t) }
     out
 }

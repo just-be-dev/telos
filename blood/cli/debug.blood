@@ -82,15 +82,7 @@ fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
     let source: view core.Source = sources.files[at.file].source
     let p = source.position(at.offset)
     let number = p.line.to_u64()
-    .Some(Line { place: "${core.visible(source.name)}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: core.visible(line_text(source, number)) })
-}
-
-/// Line `n` of `s`, from 1.
-fn line_text(s: core.Source, n: u64) -> str {
-    if n == 0 || n > s.line_starts.len() { return "" }
-    let from = s.line_starts[n - 1].to_u64()
-    let to = if n < s.line_starts.len() { s.line_starts[n].to_u64() } else { s.text.len() }
-    std.text.trim_end(s.text[from..to]).clone()
+    .Some(Line { place: "${core.visible(source.name)}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: core.visible(draw.line_of(source, number - 1).trim_end()) })
 }
 
 fn short(text: str) -> str { cut(text, SHORT) }
@@ -467,7 +459,7 @@ fn Debugger.list(d: Debugger) -> str {
     let to = std.num.min(l.number + 5, source.line_starts.len())
     for n in from..to + 1 {
         let gap: str = if "$n".len() < "$to".len() { " " } else { "" }
-        out.push("${if n == l.number { "> " } else { "  " }}$gap$n | ${line_text(source, n)}\n")
+        out.push("${if n == l.number { "> " } else { "  " }}$gap$n | ${draw.line_of(source, n - 1).trim_end()}\n")
     }
     out
 }

@@ -144,7 +144,7 @@ fn Checker.validate_provisions(mut c: Checker) {
                 let b = keyed[i].clone()
                 if a.effect != b.effect || a.keys.len() != b.keys.len() { continue }
                 let equal = c.store.same_all(a.keys, b.keys)
-                if !c.unifiable(a.keys, b.keys) { continue }
+                if !c.could_unify(a.keys, b.keys, a.keys.len()) { continue }
                 let shown = "${b.effect}<${std.text.join(c.store.format_many(b.keys), ", ")}>"
                 let message = if equal { "Two entries of this provision install $shown, which is known only after the provision is checked, so the earlier one is not known to be overwritten; annotate the entries' types or remove one of them (spec §5.6.1)" } else { "Two entries of this provision install ${b.effect} with keys that are not known to differ; annotate the entries' types so that each installs a distinct instance (spec §5.6.1)" }
                 c.error(HANDLER, message, b.at)
@@ -158,13 +158,4 @@ fn Checker.validate_provisions(mut c: Checker) {
             .Err(e) => c.error(HANDLER, e.message.clone(), d.at)
         }
     }
-}
-
-/// Whether the types can be made equal pair by pair; nothing is bound.
-fn Checker.unifiable(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
-    let saved = c.store.trial()
-    let ok = true
-    for i in 0..a.len() { if ok && (try c.store.unify(a[i], b[i])).is_err() { ok = false } }
-    c.store.undo(move saved)
-    ok
 }

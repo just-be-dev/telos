@@ -407,7 +407,7 @@ fn MemberExpansion.member_arm(mut x: MemberExpansion, arm: ast.MatchArm, l: Labe
     let op = syntax.ident(member.name, at)
     let error = member.result is .Error
     let bindings: Vec<ast.Stmt> = []
-    bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(if error { spelled(member.name) } else { member.name.clone() }), at), at))
+    bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(if error { core.plain_name(member.name) } else { member.name.clone() }), at), at))
     let args: Vec<ast.Pattern> = []
     let values: Vec<ast.Expr> = []
     for i in 0..member.arity {

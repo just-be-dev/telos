@@ -37,11 +37,6 @@ fn Store.collect_all(s: Store, items: Vec<Ty>) -> Set<u64> {
     out
 }
 
-fn is_subset(a: Set<u64>, b: Set<u64>) -> bool {
-    for v in a.items_view() { if !b.contains(v) { return false } }
-    true
-}
-
 /// Whether the first `n` types of `a` and `b` are the same now.
 fn Store.same_first(s: Store, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
     for i in 0..std.num.min(n, std.num.min(a.len(), b.len())) { if !s.same(a[i], b[i]) { return false } }
