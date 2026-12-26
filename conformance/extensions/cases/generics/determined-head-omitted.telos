@@ -2,21 +2,8 @@ effect Iterate<Source -> Item, State> =
     | Start(source: Source) -> State
     | Next(source: Source, state: State) -> (Item, State)?
 
-type Countdown = | Countdown(Int)
-
-impl Iterate<Countdown, Int, Int> {
-    Start(Countdown(n)) => n
-    Next(_, n) => {
-        n <= 0 ? {
-            None
-        } ?? {
-            Some((n, n - 1))
-        }
-    }
-}
 type Up = | Up(Int)
 impl Iterate<Up, Int> {
     Start(Up(n)) => 0
     Next(Up(n), i) => i >= n ? { None } ?? { Some((i, i + 1)) }
 }
-fn main() -> Int { 1 }

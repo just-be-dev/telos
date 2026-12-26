@@ -2,22 +2,9 @@ effect Iterate<Source -> Item, State> =
     | Start(source: Source) -> State
     | Next(source: Source, state: State) -> (Item, State)?
 
-type Countdown = | Countdown(Int)
-
-impl Iterate<Countdown, Int, Int> {
-    Start(Countdown(n)) => n
-    Next(_, n) => {
-        n <= 0 ? {
-            None
-        } ?? {
-            Some((n, n - 1))
-        }
-    }
-}
 fn first<S>(source: S) -> Int requires Iterate<S> {
     match Iterate.Next(source, Iterate.Start(source)) {
         None => 0
         Some((item, _)) => item + 1
     }
 }
-fn main() -> Int { first(Countdown(2)) }
