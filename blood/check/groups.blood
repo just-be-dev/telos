@@ -447,7 +447,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             let input: Option<Ty> = .None
             if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
-            let deps = c.decl_row(c.impl_requires(i), [], "impl $name", i.span)
+            let deps = c.decl_row(impl_requires(i), [], "impl $name", i.span)
             let n = c.clauses.len()
             if n > 0 && c.clauses[n - 1].owner == i.span { c.clauses[n - 1].answers = c.fmt_instance(i.effect.name, c.effect_args_here[0].args) }
             // The header's own arguments are first.
@@ -469,7 +469,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
 /// The clause that bounds an implementation. One without a name is chosen where nobody sees it, so its header says all
 /// that it needs, and a missing clause says that it needs nothing (§5.6.2). Any other without a clause infers its
 /// needs, and so does a step over the constructors or operations of a type, whose needs depend on the type.
-fn Checker.impl_requires(c: Checker, d: ast.ImplDecl) -> Option<ast.Requires> {
+fn impl_requires(d: ast.ImplDecl) -> Option<ast.Requires> {
     if d.kind != ast.ImplKind.Canonical || effects_of(d.reqs).is_some() || steps_over_types(d) { return d.reqs.clone() }
     // Where to write one, when nothing follows the name.
     let after = if d.effect_args.is_empty() { d.effect.span.end } else { 0 }
