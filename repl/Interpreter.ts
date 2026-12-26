@@ -9,11 +9,13 @@ import type { ToWorker } from "./protocol.ts";
 import { FromWorkerSchema, type Reply } from "./schema.ts";
 
 /** One request to the worker, without the id this service assigns. */
-export type Step =
-  | { readonly type: "submit"; readonly input: string }
-  | { readonly type: "answer"; readonly text: string }
-  | { readonly type: "choose"; readonly index: number }
-  | { readonly type: "cancel" };
+export const Step = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("submit"), input: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("answer"), text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("choose"), index: Schema.Finite }),
+  Schema.Struct({ type: Schema.Literal("cancel") }),
+]);
+export type Step = typeof Step.Type;
 
 export class StepTimedOut extends Schema.TaggedError<
   StepTimedOut,
