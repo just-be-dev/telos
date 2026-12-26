@@ -43,62 +43,39 @@ pub type Param = {
 // A flag, `--name`: present or not. Never required; `repeated` lets it be supplied
 // more than once (`-vvv`, see `count`).
 pub fn flag(name: String, help: String) -> Param {
-    {
-        name,
-        short: "",
-        help,
-        role: Named,
-        kind: Switch,
-        required: false,
-        repeated: false,
-        fallback: None,
-        value_name: "",
-    }
+    mut p = param(name, help, Named)
+    p.kind = Switch
+    p.value_name = ""
+    p
 }
 
 // An option with a value, `--name VALUE` or `--name=VALUE`. Text and optional
 // unless changed with `integer`, `choice`, `required` or `default`.
 pub fn option(name: String, help: String) -> Param {
-    {
-        name,
-        short: "",
-        help,
-        role: Named,
-        kind: Text,
-        required: false,
-        repeated: false,
-        fallback: None,
-        value_name: name,
-    }
+    param(name, help, Named)
 }
 
 // The next positional argument. Required unless changed with `optional` or
 // `default`.
 pub fn argument(name: String, help: String) -> Param {
-    {
-        name,
-        short: "",
-        help,
-        role: Positional,
-        kind: Text,
-        required: true,
-        repeated: false,
-        fallback: None,
-        value_name: name,
-    }
+    required(param(name, help, Positional))
 }
 
 // Every positional argument after the declared ones, and everything after
 // `--`. May be empty unless `required`.
 pub fn rest(name: String, help: String) -> Param {
+    repeated(param(name, help, Rest))
+}
+
+fn param(name: String, help: String, role: Role) -> Param {
     {
         name,
         short: "",
         help,
-        role: Rest,
+        role,
         kind: Text,
         required: false,
-        repeated: true,
+        repeated: false,
         fallback: None,
         value_name: name,
     }
@@ -307,8 +284,8 @@ pub type Value = Word(String) | Number(Int) | Present
 pub type Entry = { name: String, value: Value }
 
 // The chosen command and its values. `command` is the path of names from the
-// root (`["todo", "add"]`); `values` holds each value supplied, in command-line
-// order, then the defaults of the parameters that were left out.
+// root (`["todo", "add"]`); `values` holds the options, then the positional
+// arguments, both as supplied, then the defaults of what was left out.
 pub type Matches = { command: List<String>, values: List<Entry> }
 
 // What the command line asks for.
@@ -339,22 +316,20 @@ type Resolved<A> = Call(Matches, fn(Matches) -> A) | HelpText(String) | VersionT
 
 // Reads `args` (the arguments after the program name) against `root`.
 pub fn parse<A>(root: Command<A>, args: List<String>) -> Result<Parsed, UsageError> {
-    match resolve(root, args) {
-        Ok(Call(m, _)) => Ok(Run(m))
-        Ok(HelpText(page)) => Ok(ShowHelp(page))
-        Ok(VersionText(page)) => Ok(ShowVersion(page))
-        Err(UsageError(message, at, usage)) => Err(UsageError(message, at, usage))
+    match resolve(root, args)! {
+        Call(m, _) => Run(m)
+        HelpText(page) => ShowHelp(page)
+        VersionText(page) => ShowVersion(page)
     }
 }
 
 // Like `parse`, then calls the chosen command's handler with its values. Help
 // and version requests come back as text; the handler does not run.
 pub fn dispatch<A>(root: Command<A>, args: List<String>) -> Result<Outcome<A>, UsageError> {
-    match resolve(root, args) {
-        Ok(Call(m, handler)) => Ok(Done(handler(m)))
-        Ok(HelpText(page)) => Ok(Help(page))
-        Ok(VersionText(page)) => Ok(Version(page))
-        Err(UsageError(message, at, usage)) => Err(UsageError(message, at, usage))
+    match resolve(root, args)! {
+        Call(m, handler) => Done(handler(m))
+        HelpText(page) => Help(page)
+        VersionText(page) => Version(page)
     }
 }
 
@@ -368,12 +343,9 @@ fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, Usage
     }
     mut state = start
     mut index = 0
-    mut finished: Resolved<A>? = None
-    mut done = false
-    mut problem: String? = None
     mut literal = false
     let total = list.length(args)
-    while index < total && done == false && problem == None {
+    while index < total {
         let arg = args[index]
         literal ? {
             state = positional(state, arg)
@@ -384,25 +356,13 @@ fn resolve<A>(root: Command<A>, args: List<String>) -> Result<Resolved<A>, Usage
                     state = next
                     index = index + used
                 }
-                Finish(resolved) => {
-                    finished = Some(resolved)
-                    done = true
-                }
-                Wrong(message, at) => {
-                    state = at
-                    problem = Some(message)
-                }
+                Finish(resolved) => return resolved
+                Wrong(message, at) => return usage_error(at, message)
             }
             literal = arg == "--"
         }
     }
-    match finished {
-        Some(resolved) => Ok(resolved)
-        None => match problem {
-            Some(message) => usage_error(state, message)
-            None => finish(state)
-        }
-    }
+    finish(state)
 }
 
 pub type Outcome<A> = Done(A) | Help(String) | Version(String)
@@ -413,7 +373,7 @@ pub type Outcome<A> = Done(A) | Help(String) | Version(String)
 // exit with `code`.
 pub type Output = { code: Int, stdout: String, stderr: String }
 
-// `line` and a newline on standard output, status 0.
+// `text` and a newline on standard output, status 0.
 pub fn print(text: String) -> Output {
     { code: 0, stdout: "{text}\n", stderr: "" }
 }
@@ -511,13 +471,7 @@ pub fn is_set(m: Matches, name: String) -> Bool {
 // How many values `name` has: for a repeated flag, how often it was supplied
 // (`-vvv` is 3).
 pub fn count(m: Matches, name: String) -> Int {
-    mut n = 0
-    for entry in m.values {
-        entry.name == name ? {
-            n = n + 1
-        }
-    }
-    n
+    count_named(m.values, name)
 }
 
 // The chosen command's path without the root, joined by spaces: `"remote add"`,
@@ -614,13 +568,9 @@ fn placeholder(p: Param) -> String {
     }
 }
 
-fn dashed(p: Param) -> String {
-    "--{p.name}"
-}
-
 fn option_label(p: Param) -> String {
     let long = match p.kind {
-        Switch => dashed(p)
+        Switch => "--{p.name}"
         _ => "--{p.name} <{p.value_name}>"
     }
     p.short == "" ? "    {long}" ?? "-{p.short}, {long}"
@@ -690,7 +640,7 @@ fn long_option<A>(state: State<A>, body: String, next: String?) -> Step<A> {
         } ?? {
             match long_param(state.scope, name) {
                 None => {
-                    let hint = suggest_among(name, "--", param_names(state.scope))
+                    let hint = suggest_among(name, "--", list.map(state.scope, fn(p: Param) { p.name }))
                     Wrong("unexpected option '--{name}'{hint}", state)
                 }
                 Some(p) => match p.kind {
@@ -713,65 +663,34 @@ fn long_option<A>(state: State<A>, body: String, next: String?) -> Step<A> {
 
 // `-v`, `-vq` (several flags), `-n 3` or `-n3`.
 fn short_options<A>(state: State<A>, body: String, next: String?) -> Step<A> {
-    let letters = scalars(body)
     mut current = state
-    mut used = 1
     mut i = 0
-    mut outcome: Step<A>? = None
-    mut done = false
-    let total = list.length(letters)
-    while i < total && done == false {
-        let letter = letters[i]
-        letter == "h" && short_param(current.scope, "h") == None ? {
-            outcome = Some(Finish(HelpText(help_text(current.current, current.path, current.scope))))
-            done = true
-        } ?? {
-            match short_param(current.scope, letter) {
-                None => {
-                    outcome = Some(Wrong("unexpected option '-{letter}'", current))
-                    done = true
-                }
-                Some(p) => match p.kind {
-                    Switch => {
-                        match record(current, p, "", 0) {
-                            Continue(next_state, _) => {
-                                current = next_state
-                            }
-                            other => {
-                                outcome = Some(other)
-                                done = true
-                            }
-                        }
-                        i = i + 1
+    for letter in scalars(body) {
+        i = i + 1
+        match short_param(current.scope, letter) {
+            None => return letter == "h" ? {
+                Finish(HelpText(help_text(current.current, current.path, current.scope)))
+            } ?? {
+                Wrong("unexpected option '-{letter}'", current)
+            }
+            Some(p) => match p.kind {
+                Switch => match record(current, p, "", 1) {
+                    Continue(next_state, _) => {
+                        current = next_state
                     }
-                    _ => {
-                        let attached = string.drop(body, i + 1)
-                        attached == "" ? {
-                            match value_after(next) {
-                                Some(value) => {
-                                    used = 2
-                                    outcome = Some(record(current, p, value, 0))
-                                    done = true
-                                }
-                                None => {
-                                    outcome = Some(Wrong("the option '-{letter} <{p.value_name}>' needs a value", current))
-                                    done = true
-                                }
-                            }
-                        } ?? {
-                            outcome = Some(record(current, p, attached, 0))
-                            done = true
-                        }
+                    other => return other
+                }
+                _ => {
+                    let attached = string.drop(body, i)
+                    return attached != "" ? record(current, p, attached, 1) ?? match value_after(next) {
+                        Some(value) => record(current, p, value, 2)
+                        None => Wrong("the option '-{letter} <{p.value_name}>' needs a value", current)
                     }
                 }
             }
         }
     }
-    match outcome {
-        None => Continue(current, used)
-        Some(Continue(final, _)) => Continue(final, used)
-        Some(other) => other
-    }
+    Continue(current, 1)
 }
 
 // A word that is not an option: a subcommand's name, or a positional argument.
@@ -786,7 +705,7 @@ fn read_word<A>(state: State<A>, arg: String) -> Step<A> {
                 Continue(next, 1)
             }
             None => {
-                let hint = suggest_among(arg, "", command_names(commands))
+                let hint = suggest_among(arg, "", list.map(commands, name_of))
                 Wrong("unrecognized command '{arg}'{hint}", state)
             }
         }
@@ -851,76 +770,54 @@ fn finish<A>(state: State<A>) -> Result<Resolved<A>, UsageError> {
         Group(_, _) => usage_error(state, "a command is required")
         Leaf(_, handler) => {
             mut current = state
-            mut problem: String? = None
             mut index = 0
             let supplied = state.positionals
             let total = list.length(supplied)
             for p in list_positionals(state.current) {
-                problem == None ? {
-                    match p.role {
-                        Rest => {
-                            for raw in iterate.drop(supplied, index) {
-                                match record(current, p, raw, 0) {
-                                    Continue(next, _) => {
-                                        current = next
-                                    }
-                                    Wrong(message, _) => {
-                                        problem = Some(problem ?? message)
-                                    }
-                                    _ => ()
-                                }
-                            }
-                            index = total
-                        }
-                        _ => index < total ? {
-                            match record(current, p, supplied[index], 0) {
-                                Continue(next, _) => {
-                                    current = next
-                                }
-                                Wrong(message, _) => {
-                                    problem = Some(message)
-                                }
-                                _ => ()
-                            }
-                            index = index + 1
-                        } ?? ()
+                p.role == Rest ? {
+                    for raw in iterate.drop(supplied, index) {
+                        current = keep(current, p, raw)!
                     }
-                }
+                    index = total
+                } ?? index < total ? {
+                    current = keep(current, p, supplied[index])!
+                    index = index + 1
+                } ?? ()
             }
-            problem == None && index < total ? {
+            index < total ? {
                 let extra = supplied[index]
-                problem = Some("unexpected argument '{extra}'")
+                return usage_error(current, "unexpected argument '{extra}'")
             }
             // Defaults and required parameters, in declaration order.
             for p in [..current.scope, ..list_positionals(state.current)] {
-                problem == None && count_named(current.values, p.name) == 0 ? {
+                count_named(current.values, p.name) == 0 ? {
                     match p.fallback {
-                        Some(raw) => match record(current, p, raw, 0) {
-                            Continue(next, _) => {
-                                current = next
-                            }
-                            Wrong(message, _) => {
-                                problem = Some(message)
-                            }
-                            _ => ()
+                        Some(raw) => {
+                            current = keep(current, p, raw)!
                         }
                         None => p.required ? {
                             let shown = label(p)
                             let what = p.role == Named ? "option" ?? "argument"
-                            problem = Some("the {what} '{shown}' is required")
+                            return usage_error(current, "the {what} '{shown}' is required")
                         } ?? ()
                     }
                 }
             }
-            match problem {
-                Some(message) => usage_error(current, message)
-                None => Ok(Call({ command: current.path, values: current.values }, handler))
-            }
+            Call({ command: current.path, values: current.values }, handler)
         }
     }
 }
 
-fn usage_error<A>(state: State<A>, message: String) -> Result<Resolved<A>, UsageError> {
+// Records `raw`, or answers what is wrong with it.
+fn keep<A>(state: State<A>, p: Param, raw: String) -> Result<State<A>, UsageError> {
+    match record(state, p, raw, 0) {
+        Continue(next, _) => next
+        Wrong(message, at) => usage_error(at, message)
+        Finish(_) => state
+    }
+}
+
+fn usage_error<A, B>(state: State<A>, message: String) -> Result<B, UsageError> {
     Err(UsageError(message, string.join(state.path, " "), usage_line(state.current, state.path, state.scope)))
 }
 
@@ -938,23 +835,15 @@ fn name_of<A>(c: Command<A>) -> String {
 }
 
 fn named_params<A>(c: Command<A>) -> List<Param> {
-    mut found: List<Param> = []
-    for p in info_of(c).params {
-        p.role == Named ? {
-            found = [..found, p]
-        }
-    }
-    found
+    list.collect(iterate.filter(info_of(c).params, fn(p: Param) {
+        p.role == Named
+    }))
 }
 
 fn list_positionals<A>(c: Command<A>) -> List<Param> {
-    mut found: List<Param> = []
-    for p in info_of(c).params {
-        p.role != Named ? {
-            found = [..found, p]
-        }
-    }
-    found
+    list.collect(iterate.filter(info_of(c).params, fn(p: Param) {
+        p.role != Named
+    }))
 }
 
 fn child_named<A>(c: Command<A>, name: String) -> Command<A>? {
@@ -985,37 +874,15 @@ fn merge(outer: List<Param>, inner: List<Param>) -> List<Param> {
 }
 
 fn long_param(params: List<Param>, name: String) -> Param? {
-    mut found: Param? = None
-    for p in params {
-        found == None && p.name == name ? {
-            found = Some(p)
-        }
-    }
-    found
-}
-
-fn short_param(params: List<Param>, letter: String) -> Param? {
-    mut found: Param? = None
-    for p in params {
-        found == None && p.short == letter ? {
-            found = Some(p)
-        }
-    }
-    found
-}
-
-fn param_names(params: List<Param>) -> List<String> {
-    list.map(params, fn(p: Param) {
-        p.name
+    iterate.find(params, fn(p: Param) {
+        p.name == name
     })
 }
 
-fn command_names<A>(commands: List<Command<A>>) -> List<String> {
-    mut names: List<String> = []
-    for c in commands {
-        names = [..names, name_of(c)]
-    }
-    names
+fn short_param(params: List<Param>, letter: String) -> Param? {
+    iterate.find(params, fn(p: Param) {
+        p.short == letter
+    })
 }
 
 fn count_named(values: List<Entry>, name: String) -> Int {
@@ -1038,7 +905,7 @@ fn suggest_among(name: String, prefix: String, candidates: List<String>) -> Stri
     }
 }
 
-// The candidate nearest to `target` by edit distance, if it is close enough to be
+// The candidate nearest to `word` by edit distance, if it is close enough to be
 // a likely typo (at most a third of its length, and at least one edit).
 fn closest(word: String, candidates: List<String>) -> String? {
     mut best: String? = None
@@ -1133,9 +1000,7 @@ fn digit(c: String) -> Int? {
 }
 
 fn list_has(words: List<String>, word: String) -> Bool {
-    mut found = false
-    for w in words {
-        found = found || w == word
-    }
-    found
+    iterate.any(words, fn(w: String) {
+        w == word
+    })
 }

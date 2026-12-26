@@ -1,7 +1,6 @@
-// Keep the answers of an effect. `cached` answers a request it has seen before without asking
+// Keep the answers of an effect. `Cached` answers a request it has seen before without asking
 // again. Where the answers are kept, and when one is too old, is up to whatever answers Cache.
 import std/codec {Codec, encode}
-import std/equal {equal}
 import std/json {Json, Object}
 import std/remote {described}
 
@@ -48,7 +47,7 @@ pub impl Memory for Cache {
     Lookup(operation, arguments) => {
         mut found: Json? = None
         for e in entries {
-            e.operation == operation && equal(e.arguments, arguments) ? {
+            e.operation == operation && e.arguments == arguments ? {
                 found = Some(e.answer)
                 break
             }

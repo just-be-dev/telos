@@ -43,21 +43,15 @@ impl<T> Equal<List<T>> requires item: Equal<T> {
 }
 
 impl<A, B> Equal<(A, B)> requires { first: Equal<A>, second: Equal<B> } {
-    equal(a, b) => match (a, b) {
-        ((x, y), (u, v)) => first.equal(x, u) && second.equal(y, v)
-    }
+    equal((x, y), (u, v)) => first.equal(x, u) && second.equal(y, v)
 }
 
 impl<A, B, C> Equal<(A, B, C)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C> } {
-    equal(a, b) => match (a, b) {
-        ((x, y, z), (u, v, w)) => first.equal(x, u) && second.equal(y, v) && third.equal(z, w)
-    }
+    equal((x, y, z), (u, v, w)) => first.equal(x, u) && second.equal(y, v) && third.equal(z, w)
 }
 
 impl<A, B, C, D> Equal<(A, B, C, D)> requires { first: Equal<A>, second: Equal<B>, third: Equal<C>, fourth: Equal<D> } {
-    equal(a, b) => match (a, b) {
-        ((x, y, z, w), (r, s, t, u)) => first.equal(x, r) && second.equal(y, s) && third.equal(z, t) && fourth.equal(w, u)
-    }
+    equal((x, y, z, w), (r, s, t, u)) => first.equal(x, r) && second.equal(y, s) && third.equal(z, t) && fourth.equal(w, u)
 }
 
 impl Equal<{}> {

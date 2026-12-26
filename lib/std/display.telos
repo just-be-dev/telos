@@ -43,35 +43,29 @@ impl<T> Display<List<T>> requires item: Display<T> {
 }
 
 impl<A, B> Display<(A, B)> requires { first: Display<A>, second: Display<B> } {
-    display(pair) => match pair {
-        (x, y) => {
-            let a = first.display(x)
-            let b = second.display(y)
-            "({a}, {b})"
-        }
+    display((x, y)) => {
+        let a = first.display(x)
+        let b = second.display(y)
+        "({a}, {b})"
     }
 }
 
 impl<A, B, C> Display<(A, B, C)> requires { first: Display<A>, second: Display<B>, third: Display<C> } {
-    display(triple) => match triple {
-        (x, y, z) => {
-            let a = first.display(x)
-            let b = second.display(y)
-            let c = third.display(z)
-            "({a}, {b}, {c})"
-        }
+    display((x, y, z)) => {
+        let a = first.display(x)
+        let b = second.display(y)
+        let c = third.display(z)
+        "({a}, {b}, {c})"
     }
 }
 
 impl<A, B, C, D> Display<(A, B, C, D)> requires { first: Display<A>, second: Display<B>, third: Display<C>, fourth: Display<D> } {
-    display(value) => match value {
-        (x, y, z, w) => {
-            let a = first.display(x)
-            let b = second.display(y)
-            let c = third.display(z)
-            let d = fourth.display(w)
-            "({a}, {b}, {c}, {d})"
-        }
+    display((x, y, z, w)) => {
+        let a = first.display(x)
+        let b = second.display(y)
+        let c = third.display(z)
+        let d = fourth.display(w)
+        "({a}, {b}, {c}, {d})"
     }
 }
 
