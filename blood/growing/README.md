@@ -15,7 +15,7 @@ what it means when every list is copied. They run with the rest of `blood test`,
    that the value refers to is such an object. Writing past the room would break the row, since the next object's header would be gone.
 3. **The cost.** Adding 20,000 items one by one to a binding, a record's field, a closure's binding and a list in a list takes at most 20 words
    of heap for each. Copying would take 10,000. A collection keeps half of the room, so growing through many of them stays as cheap, and lists
-   that are let go don't pile up.
+   that are let go don't pile up. Neither a call that is over nor a task that waited keeps one alive.
 4. **The limit.** A list never gets room past the run's `max_list_items`, so taking the room can't get around the limit.
 
 Every fourth program also runs in machine code with a pause every 5 steps, in the interpreter with a pause and a collection after every step, and written so
