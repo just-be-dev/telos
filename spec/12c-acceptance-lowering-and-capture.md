@@ -4,30 +4,11 @@
 
 ### 12.4 Continuation IR and handler control examples
 
-The non-tail handler resumes the body with `10` and adds one to the resumed answer (§7).
-
-```telos
-effect Choose =
-    | Value -> Int
-
-impl AddOne for Choose {
-    Value, resume => {
-        let answer = resume(10)
-        answer + 1
-    }
-}
-
-fn main() -> Int {
-    (Choose.Value * 2) given AddOne
-}
-```
-
 | Scenario | Expected outcome |
 | --- | --- |
 | Visit a loop continuation repeatedly | Accept matching block arguments. No affine handle is consumed by the back edge itself. |
 | Store a static destination in an ordinary record | Reject. A label is not a value. |
-| Run the non-tail handler above | The resumed body yields `20` to the clause and the complete expression yields `21`. A result of `20` skipped the rest of the clause. |
-| Replace the body with `(Choose.Value) + (Choose.Value)` | Reinstall the handler after each resume. Two distinct captures yield `22` after both clauses add one. |
+| Evaluate `Counter.Next + Counter.Next` with `AddOne` of §7 | Reinstall the handler after each resume. Two distinct captures yield `22` after both clauses add one. |
 | Discard a continuation that owns an open resource | Run its cleanup once before the discard destination, even when cleanup suspends. |
 | Merge a consumed path and a live path, then resume unconditionally | Reject the use after a possible move. |
 | Lower `let r = (require_user(id))` using split result edges | Both branches preserve the original first-class result. |

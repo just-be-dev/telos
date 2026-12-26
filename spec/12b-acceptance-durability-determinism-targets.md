@@ -19,7 +19,7 @@
 
 ### 12.2 Determinism and collection acceptance examples
 
-Run the same artifact and inputs with ample memory, once collecting at every safe point and once deferring collection. Compare logical traces, including external request order and cleanup. These are specification tests for a future runtime.
+Run the same artifact and inputs with ample memory, once collecting at every safe point and once deferring collection. Compare logical traces, including external request order and cleanup.
 
 | Scenario | Expected outcome |
 | --- | --- |

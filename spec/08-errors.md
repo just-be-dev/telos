@@ -193,7 +193,7 @@ The `NotFound` arm exits `display_name`. The last arm re-raises the original `Un
 
 Omit an arm for a case that has no values. `Ok(value) => value` alone covers `Result<A, Never>`, and the `Err` arms alone cover `Result<Never, E>`.
 
-**Core. Capturing blocks.** A block that is the whole content of grouping parentheses, `({ ... })`, is a local failure boundary. It evaluates the block immediately and once, and yields a result. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Normal completion becomes `Ok`. Use it to recover from a sequence.
+**Core. Capturing blocks.** A block that is the whole content of grouping parentheses, `({ ... })`, is a local failure boundary. It evaluates the block immediately and once, and yields a result. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Normal completion becomes `Ok`. Use it to recover from a sequence. Use a nested function when the sequence is delayed or repeated.
 
 ```telos
 let label = match ({
@@ -244,8 +244,6 @@ fn translated(id: Int) -> Result<User, NotFound | ServiceUnavailable> requires U
 }
 ```
 
-Bare `err` and postfix `!` preserve an occurrence. `NotFound(id)` creates a new one.
-
 **Proposed cause syntax.** Write `NewError(args) caused_by err` (or `ServiceUnavailable caused_by err` for a nullary error). This is a single error construction. Attach the bound occurrence on the right as a diagnostic cause without raising it. The construction raises only the fresh replacement, or captures it in `Err(ServiceUnavailable caused_by err)`. Only the replacement enters the error set. Captured outcomes and causes obey lifetime and sharing checks. Trace collection is host-configurable. Inspection of origin, trace and occurrence identity requires a diagnostic capability to preserve purity.
 
 **Core.** Named error unions are transparent aliases. Expand a named set with `..Name` in a union. Repeated identities merge. The alias cannot be constructed or matched as an additional error. A `|` before the first member is allowed and changes nothing. Expansion adds no wrapper and preserves occurrence identity on forwarding. Grouped declarations introduce individual nominal identities and a union of those identities.
@@ -261,29 +259,6 @@ error FileError {
 ```
 
 Recovering `FileNotFound` exhaustively from `FileError` leaves `PermissionDenied`.
-
-### 8.6 Capturing several operations
-
-Use a capturing block (§8.4) to retain the outcome of a sequence that runs now.
-
-```telos
-let outcome = ({
-    let user = require_user(id)!
-    user.name
-})
-```
-
-`outcome` has type `Result<String, NotFound | Unavailable>`. Use a nested function when the sequence is delayed or repeated.
-
-```telos
-let load_name = fn {
-    let user = require_user(id)!
-    user.name
-}
-let outcome = load_name()
-```
-
-Its execution boundary also reifies failures, but only if its body can fail. It also receives any `return` or `?` in its body and hides enclosing loops. This requires no additional library combinator.
 
 
 <!-- spec-nav:start -->

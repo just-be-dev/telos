@@ -70,8 +70,6 @@ An explicit identity requirement always follows its reference. Canonical resolut
 
 At a call, resolve each required implicit implementation parameter in the calling context. Within the callee, use those supplied implementations for its incoming requirements. An operation already resolved to a canonical implementation in the callee stays fixed: no `given` around the call changes it. The main file can choose another implementation for the whole program (§5.6.3). Explicitly captured instances retain their original identity (§6.4). A nested function has its own inferred or declared parameters. Merely constructing a function or operation description does not invoke it.
 
-Constructing `Effect<Storage>.Read("name")` leaves its requirement unresolved even if a canonical implementation is available. Resolve the slot only when the request executes (§6.1.3).
-
 **Stored callables.** A function value keeps the typed keys of its invocation requirements when returned, assigned to a cell, or stored in a record, collection or variant. When the destination declares a callable contract, match the producer's requirements by key, independent of slot order. A producer may use a subset of the declared requirements. Substitute type arguments in the keys along with the parameters and result. Storing the callable does not select an implementation for an incoming requirement.
 
 ```telos
@@ -106,20 +104,20 @@ Check the body once. Each operation selects its slot by key, independently of re
 
 Substitute the caller's types before merging equal keys. A call to `pair(1, "a")` needs both `Display<Int>` and `Display<String>`. A call to `pair(1, 2)` needs one `Display<Int>`. Supply that same evidence to both body slots, preserving the installation's identity and state. Unify the determined arguments of equal keys and reject a conflict. Repeating a requirement cannot request two independent installations of the same key.
 
-The same rule gives traversal of a `std/iterate.zip` view its requirements `Iterate<A> | Iterate<B>`. When the sources have the same type, each still receives its own `Start` call and traversal state.
+The same rule gives traversal of a `std/iterate.zip` view its requirements `{ Iterate<A>, Iterate<B> }`. When the sources have the same type, each still receives its own `Start` call and traversal state.
 
 #### 5.6.2 Conditional implementations
 
 ```telos
 impl<T> Display<List<T>> requires Display<T> {
     Show(items) => {
-        let parts = List.traverse(items, Display.Show)
-        "[" + String.join(parts, ", ") + "]"
+        let parts = String.join(List.map(items, Display.Show), ", ")
+        "[{parts}]"
     }
 }
 ```
 
-**Core.** The header declares what the implementation needs. Its methods receive those prerequisites. For `render([10, 11])`, the compiler first resolves `Display<List<Int>>`. The list implementation needs `Display<Int>`. Inside `Hexadecimal(fn { ... })` this yields `"[0xA, 0xB]"`. An installation for the entire list takes precedence before any element prerequisite is sought.
+**Core.** The header declares what the implementation needs. Its methods receive those prerequisites. For `render([10, 11])`, the compiler first resolves `Display<List<Int>>`. The list implementation needs `Display<Int>`. With `given Hexadecimal` this yields `"[0xA, 0xB]"`. An installation for the entire list takes precedence before any element prerequisite is sought.
 
 A canonical implementation has no constructor arguments, installation state, fresh identity, prompt or resumption of its own. Its methods are ordinary functions checked against the operation signatures and declared prerequisites. They may invoke dependencies that suspend or transfer control. Constructing evidence runs no user initialization code. Its dependencies retain their own lifetimes, effects and sharing restrictions.
 

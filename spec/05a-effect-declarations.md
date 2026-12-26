@@ -251,7 +251,7 @@ Evaluate `e` once, then `i` once. If `0 <= i < length`, yield the element at `i`
 
 `List.get(list, index)` evaluates its arguments in order. It yields `Some(element)` for an index in range and `None` for any other `Int`, including negative indices. It never reports a defect.
 
-**Syntax.** `[index]` is a postfix operator like a call's `(`. It applies only when the `[` is on the same line as the end of its operand. A `[` that starts a line begins a list literal. Line breaks are allowed between the brackets. The brackets hold exactly one expression. Reject `grid[r, c]` and suggest `grid[r][c]`. Postfix operators apply left to right, so `load()![0].name`, `handlers[i](x)`, `rows[r][c]`, `xs[i]!` and `xs[i]?` each act on the result to their left. Prefix `-` binds less tightly: `-xs[0]` is `-(xs[0])`.
+**Syntax.** `[index]` is a postfix operator like a call's `(`. It applies only when the `[` is on the same line as the end of its operand. A `[` that starts a line begins a list literal, and so does one after an operator, as in `a * [1]`. Line breaks are allowed between the brackets. The brackets hold exactly one expression. Reject `grid[r, c]` and suggest `grid[r][c]`. Postfix operators apply left to right, so `load()![0].name`, `handlers[i](x)`, `rows[r][c]`, `xs[i]!` and `xs[i]?` each act on the result to their left. Prefix `-` binds less tightly: `-xs[0]` is `-(xs[0])`.
 
 There is no optional indexing. Reject `?` immediately followed by `[`, because `xs?[i]` would read like `xs?.f` (§2.3.1) yet propagate absence. Write `(xs?)[i]` to propagate, or use `List.get` or a `match`.
 
@@ -269,7 +269,7 @@ selector   = "." identifier | "[" expression "]"
 
 If phase 1 or 2 transfers control, no commit happens. If an index is out of range at commit, report a defect at that selector's `[` and leave `root` unchanged.
 
-**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone, as for writes through captured cells in a machine Clause(§6.5).
+**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone, as for writes through captured cells in a machine clause (§6.5).
 
 Because the commit reads `root` after the operands, a write to the same location made while evaluating them is not lost. Bounds are checked against the list actually being updated. In the following example `mark` appends to `order` and returns its argument.
 
@@ -311,15 +311,6 @@ fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
 
 **Failure.** An index out of range, in a read or at a commit, and a negative count are defects. They signal a program error, as a zero divisor does. They are not expected errors (§8.1). They add nothing to error sets or result types, and no `match` or capturing block (§8.4) can recover them. A defect runs the applicable cleanup and ends the run with a runtime failure at its location. It is deterministic, so replay reproduces it (§2.4, §10.1). Indexing adds no journal records. A program that cannot rule out a bad index uses `List.get`. An implementation must not clamp or wrap an index, return a default element or expose a host exception. A checker need not prove indices in range. It must not reject a program because a constant index is out of range, so all implementations report the same runtime defect.
 
-**Compatibility.** Each form is new syntax or a new prelude member. A `[` directly after a complete operand on the same line was a syntax error, so no valid program changes meaning. A `[` after an operator, as in `a * [1]`, still begins a list literal. A `[` that starts a line still begins a list literal, so the following lines stay two statements:
-
-```telos
-let xs = load()
-[1, 2]
-```
-
-Multi-line list literals are unaffected. A program that declares its own `List` keeps its meaning.
-
 **Proposed diagnostics.**
 
 | Situation | Phase and location | Message names |
@@ -332,7 +323,7 @@ Multi-line list literals are unaffected. A program that declares its own `List` 
 | Index out of range | Runtime defect, at the `[` | The index and the list length |
 | Negative count in `List.filled` | Runtime defect, at the call's `(` | The count |
 
-**Deferred.** Compound assignment to a place such as `xs[i] += 1` or `a.x += 1` (compound assignment applies to variables only, §5.1), optional indexing, indexing from the end, slices and ranges, `List.length` and other collection functions, indexing strings, and user-defined indexing.
+**Deferred.** Compound assignment to a place such as `xs[i] += 1` or `a.x += 1` (compound assignment applies to variables only, §5.1), optional indexing, indexing from the end, slices and ranges, other collection functions, indexing strings, and user-defined indexing.
 
 ### 5.4 Observational purity
 
@@ -409,8 +400,6 @@ let b = adder(2)
 Both closures have empty tracked capture sets. They share code and differ in immutable environment. A cache keyed only by code and explicit arguments would conflate `a(10)` and `b(10)`. A remote executor likewise needs the ordinary captured data. Use separate caches per closure or include all behavior-relevant immutable environment data with code version and arguments. Skip caching when equality or encoding is unknown.
 
 Replay eligibility follows from deterministic reconstruction and the host's operation recovery contracts (§10.2). A direct snapshot separately requires encodable live values, compatible code, recoverable pending operations and preservation of owned scopes and cleanup (§10.5). An intermediate value reconstructed by replay need not have a snapshot codec. Remote execution additionally requires portable code and environment data, safe transfer and authorization at the destination. None of these follows from purity alone.
-
-**Experiment.** The companion `capture_model.py` checks supplied summaries. In a bounded grid of 36 profiles, three binary judgments realize all eight combinations: empty residual effects, empty tracked closure captures and safe repeated invocation in a child. The grid varies the closure environment, a default requirement, its supplied implementation and the argument. This tests independence in the model. The model assumes supplied summaries and does not infer them from source. Its snapshot and cache checks are conservative probes, not production permissions.
 
 
 <!-- spec-nav:start -->

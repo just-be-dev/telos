@@ -52,8 +52,6 @@ fn roll_pair() -> (Int, Int) requires Logger {
 
 The example assumes total helper functions `next_random` and `scale`. The generator algorithm is unspecified. `roll_pair` still requires `Logger`.
 
-A configured implementation can be named and reused. For example, `let rng = SeededRandom(42)` followed by `roll() given rng` supplies `Random` and leaves `Logger` outstanding. Each separate installation initializes fresh state.
-
 ### 6.1 Installation and lookup
 
 **Core.** An effect defines an interface and a default name for requesting its operations. Supplying an `Impl` creates a fresh installation. Supplying a live reference reuses the selected installation. Both establish a default for the visible interface and its projections in the handled expression (§3.4).
@@ -194,7 +192,7 @@ fn invalid_reader() {
 
 The first definition preserves the input dependency. Reject the second because its result would outlive `store`. Apply the same check to error payloads, nested values, retained callbacks and writes into longer-lived cells.
 
-**Experiment.** The companion `scoped_factories.py` exercises 13 scenarios using closures and operation tables. It models scope checks dynamically on a synchronous prompt machine. The language requires static escape checking. General higher-rank inference and transferring resource scopes are deferred.
+The language requires static escape checking. General higher-rank inference and transferring resource scopes are deferred.
 
 #### 6.1.5 Implementation expressions
 
@@ -240,19 +238,7 @@ Only the selected branch is evaluated. To join installer values, check that they
 
 #### 6.1.6 Inline installation
 
-**Core.** A local implementation binding can supply an implicit parameter directly.
-
-```telos
-let log = impl Logger {
-    Info(message) => Console.Print(message)
-}
-
-Logger.Info("ready") given log
-```
-
-A factory can compute the right operand, as in `app() given make_logger(debug)`. Calling the factory produces the implementation value. The `given` expression installs it.
-
-At module declaration position, `impl Logger { ... }` instead declares a canonical implementation under §5.6. The initializer in a module-level `let install = impl Logger { ... }` remains an expression. It creates no canonical entry. A local implementation expression has no effect on resolution until invoked.
+**Core.** At module declaration position, `impl Logger { ... }` declares a canonical implementation under §5.6. The initializer in a module-level `let install = impl Logger { ... }` remains an expression. It creates no canonical entry. A local implementation expression has no effect on resolution until invoked.
 
 #### 6.1.7 Parameterized implementation expressions
 

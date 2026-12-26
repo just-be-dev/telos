@@ -85,7 +85,6 @@ chapter file and every `##` and `###` heading.
     - [8.3 Function and callback boundaries](08-errors.md#83-function-and-callback-boundaries)
     - [8.4 Recovery](08-errors.md#84-recovery)
     - [8.5 Reification, forwarding and diagnostics](08-errors.md#85-reification-forwarding-and-diagnostics)
-    - [8.6 Capturing several operations](08-errors.md#86-capturing-several-operations)
 - [`09-concurrency.md`](09-concurrency.md): 9. Structured concurrency and cleanup
   - [9. Structured concurrency and cleanup](09-concurrency.md#9-structured-concurrency-and-cleanup)
     - [9.1 Expected child failures](09-concurrency.md#91-expected-child-failures)
