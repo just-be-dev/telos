@@ -38,7 +38,7 @@ fn as_calls(text: str) -> Script {
 
 fn script(text: str) -> Script { Script.of_text("game", text) catch { e => {
     dbg(e.message())
-    Script { shapes: [], functions: [], others: [], machine: rt.Machine.new(), linked: modules.Linked { program: ast.Program { decls: [] }, sources: core.SourceMap.new(), modules: [], declarations: [], ids: [] }, layouts: [] }
+    Script { shapes: [], functions: [], others: [], operations: [], machine: rt.Machine.new(), linked: modules.Linked { program: ast.Program { decls: [] }, sources: core.SourceMap.new(), modules: [], declarations: [], ids: [] }, layouts: [] }
 } } }
 
 fn index(s: Script, name: str) -> u64 { s.function(name) ?? s.functions.len() }
@@ -103,6 +103,32 @@ test "a new row" {
     assert t.len == 1 && t.columns[0].get(0) == Value.Float(4.0)
 }
 
+test "many new rows" {
+    let text = "type A = { x: Float, n: Int, t: Bool }\ntype B = { y: Float }\npub fn a(x: Float, n: Int, t: Bool) -> (A, B) { ({ x: 6.0 / x, n: n * n, t: t == false }, { y: 2.0 }) }"
+    let given: Vec<Value> = []
+    for i in 0..700 {
+        given.push(.Float(i.to_f64() + 1.0))
+        given.push(.Int(i.to_i64()))
+        given.push(.Bool(i % 3 == 0))
+    }
+    let (fast, slow) = (script(text), as_calls(text))
+    assert fast.functions[0].calls == ""
+    provide { rt.Code.None } {
+        let a = fast.make_each(0, given, 700)?
+        assert same(a, slow.make_each(0, given, 700)?) && a.len == 700
+        let t = fast.table(["B", "A"])
+        t.append(a)
+        t.append(a)
+        assert t.len == 1400 && t.columns[0].get(1000) == Value.Float(2.0) && t.columns[2].get(702) == .Int(4) && t.columns[1].get(702) == .Float(2.0)
+        assert a.columns[0].floats[2] == 2.0 && a.columns[1].ints[699] == 699 * 699 && a.columns[2].get(3) == Value.Bool(false) && a.columns[3].floats[650] == 2.0
+        assert fast.make_each(0, [], 0)?.len == 0
+        given[600 * 3] = .Float(0.0)
+        assert (try fast.make_each(0, given, 700)) is .Err(e) && e.row == 600 && e.why.contains("Division by zero")
+        assert (try slow.make_each(0, given, 700)) is .Err(e) && e.row == 600 && e.why.contains("Division by zero")
+        assert (try fast.make_each(0, given, 699)) is .Err(e) && e.why == "it takes 3 arguments"
+    }
+}
+
 test "a failure changes nothing" {
     let s = script(GAME)
     let t = counted(s, ["Health"], 700)
@@ -138,6 +164,86 @@ test "a rule that takes too much memory" {
     assert t.columns[0].ints[1] == 5
 }
 
+const ASKING: str = "type A = { x: Float, n: Int }
+type B = { t: Bool }
+effect World = Spark(x: Float, n: Int, t: Bool) -> () | Gone -> ()
+
+fn positive(x: Float) -> Bool requires World {
+    World.Spark(x, 0, true)
+    x > 0.0
+}
+
+pub fn f(a: A, b: B) -> () requires World {
+    match {
+        a.n > 3 && positive(a.x) => World.Gone
+        b.t => {
+            World.Spark(a.x, a.n, b.t)
+            World.Gone
+        }
+        _ => ()
+    }
+}
+
+pub fn near(a: A, other: { it: A, b: B }, k: Float) -> A requires World {
+    other.b.t ? World.Spark(other.it.x, other.it.n, false)
+    { ..a, x: a.x + other.it.x * k }
+}
+"
+
+/// What a run asked for, as text.
+fn wishes(s: Script, a: Asked) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in a.requests {
+        let text = "${r.row} ${s.operations[r.operation].name}"
+        for v in a.arguments(r) { text.push(match v { .Float(x) => " ${x.to_bits()}", .Int(n) => " $n", .Bool(b) => " $b" }) }
+        out.push(move text)
+    }
+    out
+}
+
+test "a function that asks for something" {
+    let s = script(ASKING)
+    assert [o.name.clone() for o in s.operations] == ["Spark", "Gone"] && s.operations[0].params == [("x", Kind.Float), ("n", .Int), ("t", .Bool)]
+    let f = index(s, "f")
+    assert s.functions[f].calls == "" && s.functions[f].asks == ["World"] && s.functions[f].gives.is_empty()
+    let t = s.table(["A", "B"])
+    for row in 0..600 {
+        t.columns[0].push(.Float(if row == 5 { 1.0 } else { 0.0 }))
+        t.columns[1].push(.Int(if row == 5 || row == 7 { 4 } else { 0 }))
+        t.columns[2].push(.Bool(row == 7 || row == 599))
+    }
+    t.len = 600
+    provide { rt.Code.None } {
+        let one = 1.0f64.to_bits()
+        let w = s.compute(f, mut t, [])?
+        assert wishes(s, w.asked) == ["5 Spark $one 0 true", "5 Gone", "7 Spark 0 0 true", "7 Spark 0 4 true", "7 Gone", "599 Spark 0 0 true", "599 Gone"]
+        // Nothing would do what it asks for.
+        assert (try s.run(f, mut t, [])) is .Err(e) && e.why == "it asks its host for something"
+    }
+}
+
+test "records in a record" {
+    let s = script(ASKING)
+    let f = index(s, "near")
+    assert s.functions[f].takes() == ["A", "near.other"] && s.functions[f].calls == ""
+    assert s.functions[f].params[1].takes is .Records { shape: "near.other", of } && of == [("it", "A"), ("b", "B")]
+    let t = counted(s, ["A", "near.other"], 300)
+    assert [c.field.clone() for c in t.columns] == ["x", "n", "it.x", "it.n", "b.t"]
+    provide { rt.Code.None } {
+        let w = s.compute(f, mut t, [.Float(2.0)])?
+        assert w.asked.requests.len() == 150 && w.asked.requests[1].row == 2 && w.asked.arguments(w.asked.requests[1])[1] == Value.Int(5)
+        t.keep(move w)
+        assert t.columns[0].floats[10] == 10.0 + 12.0 * 2.0
+    }
+}
+
+test "a rule that never stops asking" {
+    let s = script("type A = { n: Int }\neffect World = Gone -> ()\npub fn f(a: A) -> () requires World { while true { World.Gone }\n() }")
+    let t = counted(s, ["A"], 1)
+    let e = provide { rt.Code.None } { try s.compute(0, mut t, []) }
+    assert e is .Err(x) && x.why == "it asked for more than 10000 things"
+}
+
 /// Why `body` runs as calls. It has to run either way.
 fn slow(body: str) -> str {
     let text = "import std/int\ntype A = { x: Float, n: Int, t: Bool }\nfn half(x: Float) -> Float? { match { x > 0.0 => Some(x)\n_ => None } }\nfn down(n: Int) -> Int { match { n > 0 => down(n - 1)\n_ => 0 } }\npub fn f(a: A) -> A { $body }"
@@ -159,10 +265,11 @@ test "what stays a call" {
 }
 
 test "what can't run on rows" {
-    let s = script("effect Log = Note(n: Int) -> ()\ntype A = { n: Int }\ntype B = { name: String }\nfn one(a: A, b: A) -> A { a }\nfn two(a: A) -> A requires Log { Log.Note(1)\na }\nfn three(b: B) -> B { b }\nfn four(a: A) -> Int { a.n }\nfn five(a: A) { a }")
+    let s = script("effect Log = Note(n: Int) -> Int\ntype A = { n: Int }\ntype B = { name: String }\nfn one(a: A, b: A) -> A { a }\nfn two(a: A) -> A requires Log { { n: Log.Note(1) } }\nfn three(b: B) -> B { b }\nfn four(a: A) -> Int { a.n }\nfn five(a: A) { a }\neffect Say = Text(s: String) -> ()\nfn six(a: A) -> () requires Say { Say.Text(\"a\") }")
     assert [x.why.clone() for x in s.others] == [
-        "it takes A twice, and a row has one", "it needs Log", "`b` is B, which isn't a record of Float, Int and Bool"
-        "its result is Int, which isn't a record of Float, Int and Bool", "its result type isn't written",
+        "it takes A twice, and a row has one", "it needs Log, and Note has an answer", "`b` is B, which isn't a record of Float, Int and Bool"
+        "its result is Int, which isn't a record of Float, Int and Bool", "its result type isn't written"
+        "it needs Say, and Text takes String, which isn't Float, Int or Bool"
     ]
 }
 
@@ -230,6 +337,15 @@ fn step(n: Int, by: Int) -> Int {
     }
 }
 fn turn(s: Spot) -> Spot { { x: 0.0 - s.y, y: s.x } }
+effect World = Spark(x: Float, n: Int, t: Bool) -> () | Gone -> ()
+fn positive(x: Float) -> Bool requires World {
+    World.Spark(x, 1, x > 2.0)
+    match {
+        x > 3.0 => World.Gone
+        _ => ()
+    }
+    x > 0.0
+}
 "
 
 fn float_text(mut r: std.rand.Rng, depth: u64) -> str {
@@ -276,21 +392,34 @@ fn bool_text(mut r: std.rand.Rng, depth: u64) -> str {
     }
 }
 
-fn function_text(mut r: std.rand.Rng) -> str {
+/// Something to ask for, or nothing.
+fn ask_text(mut r: std.rand.Rng, asks: bool, depth: u64) -> str {
+    if !asks { return "" }
+    match r.below(5) {
+        0 => "World.Gone\n"
+        1 => "World.Spark(${float_text(mut r, 1)}, ${int_text(mut r, 1)}, ${bool_text(mut r, 1)})\n"
+        2 => "${bool_text(mut r, 0)} ${["&&", "||"][r.below(2)]} positive(${float_text(mut r, 1)}) ? { World.Gone }\n"
+        3 if depth > 0 => "match {\n${bool_text(mut r, 1)} => { ${ask_text(mut r, asks, depth - 1)}() }\npositive(s.a) => { ${ask_text(mut r, asks, depth - 1)}() }\n_ => { ${ask_text(mut r, asks, depth - 1)}() }\n}\n"
+        _ => ""
+    }
+}
+
+fn function_text(mut r: std.rand.Rng, asks: bool) -> str {
     let d = 1 + r.below(3)
-    "pub fn f(s: Box, o: Other, k: Float, m: Int) -> (Box, Other) {
+    "pub fn f(s: Box, o: Other, k: Float, m: Int) -> (Box, Other)${if asks { " requires World" } else { "" }} {
     mut u = k
     mut w = 2
     u = ${float_text(mut r, 1)}
     match {
-        ${bool_text(mut r, d)} => { u = ${float_text(mut r, d)}
+        ${bool_text(mut r, d)} => { ${ask_text(mut r, asks, 2)}u = ${float_text(mut r, d)}
         w = ${int_text(mut r, d)} }
         ${bool_text(mut r, 1)} => { w = ${int_text(mut r, 1)} }
-        _ => { u = k }
+        _ => { ${ask_text(mut r, asks, 2)}u = k }
     }
     let { x, n } = o
     mut at = turn(s.at)
     at.x = ${float_text(mut r, d)}
+    ${ask_text(mut r, asks, 2)}
     ({ ..s, a: ${float_text(mut r, d)}, i: ${int_text(mut r, d)}, t: ${bool_text(mut r, d)}, at }, { x: u + x, n: ${int_text(mut r, d)} + n })
 }"
 }
@@ -313,8 +442,9 @@ test "drawn functions" (seed: u64) {
     let r = std.rand.seeded(seed)
     let ended: u64 = 0
     let failed: u64 = 0
-    for _ in 0..120 {
-        let text = "$TYPES${function_text(mut r)}"
+    let asked: u64 = 0
+    for turn in 0..120 {
+        let text = "$TYPES${function_text(mut r, turn % 2 == 1)}"
         let fast = script(text)
         let f = index(fast, "f")
         if f == fast.functions.len() || fast.functions[f].calls != "" {
@@ -328,12 +458,17 @@ test "drawn functions" (seed: u64) {
         let b = fast.table(["Box", "Other"])
         for row in 0..len { b.push_from(a, row) }
         let arguments: [Value; 2] = [.Float(r.range_f64(-3.0, 3.0)), .Int(r.range_i64(-4, 4))]
-        let x = provide { rt.Code.None } { try fast.run(f, mut a, arguments) }
-        let y = provide { rt.Code.None } { try slow.run(index(slow, "f"), mut b, arguments) }
-        let agree = match (x, y) {
-            (.Ok(_), .Ok(_)) => {
+        let x = provide { rt.Code.None } { try fast.compute(f, mut a, arguments) }
+        let y = provide { rt.Code.None } { try slow.compute(index(slow, "f"), mut b, arguments) }
+        let failures = [if x is .Err(e) { e.message() } else { "" }, if y is .Err(e) { e.message() } else { "" }]
+        let agree = match move (x, y) {
+            (.Ok(p), .Ok(q)) => {
                 ended += 1
-                true
+                asked += p.asked.requests.len()
+                let alike = wishes(fast, p.asked) == wishes(slow, q.asked)
+                a.keep(move p)
+                b.keep(move q)
+                alike
             }
             (.Err(p), .Err(q)) => {
                 failed += 1
@@ -343,12 +478,12 @@ test "drawn functions" (seed: u64) {
         }
         if !agree || !same(a, b) {
             dbg(text)
-            if x is .Err(e) { dbg(e.message()) }
-            if y is .Err(e) { dbg(e.message()) }
+            dbg(failures[0].clone())
+            dbg(failures[1].clone())
             assert false
         }
     }
-    assert ended >= 10 && failed >= 10
+    assert ended >= 10 && failed >= 10 && asked > 1000
 }
 
 /// Every function of std/float, on whole and broken numbers, and large ones.

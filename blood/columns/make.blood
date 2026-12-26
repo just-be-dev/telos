@@ -1,6 +1,6 @@
 /// A pure Telos function as instructions over columns.
 ///
-/// Every branch of a `match` is computed, and `PICK` then takes the values of the one that applies: nothing here has an effect, and what
+/// Every branch of a `match` is computed, and `PICK` then takes the values of the one that applies: what one asks for is noted only where it applies, and what
 /// fails is only a suspicion (steps.blood). What isn't covered, such as a loop, a list or a text, is refused, and its rows are calls.
 namespace columns
 
@@ -42,7 +42,12 @@ struct Kernel {
     reads: Vec<(str, str)>
     /// The columns written, each with its register. One that the function leaves alone isn't here.
     outs: Vec<(str, str, bool, u32)>
+    /// Where the function asks its host for something, in the order in which it gets there.
+    asks: Vec<Ask>
 }
+
+/// A place that asks for `operation`, in the rows where `when` is true.
+struct Ask { operation: u64, when: Option<u32>, values: Vec<(Kind, u32)> }
 
 /// More would not be worth it, and a function that calls others many times over could be any size.
 const MOST: u64 = 4000
@@ -66,6 +71,10 @@ struct Maker {
     depth: u64 = 0
     /// Where the checker completes a tail with `Some` or `Ok`.
     completed: Set<core.Span>
+    operations: Vec<Operation>
+    asks: Vec<Ask> = []
+    /// What is so where the maker is now: each of these is true, or false.
+    when: Vec<(u32, bool)> = []
 }
 
 fn copied(v: Val) -> Val {
@@ -135,6 +144,31 @@ fn Maker.lookup(k: Maker, name: str) -> Option<u64> {
         if k.env[i].0 == name { return .Some(i) }
     }
     .None
+}
+
+/// Make `e` for the rows where `c` is as `so` says.
+fn expr_when(p: ir.CheckedProgram, mut k: Maker, c: u32, so: bool, e: ast.Expr) -> Val fails { No } {
+    k.when.push((c, so))
+    let v = expr(p, mut k, e)?
+    k.when.truncate(k.when.len() - 1)
+    v
+}
+
+/// The operation `owner.name`, unless a variable has the owner's name.
+fn asked(k: Maker, owner: ast.Expr, name: str) -> Option<u64> {
+    let .Var(e) = owner.kind else { return .None }
+    if k.lookup(e).is_some() { return .None }
+    k.operations.find_index({ o => o.effect == e && o.name == name })
+}
+
+fn Maker.ask(mut k: Maker, operation: u64, move values: Vec<(Kind, u32)>) -> Val fails { No } {
+    let when: Option<u32> = .None
+    for i in 0..k.when.len() {
+        let (c, so) = k.when[i]
+        when = both(mut k, when, .Some(if so { c } else { k.emit(NOT, .Bool, c, 0, 0)? }))?
+    }
+    k.asks.push(Ask { operation, when, values: move values })
+    .Nothing
 }
 
 fn function_at(p: ast.Program, name: str) -> Option<u64> { p.decls.find_index({ d => d is .Fn(f) && f.name.name == name }) }
@@ -263,17 +297,19 @@ fn arms(p: ir.CheckedProgram, mut k: Maker, m: ast.Match, i: u64, v: Val) -> Val
     let mark = k.env.len()
     let fits = matched(p, mut k, m.arms[i].pattern, v)?
     if m.arms[i].guard is .Some(g) {
-        let c = number(expr(p, mut k, g)?)?
+        let c = number(if fits is .Some(f) { expr_when(p, mut k, f, true, g)? } else { expr(p, mut k, g)? })?
         fits = both(mut k, fits, .Some(c))?
     }
     // The checker has seen that the arms leave nothing out, so the last one applies.
     if fits is .Some(c) && i + 1 < m.arms.len() {
         let before = copied_env(k.env)
-        let a = expr(p, mut k, m.arms[i].body)?
+        let a = expr_when(p, mut k, c, true, m.arms[i].body)?
         k.env.truncate(mark)
         before.truncate(mark)
         let there = std.mem.replace(mut k.env, move before)
+        k.when.push((c, false))
         let b = arms(p, mut k, m, i + 1, v)?
+        k.when.truncate(k.when.len() - 1)
         k.join(c, there)?
         return k.pick(c, a, b)?
     }
@@ -285,13 +321,17 @@ fn arms(p: ir.CheckedProgram, mut k: Maker, m: ast.Match, i: u64, v: Val) -> Val
 fn branch(p: ir.CheckedProgram, mut k: Maker, i: ast.If) -> Val fails { No } {
     let c = number(expr(p, mut k, i.cond)?)?
     let before = copied_env(k.env)
+    k.when.push((c, true))
     let a = block(p, mut k, i.then)?
+    k.when.truncate(k.when.len() - 1)
     let there = std.mem.replace(mut k.env, move before)
+    k.when.push((c, false))
     let b: Val = match i.otherwise {
         .Some(.Block(x)) => block(p, mut k, x)?
         .Some(.If(x)) => branch(p, mut k, x.view())?
         .None => .Nothing
     }
+    k.when.truncate(k.when.len() - 1)
     k.join(c, there)?
     if i.otherwise.is_none() {
         if a is .Nothing { return .Nothing }
@@ -302,7 +342,8 @@ fn branch(p: ir.CheckedProgram, mut k: Maker, i: ast.If) -> Val fails { No } {
 
 fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr) -> u32 fails { No } {
     let a = number(expr(p, mut k, left)?)?
-    let b = number(expr(p, mut k, right)?)?
+    // What the right side of `&&` and `||` asks for, it asks only if it's needed.
+    let b = number(if op is .And || op is .Or { expr_when(p, mut k, a, op is .And, right)? } else { expr(p, mut k, right)? })?
     let kind = k.kinds[a.to_u64()]
     match op {
         .Add => k.emit(ADD, kind, a, b, 0)?
@@ -355,6 +396,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             .Number(binary(p, mut k, op, left.view(), right.view())?)
         }
         .Member { object, name } => {
+            if asked(k, object.view(), name.name) is .Some(o) && k.operations[o].params.is_empty() { return k.ask(o, [])? }
             if expr(p, mut k, object.view())? is .Record(fs) { for f in fs { if f.0 == name.name { return copied(f.1) } } }
             fail no("it uses `.${name.name}` of something that isn't a record")
         }
@@ -385,11 +427,20 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
                 let a = number(expr(p, mut k, x)?)?
                 return .Number(k.emit(op, if op == FLOOR { .Int } else { .Float }, a, 0, 0)?)
             } }
+            if callee.kind is .Member { object, name } && asked(k, object.view(), name.name) is .Some(o) {
+                let values: Vec<(Kind, u32)> = []
+                for x in args {
+                    let .Expr(y) = x else { fail no("it leaves an argument open") }
+                    let r = number(expr(p, mut k, y)?)?
+                    values.push((k.kinds[r.to_u64()], r))
+                }
+                return k.ask(o, move values)?
+            }
             let .Var(name) = callee.kind.clone() else { fail no("it calls a function that is a value") }
             if k.lookup(name).is_some() { fail no("it calls a function that is a value") }
             let .Some(i) = function_at(p.program, name) else { fail no("it calls `${core.written_name(name)}`") }
             let .Fn(f) = p.program.decls[i] else { fail no("it calls `${core.written_name(name)}`") }
-            if !f.type_params.is_empty() || !p.requirements_of(name).is_empty() || args.len() != f.params.len() { fail no("it calls `${core.written_name(name)}`") }
+            if !f.type_params.is_empty() || !p.requirements_of(name).all({ e => k.operations.any({ o => o.effect == e }) }) || args.len() != f.params.len() { fail no("it calls `${core.written_name(name)}`") }
             if k.depth >= 32 { fail no("it calls itself") }
             let env: Vec<(str, Val)> = []
             for j in 0..args.len() {
@@ -457,12 +508,12 @@ fn part(v: Val, name: str) -> u32 fails { No } {
     fail no("its result has no $name")
 }
 
-fn kernel(p: ir.CheckedProgram, shapes: Vec<Shape>, name: str, params: Vec<Param>, gives: Vec<str>) -> Kernel fails { No } {
+fn kernel(p: ir.CheckedProgram, shapes: Vec<Shape>, operations: Vec<Operation>, name: str, params: Vec<Param>, gives: Vec<str>) -> Kernel fails { No } {
     let .Some(i) = function_at(p.program, name) else { fail no("the checker made something else of it") }
     let .Fn(f) = p.program.decls[i] else { fail no("the checker made something else of it") }
     let completed: Set<core.Span> = Set.new()
     for c in p.completion { let _ = completed.insert(c.span) }
-    let k = Maker { code: [], kinds: [], consts: [], given: [], reads: [], env: [], completed: move completed }
+    let k = Maker { code: [], kinds: [], consts: [], given: [], reads: [], env: [], completed: move completed, operations: operations.clone() }
     let arguments: u64 = 0
     for j in 0..params.len() {
         let v: Val = match params[j].takes {
@@ -472,7 +523,7 @@ fn kernel(p: ir.CheckedProgram, shapes: Vec<Shape>, name: str, params: Vec<Param
                 arguments += 1
                 .Number(r)
             }
-            .Row(s) => loaded(mut k, s, fields_of(shapes, s))?
+            .Row(s) | .Records { shape: s, .. } => loaded(mut k, s, fields_of(shapes, s))?
         }
         k.env.push((f.params[j].name.name.clone(), move v))
     }
@@ -504,6 +555,12 @@ fn operands_of(op: u8) -> u64 { if op <= GIVEN { 0 } else if op == NOT || op == 
 /// Whether an instruction can find that something is wrong, so that it has to be done even if nobody reads its result.
 fn suspects(op: u8) -> bool { op >= ADD && op <= REM || op == NEG || op == SQRT || op == FLOOR }
 
+fn read_by(a: Ask) -> Vec<u32> {
+    let out = [v.1 for v in a.values]
+    if a.when is .Some(c) { out.push(c) }
+    out
+}
+
 fn bank_of(x: Ins) -> u64 { if x.ints { 1 } else { 0 } }
 
 /// Drop what nobody reads, and give each result a register that is free again after its last reader.
@@ -515,6 +572,10 @@ fn settle(move k: Maker, move outs: Vec<(str, str, bool, u32)>) -> Kernel {
         needed[o.3.to_u64()] = true
         last[o.3.to_u64()] = n
     }
+    for a in k.asks { for r in read_by(a) {
+        needed[r.to_u64()] = true
+        last[r.to_u64()] = n
+    } }
     let i = n
     while i > 0 {
         i -= 1
@@ -571,5 +632,6 @@ fn settle(move k: Maker, move outs: Vec<(str, str, bool, u32)>) -> Kernel {
         given: [(place[g.0.to_u64()], g.1) for g in k.given if needed[g.0.to_u64()]]
         reads: k.reads.clone()
         outs: [(o.0.clone(), o.1.clone(), o.2, place[o.3.to_u64()]) for o in outs]
+        asks: [Ask { operation: a.operation, when: if a.when is .Some(c) { .Some(place[c.to_u64()]) } else { .None }, values: [(v.0, place[v.1.to_u64()]) for v in a.values] } for a in k.asks]
     }
 }

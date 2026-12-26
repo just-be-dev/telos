@@ -14,15 +14,34 @@ fn Script.columns_of(s: Script, t: Table, name: str) -> Vec<u64> fails { No } {
     out
 }
 
-/// Columns that a run has written, beside the values that are still there.
-pub struct Written { columns: Vec<u64> }
+/// Columns that a run has written, beside the values that are still there, and what it asked for.
+pub struct Written {
+    columns: Vec<u64>
+    /// Row by row, and for a row in the order in which it asked.
+    pub asked: Asked
+}
+
+pub struct Asked {
+    pub requests: Vec<Request> = []
+    /// The arguments of them all.
+    values: Vec<Value> = []
+}
+
+/// The operation, by its place in `Script.operations`, that `row` asked for.
+@derive(Copy)
+pub struct Request { pub operation: u64, pub row: u64, first: u64, end: u64 }
+
+/// Add its arguments to `to`.
+pub fn Asked.give(a: Asked, r: Request, mut to: Vec<Value>) { for i in r.first..r.end { to.push(a.values[i]) } }
+pub fn Asked.arguments(a: Asked, r: Request) -> Vec<Value> { a.values.view_of()[r.first..r.end].to_vec() }
 
 /// Make what a run has written the values of `t`, which has the same rows as then.
 pub fn Table.keep(mut t: Table, move w: Written) { for c in w.columns { t.columns[c].turn(t.len) } }
 
 /// Run function `f` on every row of `t`, with these arguments for what isn't a row, and keep what it gives. If it fails for a row, `t` stays
-/// as it was.
+/// as it was. For one that asks for something there is `compute`.
 pub fn Script.run(mut s: Script, f: u64, mut t: Table, arguments: [Value]) needs { rt.Code } fails { Failed } {
+    if !s.functions[f].asks.is_empty() { fail Failed { function: s.functions[f].name.clone(), row: 0, why: "it asks its host for something" } }
     let w = s.compute(f, mut t, arguments)?
     t.keep(move w)
 }
@@ -33,12 +52,7 @@ pub fn Script.limit_memory(mut s: Script, bytes: u64) { s.machine.limits.max_byt
 /// `run` without keeping anything yet, for a host that runs `f` on several tables and wants all of it or nothing.
 pub fn Script.compute(mut s: Script, f: u64, mut t: Table, arguments: [Value]) -> Written needs { rt.Code } fails { Failed } {
     let name = s.functions[f].name.clone()
-    let kinds = s.functions[f].arguments()
-    if kinds.len() != arguments.len() { fail Failed { function: name, row: 0, why: "it takes ${kinds.len()} arguments, not ${arguments.len()}" } }
-    for i in 0..kinds.len() {
-        if !(kinds[i] == arguments[i].kind()) { fail Failed { function: name, row: 0, why: "argument ${i + 1} is of another type" } }
-        if arguments[i] is .Float(x) && !x.is_finite() { fail Failed { function: name, row: 0, why: "argument ${i + 1} isn't finite" } }
-    }
+    s.functions[f].fits(arguments, 0)?
     let takes: Vec<Vec<u64>> = []
     let gives: Vec<Vec<u64>> = []
     try {
@@ -47,23 +61,24 @@ pub fn Script.compute(mut s: Script, f: u64, mut t: Table, arguments: [Value]) -
     } catch { No { why } => fail Failed { function: name.clone(), row: 0, why: why.clone() } }
     // Take the kernel out, so that the script can be called beside it.
     let taken = std.mem.take(mut s.functions[f].kernel)
-    let ran = try s.run_kernel(f, taken, mut t, takes, gives, arguments)
+    let asked = Asked {}
+    let ran = try s.run_kernel(f, taken, mut t, takes, gives, arguments, mut asked)
     s.functions[f].kernel = move taken
     match move ran {
         .Err(e) => fail move e
-        .Ok(columns) => Written { columns: move columns }
+        .Ok(columns) => Written { columns: move columns, asked: move asked }
     }
 }
 
 /// The columns that were written, beside their values.
-fn Script.run_kernel(mut s: Script, f: u64, kernel: Option<Kernel>, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value]) -> Vec<u64> needs { rt.Code } fails { Failed } {
+fn Script.run_kernel(mut s: Script, f: u64, kernel: Option<Kernel>, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value], mut asked: Asked) -> Vec<u64> needs { rt.Code } fails { Failed } {
     let all: Vec<u64> = []
     for g in gives { for c in g {
         t.columns[c].make_room(t.len)
         all.push(c)
     } }
     let .Some(k) = kernel else {
-        s.call_rows(f, mut t, takes, gives, arguments, 0, t.len)?
+        s.call_rows(f, mut t, takes, gives, arguments, mut asked, 0, t.len)?
         return all
     }
     let reads: Vec<u64> = [t.find(r.0, r.1) ?? 0 for r in k.reads]
@@ -73,18 +88,44 @@ fn Script.run_kernel(mut s: Script, f: u64, kernel: Option<Kernel>, mut t: Table
     while at < t.len {
         let m = std.num.min(CHUNK, t.len - at)
         if chunk(k, mut r, t, reads, at, m) {
-            for i in 0..outs.len() {
-                let from = k.outs[i].3.to_u64() * CHUNK
-                if k.outs[i].2 { copy_ints(r.ints.view_of()[from..from + m], mut t.columns[outs[i]].next_ints, at) } else { copy_floats(r.floats.view_of()[from..from + m], mut t.columns[outs[i]].next_floats, at) }
-            }
-        } else { s.call_rows(f, mut t, takes, gives, arguments, at, at + m)? }
+            for i in 0..outs.len() { r.store(k.outs[i], mut t.columns[outs[i]], at, m) }
+            if !k.asks.is_empty() { note(k, r, mut asked, at, m) }
+        } else { s.call_rows(f, mut t, takes, gives, arguments, mut asked, at, at + m)? }
         at += m
     }
     outs
 }
 
-fn Script.call_rows(mut s: Script, f: u64, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value], from: u64, to: u64) needs { rt.Code } fails { Failed } {
-    for row in from..to { s.call_row(f, mut t, takes, gives, arguments, row) catch { No { why } => fail Failed { function: s.functions[f].name.clone(), row, why: why.clone() } } }
+/// Write the `m` rows from `at` on of a column.
+fn Registers.store(r: Registers, out: (str, str, bool, u32), mut to: Column, at: u64, m: u64) {
+    let from = out.3.to_u64() * CHUNK
+    if out.2 { copy_ints(r.ints.view_of()[from..from + m], mut to.next_ints, at) } else { copy_floats(r.floats.view_of()[from..from + m], mut to.next_floats, at) }
+}
+
+/// Note what the `m` rows from `at` on asked for, once they are done.
+fn note(k: Kernel, r: Registers, mut asked: Asked, at: u64, m: u64) {
+    let any = false
+    for a in k.asks { if a.when is .Some(c) { if any_true(r.floats.view_of()[c.to_u64() * CHUNK..c.to_u64() * CHUNK + m]) { any = true } } else { any = true } }
+    if !any { return }
+    for row in 0..m { for a in k.asks {
+        if a.when is .Some(c) && r.floats[c.to_u64() * CHUNK + row] == 0.0 { continue }
+        let first = asked.values.len()
+        for v in a.values {
+            let i = v.1.to_u64() * CHUNK + row
+            asked.values.push(match v.0 { .Float => .Float(r.floats[i]), .Int => .Int(r.ints[i]), .Bool => .Bool(r.floats[i] != 0.0) })
+        }
+        asked.requests.push(Request { operation: a.operation, row: at + row, first, end: asked.values.len() })
+    } }
+}
+
+fn any_true(xs: [f64]) -> bool {
+    let sum: f64 = 0.0
+    for x in xs { sum += x }
+    sum != 0.0
+}
+
+fn Script.call_rows(mut s: Script, f: u64, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value], mut asked: Asked, from: u64, to: u64) needs { rt.Code } fails { Failed } {
+    for row in from..to { s.call_row(f, mut t, takes, gives, arguments, mut asked, row) catch { No { why } => fail Failed { function: s.functions[f].name.clone(), row, why: why.clone() } } }
 }
 
 /// A table without rows, for these shapes of the script.
@@ -95,12 +136,54 @@ pub fn Script.table(s: Script, shapes: Vec<str>) -> Table {
 }
 
 /// What a function that takes no row gives: a table of one row.
-pub fn Script.make(mut s: Script, f: u64, arguments: [Value]) -> Table needs { rt.Code } fails { Failed } {
-    let gives = s.functions[f].gives.clone()
-    if !s.functions[f].takes().is_empty() { fail Failed { function: s.functions[f].name.clone(), row: 0, why: "it takes a row" } }
-    let t = s.table(gives)
-    for c in mut t.columns { c.push(match c.kind { .Float => .Float(0.0), .Int => .Int(0), .Bool => .Bool(false) }) }
-    t.len = 1
-    s.run(f, mut t, arguments)?
+pub fn Script.make(mut s: Script, f: u64, arguments: [Value]) -> Table needs { rt.Code } fails { Failed } { s.make_each(f, arguments, 1)? }
+
+/// What it gives for each of `count` lists of arguments, which are in `arguments` one after another: a row for each.
+pub fn Script.make_each(mut s: Script, f: u64, arguments: [Value], count: u64) -> Table needs { rt.Code } fails { Failed } {
+    let name = s.functions[f].name.clone()
+    if !s.functions[f].takes().is_empty() { fail Failed { function: name, row: 0, why: "it takes a row" } }
+    if !s.functions[f].asks.is_empty() { fail Failed { function: name, row: 0, why: "it asks its host for something" } }
+    let kinds = s.functions[f].arguments()
+    let each = kinds.len()
+    if arguments.len() != each * count { fail Failed { function: name, row: 0, why: "it takes $each arguments" } }
+    for i in 0..count { s.functions[f].fits(arguments[i * each..(i + 1) * each], i)? }
+    let t = s.table(s.functions[f].gives)
+    for c in mut t.columns { for _ in 0..count { c.push(match c.kind { .Float => .Float(0.0), .Int => .Int(0), .Bool => .Bool(false) }) } }
+    t.len = count
+    let gives: Vec<Vec<u64>> = []
+    for x in s.functions[f].gives { gives.push(s.columns_of(t, x) catch { No { why } => fail Failed { function: name.clone(), row: 0, why: why.clone() } }) }
+    for c in mut t.columns { c.make_room(count) }
+    let taken = std.mem.take(mut s.functions[f].kernel)
+    let ran = try s.make_rows(f, taken, mut t, gives, arguments, each)
+    s.functions[f].kernel = move taken
+    ran?
+    for c in mut t.columns { c.turn(count) }
     t
+}
+
+fn Script.make_rows(mut s: Script, f: u64, kernel: Option<Kernel>, mut t: Table, gives: Vec<Vec<u64>>, arguments: [Value], each: u64) needs { rt.Code } fails { Failed } {
+    let asked = Asked {}
+    let at: u64 = 0
+    while at < t.len {
+        let m = std.num.min(CHUNK, t.len - at)
+        let sound = false
+        if kernel is .Some(k) {
+            let r = Registers.of(k, arguments)
+            for g in k.given { r.fill_each(g.0, arguments[at * each..(at + m) * each], g.1, each) }
+            sound = chunk(k, mut r, t, [], at, m)
+            if sound { for o in k.outs { r.store(o, mut t.columns[t.find(o.0, o.1) ?? 0], at, m) } }
+        }
+        if !sound { for row in at..at + m { s.call_rows(f, mut t, [], gives, arguments[row * each..(row + 1) * each], mut asked, row, row + 1)? } }
+        at += m
+    }
+}
+
+/// Whether these can be its arguments.
+fn Function.fits(f: Function, arguments: [Value], row: u64) fails { Failed } {
+    let kinds = f.arguments()
+    if kinds.len() != arguments.len() { fail Failed { function: f.name.clone(), row, why: "it takes ${kinds.len()} arguments, not ${arguments.len()}" } }
+    for i in 0..kinds.len() {
+        if !(kinds[i] == arguments[i].kind()) { fail Failed { function: f.name.clone(), row, why: "argument ${i + 1} is of another type" } }
+        if arguments[i] is .Float(x) && !x.is_finite() { fail Failed { function: f.name.clone(), row, why: "argument ${i + 1} isn't finite" } }
+    }
 }

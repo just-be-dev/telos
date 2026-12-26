@@ -78,6 +78,16 @@ pub fn Table.push_from(mut t: Table, from: Table, row: u64) {
     t.len += 1
 }
 
+/// Add every row of `from`, which has these columns too, in any order.
+pub fn Table.append(mut t: Table, from: Table) {
+    for c in mut t.columns {
+        let i = from.find(c.shape, c.field) ?? from.columns.len()
+        if i == from.columns.len() { continue }
+        if c.kind is .Int { for n in from.columns[i].ints { c.ints.push(n) } } else { for x in from.columns[i].floats { c.floats.push(x) } }
+    }
+    t.len += from.len
+}
+
 /// Take a row out. The last one takes its place.
 pub fn Table.drop_row(mut t: Table, row: u64) {
     for c in mut t.columns { c.drop_row(row) }
