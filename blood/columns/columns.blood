@@ -5,6 +5,9 @@
 /// records and gives some back, `fn drift(p: Position, v: Velocity, dt: Float) -> Position`, then runs on every row of it. The
 /// outcome is what calling it for each row gives. A function that only computes doesn't get called: `make.blood` turns it into
 /// instructions that `steps.blood` does on a few hundred rows at a time.
+///
+/// A function can also ask its host for something, `World.Spark(p.x, p.y)`. That is only noted, with its row, and the host does it once
+/// the function is done with all of them.
 namespace columns
 
 /// What a column holds.
@@ -28,11 +31,17 @@ pub fn Value.kind(v: Value) -> Kind { match v { .Float(_) => .Float, .Int(_) => 
 pub enum Taken {
     /// The row's record of this shape.
     Row(str)
+    /// A record of such records that is written in place, `other: { h: Health }`. Its columns are of the shape `rule.other`, here the
+    /// fields of `Health` as `h.hp`. `of` has the names in it, each with its record type.
+    Records { shape: str, of: Vec<(str, str)> }
     /// An argument.
     Argument(Kind)
 }
 
 pub struct Param { pub name: str, pub takes: Taken }
+
+/// Something that a function can ask its host for: an operation of an effect that takes only `Float`, `Int` and `Bool`, and has no answer.
+pub struct Operation { pub effect: str, pub name: str, pub params: Vec<(str, Kind)> }
 
 /// A function that `Script.run` can run.
 pub struct Function {
@@ -41,6 +50,8 @@ pub struct Function {
     pub params: Vec<Param>
     /// The shapes that it gives.
     pub gives: Vec<str>
+    /// The effects whose operations it may ask for.
+    pub asks: Vec<str>
     /// Why each row is a call, about a hundred times slower. Empty if the function runs over the columns.
     pub calls: str
     kernel: Option<Kernel>
@@ -56,7 +67,7 @@ pub fn Function.arguments(f: Function) -> Vec<Kind> {
 /// The shapes whose rows it takes.
 pub fn Function.takes(f: Function) -> Vec<str> {
     let out: Vec<str> = []
-    for p in f.params { if p.takes is .Row(s) { out.push(s.clone()) } }
+    for p in f.params { match p.takes { .Row(shape) | .Records { shape, .. } => out.push(shape.clone()), .Argument(_) => {} } }
     out
 }
 
@@ -65,11 +76,13 @@ pub struct Other { pub name: str, pub public: bool, pub why: str }
 
 /// A checked script.
 pub struct Script {
-    /// In the order of their declarations.
+    /// In the order of their declarations, then those written in place.
     pub shapes: Vec<Shape>
     pub functions: Vec<Function>
     /// The other functions of the script's own file, each with why it can't run on rows.
     pub others: Vec<Other>
+    /// What its functions can ask for, by the place of its number in a `Request`.
+    pub operations: Vec<Operation>
     machine: rt.Machine
     linked: modules.Linked
     layouts: Vec<Layout>
@@ -117,6 +130,17 @@ pub fn Script.of(move linked: modules.Linked) -> Script fails { bound.LoadError 
     rt.load(mut machine, p) catch { d => fail .Refused(linked.explain(d)) }
     let shapes = shapes_of(linked.program)
     let layouts: Vec<Layout> = [layout_of(mut machine, linked.program, s.name) for s in shapes]
+    for d in linked.program.decls {
+        let .Fn(f) = d else { continue }
+        for q in f.params { if q.ty is .Some(t) && written_in_place(shapes, t) is .Some(fs) {
+            let fields: Vec<Field> = []
+            let _ = flat(linked.program, fs, "", 0, mut fields)
+            shapes.push(Shape { name: "${f.name.name}.${q.name.name}", fields: move fields })
+            let next: u64 = 0
+            layouts.push(laid_out(mut machine, linked.program, fs, mut next))
+        } }
+    }
+    let operations = operations_of(linked.program)
     let functions: Vec<Function> = []
     let others: Vec<Other> = []
     for i in 0..linked.program.decls.len() {
@@ -124,13 +148,13 @@ pub fn Script.of(move linked: modules.Linked) -> Script fails { bound.LoadError 
         if !embed.is_entry(f) { continue }
         let public = false
         for d in linked.declarations { if d.linked == f.name.name && d.visibility.is_public() { public = true } }
-        let ran = try function_of(p, linked.program, shapes, f, public)
+        let ran = try function_of(p, linked.program, shapes, operations, f, public)
         match move ran {
             .Ok(x) => functions.push(move x)
             .Err(No { why }) => others.push(Other { name: f.name.name.clone(), public, why: why.clone() })
         }
     }
-    Script { shapes: move shapes, functions: move functions, others: move others, machine: move machine, linked: move linked, layouts: move layouts }
+    Script { shapes: move shapes, functions: move functions, others: move others, operations: move operations, machine: move machine, linked: move linked, layouts: move layouts }
 }
 
 pub fn Script.function(s: Script, name: str) -> Option<u64> { s.functions.find_index({ f => f.name == name }) }
@@ -144,15 +168,22 @@ pub struct No { why: str }
 fn no(why: str) -> No { No { why: why.clone() } }
 
 /// `f` as rows see it: from `written`, which has the names of its types.
-fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, f: ast.FnDecl, public: bool) -> Function fails { No } {
+fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, operations: Vec<Operation>, f: ast.FnDecl, public: bool) -> Function fails { No } {
     if !f.type_params.is_empty() { fail no("it has type parameters") }
-    if !p.requirements_of(f.name.name).is_empty() { fail no("it needs ${std.text.join(p.requirements_of(f.name.name), ", ")}") }
+    let asks = p.requirements_of(f.name.name)
+    for e in asks { if !operations.any({ o => o.effect == e }) { fail no("it needs ${core.written_name(e)}${unanswerable(written, e)}") } }
     let params: Vec<Param> = []
     let seen: Vec<str> = []
     for q in f.params {
         let .Some(t) = q.ty else { fail no("the type of `${q.name.name}` isn't written") }
         if kind_of(t) is .Some(k) {
             params.push(Param { name: q.name.name.clone(), takes: .Argument(k) })
+            continue
+        }
+        if written_in_place(shapes, t) is .Some(fs) {
+            let of: Vec<(str, str)> = []
+            for x in fs { of.push((x.name.name.clone(), shape_named(shapes, x.ty)?)) }
+            params.push(Param { name: q.name.name.clone(), takes: .Records { shape: "${f.name.name}.${q.name.name}", of: move of } })
             continue
         }
         let name = shape_named(shapes, t) catch { No { why } => fail no("`${q.name.name}` is $why") }
@@ -162,9 +193,9 @@ fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, f
     }
     let .Some(ret) = f.ret else { fail no("its result type isn't written") }
     let gives: Vec<str> = []
-    if ret.kind is .Tuple(ts) { for t in ts { gives.push(shape_named(shapes, t) catch { No { why } => fail no("its result has $why") }) } } else { gives.push(shape_named(shapes, ret) catch { No { why } => fail no("its result is $why") }) }
+    if gives_nothing(ret) {} else if ret.kind is .Tuple(ts) { for t in ts { gives.push(shape_named(shapes, t) catch { No { why } => fail no("its result has $why") }) } } else { gives.push(shape_named(shapes, ret) catch { No { why } => fail no("its result is $why") }) }
     for i in 0..gives.len() { for j in 0..i { if gives[j] == gives[i] { fail no("it gives ${core.written_name(gives[i])} twice, and a row has one") } } }
-    let made = try kernel(p, shapes, f.name.name, params, gives)
+    let made = try kernel(p, shapes, operations, f.name.name, params, gives)
     let calls = ""
     let k: Option<Kernel> = match move made {
         .Ok(x) => .Some(move x)
@@ -173,7 +204,7 @@ fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, f
             .None
         }
     }
-    Function { name: f.name.name.clone(), public, params: move params, gives: move gives, calls: move calls, kernel: move k }
+    Function { name: f.name.name.clone(), public, params: move params, gives: move gives, asks: move asks, calls: move calls, kernel: move k }
 }
 
 pub fn kind_of(t: ast.Type) -> Option<Kind> {
@@ -181,6 +212,37 @@ pub fn kind_of(t: ast.Type) -> Option<Kind> {
         match name.name { "Float" => return .Some(.Float), "Int" => return .Some(.Int), "Bool" => return .Some(.Bool), _ => {} }
     }
     .None
+}
+
+/// `()`, or `Unit`.
+fn gives_nothing(t: ast.Type) -> bool { match t.kind { .Tuple(ts) => ts.is_empty(), .Name { name, args } => name.name == "Unit" && args.is_empty(), _ => false } }
+
+/// The effects that a host can note, each with all of its operations.
+fn operations_of(p: ast.Program) -> Vec<Operation> {
+    let out: Vec<Operation> = []
+    for d in p.decls { if d is .Effect(e) && unanswerable(p, e.name.name) == "" { for c in e.cases { out.push(Operation { effect: e.name.name.clone(), name: c.name.name.clone(), params: [(if q.name is .Some(n) { n.name.clone() } else { "" }, kind_of(q.ty) ?? .Float) for q in c.params] }) } } }
+    out
+}
+
+/// Why the operations of the effect `name` can't be noted for later. Empty if they can, or if it isn't there.
+fn unanswerable(p: ast.Program, name: str) -> str {
+    for d in p.decls {
+        let .Effect(e) = d else { continue }
+        if e.name.name != name { continue }
+        if !e.type_params.is_empty() || !e.includes.is_empty() { return ", which has more than operations" }
+        for c in e.cases {
+            if !(c.answer is .None || c.answer is .Some(t) && gives_nothing(t)) { return ", and ${c.name.name} has an answer" }
+            for q in c.params { if kind_of(q.ty).is_none() { return ", and ${c.name.name} takes ${rt.show_type(q.ty)}, which isn't Float, Int or Bool" } }
+        }
+    }
+    ""
+}
+
+/// The fields of a record that is written in place, if each is a shape.
+fn written_in_place(shapes: Vec<Shape>, t: ast.Type) -> Option<Vec<ast.FieldType>> {
+    let .Record { fields, rest } = t.kind else { return .None }
+    if rest.is_some() || fields.is_empty() || !fields.all({ f => (try shape_named(shapes, f.ty)).is_ok() }) { return .None }
+    .Some(fields.clone())
 }
 
 fn shape_named(shapes: Vec<Shape>, t: ast.Type) -> str fails { No } {

@@ -34,13 +34,49 @@ A function runs on rows if it needs no effects, and each parameter is either a r
 the records are `Float`, `Int`, `Bool` or records of those: `at: Spot` is the columns `at.x` and `at.y`. `Script.others` says why
 each of the remaining functions doesn't fit.
 
-A function without rows makes one: `Script.make` gives a table with a single row, and `Table.push_from` adds it to another.
+A parameter can also be a record of such records, written in place: `other: { h: Health, at: Position }`. That is a second set of
+columns, for a host that runs a function on pairs. For the function `infect` they belong to the shape `infect.other` and are called
+`h.hp` and `at.x`. `Function.params` says which record type each comes from.
+
+A function without rows makes one: `Script.make` gives a table with a single row, and `Table.push_from` adds it to another. `Script.make_each` takes many lists
+of arguments and gives a row for each.
 
 | Telos   | Column                          |
 | ------- | ------------------------------- |
 | `Float` | `floats`                        |
 | `Bool`  | `floats`, 0.0 or 1.0            |
 | `Int`   | `ints`, `i64`. More is an error |
+
+## Asking the host for something
+
+A function can need effects whose operations take only `Float`, `Int` and `Bool` and have no answer:
+
+```telos
+effect World =
+    | Spark(x: Float, y: Float) -> ()
+    | Despawn -> ()
+
+pub fn die(p: Position, h: Health) -> () requires World {
+    match {
+        h.hp <= 0.0 => {
+            World.Spark(p.x, p.y)
+            World.Despawn
+        }
+        _ => ()
+    }
+}
+```
+
+What it asks for is only noted. `compute` gives the notes beside the new values, row by row, and the host decides what they mean:
+
+```blood
+let w = script.compute(script.function("die")?, mut things, [])?
+for r in w.asked.requests { do_it(script.operations[r.operation].name, r.row, w.asked.arguments(r)) }
+```
+
+If the function fails for any row there are no notes at all. `run` refuses a function that asks, since nobody would hear it. An
+operation that has an answer can't wait until later, so a function that needs one doesn't run on rows. One row can ask for
+10,000 things at most.
 
 ## The outcome is that of a call
 
@@ -55,8 +91,9 @@ may take a million steps, so a loop that never ends fails too. `Script.limit_mem
 ## Speed
 
 A function that only computes is turned into instructions that each do 256 rows, with no call at all: arithmetic, comparisons, `match` on
-numbers and truth values, `mut` variables, records and calls of other such functions, all of `std/float` included. Anything else, like a loop or a list, is a
-call for each row. `Function.calls` says why (`it has a loop`), so a host can tell the author.
+numbers and truth values, `mut` variables, records, what it asks the host for, and calls of other such functions, all of `std/float`
+included. Anything else, like a loop or a list, is a call for each row. `Function.calls` says why (`it has a loop`), so a host can tell
+the author.
 
 Nanoseconds for one row, on one core of a cloud machine:
 

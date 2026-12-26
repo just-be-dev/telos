@@ -28,6 +28,19 @@ fn Registers.fill(mut r: Registers, to: u32, v: Value) {
     }
 }
 
+/// Argument `which` of the lists in `arguments`, `each` long, one for each row. What is past the last one repeats it.
+fn Registers.fill_each(mut r: Registers, to: u32, arguments: [Value], which: u64, each: u64) {
+    let last = arguments.len() / each - 1
+    for i in 0..CHUNK {
+        let at = to.to_u64() * CHUNK + i
+        match arguments[std.num.min(i, last) * each + which] {
+            .Float(x) => r.floats[at] = x
+            .Int(n) => r.ints[at] = n
+            .Bool(b) => r.floats[at] = if b { 1.0 } else { 0.0 }
+        }
+    }
+}
+
 /// `from` goes to `to[at..]`.
 fn copy_floats(from: [f64], mut to: [f64], at: u64) {
     let i: u64 = 0

@@ -1,13 +1,12 @@
 Found as: drawn functions
 diff --git a/blood/columns/make.blood b/blood/columns/make.blood
-index b2c25b3f..ec2fc8c1 100644
 --- a/blood/columns/make.blood
 +++ b/blood/columns/make.blood
-@@ -498,7 +498,6 @@ fn settle(move k: Maker, move outs: Vec<(str, str, bool, u32)>) -> Kernel {
+@@ -570,7 +570,6 @@
      let needed: Vec<bool> = Vec.filled(n, false)
      for o in outs {
          needed[o.3.to_u64()] = true
 -        last[o.3.to_u64()] = n
      }
-     let i = n
-     while i > 0 {
+     for a in k.asks { for r in read_by(a) {
+         needed[r.to_u64()] = true
