@@ -1,0 +1,84 @@
+// The same balls as `plain` in bench.js, to compare the time a frame takes.
+
+import ecs {Entities, Kind, Reads, Writes, component, each, update, update2, world}
+
+type Position = Position(x: Int, y: Int)
+
+type Velocity = Velocity(dx: Int, dy: Int)
+
+type Falls = Falls(Int)
+
+type Light = Light(Int)
+
+type Age = Age(Int)
+
+fn blow() {
+    update2(fn(Velocity(dx, dy), Light(share)) {
+        Velocity(dx + (300 - dx) * share / 256, dy - dy * share / 256)
+    })
+}
+
+fn fall() {
+    update2(fn(Velocity(dx, dy), Falls(pull)) {
+        Velocity(dx, dy + pull)
+    })
+}
+
+fn drift() {
+    update2(fn(Position(x, y), Velocity(dx, dy)) {
+        Position(x + dx, y + dy)
+    })
+}
+
+fn bounce() {
+    update2(fn(Velocity(dx, dy), Position(_, y)) {
+        y > 80000 && dy > 0 ? Velocity(dx, -dy) ?? Velocity(dx, dy)
+    })
+}
+
+fn age() {
+    update(fn(Age(frames)) { Age(frames + 1) })
+}
+
+fn balls(count: Int, frames: Int) -> Int {
+    for n in 0..count - 1 {
+        let ball = Entities.Spawn
+        Writes.Set(ball, Position(n % 640 * 256, n % 300 * 256))
+        Writes.Set(ball, Velocity(n % 200 - 100, n % 90))
+        Writes.Set(ball, Age(0))
+        n % 2 == 0 ? {
+            Writes.Set(ball, Falls(6))
+        }
+        n % 4 == 0 ? {
+            Writes.Set(ball, Light(8))
+        }
+    }
+    for _ in 1..frames {
+        blow()
+        fall()
+        drift()
+        bounce()
+        age()
+    }
+    mut sum = 0
+    each(fn(_, Position(x, y)) {
+        sum = (sum * 31 + x + y) % 1000003
+    })
+    sum
+}
+
+// What a frame does: every ball drifts, bounces and ages, half of them fall and a quarter feel the wind.
+pub fn run(count: Int, frames: Int) -> Int {
+    let position: Kind<Position> = Kind
+    let velocity: Kind<Velocity> = Kind
+    let falls: Kind<Falls> = Kind
+    let light: Kind<Light> = Kind
+    let age: Kind<Age> = Kind
+    balls(count, frames)
+        <- component(position)
+        <- component(velocity)
+        <- component(falls)
+        <- component(light)
+        <- component(age)
+        <- world
+}

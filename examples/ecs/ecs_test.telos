@@ -1,0 +1,223 @@
+// What ecs.telos and the meadow promise.
+//
+//     telos test examples/ecs
+
+import std/list
+import std/test {Suite, TestsFailed, expect, expect_equal, expect_none, run, suite, test}
+import ecs {Entities, Entity, Kind, Reads, Writes, component, each, each2, update, update2, update3, world}
+import meadow {Stage, evening}
+
+type Place = Place(Int)
+
+type Speed = Speed(Int)
+
+type Pull = Pull(Int)
+
+// Three components, for a test that needs any.
+fn three<A, R>(
+    body: fn() -> A requires {
+        Reads<Place>,
+        Writes<Place>,
+        Reads<Speed>,
+        Writes<Speed>,
+        Reads<Pull>,
+        Writes<Pull>,
+        Entities,
+        R,
+    }
+) -> A requires R {
+    let place: Kind<Place> = Kind
+    let speed: Kind<Speed> = Kind
+    let pull: Kind<Pull> = Kind
+    body()
+        <- component(place)
+        <- component(speed)
+        <- component(pull)
+        <- world
+}
+
+fn places() {
+    mut found = []
+    each(fn(_, Place(at)) {
+        found = [..found, at]
+    })
+    found
+}
+
+fn at(entity: Entity) -> Int? {
+    match Reads<Place>.Get(entity) {
+        Some(Place(at)) => Some(at)
+        None => None
+    }
+}
+
+fn put(place: Int) -> Entity {
+    let entity = Entities.Spawn
+    Writes.Set(entity, Place(place))
+    entity
+}
+
+// How long a step takes is an effect like any other, so a system can ask for it and a test can say.
+effect Time =
+    | Step -> Int
+
+fn drift() {
+    update2(fn(Place(at), Speed(by)) { Place(at + by * Time.Step) })
+}
+
+// Plays `frames` of the meadow with a click every 30 frames, and rain from frame 200 on.
+effect Screen =
+    | Shown(dots: List<Int>) -> Int
+    | Last -> List<Int>
+
+impl Kept for Screen {
+    mut frame = 0
+    mut last: List<Int> = []
+    Shown(dots) => {
+        frame += 1
+        last = dots
+        frame
+    }
+    Last => last
+}
+
+fn watch(frames: Int) -> List<Int> {
+    {
+        {
+            evening(frames)
+        } given impl Stage {
+            Show(dots) => {
+                let frame = Screen.Shown(dots)
+                let clicks = frame % 30 == 1 ? [(frame % 640, 100)] ?? []
+                { clicks, rain: frame > 200 }
+            }
+        }
+        Screen.Last
+    } given Kept
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("entities", [
+            test("an old id never reaches the entity that took its slot") {
+                three {
+                    let old = put(1)
+                    Entities.Despawn(old)
+                    let new = put(2)
+                    expect_equal(Entities.Alive(old), false)
+                    expect(Entities.Alive(new), "the new one lives")
+                    expect_equal(at(old), None)
+                    Writes.Set(old, Place(9))
+                    Writes<Place>.Remove(old)
+                    Entities.Despawn(old)
+                    expect_equal(at(new), Some(2))
+                }
+            },
+            test("a despawned entity loses every component") {
+                three {
+                    let one = put(1)
+                    Writes.Set(one, Speed(5))
+                    let two = put(2)
+                    Entities.Despawn(one)
+                    expect_equal(places(), [2])
+                    expect_none(Reads<Speed>.Get(one))
+                    expect_equal(at(two), Some(2))
+                }
+            },
+        ]),
+        suite("components", [
+            test("come and go while the entity lives") {
+                three {
+                    let one = put(1)
+                    let two = put(2)
+                    Writes<Place>.Remove(one)
+                    expect_equal(at(one), None)
+                    expect(Entities.Alive(one), "it still lives")
+                    Writes.Set(one, Place(3))
+                    Writes.Set(two, Place(4))
+                    expect_equal(list.sort(places()), [3, 4])
+                }
+            },
+        ]),
+        suite("queries", [
+            test("visit the entities that have all of it") {
+                three {
+                    let one = put(1)
+                    let two = put(10)
+                    let three = put(100)
+                    Writes.Set(two, Speed(2))
+                    Writes.Set(three, Speed(3))
+                    Writes.Set(three, Pull(5))
+                    mut seen = []
+                    each2(fn(_, Place(at), Speed(by)) {
+                        seen = [..seen, (at, by)]
+                    })
+                    expect_equal(list.length(seen), 2)
+                    update2(fn(Place(at), Speed(by)) { Place(at + by) })
+                    update3(fn(Place(at), Speed(by), Pull(pull)) { Place(at + by * pull) })
+                    expect_equal((at(one), at(two), at(three)), (Some(1), Some(12), Some(118)))
+                }
+            },
+            test("don't bring back what the step took away") {
+                three {
+                    let one = put(1)
+                    let two = put(2)
+                    let three = put(3)
+                    let four = put(4)
+                    update(fn(Place(at)) {
+                        // The last one moves into the gap that the first one leaves.
+                        at == 2 ? {
+                            Entities.Despawn(one)
+                            Writes<Place>.Remove(three)
+                        }
+                        Place(at * 10)
+                    })
+                    expect_equal(places(), [40, 20])
+                    expect_equal((at(one), at(two), at(three), at(four)), (None, Some(20), None, Some(40)))
+                }
+            },
+            test("let a visit despawn and spawn") {
+                three {
+                    for n in 1..6 {
+                        put(n)
+                    }
+                    mut visits = 0
+                    each(fn(entity, Place(at)) {
+                        visits += 1
+                        at % 2 == 0 ? {
+                            Entities.Despawn(entity)
+                            put(at * 100)
+                        }
+                    })
+                    expect_equal(visits, 6)
+                    expect_equal(list.sort(places()), [1, 3, 5, 200, 400, 600])
+                }
+            },
+        ]),
+        suite("systems", [
+            test("ask for time like for anything else") {
+                three {
+                    let one = put(0)
+                    Writes.Set(one, Speed(3))
+                    {
+                        drift()
+                    } given impl Time {
+                        Step => 16
+                    }
+                    expect_equal(at(one), Some(48))
+                }
+            },
+        ]),
+        suite("the meadow", [
+            test("gives the same evening twice") {
+                let evening = watch(260)
+                expect(list.length(evening) > 300, "there is something to see")
+                expect_equal(evening == watch(260), true)
+            },
+        ]),
+    ]
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
+}

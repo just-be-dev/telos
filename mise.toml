@@ -229,7 +229,7 @@ run = "node '{{config_root}}/src/check/cli.ts'"
 description = "Check every example with the CLI, then run the non-interactive JS examples"
 depends = ["deps", "build:telos", "build:wasm"]
 run = [
-  "blood/out/telos check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos examples/tui/*.telos examples/engine/*.telos",
+  "blood/out/telos check examples/*.telos examples/checkers/*.telos examples/modules/*.telos examples/cli/*.telos examples/journal/*.telos examples/tui/*.telos examples/engine/*.telos examples/ecs/*.telos",
   "node scripts/cli-app.ts examples/cli/calc.telos -v sum 1 2 3",
   "blood/out/telos run examples/modules/plugin-loading.telos",
   "blood/out/telos run examples/ranges.telos",
@@ -324,6 +324,16 @@ description = "Run the terminal interface in examples/tui: a list of downloads, 
 depends = ["deps", "build:wasm"]
 raw = true
 run = "node examples/tui/downloads.ts"
+
+[tasks."example:ecs"]
+description = "Compile the meadow in examples/ecs to JavaScript and write its page, dist/ecs/index.html"
+depends = ["deps", "build:telos"]
+run = "bun examples/ecs/build.ts"
+
+[tasks."example:ecs:bench"]
+description = "Time a frame of the entity component system in examples/ecs next to plain JavaScript"
+depends = ["deps", "build:telos"]
+run = "node examples/ecs/bench.js"
 
 # --- standard library (lib/std/) ------------------------------------------------------
 # lib/std/*.telos is built into blood/modules: the CLI and the Wasm module answer
