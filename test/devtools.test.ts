@@ -7,11 +7,12 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { afterEach, vi } from "vitest";
 import { compiled } from "telos-js/compiled";
 import { TelosWasm, formatValue, type Program, type TracedSpan } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
+import { TELOS } from "../scripts/telos-command.ts";
 import { devtools } from "../src/devtools/node.ts";
 import { mount, outline, waits } from "../src/devtools/page.js";
 import { Recorder, type TimelineRun } from "../src/devtools/recorder.ts";
@@ -38,7 +39,6 @@ fn both() requires Prices {
 fn limited() requires Prices { Limit.Most given Ten }
 `;
 
-const TELOS = fileURLToPath(new URL("../blood/out/telos", import.meta.url));
 const telos = TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]));
 const load = async () => (await telos).load(SOURCE, { name: "shop.telos" });
 const later = <A>(ms: number, value: A) =>
