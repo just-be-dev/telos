@@ -165,7 +165,9 @@ For `apply(render, 1)`, the argument `1` fixes the input of `render` before
 evidence selection. The checker routes `Show<Int>` at the call. A callback
 adapter maps private slots to the names expected by the callback. Two callbacks
 can use the same effect with different keys, and the enclosing function can
-have its own requirements. A typed request that would cross a matching local
+have its own requirements. Where a callback's row lists instances beside a row variable, as in
+`requires { Reads<T>, R }`, the variable takes all the others, also those of the same effect
+with another key. A typed request that would cross a matching local
 installation or fork needs an explicit instance on the callback parameter.
 
 For `List.map(events, display)`, the element type fixes the family. An open

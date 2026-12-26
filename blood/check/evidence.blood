@@ -89,6 +89,8 @@ struct CallbackArg {
     value: ValueNeeds
     arity: u64
     input: u64
+    /// The instances that the parameter's type lists beside its row variable, which takes the others.
+    declared: Vec<Inst>
 }
 
 /// An argument that holds functions: their rows, and those of the parameter's functions.
@@ -312,18 +314,12 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
     let mapping: Vec<SlotPair> = []
     let next = SlotCount { next: Map.new() }
     for n in c.value_instances(needs) {
-        let k = c.keys_of(n.name, n.args.len())
-        let candidates: Vec<Vec<Ty>> = []
-        for d in declared { if d.name == n.name { candidates.push(d.args.clone()) } }
-        let found: Option<u64> = .None
-        for i in 0..candidates.len() { if found.is_none() && candidates[i].len() == n.args.len() && c.store.same_first(candidates[i], n.args, k) { found = .Some(i) } }
-        if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.try_unify_all(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
-        if found is .Some(i) {
-            c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
+        if c.declared_instance(n, declared, span) is .Some(i) {
             let j = next.take_next(n.name)
             mapping.push(SlotPair { incoming: slot_name(n.name, i), expected: slot_name(n.name, j) })
             continue
         }
+        let candidates = [d.args.clone() for d in declared if d.name == n.name]
         let shown = c.fmt_instance(n.name, n.args)
         if candidates.is_empty() {
             c.error(CANONICAL, "This function value needs $shown, which its destination does not declare (spec §5.6.1)", span)
@@ -332,6 +328,17 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
         }
     }
     if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span, layers: [.Adapter { arity, mapping }] }) }
+}
+
+/// Which of the `declared` instances of its effect `n` is, by the key; the only one if `n`'s key is still open.
+fn Checker.declared_instance(mut c: Checker, n: Inst, declared: Vec<Inst>, span: core.Span) -> Option<u64> {
+    let k = c.keys_of(n.name, n.args.len())
+    let candidates = [d.args.clone() for d in declared if d.name == n.name]
+    let found: Option<u64> = .None
+    for i in 0..candidates.len() { if found.is_none() && candidates[i].len() == n.args.len() && c.store.same_first(candidates[i], n.args, k) { found = .Some(i) } }
+    if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.try_unify_all(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
+    if found is .Some(i) { c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span) }
+    found
 }
 
 fn sites_of(needs: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) -> Vec<Site> {
@@ -392,7 +399,12 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
         let needs = c.value_instances(v.value.needs)
         for j in 0..needs.len() {
             let n = needs[j]
-            if c.store.reqs.shadowed(v.input, callee, n.name, []) {
+            if c.declared_instance(n, v.declared, v.value.span) is .Some(at) {
+                mapping.push(SlotPair { incoming: slot_name(n.name, at), expected: slot_name(n.name, slots.take_next(n.name)) })
+                continue
+            }
+            // The row variable takes it. What the call puts around the callback for a listed instance has another key.
+            if !v.declared.any({ d => d.name == n.name }) && c.store.reqs.shadowed(v.input, callee, n.name, []) {
                 c.error(CANONICAL, "The callback crosses a handler or fork for ${n.name}. Declare its instance on the callback parameter", v.value.span)
                 continue
             }
@@ -401,7 +413,7 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
             mapping.push(SlotPair { incoming: dest.clone(), expected: slot_name(n.name, slot) })
             group.push(Site { destination: .Some(dest), effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() })
         }
-        if !mapping.is_empty() { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
+        if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
     }
     c.decide_stored(stored, callee, direct, row, span, env, mut group)
     c.decide_group(group, true)
@@ -1072,8 +1084,10 @@ fn Checker.instantiate_tracked(mut c: Checker, name: str) -> Option<Callee> {
     let .Some(scheme) = c.globals.lookup(name) else { return .None }
     let .Fn(_, _, q) = scheme.ty else { return .None }
     if c.store.reqs.contract(q).is_none() {
-        let .Some(tracked) = c.group_tracked.lookup(name) else { return .None }
-        return .Some(Callee { ty: c.store.instantiate(scheme), instances: tracked.clone(), parameters: c.decl_param_needs.lookup(name) ?? [] })
+        let tracked = c.group_tracked.lookup(name)
+        let parameters = c.decl_param_needs.lookup(name)
+        if tracked.is_none() && parameters.is_none() { return .None }
+        return .Some(Callee { ty: c.store.instantiate(scheme), instances: tracked ?? [], parameters: parameters ?? [] })
     }
     let sig = c.store.instantiate(scheme)
     let .Fn(_, _, r) = sig else { return .None }

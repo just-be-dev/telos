@@ -128,14 +128,14 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             c.members.rows.callback = .None
             if c.member_function(x) is .Some(n) { if c.store.prune(got.ty) is .Fn(_, _, q) { member_args.push(PendingRow { name: n, site: x.span, at, row: q }) } }
             let t = got.ty.clone()
-            if declared is .Some(insts) {
+            if inferred is .Some(input) { t = c.callback_argument(got, x.anchor(), input, declared ?? [], mut callbacks) } else if declared is .Some(insts) {
                 // A callback argument is also a storage boundary. Adapt this occurrence without
                 // changing the producer's layout.
                 if got.needs is .Some(v) {
                     t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.anchor() })
                     if t is .Fn(_, _, q) { c.store.reqs.set_layout(q, insts.clone()) }
                 }
-            } else if inferred is .Some(input) { t = c.callback_argument(got, x.anchor(), input, mut callbacks) }
+            }
             given.push(.Some(ArgTy { ty: t, at: x.anchor() }))
             continue
         }
@@ -283,14 +283,14 @@ fn Checker.unused_param(c: Checker, named: Option<str>, i: u64) -> bool {
 
 /// A callback whose row flows into the call: its keyed instances are routed separately, so
 /// discharging one key never erases a sibling of that effect.
-fn Checker.callback_argument(mut c: Checker, got: Consumed, at: core.Span, input: u64, mut callbacks: Vec<CallbackArg>) -> Ty {
+fn Checker.callback_argument(mut c: Checker, got: Consumed, at: core.Span, input: u64, declared: Vec<Inst>, mut callbacks: Vec<CallbackArg>) -> Ty {
     let .Some(v) = got.needs else { return got.ty.clone() }
     let t = c.store.prune(got.ty)
     let .Fn(ps, ret, q) = t else { return c.store_value(got.ty, v) }
     let fresh = c.store.req()
     let except = c.generic_effects()
     c.store.reqs.edge(q, fresh, except)
-    callbacks.push(CallbackArg { value: ValueNeeds { needs: v.needs.clone(), span: at }, arity: ps.len(), input })
+    callbacks.push(CallbackArg { value: ValueNeeds { needs: v.needs.clone(), span: at }, arity: ps.len(), input, declared: declared.clone() })
     .Fn(ps.clone(), ret.clone(), fresh)
 }
 

@@ -163,3 +163,49 @@ fn test_abandoned() {
         (first, ask(Question))
     })
 }
+
+type Note = Add(Int) | Sum(Resolver<Int>)
+
+fn notes(inbox: Inbox<Note>) {
+    mut sum = 0
+    for message in inbox {
+        match message {
+            Add(n) => {
+                sum += n
+            }
+            Sum(reply) => {
+                let _ = reply(sum)
+            }
+        }
+    }
+}
+
+type Line = Write(String) | Length(Resolver<Int>)
+
+fn lines(inbox: Inbox<Line>) requires { Mail<Line>, Mail<Note> } {
+    mut length = 0
+    for message in inbox {
+        match message {
+            Write(text) => {
+                length += String.length(text)
+                send(Add(1))
+            }
+            Length(reply) => {
+                let _ = reply(length)
+            }
+        }
+    }
+}
+
+// One actor beside another: each message goes to the inbox for its type, also from the inner actor.
+// expect: Ok((Ok(5), Ok(12)))
+fn test_two_actors() {
+    serve(notes, fn {
+        serve(lines, fn {
+            send(Write("abc"))
+            send(Add(10))
+            send(Write("de"))
+            (ask(Length), ask(Sum))
+        })
+    })
+}

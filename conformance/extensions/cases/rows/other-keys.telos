@@ -1,0 +1,71 @@
+effect Reads<T> =
+    | Get -> T
+
+effect Shows<T> =
+    | Show(value: T) -> String
+
+impl Holding<T>(value: T) for Reads<T> {
+    Get => value
+}
+
+impl Brackets for Shows<Int> {
+    Show(n) => "<{n}>"
+}
+
+fn holding<T, A, R>(value: T, body: fn() -> A requires { Reads<T>, R }) -> A requires R {
+    body() given Holding(value)
+}
+
+fn nested() {
+    holding(1, fn {
+        holding("a", fn {
+            holding(true, fn {
+                (Reads<Bool>.Get, Reads<String>.Get, Reads<Int>.Get)
+            })
+        })
+    })
+}
+
+fn nearest() {
+    holding(1, fn {
+        holding("a", fn {
+            holding(2, fn {
+                (Reads<Int>.Get, Reads<String>.Get)
+            })
+        })
+    })
+}
+
+fn other_effect() {
+    holding(1, fn {
+        Shows.Show(Reads<Int>.Get)
+    }) given Brackets
+}
+
+fn named() -> (Int, String) requires { Reads<Int>, Reads<String> } {
+    (Reads<Int>.Get, Reads<String>.Get)
+}
+
+fn either_order() {
+    let a = holding(1, fn {
+        holding("a", named)
+    })
+    let b = holding("b", fn {
+        holding(2, named)
+    })
+    (a, b)
+}
+
+fn later<T, A, R>(value: T, n: Int, body: fn() -> A requires { Reads<T>, R }) -> A requires R {
+    n == 0 ? {
+        body() given Holding(value)
+    } ?? {
+        later(value, n - 1, body)
+    }
+}
+
+fn recursive() {
+    holding(1, fn {
+        later("a", 3, named)
+    })
+}
