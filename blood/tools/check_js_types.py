@@ -5,7 +5,7 @@
   python3 -I tools/check_js_types.py [--only NAME] [GROUP...]
 
 Every program of golden/expected with calls is compiled. For each call that went well a TypeScript file says that the arguments,
-the answer, and what passed between the program and its host on the way have the types of `app.d.ts`. The type checker of
+the answer, and what passed between the program and its host on the way have the types of `app.telos.d.ts`. The type checker of
 bun.lock reads them all, and the declarations themselves.
 """
 

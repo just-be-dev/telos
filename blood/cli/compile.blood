@@ -63,7 +63,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     if file == telos.load.STDIN && out.is_none() { fail telos.front.usage("compile reads standard input only with --out") }
     if js && standalone { fail telos.front.usage("--js and --standalone don't go together") }
     if metered && !js { fail telos.front.usage("--metered goes with --js") }
-    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { std.path.with_extension(file, if standalone { "" } else if js { "js" } else { "telosc" }) ?? file.clone() }, standalone, js, metered, no_cache }
+    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { std.path.with_extension(file, if standalone { "" } else if js { "telos.js" } else { "telosc" }) ?? file.clone() }, standalone, js, metered, no_cache }
 }
 
 /// Whether both paths lead to one file, whatever links or spelling they take. A folder is none, and reading it says so.
@@ -123,7 +123,7 @@ fn types_of(c: telos.front.Checked) -> str fails { telos.front.Stop } {
     js.declarations(host) catch { bindgen.BadContract { message } => fail telos.front.refusal(c.name, "internal", message, telos.front.INTERNAL) }
 }
 
-/// Where TypeScript looks for the types of the module at `out`: `app.d.ts` for `app.js`. A module of another name has none.
+/// Where TypeScript looks for the types of the module at `out`: `app.telos.d.ts` for `app.telos.js`. A module of another name has none.
 fn types_path(out: str) -> Option<str> {
     for (js, ts) in [(".js", ".d.ts"), (".mjs", ".d.mts")] { if out.ends_with(js) { return .Some("${out[0..out.len() - js.len()]}$ts") } }
     .None

@@ -65,8 +65,8 @@ fn pause(id: Int, by: String) -> Bool requires Store {
 const HOST = `import program, {
   RecordValue, TelosFailure, UNIT, Variant, find, first, pair, sum,
   type Entries, type Phase, type Store, type Tree,
-} from "./app.js";
-import * as app from "./app.js";
+} from "./app.telos.js";
+import * as app from "./app.telos.js";
 import { compiled } from "SOURCES/compiled.ts";
 
 export const seen: unknown[] = [];
@@ -195,7 +195,7 @@ it("types a host, which does what they say", async () => {
   // The module for JavaScript hosts writes the same.
   const compiler = TelosWasm.instantiateSync(COMPILER);
   const { types } = await compileFile(file("app.telos"), { compiler });
-  expect(types).toBe(readFileSync(file("app.d.ts"), "utf8"));
+  expect(types).toBe(readFileSync(file("app.telos.d.ts"), "utf8"));
   const some = await compileFile(file("app.telos"), { compiler, entries: ["sum"] });
   expect(some.types).toContain("export function sum(tree: Tree): bigint;");
   expect(some.types).not.toMatch(/find|Phase|Gone|type Store/);

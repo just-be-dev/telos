@@ -2,7 +2,7 @@
 // page as HTML.
 //
 //   import { pages } from "telos-js/ui";
-//   import { manifest } from "./islands.js"; // buildIslands (telos-js/ui/build) wrote it
+//   import { manifest } from "./islands.telos.js"; // buildIslands (telos-js/ui/build) wrote it
 //
 //   export default worker(app, () => pages(manifest));
 //

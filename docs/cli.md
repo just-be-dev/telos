@@ -110,8 +110,8 @@ program that would not run is not compiled and gets the same status as `run`
 [docs/artifacts.md](artifacts.md). `--standalone` writes one executable file that runs
 the `main` of `FILE` with its command line instead; `main` takes a `List<String>`,
 returns the `Output` of `std/cli` and requires no effect. `--js` writes the program as a JavaScript
-module, which runs without Telos or WebAssembly, with its TypeScript types beside it in `FILE.d.ts`. It takes an
-artifact too, but that has no types ([docs/compiled-js.md](compiled-js.md)).
+module, which runs without Telos or WebAssembly: `app.telos.js` for `app.telos`, with its TypeScript types beside it in
+`app.telos.d.ts`. It takes an artifact too, but that has no types ([docs/compiled-js.md](compiled-js.md)).
 
 **`inspect`** prints the program's host contract as JSON
 ([docs/host-contract.md](host-contract.md)); **`bind`** writes host bindings

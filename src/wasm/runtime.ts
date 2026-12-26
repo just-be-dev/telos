@@ -1032,7 +1032,7 @@ export interface CompileOptions {
 
 /** A program in a module for each entry, as `Program#entrypoints` gives it. */
 export interface Entrypoints {
-  /** What more than one of them uses. Save it as `shared.js` beside the others, which import it by that name. */
+  /** What more than one of them uses. Save it as `shared.telos.js` beside the others, which import it by that name. */
   readonly shared: string;
   /** The rest of each entry, by its name. Importing it adds the entry to the program of `shared`. */
   readonly modules: Readonly<Record<string, string>>;
@@ -1122,8 +1122,8 @@ export class Program {
   }
 
   /**
-   * The TypeScript types of the module that `compile` gives for the same `entries`: the text of `app.d.ts` beside
-   * `app.js` (docs/compiled-js.md#types). A program from an artifact has none.
+   * The TypeScript types of the module that `compile` gives for the same `entries`: the text of `app.telos.d.ts` beside
+   * `app.telos.js` (docs/compiled-js.md#types). A program from an artifact has none.
    */
   declarations({ entries }: Pick<CompileOptions, "entries"> = {}): string {
     return this.#telos.request<{ types: string }>("declarations", {

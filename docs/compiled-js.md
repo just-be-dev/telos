@@ -5,7 +5,7 @@ JavaScript function, with the part of the runtime that handlers and tasks need w
 nothing, and there's no WebAssembly in it.
 
 ```sh
-telos compile --js app.telos                 # writes app.js, and its types in app.d.ts
+telos compile --js app.telos                 # writes app.telos.js, and its types in app.telos.d.ts
 telos compile --js -o app.mjs app.telosc     # from an artifact, without types
 ```
 
@@ -17,14 +17,14 @@ the same answers, asks its host for the same operations in the same order, and f
 An entry that needs nothing of the host is an exported function:
 
 ```js
-import { area } from "./app.js";
+import { area } from "./app.telos.js";
 area(3n, 4n); // 12n
 ```
 
 The default export is the whole program:
 
 ```js
-import program, { Variant } from "./app.js";
+import program, { Variant } from "./app.telos.js";
 
 program.functions; // ["area", "main"]
 program.effects; // ["Ask", "Wait"]
@@ -51,11 +51,11 @@ compiled from source they name the file, the line and the column.
 
 ## Types
 
-`app.d.ts` says what the module gives and takes, for a TypeScript host. It imports nothing either, and it's
+`app.telos.d.ts` says what the module gives and takes, for a TypeScript host. It imports nothing either, and it's
 written again with each compile:
 
 ```ts
-import program, { RecordValue, UNIT, Variant, type Phase, type Store } from "./app.js";
+import program, { RecordValue, UNIT, Variant, type Phase, type Store } from "./app.telos.js";
 
 const label = (phase: Phase): string => {
   switch (phase.tag) {
@@ -112,7 +112,7 @@ TypeScript can't say everything that the module checks:
 - **A type parameter in `Entries`** is `unknown`. The exported functions are generic.
 
 There are no types for a program from an artifact, which doesn't have what the checker knew, or for `--out -` and names
-that don't end in `.js` or `.mjs`. If there's an `app.d.ts` that `telos compile` didn't write, it's left alone.
+that don't end in `.js` or `.mjs`. If there's an `app.telos.d.ts` that `telos compile` didn't write, it's left alone.
 
 In JavaScript, `program.declarations()` of `telos-js/wasm` gives the text, for the same `entries` as `program.compile()`.
 
@@ -123,7 +123,7 @@ It loads no WebAssembly.
 
 ```ts
 import * as Effect from "effect/Effect";
-import * as module from "./app.js";
+import * as module from "./app.telos.js";
 import { compiled } from "telos-js/compiled";
 import * as Telos from "telos-js/wasm/effect";
 
@@ -171,12 +171,12 @@ each its own module:
 const { shared, modules } = telos.load(source).entrypoints(["cart", "search"]);
 ```
 
-`modules.cart` has what only `cart` uses, and `shared` has the rest. Save `shared` as `shared.js`, which is what the others
+`modules.cart` has what only `cart` uses, and `shared` has the rest. Save `shared` as `shared.telos.js`, which is what the others
 import, and those beside it, under any name. Importing one adds its entry to the program:
 
 ```ts
-import * as module from "./shared.js";
-import "./search.js";
+import * as module from "./shared.telos.js";
+import "./search.telos.js";
 
 const program = compiled(module);
 program.functions; // ["search"]
@@ -198,7 +198,7 @@ another one runs the program again on the answers so far and goes on from there.
 take days.
 
 ```ts
-import * as module from "./booking.js"; // telos compile --js booking.telos
+import * as module from "./booking.telos.js"; // telos compile --js booking.telos
 import { durable, DurableRun } from "telos-js/journal";
 import { FolderStore } from "telos-js/journal/node";
 

@@ -203,7 +203,7 @@ test "compile --js writes a module, from a source or from its artifact" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         put("a.telos", "fn area(w: Int, h: Int) { w * h }\n")?
         assert told(["compile", "--js", "a.telos"]) == "0 " && told(["compile", "a.telos"]) == "0 " && told(["compile", "--js", "-o", "b.js", "a.telosc"]) == "0 "
-        for file in ["a.js", "b.js"] { assert std.bytes.to_str(std.sys.Fs.read(file)?)?.contains(" as area };") }
+        for file in ["a.telos.js", "b.js"] { assert std.bytes.to_str(std.sys.Fs.read(file)?)?.contains(" as area };") }
         // One that was cut short.
         let whole = std.sys.Fs.read("a.telosc")?
         std.sys.Fs.write("c.telosc", whole[..60].to_vec())?
@@ -217,7 +217,7 @@ fn types_of(files: Vec<(str, str)>) -> str needs { std.os.Libc } {
         for f in files { let _ = try put(f.0, f.1) }
         let said = told(["compile", "--js", "w/a.telos"])
         if said != "0 " { return said }
-        let bytes = (try std.sys.Fs.read("w/a.d.ts")).ok() ?? { return "no types" }
+        let bytes = (try std.sys.Fs.read("w/a.telos.d.ts")).ok() ?? { return "no types" }
         let text = (try std.bytes.to_str(bytes)).ok() ?? { return "not text" }
         text[js.TYPES_MARK.len() + 1..text.find("/** A value of a union, an `Option`") ?? text.len()].trim().clone()
     }
@@ -317,7 +317,7 @@ test "types go beside a module, and never over a file that compile didn't write"
         assert told(["compile", "--js", "-o", "mine.js", "a.telos"]) == "0 mine.d.ts: left as it is, because `telos compile` didn't write it; delete it to get the types of this program\n"
         assert std.bytes.to_str(std.sys.Fs.read("mine.d.ts")?)? == "export {};\n" && std.bytes.to_str(std.sys.Fs.read("mine.js")?)?.contains(" as one };")
         // An artifact has no types.
-        for file in ["a.d.ts", "c.d.ts", "module.d.ts"] { assert (try std.sys.Fs.read(file)) is .Err(_) }
+        for file in ["a.telos.d.ts", "c.d.ts", "module.d.ts"] { assert (try std.sys.Fs.read(file)) is .Err(_) }
         assert std.bytes.to_str(std.sys.Fs.read("b.d.mts")?)?.contains("export function one(): bigint;")
         // Its own it replaces.
         put("a.telos", "fn two() { \"2\" }\n")?
