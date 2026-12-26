@@ -1,5 +1,4 @@
-/// Declaration groups (port of the rest of telos-check/src/checker/mod.rs): signatures,
-/// dependency order, generalization, and the report.
+/// Declaration groups: signatures, dependency order, generalization, and the report.
 namespace check
 
 /// The walk that finds the global names a declaration's bodies mention, leaving out names
@@ -80,7 +79,7 @@ fn Mentions.if_(mut m: Mentions, i: ast.If) {
 fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
     let depth = m.bound.len()
     match e.kind {
-        .Var(name) => { if !list_has(m.bound, name) { let _ = names_add(mut m.out, name) } }
+        .Var(name) => { if !m.bound.contains(name) { let _ = names_add(mut m.out, name) } }
         .Block(b) | .Capture(b) => m.stmts(b.stmts)
         .Lambda(l) => {
             m.params(l.view().params)
@@ -229,7 +228,7 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
         for n in named { if index.lookup(n) is .Some(i) { targets.push(i) } }
         if p.decls[g.index] is .Fn(d) {
             let unused: Vec<bool> = []
-            for q in d.params { unused.push(q.ty.is_none() && !list_has(named, q.name.name)) }
+            for q in d.params { unused.push(q.ty.is_none() && !named.contains(q.name.name)) }
             c.unused_params.insert(d.name.name.clone(), unused)
         }
         targets.sort()
@@ -449,7 +448,7 @@ fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
 
 fn span_of(d: core.Diagnostic) -> core.Span { d.owner() ?? core.Span.new(0, 0) }
 
-/// One run of the checker over a desugared program (`Checker::run`).
+/// One run of the checker over a desugared program.
 fn run_checker(lifted: Lifted) -> CheckerRun {
     let c = Checker.new()
     c.members = lifted.members.clone()
@@ -518,6 +517,5 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.cell_reads = std.mem.replace(mut c.cell_reads, Set.new())
     elaboration.projections = move projections
     elaboration.modules = std.mem.replace(mut c.wanted_modules, [])
-    elaboration.sort()
     CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }
 }

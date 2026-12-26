@@ -32,21 +32,17 @@ test "operators and patterns record their type, an Int operator does not" {
     assert shown_widths("fn f(x: Int16) { match x { 7 => 1\n _ => 2 } }\n") == "7: Int16; "
 }
 
-// Rust: the copies of a label arm share one width, the last one checked.
 test "each copy of a label arm has its own width" {
     let text = "type Event = Small(UInt8) | Big(Int) | Odd(Int16)\nfn f(value: Event) { match value { [k](n) => \"{k}\" + \"\" } }\n"
     assert shown_widths(text.replace("\"{k}\" + \"\"", "{ let m = n + n\n \"{k}{m}\" }")) == "+: Int16; +: UInt8; "
-    // One type for all: the operator keeps its span, as in Rust.
+    // One type for all: the operator keeps its span.
     assert shown_widths("type Event = A(UInt8) | B(UInt8)\nfn f(value: Event) { match value { [k](n) => { let m = n + n\n \"{k}{m}\" } } }\n") == "+: UInt8; "
 }
 
-// Rust: the undecided item type of the parameter hides the first item's.
 test "a list argument of a generic function types its later literals" {
     assert verdict("fn f(x: UInt8) { List.length([x, 10]) }\n") == "f: fn(UInt8) -> Int; verified"
 }
 
-// Rust: a request of an effect with the name of a library type counts as one of its functions,
-// which retain nothing.
 test "an effect named like a library type keeps its requests' arguments" {
     for name in ["Int8", "List", "Range", "String"] {
         let said = verdict("effect $name =\n    | Keep(f: fn() -> Int) -> Unit\nfn f() { mut n = 0\n $name.Keep(fn { n }) }\n")

@@ -1,4 +1,4 @@
-/// Implementation expressions (the second half of telos-check/src/lift.rs, spec §6.1.5-§6.1.7):
+/// Implementation expressions (spec §6.1.5-§6.1.7):
 /// `impl E { ... }` in expression position becomes a declaration whose parameters are the local
 /// bindings it captures, and the expression a call to it with those bindings.
 /// `impl(params) for E { ... }` becomes a reference to the declaration. A `for` loop gets the
@@ -400,7 +400,7 @@ fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) ->
     .Call { callee: Box.new(syntax.node(move callee, at)), args: move args, open: at }
 }
 
-/// How a diagnostic names an implementation (`ImplDecl::display_name`).
+/// How a diagnostic names an implementation.
 pub fn ast.ImplDecl.display_name(d: ast.ImplDecl) -> str {
     match d.kind {
         .Named => d.name.name.clone()

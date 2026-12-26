@@ -1,6 +1,5 @@
-/// Request descriptions (spec §5.9): `Effect<F>.Op(args)`, `Effect.perform(request)` and
-/// request patterns with the local type equations of their arms (port of those parts of
-/// checker/expr.rs, checker/mod.rs and checker/pattern.rs).
+/// Request descriptions (spec §5.9): `Effect<F>.Op(args)`, `Effect.perform(request)` and request patterns with the
+/// local type equations of their arms.
 namespace check
 
 fn request_family(effect: str) -> str { "Effect/$effect" }
@@ -52,7 +51,7 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
         return c.invalid_request(at)
     }
     if !c.is_effect(effect) { return c.invalid_request(at) }
-    if c.is_prelude_wait(effect) && list_has(syntax.wait_combinators(), name) { return c.wait_combinator(name, args, at) }
+    if c.is_prelude_wait(effect) && syntax.wait_combinators().contains(name) { return c.wait_combinator(name, args, at) }
     let used = if explicit { c.effect_use(effect) } else { c.description_args(effect, at) }
     let op: Option<OpSig> = .None
     let keys: Vec<Ty> = []

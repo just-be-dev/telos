@@ -93,7 +93,7 @@ fn checked(text: str) -> Checked {
     let out = Checked {}
     let made = try core.Source.new("t", text.clone())
     let .Ok(source) = made else { return out }
-    match move (try check.load(source, .RequireVerified)) {
+    match move (try check.load(source)) {
         .Err(e) => for d in e.diagnostics {
             if d.severity is .Warning { continue }
             if out.text == "" { out.text = d.render(source) }
@@ -186,7 +186,7 @@ fn judge(programs: Vec<Program>) -> Tally {
 }
 
 /// Why the spec, or what the checker is known not to follow, lets it refuse `p`; or "".
-fn reason(p: Program, code: str) -> str {
+fn reason(p: Program) -> str {
     let runs = runs_of(p, false, ANSWERS)
     if runs.defect != "" { return runs.defect.clone() }
     let most: u64 = ANSWERS
@@ -202,7 +202,7 @@ fn reason(p: Program, code: str) -> str {
 }
 
 fn judge_refused(mut t: Tally, code: str, p: Program) {
-    let why = reason(p, code)
+    let why = reason(p)
     if why == "" { t.fault(p, "too strict: refused with $code"); return }
     t.refused.insert(why.clone(), (t.refused.lookup(why) ?? 0) + 1)
 }

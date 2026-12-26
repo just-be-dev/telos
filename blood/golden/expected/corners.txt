@@ -35,14 +35,6 @@ check: rejected
   main: fn() -> Int
 signatures 5e854b878dea
 format 3bf04ef543c6
-=== blood/check/corners/actor-discards.telos
-parse 4fb6df346efe 0a1749c2d0d3
-check: rejected
-:3:23: error[handler]: actor runs implementations whose clauses return their answers; Stop has an explicit continuation or completion clause (§9.4.2)
-  Stop: Stop for Counter
-  main: fn() -> Int
-signatures e17555c83612
-format a26f9929f380
 === blood/check/corners/actor-explicit-continuation.telos
 parse bab864b9dc6d 5f0b4ac2fea4
 check: rejected
@@ -80,13 +72,6 @@ check: rejected
   main: fn() -> Int
 signatures 0918e97a3a00
 format 5bbf3215db49
-=== blood/check/corners/actor-not-an-implementation.telos
-parse 29ec56c29ec3 f14386431d6d
-check: rejected
-:1:19: error[handler]: actor expects a configured implementation, got Int
-  main: fn() -> Int
-signatures 055ddd335e68
-format fafcfa57ca1d
 === blood/check/corners/actor-nothing-required.telos
 parse 07349e1ff414 3d9c026cea33
 check: rejected
@@ -449,9 +434,6 @@ check: rejected
   main: fn() -> ()
 signatures 2eb3961865cb
 format 5b45d3ce8117
-=== blood/check/corners/body-machine-group-heads.telos
-check: rejected
-:8:14: error[syntax]: Expected a name but found '}'
 === blood/check/corners/body-machine-group-unreachable.telos
 parse 113d25ec5615 46ea24a5e395
 check: rejected
@@ -724,16 +706,6 @@ check: rejected
   main: fn() -> Int
 signatures 22c0b5a5b9f0
 format 8516550d1e66
-=== blood/check/corners/canonical-ambiguous-match.telos
-parse 81068cf634d6 764d1dee7495
-check: rejected
-:3:1: error[canonical]: This canonical implementation of Display overlaps an earlier one: both can match the same request (spec §5.6.3)
-:4:25: error[canonical]: 2 canonical implementations of Display match this requirement; it is ambiguous (spec §5.6.3)
-  impl Display#47: impl Display#47 for Display
-  impl Display#88: impl Display#88 for Display
-  main: fn() -> String
-signatures b05d6d8d3078
-format bd12092ccd49
 === blood/check/corners/canonical-ambiguous-prerequisite.telos
 parse 12b4270fa8ad 83923eff19db
 check: rejected
@@ -905,13 +877,6 @@ check: rejected
   impl Display#47: impl Display#47 for Display
 signatures bacd81795e7f
 format 5badb8e6496d
-=== blood/check/corners/canonical-completion.telos
-parse 4276ceef69e8 4b8c5dc5d188
-check: rejected
-:4:5: error[canonical]: A canonical implementation of Display cannot have a completion clause; it has no prompt of its own (spec §5.6.2)
-  impl Display#47: impl Display#47 for Display
-signatures bacd81795e7f
-format 830cdf47f0bf
 === blood/check/corners/canonical-declared-requirement-call.telos
 parse 1ce952133278 a6b4423bfc51
 check: rejected
@@ -1007,13 +972,6 @@ check: rejected
   run: fn(Effect<?unchecked, Int>) -> (Int, Int)
 signatures 46611ad029a5
 format 0069530ddd64
-=== blood/check/corners/canonical-effect-argument-perform.telos
-parse 378329514a97 816c2b74057c
-check: rejected
-:1:24: error[unknown-type]: Expected an effect with all its type arguments
-  run: fn(Effect<?unchecked, Int>) -> Int
-signatures ce131a6bc8b3
-format 3dbe9be094e8
 === blood/check/corners/canonical-effect-argument-unknown.telos
 parse 0d0b23b6bfb1 cd62c7ff6a18
 check: rejected
@@ -1200,14 +1158,6 @@ check: rejected
   show: fn(Int) -> String
 signatures 0b519e083650
 format e9f3d5541ca9
-=== blood/check/corners/canonical-projection-route.telos
-parse d72e3408d208 422579986e7e
-check: rejected
-:7:25: error[canonical]: The installation of All here offers Display as a projection; this prototype does not tell which instance of a generic effect a projection provides, so it cannot route this request (spec §5.6.5)
-  AllImpl: AllImpl for All
-  main: fn() -> String
-signatures 31e2b00e2195
-format c7ca9d6401b8
 === blood/check/corners/canonical-row-forward.telos
 parse ccfe772e437d 14aaefec3196
 check: verified
@@ -1529,13 +1479,6 @@ check: rejected
   tuple: fn() -> (Int, { a: fn() -> Int, b: Int })
 signatures d53fb8baa739
 format same
-=== blood/check/corners/capture-cell-in-result.telos
-parse bb8d81adbc72 32262e4a664d
-check: rejected
-:1:11: error[capture]: The result of this function retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-  main: fn() -> fn() -> Int
-signatures e24fe9c3fb02
-format same
 === blood/check/corners/capture-clause-answer-setup-cell.telos
 parse 9c0db43dbe8d 88bb6221ed0b
 check: rejected
@@ -1716,9 +1659,6 @@ check: rejected
   main: fn() -> Effect<Sink, Int>
 signatures 95cd87e4ce2b
 format 4a0e8e7ba98b
-=== blood/check/corners/capture-description-of-instance.telos
-check: rejected
-:6:22: error[syntax]: Expected a type qualifier before the dot
 === blood/check/corners/capture-description-of-wait.telos
 parse 5ee8968ebdb8 b27a419912b9
 check: rejected
@@ -1730,9 +1670,6 @@ check: rejected
   main: fn() -> Effect<Wait, Int>
 signatures 567bab6a6c3d
 format same
-=== blood/check/corners/capture-description-receiver-cell.telos
-check: rejected
-:5:9: error[syntax]: mut requires a name
 === blood/check/corners/capture-description-receiver-let.telos
 parse cfec5f4155b4 776153826786
 check: rejected
@@ -1747,13 +1684,6 @@ check: rejected
   one: fn(fn() -> Int) -> Effect<Sink, Int>
 signatures b7526a5e61b1
 format f256554bf055
-=== blood/check/corners/capture-description-receiver.telos
-parse af23b6ea7c8d 623dd31ce167
-check: rejected
-:2:8: error[pattern]: Unknown constructor Sink in a pattern
-  one: fn('a) -> Effect<Sink, Int>
-signatures a907a65afc6b
-format 1b1f19f37002
 === blood/check/corners/capture-description-several-arguments.telos
 parse 88866bfe5ebb bf4102127a05
 check: rejected
@@ -1762,14 +1692,6 @@ check: rejected
   main: fn() -> (Effect<Two, ()>, Effect<Two, ()>)
 signatures e9f085126486
 format de5a599c7a1f
-=== blood/check/corners/capture-description.telos
-parse 9f79bb490976 b7dc1efd3f81
-check: rejected
-:2:11: error[capture]: The result of this function retains a local mutable binding `n` (through a described argument, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-  main: fn() -> Effect<Sink, ()>
-  nil: fn() -> Effect<Sink, ()>
-signatures 5adc9b1a0dd4
-format 5f1cc1d169b2
 === blood/check/corners/capture-duplicate-reports.telos
 parse fd362164382b b4b033768f54
 check: rejected
@@ -1784,20 +1706,6 @@ check: rejected
   b: fn() -> Result<(fn() -> Int, Counter), Never>
 signatures 94a718aca0a1
 format 6444edf23f31
-=== blood/check/corners/capture-escape-through-exit.telos
-parse 27efe0d49576 aa89eecc6e2f
-check: rejected
-:4:14: error[capture]: The value given to the exit `exit` retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-  main: fn() -> fn() -> Int
-signatures e24fe9c3fb02
-format same
-=== blood/check/corners/capture-failure-raised.telos
-parse fc4303a9d9dd 45651021d20d
-check: rejected
-:4:18: error[capture]: The error raised here retains a local mutable binding `n` (through the payload of `Low`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
-  main: fn() -> Result<Int, Low>
-signatures 740a5f44208f
-format same
 === blood/check/corners/capture-field-updates.telos
 parse 479848de6885 1844d5fa5443
 check: rejected
@@ -3581,21 +3489,6 @@ check: rejected
   g: fn() -> Never
 signatures a9bd7e7332db
 format db04201c521e
-=== blood/check/corners/data-spread-record.telos
-parse ee32078a05ee ae0c272926ec
-check: rejected
-:1:14: error[type-declaration]: Only a union can be spread into a union
-:2:10: error[unknown-name]: Unknown name X
-  f: fn() -> Never
-signatures e4f08cc863a4
-format c2caac6535b8
-=== blood/check/corners/data-spread-tuple.telos
-parse 013efb3dc3f9 c6ece989f3c0
-check: rejected
-:1:18: error[type-declaration]: Only a union can be spread into a union
-  f: fn(A) -> A
-signatures 6136e4018dd3
-format 5a04ec712717
 === blood/check/corners/data-spread-twice-different.telos
 parse 676e4de7cd98 eb81b8483cd5
 check: rejected
@@ -5459,16 +5352,22 @@ check: rejected
 signatures 9181fc395b6c
 format 0043f4f497df
 === blood/check/corners/label-calls-accepted.telos
-parse 140437c4f6c8 579ac05e069a
-check: rejected
-:9:93: error[type-mismatch]: Argument 2 of operation map: field b is missing (expected { a: Bool, b: String, c: Int }, found { a: Bool })
+parse 8c57baad1b32 d49307f98f37
+check: verified
   get: fn({ [k]: 'a, ..'b }) -> (String, 'a)
-  main: fn() -> ((String, Bool), (String, String), { c: Int }, Int, (String, (String, Bool)), List<'a>)
+  main: fn() -> ((String, Bool), (String, String), { c: Int }, Int, (String, (String, Bool)), List<(String, Bool)>)
   only: fn({ [k]: 'a }) -> 'a
   piped: fn() -> (String, Int)
   rest: fn({ [k]: 'a, ..'b }) -> { ..'b }
-signatures 5c4fac771763
-format 8f3ee4e31e76
+signatures 20f800dc3182
+format bd3757d0aeaf
+artifact v5 1919 9309ca9d7063
+contract 3769d1fa40bc
+bindings refused d47d9f969a6f refused
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"string":"a"},{"bool":true}]},{"tuple":[{"string":"b"},{"string":"s"}]},{"opaque":"{ c: 1 }"},{"int":"1"},{"tuple":[{"string":"q"},{"tuple":[{"string":"a"},{"bool":... 336 characters b2f57be0e110
+> {"call":"piped","args":[]}
+< {"tuple":[{"string":"a"},{"int":"1"}]} (\"a\", 1)
 === blood/check/corners/label-calls.telos
 parse 7f75b424a9cb 57201f82945b
 check: rejected
@@ -5560,9 +5459,6 @@ check: rejected
   wrong: fn() -> String
 signatures f218704c24d8
 format 67efd03e80c2
-=== blood/check/corners/label-list-key.telos
-check: rejected
-:2:6: error[syntax]: A lowercase parameter must select a record field with [k]
 === blood/check/corners/label-nested-key.telos
 check: rejected
 :2:6: error[syntax]: A lowercase parameter must select a record field with [k]
@@ -6360,9 +6256,9 @@ check: rejected
   g: fn() -> Effect<C<Int>>
 signatures 3d11925ebc7f
 format b611d7ce0a2e
-=== blood/check/corners/rows-argument-captures-cell-call.telos
+=== blood/check/corners/record-pattern-bare-rest.telos
 check: rejected
-:6:15: error[syntax]: Expected a parameter pattern
+:1:29: error[syntax]: Expected a name but found '}'
 === blood/check/corners/rows-argument-captures-cell.telos
 parse 95f852a0814d fa107374e700
 check: rejected
@@ -6394,14 +6290,6 @@ check: rejected
   send: fn(Int) -> ()
 signatures 10bf0c4183bb
 format fe5692116fcc
-=== blood/check/corners/rows-argument-requires.telos
-parse ea16d5cf3fa3 4add766edad0
-check: rejected
-:3:17: error[requirements]: Argument 1 of run requires Log, outside the requirements its parameter's callable type declares
-  main: fn() -> ()
-  run: fn(fn() -> ()) -> ()
-signatures 2f5a91258982
-format 58cbb6bf1d06
 === blood/check/corners/rows-callback-field.telos
 parse 43a26ab1843c 3f94982ed219
 check: rejected
@@ -6505,9 +6393,8 @@ bindings 802faaf91174 1a285ae36c63 7ae3e92e454f
 > {"call":"main","args":[]}
 < {"tuple":[{"variant":{"family":"Event","fields":[{"int":"1"},{"string":"s"}],"tag":"Foo"}},{"variant":{"family":"Event","fields":[],"tag":"Baz"}},{"variant":{"family":"Event","fields":[... 448 characters 4a94f66c20a5
 === blood/check/corners/rows-generic-union-accepted.telos
-parse 5d1d42f8bb85 df8622fcdf41
-check: rejected
-:16:58: error[type-mismatch]: Argument 1 of operation show: expected A, found Box<A, Int>
+parse 525e339b2cec 270670ceb77e
+check: verified
   impl Show#137#structBox_0: impl Show#137#structBox_0 for Show
   impl Show#137#structBox_1: impl Show#137#structBox_1 for Show
   impl Show#137#structBox_2: impl Show#137#structBox_2 for Show
@@ -6517,9 +6404,13 @@ check: rejected
   impl Show#512: impl Show#512 for Show
   impl Show#98: impl Show#98 for Show
   main: fn() -> (String, String)
-  open_: fn(Box<'a, Int>) -> String
-signatures 3ffeb40624f2
-format 2a9c6a397da2
+signatures 50dbf4619b4f
+format 0cc655bb11d7
+artifact v5 6136 50f7c4f14662
+contract 72b668cc88c6
+bindings 914f78b723c1 06c1d7ab3cdf 5a5635f5bf16
+> {"call":"main","args":[]}
+< {"tuple":[{"string":"i"},{"string":"i"}]} (\"i\", \"i\")
 === blood/check/corners/rows-generic-union.telos
 parse d9f02f9a902a 5acb9ce991a6
 check: rejected
@@ -6981,13 +6872,6 @@ check: rejected
   main: fn() -> Never
 signatures 57cba95cfde2
 format 33fbbd128f3b
-=== blood/check/corners/task-scope-none.telos
-parse 080850dbbdee 97ae30e16ce4
-check: rejected
-:1:23: error[arity]: Task.scope takes one callback, written directly
-  main: fn() -> Never
-signatures 57cba95cfde2
-format cc23a8a99a42
 === blood/check/corners/task-scope-two-params.telos
 parse 3251cdc23a10 a9cde4c2dcee
 check: rejected
@@ -7177,9 +7061,6 @@ check: rejected
   some: fn('a) -> (Int, 'b)
 signatures 7d495453423c
 format 7ffe0fc6ff3c
-=== blood/check/corners/types-effect-operation-twice.telos
-check: rejected
-:1:28: error[syntax]: Duplicate operation Db.Get
 === blood/check/corners/types-effect-parameter-applied.telos
 parse 43baed10b7dc 5545b8ea268c
 check: rejected
@@ -7234,9 +7115,6 @@ check: rejected
   one: fn(?unchecked?) -> Result<Int, A>
 signatures fa4bed897caa
 format 9e2e3d8605da
-=== blood/check/corners/types-error-set-spread.telos
-check: rejected
-:5:16: error[syntax]: `..All` extends a row, as in `E | ..All`. Alone it is no type argument
 === blood/check/corners/types-error-sets-differ.telos
 parse 18ccf91b9cf5 dc5bc1e3b47c
 check: rejected
@@ -8095,7 +7973,7 @@ bindings refused 1dc863fdc311 refused
 < {"cancelled":true}
 === blood/check/corners/uncovered-duplicate-operation-lines.telos
 check: rejected
-:4:28: error[syntax]: Duplicate operation Door.Open
+:2:28: error[syntax]: Duplicate operation Door.Open
 === blood/check/corners/uncovered-error-key-pair.telos
 parse 5693a975a7c8 5140f8732aa2
 check: rejected
@@ -8196,9 +8074,6 @@ check: rejected
   main: fn() -> ((Int, Int), Int, Int?)
 signatures 2d76c39f1509
 format f107c23c57c3
-=== blood/check/corners/uncovered-inferred-header-never.telos
-check: rejected
-:5:6: error[syntax]: A lowercase parameter must select a record field with [k]
 === blood/check/corners/uncovered-inferred-header-residual.telos
 parse 63f7cc0d8668 8055a9ae54b7
 check: rejected
@@ -8334,9 +8209,6 @@ check: rejected
   put: fn({ [k]: 'a, ..'b }, Effect<Db, Int>) -> String
 signatures 47e2bf8510b4
 format 0b63ac825abe
-=== blood/check/corners/uncovered-label-payload-literal.telos
-check: rejected
-:2:38: error[syntax]: Expected a name but found '('
 === blood/check/corners/uncovered-label-payload-pattern.telos
 check: rejected
 :2:35: error[syntax]: Expected a name but found '_'

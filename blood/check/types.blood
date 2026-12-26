@@ -1,6 +1,5 @@
-/// Types, type variables, error rows and unification (port of telos-check/src/types.rs).
-/// A type is an owned tree, as in Rust; variables and rows are indices into the Store,
-/// so a trial unification is undone by putting back the entries it changed (undo/table.blood).
+/// Types, type variables, error rows and unification. A type is an owned tree; variables and rows are indices into the
+/// Store, so a trial unification is undone by putting back the entries it changed (undo/table.blood).
 namespace check
 
 /// The type of a traversal view (spec §2.3.8).
@@ -17,8 +16,7 @@ pub struct FieldTy {
     pub ty: Ty
 }
 
-/// A checker type; see the Rust enum of the same name for each case. Record fields are
-/// sorted by name.
+/// A checker type. Record fields are sorted by name.
 @derive(Eq)
 pub enum Ty {
     Int
@@ -53,8 +51,7 @@ pub enum Ty {
     Unknown
 }
 
-/// An `impl` or `machine` before configuration; a configured one (Rust's `ConfigTy`)
-/// has no parameters left.
+/// An `impl` or `machine` before configuration; a configured one has no parameters left.
 @derive(Eq)
 pub struct HandlerTy {
     pub name: str
@@ -116,12 +113,6 @@ struct Maps {
     tmap: Map<u64, Ty>
     rmap: Map<u64, u64>
     qmap: Map<u64, u64>
-}
-
-/// Names with lists, e.g. an effect's included effects.
-pub struct NameList {
-    pub name: str
-    pub all: Vec<str>
 }
 
 /// One alternative of a tagged union: its identity and its payload.
@@ -200,7 +191,7 @@ fn row_text(names: Vec<str>) -> str { if names.is_empty() { "Never" } else { std
 
 /// Whether effect `outer` includes `inner`.
 pub fn Store.has_included(s: Store, outer: str, inner: str) -> bool {
-    if s.includes.get_view(outer) is .Some(all) { list_has(all, inner) } else { false }
+    if s.includes.get_view(outer) is .Some(all) { all.contains(inner) } else { false }
 }
 
 fn Store.new_var(mut s: Store, level: u32, move rigid: Option<str>) -> Ty {
@@ -437,9 +428,7 @@ pub fn Store.add_to_row(mut s: Store, r: u64, names: Vec<str>) fails { Mismatch 
     s.check_comparable_row(root)?
 }
 
-/// The types directly inside a pruned type, in the order Rust's walkers visit them.
-/// Rust repeats this match in seven functions; Blood has no callbacks in fields but
-/// needs none here.
+/// The types directly inside a pruned type, always in the same order.
 fn parts(t: Ty) -> Vec<Ty> {
     let out: Vec<Ty> = []
     let _ = any_part(t) { i =>
@@ -543,12 +532,11 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
             return
         }
     }
-    if flowing && a is .Never { if e is .Var(_) { return } }
+    if flowing && a is .Never { return }
     if e is .Var(y) && re.is_none() {
         s.bind_var(y, a)?
         return
     }
-    if flowing && a is .Never { return }
     // A rigid parameter equals only itself, or what a local equation makes it.
     if ra is .Some(x) { if s.equation(x) is .Some(t) {
         s.relate(t, e, mode)?
@@ -648,13 +636,7 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
             }
             fail s.mismatch(a, e)
         }
-        (.Handler(xb), .Handler(yb)) => {
-            let x = xb.view()
-            let y = yb.view()
-            if !same_handler(x, y) { fail s.mismatch(a, e) }
-            s.relate_handlers(x, y, mode, a, e)?
-        }
-        (.Config(xb), .Config(yb)) => {
+        (.Handler(xb), .Handler(yb)) | (.Config(xb), .Config(yb)) => {
             let x = xb.view()
             let y = yb.view()
             if !same_handler(x, y) { fail s.mismatch(a, e) }

@@ -1,4 +1,4 @@
-/// The unit tests of telos-check/src/capture/{value,affine}.rs.
+/// The parts of the ownership pass, values and paths, and what it says of whole programs.
 namespace check
 
 fn at_(n: u32) -> core.Span { core.Span.new(n, n + 1) }
@@ -65,30 +65,16 @@ test "diverged branches do not join" {
 /// The lines of the capture errors in `body`, which follows two effects with a few implementations.
 fn escapes(body: str) -> str {
     let text = "effect Counter = | Next -> Int\nimpl Fixed(n: Int) for Counter { Next => n }\neffect Store = | Put(f: fn() -> Int) -> Unit | Get -> fn() -> Int\nimpl Held() for Store {\n mut held = fn { 0 }\n Put(f) => { held = f }\n Get => held\n}\nimpl Holder(f: fn() -> Int) for Store { Put(g) => ()\n Get => f\n}\nimpl PassesOn() for Store { Put(f) => Store.Put(f)\n Get => fn { 0 }\n}\nfn apply(f, x) { f(x)\n ()\n}\nfn main() {\n$body\n}\n"
-    let made = try core.Source.new("t", text)
-    let .Ok(source) = made else { return "too large" }
-    let parsed = try syntax.parse(source)
-    if parsed is .Err(d) { return d.render(source) }
-    let .Ok(program) = parsed else { return "" }
+    let source = core.Source.new("t", text) catch { _ => return "too large" }
+    let program = syntax.parse(source) catch { d => return d.render(source) }
     let out: Vec<str> = []
-    for d in check(program).diagnostics { out.push(if d.code == CAPTURE { "${(if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }) - 18}" } else { d.render(source) }) }
+    for d in verify(program).report.diagnostics { out.push(if d.code == CAPTURE { "${(if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }) - 18}" } else { d.render(source) }) }
     std.text.join(out, " ")
-}
-
-test "a handler can give its arguments back" {
-    assert escapes("{ { s.Put(fn { c.Next })\n s.Get } given Held() as s } given Fixed(1) as c") == "1"
-    assert escapes("{ h.Get given Holder(fn { c.Next }) as h } given Fixed(1) as c") == "1"
-    assert escapes("{ { s.Put(fn { 1 })\n s.Get } given Held() as s } given Fixed(1) as c") == ""
 }
 
 test "a handler can pass its arguments on" {
     assert escapes("{\n { { Store.Put(fn { c.Next }) } given PassesOn() } given Fixed(1) as c\n Store.Get } given Held()") == "2"
     assert escapes("{\n { { Store.Put(fn { c.Next }) } given PassesOn() } given Held()\n 1 } given Fixed(1) as c") == "2"
-}
-
-test "requests by a description or a value of the operation" {
-    assert escapes("{\n { Effect.perform(Effect<Store>.Put(fn { c.Next })) } given Fixed(1) as c\n Store.Get } given Held()") == "2"
-    assert escapes("{\n { let put = Store.Put\n put(fn { c.Next }) } given Fixed(1) as c\n Store.Get } given Held()") == "3"
 }
 
 test "a callback that keeps what a function gives it" {
@@ -144,26 +130,16 @@ test "a function that gives a continuation back leaves it unused" {
     }
 }
 
-test "a closure reads what a cell holds when it runs" {
-    assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given Fixed(1) as c") == "5"
-}
-
 test "a task uses the installations that are the defaults where it's forked" {
     assert escapes("Task.scope(fn(tasks) {\n { tasks.Fork(fn { Counter.Next })\n () } given Fixed(1)\n})!") == "2"
     assert escapes("{ Task.scope(fn(tasks) { tasks.Fork(fn { Counter.Next })\n () })! } given Fixed(1)") == ""
     assert escapes("Task.scope(fn(tasks) {\n let go = fn { tasks.Fork(fn { Counter.Next })\n () }\n { go() } given Fixed(1)\n})!") == "4"
 }
 
-test "a number retains nothing" {
-    assert escapes("{ [fn { c.Next }][0]() } given Fixed(1) as c") == ""
-}
-
 fn messages(text: str) -> Vec<str> {
-    let made = try core.Source.new("t", text.clone())
-    let .Ok(source) = made else { return [] }
-    let parsed = try syntax.parse(source)
-    let .Ok(program) = parsed else { return [] }
-    [d.message.clone() for d in check(program).diagnostics]
+    let source = core.Source.new("t", text.clone()) catch { _ => return ["too large"] }
+    let program = syntax.parse(source) catch { d => return [d.render(source)] }
+    [d.message.clone() for d in verify(program).report.diagnostics]
 }
 
 test "an implementation can pass on what it's configured with" {

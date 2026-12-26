@@ -1,4 +1,4 @@
-/// Calls, `Err(..)` and `bracket` (port of the call part of checker/expr.rs).
+/// Calls, `Err(..)` and `bracket`.
 namespace check
 
 struct ArgTy {
@@ -27,8 +27,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         if callee.kind is .Member { object, .. } { let _ = c.expr(object.view()) }
         return c.task_fork(args, at)
     }
-    if c.names_function(callee, "actor") { return c.actor(args, at) }
-    if c.names_function(callee, "bracket") { return c.bracket(args, at) }
+    if c.names_prelude(callee, "actor") { return c.actor(args, at) }
+    if c.names_prelude(callee, "bracket") { return c.bracket(args, at) }
     if callee.kind is .Var(n) { if standard_native(n) is .Some(step) { return c.standard_traversal(step, args, at) } }
     let named: Option<str> = .None
     if callee.kind is .Var(n) { if !c.scope.has(n) { named = .Some(n.clone()) } }
@@ -121,24 +121,22 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             given.push(.Some(ArgTy { ty: c.consumed(x).ty, at: x.anchor() }))
             continue
         }
-        // A function over members among the callbacks learns its family from the call.
-        if inferred.is_some() || declared.is_some() { c.members.rows.callback = .Some(x.span) }
-        if declared is .Some(insts) {
-            // A callback argument is also a storage boundary. Adapt this occurrence without
-            // changing the producer's layout.
+        if inferred.is_some() || declared.is_some() {
+            // A function over members among the callbacks learns its family from the call.
+            c.members.rows.callback = .Some(x.span)
             let got = c.consumed(x)
             c.members.rows.callback = .None
             if c.member_function(x) is .Some(n) { if c.store.prune(got.ty) is .Fn(_, _, q) { member_args.push(PendingRow { name: n, site: x.span, at, row: q }) } }
             let t = got.ty.clone()
-            if got.needs is .Some(v) {
-                t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.anchor() })
-                if t is .Fn(_, _, q) { c.store.reqs.set_layout(q, insts.clone()) }
-            }
+            if declared is .Some(insts) {
+                // A callback argument is also a storage boundary. Adapt this occurrence without
+                // changing the producer's layout.
+                if got.needs is .Some(v) {
+                    t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.anchor() })
+                    if t is .Fn(_, _, q) { c.store.reqs.set_layout(q, insts.clone()) }
+                }
+            } else if inferred is .Some(input) { t = c.callback_argument(got, x.anchor(), input, mut callbacks) }
             given.push(.Some(ArgTy { ty: t, at: x.anchor() }))
-            continue
-        }
-        if inferred is .Some(input) {
-            given.push(.Some(ArgTy { ty: c.callback_argument(x, input, at, mut callbacks, mut member_args), at: x.anchor() }))
             continue
         }
         let ty = c.expr(x)
@@ -233,7 +231,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         return ty_fn(rest, ret, row)
     }
     if closure is .Some(k) { if req is .Some(q) {
-        c.invoke_closure(k, q, at)
+        c.runs_callback(k, q, .Some(at), at, .None, true)
         return if diverges { .Never } else { c.raise_if_error(ret, at, capture) }
     } }
     if req is .Some(q) { c.call_requires(named, q, c.keep_tracked(tracked ?? []), callbacks, stored, at) }
@@ -265,21 +263,16 @@ fn Checker.arguments_fit(mut c: Checker, given: Vec<Option<ArgTy>>, params: Vec<
 fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: Vec<Inst>, callbacks: Vec<CallbackArg>, stored: Vec<StoredArg>, at: core.Span) {
     let except: Vec<str> = []
     for i in tracked { let _ = names_add(mut except, without_slot(i.name)) }
-    let .Some(here) = c.current_req() else { return }
-    if !callbacks.is_empty() || !stored.is_empty() {
-        c.store.reqs.edge_at(req, here, except, .Some(at))
-        c.store.reqs.resolves(here, req, except, at)
-        c.sites.push(.Callbacks { values: callbacks.clone(), stored: stored.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() })
-        return
-    }
-    if tracked.is_empty() {
+    let here = c.current_req()
+    let direct = callbacks.is_empty() && stored.is_empty()
+    if direct && tracked.is_empty() {
         if named is .Some(n) { if c.group_alias.contains(n) { c.group_calls.push(GroupCall { callee: n.clone(), env: c.site_env.clone(), span: at, row: here }) } }
         c.require_row(req, .Some(at))
         return
     }
     c.store.reqs.edge_at(req, here, except, .Some(at))
     c.store.reqs.resolves(here, req, except, at)
-    for i in tracked { c.require_at(i.name, i.args, at) }
+    if direct { for i in tracked { c.require_at(i.name, i.args, at) } } else { c.sites.push(.Callbacks { values: callbacks.clone(), stored: stored.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() }) }
 }
 
 /// Whether parameter `i` of the called function is unannotated and never named.
@@ -290,17 +283,14 @@ fn Checker.unused_param(c: Checker, named: Option<str>, i: u64) -> bool {
 
 /// A callback whose row flows into the call: its keyed instances are routed separately, so
 /// discharging one key never erases a sibling of that effect.
-fn Checker.callback_argument(mut c: Checker, x: ast.Expr, input: u64, at: core.Span, mut callbacks: Vec<CallbackArg>, mut member_args: Vec<PendingRow>) -> Ty {
-    let got = c.consumed(x)
-    c.members.rows.callback = .None
-    if c.member_function(x) is .Some(n) { if c.store.prune(got.ty) is .Fn(_, _, q) { member_args.push(PendingRow { name: n, site: x.span, at, row: q }) } }
+fn Checker.callback_argument(mut c: Checker, got: Consumed, at: core.Span, input: u64, mut callbacks: Vec<CallbackArg>) -> Ty {
     let .Some(v) = got.needs else { return got.ty.clone() }
     let t = c.store.prune(got.ty)
     let .Fn(ps, ret, q) = t else { return c.store_value(got.ty, v) }
     let fresh = c.store.req()
     let except = c.generic_effects()
     c.store.reqs.edge(q, fresh, except)
-    callbacks.push(CallbackArg { value: ValueNeeds { needs: v.needs.clone(), span: x.anchor() }, arity: ps.len(), input })
+    callbacks.push(CallbackArg { value: ValueNeeds { needs: v.needs.clone(), span: at }, arity: ps.len(), input })
     .Fn(ps.clone(), ret.clone(), fresh)
 }
 

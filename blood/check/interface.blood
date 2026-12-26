@@ -1,6 +1,5 @@
-/// The checked interfaces of a program as data (port of telos-check/src/interface.rs): the
-/// signature of each declaration, and the operations, unions and errors those types name. A
-/// host contract is built from these without re-checking anything.
+/// The checked interfaces of a program as data: the signature of each declaration, and the operations, unions and errors
+/// those types name. A host contract is built from these without re-checking anything.
 ///
 /// A `TypeTerm` is the checker's type after inference with variables named: a written type
 /// parameter keeps its name, an inferred one is `'a`, `'b`, ... in order of appearance.
@@ -51,7 +50,7 @@ pub struct TermField {
 /// Add the variables `t` mentions to `out`, in order of first appearance.
 pub fn TypeTerm.variables(t: TypeTerm, mut out: Vec<str>) {
     match t {
-        .Var(v) => { if !list_has(out, v) { out.push(v.clone()) } }
+        .Var(v) => { if !out.contains(v) { out.push(v.clone()) } }
         .Tuple(items) | .Union(_, items) => { for i in items { i.variables(mut out) } }
         .List(item) | .Option(item) | .Result(item, _) => item.view().variables(mut out)
         .Record { fields, rest } => {

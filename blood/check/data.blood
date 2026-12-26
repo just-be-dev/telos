@@ -1,5 +1,4 @@
-/// Data (port of telos-check/src/checker/data.rs): `type` declarations, union
-/// constructors, records, and absence (`T?`, `expr?`, `?.`, `??`).
+/// Data: `type` declarations, union constructors, records, and absence (`T?`, `expr?`, `?.`, `??`).
 namespace check
 
 /// The coverage family of a union's constructors.
@@ -22,7 +21,7 @@ fn restates_builtin(t: ast.TypeDecl) -> bool {
     }
 }
 
-fn is_builtin_type(name: str) -> bool { list_has(["String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) || integer_type(name).is_some() }
+fn is_builtin_type(name: str) -> bool { name is "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars" || integer_type(name).is_some() }
 
 // --- declarations -----------------------------------------------------------------
 
@@ -114,7 +113,7 @@ fn declared_cases(d: ast.TypeDecl) -> Vec<ast.Ident> {
 fn Checker.union_def(mut c: Checker, d: ast.TypeDecl, mut visiting: Vec<str>) -> bool {
     let name = d.name.name.clone()
     if c.store.unions.contains(name) { return true }
-    if list_has(visiting, name) {
+    if visiting.contains(name) {
         c.error(TYPE_DECLARATION, "Union $name expands to itself through spreads only (§2.3.5)", d.span)
         return false
     }
@@ -227,7 +226,7 @@ fn Checker.declare_ctors(mut c: Checker, p: ast.Program) {
 /// The declared unions with a constructor named `name`.
 fn Checker.owners_of(c: Checker, name: str) -> Vec<str> {
     let out: Vec<str> = []
-    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { if !list_has(out, owner) { out.push(owner.clone()) } } } }
+    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { if !out.contains(owner) { out.push(owner.clone()) } } } }
     out
 }
 
@@ -244,7 +243,7 @@ fn Checker.resolve_declared(mut c: Checker, d: ast.TypeDecl, args: Vec<ast.Type>
     match d.body {
         .Union(_) => .Union(name, types)
         .Alias(body) => {
-            if list_has(c.expanding, name) {
+            if c.expanding.contains(name) {
                 c.error(TYPE_DECLARATION, "Type $name is defined in terms of itself (§2.3.5)", span)
                 return .Unknown
             }
@@ -385,7 +384,7 @@ fn Checker.absent(mut c: Checker, operand: ast.Expr, span: core.Span, at: core.S
     if target == Absence.Unavailable {
         c.error(ABSENCE, "? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)", at)
     }
-    if target == Absence.ResultOption { c.insertions.push(Insertion { span, wrap: .Ok, target: .Absence }) }
+    if target == Absence.ResultOption { c.insertions.push(ir.Insertion { span, wrap: .Ok, target: .Absence }) }
     if target == Absence.Infer { if b is .Some(i) { c.boundaries[i].absence_sites.push(span) } }
     if payload is .Some(x) { return x.clone() }
     if c.store.is_never(t) { .Never } else { .Unknown }

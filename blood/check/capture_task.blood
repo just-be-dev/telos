@@ -1,5 +1,4 @@
-/// Tasks, request descriptions and provision lists in the ownership pass (the parts of
-/// telos-check/src/capture/walk.rs for spec §5.9, §6.1.8, §9).
+/// Tasks, request descriptions and provision lists in the ownership pass (spec §5.9, §6.1.8, §9).
 namespace check
 
 /// The name that the scope of the enclosing `Task.scope` is bound to, for `Task.Fork`.
@@ -17,7 +16,7 @@ enum Role { None, Exit, Scope }
 /// `Task.scope` callback.
 fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
-    if n == "Task" && !a.is_bound(n) { return !list_has(a.fns, "Task") && !list_has(a.effects, "Task") }
+    if n == "Task" && !a.is_bound(n) { return !a.fns.contains("Task") && !a.effects.contains("Task") }
     if a.lookup(n) is .Some(h) { if h is .Value(v) { for r in v.roots { if a.scope_roots.contains(r.root) { return true } } } }
     false
 }
@@ -95,7 +94,7 @@ fn Analyzer.delegate(mut a: Analyzer, object: ast.Expr) -> Val {
 
 /// What the implementation `name` is as a value.
 fn Analyzer.implementation(a: Analyzer, name: str) -> Vec<Place> {
-    if a.handlers.contains(name) { [Place { name: name.clone(), state: list_has(a.stateful, name), ..anywhere() }] } else { [] }
+    if a.handlers.contains(name) { [Place { name: name.clone(), state: a.stateful.contains(name), ..anywhere() }] } else { [] }
 }
 
 /// `v` with what the type of `e` tells of the tasks that calling it makes.
@@ -131,7 +130,7 @@ fn Analyzer.argument(a: Analyzer, root: u64, val: Val) -> Argument { Argument { 
 
 /// The installations that are the defaults here (§5.6.1), innermost first, for a task whose scope is at `ctx`.
 fn Analyzer.layers_here(a: Analyzer, ctx: Ctx) -> Vec<Layer> {
-    let base: u64 = if a.frames.is_empty() { 0 } else { a.frames[a.body_frame()].with_base }
+    let base = a.frames[a.body_frame()].with_base
     let out: Vec<Layer> = []
     let i = a.withs.len() - a.hidden
     while i > base {
@@ -144,9 +143,8 @@ fn Analyzer.layers_here(a: Analyzer, ctx: Ctx) -> Vec<Layer> {
 
 /// Whether the scope that opened last at `ctx` is still open and around the innermost body.
 fn Analyzer.around_body(a: Analyzer, ctx: Ctx) -> bool {
-    let n = a.frames.len()
-    if n == 0 || ctx.withs.is_empty() { return false }
-    for i in 0..a.frames[n - 1].with_base { if a.withs[i].id == ctx.withs[ctx.withs.len() - 1] { return true } }
+    if ctx.withs.is_empty() { return false }
+    for i in 0..a.frames[a.here()].with_base { if a.withs[i].id == ctx.withs[ctx.withs.len() - 1] { return true } }
     false
 }
 
@@ -158,7 +156,7 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
     // The innermost body doesn't tell what is around it. Whoever calls it finds out.
     for l in a.layers_here(to.ctx) { if !all.contains(l) { all.push(l.clone()) } }
     let rest = Place { ctx: if a.around_body(to.ctx) { to.ctx.clone() } else { anywhere().ctx }, ..to.clone() }
-    let n = a.frames.len()
+    let n = a.here()
     let out: Vec<Place> = []
     let work: Vec<str> = []
     if to.callback is .Some(f) { if a.live_param(f) { out.push(Place { under: all.clone(), ..rest.clone() }) } } else if to.effect is .Some(e) { work.push(e.clone()) }
@@ -166,7 +164,7 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
         let next: Vec<str> = []
         for e in work {
             let l = all[i].clone()
-            if l.effect != e && !list_has(a.checked.store.includes.lookup(l.effect) ?? [], e) { next.push(e.clone()); continue }
+            if l.effect != e && !(a.checked.store.includes.lookup(l.effect) ?? []).contains(e) { next.push(e.clone()); continue }
             if l.inside && to.runs { continue }
             a.used_by_task(l, e, to.at, site)
             // A clause runs in the task that asks, and outside its installation (§6.1).
@@ -175,7 +173,7 @@ fn Analyzer.fork_uses(mut a: Analyzer, to: Place, site: core.Span) {
         work = names_of(next)
     }
     for e in work { out.push(Place { effect: .Some(e.clone()), under: [], ..rest.clone() }) }
-    if n > 0 { a.frames[n - 1].forks = places(a.frames[n - 1].forks, out) }
+    a.frames[n].forks = places(a.frames[n].forks, out)
 }
 
 /// A forked task uses the installation `l` as its default for `e`. `at`: where it is forked, when that is in sight.
@@ -243,7 +241,7 @@ fn Analyzer.joined_child(a: Analyzer, receiver: Val) -> Option<Val> {
     if handles { .Some(join_vals(results).via("the result of `Join`")) } else { .None }
 }
 
-/// `Effect<F>.Op(args)`: a description retains its receiver and its arguments.
+/// `Effect<F>.Op(args)`: a description retains its arguments.
 fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
     if x.kind is .Call { callee, args, .. } { return a.described(callee.view(), args) }
     a.described(x, [])
@@ -251,7 +249,6 @@ fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
 
 fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> Val {
     let v = Val {}
-    if callee.kind is .Member { object, .. } { v = a.receiver(object.view()).via("the description's receiver") }
     let given: Vec<Val> = []
     for x in args { if x is .Expr(e) {
         let g = a.expr(e)
@@ -275,7 +272,7 @@ fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> 
 /// Whether `object` is the prelude effect `Wait`.
 fn Analyzer.is_wait(a: Analyzer, object: ast.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
-    n == WAIT_EFFECT && !a.is_bound(n) && !list_has(a.effects, n)
+    n == WAIT_EFFECT && !a.is_bound(n) && !a.effects.contains(n)
 }
 
 /// `Effect.perform(request)`: performing a description consumes it; the answer is owned, except
@@ -286,7 +283,7 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
         if x is .Expr(e) {
             let v = a.expr(e)
             let effect = a.checked.request_effect(e)
-            let own = list_has(a.effects, WAIT_EFFECT)
+            let own = a.effects.contains(WAIT_EFFECT)
             // A wait calls its transforms once, and answers in this task. The handler of another request gets its arguments.
             if effect == WAIT_EFFECT && !own { a.consume(v, e.span, "Invoking this description") } else {
                 let before = a.escaped.len()

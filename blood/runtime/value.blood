@@ -265,26 +265,7 @@ fn push_pair(mut m: Machine, i: u64, j: u64) {
 // --- printing ---------------------------------------------------------------------------------
 
 /// `JSON.stringify` of a string.
-pub fn push_json(mut out: str, s: str) {
-    let b: [u8] = s
-    out.push("\"")
-    let from: u64 = 0
-    for i in 0..b.len() {
-        let c = b[i]
-        if c >= 32 && c != '"' && c != '\\' { continue }
-        if i > from { out.push(s[from..i]) }
-        from = i + 1
-        if c == '"' { out.push("\\\"") } else if c == '\\' { out.push("\\\\") } else if c == '\n' { out.push("\\n") } else if c == '\r' { out.push("\\r") } else if c == '\t' { out.push("\\t") } else if c == 8 { out.push("\\b") } else if c == 12 { out.push("\\f") } else {
-            out.push("\\u00")
-            out.push(HEX[(c >> 4).to_u64()..(c >> 4).to_u64() + 1])
-            out.push(HEX[(c & 15).to_u64()..(c & 15).to_u64() + 1])
-        }
-    }
-    if from < b.len() { out.push(s[from..b.len()]) }
-    out.push("\"")
-}
-
-const HEX: str = "0123456789abcdef"
+pub fn push_json(mut out: str, s: str) { syntax.push_json(mut out, s) }
 
 /// A name as written: without its module (`map@std/iterate`) and the `#` of a prelude
 /// constructor no program can write.

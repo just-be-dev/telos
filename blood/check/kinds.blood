@@ -1,5 +1,5 @@
-/// Infer interface positions across declaration signatures before resolving types (port
-/// of telos-check/src/checker/kinds.rs). A type parameter is a slot `Owner#index`.
+/// Infer interface positions across declaration signatures before resolving types. A type parameter is a slot
+/// `Owner#index`.
 namespace check
 
 struct KindLink {
@@ -171,7 +171,7 @@ fn Checker.interface_arg(mut c: Checker, t: ast.Type) -> Ty {
             // An implementation may declare one name twice (reported elsewhere): here the first counts.
             for q in c.type_params { if q.name == name.name { return q.ty.clone() } }
         }
-        if c.is_effect(name.name) && c.effect_params(name.name) == args.len() { return .Interface(name.name.clone(), c.resolve_args(name.name, args)) }
+        if c.is_effect(name.name) && c.effect_arity.lookup(name.name) == Option.Some(args.len()) { return .Interface(name.name.clone(), c.resolve_args(name.name, args)) }
     }
     c.error(UNKNOWN_TYPE, "Expected an effect with all its type arguments", t.span)
     .Unknown

@@ -390,11 +390,11 @@ fn with_prelude(name: str) -> Vec<str> {
     let file: Vec<str> = ["File", "OpenFile", "FileError", "FileNotFound", "PermissionDenied"]
     let traversal: Vec<str> = [syntax.ITERATE, syntax.REVERSE, syntax.REVERSED]
     let delegated: Vec<str> = [syntax.RESOLVER, syntax.RESOLUTION, syntax.ALREADY_RESOLVED, "Abandoned"]
-    if check.list_has(file, name) { return file }
-    if is_resolution(name) || check.list_has(delegated, name) { return delegated }
+    if file.contains(name) { return file }
+    if is_resolution(name) || delegated.contains(name) { return delegated }
     // A `for` has no use for `Reversed`.
     if name == syntax.ITERATE { return [syntax.ITERATE, syntax.REVERSE] }
-    if name == "reversed" || check.list_has(traversal, name) { traversal } else { [name.clone()] }
+    if name == "reversed" || traversal.contains(name) { traversal } else { [name.clone()] }
 }
 
 /// The effects, errors and cases that the prelude declares. A case of a program with such a name needs its type before it.
@@ -479,25 +479,19 @@ fn Tabulator.add(mut t: Tabulator, name: ast.Ident, b: Binding, exported: bool) 
     bind(mut t.table.scope, name, b, mut t.out)
 }
 
-fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
+fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility, installer: bool = false) {
     t.mark(name.name)
     t.keep(m, name.name)
-    t.add(name, Binding { value: .Some(t.linked(m, name.name)) }, vis.is_public())
+    t.add(name, Binding { value: .Some(t.linked(m, name.name)), installer }, vis.is_public())
 }
 
 /// A name that stays plain in the program, where other modules' cases must not meet it.
 fn Tabulator.keep(mut t: Tabulator, m: Parsed, name: str) { if t.linked(m, name) == name { let _ = t.taken.insert(name.clone()) } }
 
-fn Tabulator.installer(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility) {
-    t.mark(name.name)
-    t.keep(m, name.name)
-    t.add(name, Binding { value: .Some(t.linked(m, name.name)), installer: true }, vis.is_public())
-}
-
 /// A machine, with the effect that it declares inline.
 fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.Visibility) {
     let .Some(e) = d.inline_effect else {
-        t.installer(m, d.name, vis)
+        t.value(m, d.name, vis, true)
         return
     }
     let both = Binding { value: .Some(t.linked(m, e.name.name)), machine: .Some(t.linked(m, machine_name(d))), installer: true }
@@ -512,7 +506,7 @@ fn Tabulator.machine(mut t: Tabulator, m: Parsed, d: ast.MachineDecl, vis: ast.V
     let effect = ast.Ident { name: e.name.name.clone(), span: e.name.span }
     if vis.is_public() { bind(mut t.table.exports, effect, both, mut t.out) }
     bind(mut t.table.scope, effect, Binding { value: both.value.clone() }, mut t.out)
-    t.installer(m, d.name, vis)
+    t.value(m, d.name, vis, true)
 }
 
 fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibility) {
@@ -585,7 +579,7 @@ fn moved_always(mods: Vec<Parsed>) -> Set<str> {
     for m in mods { if m.builtin { for d in m.tree.program.decls { for n in declared_names(d) { let _ = builtin.insert(core.written_name(n)) } } } }
     let out: Set<str> = Set.new()
     if builtin.len() > 0 { for d in mods[ENTRY].tree.program.decls { for n in declared_names(d) { if builtin.contains(core.written_name(n)) { let _ = out.insert(core.written_name(n)) } } } }
-    for d in mods[ENTRY].tree.program.decls { if d is .Type(t) && check.list_has(["Float", "List", "Effect", "Impl"], t.name.name) { let _ = out.insert(t.name.name.clone()) } }
+    for d in mods[ENTRY].tree.program.decls { if d is .Type(t) && t.name.name is "Float" | "List" | "Effect" | "Impl" { let _ = out.insert(t.name.name.clone()) } }
     out
 }
 
@@ -703,7 +697,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
             match mods[m].tree.program.decls[i] {
-                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.installer(mods[m], d.name, vis) } }
+                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.value(mods[m], d.name, vis, true) } }
                 .Type(d) => t.type_(mods[m], d, vis)
                 .Machine(d) => t.machine(mods[m], d, vis)
                 .Effect(d) => t.value(mods[m], d.name, vis)

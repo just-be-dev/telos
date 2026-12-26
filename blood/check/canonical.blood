@@ -1,6 +1,5 @@
-/// Implementation selection (spec §5.6.1-§5.6.3; port of the declarations half of
-/// telos-check/src/checker/canonical.rs): canonical implementations, coherence, and the
-/// matching and improvement of requests. The decision of each site is in evidence.blood.
+/// Implementation selection (spec §5.6.1-§5.6.3): canonical implementations, coherence, and the matching and
+/// improvement of requests. The decision of each site is in evidence.blood.
 namespace check
 
 /// A backstop on the depth of a prerequisite chain. Termination itself follows from the
@@ -41,7 +40,7 @@ fn Checker.key_count(c: Checker, effect: str) -> Option<u64> { if c.effects.get_
 /// determined parameters.
 fn Checker.keys_of(c: Checker, effect: str, len: u64) -> u64 { std.num.min(c.key_count(effect) ?? len, len) }
 
-/// The names of the parameters of `effect` from `start` on, before `end`.
+/// The names of the parameters of `effect`.
 fn Checker.param_names(c: Checker, effect: str) -> Vec<str> { if c.effects.get_view(effect) is .Some(s) { s.param_names.clone() } else { [] } }
 
 fn names_from(names: Vec<str>, at: u64) -> str { std.text.join(names.slice(std.num.min(at, names.len()), names.len()), ", ") }
@@ -164,7 +163,7 @@ fn Checker.fmt_instance(c: Checker, effect: str, args: Vec<Ty>) -> str {
     "$effect<${std.text.join(c.store.format_many(first_of(args, end)), ", ")}>"
 }
 
-/// Whether `t` mentions an inference variable (a written type parameter is rigid and does
+/// Whether one of `items` mentions an inference variable (a written type parameter is rigid and does
 /// not count).
 fn Checker.any_flexible(c: Checker, items: Vec<Ty>) -> bool {
     let vars = c.store.collect_all(items)
@@ -199,12 +198,6 @@ fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
     let ok = c.try_unify_first(a, b, n)
     c.store.undo(move saved)
     ok
-}
-
-/// Whether two instances' arguments can be the same; if so, make them so.
-fn Checker.unify_args(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>) -> bool {
-    if a.len() != b.len() { return false }
-    c.try_unify_all(a, b)
 }
 
 // --- declarations -----------------------------------------------------------------
@@ -274,7 +267,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
                 if a.len() == args.len() && c.store.same_first(a, args, k) { earlier = .Some(a) }
             }
             if earlier is .Some(a) {
-                let _ = c.improve(e.name, args, a, "An earlier prerequisite", e.span)
+                c.improve(e.name, args, a, "An earlier prerequisite", e.span)
                 continue
             }
             if d.row is .Some(w) { if w.view().payload_requirements.contains(i) { payloads.push(prereqs.len()) } }
@@ -324,7 +317,7 @@ fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
     c.store.undo(move saved)
     if !overlap { return }
     if derived && canonical_head(c.canonicals[written].scheme.ty).len() == 1 { if c.store.prune(canonical_head(c.canonicals[written].scheme.ty)[0]) is .Union(name, _) && c.at_home(written, name) {
-        c.error(CANONICAL, "$effect is derived for $name, so an implementation for only some of its arguments overlaps it. Implement it for every argument, as in `impl<T> ${bare(effect)}<${bare(name)}<T>>` (spec §5.6.3)", c.canonicals[written].span)
+        c.error(CANONICAL, "$effect is derived for $name, so an implementation for only some of its arguments overlaps it. Implement it for every argument, as in `impl<T> ${core.plain_name(effect)}<${core.plain_name(name)}<T>>` (spec §5.6.3)", c.canonicals[written].span)
         return
     } }
     if c.refuse_default(i, j, shown) { return }
@@ -363,7 +356,7 @@ fn Checker.check_coverage(mut c: Checker, d: ast.ImplDecl, head: Vec<Ty>, prereq
         for i in 0..prereqs.len() {
             let args = tuple_items(all[i + 1])
             let pk = c.keys_of(prereqs[i], args.len())
-            if !is_subset(c.store.collect_all(first_of(args, pk)), covered) { continue }
+            if !c.store.collect_all(first_of(args, pk)).is_subset(covered) { continue }
             let out = c.store.collect_all(rest_of(args, pk))
             for v in out.items_view() { if covered.insert(v) { grew = true } }
         }
@@ -427,7 +420,7 @@ struct Decrease {
 
 fn graph_add(mut g: Map<str, Vec<str>>, from_: str, to: str) {
     let next = g.lookup(from_) ?? []
-    if !list_has(next, to) { next.push(to.clone()) }
+    if !next.contains(to) { next.push(to.clone()) }
     g.insert(from_.clone(), next)
 }
 
@@ -600,9 +593,9 @@ fn Checker.improve_now(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>,
 /// Improvement (§5.6.6): unify the determined arguments of a request of `effect<request>`
 /// with those of the evidence selected for it by key. A mismatch is a type error at the
 /// request; no other evidence is tried. `evidence` says what supplied them.
-fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<Ty>, evidence: str, span: core.Span) -> bool {
+fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<Ty>, evidence: str, span: core.Span) {
     let k = c.keys_of(effect, request.len())
-    if request.len() != supplied.len() { return true }
+    if request.len() != supplied.len() { return }
     // Equal keys can hold implementations, which from now on need the same.
     let _ = c.try_unify_first(request, supplied, k)
     let names = c.determined_names(effect)
@@ -612,7 +605,6 @@ fn Checker.improve(mut c: Checker, effect: str, request: Vec<Ty>, supplied: Vec<
         let shown = c.store.format_many([supplied[i].clone(), request[i].clone()])
         let key = c.fmt_instance(effect, first_of(request, k))
         c.error(TYPE_MISMATCH, "$evidence for $key determines $name = ${shown[0]}, but this request needs $name = ${shown[1]}: $effect determines ${std.text.join(names, ", ")} from its key, so no other implementation is tried (spec §5.6.6)", span)
-        return false
+        return
     }
-    true
 }

@@ -37,7 +37,7 @@ enum Found {
 /// The linked name of the effect `spelling` names, by the rules of `--grant` (cli/grants.blood):
 /// `Ask` for the program's own, `counters/local.Ask`, `local.Ask` or `Ask@counters/local` for an imported one.
 fn find(declared: Vec<str>, spelling: str) -> Found {
-    if check.list_has(declared, spelling) { return .Effect(spelling.clone()) }
+    if declared.contains(spelling) { return .Effect(spelling.clone()) }
     if spelling.contains("@") { return .Undeclared }
     let dot = (try spelling.rfind(".")).ok()
     let imported = if dot is .Some(i) { telos.exec.imported(declared, spelling[0..i], spelling[i + 1..spelling.len()]) } else { [d.clone() for d in declared if d.starts_with("$spelling@")] }

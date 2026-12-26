@@ -1,10 +1,8 @@
-/// The checker's state, its diagnostics and the table of declarations (port of the first
-/// half of telos-check/src/checker/mod.rs).
+/// The checker's state, its diagnostics and the table of declarations.
 ///
-/// Rust keeps `&'p` references into the program in these tables. A Blood struct can hold
-/// a `view`, but then every `mut c` call with a node of that program is refused
-/// (LenderKilled), so the tables hold indices into `program.decls` or owned copies, and
-/// the program is passed beside the checker where a declaration's body is needed.
+/// A Blood struct can hold a `view`, but then every `mut c` call with a node of that program is refused (LenderKilled),
+/// so the tables hold indices into `program.decls` or owned copies, and the program is passed beside the checker where
+/// a declaration's body is needed.
 namespace check
 
 // --- scopes ------------------------------------------------------------------------
@@ -97,7 +95,8 @@ enum CtorKind {
     Error(str)
     Union { owner: str, name: str }
     State { fields: Vec<Ty>, state: Ty }
-    Request { effect: str, op: str }
+    /// An operation, for coverage only: a pattern that names one is no constructor.
+    Request
 }
 
 struct CtorSig {
@@ -313,7 +312,7 @@ struct Checker {
     unsettled_arms: Vec<UnsettledArm> = []
     /// The parameters of the declaration's closures whose types nothing gave when the body was checked.
     open_params: Vec<Ty> = []
-    insertions: Vec<Insertion> = []
+    insertions: Vec<ir.Insertion> = []
     /// The fixed-width operators and patterns (§2.3.9).
     widths: Map<core.Span, ir.FixedInt>
     error_sets: Map<str, Vec<str>>
@@ -582,7 +581,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             .ErrorSet(d) => c.add_global(d.name, d.span, .ErrorSet, i)
             .Fn(d) => c.add_global(d.name, d.span, .Fn, i)
             .Impl(d) => {
-                for s in d.init { if s.kind is .Let { mutable, .. } && mutable && !list_has(c.stateful, d.name.name) { c.stateful.push(d.name.name.clone()) } }
+                for s in d.init { if s.kind is .Let { mutable, .. } && mutable && !c.stateful.contains(d.name.name) { c.stateful.push(d.name.name.clone()) } }
                 c.add_global(d.name, d.span, .Impl, i)
             }
             // Types live in their own namespace.
@@ -686,7 +685,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
     for n in names_of(c.effects.keys()) {
         if c.effects.lookup(n) is .Some(e) {
             for o in e.ops {
-                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: request_family(n), arity: o.params.len() }, kind: .Request { effect: n.clone(), op: o.name.clone() } })
+                c.base.push(CtorSig { name: "$n.${o.name}", info: CtorInfo { family: request_family(n), arity: o.params.len() }, kind: .Request })
             }
         }
     }
@@ -735,9 +734,9 @@ fn Checker.expand_error_set(mut c: Checker, p: ast.Program, index: u64, mut visi
             let is_error = kind == Option.Some(GlobalKind.Error)
             let is_set = kind == Option.Some(GlobalKind.ErrorSet)
             if is_error && !m.spread {
-                if !list_has(out, name) { out.push(name) }
+                if !out.contains(name) { out.push(name) }
             } else if is_set && m.spread {
-                if list_has(visiting, name) {
+                if visiting.contains(name) {
                     c.error(ERROR_TYPE_POSITION, "The error set $name expands itself", m.name.span)
                     continue
                 }

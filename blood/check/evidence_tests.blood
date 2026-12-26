@@ -1,14 +1,11 @@
-/// Evidence selection over whole programs. The expected texts are what the Rust checker
-/// reported and decided for the same programs.
+/// Evidence selection over whole programs.
 namespace check
 
 /// The routed evidence of a program, or its diagnostics.
 fn routed(text: str) -> str {
-    let made = try core.Source.new("t", text.clone())
-    let .Ok(source) = made else { return "too large" }
-    let parsed = try syntax.parse(source)
-    let .Ok(program) = parsed else { return "syntax" }
-    let r = check(program)
+    let source = core.Source.new("t", text.clone()) catch { _ => return "too large" }
+    let program = syntax.parse(source) catch { d => return d.render(source) }
+    let r = verify(program).report
     let out: Vec<str> = []
     for d in r.diagnostics { out.push(d.message.clone()) }
     for w in r.elaboration.canonical { for l in w.layers {

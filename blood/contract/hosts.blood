@@ -34,7 +34,7 @@ pub fn placements(report: check.CheckReport, origins: Origins, entries: Vec<str>
         let row = check.host_requirements(s)
         let p = Placement { entry: n.clone(), fits: [], lacks: [], unsupported: unsupported(s, report.interfaces, origins) }
         for h in hosts {
-            let effects = [e.clone() for e in row if !check.list_has(h.effects, e)]
+            let effects = [e.clone() for e in row if !h.effects.contains(e)]
             if effects.is_empty() { p.fits.push(h.name.clone()) } else { p.lacks.push(Lack { host: h.name.clone(), effects }) }
         }
         out.push(p)
@@ -47,7 +47,7 @@ pub fn grantable(report: check.CheckReport) -> Vec<str> {
     let out: Vec<str> = []
     // The prelude's traversal effects are answered by evidence, never by a host.
     for n in report.interfaces.effects.keys_view() { if n != "Iterate" && n != "Reverse" { out.push(n.clone()) } }
-    if !check.list_has(out, "Wait") { out.push("Wait") }
+    if !out.contains("Wait") { out.push("Wait") }
     out.sort()
     out
 }

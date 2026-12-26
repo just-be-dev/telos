@@ -15,35 +15,36 @@ pub fn dump(program: ast.Program, source: core.Source) -> str {
 
 /// `value` as a JSON string, escaped as JavaScript's `JSON.stringify` escapes it.
 pub fn json_string(value: str) -> str {
-    let out = std.text.Builder.new()
+    let out: str = ""
     push_json(mut out, value)
-    out.finish()
+    out
 }
 
-fn push_json(mut out: std.text.Builder, value: str) {
-    out.push_str("\"")
+/// Append `value` as `json_string` gives it.
+pub fn push_json(mut out: str, value: str) {
+    out.push("\"")
     let run: u64 = 0
     for i in 0..value.len() {
         let b = value.byte(i)
         if b >= 0x20 && b != '"' && b != '\\' { continue }
-        out.push_str(value[run..i])
+        if i > run { out.push(value[run..i]) }
         run = i + 1
         match b {
-            '"' => out.push_str("\\\"")
-            '\\' => out.push_str("\\\\")
-            '\n' => out.push_str("\\n")
-            '\r' => out.push_str("\\r")
-            '\t' => out.push_str("\\t")
-            8 => out.push_str("\\b")
-            12 => out.push_str("\\f")
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            8 => out.push("\\b")
+            12 => out.push("\\f")
             _ => {
-                out.push_str("\\u")
-                out.push_hex(b.to_u64(), 4, .Lower)
+                out.push("\\u00")
+                std.text.push_hex_u64(mut out, b.to_u64(), 2)
             }
         }
     }
-    out.push_str(value[run..value.len()])
-    out.push_str("\"")
+    if run < value.len() { out.push(value[run..value.len()]) }
+    out.push("\"")
 }
 
 struct Printer {
@@ -403,7 +404,7 @@ fn Printer.pattern(mut d: Printer, pattern: ast.Pattern) {
             d.w("(lit ")
             match literal {
                 .Int(value) => d.int(value)
-                .Str(value) => push_json(mut d.out, value)
+                .Str(value) => d.out.push_str(json_string(value))
                 .Bool(value) => d.w(if value { "true" } else { "false" })
             }
             d.w(")")
@@ -554,7 +555,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         }
         .Str(value) => {
             d.w("(str ")
-            push_json(mut d.out, value)
+            d.out.push_str(json_string(value))
             d.leaf("", at)
         }
         .Float(text) => {
@@ -566,7 +567,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             for part in parts {
                 d.w(" ")
                 match part {
-                    .Text(text) => push_json(mut d.out, text)
+                    .Text(text) => d.out.push_str(json_string(text))
                     .Expr(inner) => d.expr(inner)
                 }
             }

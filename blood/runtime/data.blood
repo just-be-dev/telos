@@ -82,7 +82,7 @@ fn float_binary(mut m: Machine, op: u64, a: f64, b: f64, node: u64) -> u64 fails
 // --- lists ----------------------------------------------------------------------------------------------
 
 /// The position `index` selects in a list of `len` items, or `len`.
-fn position(m: Machine, index: u64, len: u64) -> u64 {
+fn position(index: u64, len: u64) -> u64 {
     if index & 7 != 0 || index >> 63 == 1 || index >> 3 >= len { len } else { index >> 3 }
 }
 
@@ -90,7 +90,7 @@ fn position(m: Machine, index: u64, len: u64) -> u64 {
 fn checked_position(mut m: Machine, list: u64, index: u64, open: core.Span) -> u64 fails { Trap } {
     if !is_int(index) { fail trap_at(mut m, "type-mismatch", "A list index must be an Int, got ${show_value(m, index)}", open) }
     let n = list_len(m, list)
-    let p = position(m, index, n)
+    let p = position(index, n)
     if p == n { fail trap_at(mut m, "index-out-of-range", "Index ${int_show(m, index)} is out of range for a list of length $n", open) }
     p
 }
@@ -512,7 +512,7 @@ fn traversal_step(mut m: Machine, site: u64) fails { Trap } {
     let k = if source & 7 == TAG_PTR { kind_of(m, source) } else { 0 }
     if k == O_LIST {
         let n = list_len(m, source)
-        let p = position(m, state, n)
+        let p = position(state, n)
         if p == n { return give(mut m, NONE) }
         return step_value(mut m, list_item(m, source, p), state + 8)
     }
@@ -524,7 +524,7 @@ fn traversal_step(mut m: Machine, site: u64) fails { Trap } {
     }
     if k == O_SCALARS {
         let text = at(m, source, 0)
-        let from = position(m, state, m.strs[text >> 3].len())
+        let from = position(state, m.strs[text >> 3].len())
         let end = scalar_end(m, text, from)
         if end == 0 { return give(mut m, NONE) }
         let item = substring(mut m, text, from, end)
@@ -582,7 +582,7 @@ fn reverse_step(mut m: Machine, site: u64) fails { Trap } {
     let state = state_operand(mut m, site)?
     if is_obj(m, source, O_LIST) {
         let n = list_len(m, source)
-        let p = position(m, state, n)
+        let p = position(state, n)
         if p == n { return give(mut m, NONE) }
         return step_value(mut m, list_item(m, source, p), state.wrapping_sub(8))
     }

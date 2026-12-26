@@ -1,6 +1,5 @@
-/// Constructor namespaces, resolved after module linking and member row specialization (port of
-/// telos-check/src/lift/constructors.rs). The written type is kept for checking, even when the
-/// runtime uses an alias's target.
+/// Constructor namespaces, resolved after module linking and member row specialization. The written type is kept for
+/// checking, even when the runtime uses an alias's target.
 namespace check
 
 /// What a constructor path selects: a union, or `Effect` with the interface of a request.
@@ -14,7 +13,7 @@ struct PathFrame {
     actual: Vec<ast.Type>
 }
 
-/// Follow just the head of a constructor path (`ast::constructor_path`). Each alias contributes a
+/// Follow just the head of a constructor path. Each alias contributes a
 /// frame mapping its parameters to the arguments in the caller's scope; payload types are not
 /// evaluated. Every name passed on the way is added to `passed`.
 fn constructor_path(head: str, given: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>, mut passed: Vec<str>) -> Option<ConstructorPath> {
@@ -82,8 +81,7 @@ fn ConstructorPaths.new(decls: Vec<ast.Decl>) -> ConstructorPaths {
     x
 }
 
-/// Lower direct applications before references, so only first-class uses allocate a closure. The
-/// unchecked runtime shares this elaboration with checked loads.
+/// Lower direct applications before references, so only first-class uses allocate a closure.
 fn expand_constructors(mut program: ast.Program, mut errors: Vec<LiftError>) {
     let paths = ConstructorPaths.new(program.decls)
     syntax.visit_expressions(mut program) { e => if e.kind is .Call { .. } { paths.select(mut e, mut errors) } }
@@ -174,12 +172,6 @@ fn ConstructorPaths.select(x: ConstructorPaths, mut e: ast.Expr, mut errors: Vec
         args.push(syntax.var("#argument$i", span))
     }
     let request = syntax.node(.Request(Box.new(syntax.call(move operand, move args, span, span)), move path), span)
-    e.kind = .Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: block_of(move request, span) }))
+    e.kind = .Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move request) }))
 }
 
-/// A block of one expression.
-fn block_of(move e: ast.Expr, span: core.Span) -> ast.Block {
-    let stmts: Vec<ast.Stmt> = []
-    stmts.push(ast.Stmt { kind: .Expr(move e), span })
-    ast.Block { stmts: move stmts, span }
-}

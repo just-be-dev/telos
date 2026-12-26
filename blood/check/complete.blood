@@ -1,12 +1,11 @@
-/// Completion of normally completing tails (§8.3.2) and inference of the outer shape of
-/// an unannotated return (§8.3.3): port of telos-check/src/checker/complete.rs, and the
-/// requirement frames of checker/rows.rs.
+/// Completion of normally completing tails (§8.3.2), inference of the outer shape of an unannotated return (§8.3.3),
+/// and the requirement frames.
 namespace check
 
-fn Checker.insert(mut c: Checker, span: core.Span, wrap: Wrap, target: Target) { c.insertions.push(Insertion { span, wrap, target }) }
+fn Checker.insert(mut c: Checker, span: core.Span, wrap: ir.Wrap, target: ir.Target) { c.insertions.push(ir.Insertion { span, wrap, target }) }
 
 /// The type a call of this destination returns; `what` names it in diagnostics.
-fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str, target: Target, body: Option<core.Span>) -> Ty {
+fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str, target: ir.Target, body: Option<core.Span>) -> Ty {
     if declared is .Some(d) {
         for tail in b.tails {
             let at = if tail.sites.is_empty() { body ?? tail.span } else { tail.span }
@@ -18,7 +17,7 @@ fn Checker.complete(mut c: Checker, b: Boundary, declared: Option<Ty>, what: str
 }
 
 /// Check one tail against a declared destination, recording the insertion it needs.
-fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str, target: Target, at: core.Span) {
+fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str, target: ir.Target, at: core.Span) {
     let t = c.store.prune(tail.ty)
     if t is .Never || t is .Unknown { return }
     let mark = c.store.reassume(tail.equations)
@@ -27,11 +26,11 @@ fn Checker.complete_tail(mut c: Checker, tail: Tail, declared: Ty, context: str,
 }
 
 struct Attempt {
-    wrap: Option<Wrap>
+    wrap: Option<ir.Wrap>
     ty: Ty
 }
 
-fn Checker.complete_tail_under(mut c: Checker, tail: Tail, declared: Ty, context: str, target: Target, at: core.Span) {
+fn Checker.complete_tail_under(mut c: Checker, tail: Tail, declared: Ty, context: str, target: ir.Target, at: core.Span) {
     let t = c.store.prune(tail.ty)
     let d = c.store.prune(declared)
     if d is .Unit && !(t is .Unit) && !(t is .Never) && !(t is .Var(_)) && !(t is .Unknown) {
@@ -64,7 +63,7 @@ fn is_normal(t: Ty) -> bool { !(t is .Never) && !(t is .Unknown) }
 
 /// §8.3.3: the least outer shape that admits every tail and failure of a destination
 /// without a declared type.
-fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: Target, body: Option<core.Span>) -> Ty {
+fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: ir.Target, body: Option<core.Span>) -> Ty {
     let tails: Vec<Ty> = []
     for t in b.tails { tails.push(c.store.prune(t.ty)) }
     let absent = !b.absence_sites.is_empty()
@@ -166,19 +165,16 @@ fn Checker.pop_req_frame(mut c: Checker) {
     }
 }
 
-/// The current body row.
-fn Checker.current_req(c: Checker) -> Option<u64> {
-    let n = c.req_frames.len()
-    if n == 0 { .None } else { .Some(c.req_frames[n - 1].body) }
-}
+/// The current body row: every expression is checked inside a frame.
+fn Checker.current_req(c: Checker) -> u64 { c.req_frames[c.req_frames.len() - 1].body }
 
 fn Checker.set_req(mut c: Checker, row: u64) { c.req_frames[c.req_frames.len() - 1].body = row }
 
 /// The request written at `at` requires `effect`.
-fn Checker.require(mut c: Checker, effect: str, at: core.Span) { if c.current_req() is .Some(r) { c.store.reqs.ask(r, effect, at, .None) } }
+fn Checker.require(mut c: Checker, effect: str, at: core.Span) { c.store.reqs.ask(c.current_req(), effect, at, .None) }
 
 /// The body here requires everything `row` requires: the call or installation at `at`, or a callback written in place.
-fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { if c.current_req() is .Some(r) { c.store.reqs.edge_at(row, r, [], at) } }
+fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { c.store.reqs.edge_at(row, c.current_req(), [], at) }
 
 /// The end of an installation's body: its requirements other than what `handled`
 /// discharges flow to the enclosing row.
@@ -200,8 +196,7 @@ fn Checker.define_cell(mut c: Checker, name: str, ty: Ty) {
     c.cells += 1
     let token = "$CELL${c.cells}"
     c.cell_sites.insert(token.clone(), CellSite { name: name.clone(), captured: .None })
-    let n = c.req_frames.len()
-    if n > 0 { c.req_frames[n - 1].owned.push(token.clone()) }
+    c.req_frames[c.req_frames.len() - 1].owned.push(token.clone())
     let depth = c.scope.depth
     c.scope.bind(name, Binding { ty: ty.clone(), mutable: true, cell: .Some(token), depth })
 }
@@ -245,7 +240,7 @@ fn Checker.report_shared_installs(mut c: Checker) {
     for s in installs {
         let .Some(effect) = c.shared_effect(s) else { continue }
         let _ = c.forked_installs.insert(s.at)
-        if list_has(c.stateful, s.name) {
+        if c.stateful.contains(s.name) {
             c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform $effect and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
         }
     }

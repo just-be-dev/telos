@@ -1,17 +1,11 @@
-/// Polymorphic record labels, erased after checking (port of telos-check/src/labels.rs). The
-/// executable program holds ordinary field names and string literals, with one body per selected
-/// field.
+/// Polymorphic record labels, erased after checking. The executable program holds ordinary field names and string
+/// literals, with one body per selected field.
 namespace check
 
 /// Between the name of a declaration and what it was specialized for.
 const SPECIALIZED: str = "#field#"
 
 fn LabelUse.specialized(u: LabelUse) -> str { "${u.owner}$SPECIALIZED${u.field}" }
-
-struct OwnerField {
-    owner: str
-    field: str
-}
 
 fn specialize_labels(mut program: ast.Program, uses: Vec<LabelUse>) {
     let calls: Map<core.Span, LabelUse> = Map.new()
@@ -71,7 +65,6 @@ fn with_label(d: ast.Decl, u: LabelUse, mut wanted: Vec<LabelUse>) -> Option<ast
             let copy = i.clone()
             copy.name.name = u.specialized()
             bind_label_lets(mut copy.init, i.type_params, key)
-            for c in mut copy.clauses { for p in mut c.patterns { label_pattern(mut p, key) } }
             one.decls.push(.Impl(copy))
         }
         _ => { return .None }
@@ -89,6 +82,7 @@ fn with_label(d: ast.Decl, u: LabelUse, mut wanted: Vec<LabelUse>) -> Option<ast
         }
         label_expr(mut e, key)
     }
+    syntax.visit_all_patterns(mut one) { p => label_pattern(mut p, key) }
     .Some(one.decls[0].clone())
 }
 
@@ -104,39 +98,6 @@ fn bind_label_lets(mut stmts: Vec<ast.Stmt>, params: Vec<ast.Ident>, key: str) {
             s.kind = .Let { name: move name, mutable, ty: move ty, init: syntax.node(.Str(key.clone()), init.span) }
         }
     }
-    label_stmts(mut stmts, key)
-}
-
-fn label_stmts(mut stmts: Vec<ast.Stmt>, key: str) {
-    for s in mut stmts {
-        if !(s.kind is .LetPattern { .. }) { continue }
-        if move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) is .LetPattern { pattern, init } {
-            let p = move pattern
-            label_pattern(mut p, key)
-            s.kind = .LetPattern { pattern: move p, init: move init }
-        }
-    }
-}
-
-fn label_branches(mut i: ast.If, key: str) {
-    label_stmts(mut i.then.stmts, key)
-    i.otherwise = match move std.mem.take(mut i.otherwise) {
-        .None => .None
-        .Some(other) => match move other {
-            .Block(moved) => {
-                let b = move moved
-                label_stmts(mut b.stmts, key)
-                .Some(.Block(move b))
-            }
-            .If(boxed) => {
-                let held = move boxed
-                let inner = held.take()
-                label_branches(mut inner, key)
-                held.set(move inner)
-                .Some(.If(move held))
-            }
-        }
-    }
 }
 
 /// `key` in the place of a bracketed name.
@@ -144,7 +105,7 @@ fn labelled(id: ast.Ident, key: str) -> ast.Ident { if id.label().is_some() { sy
 
 /// Name the field in what `e` itself holds; its subexpressions are visited on their own.
 fn label_expr(mut e: ast.Expr, key: str) {
-    if !(e.kind is .Member { .. } | .Record(_) | .Block(_) | .Capture(_) | .Lambda(_) | .If(_) | .Loop(_) | .Match(_)) { return }
+    if !(e.kind is .Member { .. } | .Record(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Member { object, name } => .Member { object: move object, name: labelled(name, key) }
         .Record(entries) => {
@@ -157,91 +118,16 @@ fn label_expr(mut e: ast.Expr, key: str) {
             }
             .Record(move out)
         }
-        .Block(moved) => {
-            let b = move moved
-            label_stmts(mut b.stmts, key)
-            .Block(move b)
-        }
-        .Capture(moved) => {
-            let b = move moved
-            label_stmts(mut b.stmts, key)
-            .Capture(move b)
-        }
-        .Lambda(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            label_stmts(mut l.body.stmts, key)
-            held.set(move l)
-            .Lambda(move held)
-        }
-        .If(boxed) => {
-            let held = move boxed
-            let i = held.take()
-            label_branches(mut i, key)
-            held.set(move i)
-            .If(move held)
-        }
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            l.kind = match move std.mem.replace(mut l.kind, .Loop) {
-                .For { binder, items, traversal } => {
-                    let p = move binder
-                    label_pattern(mut p, key)
-                    .For { binder: move p, items: move items, traversal: move traversal }
-                }
-                .While(c) => .While(move c)
-                .Loop => .Loop
-            }
-            label_stmts(mut l.body.stmts, key)
-            held.set(move l)
-            .Loop(move held)
-        }
-        .Match(boxed) => {
-            let held = move boxed
-            let m = held.take()
-            for a in mut m.arms { label_pattern(mut a.pattern, key) }
-            held.set(move m)
-            .Match(move held)
-        }
         _ => .Unit
     }
 }
 
-fn label_patterns(move items: Vec<ast.Pattern>, key: str) -> Vec<ast.Pattern> {
-    let out = move items
-    for p in mut out { label_pattern(mut p, key) }
-    out
-}
-
+/// Name the field in what the pattern `p` itself holds.
 fn label_pattern(mut p: ast.Pattern, key: str) {
-    if !(p.kind is .Record { .. } | .Tuple(_) | .Or(_) | .Ctor { .. } | .Request { .. } | .Alias { .. } | .List { .. }) { return }
-    p.kind = match move std.mem.replace(mut p.kind, .Wild) {
-        .Record { fields, rest } => {
-            let out: Vec<ast.FieldPattern> = []
-            for f in fields {
-                let next = ast.FieldPattern { name: labelled(f.name, key), pattern: .None }
-                if f.pattern is .Some(q) {
-                    let inner = q.clone()
-                    label_pattern(mut inner, key)
-                    next.pattern = .Some(move inner)
-                }
-                out.push(move next)
-            }
-            .Record { fields: move out, rest: move rest }
-        }
-        .Tuple(items) => .Tuple(label_patterns(move items, key))
-        .Or(items) => .Or(label_patterns(move items, key))
-        .List { before, rest, after } => .List { before: label_patterns(move before, key), rest: move rest, after: label_patterns(move after, key) }
-        .Ctor { name, args } => .Ctor { name: move name, args: label_patterns(move args, key) }
-        .Request { effect, op, args } => .Request { effect: move effect, op: move op, args: label_patterns(move args, key) }
-        .Alias { pattern, name, as_span } => {
-            let held = move pattern
-            let q = held.take()
-            label_pattern(mut q, key)
-            held.set(move q)
-            .Alias { pattern: move held, name: move name, as_span }
-        }
-        _ => .Wild
+    if !(p.kind is .Record { .. }) { return }
+    if move std.mem.replace(mut p.kind, .Wild) is .Record { fields, rest } {
+        let list = move fields
+        for f in mut list { f.name = labelled(f.name, key) }
+        p.kind = .Record { fields: move list, rest: move rest }
     }
 }

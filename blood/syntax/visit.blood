@@ -1,11 +1,11 @@
-/// A post-order walk over every expression and pattern.
+/// A post-order walk over every expression and pattern. With `first` an implementation is visited before the body it handles.
 namespace syntax
 
 /// Visit every expression in the program, children before parents.
-pub fn visit_expressions(mut program: ast.Program, f: (mut ast.Expr) -> ()) { for d in mut program.decls { visit_decl(mut d, f, { _ => }) } }
+pub fn visit_expressions(mut program: ast.Program, f: (mut ast.Expr) -> ()) { for d in mut program.decls { visit_decl(mut d, f, { _ => }, false) } }
 
 /// Visit every pattern in the program, the parts of one before the whole.
-pub fn visit_all_patterns(mut program: ast.Program, p: (mut ast.Pattern) -> ()) { for d in mut program.decls { visit_decl(mut d, { _ => }, p) } }
+pub fn visit_all_patterns(mut program: ast.Program, p: (mut ast.Pattern) -> ()) { for d in mut program.decls { visit_decl(mut d, { _ => }, p, false) } }
 
 /// Visit `at` and every pattern inside it, children before parents.
 pub fn visit_pattern(mut at: ast.Pattern, p: (mut ast.Pattern) -> ()) {
@@ -48,27 +48,27 @@ fn visited_pattern(move q: ast.Pattern, p: (mut ast.Pattern) -> ()) -> ast.Patte
 
 fn nothing() -> ast.Decl { .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
 
-fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
+fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
     if !(d is .Fn(_) | .Impl(_) | .Machine(_)) { return }
     d = match move std.mem.replace(mut d, nothing()) {
         .Fn(moved) => {
             let x = move moved
-            visit_stmts(mut x.body.stmts, f, p)
+            visit_stmts(mut x.body.stmts, f, p, first)
             .Fn(move x)
         }
         .Impl(moved) => {
             let x = move moved
-            visit_impl(mut x, f, p)
+            visit_impl(mut x, f, p, first)
             .Impl(move x)
         }
         .Machine(moved) => {
             let x = move moved
-            visit_stmts(mut x.init, f, p)
-            visit_expr(mut x.initial, f, p)
+            visit_stmts(mut x.init, f, p, first)
+            visit_expr(mut x.initial, f, p, first)
             for c in mut x.clauses {
                 visit_pattern(mut c.state, p)
                 visit_patterns(mut c.patterns, p)
-                visit_expr(mut c.body, f, p)
+                visit_expr(mut c.body, f, p, first)
             }
             .Machine(move x)
         }
@@ -79,88 +79,89 @@ fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> 
     }
 }
 
-fn visit_impl(mut d: ast.ImplDecl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
-    visit_stmts(mut d.init, f, p)
+fn visit_impl(mut d: ast.ImplDecl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
+    visit_stmts(mut d.init, f, p, first)
     for c in mut d.clauses {
         visit_patterns(mut c.patterns, p)
-        visit_expr(mut c.body, f, p)
+        visit_expr(mut c.body, f, p, first)
     }
     if move std.mem.take(mut d.completion) is .Some(moved) {
         let c = move moved
         visit_pattern(mut c.pattern, p)
-        visit_expr(mut c.body, f, p)
+        visit_expr(mut c.body, f, p, first)
         d.completion = .Some(move c)
     }
 }
 
-fn visit_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
+pub fn visit_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
     for s in mut stmts {
         s.kind = match move std.mem.replace(mut s.kind, .Expr(node(.Unit, s.span))) {
-            .Let { name, mutable, ty, init } => .Let { name: move name, mutable, ty: move ty, init: visited(move init, f, p) }
-            .LetPattern { pattern, init } => .LetPattern { pattern: visited_pattern(move pattern, p), init: visited(move init, f, p) }
-            .Assign { name, value } => .Assign { name: move name, value: visited(move value, f, p) }
+            .Let { name, mutable, ty, init } => .Let { name: move name, mutable, ty: move ty, init: visited(move init, f, p, first) }
+            .LetPattern { pattern, init } => .LetPattern { pattern: visited_pattern(move pattern, p), init: visited(move init, f, p, first) }
+            .Assign { name, value } => .Assign { name: move name, value: visited(move value, f, p, first) }
             .SetField { root, path, value } => {
                 let out: Vec<ast.Selector> = []
                 for selector in move path {
                     match move selector {
                         .Field(name) => out.push(.Field(move name))
-                        .Index { index, open } => out.push(.Index { index: visited(move index, f, p), open })
+                        .Index { index, open } => out.push(.Index { index: visited(move index, f, p, first), open })
                     }
                 }
-                .SetField { root: move root, path: move out, value: visited(move value, f, p) }
+                .SetField { root: move root, path: move out, value: visited(move value, f, p, first) }
             }
-            .Expr(e) => .Expr(visited(move e, f, p))
+            .Expr(e) => .Expr(visited(move e, f, p, first))
         }
     }
 }
 
-fn visited(move e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) -> ast.Expr {
+fn visited(move e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) -> ast.Expr {
     let x = move e
-    visit_expr(mut x, f, p)
+    visit_expr(mut x, f, p, first)
     x
 }
 
-fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
+fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
     l.kind = match move std.mem.replace(mut l.kind, .Loop) {
         .Loop => .Loop
-        .While(c) => .While(visited(move c, f, p))
+        .While(c) => .While(visited(move c, f, p, first))
         .For { binder, items, traversal } => {
-            let walked = visited(move items, f, p)
+            let walked = visited(move items, f, p, first)
             let next: Option<Box<ast.Traversal>> = .None
             if move traversal is .Some(boxed) {
                 next = .Some(edited(move boxed) { t =>
-                    visit_expr(mut t.start, f, p)
-                    visit_expr(mut t.next, f, p)
+                    visit_expr(mut t.start, f, p, first)
+                    visit_expr(mut t.next, f, p, first)
                 })
             }
             .For { binder: visited_pattern(move binder, p), items: move walked, traversal: move next }
         }
     }
-    visit_stmts(mut l.body.stmts, f, p)
+    visit_stmts(mut l.body.stmts, f, p, first)
 }
 
-fn visit_expr(mut e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) {
-    if !is_leaf(e.kind) { e.kind = visit_kind(std.mem.replace(mut e.kind, .Unit), f, p) }
+pub fn visit_expr(mut e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
+    if !is_leaf(e.kind) { e.kind = visit_kind(std.mem.replace(mut e.kind, .Unit), f, p, first) }
     f(mut e)
 }
 
-fn visit_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()) -> ast.ExprKind {
+fn visit_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) -> ast.ExprKind {
     match move kind {
-        .Impl(boxed) => .Impl(edited(move boxed) { d => visit_impl(mut d, f, p) })
-        .Lambda(boxed) => .Lambda(edited(move boxed) { l => visit_stmts(mut l.body.stmts, f, p) })
+        .Impl(boxed) => .Impl(edited(move boxed) { d => visit_impl(mut d, f, p, first) })
+        .Lambda(boxed) => .Lambda(edited(move boxed) { l => visit_stmts(mut l.body.stmts, f, p, first) })
         .With(boxed) => .With(edited(move boxed) { w =>
-            visit_expr(mut w.body, f, p)
-            visit_expr(mut w.implementation, f, p)
+            if first { visit_expr(mut w.implementation, f, p, first) }
+            visit_expr(mut w.body, f, p, first)
+            if !first { visit_expr(mut w.implementation, f, p, first) }
         })
         .Match(boxed) => .Match(edited(move boxed) { m =>
-            visit_expr(mut m.scrutinee, f, p)
+            visit_expr(mut m.scrutinee, f, p, first)
             for a in mut m.arms {
                 visit_pattern(mut a.pattern, p)
-                if move std.mem.take(mut a.guard) is .Some(g) { a.guard = .Some(visited(move g, f, p)) }
-                visit_expr(mut a.body, f, p)
+                if move std.mem.take(mut a.guard) is .Some(g) { a.guard = .Some(visited(move g, f, p, first)) }
+                visit_expr(mut a.body, f, p, first)
             }
         })
-        .Loop(boxed) => .Loop(edited(move boxed) { l => visit_loop(mut l, f, p) })
-        other => each_part(move other) { e, block => if block { in_block(mut e) { b => visit_stmts(mut b.stmts, f, p) } } else { visit_expr(mut e, f, p) } }
+        .Loop(boxed) => .Loop(edited(move boxed) { l => visit_loop(mut l, f, p, first) })
+        other => each_part(move other) { e, block => if block { in_block(mut e) { b => visit_stmts(mut b.stmts, f, p, first) } } else { visit_expr(mut e, f, p, first) } }
     }
 }

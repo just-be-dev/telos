@@ -1,5 +1,4 @@
-/// Usefulness and exhaustiveness of pattern rows (§2.3.4, Maranget's algorithm): port of
-/// telos-check/src/checker/coverage.rs.
+/// Usefulness and exhaustiveness of pattern rows (§2.3.4, Maranget's algorithm).
 namespace check
 
 struct IntInterval {
@@ -284,7 +283,7 @@ fn Families.new(impossible: Vec<str>) -> Families { Families { cases: Map.new(),
 /// The case `name` of `family`, which has `cases`.
 fn Families.head(mut f: Families, family: str, move cases: Vec<Head>, name: str, arity: u64) -> Head {
     if !f.cases.contains(family) {
-        cases.retain { h => !list_has(f.impossible, h.key) }
+        cases.retain { h => !f.impossible.contains(h.key) }
         f.cases.insert(family.clone(), move cases)
     }
     plain_head(family, name, arity)
@@ -430,7 +429,7 @@ fn signature(f: Families, family: str, mode: CoverMode, written: Vec<Head>) -> O
         }
     }
     if is_infinite(family) { return if mode.literals_complete { .Some(written.clone()) } else { .None } }
-    if list_has(mode.open, family) { return .None }
+    if mode.open.contains(family) { return .None }
     if family == ERROR_FAMILY { return if mode.reach { .None } else { .Some(written.clone()) } }
     .Some([h.clone() for h in f.cases.lookup(family) ?? [] if mode.reach || !h.empty])
 }
@@ -513,11 +512,10 @@ fn defaults(rows: Vec<Vec<Norm>>) -> Vec<Vec<Norm>> {
 }
 
 fn rebuild(h: Head, w: Vec<Norm>) -> Vec<Norm> {
-    let args: Vec<Norm> = []
-    let rest: Vec<Norm> = []
-    for i in 0..w.len() { if i < h.arity { args.push(w[i].clone()) } else { rest.push(w[i].clone()) } }
-    let out: Vec<Norm> = [.Ctor(h.clone(), args)]
-    for r in rest { out.push(r.clone()) }
+    // A pattern with the wrong number of fields has fewer.
+    let n = std.num.min(h.arity, w.len())
+    let out: Vec<Norm> = [.Ctor(h.clone(), w.slice(0, n))]
+    out.append_move(w.slice(n, w.len()))
     out
 }
 

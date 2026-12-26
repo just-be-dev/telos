@@ -59,9 +59,7 @@ fn divided(mut d: std.Tape, t: Ty, depth: u64) -> Vec<Pat> {
                 for i in 0..s.parts.len() {
                     let choices: Vec<Pat> = if one == s.parts.len() || one == i { divided(mut d, s.parts[i], depth - 1) } else { [Pat.Any] }
                     if rows.len() * choices.len() > 12 { choices = [Pat.Any] }
-                    let longer: Vec<Vec<Pat>> = []
-                    for row in rows { for c in choices { let r = row.clone(); r.push(c.clone()); longer.push(move r) } }
-                    rows = move longer
+                    rows = crossed(rows, choices)
                 }
                 for row in rows { out.push(.Case(s.name.clone(), row.clone())) }
             }

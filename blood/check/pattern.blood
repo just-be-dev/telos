@@ -1,5 +1,4 @@
-/// Pattern typing and binders (§2.3): port of telos-check/src/checker/pattern.rs. Request
-/// patterns are in request.blood.
+/// Pattern typing and binders (§2.3). Request patterns are in request.blood.
 namespace check
 
 /// Type a pattern against `ty` and bind its names in the current frame. False if it
@@ -80,7 +79,7 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
             if sets.is_empty() { return ok }
             for b in sets[0] {
                 for i in 1..sets.len() {
-                    // The first binding of the name, as Rust's `find`.
+                    // The first binding of the name.
                     for u in sets[i] { if u.name == b.name {
                         let _ = c.unify(PATTERN, p.span, "${b.name} in the alternatives of ${format_pattern(p)}", b.ty, u.ty)
                         break
@@ -196,17 +195,7 @@ fn Checker.make_ctor(mut c: Checker, kind: CtorKind) -> CtorType {
         }
         .State { fields, state } => CtorType { fields: fields.clone(), result: state.clone() }
         .Union { owner, name } => c.instantiate_ctor(owner, name) ?? CtorType { fields: [], result: .Unknown }
-        .Request { effect, op } => {
-            let fields: Vec<Ty> = []
-            let keys: Vec<Ty> = []
-            if c.effect_use(effect) is .Some(u) {
-                if u.sig.op(op) is .Some(sig) {
-                    fields = sig.params.clone()
-                    keys = u.args.clone()
-                }
-            }
-            CtorType { fields, result: request_ty(.Interface(effect.clone(), keys), c.store.fresh()) }
-        }
+        .Request => CtorType { fields: [], result: .Unknown }
     }
 }
 
@@ -291,7 +280,7 @@ fn Checker.known_rows(c: Checker, columns: Vec<Ty>) -> Vec<KnownRow> {
     out
 }
 
-/// What a coverage question is about (the arguments Rust passes one by one).
+/// What a coverage question is about.
 struct CoverageInput {
     rows: Vec<Vec<ast.Pattern>>
     guarded: Vec<bool>
@@ -345,20 +334,14 @@ fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fa
 }
 
 /// Whether every one of these patterns matches whatever it is given.
-fn all_total(items: Vec<ast.Pattern>) -> bool {
-    for i in items { if !is_total(i) { return false } }
-    true
-}
+fn all_total(items: Vec<ast.Pattern>) -> bool { items.all({ i => is_total(i) }) }
 
 fn is_total(p: ast.Pattern) -> bool {
     match p.kind {
         .Wild | .Bind(_) => true
         .Alias { pattern, .. } => is_total(pattern.view())
         .Tuple(items) => all_total(items)
-        .Record { fields, .. } => {
-            for f in fields { if f.pattern is .Some(q) && !is_total(q) { return false } }
-            true
-        }
+        .Record { fields, .. } => fields.all({ f => if f.pattern is .Some(q) { is_total(q) } else { true } })
         .List { before, rest, after } => rest.is_some() && before.is_empty() && after.is_empty()
         _ => false
     }

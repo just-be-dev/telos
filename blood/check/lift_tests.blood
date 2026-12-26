@@ -33,14 +33,14 @@ fn over_cases(step: str) -> ast.Program { parsed("effect Dup<T> = dup(value: T) 
 
 test "a step uses its type parameters wherever a type stands" {
     for step in ["{ let same = fn(v: T) -> T { v }\n U.[k](same(p)) }", "{ let _ = fn(v) { Dup<R>.dup(v) }\n U.[k](Dup<T>.dup(p) given impl Dup<T> { dup(v) => v }) }", "k == \"Size\" ? { let q: T = p\n U.[k](q) } ?? { let q: U = value\n q }"] {
-        let said = [d.message.clone() for d in check(over_cases(step)).diagnostics]
+        let said = [d.message.clone() for d in verify(over_cases(step)).report.diagnostics]
         assert said.is_empty()
     }
 }
 
 test "a computed constructor with two payloads is one error" {
     for step in ["[k](p, p)", "U.[k](p, p)"] {
-        let messages = [d.message.clone() for d in check(over_cases(step)).diagnostics]
+        let messages = [d.message.clone() for d in verify(over_cases(step)).report.diagnostics]
         assert messages == ["A computed constructor takes one payload"]
     }
 }
@@ -118,7 +118,7 @@ test "a callback is adapted without losing a permuted slot" {
 
 test "a loop over a list runs the built-in traversal" {
     let p = parsed("fn f() { for x in [1] { let _ = x } }\n")
-    let kept = (try admit(p, .RequireVerified)).ok()
+    let kept = (try admit(p)).ok()
     let traversals: u64 = 0
     if kept is .Some(l) {
         let q = l.program.clone()
@@ -128,7 +128,7 @@ test "a loop over a list runs the built-in traversal" {
 }
 
 test "a refused program says why" {
-    let refused = (try admit(parsed("fn f() { x }\n"), .RequireVerified)).err()
+    let refused = (try admit(parsed("fn f() { x }\n"))).err()
     assert refused.is_some()
     if refused is .Some(e) { assert e.message() == "Type check failed with 1 error(s); first: Unknown name x" }
 }

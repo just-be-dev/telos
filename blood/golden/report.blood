@@ -60,7 +60,7 @@ fn signature(mut out: str, name: str, s: check.Signature) {
     let declared = if s.declared is .Some(d) { list(d) } else { "-" }
     out.push("  requires ${list(s.requires_)} declared $declared\n")
     out.push("  callbacks ${list(["$i" for i in s.callback_params])} vars ${list(s.type_vars)}\n")
-    let first = if s.member_row is .Some(r) { row(r) } else { "-" }
+    let first = if s.member_rows.is_empty() { "-" } else { row(s.member_rows[0]) }
     out.push("  row $first rows ${rows(s.member_rows)}\n")
     fields(mut out, "  ", "param", s.fields)
     out.push("  returns ${opt_term(s.result_type)} written ${opt(s.written_result)}\n")

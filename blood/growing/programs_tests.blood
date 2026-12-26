@@ -99,7 +99,7 @@ test "no list has room past the limit of a run" { provide { std.sys.Host } {
         m.args = [(x.1 * 8).to_u64()]
         let fine = try { rt.start(mut m, x.0)?; true } catch { rt.Trap {} => false }
         assert fine
-        let out = rt.run(mut m, std.u64.MAX)
+        let _ = rt.run(mut m, std.u64.MAX)
         if x.2 != "" { assert rt.show_value(m, m.val) == x.2 } else { assert told(m).starts_with("list-limit A list of 1") }
     }
 } }

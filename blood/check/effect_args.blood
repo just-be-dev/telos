@@ -1,6 +1,5 @@
-/// Type arguments of effects (port of the generic-effect part of
-/// telos-check/src/checker/mod.rs): the instances a `requires` clause or an `impl` header
-/// writes, omitted determined arguments, and `Impl<..>` types.
+/// Type arguments of effects: the instances a `requires` clause or an `impl` header writes, omitted determined
+/// arguments, and `Impl<..>` types.
 namespace check
 
 /// What an omitted trailing determined type argument stands for (spec §5.6.6).
@@ -13,9 +12,6 @@ enum Omit {
     /// An abstract type: the evidence the declaration receives fixes it.
     Rigid
 }
-
-/// The number of type parameters of a declared effect.
-fn Checker.effect_params(c: Checker, name: str) -> u64 { c.effect_arity.lookup(name) ?? 0 }
 
 /// Whether `name` is a written type parameter that stands for one effect.
 fn Checker.effect_var(c: Checker, name: str) -> Option<u64> {
@@ -83,8 +79,7 @@ fn Checker.effect_args(mut c: Checker, effect: str, args: Vec<ast.Type>, span: c
         return resolved
     }
     if resolved.len() < arity {
-        let shown: Vec<str> = []
-        for t in first_of(resolved, keys) { shown.push(c.fmt(t)) }
+        let shown = [c.fmt(t) for t in first_of(resolved, keys)]
         for i in resolved.len()..arity {
             let t = if omit == Omit.Rigid { c.store.rigid("${names[i]} of $effect<${std.text.join(shown, ", ")}>") } else { c.store.fresh() }
             if omit == Omit.Rigid {

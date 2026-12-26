@@ -174,8 +174,7 @@ the arms and resolve the concrete keys. Functions and structural implementations
 share residual slot assignment and key improvement. Structural headers are
 materialized for the existing coverage, overlap and decrease checks.
 
-`Signature.member_rows` lists every family in first-use order. The older
-`member_row` accessor reports the first one. See the
+`Signature.member_rows` lists every family in first-use order. See the
 [code sharing investigation](member-code-sharing.md) for the remaining
 specialization costs.
 

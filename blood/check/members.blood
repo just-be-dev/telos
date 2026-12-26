@@ -1,9 +1,8 @@
-/// Label arms (port of telos-check/src/checker/members.rs, and the state of conditional.rs):
-/// `[key](payload) => body` over a known family becomes one ordinary arm per member, before
-/// refinement and coverage. The runtime sees the same concrete arms that the checker saw.
+/// Label arms: `[key](payload) => body` over a known family becomes one ordinary arm per member, before refinement and
+/// coverage. The runtime sees the same concrete arms that the checker saw.
 namespace check
 
-/// A specialization of a function over members that a call needs (`conditional::Demand`).
+/// A specialization of a function over members that a call needs.
 struct Demand {
     name: str
     family: str
@@ -39,7 +38,7 @@ struct DeferredNeed {
     effect: str
 }
 
-/// The member rows of the callables being checked (`conditional::Rows`).
+/// The member rows of the callables being checked.
 struct MemberRows {
     pending: Vec<PendingRow>
     current: Option<CurrentRow>
@@ -66,7 +65,7 @@ struct DotMember {
     name: str
 }
 
-/// What the checker decided about label arms and unqualified members (`members::Expansion`).
+/// What the checker decided about label arms and unqualified members.
 struct MemberExpansion {
     rows: MemberRows
     dots: Map<core.Span, DotMember>
@@ -103,23 +102,10 @@ fn label_of(p: ast.Pattern) -> Option<LabelArm> {
     .None
 }
 
-fn has_label_arm(m: ast.Match) -> bool {
-    for a in m.arms { if label_arm(a).is_some() { return true } }
-    false
-}
+fn has_label_arm(m: ast.Match) -> bool { m.arms.any({ a => label_arm(a).is_some() }) }
 
 /// Whether `e` is `.name`, a member of a family its context names.
 fn is_dot(e: ast.Expr) -> bool { if e.kind is .Var(n) { n.starts_with(".") } else { false } }
-
-/// Whether `program` has label arms or unqualified members.
-fn members_present(mut program: ast.Program) -> bool {
-    let found = false
-    syntax.visit_expressions(mut program) { e =>
-        if is_dot(e) { found = true }
-        if e.kind is .Match(m) { if has_label_arm(m.view()) { found = true } }
-    }
-    found
-}
 
 /// `.op(args)` as the request `owner.op(args)`.
 fn request_operand(e: ast.Expr, owner: str) -> Option<ast.Expr> {
@@ -188,9 +174,7 @@ fn MemberExpansion.install(x: MemberExpansion, mut e: ast.Expr) -> bool {
         let path = ast.Type { kind: .Hole, span: e.span }
         e.kind = .Member { object: Box.new(syntax.node(.TypePath(Box.new(path), d.family.clone()), e.span)), name: syntax.ident(d.name, e.span) }
     } }
-    let expanded = false
-    if e.kind is .Match(m) { expanded = has_label_arm(m.view()) && x.arms.contains(e.span) }
-    if !expanded { return false }
+    if !(e.kind is .Match(m) && has_label_arm(m.view())) { return false }
     let .Some(found) = x.arms.lookup(e.span) else { return false }
     if move std.mem.replace(mut e.kind, .Unit) is .Match(boxed) {
         let held = move boxed
@@ -339,12 +323,8 @@ fn covered_member(arm: ast.MatchArm) -> Option<str> {
     let name: Option<str> = .None
     let wild = true
     match p.kind {
-        .Ctor { name: n, args } => {
+        .Ctor { name: n, args } | .Request { op: n, args, .. } => {
             name = .Some(n.name.clone())
-            for a in args { if !(a.kind is .Wild | .Bind(_)) { wild = false } }
-        }
-        .Request { op, args, .. } => {
-            name = .Some(op.name.clone())
             for a in args { if !(a.kind is .Wild | .Bind(_)) { wild = false } }
         }
         _ => {}
@@ -417,7 +397,7 @@ fn MemberExpansion.member_arm(mut x: MemberExpansion, arm: ast.MatchArm, l: Labe
     let op = syntax.ident(member.name, at)
     let error = member.result is .Error
     let bindings: Vec<ast.Stmt> = []
-    bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(if error { spelled(member.name) } else { member.name.clone() }), at), at))
+    bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(if error { core.plain_name(member.name) } else { member.name.clone() }), at), at))
     let args: Vec<ast.Pattern> = []
     let values: Vec<ast.Expr> = []
     for i in 0..member.arity {

@@ -1,29 +1,13 @@
-/// Sorted sets of names: the `BTreeSet<String>` of the Rust checker, whose iteration
-/// order reaches the output.
+/// Sorted sets of names, whose order reaches the output.
 namespace check
 
-/// The index of `name` in the sorted `set`, or where it would be inserted.
-fn names_at(set: Vec<str>, name: str) -> (u64, bool) {
-    let lo: u64 = 0
-    let hi: u64 = set.len()
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2
-        match set[mid].cmp(name) {
-            .Equal => { return (mid, true) }
-            .Less => { lo = mid + 1 }
-            .Greater => { hi = mid }
-        }
-    }
-    (lo, false)
-}
-
-pub fn names_has(set: Vec<str>, name: str) -> bool { names_at(set, name).1 }
+pub fn names_has(set: Vec<str>, name: str) -> bool { (try set.binary_search(name)).is_ok() }
 
 /// Whether the name was new.
 pub fn names_add(mut set: Vec<str>, name: str) -> bool {
-    let at = names_at(set, name)
-    if at.1 { return false }
-    let _ = try set.insert(at.0, name.clone())
+    let at = std.slice.partition_point(set, { n => n < name })
+    if at < set.len() && set[at] == name { return false }
+    let _ = try set.insert(at, name.clone())
     true
 }
 
@@ -36,14 +20,4 @@ pub fn names_of(items: Vec<str>) -> Vec<str> {
 pub fn names_extend(mut set: Vec<str>, more: Vec<str>) { for n in more { let _ = names_add(mut set, n) } }
 
 /// The members of `a` that `b` lacks, in order.
-pub fn names_minus(a: Vec<str>, b: Vec<str>) -> Vec<str> {
-    let out: Vec<str> = []
-    for n in a { if !names_has(b, n) { out.push(n.clone()) } }
-    out
-}
-
-/// Membership in an unsorted list.
-pub fn list_has(items: Vec<str>, name: str) -> bool {
-    for i in items { if i == name { return true } }
-    false
-}
+pub fn names_minus(a: Vec<str>, b: Vec<str>) -> Vec<str> { [n.clone() for n in a if !names_has(b, n)] }

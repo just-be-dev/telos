@@ -2,7 +2,7 @@
 namespace embed
 
 fn compiled(text: str) -> ir.CheckedProgram fails { check.LoadError, core.SourceTooLarge } {
-    let l = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    let l = check.load(core.Source.new("t", text.clone())?)?
     check.compile(l.program, l.report)
 }
 

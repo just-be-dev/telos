@@ -3,7 +3,7 @@ namespace telos.run
 
 /// The events of `commands` on the program `text`, one per line.
 fn events_of(text: str, commands: Vec<str>) -> str fails { core.SourceTooLarge, check.LoadError, core.Diagnostic } {
-    let loaded = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    let loaded = check.load(core.Source.new("t", text.clone())?)?
     let program = check.compile(loaded.program, loaded.report)
     let machine = rt.Machine.new()
     rt.load(mut machine, program)?

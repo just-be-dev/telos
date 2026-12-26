@@ -1,11 +1,9 @@
-/// The evidence of each requirement (port of the second half of
-/// telos-check/src/checker/canonical.rs). A requirement of a generic effect, or of one with
-/// canonical implementations, is tracked per *site*: a request through the default route,
-/// or a call of a function whose signature requires the effect. Each site is decided at
-/// the end of its declaration group, in the order of §5.6.1: a matching `given` around it,
-/// a matching declared requirement, the unique canonical implementation whose head
-/// matches, and otherwise it stays in the row. Where a nearer installation of the same
-/// effect would answer instead of the chosen evidence, the site is wrapped in a rebinding.
+/// The evidence of each requirement. A requirement of a generic effect, or of one with canonical implementations, is
+/// tracked per *site*: a request through the default route, or a call of a function whose signature requires the
+/// effect. Each site is decided at the end of its declaration group, in the order of §5.6.1: a matching `given` around
+/// it, a matching declared requirement, the unique canonical implementation whose head matches, and otherwise it stays
+/// in the row. Where a nearer installation of the same effect would answer instead of the chosen evidence, the site is
+/// wrapped in a rebinding.
 namespace check
 
 /// The kind of body a requirement is resolved in.
@@ -28,7 +26,7 @@ struct WithFrame {
     /// The implemented effect's arguments; `.None` for a live reference.
     args: Option<Vec<Ty>>
     /// The requirement row outside it.
-    outer: Option<u64>
+    outer: u64
     /// The call itself installs it (`actor`), so nothing around the call hides it.
     inside: bool = false
 }
@@ -118,11 +116,6 @@ struct GroupCall {
     env: SiteEnv
     span: core.Span
     row: u64
-}
-
-struct NamedInsts {
-    name: str
-    insts: Vec<Inst>
 }
 
 /// Where one request of a routed site finds its evidence.
@@ -227,14 +220,14 @@ fn Checker.projections(c: Checker) -> Map<core.Span, Vec<Projection>> {
 /// Record a requirement of `effect<args>` at `span`, joining the current row unless a
 /// canonical implementation is selected at the end of the group.
 fn Checker.require_at(mut c: Checker, effect: str, args: Vec<Ty>, span: core.Span) {
-    let .Some(row) = c.current_req() else { return }
+    let row = c.current_req()
     // A `for` loop's `Start` and `Next` requests share their anchor: they are one
     // requirement, resolved once.
     if c.traversal_sources.contains(span) {
         let earlier: Option<Vec<Ty>> = .None
         for q in c.sites { if q is .Site(s) { if earlier.is_none() && s.span == span && s.effect == effect && s.row == row { earlier = .Some(s.args.clone()) } } }
         if earlier is .Some(e) {
-            let _ = c.unify_args(e, args)
+            let _ = c.try_unify_all(e, args)
             return
         }
     }
@@ -269,29 +262,15 @@ fn Checker.store_value(mut c: Checker, ty: Ty, value: ValueNeeds) -> Ty {
 fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
     match needs {
         .Fixed(n) => n.clone()
-        .Closure(k) => {
-            let out: Vec<Inst> = []
-            for e in c.closures[k] { out.push(e.inst.clone()) }
-            out
-        }
+        .Closure(k) => [e.inst.clone() for e in c.closures[k]]
         .Stored(q) => c.store.reqs.layout(q) ?? []
     }
 }
 
-/// A call of a closure value at `span`, whose row is `req`: what the closure leaves
-/// unresolved is resolved here, at the end of the group; the rest of its row joins the
-/// caller's.
-fn Checker.invoke_closure(mut c: Checker, needs: Needs, req: u64, span: core.Span) {
-    let .Some(here) = c.current_req() else { return }
-    let generic = c.generic_effects()
-    c.store.reqs.edge_at(req, here, generic, .Some(span))
-    c.store.reqs.resolves(here, req, generic, span)
-    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env: c.site_env.clone(), routed: true })
-}
-
-/// The same for a callback, from `from_`, that a call in the language runs.
+/// A call of a function value at `span`, whose row is `req`: what the value leaves unresolved is resolved here, at the end of the
+/// group; the rest of its row joins the caller's, from `from_`.
 fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<core.Span>, span: core.Span, within: Option<WithFrame>, routed: bool) {
-    let .Some(here) = c.current_req() else { return }
+    let here = c.current_req()
     let generic = c.generic_effects()
     c.store.reqs.edge_at(req, here, generic, from_)
     c.store.reqs.resolves(here, req, generic, span)
@@ -338,9 +317,9 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
         for d in declared { if d.name == n.name { candidates.push(d.args.clone()) } }
         let found: Option<u64> = .None
         for i in 0..candidates.len() { if found.is_none() && candidates[i].len() == n.args.len() && c.store.same_first(candidates[i], n.args, k) { found = .Some(i) } }
-        if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.unify_args(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
+        if found.is_none() && candidates.len() == 1 && candidates[0].len() == n.args.len() { if c.try_unify_all(first_of(candidates[0], k), first_of(n.args, k)) { found = .Some(0) } }
         if found is .Some(i) {
-            let _ = c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
+            c.improve(n.name, n.args, candidates[i], "The callable type's declared instance", span)
             let j = next.take_next(n.name)
             mapping.push(SlotPair { incoming: slot_name(n.name, i), expected: slot_name(n.name, j) })
             continue
@@ -349,20 +328,14 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
         if candidates.is_empty() {
             c.error(CANONICAL, "This function value needs $shown, which its destination does not declare (spec §5.6.1)", span)
         } else {
-            let options: Vec<str> = []
-            for a in candidates { options.push(c.fmt_instance(n.name, a)) }
-            c.error(CANONICAL, "This function value needs $shown, but its destination declares ${std.text.join(options, " | ")} (spec §5.6.1)", span)
+            c.error(CANONICAL, "This function value needs $shown, but its destination declares ${std.text.join([c.fmt_instance(n.name, a) for a in candidates], " | ")} (spec §5.6.1)", span)
         }
     }
-    let moved = false
-    for m in mapping { if m.incoming != m.expected { moved = true } }
-    if moved { c.canonical_wraps.push(CanonicalWrap { span, layers: [.Adapter { arity, mapping }] }) }
+    if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span, layers: [.Adapter { arity, mapping }] }) }
 }
 
 fn sites_of(needs: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) -> Vec<Site> {
-    let out: Vec<Site> = []
-    for n in needs { out.push(Site { destination: .None, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() }) }
-    out
+    [Site { destination: .None, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() } for n in needs]
 }
 
 /// Decide every site of the group (before its violations are reported).
@@ -419,7 +392,7 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
         let needs = c.value_instances(v.value.needs)
         for j in 0..needs.len() {
             let n = needs[j]
-            if c.store.reqs.intercepted(v.input, callee, n.name) {
+            if c.store.reqs.shadowed(v.input, callee, n.name, []) {
                 c.error(CANONICAL, "The callback crosses a handler or fork for ${n.name}. Declare its instance on the callback parameter", v.value.span)
                 continue
             }
@@ -476,8 +449,7 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
     let plan = SitePlan {}
     for site in group {
         if plan.failed { return }
-        let actual: Vec<Ty> = []
-        for a in site.args { actual.push(c.store.prune(a)) }
+        let actual = [c.store.prune(a) for a in site.args]
         let effect = site.effect.clone()
         let leftover: Vec<Leftover> = []
         // Instantiation copies the interface variable with the signature. Resolve after
@@ -600,7 +572,7 @@ fn Checker.residual_slot(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty
     for e in exports {
         if e.inst.name != effect { continue }
         if e.inst.args.len() == args.len() && c.store.same_first(e.inst.args, args, k) {
-            let _ = c.improve(effect, args, e.inst.args, "An earlier request of this body", span)
+            c.improve(effect, args, e.inst.args, "An earlier request of this body", span)
             return index
         }
         index += 1
@@ -618,7 +590,7 @@ fn Checker.unroutable(mut c: Checker, move message: str, span: core.Span, mut pl
 /// The first installation around the site that offers `effect`: a requirement passed on
 /// from the body joins the row outside it.
 fn Checker.passed_on(c: Checker, env: SiteEnv, effect: str) -> Option<u64> {
-    for w in env.withs { if c.offers(w.effect, effect) { return w.outer } }
+    for w in env.withs { if c.offers(w.effect, effect) { return .Some(w.outer) } }
     .None
 }
 
@@ -678,15 +650,15 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         }
         // The innermost installation whose instance the request can be: arguments inference
         // left open take it. §5.6.6: by key only; the determined arguments are improved.
-        if written.len() == args.len() && c.unify_args(first_of(written, k), keys) {
-            let _ = c.improve(effect, args, written, "The installation around it", span)
+        if written.len() == args.len() && c.try_unify_all(first_of(written, k), keys) {
+            c.improve(effect, args, written, "The installation around it", span)
             c.dynamic(env, effect, args, start, .With(i), mut plan, mut leftover)
             return
         }
     }
     // The instance that the call around this closure answers inside it: arguments inference left open take it.
-    if env.served is .Some(s) { if s.name == effect && s.args.len() == args.len() && c.unify_args(first_of(s.args, k), keys) {
-        let _ = c.improve(effect, args, s.args, "The actor around it", span)
+    if env.served is .Some(s) { if s.name == effect && s.args.len() == args.len() && c.try_unify_all(first_of(s.args, k), keys) {
+        c.improve(effect, args, s.args, "The actor around it", span)
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
         return
@@ -701,10 +673,10 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
             if declared.is_none() && d.args.len() == args.len() && c.could_unify(d.args, args, k) { declared = .Some(DeclaredKey { slot, args: d.args.clone() }) }
             slot += 1
         }
-        if declared.clone() is .Some(d) { if !c.unify_args(first_of(d.args, k), keys) { declared = .None } }
+        if declared.clone() is .Some(d) { if !c.try_unify_all(first_of(d.args, k), keys) { declared = .None } }
     }
     if declared is .Some(d) {
-        let _ = c.improve(effect, args, d.args, "The declared requirement", span)
+        c.improve(effect, args, d.args, "The declared requirement", span)
         if generic && env.kind == BodyKind.Installer {
             c.unroutable("This implementation needs $effect from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
             return
@@ -712,7 +684,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         c.dynamic(env, effect, args, start, .Incoming(d.slot), mut plan, mut leftover)
         return
     }
-    if list_has(env.projected, effect) {
+    if env.projected.contains(effect) {
         c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover)
         return
     }
@@ -725,13 +697,9 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         c.unroutable("This label arm requires $effect for each member outside the declared requirements", span, mut plan)
         return
     }
-    // A specialization leaves what its template learned from members to its callers.
-    if env.inferred_owner is .Some(owner) { if owner.starts_with("#members:") && c.members.rows.deferred.contains(DeferredNeed { at: span.start, effect: effect.clone() }) {
-        let slot = c.residual_slot(env, effect, args, span)
-        c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
-        return
-    } }
-    if env.kind == BodyKind.Canonical && env.inferred_owner.is_some() {
+    // A canonical implementation without a written row leaves what it needs to its callers, and a specialization what its
+    // template learned from members.
+    if env.inferred_owner is .Some(owner) && (env.kind == BodyKind.Canonical || owner.starts_with("#members:") && c.members.rows.deferred.contains(DeferredNeed { at: span.start, effect: effect.clone() })) {
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
         return
@@ -830,7 +798,7 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
         let open = !known || c.store.prune(args[0]) is .Result(_, row) && !c.store.row_fixed(row)
         // An error elsewhere can be why.
         if open && Status.of(c.diags) == Status.Rejected { return }
-        if open { c.error(AMBIGUOUS, "Nothing here decides the whole type of this value, so its ${bare(effect)} can't be chosen. Annotate it (spec §2.3.11)", span) } else { c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span) }
+        if open { c.error(AMBIGUOUS, "Nothing here decides the whole type of this value, so its ${core.plain_name(effect)} can't be chosen. Annotate it (spec §2.3.11)", span) } else { c.error(CANONICAL, missing_operator(effect, c.fmt(args[0])), span) }
         return
     }
     // A source whose type is not known, in a body whose requirements are not inferred,
@@ -867,7 +835,7 @@ fn plan_layer(mut plan: SitePlan, start: u64, effect: str, layer: u64) {
     plan.requests.push(SiteRequest { start, effect: effect.clone(), destination: .None, goal: .Layer(layer), rebind: .None })
 }
 
-/// The name of a union and its size, when `args` is one union type.
+/// The name of a union, when `args` is one union type.
 fn Checker.sole_union(c: Checker, args: Vec<Ty>) -> Option<str> {
     if args.len() != 1 { return .None }
     if c.store.prune(args[0]) is .Union(n, _) { .Some(n.clone()) } else { .None }
@@ -905,7 +873,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
     }
     for s in plan.selected {
         if s.parent == start && s.effect == effect && s.args.len() == args.len() && c.store.same_first(s.args, args, k) {
-            let _ = c.improve(effect, args, s.args, "The same key at this call", span)
+            c.improve(effect, args, s.args, "The same key at this call", span)
             plan_layer(mut plan, start, effect, s.layer)
             return
         }
@@ -932,8 +900,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
         if i + 1 >= all.len() { break }
         let guarded = chosen.payloads.contains(i)
         if guarded { plan.guards += 1 }
-        let own: Vec<Ty> = []
-        for a in tuple_items(all[i + 1]) { own.push(c.store.prune(a)) }
+        let own = [c.store.prune(a) for a in tuple_items(all[i + 1])]
         c.resolve_site(env, span, chosen.prereqs[i], own, depth + 1, layer + 1, mut plan, mut leftover)
         if guarded { plan.guards -= 1 }
         if plan.failed { break }
@@ -945,7 +912,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
     }
     let _ = try plan.active.pop()
     // Improvement, once the prerequisites have fixed what they determine.
-    let _ = c.improve(effect, args, head, "The canonical implementation", span)
+    c.improve(effect, args, head, "The canonical implementation", span)
 }
 
 // --- routing ----------------------------------------------------------------------
@@ -1081,7 +1048,7 @@ fn Checker.export_requirements(mut c: Checker, d: ast.FnDecl, sig: Ty) {
         // arguments (§5.6.6).
         let vars: Set<u64> = Set.new()
         for a in first_of(e.inst.args, c.keys_of(e.inst.name, e.inst.args.len())) { c.store.free_vars(a, mut vars) }
-        if !is_subset(vars, reachable) {
+        if !vars.is_subset(reachable) {
             c.error(AMBIGUOUS, "$name requires ${c.fmt_instance(e.inst.name, e.inst.args)}, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)", e.at)
             continue
         }

@@ -105,4 +105,4 @@ The WebAssembly modules that `tools/build-wasm.sh` makes, with LLVM 20 (`mise ru
 | everything | 2,887 KB | 1,137 KB | 782 KB |
 | runtime only | 978 KB | 387 KB | 291 KB |
 
-What Blood itself got in the way of, with examples: `NOTES-syntax.md`, `NOTES-artifact.md`, `NOTES-runtime.md`, `NOTES-modules.md`, `NOTES-checker.md`, `check/PLAN.md`.
+What Blood itself got in the way of, with examples: `NOTES-syntax.md`, `NOTES-artifact.md`, `NOTES-runtime.md`, `NOTES-modules.md`, `NOTES-checker.md`.

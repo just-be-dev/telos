@@ -1,6 +1,5 @@
-/// Desugaring before checking (port of telos-check/src/lift.rs): the traversal prelude, interface
-/// inclusion (spec §5.6.5), member rows (lift_rows.blood), constructor paths
-/// (lift_constructors.blood), implementation expressions (lift_expressions.blood) and spreads
+/// Desugaring before checking: the traversal prelude, interface inclusion (spec §5.6.5), member rows (lift_rows.blood),
+/// constructor paths (lift_constructors.blood), implementation expressions (lift_expressions.blood) and spreads
 /// (§6.1.2). The rewrites that need the checker's evidence are in install.blood.
 namespace check
 
@@ -228,8 +227,8 @@ fn Expansion.expand(mut x: Expansion, name: str, mut path: Vec<str>) -> Option<E
                 }
             } else { ops.push(OpOrigin { op: move case, origin: o.origin.clone() }) }
         }
-        if !list_has(included, target) { included.push(target) }
-        for n in e.included { if !list_has(included, n) { included.push(n.clone()) } }
+        if !included.contains(target) { included.push(target) }
+        for n in e.included { if !included.contains(n) { included.push(n.clone()) } }
     }
     let _ = try path.pop()
     let result: Option<Expanded> = if failed { .None } else { .Some(Expanded { ops, included }) }
@@ -249,7 +248,7 @@ fn expand_spreads(mut out: Lifted) {
         for s in spreads {
             let known = !starts_lowercase(s.name)
             for q in d.params { if q.name.name == s.name { known = true } }
-            // Only the first lowercase spread is looked at, as in Rust.
+            // Only the first lowercase spread is looked at.
             if starts_lowercase(s.name) {
                 if !known { unknown = .Some(s.clone()) }
                 break
