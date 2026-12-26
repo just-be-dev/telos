@@ -492,6 +492,373 @@ bindings refused 58cc709f0547 refused
 < {"list":[{"string":"0"},{"string":"1"}]} [\"0\", \"1\"]
 > {"call":"texts","args":[{"list":[]}]}
 < {"list":[]} []
+=== examples/ecs/bench.telos
+parse e88d3bf36153
+check: verified
+  age: fn() -> ()
+  balls: fn(Int, Int) -> Int
+  blow: fn() -> ()
+  bounce: fn() -> ()
+  drift: fn() -> ()
+  fall: fn() -> ()
+  impl Entities#7324: impl Entities#7324(fn(Int) -> 'a) for ecs.Entities
+  impl Reads#6895: impl Reads#6895(fn() -> ecs.Rows<'a>, fn(Int) -> 'a?) for ecs.Reads
+  impl Writes#7013: impl Writes#7013(fn(Int, 'a) -> 'b, fn(Int) -> (), fn(List<'a>) -> ()) for ecs.Writes
+  run: fn(Int, Int) -> Int
+  and 24 imported 2d6032ac301f
+signatures 36e841116a58
+format same
+artifact v5 22099 190e699de530
+contract 0927a5efbc95
+bindings refused 1290e7272975 a44fa5a791e4
+> {"call":"age","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"age","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"balls","args":[{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"balls","args":[{"int":"1"},{"int":"12"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"blow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"blow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"bounce","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"bounce","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"run","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"16896"} 16896
+> {"call":"run","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"0"} 0
+> {"call":"run","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"89"} 89
+=== examples/ecs/ecs.telos
+parse fd95ec05c6bc
+check: verified
+  Slots: Slots for Entities
+  SparseSet: SparseSet for Store
+  component: fn(Kind<'a>, fn() -> 'b) -> 'b
+  each: fn(fn(Entity, 'a) -> ()) -> ()
+  each2: fn(fn(Entity, 'a, 'b) -> ()) -> ()
+  fewer: fn(Rows<'a>, Rows<'b>) -> (List<Int>, Int)
+  impl Entities#5301: impl Entities#5301(fn(Int) -> 'a) for Entities
+  impl Reads#4872: impl Reads#4872(fn() -> Rows<'a>, fn(Int) -> 'a?) for Reads
+  impl Writes#4990: impl Writes#4990(fn(Int, 'a) -> 'b, fn(Int) -> (), fn(List<'a>) -> ()) for Writes
+  settle: fn(Rows<'a>, List<'a>, List<List<Int>>) -> ()
+  slot: fn(Int) -> Int
+  update: fn(fn('a) -> 'a) -> ()
+  update2: fn(fn('a, 'b) -> 'a) -> ()
+  update3: fn(fn('a, 'b, 'c) -> 'a) -> ()
+  world: fn(fn() -> 'a) -> 'a
+  and 12 imported 6301aab44fe1
+signatures b7a856b70144
+format same
+artifact v5 13662 345032edbb77
+contract 2fa934f1582e
+bindings ead240665e50 465cad393ec5 690f5f8dd2b9
+> {"call":"slot","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"slot","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"slot","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== examples/ecs/ecs_test.telos
+parse d47efb6d9887
+check: verified
+  Kept: Kept for Screen
+  at: fn(ecs.Entity) -> Int?
+  drift: fn() -> ()
+  impl Assert#16283: impl Assert#16283(String) for test.Assert
+  impl Assert#17507: impl Assert#17507 for test.Assert
+  impl Display#21310: impl Display#21310 for display.Display
+  impl Display#21356: impl Display#21356 for display.Display
+  impl Display#21404: impl Display#21404 for display.Display
+  impl Display#21449: impl Display#21449 for display.Display
+  impl Display#21496: impl Display#21496 for display.Display
+  impl Display#21547: impl Display#21547 for display.Display
+  impl Display#21760: impl Display#21760 for display.Display
+  impl Display#22030: impl Display#22030 for display.Display
+  impl Display#22232: impl Display#22232 for display.Display
+  impl Display#22500: impl Display#22500 for display.Display
+  impl Display#23506: impl Display#23506 for display.Display
+  impl Display#23555: impl Display#23555 for display.Display
+  impl Display#23858: impl Display#23858 for display.Display
+  impl Display#23911#ecs_0.structKind: impl Display#23911#ecs_0.structKind for display.Display
+  impl Display#23911#structPlace_0: impl Display#23911#structPlace_0 for display.Display
+  impl Display#23911#structPull_0: impl Display#23911#structPull_0 for display.Display
+  impl Display#23911#structSpeed_0: impl Display#23911#structSpeed_0 for display.Display
+  impl Display#23911#test_0.structStatus: impl Display#23911#test_0.structStatus for display.Display
+  impl Display#23911#test_1.structStatus: impl Display#23911#test_1.structStatus for display.Display
+  impl Display#23911#test_2.structStatus: impl Display#23911#test_2.structStatus for display.Display
+  impl Display#24185: impl Display#24185 for display.Display
+  impl Display#24232: impl Display#24232 for display.Display
+  impl Display#24280: impl Display#24280 for display.Display
+  impl Display#24328: impl Display#24328 for display.Display
+  impl Display#24376: impl Display#24376 for display.Display
+  impl Display#24424: impl Display#24424 for display.Display
+  impl Display#24473: impl Display#24473 for display.Display
+  impl Display#24522: impl Display#24522 for display.Display
+  impl Entities#32585: impl Entities#32585(fn(Int) -> 'a) for ecs.Entities
+  impl Equal#24904: impl Equal#24904 for equal.Equal
+  impl Equal#24950: impl Equal#24950 for equal.Equal
+  impl Equal#24998: impl Equal#24998 for equal.Equal
+  impl Equal#25047: impl Equal#25047 for equal.Equal
+  impl Equal#25094: impl Equal#25094 for equal.Equal
+  impl Equal#25140: impl Equal#25140 for equal.Equal
+  impl Equal#25322: impl Equal#25322 for equal.Equal
+  impl Equal#25598: impl Equal#25598 for equal.Equal
+  impl Equal#25744: impl Equal#25744 for equal.Equal
+  impl Equal#25940: impl Equal#25940 for equal.Equal
+  impl Equal#26188: impl Equal#26188 for equal.Equal
+  impl Equal#26232: impl Equal#26232 for equal.Equal
+  impl Equal#26466: impl Equal#26466 for equal.Equal
+  impl Equal#26513#ecs_0.structKind: impl Equal#26513#ecs_0.structKind for equal.Equal
+  impl Equal#26513#structPlace_0: impl Equal#26513#structPlace_0 for equal.Equal
+  impl Equal#26513#structPull_0: impl Equal#26513#structPull_0 for equal.Equal
+  and 26 more c399992380bf
+  and 93 imported d1f3ccf3de73
+signatures f395586a0611
+format same
+artifact v5 115256 b8f216a4bf01
+contract 69ea6914dc2a
+bindings refused 150594293268 refused
+> {"call":"drift","args":[],"grant":["Reads@ecs","Time","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"drift","args":[],"grant":["Reads@ecs","Time","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"places","args":[],"grant":["Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"places","args":[],"grant":["Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"put","args":[{"int":"3"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"put","args":[{"int":"3"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"put","args":[{"int":"0"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"put","args":[{"int":"1"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"tests","args":[]}
+< {"list":[{"opaque":"{ name: \"entities\", tests: [{ body: <closure>, name: \"an old id never reaches the entity that took its slot\", skip: false }, { body: <closure>, name: \"a despawn... 1737 characters 5a9d12d45cab
+> {"call":"watch","args":[{"int":"3"}]}
+< {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 5002 characters 3f06ad762a73
+> {"call":"watch","args":[{"int":"0"}]}
+< {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 4973 characters 0936b0bcbe0b
+> {"call":"watch","args":[{"int":"1"}]}
+< {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 5002 characters 8ca144ca3821
+=== examples/ecs/meadow.telos
+parse 16edeeec8fef
+check: verified
+  Breeze: Breeze for Weather
+  Rooted: Rooted(List<ecs.Entity>) for Meadow
+  Seeded: Seeded(Int) for Random
+  apart: fn() -> Int
+  blow: fn() -> ()
+  burn: fn() -> ()
+  burst: fn() -> ()
+  dot: fn(Int, Int, Int, Int) -> Int
+  dots: fn() -> List<Int>
+  drift: fn() -> ()
+  ember: fn(Int) -> ()
+  evening: fn(Int) -> ()
+  fade: fn() -> ()
+  fall: fn() -> ()
+  frame: fn() -> ()
+  ground: fn() -> Int
+  grow: fn() -> ()
+  ignite: fn(ecs.Entity) -> ()
+  impl Entities#15548: impl Entities#15548(fn(Int) -> 'a) for ecs.Entities
+  impl Reads#15119: impl Reads#15119(fn() -> ecs.Rows<'a>, fn(Int) -> 'a?) for ecs.Reads
+  impl Writes#15237: impl Writes#15237(fn(Int, 'a) -> 'b, fn(Int) -> (), fn(List<'a>) -> ()) for ecs.Writes
+  land: fn() -> ()
+  main: fn() -> ()
+  play: fn(Int) -> ()
+  rain: fn() -> ()
+  rocket: fn(Int, Int) -> ()
+  sow: fn() -> List<ecs.Entity>
+  spark: fn(Int, Int, Int, Int, Int) -> ()
+  width: fn() -> Int
+  and 24 imported 2d6032ac301f
+signatures 0364073e1b9d
+format same
+artifact v5 66859 0cc77f12207a
+contract 70aa1525fdde
+bindings refused 247cc56bba7a bbb4e76e63f2
+> {"call":"apart","args":[]}
+< {"int":"1024"} 1024
+> {"call":"blow","args":[],"grant":["Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Weather","op":"Wind"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"blow","args":[],"grant":["Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Weather","op":"Wind"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"burn","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"burn","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"burst","args":[],"grant":["Entities@ecs","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"burst","args":[],"grant":["Entities@ecs","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"dot","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"int":"50331648"} 50331648
+> {"call":"dot","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"int":"1048576"} 1048576
+> {"call":"dot","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"int":"29360128"} 29360128
+> {"call":"dots","args":[],"grant":["Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"dots","args":[],"grant":["Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ember","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"ember","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ember","args":[{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"ember","args":[{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"evening","args":[{"int":"3"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"evening","args":[{"int":"3"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"evening","args":[{"int":"0"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"evening","args":[{"int":"1"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"fade","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"fade","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"frame","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Weather","op":"Turn"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"frame","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Weather","op":"Turn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ground","args":[]}
+< {"int":"86528"} 86528
+> {"call":"grow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"grow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"land","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"land","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"main","args":[],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"play","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"play","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"play","args":[{"int":"0"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"play","args":[{"int":"1"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rain","args":[],"grant":["Entities@ecs","Random","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rain","args":[],"grant":["Entities@ecs","Random","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"rocket","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rocket","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"rocket","args":[{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rocket","args":[{"int":"1"},{"int":"12"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"sow","args":[],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"sow","args":[],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"spark","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"spark","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"spark","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"spark","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"width","args":[]}
+< {"int":"163840"} 163840
 === examples/engine/rules.telos
 parse 36386cc708ec 4079a3e55050
 check: verified

@@ -56,10 +56,9 @@ impl SparseSet<T> for Store<T> {
     Load => Rows({ items, ids, at, count, turn })
     Find(id) => {
         let i = List.get(at, slot(id)) ?? -1
-        i >= 0 && ids[i] == id ? {
-            Some(items[i])
-        } ?? {
-            None
+        match {
+            i >= 0 && ids[i] == id => Some(items[i])
+            _ => None
         }
     }
     Put(id, value) => {
@@ -69,19 +68,23 @@ impl SparseSet<T> for Store<T> {
             at = [..at, -1]
         }
         let i = at[s]
-        i >= 0 ? {
-            items[i] = value
-            ids[i] = id
-        } ?? {
-            at[s] = count
-            count < List.length(items) ? {
+        match {
+            i >= 0 => {
+                items[i] = value
+                ids[i] = id
+            }
+            count < List.length(items) => {
+                at[s] = count
                 items[count] = value
                 ids[count] = id
-            } ?? {
+                count += 1
+            }
+            _ => {
+                at[s] = count
                 items = [..items, value]
                 ids = [..ids, id]
+                count += 1
             }
-            count += 1
         }
     }
     Drop(id) => {
@@ -107,22 +110,28 @@ impl Slots for Entities {
     mut ids: List<Int> = []
     mut free: List<Int> = []
     mut spare = 0
-    Spawn => spare > 0 ? {
-        spare -= 1
-        Entity(ids[free[spare]])
-    } ?? {
-        let id = List.length(ids)
-        ids = [..ids, id]
-        Entity(id)
+    Spawn => match {
+        spare > 0 => {
+            spare -= 1
+            Entity(ids[free[spare]])
+        }
+        _ => {
+            let id = List.length(ids)
+            ids = [..ids, id]
+            Entity(id)
+        }
     }
     Despawn(Entity(id)) => {
         let s = slot(id)
         ids[s] == id ? {
             ids[s] = id + 1048576
-            spare < List.length(free) ? {
-                free[spare] = s
-            } ?? {
-                free = [..free, s]
+            match {
+                spare < List.length(free) => {
+                    free[spare] = s
+                }
+                _ => {
+                    free = [..free, s]
+                }
             }
             spare += 1
         }
@@ -194,10 +203,9 @@ pub fn component<T, A, R>(
 fn fewer<A, B>(a: Rows<A>, b: Rows<B>) -> (List<Int>, Int) {
     let Rows(x) = a
     let Rows(y) = b
-    x.count <= y.count ? {
-        (x.ids, x.count)
-    } ?? {
-        (y.ids, y.count)
+    match {
+        x.count <= y.count => (x.ids, x.count)
+        _ => (y.ids, y.count)
     }
 }
 
@@ -284,10 +292,9 @@ pub fn update3<A, B, C, R>(step: fn(A, B, C) -> A requires R)
     let Rows(a) = of_a
     let Rows(b) = of_b
     let Rows(c) = of_c
-    let (ids, count) = c.count < few ? {
-        (c.ids, c.count)
-    } ?? {
-        (some, few)
+    let (ids, count) = match {
+        c.count < few => (c.ids, c.count)
+        _ => (some, few)
     }
     let xs = a.items
     let ys = b.items
@@ -316,21 +323,22 @@ pub fn update3<A, B, C, R>(step: fn(A, B, C) -> A requires R)
 fn settle<A>(before: Rows<A>, out: List<A>, others: List<List<Int>>) requires { Reads<A>, Writes<A> } {
     let Rows(a) = before
     let Rows(now) = Reads<A>.Rows
-    now.turn == a.turn ? {
-        Writes<A>.Fill(out)
-    } ?? {
-        for i in 0..a.count - 1 {
-            let id = a.ids[i]
-            let s = slot(id)
-            mut visited = true
-            for at in others {
-                visited = visited && (List.get(at, s) ?? -1) >= 0
-            }
-            let entity = Entity(id)
-            visited ? {
-                match Reads<A>.Get(entity) {
-                    Some(_) => Writes<A>.Set(entity, out[i])
-                    None => ()
+    match {
+        now.turn == a.turn => Writes<A>.Fill(out)
+        _ => {
+            for i in 0..a.count - 1 {
+                let id = a.ids[i]
+                let s = slot(id)
+                mut visited = true
+                for at in others {
+                    visited = visited && (List.get(at, s) ?? -1) >= 0
+                }
+                let entity = Entity(id)
+                visited ? {
+                    match Reads<A>.Get(entity) {
+                        Some(_) => Writes<A>.Set(entity, out[i])
+                        None => ()
+                    }
                 }
             }
         }
