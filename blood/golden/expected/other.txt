@@ -1645,6 +1645,250 @@ contract 6adc0d569b79
 bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
+=== lib/actor/actor.telos
+parse a7e4503c253f
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  DeskOf: DeskOf((String, String), Int, json.Json?) for Desk
+  InProgram: InProgram(List<(String, fn({ arguments: json.Json, id: Int, operation: String }) -> json.Json?)>) for Places
+  Shelves: Shelves for Shelf
+  after: fn(Int, Effect<'a>) -> ()
+  among: fn(List<Int>, Int) -> Bool
+  answer: fn(Reply<'a>, 'a) -> Resolution
+  asked: fn(String, String, String, json.Json) -> Result<'a, Abandoned>
+  ended: fn() -> 'a
+  enter: fn((String, String)) -> Result<(Int, json.Json?), Abandoned>
+  find: fn(List<('a, 'b)>, 'a) -> 'b?
+  impl Codec#16556: impl Codec#16556 for codec.Codec
+  impl Codec#16733: impl Codec#16733 for codec.Codec
+  impl Codec#16902: impl Codec#16902 for codec.Codec
+  impl Codec#17086: impl Codec#17086 for codec.Codec
+  impl Codec#17270: impl Codec#17270 for codec.Codec
+  impl Codec#17525: impl Codec#17525 for codec.Codec
+  impl Codec#17924: impl Codec#17924 for codec.Codec
+  impl Codec#18446: impl Codec#18446 for codec.Codec
+  impl Codec#18881: impl Codec#18881 for codec.Codec
+  impl Codec#21238: impl Codec#21238 for codec.Codec
+  impl Codec#21444: impl Codec#21444 for codec.Codec
+  impl Codec#22139: impl Codec#22139 for codec.Codec
+  impl Codec#22320#structDone_0: impl Codec#22320#structDone_0 for codec.Codec
+  impl Codec#22320#structDone_1: impl Codec#22320#structDone_1 for codec.Codec
+  impl Codec#22320#json_0.structJson: impl Codec#22320#json_0.structJson for codec.Codec
+  impl Codec#22320#json_1.structJson: impl Codec#22320#json_1.structJson for codec.Codec
+  impl Codec#22320#json_2.structJson: impl Codec#22320#json_2.structJson for codec.Codec
+  impl Codec#22320#json_3.structJson: impl Codec#22320#json_3.structJson for codec.Codec
+  impl Codec#22320#json_4.structJson: impl Codec#22320#json_4.structJson for codec.Codec
+  impl Codec#22320#json_5.structJson: impl Codec#22320#json_5.structJson for codec.Codec
+  impl Codec#22320#json_6.structJson: impl Codec#22320#json_6.structJson for codec.Codec
+  impl Codec#22320#structLater_0: impl Codec#22320#structLater_0 for codec.Codec
+  impl Codec#22320#structLater_1: impl Codec#22320#structLater_1 for codec.Codec
+  impl Codec#22320#structLater_2: impl Codec#22320#structLater_2 for codec.Codec
+  impl Codec#22320#structReply_0: impl Codec#22320#structReply_0 for codec.Codec
+  impl Codec#22320#structResolution_0: impl Codec#22320#structResolution_0 for codec.Codec
+  impl Codec#22320#structResolution_1: impl Codec#22320#structResolution_1 for codec.Codec
+  impl Codec#22320#structResolver_0: impl Codec#22320#structResolver_0 for codec.Codec
+  impl Codec#22320#codec_0.structSchema: impl Codec#22320#codec_0.structSchema for codec.Codec
+  impl Codec#22320#codec_1.structSchema: impl Codec#22320#codec_1.structSchema for codec.Codec
+  impl Codec#22320#codec_10.structSchema: impl Codec#22320#codec_10.structSchema for codec.Codec
+  impl Codec#22320#codec_11.structSchema: impl Codec#22320#codec_11.structSchema for codec.Codec
+  impl Codec#22320#codec_2.structSchema: impl Codec#22320#codec_2.structSchema for codec.Codec
+  impl Codec#22320#codec_3.structSchema: impl Codec#22320#codec_3.structSchema for codec.Codec
+  impl Codec#22320#codec_4.structSchema: impl Codec#22320#codec_4.structSchema for codec.Codec
+  impl Codec#22320#codec_5.structSchema: impl Codec#22320#codec_5.structSchema for codec.Codec
+  impl Codec#22320#codec_6.structSchema: impl Codec#22320#codec_6.structSchema for codec.Codec
+  impl Codec#22320#codec_7.structSchema: impl Codec#22320#codec_7.structSchema for codec.Codec
+  and 108 more d83f892c7246
+  and 22 imported 3837be39fc69
+signatures 6e75a9738531
+format same
+artifact v5 53161 f13052eec924
+contract e80654e9bb27
+bindings refused e4a819223a49 refused
+> {"call":"among","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
+< {"bool":true} true
+> {"call":"among","args":[{"list":[{"int":"0"},{"int":"1"}]},{"int":"1"}]}
+< {"bool":true} true
+> {"call":"among","args":[{"list":[]},{"int":"12"}]}
+< {"bool":false} false
+> {"call":"asked","args":[{"string":"ab"},{"string":""},{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Places","Codec@std/codec"]}
+< {"suspended":{"args":[{"string":"ab"},{"string":""},{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Places","op":"Call"}}
+> {"resume":{"err":{"error":{"name":"Abandoned","fields":[]}}}}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"asked","args":[{"string":"ab"},{"string":""},{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Places","Codec@std/codec"]}
+< {"suspended":{"args":[{"string":"ab"},{"string":""},{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Places","op":"Call"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"asked","args":[{"string":""},{"string":"a é\n"},{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}],"grant":["Places","Codec@std/codec"]}
+< {"suspended":{"args":[{"string":""},{"string":"a é\n"},{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"string":""}],"tag":"Text"}}],"effect":"Places","op":"Call"}}
+> {"resume":{"ok":{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec@std/codec","op":"decode"}}
+> {"resume":{"ok":"unit"}}
+< {"ok":"unit"} Ok(())
+> {"call":"asked","args":[{"string":"a é\n"},{"string":"ab"},{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}],"grant":["Places","Codec@std/codec"]}
+< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"},{"string":""},{"variant":{"family":"Json@std/json","fields":[{"list":[]}],"tag":"Array"}}],"effect":"Places","op":"Call"}}
+> {"resume":{"ok":{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode"}}
+> {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"ended","args":[]}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[2323,2324]}}
+> {"call":"enter","args":[{"tuple":[{"string":"ab"},{"string":""}]}],"grant":["Shelf"]}
+< {"suspended":{"args":[{"tuple":[{"string":"ab"},{"string":""}]}],"effect":"Shelf","op":"Enter"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"suspended":{"args":[{"tuple":[{"string":"ab"},{"string":""}]},{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Queue"}}
+> {"resume":"unit"}
+< {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"enter","args":[{"tuple":[{"string":"ab"},{"string":""}]}],"grant":["Shelf"]}
+< {"suspended":{"args":[{"tuple":[{"string":"ab"},{"string":""}]}],"effect":"Shelf","op":"Enter"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"enter","args":[{"tuple":[{"string":""},{"string":"a é\n"}]}],"grant":["Shelf"]}
+< {"suspended":{"args":[{"tuple":[{"string":""},{"string":"a é\n"}]}],"effect":"Shelf","op":"Enter"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"tuple":[{"int":"1"},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}]}}]}]}}}
+< {"ok":{"tuple":[{"int":"1"},{"variant":{"family":"Option","fields":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"tag":"Some"}}]}} Ok((1, Some(Real(1.5))))
+> {"call":"enter","args":[{"tuple":[{"string":"a é\n"},{"string":"ab"}]}],"grant":["Shelf"]}
+< {"suspended":{"args":[{"tuple":[{"string":"a é\n"},{"string":"ab"}]}],"effect":"Shelf","op":"Enter"}}
+> {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"tuple":[{"int":"12"},{"variant":{"family":"Option","tag":"None","fields":[]}}]}]}}}
+< {"ok":{"tuple":[{"int":"12"},{"variant":{"family":"Option","fields":[],"tag":"None"}}]}} Ok((12, None))
+> {"call":"next_timer","args":[],"grant":["Shelf"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"call":"next_timer","args":[],"grant":["Shelf"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"replies","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
+< {"list":[]} []
+> {"call":"replies","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"list":[]} []
+> {"call":"replies","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"list":[]} []
+> {"call":"ring","args":[],"grant":["Shelf","Places","Wait"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"call":"ring","args":[],"grant":["Shelf","Places","Wait"]}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"stop","args":[],"grant":["Desk"]}
+< {"suspended":{"args":[],"effect":"Desk","op":"Stop"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"stop","args":[],"grant":["Desk"]}
+< {"suspended":{"args":[],"effect":"Desk","op":"Stop"}}
+> {"cancel":true}
+< {"cancelled":true}
+=== lib/actor/actor_test.telos
+parse ecceedd60c09
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Instant: Instant for Wait
+  Kept_as: Kept_as(json.Json?) for actor.Desk
+  Listing: Listing for Asked
+  greet: fn() -> List<String>
+  greeter_object: fn({ arguments: json.Json, id: Int, operation: String }) -> json.Json?
+  hand_out: fn({ jobs: List<String>, waiting: List<actor.Reply<String>> }) -> { jobs: List<String>, waiting: List<actor.Reply<String>> }
+  here: fn(fn() -> 'a) -> 'a
+  impl Actor#2186: impl Actor#2186 for actor.Actor
+  impl Actor#2595: impl Actor#2595 for actor.Actor
+  impl Actor#485: impl Actor#485 for actor.Actor
+  impl Answering#1193: impl Answering#1193 for actor.Answering
+  impl Assert#27623: impl Assert#27623(String) for test.Assert
+  impl Assert#28847: impl Assert#28847 for test.Assert
+  impl Codec#11833: impl Codec#11833 for codec.Codec
+  impl Codec#12010: impl Codec#12010 for codec.Codec
+  impl Codec#12179: impl Codec#12179 for codec.Codec
+  impl Codec#12363: impl Codec#12363 for codec.Codec
+  impl Codec#12547: impl Codec#12547 for codec.Codec
+  impl Codec#12802: impl Codec#12802 for codec.Codec
+  impl Codec#13201: impl Codec#13201 for codec.Codec
+  impl Codec#13723: impl Codec#13723 for codec.Codec
+  impl Codec#14158: impl Codec#14158 for codec.Codec
+  impl Codec#16515: impl Codec#16515 for codec.Codec
+  impl Codec#16721: impl Codec#16721 for codec.Codec
+  impl Codec#17416: impl Codec#17416 for codec.Codec
+  impl Codec#17597#actor_0.structDone: impl Codec#17597#actor_0.structDone for codec.Codec
+  impl Codec#17597#actor_1.structDone: impl Codec#17597#actor_1.structDone for codec.Codec
+  impl Codec#17597#json_0.structJson: impl Codec#17597#json_0.structJson for codec.Codec
+  impl Codec#17597#json_1.structJson: impl Codec#17597#json_1.structJson for codec.Codec
+  impl Codec#17597#json_2.structJson: impl Codec#17597#json_2.structJson for codec.Codec
+  impl Codec#17597#json_3.structJson: impl Codec#17597#json_3.structJson for codec.Codec
+  impl Codec#17597#json_4.structJson: impl Codec#17597#json_4.structJson for codec.Codec
+  impl Codec#17597#json_5.structJson: impl Codec#17597#json_5.structJson for codec.Codec
+  impl Codec#17597#json_6.structJson: impl Codec#17597#json_6.structJson for codec.Codec
+  impl Codec#17597#actor_0.structLater: impl Codec#17597#actor_0.structLater for codec.Codec
+  impl Codec#17597#actor_1.structLater: impl Codec#17597#actor_1.structLater for codec.Codec
+  impl Codec#17597#actor_2.structLater: impl Codec#17597#actor_2.structLater for codec.Codec
+  impl Codec#17597#actor_0.structReply: impl Codec#17597#actor_0.structReply for codec.Codec
+  impl Codec#17597#structResolution_0: impl Codec#17597#structResolution_0 for codec.Codec
+  impl Codec#17597#structResolution_1: impl Codec#17597#structResolution_1 for codec.Codec
+  impl Codec#17597#structResolver_0: impl Codec#17597#structResolver_0 for codec.Codec
+  impl Codec#17597#codec_0.structSchema: impl Codec#17597#codec_0.structSchema for codec.Codec
+  impl Codec#17597#codec_1.structSchema: impl Codec#17597#codec_1.structSchema for codec.Codec
+  impl Codec#17597#codec_10.structSchema: impl Codec#17597#codec_10.structSchema for codec.Codec
+  impl Codec#17597#codec_11.structSchema: impl Codec#17597#codec_11.structSchema for codec.Codec
+  impl Codec#17597#codec_2.structSchema: impl Codec#17597#codec_2.structSchema for codec.Codec
+  impl Codec#17597#codec_3.structSchema: impl Codec#17597#codec_3.structSchema for codec.Codec
+  impl Codec#17597#codec_4.structSchema: impl Codec#17597#codec_4.structSchema for codec.Codec
+  and 216 more b3ef4b594555
+  and 82 imported b2d9484a7f46
+signatures 935ac9efe3ce
+format same
+artifact v5 219909 3c042b6b1f2c
+contract d9a75f51750d
+bindings refused cbe4fea55f55 refused
+> {"call":"greet","args":[],"grant":["Room"]}
+< {"suspended":{"args":[{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"bob"},{"string":"hello"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Room","op":"History"}}
+> {"resume":{"list":[{"string":"ab"},{"string":""}]}}
+< {"list":[{"string":"ab"},{"string":""}]} [\"ab\", \"\"]
+> {"call":"greet","args":[],"grant":["Room"]}
+< {"suspended":{"args":[{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"jobs","args":[]}
+< {"opaque":"<impl At@actor<Jobs>>"} <impl At@actor<Jobs>>
+> {"call":"main","args":[]}
+< {"ok":{"string":"10 passed, 0 failed, 0 skipped, 10 total"}} Ok(\"10 passed, 0 failed, 0 skipped, 10 total\")
+> {"call":"room","args":[{"string":"ab"}]}
+< {"opaque":"<impl At@actor<Room>>"} <impl At@actor<Room>>
+> {"call":"room","args":[{"string":""}]}
+< {"opaque":"<impl At@actor<Room>>"} <impl At@actor<Room>>
+> {"call":"room","args":[{"string":"a é\n"}]}
+< {"opaque":"<impl At@actor<Room>>"} <impl At@actor<Room>>
+> {"call":"tests","args":[]}
+< {"list":[{"opaque":"{ name: \"actors\", tests: [{ body: <closure>, name: \"each name has its own state\", skip: false }, { body: <closure>, name: \"take one message at a time\", skip: f... 1829 characters 36c54e003045
+> {"call":"waited","args":[],"grant":["Places@actor"]}
+< {"suspended":{"args":[{"string":"Room"},{"string":"clock"},{"string":"History"},{"variant":{"family":"Json@std/json","fields":[{"list":[]}],"tag":"Object"}}],"effect":"Places@actor","op":"Call"}}
+> {"resume":{"err":{"error":{"name":"Abandoned","fields":[]}}}}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[40947,40948]}}
+> {"call":"waited","args":[],"grant":["Places@actor"]}
+< {"suspended":{"args":[{"string":"Room"},{"string":"clock"},{"string":"History"},{"variant":{"family":"Json@std/json","fields":[{"list":[]}],"tag":"Object"}}],"effect":"Places@actor","op":"Call"}}
+> {"cancel":true}
+< {"cancelled":true}
 === lib/agent/agent.telos
 parse 16c2ec9dbc84
 check: verified

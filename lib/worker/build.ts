@@ -17,9 +17,10 @@ import {
 } from "../../src/wasm/index.ts";
 import { loadTelosWasm } from "../../src/wasm/node.ts";
 
-/** What `import http` finds. */
+/** What `import http` and `import actor` find. */
 export const workerModules: Readonly<Record<string, string>> = Object.freeze({
   http: readFileSync(new URL("http.telos", import.meta.url), "utf8"),
+  actor: readFileSync(new URL("../actor/actor.telos", import.meta.url), "utf8"),
 });
 
 export interface CompileOptions {
@@ -28,7 +29,7 @@ export interface CompileOptions {
    * unless given.
    */
   readonly entries?: ReadonlyArray<string>;
-  /** Libraries besides `http`, by the name that `import` has. */
+  /** Libraries besides `http` and `actor`, by the name that `import` has. */
   readonly modules?: Readonly<Record<string, string>>;
   /** What to compile as the main file, in place of the text of `file`, which need not exist then. */
   readonly text?: string;

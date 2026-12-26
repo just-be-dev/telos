@@ -1,0 +1,238 @@
+// Actors as Durable Objects (lib/worker/actors.ts), in the runtime that Cloudflare has.
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildWorker } from "telos-js/worker/build";
+import { serveWorker, type LocalWorker } from "./support/workerd.ts";
+
+const SOURCE = `import actor {Actor, Answering, At, Desk, Kept, KeptAnswering, Letter, Reaching, Reply, after, answer, receive, stop}
+import http
+import http {Request, Response}
+import std/protocol {Protocol}
+
+effect Jobs =
+    | Put(job: String)
+    | Take -> String
+    | Drop
+
+type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
+
+impl<A> Answering<Jobs, A, Queue> requires Desk {
+    Start => { jobs: [], waiting: [] }
+    Step(queue, message, reply) => match message {
+        Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
+        Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
+        Jobs.Drop => ({ ..queue, waiting: [] }, Some(()))
+    }
+}
+
+fn hand_out(queue: Queue) -> Queue requires Desk {
+    match (queue.jobs, queue.waiting) {
+        ([job, ..left], [reply, ..rest]) => match answer(reply, job) {
+            Delivered => hand_out({ jobs: left, waiting: rest })
+            Cancelled => hand_out({ jobs: queue.jobs, waiting: rest })
+        }
+        _ => queue
+    }
+}
+
+pub fn jobs_object(letter: Letter) {
+    receive(Protocol<Jobs>.request, letter) given KeptAnswering<Jobs>(letter)
+}
+
+error Taken(by: String)
+
+type Place = Open | Held(by: String)
+
+effect Seat =
+    | Hold(who: String) -> Result<(), Taken>
+    | Holder -> String
+    | Held -> Int
+    | Lapse
+    | Forget
+    | Break -> Int
+
+impl<A> Actor<Seat, A, { place: Place, times: Int }> requires Desk {
+    Start => { place: Open, times: 0 }
+    Step(seat, message) => match message {
+        Seat.Hold(who) => match seat.place {
+            Open => {
+                after(1, Effect<Seat>.Lapse)
+                ({ place: Held(who), times: seat.times + 1 }, Ok(()))
+            }
+            Held(by) => (seat, Err(Taken(by)))
+        }
+        Seat.Holder => match seat.place {
+            Open => (seat, "nobody")
+            Held(by) => (seat, by)
+        }
+        Seat.Held => (seat, seat.times)
+        Seat.Lapse => ({ ..seat, place: Open }, ())
+        Seat.Forget => (seat, stop())
+        Seat.Break => ({ place: Open, times: 0 }, 1 / 0)
+    }
+}
+
+pub fn seat_object(letter: Letter) {
+    receive(Protocol<Seat>.request, letter) given Kept<Seat>
+}
+
+pub fn fetch(request: Request) {
+    let id = http.find(request.query, "id") ?? "A"
+    respond(request) given { At<Seat>("Seat", id), At<Jobs>("Jobs", "") }
+}
+
+fn respond(request: Request) -> Response {
+    let who = request.body
+    match request.path {
+        "/put" => {
+            Jobs.Put(who)
+            http.text("sent")
+        }
+        "/take" => match http.text(Jobs.Take) given Reaching<Jobs>("Jobs", "") {
+            Ok(answer) => answer
+            Err(Abandoned) => http.text("abandoned")
+        }
+        "/drop" => {
+            Jobs.Drop
+            http.text("dropped")
+        }
+        "/lost" => match http.text(Jobs.Take) given Reaching<Jobs>("Job", "") {
+            Ok(answer) => answer
+            Err(Abandoned) => http.text("abandoned")
+        }
+        "/hold" => match Seat.Hold(who) {
+            Ok(()) => http.text("held")
+            Err(Taken(by)) => http.text("taken by {by}")
+        }
+        "/holder" => http.text(Seat.Holder)
+        "/held" => {
+            let times = Seat.Held
+            http.text("{times}")
+        }
+        "/forget" => {
+            Seat.Forget
+            http.text("sent")
+        }
+        "/break" => {
+            let half = Seat.Break
+            http.text("{half}")
+        }
+        _ => http.text("up")
+    }
+}
+`;
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+describe("actors in workerd", () => {
+  // Below the root, where a bundler finds "telos-js".
+  const folder = mkdtempSync(join(root, ".worker-actors-"));
+  let served: LocalWorker;
+  const ask = async (path: string, body?: string): Promise<string> => {
+    const init = body === undefined ? {} : { method: "POST", body };
+    return (await served.fetch(path, init)).text();
+  };
+
+  beforeAll(async () => {
+    const file = join(folder, "app.telos");
+    writeFileSync(file, SOURCE);
+    await buildWorker(file, { entries: ["fetch", "jobs_object", "seat_object"] });
+    served = await serveWorker(
+      `import { worker } from "telos-js/worker";
+import { actor, places } from "telos-js/worker/actors";
+import * as app from ${JSON.stringify(`${file}.js`)};
+export class Jobs extends actor(app, "jobs_object") {}
+export class Seat extends actor(app, "seat_object") {}
+export default worker(app, places);`,
+      ["Jobs", "Seat"],
+    );
+  }, 30_000);
+  afterAll(async () => {
+    await served?.stop();
+    rmSync(folder, { recursive: true });
+  });
+
+  it("answer when they can, and keep what they haven't handed out", async () => {
+    await ask("/put", "one");
+    expect(await ask("/take")).toBe("one");
+    const early = ask("/take");
+    await sleep(200);
+    await ask("/put", "two");
+    expect(await early).toBe("two");
+    await ask("/put", "three");
+    await served.restart();
+    expect(await ask("/take")).toBe("three");
+  });
+
+  it("tell whoever they forget, and a caller of one that isn't there", async () => {
+    const waits = ask("/take");
+    await sleep(200);
+    await ask("/drop");
+    expect(await waits).toBe("abandoned");
+    expect(await ask("/lost")).toBe("abandoned");
+    expect(served.log()).toMatch(/nothing is bound as Job\n/);
+  });
+
+  it("don't give a job to someone who waited before a crash", async () => {
+    const lost = ask("/take").catch(() => "gone");
+    await sleep(200);
+    await served.restart();
+    expect(await lost).toBe("gone");
+    await ask("/put", "four");
+    expect(await ask("/take")).toBe("four");
+  });
+
+  it("are one for each name", async () => {
+    expect(await ask("/hold?id=B", "ada")).toBe("held");
+    expect(await ask("/hold?id=B", "bob")).toBe("taken by ada");
+    expect(await ask("/holder?id=C")).toBe("nobody");
+  });
+
+  it("send themselves a message later, across a restart", async () => {
+    expect(await ask("/hold?id=D", "ada")).toBe("held");
+    await served.restart();
+    expect(await ask("/holder?id=D")).toBe("ada");
+    await expect.poll(() => ask("/holder?id=D"), { timeout: 10_000 }).toBe("nobody");
+    expect(await ask("/held?id=D")).toBe("1");
+  }, 20_000);
+
+  it("lose what a message did when it crashes, and nothing that was saved", async () => {
+    expect(await ask("/hold?id=E", "ada")).toBe("held");
+    expect(await ask("/break?id=E")).toBe("Internal error");
+    expect(await ask("/held?id=E")).toBe("1");
+    expect(served.log()).toMatch(/zero/);
+  });
+
+  it("start anew after they stop", async () => {
+    expect(await ask("/hold?id=F", "ada")).toBe("held");
+    await ask("/forget?id=F");
+    expect(await ask("/held?id=F")).toBe("0");
+    expect(await ask("/holder?id=F")).toBe("nobody");
+  });
+});
+
+describe("the example with rooms", () => {
+  let served: LocalWorker;
+  beforeAll(async () => {
+    await buildWorker(join(root, "examples/rooms/app.telos"));
+    served = await serveWorker(
+      `export * from "./examples/rooms/worker.ts";\nexport { default } from "./examples/rooms/worker.ts";`,
+      ["Room"],
+    );
+  }, 30_000);
+  afterAll(() => served?.stop());
+
+  it("keeps a room for each path", async () => {
+    const say = async (path: string, body: string) =>
+      (await served.fetch(path, { method: "POST", body })).text();
+    expect(await say("/lobby", "ada: hi")).toBe("ada: hi\n");
+    expect(await say("/lobby", "bob: hello")).toBe("ada: hi\nbob: hello\n");
+    expect(await (await served.fetch("/kitchen")).text()).toBe("\n");
+    await served.restart();
+    expect(await (await served.fetch("/lobby")).text()).toBe("ada: hi\nbob: hello\n");
+  });
+});

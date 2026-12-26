@@ -1,0 +1,287 @@
+// `mise run telos test lib/actor`
+import std/json {Array, Json, Object, Text}
+import std/protocol {Protocol}
+import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
+import actor {Actor, Answering, At, Desk, Kept, KeptAnswering, Letter, Places, Reaching, Reply, after, answer, memory, receive, stop}
+
+// --- a room for each name
+
+effect Room =
+    | Say(who: String, text: String)
+    | History -> List<String>
+    | ClearIn(seconds: Int)
+    | Clear
+    | Close
+
+impl<A> Actor<Room, A, List<String>> requires Desk {
+    Start => []
+    Step(lines, message) => match message {
+        Room.Say(who, text) => ([..lines, "{who}: {text}"], ())
+        Room.History => (lines, lines)
+        Room.ClearIn(seconds) => (lines, after(seconds, Effect<Room>.Clear))
+        Room.Clear => ([], ())
+        Room.Close => (lines, stop())
+    }
+}
+
+fn room(name: String) {
+    At<Room>("Room", name)
+}
+
+fn room_object(letter: Letter) {
+    receive(Protocol<Room>.request, letter) given Kept<Room>
+}
+
+// --- a queue that answers when there is a job
+
+effect Jobs =
+    | Put(job: String)
+    | Take -> String
+    | Drop
+
+type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
+
+impl<A> Answering<Jobs, A, Queue> requires Desk {
+    Start => { jobs: [], waiting: [] }
+    Step(queue, message, reply) => match message {
+        Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
+        Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
+        // Forgets everybody who waits.
+        Jobs.Drop => ({ ..queue, waiting: [] }, Some(()))
+    }
+}
+
+fn hand_out(queue: Queue) -> Queue requires Desk {
+    match (queue.jobs, queue.waiting) {
+        ([job, ..left], [reply, ..rest]) => match answer(reply, job) {
+            Delivered => hand_out({ jobs: left, waiting: rest })
+            Cancelled => hand_out({ jobs: queue.jobs, waiting: rest })
+        }
+        _ => queue
+    }
+}
+
+fn jobs() {
+    At<Jobs>("Jobs", "")
+}
+
+fn jobs_object(letter: Letter) {
+    receive(Protocol<Jobs>.request, letter) given KeptAnswering<Jobs>(letter)
+}
+
+// --- an actor that takes its time
+
+effect Slow =
+    | Work(seconds: Int) -> Int
+
+impl<A> Actor<Slow, A, Int> requires Wait {
+    Start => 0
+    Step(done, message) => match message {
+        Slow.Work(n) => {
+            Wait.Sleep(seconds(n))
+            (done + 1, done + 1)
+        }
+    }
+}
+
+fn slow_object(letter: Letter) {
+    receive(Protocol<Slow>.request, letter) given Kept<Slow>
+}
+
+// --- an actor that sends messages to others
+
+effect Greeter =
+    | Greet(who: String) -> Int
+
+impl<A> Actor<Greeter, A, Int> requires Places {
+    Start => 0
+    Step(greeted, message) => match message {
+        Greeter.Greet(who) => {
+            Room.Say("greeter", "hi {who}") given room("lobby")
+            (greeted + 1, greeted + 1)
+        }
+    }
+}
+
+fn greeter_object(letter: Letter) {
+    receive(Protocol<Greeter>.request, letter) given Kept<Greeter>
+}
+
+fn here(use) {
+    let actors = [
+        ("Room", room_object),
+        ("Jobs", jobs_object),
+        ("Slow", slow_object),
+        ("Greeter", greeter_object),
+    ]
+    memory(actors, use)
+}
+
+// No wait takes any time.
+impl Instant for Wait {
+    Sleep(_) => ()
+    Receive(source) => source
+}
+
+fn greet() {
+    Room.Say("ada", "hi")
+    Room.Say("bob", "hello")
+    Room.History
+}
+
+fn waited() {
+    // Until the timers that are due have gone off.
+    for _ in 1..5 {
+        let _ = Room.History given room("clock")
+    }
+}
+
+// --- a host that says what it was asked to do
+
+error Broken(reason: String)
+
+effect Asked =
+    | Did(what: String)
+    | All -> List<String>
+
+impl Listing for Asked {
+    mut all: List<String> = []
+    Did(what) => {
+        all = [..all, what]
+    }
+    All => all
+}
+
+impl Kept_as(state: Json?) for Desk requires Asked {
+    Load => state
+    Save(_) => Asked.Did("save")
+    Unreadable(reason), _ => Err(Broken(reason))
+    Answer(id, _) => {
+        Asked.Did("answer {id}")
+        Delivered
+    }
+    Waiting(_) => ()
+    After(seconds, operation, _) => Asked.Did("after {seconds} {operation}")
+    Stop => Asked.Did("stop")
+    return(answer) => Ok(answer)
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("actors", [
+            test("each name has its own state") {
+                let said = here(fn {
+                    (greet() given room("lobby"), Room.History given room("kitchen"), greet() given room("lobby"))
+                }) given Instant
+                expect_equal(said, (["ada: hi", "bob: hello"], [], ["ada: hi", "bob: hello", "ada: hi", "bob: hello"]))
+            },
+            test("take one message at a time") {
+                let counts = here(fn {
+                    Task.scope(fn {
+                        let first = Task.Fork(fn { Slow.Work(3) })
+                        let second = Task.Fork(fn { Slow.Work(2) })
+                        let third = Task.Fork(fn { Slow.Work(1) })
+                        (first.Join, second.Join, third.Join)
+                    }) given At<Slow>("Slow", "one")
+                }) given Instant
+                expect(counts == Ok((1, 2, 3)), "in the order that they were sent")
+            },
+            test("can send messages to others") {
+                let said = here(fn {
+                    let _ = Greeter.Greet("ada") given At<Greeter>("Greeter", "")
+                    let greeted = Greeter.Greet("bob") given At<Greeter>("Greeter", "")
+                    (greeted, Room.History given room("lobby"))
+                }) given Instant
+                expect_equal(said, (2, ["greeter: hi ada", "greeter: hi bob"]))
+            },
+            test("answer later, to whoever asked first") {
+                let taken = here(fn {
+                    Task.scope(fn {
+                        let first = Task.Fork(fn { Jobs.Take })
+                        let second = Task.Fork(fn { Jobs.Take })
+                        waited()
+                        Jobs.Put("resize a photo")
+                        Jobs.Put("send a mail")
+                        Jobs.Put("rest")
+                        (first.Join, second.Join, Jobs.Take)
+                    }) given jobs()
+                }) given Instant
+                expect(taken == Ok(("resize a photo", "send a mail", "rest")), "each job went to whoever asked first")
+            },
+            test("whoever they forget hears of it") {
+                let taken = here(fn {
+                    Task.scope(fn {
+                        let first = Task.Fork(fn {
+                            (Jobs.Take given Reaching<Jobs>("Jobs", ""), ())
+                        })
+                        waited()
+                        Jobs.Drop given jobs()
+                        let (answer, _) = first.Join
+                        answer
+                    })
+                }) given Instant
+                expect(taken == Err(Abandoned), "the one who waited gets Err(Abandoned)")
+            },
+            test("a job isn't lost to a caller that left") {
+                let taken = here(fn {
+                    let gone = boundary(fn(exit) {
+                        Task.scope(fn {
+                            let _ = Task.Fork(fn { Jobs.Take given jobs() })
+                            waited()
+                            exit(Ok("left"))
+                        })
+                    })
+                    let _ = gone
+                    {
+                        Jobs.Put("one")
+                        Jobs.Take
+                    } given jobs()
+                }) given Instant
+                expect_equal(taken, "one")
+            },
+            test("a timer sends the message later, and only the last of two equal ones") {
+                let lines = here(fn {
+                    {
+                        Room.Say("ada", "hi")
+                        Room.ClearIn(5)
+                        Room.ClearIn(9)
+                        waited()
+                        let cleared = Room.History
+                        Room.Say("ada", "again")
+                        waited()
+                        (cleared, Room.History)
+                    } given room("lobby")
+                }) given Instant
+                expect_equal(lines, ([], ["ada: again"]))
+            },
+            test("one that stops starts anew, without its timers") {
+                let lines = here(fn {
+                    {
+                        Room.Say("ada", "hi")
+                        Room.ClearIn(5)
+                        Room.Close
+                        Room.Say("ada", "again")
+                        Room.History
+                    } given room("lobby")
+                }) given Instant
+                expect_equal(lines, ["ada: again"])
+            },
+            test("nobody answers for an actor that isn't there") {
+                let answer = here(fn { Room.History given Reaching<Room>("Rom", "lobby") }) given Instant
+                expect(answer == Err(Abandoned), "Err(Abandoned)")
+            },
+            test("a state that no longer fits its type is an error, and stays as it is") {
+                let say = { operation: "Say", arguments: Object([("who", Text("ada")), ("text", Text("hi"))]), id: 1 }
+                let out = {
+                    let answer = room_object(say) given Kept_as(Some(Array([Text("old"), Array([])])))
+                    (answer, Asked.All)
+                } given Listing
+                expect(out == (Err(Broken("expected string")), []), "the message fails and nothing is saved")
+            },
+        ]),
+    ]
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run(tests())
+}
