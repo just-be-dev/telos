@@ -122,12 +122,7 @@ export const Landing = LandingDef.make({
                 .children(h.code.children(...highlighted(h, LANDING_SOURCE))),
               h.p
                 .class("result")
-                .children(
-                  h.span.class("prompt").children("› "),
-                  "main() ",
-                  h.span.class("arrow").children("= "),
-                  LANDING_RESULT,
-                ),
+                .children(h.span.class("prompt").children("› "), "main() = ", LANDING_RESULT),
             ),
             h.p.children("Edit the code and it runs again. Try these changes:"),
             // test/site.test.ts makes each of these edits.
@@ -180,7 +175,7 @@ export const Landing = LandingDef.make({
                   " include an ATM, two-player checkers and an agent harness.",
                 ),
                 h.li.children(
-                  "Telos is pre-release, with no crates.io or npm package yet. ",
+                  "Telos is pre-release, with no npm package yet. ",
                   h.a
                     .attr("href", `${DOCS}/docs/implementation.md`)
                     .children("Implementation status"),

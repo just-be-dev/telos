@@ -27,6 +27,14 @@
   --fg2: #666;
   --accent: #0000aa;
   --green: #00aa00;
+  --selection: #d3dafe;
+  --danger: #ab2915;
+  /* The colors of Telos code, in the editor and in what site/highlight.ts marks. */
+  --cm-keyword: #3036b1;
+  --cm-type: #784096;
+  --cm-number: #a53a19;
+  --cm-string: #007555;
+  --cm-operator: #525567;
   --mono:
     "IBM Plex Mono", "JetBrains Mono", "Fira Code", Consolas, Monaco, "Courier New", monospace;
 }
@@ -39,6 +47,13 @@
     --fg2: #999;
     --accent: #5555ff;
     --green: #55ff55;
+    --selection: #343e73;
+    --danger: #ffa48e;
+    --cm-keyword: #adb8ff;
+    --cm-type: #e2aaff;
+    --cm-number: #ffb38c;
+    --cm-string: #7ae3bc;
+    --cm-operator: #c7cfe7;
   }
 }
 * {
@@ -179,38 +194,21 @@ p code,
 .code code {
   font: inherit;
 }
-/* Token colors for build-time highlighted Telos (site/highlight.ts), matching the tour. */
-.code {
-  --tok-keyword: #3036b1;
-  --tok-type: #784096;
-  --tok-number: #a53a19;
-  --tok-string: #007555;
-  --tok-operator: #525567;
-}
-@media (prefers-color-scheme: dark) {
-  .code {
-    --tok-keyword: #adb8ff;
-    --tok-type: #e2aaff;
-    --tok-number: #ffb38c;
-    --tok-string: #7ae3bc;
-    --tok-operator: #c7cfe7;
-  }
-}
 .tok-keyword {
-  color: var(--tok-keyword);
+  color: var(--cm-keyword);
   font-weight: 700;
 }
 .tok-type {
-  color: var(--tok-type);
+  color: var(--cm-type);
 }
 .tok-number {
-  color: var(--tok-number);
+  color: var(--cm-number);
 }
 .tok-string {
-  color: var(--tok-string);
+  color: var(--cm-string);
 }
 .tok-operator {
-  color: var(--tok-operator);
+  color: var(--cm-operator);
 }
 .tok-comment {
   color: var(--fg2);
@@ -230,14 +228,7 @@ p code,
   --line: var(--fg2);
   --paper: var(--bg1);
   --tint: var(--bg1);
-  --selection: #d3dafe;
-  --danger: #ab2915;
-  --cm-keyword: #3036b1;
-  --cm-type: #784096;
-  --cm-number: #a53a19;
   --cm-comment: var(--fg2);
-  --cm-string: #007555;
-  --cm-operator: #525567;
   --editor-size: 0.95rem;
   --editor-height: 30rem;
   margin: 1rem 0;
@@ -248,17 +239,6 @@ p code,
 @media (scripting: enabled) {
   #playground {
     min-height: 32.5rem;
-  }
-}
-@media (prefers-color-scheme: dark) {
-  .home .workbench {
-    --selection: #343e73;
-    --danger: #ffa48e;
-    --cm-keyword: #adb8ff;
-    --cm-type: #e2aaff;
-    --cm-number: #ffb38c;
-    --cm-string: #7ae3bc;
-    --cm-operator: #c7cfe7;
   }
 }
 .home .panes {

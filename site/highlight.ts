@@ -45,16 +45,13 @@ const CLASSES: Record<string, string> = {
   operator: "tok-operator",
 };
 
-export const classFor = (style: string | null): string | undefined =>
-  style === null ? undefined : CLASSES[style];
-
 /**
  * Telos source as text and spans with token classes (`tok-*`; site.css colors them
- * from `--tok-*` variables the page sets). Every character is a text child, never
+ * from the `--cm-*` variables that the editor uses). Every character is a text child, never
  * HTML, so the element's text is exactly the source.
  */
 export const highlighted = <M>(h: Html.H<M>, source: string) =>
   tokenize(source).map(({ text, style }) => {
-    const cls = classFor(style);
+    const cls = style === null ? undefined : CLASSES[style];
     return cls === undefined ? text : h.span.class(cls).children(text);
   });

@@ -84,10 +84,7 @@ const lessonPage = (h: H, model: Model, lesson: Lesson) => {
               ? h.a.attr("href", pathFor(prev)).children("← Previous", h.span.children(prev.title))
               : null,
             next
-              ? h.a
-                  .class("next")
-                  .attr("href", pathFor(next))
-                  .children(h.span.children(next.title), "Next →")
+              ? h.a.attr("href", pathFor(next)).children(h.span.children(next.title), "Next →")
               : replLink(h, model.source),
           ),
       ),
