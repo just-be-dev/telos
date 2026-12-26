@@ -59,7 +59,7 @@ fn chunk(k: Kernel, mut r: Registers, t: Table, reads: [u64], at: u64, m: u64) -
                 copy_floats(t.columns[c].floats.view_of()[at..at + m], mut r.floats, to)
                 for i in m..n { r.floats[to + i] = r.floats[to + m - 1] }
             }
-        } else if x.ints { if !on_ints(x, mut r.ints, mut r.floats, n) { sound = false } } else if !on_floats(x, mut r.floats, n) { sound = false }
+        } else if x.op == FLOOR { if !floors(x, r.floats, mut r.ints, n) { sound = false } } else if x.ints { if !on_ints(x, mut r.ints, mut r.floats, n) { sound = false } } else if !on_floats(x, mut r.floats, n) { sound = false }
     }
     sound
 }
@@ -115,6 +115,13 @@ fn on_floats(x: Ins, mut r: [f64], n: u64) -> bool {
                 i += 4
             }
         }
+        17 => while i < n {
+            // No number for a negative one.
+            let v = std.simd.f64x4.sqrt(std.simd.f64x4.load_slice(r, a + i))
+            seen = seen + v * zero
+            std.simd.f64x4.store_slice(v, mut r, to + i)
+            i += 4
+        }
         _ => while i < n {
             let p = std.simd.f64x4.load_slice(r, a + i)
             let q = std.simd.f64x4.load_slice(r, b + i)
@@ -131,6 +138,18 @@ fn on_floats(x: Ins, mut r: [f64], n: u64) -> bool {
         }
     }
     std.simd.f64x4.reduce_add(seen) == 0.0
+}
+
+/// `FLOOR`: from floats to integers.
+fn floors(x: Ins, floats: [f64], mut ints: [i64], n: u64) -> bool {
+    let a = x.a.to_u64() * CHUNK
+    let to = x.to.to_u64() * CHUNK
+    let sound = true
+    for i in 0..n {
+        let v = floats[a + i].floor()
+        if v.abs() < 9223372036854775808.0 { ints[to + i] = v.to_i64() } else { sound = false }
+    }
+    sound
 }
 
 /// An instruction whose operands are integers. A comparison's result is in `truths`, and so is what a `PICK` goes by.
@@ -186,6 +205,7 @@ fn on_floats(x: Ins, mut r: [f64], n: u64) -> bool {
         8 => for i in 0..n { truths[to + i] = if r[a + i] < r[b + i] { 1.0 } else { 0.0 } }
         9 => for i in 0..n { truths[to + i] = if r[a + i] <= r[b + i] { 1.0 } else { 0.0 } }
         10 => for i in 0..n { truths[to + i] = if r[a + i] == r[b + i] { 1.0 } else { 0.0 } }
+        19 => for i in 0..n { truths[to + i] = r[a + i].to_f64() }
         _ => for i in 0..n { truths[to + i] = if r[a + i] != r[b + i] { 1.0 } else { 0.0 } }
     }
     sound

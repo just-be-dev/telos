@@ -22,6 +22,10 @@ pub const NOT: u8 = 14
 pub const NEG: u8 = 15
 /// `a` where `c` is true, else `b`.
 pub const PICK: u8 = 16
+pub const SQRT: u8 = 17
+/// From a float to an integer, and back.
+pub const FLOOR: u8 = 18
+pub const FROM: u8 = 19
 
 /// One instruction. Its operands are instructions before it, until `settle` makes registers of them all.
 @derive(Copy)
@@ -318,6 +322,13 @@ fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ast.Expr, 
     }
 }
 
+/// The instruction for a function of `Float`, unless the script has another `Float`.
+fn built_in(p: ir.CheckedProgram, callee: ast.Expr) -> Option<u8> {
+    let .Member { object, name } = callee.kind else { return .None }
+    if !(object.view().kind is .Var(owner) && owner == "Float") || p.program.decls.any({ d => d.name().name == "Float" }) { return .None }
+    match name.name { "sqrt" => .Some(SQRT), "floor" => .Some(FLOOR), "from" => .Some(FROM), _ => .None }
+}
+
 fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
     if k.completed.contains(e.span) { fail no("it gives a value that may be absent or an error") }
     match e.kind {
@@ -370,6 +381,10 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         }
         .Call { callee, args, .. } => {
             let callee = callee.view()
+            if built_in(p, callee) is .Some(op) { if args.len() == 1 && args[0] is .Expr(x) {
+                let a = number(expr(p, mut k, x)?)?
+                return .Number(k.emit(op, if op == FLOOR { .Int } else { .Float }, a, 0, 0)?)
+            } }
             let .Var(name) = callee.kind.clone() else { fail no("it calls a function that is a value") }
             if k.lookup(name).is_some() { fail no("it calls a function that is a value") }
             let .Some(i) = function_at(p.program, name) else { fail no("it calls `${core.written_name(name)}`") }
@@ -484,10 +499,10 @@ fn fields_of(shapes: Vec<Shape>, name: str) -> Vec<Field> {
 }
 
 /// How many of `a`, `b` and `c` an instruction reads.
-fn operands_of(op: u8) -> u64 { if op <= GIVEN { 0 } else if op == NOT || op == NEG { 1 } else if op == PICK { 3 } else { 2 } }
+fn operands_of(op: u8) -> u64 { if op <= GIVEN { 0 } else if op == NOT || op == NEG || op >= SQRT { 1 } else if op == PICK { 3 } else { 2 } }
 
 /// Whether an instruction can find that something is wrong, so that it has to be done even if nobody reads its result.
-fn suspects(op: u8) -> bool { op >= ADD && op <= REM || op == NEG }
+fn suspects(op: u8) -> bool { op >= ADD && op <= REM || op == NEG || op == SQRT || op == FLOOR }
 
 fn bank_of(x: Ins) -> u64 { if x.ints { 1 } else { 0 } }
 

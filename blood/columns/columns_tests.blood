@@ -169,6 +169,8 @@ test "numbers at the edge" {
     for op in ["+", "-", "*", "/"] { texts.push("{ ..a, x: a.x $op a.y }") }
     for op in ["<", "<=", ">", ">=", "==", "!="] { texts.push("{ ..a, t: a.p $op a.q, u: a.x $op a.y }") }
     texts.push("{ ..a, p: -a.p, x: -a.x }")
+    texts.push("{ ..a, p: Float.floor(a.x), y: Float.from(a.q) }")
+    texts.push("{ ..a, x: Float.sqrt(a.x) }")
     let failed: u64 = 0
     for body in texts {
         let text = "type A = { p: Int, q: Int, x: Float, y: Float, t: Bool, u: Bool }\npub fn f(a: A) -> A { $body }"
@@ -222,7 +224,9 @@ fn float_text(mut r: std.rand.Rng, depth: u64) -> str {
     if depth == 0 { return ["s.a", "s.b", "s.at.x", "s.at.y", "o.x", "k", "0.0", "1.5", "-2.0", "u"][r.below(10)].clone() }
     let a = float_text(mut r, depth - 1)
     let b = float_text(mut r, depth - 1)
-    match r.below(9) {
+    match r.below(11) {
+        9 => "Float.sqrt($a * $a)"
+        10 => "Float.from(${int_text(mut r, depth - 1)})"
         0 | 1 => "($a + $b)"
         2 => "($a - $b)"
         3 | 4 => "($a * $b)"
@@ -236,7 +240,8 @@ fn int_text(mut r: std.rand.Rng, depth: u64) -> str {
     if depth == 0 { return ["s.i", "s.j", "o.n", "m", "0", "3", "-1", "w"][r.below(8)].clone() }
     let a = int_text(mut r, depth - 1)
     let b = int_text(mut r, depth - 1)
-    match r.below(9) {
+    match r.below(10) {
+        9 => "Float.floor(${float_text(mut r, depth - 1)})"
         0 => "($a + $b)"
         1 => "($a - $b)"
         2 => "($a * $b)"
@@ -332,4 +337,71 @@ test "drawn functions" (seed: u64) {
         }
     }
     assert ended >= 10 && failed >= 10
+}
+
+/// Every function of std/float, on whole and broken numbers, and large ones.
+const MATH: str = "import std/float
+type A = { x: Float, y: Float, n: Int }
+
+pub fn turned(a: A) -> A {
+    { x: float.sin(a.x) + a.y, y: float.cos(a.y), n: float.round(a.x * 3.7) + float.ceil(a.y) }
+}
+
+pub fn wrapped(a: A) -> A {
+    { x: float.mod_floor(a.x, 7.5), y: float.atan2(a.y, a.x), n: float.floor(float.clamp(a.x, float.min(a.y, 2.0), float.max(a.y, 3.0))) }
+}
+
+pub fn lengths(a: A) -> A {
+    { x: float.sqrt(a.x * a.x + a.y * a.y), y: float.from(a.n) / 3.0, n: float.floor(a.x) }
+}
+
+pub fn normalized(a: A) -> A {
+    let length = float.sqrt(a.x * a.x + a.y * a.y)
+    match {
+        length > 0.0 => { ..a, x: a.x / length, y: a.y / length }
+        _ => a
+    }
+}
+
+pub fn root(a: A) -> A {
+    { ..a, y: Float.sqrt(a.y) }
+}
+"
+
+test "the functions of Float" {
+    let s = script(MATH)
+    let c = as_calls(MATH)
+    let t = counted(s, ["A"], 3000)
+    for row in 0..3000 {
+        let n = row.to_f64() - 1500.0
+        t.columns[0].set(row, .Float(if row % 500 == 0 { n * 1.0e15 } else { n * 0.37 }))
+        t.columns[1].set(row, .Float(n * n / 91.0 - 4000.0))
+        t.columns[2].set(row, .Int(if row % 700 == 0 { std.i64.MAX - row.to_i64() } else { row.to_i64() - 1000 }))
+    }
+    // No direction at all.
+    t.columns[0].set(7, .Float(0.0))
+    t.columns[1].set(7, .Float(0.0))
+    for name in ["turned", "lengths", "normalized", "wrapped"] {
+        assert s.functions[index(s, name)].calls == ""
+        // Past what a column of integers can hold, though the answers aren't.
+        if name == "wrapped" { for row in 0..3000 { if row % 500 == 0 { t.columns[0].floats[row] = 1.0e25 } } }
+        let (a, b) = (t.clone(), t.clone())
+        provide { rt.Code.None } {
+            s.run(index(s, name), mut a, [])?
+            c.run(index(c, name), mut b, [])?
+        }
+        assert same(a, b)
+    }
+    t.columns[1].set(0, .Float(4.0))
+    t.columns[1].set(1, .Float(9.0))
+    t.columns[1].set(2, .Float(-1.0))
+    let e = provide { rt.Code.None } { try s.run(index(s, "root"), mut t, []) }
+    let .Err(Failed { row, why, .. }) = e else { assert false; return }
+    assert row == 2 && why.contains("error[negative-root]: Float.sqrt needs a number of at least 0, got -1.0")
+}
+
+test "a Float of the script's own" {
+    let text = "effect Float = sqrt(x: Int) -> Int\ntype A = { n: Int }\npub fn f(a: A) -> A { { n: Float.sqrt(a.n) } given impl Float { sqrt(x) => x + 1 } }"
+    let s = script(text)
+    for f in s.functions { assert f.calls != "" }
 }

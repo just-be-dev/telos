@@ -54,7 +54,7 @@ may take a million steps, so a loop that never ends fails too.
 ## Speed
 
 A function that only computes is turned into instructions that each do 256 rows, with no call at all: arithmetic, comparisons, `match` on
-numbers and truth values, `mut` variables, records and calls of other such functions. Anything else, like a loop or a list, is a
+numbers and truth values, `mut` variables, records and calls of other such functions, all of `std/float` included. Anything else, like a loop or a list, is a
 call for each row. `Function.calls` says why (`it has a loop`), so a host can tell the author.
 
 Nanoseconds for one row, on one core of a cloud machine:
@@ -74,5 +74,4 @@ it may have happened somewhere in the 256 rows, and then those rows are called o
 ## Limits
 
 - `Int32` and the other fixed-width types, text, lists and types with several cases can't be in a column.
-- `Float.sqrt`, `Float.from` and `Float.floor` aren't instructions yet, so a function that uses them is a call for each row.
 - A script holds one machine, so two threads can't run functions of the same `Script`.
