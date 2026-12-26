@@ -1,4 +1,4 @@
-// Deploys the static Telos REPL (dist/repl) as an assets-only Cloudflare Worker.
+// Deploys the static site (dist/) as an assets-only Cloudflare Worker.
 // The Projects runner does `bun install --frozen-lockfile` then
 // `bunx alchemy deploy --stage <STAGE>`; Alchemy runs the build command itself.
 import * as Alchemy from "alchemy";

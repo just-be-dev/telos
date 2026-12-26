@@ -15,7 +15,6 @@ The checker (`blood/check/`) checks a parsed program without running it.
   (`Signature`): kind, parameter and result types, handled effect, the inferred
   requirement row (`requires`), the written bound (`declared`), and the parameters
   whose callbacks' rows a call inherits (`callback_params`).
-  `CheckReport::requirements(name)` reads the row.
 - `elaboration`: every Ok/Some insertion (§8.3.2) with its span, wrap and target.
   The runtime applies exactly these.
 
@@ -27,7 +26,7 @@ The checker (`blood/check/`) checks a parsed program without running it.
 | Scope                               | unknown names; assignment to immutable bindings and globals                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Inference                           | Hindley–Milner with error rows; top-level functions, handlers and machines generalized per strongly connected group, in dependency order; local `let`s monomorphic; annotations                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Calls                               | arity, argument types, `_` holes, pipes, non-callables, closures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Operators                           | `+ - *` and comparisons on Int, `&&                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |     | `on Bool, unary`-`; `==`/`!=` on one type without functions, handlers or effects (also when that is learnt later in the group) |
+| Operators                           | arithmetic and order on `Int`, `Float` and the fixed-width integers, order on `String`, `&&` and `\|\|` on `Bool`; `==`/`!=` on one type that has `Equal` (also when the type is learnt later in the group)                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Control flow                        | Boolean predicates, paired branch agreement, option construction, divergence (`Never`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Errors (§8.1–8.2)                   | an error occurrence raises at the nearest function, closure or returning clause; `Err(e)` captures; `!` needs a `Result` (and still unwraps `Result<A, Never>`); undeclared errors; failing without an error layer; a discarded `Result` in statement position is an error (§8.2)                                                                                                                                                                                                                                                                                                                                        |
 | Completion (§8.3.2–8.3.3)           | each tail of a declared destination is checked as is, then with `Some`/`Ok`, then `Ok(Some(..))`; undeclared destinations infer the least outer shape from tails and failures. Tails pass through blocks and paired conditionals and `match` arms                                                                                                                                                                                                                                                                                                                                                                        |
@@ -52,8 +51,7 @@ The checker (`blood/check/`) checks a parsed program without running it.
   explicit continuation or completion clause is also given that type.
 - An inferred return whose tail has a generic type while other tails need a
   wrapper: wrapping cannot be decided statically (§8.3.3 asks for an annotation).
-- `==`/`!=` on a type that stays generic.
-- `.Op` on a receiver of unknown type when several effects declare `Op`.
+- `==`/`!=` where nothing tells the type, as in `let f = fn(a, b) { a == b }`.
 - `given` over a value of generic type.
 - Error patterns on a value whose type only the operation matched beside it tells, as in
   `(Store.Get, Err(E))` on an `(Effect<Store, A>, A)`.
@@ -64,15 +62,13 @@ before its patterns are read (declared, or produced by the matched expression). 
 generic scrutinee (`fn f(r) { match r { Err(A) => .. Err(e) => .. } }`) keeps its
 errors open: the catch-all is reachable and naming some errors is not a missing case.
 
-## Conformance (`conformance/cases`, 83 fixtures)
+## Conformance
 
-The checker rejects the entire program if any function is ill-typed, even
-when a run never calls it. For example, `wrong_arity` blocks all runs in
-`calls/direct-calls`. See [static rejection at load](../../conformance/README.md#static-rejection-at-load)
-for the differences between current diagnostics and recorded expectations.
+A program is refused whole, so an ill-typed function blocks every run of a case. See
+[static rejection at load](../conformance/README.md#static-rejection-at-load).
 
-The [extension cases](../../conformance/extensions/README.md) cover additional
-features, including [answer contracts](../../docs/answer-contracts.md).
+The [extension cases](../conformance/extensions/README.md) cover additional
+features, including [answer contracts](answer-contracts.md).
 
 ## Checker limits
 
@@ -83,8 +79,7 @@ features, including [answer contracts](../../docs/answer-contracts.md).
   nested closure reading a mutable cell cannot assume its initial summary.
   This can reject safe calls through distinct but equivalent functions or a
   captured cell that never changes. An immutable snapshot keeps its summary.
-  See [the generated cases](../telos/tests/callable_soundness.rs) for the
-  lifetime and one-shot checks (§6.4.1, §7).
+  The [search for escapes](../blood/lifetimes/README.md) tries the lifetime checks.
 - Mutable capture escape is decided per frame, conservatively: any capture that may leave the
   frame counts, without alias analysis.
 - `Impl<...>` with `requires` or several effects. What an implementation needs is inferred

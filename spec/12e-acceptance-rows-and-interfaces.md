@@ -20,7 +20,6 @@
 | --- | --- |
 | Check `Result<User?, NotFound \| Unavailable> requires { Users, Logger }` | Allow either error and require both capabilities. Preserve optional success. |
 | Extend `Result<A, Timeout \| ..E> requires { Clock, ..R }` | Merge errors into the error set and capabilities into the requirement row. |
-| Put a brace-delimited list in either row argument | Reject it and suggest pipe-separated entries. |
 
 ### 12.12 Expansion across row categories
 

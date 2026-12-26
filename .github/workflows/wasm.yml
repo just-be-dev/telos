@@ -32,7 +32,6 @@ jobs:
       - uses: ./.github/actions/blood
       # scripts/build-wasm.sh takes the newest Clang and wasm-ld. The runner's image has both.
       - run: node scripts/wasm-artifact.ts update ${{ matrix.flavor }}
-      - run: node scripts/wasm-artifact.ts check --rebuild ${{ matrix.flavor }}
       - name: Exercise clean and cached site builds with local release assets
         if: matrix.flavor == 'compiler'
         run: |

@@ -156,7 +156,7 @@ exactly (`Int` is unbounded):
 | `Bool`         | `true`, `false`                                                              |
 | `String`       | `"text"`, `"a\n\"b\" \{x}"` (shell-quote it: `'"text"'`)                     |
 | `()`, tuples   | `()`, `(1, "a")`                                                             |
-| `Float`        | `1.5`, `-0.25`, `1e23`, `2.5e-3` (finite binary64; provisional, P9)          |
+| `Float`        | `1.5`, `-0.25` (no exponent; finite binary64; provisional, P9)               |
 | `List`         | `[]`, `[1, 2, 3]` (provisional, P6)                                          |
 | records        | `{ x: 1, y: 2 }`, `{}` (any field order, a trailing comma)                   |
 | union values   | `Circle(1.5)`, `Dot`, `Door.Open` (qualified when two unions share the name) |
@@ -172,7 +172,7 @@ against the operation's answer type, through aliases, type arguments, spreads, r
 adds no checks of its own. A type parameter takes any value, except in the answer of a generic
 effect: that has the type arguments the entry needs the effect with (`Store<Int>`), or those of one
 of them if it needs several, because a request doesn't say which. No value is a function. A value prints as the literal that reads back to it: Floats
-are written without an exponent (`1e23` prints `100000000000000000000000.0`) and strings
+are written without an exponent (`100000000000000000000000.0`) and strings
 escape `\{`; a constructor is qualified only when its name alone is ambiguous.
 
 ## Errors

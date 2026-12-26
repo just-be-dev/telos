@@ -61,11 +61,7 @@ it against `T` and records it for replay. The `Registry` fixture matches on the 
 no code is fetched, compiled or pinned. See
 [Dynamic loading is separate work](../../docs/module-loading.md#dynamic-loading-is-separate-work).
 
-## Not implemented
+## Checking one file
 
-- Import cycles are rejected (§11.5 allows rejecting them in this revision).
-- Wildcard imports are rejected, as the spec says.
-- Only union types can be `pub opaque`.
-- The CLI's root is the entry's directory: checking `shapes/geometry/ids.telos` on its
-  own looks for its imports under `shapes/geometry/`.
-- No host loads code for `Module<T>` (above).
+The CLI's root is the entry's directory: checking `shapes/geometry/ids.telos` on its
+own looks for its imports under `shapes/geometry/`.

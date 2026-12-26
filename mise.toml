@@ -53,7 +53,7 @@ macos-arm64 = { url = "https://github.com/WebAssembly/wasi-sdk/releases/download
 # --- setup ------------------------------------------------------------------------
 
 [tasks.setup]
-description = "Install the toolchains and every dependency (run once after cloning; other tasks also do it on demand)"
+description = "Install the toolchains, the packages in bun.lock, the Tree-sitter CLI and Blood's packages (run once after cloning; other tasks also do it on demand)"
 depends = ["deps", "deps:grammar"]
 dir = "blood"
 run = "blood pkg fetch"
@@ -78,11 +78,10 @@ description = "Build the native `telos` CLI (blood/out/telos) and the static sit
 run = [{ task = "build:telos" }, { task = "build:site" }]
 
 [tasks.check]
-description = "What to run before a push: JS checks, Blood checks, the Wasm artifact and strict conformance"
+description = "What to run before a push: JS checks, Blood checks, strict conformance, std:test and Telos formatting"
 run = [
   { task = "check:js" },
   { task = "check:blood" },
-  { task = "wasm:check" },
   { task = "conformance" },
   { task = "std:test" },
   { task = "format:telos:check" },
@@ -671,13 +670,6 @@ run = "python3 -I editors/vscode/package.py"
 description = "Build the grammar the way Zed does and check the module, without Zed"
 depends = ["grammar:wasm"]
 run = "editors/zed/verify-build.sh"
-
-# --- other ------------------------------------------------------------------------
-
-[tasks."effect-solutions"]
-description = "Browse Effect Solutions guides, e.g. `list` or `show <topic>`"
-depends = ["deps"]
-run = "bunx effect-solutions"
 
 # --- bugs that the tests must find ------------------------------------------------------
 

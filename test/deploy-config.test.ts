@@ -17,7 +17,6 @@ describe("deployConfig", () => {
       PROJECT_ZONE: "just-be.dev",
       BASE_PATH: "/",
     });
-    expect(config.isProd).toBe(true);
     expect(config.placement).toEqual({
       name: "telos",
       domain: "telos.just-be.dev",
@@ -32,14 +31,13 @@ describe("deployConfig", () => {
 
   it("gives branch previews their own Worker and no domain", () => {
     const config = deployConfig({ PROJECT_NAME: "telos", STAGE: "b-fix-1a2b3c" });
-    expect(config.isProd).toBe(false);
     expect(config.placement).toEqual({ name: "telos-b-fix-1a2b3c" });
   });
 
   it("treats blank variables as unset", () => {
-    expect(deployConfig({ PROJECT_NAME: "  ", STAGE: "" })).toMatchObject({
+    expect(deployConfig({ PROJECT_NAME: "  ", STAGE: "" })).toEqual({
       name: "telos",
-      stage: undefined,
+      placement: {},
     });
   });
 });

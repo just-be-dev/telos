@@ -24,29 +24,8 @@ modelled its 8×8 board as `type Eight<T> = { a: T, …, h: T }`, with `filled`,
 `at` and `replace` helpers that matched on 1..8 to pick a field. Every cell
 update rebuilt a row and then the board. The workaround took about 40 lines,
 worked only for exactly eight elements and hid the rules behind helper code.
-The board is now an immutable value of type `List<List<Piece?>>`:
-
-```telos
-fn cell(board: Board, square: Square) -> Piece? {
-    on_board(square) == false ? {
-        return None
-    }
-    board[square.row - 1][square.col - 1]
-}
-
-fn put(board: Board, square: Square, piece: Piece?) -> Board {
-    on_board(square) == false || (square.row + square.col) % 2 != 0 ? {
-        return board
-    }
-    mut next = board
-    next[square.row - 1][square.col - 1] = piece
-    next
-}
-```
-
-Squares still count rows and columns from 1; these two functions convert at
-that boundary. `put` updates a `mut` copy, so the board it was given, which
-the game machine may still hold in its `Position`, never changes.
+The board is now an immutable `List<List<Piece?>>`
+([how it works](../examples/checkers/README.md)).
 
 ## Decisions
 
@@ -64,6 +43,9 @@ the game machine may still hold in its `Position`, never changes.
 | Atomicity                  | The commit runs no user code and stores nothing if a bounds check fails.             | No half-updated grid is ever visible, even to cleanup.                                                                                                                          |
 | Optional indexing `xs?[i]` | Rejected for now.                                                                    | `xs?.f` is local absence but `xs?` alone propagates, so `xs?[i]` would be ambiguous. `(xs?)[i]` or `List.get` cover it.                                                         |
 | `grid[r, c]`               | Rejected with a suggestion.                                                          | One expression per bracket keeps `[a, b]` unambiguous with tuples and lists.                                                                                                    |
+
+The languages behind these are in [spec §13](../spec/13-decisions-and-references.md#design-references), but for Dart's
+[`List.filled`](https://api.dart.dev/stable/dart-core/List/List.filled.html).
 
 ## Evaluation order and the late root read
 
@@ -88,29 +70,7 @@ the binding. Python goes further and evaluates the right side before the
 whole target (`a[i] = f()` runs `f()`, then `a`, then `i`); Telos keeps index
 expressions before the value so effects run in source order.
 
-## Value semantics and aliasing
-
-OCaml's `Array.make n (Array.make m 0)` famously makes `n` aliases of one row,
-so writing one cell writes a whole column. Telos lists are immutable values,
-so `List.filled(8, List.filled(8, 0))` builds eight equal rows and
-`grid[0][0] = 1` changes only row 0 in `grid`'s binding; `grid[1][0]` stays
-`0`. Likewise `mut copy = original; copy[0] = 99` leaves `original[0]`
-unchanged. An implementation may share the rows and copy on write, as long as
-no alias can observe it. A value with real shared identity (a closure over a
-`mut` cell) keeps it, exactly as `let b = a` does: `List.filled` neither adds
-nor removes sharing.
-
-## Failure model
-
-Out-of-range indices, in a read or at a commit, and negative counts are
-defects: the run fails with a runtime diagnostic at the `[` (or at the call
-of `List.filled`). They are not typed errors, cannot be caught, add nothing
-to result types and are deterministic, so replay reproduces them. They join
-the P9 numeric defects. A program that cannot rule out a bad index uses
-`List.get`. Decision 20 in §13 leaves open whether this changes once panic
-syntax (§2.2) exists. A checker that proves a constant index out of range
-may warn but must not reject, so every implementation fails the same way at
-the same place.
+## Lists too large
 
 A count too large to allocate is a host execution limit (§2.5), not a defect.
 The runtime caps the length of one `List.filled` (2^24 by
@@ -169,32 +129,4 @@ The acceptance cases are the `indexed-lists` feature of the extension corpus
 mise run conformance:extensions --feature indexed-lists
 ```
 
-They cover construction (zero, negative and host-supplied counts; nested and
-generic inference), reads (in range, `-1`, the length, empty lists, nested,
-computed indices, postfix precedence), `List.get`, writes (nested, mixed
-field and index selectors, copies, the 8×8 grid, failures at each `[`),
-evaluation order and the late root read, a failed nested write observed by a
-`bracket` release, the newline rule, and rejections: a non-list operand, a
-`Bool` index, a `String` count, writes through `let` roots and parameters, an element
-type mismatch, `f()[0] = v`, `(xs)[0] = v`, `xs?[0]` and `grid[1, 0]`.
-
 Those for spread and patterns are the `list-spread` feature (`cases/data/list-*`).
-
-## References
-
-- OCaml [`Array`](https://ocaml.org/manual/5.2/api/Array.html) (zero-based,
-  `Invalid_argument`, the `Array.make` aliasing warning) and
-  [`List.nth_opt`](https://ocaml.org/manual/5.2/api/List.html).
-- Gleam [`gleam/list`](https://hexdocs.pm/gleam_stdlib/gleam/list.html):
-  immutable lists, `repeat`, no index operator.
-- Rust [slices](https://doc.rust-lang.org/std/primitive.slice.html): panicking
-  `[]` beside `get` returning `Option`.
-- Swift [`Array`](https://developer.apple.com/documentation/swift/array):
-  value semantics with copy-on-write, nested `a[i][j] = v`.
-- Python [assignment statements](https://docs.python.org/3/reference/simple_stmts.html#assignment-statements):
-  evaluation order for subscription targets.
-- JavaScript [spread syntax](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Spread_syntax),
-  Rust [slice patterns](https://doc.rust-lang.org/reference/patterns.html#slice-patterns)
-  (one `..`, at any place) and Gleam's
-  [list patterns](https://tour.gleam.run/flow-control/list-patterns/) (`[first, ..rest]`).
-- Dart [`List.filled`](https://api.dart.dev/stable/dart-core/List/List.filled.html).

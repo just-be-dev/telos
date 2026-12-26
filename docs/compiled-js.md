@@ -136,16 +136,8 @@ while (run.status.status === "waiting") {
 }
 ```
 
-It's [the native journal](../blood/journal/README.md) with the same guarantees:
-
-- **IDs are stable.** An operation has the same `id` however often the run is recovered, so it can serve as an idempotency
-  key.
-- **A request is stored before the host sees it,** and an answer is checked and stored before the program does. An answer
-  that's late, repeated, of the wrong type or to another input is refused, and changes nothing.
-- **Replay is strict.** Recovering asks the host for nothing. If the program does anything else than its journal says, it
-  stops with a `divergence` before it writes.
-- **The outcome is stored before it's reported.** A finished run gives it again without running.
-- **One worker at a time.** Of two that add the same record one is refused, and has to recover.
+It's the native journal with [the same guarantees](../blood/journal/README.md#what-it-guarantees). If the program does
+anything else than its journal says, recovering stops with a `divergence` before it writes.
 
 What it can't do is make something outside happen exactly once. A worker can be lost after the airline has booked and
 before the answer is stored. Then `attempts` is more than 0, and the host asks the airline about the `id` before it books
@@ -246,13 +238,13 @@ is the runtime-only module, which interprets.
 In a browser, checking and compiling an input takes about 10 ms longer than the interpreter takes to start on it, so a
 program that does next to nothing answers later, and one that takes longer than that answers sooner.
 
-A small program compiles to 14 KB with gzip, or 20 KB if it forks tasks, and most of that is the runtime. The runtime-only
-module is 408 KB (305 KB with brotli), and a program comes on top. The first call is slower than the ones after it, because
-JavaScript engines start out interpreting too.
+A small program compiles to 14 KB with gzip, or 20 KB if it forks tasks, and most of that is the runtime. The
+[runtime-only module](artifacts.md#running-in-javascript-the-runtime-only-wasm-module) is many times that, and a program
+comes on top. The first call is slower than the ones after it, because JavaScript engines start out interpreting too.
 
 ## How it is tested
 
-`blood/tools/check_js.py` compiles the 1,069 programs in `blood/golden/expected` that have commands, and compares each
+`blood/tools/check_js.py` compiles the programs in `blood/golden/expected` that have commands, and compares each
 event with the recording: answers, requests, messages and places. Then it does the same for every operation of the integer
 types at its limits, for every construct on values of every type, right or wrong, and for 400 made-up programs that grow
 lists other parts of the program hold too. A host can pass a value of the wrong type, and a compiled program has to refuse

@@ -35,7 +35,7 @@ owner's service loop runs one clause at a time, in arrival order, to completion,
 and replies. Provisional result shape (the spec leaves it open): the wrapper
 returns `f`'s value once the owner has finished queued calls, run its cleanup and
 settled, as `f() given implementation` would (conformance case
-`cases/concurrency/actor`). Rules: a
+[`concurrency/actor`](../conformance/extensions/cases/concurrency/actor.telos)). Rules: a
 setup failure is the wrapper's failure and `f` never runs; `f` returning makes the
 owner finish queued calls, then stop; leaving `f` early (failure, `out(...)`,
 cancellation) cancels the owner once the cleanup in `f` is over, and its own cleanup runs; a caller cancelled before
@@ -88,30 +88,19 @@ The built-in constructors `Effect<Wait>.Choose(list)` and
 them, so a `match` that looks into an `Effect<Wait>` request needs a catch-all arm.
 `Effect.perform` of a choice flattens the tree depth-first in list order,
 parks the task on one fresh decision and issues one host request per leaf, all
-with the task's path. The host owns the clock and the message sources (decisions
-1a and 3b): it answers a `Sleep` when the timer fires and a `Receive` with the next
+with the task's path. The host owns the clock and the message sources: it
+answers a `Sleep` when the timer fires and a `Receive` with the next
 message. The first answer settles the decision; its siblings are withdrawn at once
 and a late answer to one is refused, so a losing `Receive`
 consumes nothing. The winner's `Map` transforms then run in the task, innermost
 first; losers' never run. Cancelling the task withdraws every leaf. Tie rule
-(2a, §9.5.2 rule 2): `completeTogether(answers)` delivers answers in one scheduler check, for
+(§9.5.2 rule 2): `completeTogether(answers)` delivers answers in one scheduler check, for
 alternatives the host saw become ready at once; per decision, the delivered leaf
 first in depth-first list order wins whatever order the batch lists them, the
 rest are withdrawn; the batch is checked as a whole first. Answers delivered by
 separate `complete` calls are separate checks: the first delivered wins, which is
-the host's order, not list order. Example
-(`pending/concurrency/selective-waiting`, host checks `receive-wins`,
-`timer-wins`):
-
-```telos
-fn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {
-    let message = Effect<Wait>.Map(incoming, Received)
-    let timeout = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(5)), fn(unit) {
-        TimedOut
-    })
-    Effect<Wait>.Choose([message, timeout])
-}
-```
+the host's order, not list order. [`selective-waiting.telos`](../conformance/extensions/pending/concurrency/selective-waiting.telos)
+is an example (host checks `receive-wins`, `timer-wins`).
 
 Provisional, open: `Receive(String)` stands in for §9.5.1's `Offer<A>(Source<A>)`
 (no typed sources, channels or task-completion offers yet); `Duration` is an `Int`

@@ -67,7 +67,7 @@ dropped handle stays unknown. `name` is the source's name in rendered diagnostic
 | `draw`              | `{diagnostic, sources?: [{name, text}], width?: 80, color?: false, unicode?: true}`                  | `{text}`: the diagnostic as the command [shows it on a terminal](cli.md#errors), at most `width` columns wide (up to 1,000). `color` adds ANSI codes. The diagnostic is one that this protocol wrote: a place without an `origin` is in the first source. The standard library's sources needn't be sent. Only in `telos-compiler.wasm`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `call`              | `{program, entry, args?: [value]}`                                                                   | `{value}`: an entry with no host requirements, run to completion.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `start`             | `{program, entry, args?, capabilities?: [effect], limits?: {maxFrames?, maxScopes?, maxListItems?}}` | `{execution}`: arguments, arity and capabilities are checked; nothing has run yet. With `trace: {values?, skip?: [effect]}` in the request, the run tells what happens in it (see [Tracing](#tracing)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `step`              | `{execution, budget?}`                                                                               | `{status: "done", value}`, `{status: "cancelled"}` (a cancellation's cleanup completed), `{status: "paused"}` (budget spent) or `{status: "suspended", token, task, request: {effect, op, args}}` (the first outstanding request; `task` is the requesting task's path, see below). Any of them may carry `withdrawn: [{token, task, request}]`: requests the runtime withdrew during the step. A step that ends the run with a defect puts them in its `error`, and the `events` of a traced run too. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. A step is an engine-dependent unit and the frame limit bounds the stack, not the recursion depth; see [embedding.md](embedding.md#step-budgets-and-frame-limits-depend-on-the-engine).                                               |
+| `step`              | `{execution, budget?}`                                                                               | `{status: "done", value}`, `{status: "cancelled"}` (a cancellation's cleanup completed), `{status: "paused"}` (budget spent) or `{status: "suspended", token, task, request: {effect, op, args}}` (the first outstanding request; `task` is the requesting task's path, see below). Any of them may carry `withdrawn: [{token, task, request}]`: requests the runtime withdrew during the step. A step that ends the run with a defect puts them in its `error`, and the `events` of a traced run too. `budget` is a number or decimal string, 0 to 2^64-1; absent means unbounded. Stepping a suspended run repeats its suspension. A step is an engine-dependent unit and the frame limit bounds the stack, not the recursion depth; see [embedding.md](embedding.md#step-budgets-and-frame-limits).                                                                    |
 | `pending`           | `{execution}`                                                                                        | `{suspension: null \| {status: "suspended", token, task, request}}`: the first outstanding request.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `outstanding`       | `{execution}`                                                                                        | `{requests: [{token, task, request}]}`: every request the run waits on, in issue order.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `complete`          | `{execution, token, answer: value}`                                                                  | `{withdrawn?}`: the answer is checked against the operation's declared answer type first; a refused answer leaves the request outstanding on the same token. Answering one alternative of a `Wait` (§9.5) withdraws the others, listed in `withdrawn`. Then `step` again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -124,12 +124,13 @@ module built before tracing ignores `trace` and tells nothing.
 | `Range` (spec §2.3.7)                           | `{"t":"range","first":"-5","last":"3"}`: the inclusive bounds as decimal strings, like `int` (`-?[0-9]+`); a bound that is missing, not a string or not digits is refused       |
 | `List<T>` (provisional, P6)                     | `{"t":"list","items":[...]}`                                                                                                                                                    |
 | tuple                                           | `{"t":"tuple","items":[...]}`                                                                                                                                                   |
+| a record                                        | `{"t":"record","fields":{"age":...}}`, its fields by name                                                                                                                       |
 | `Ok`/`Err`, `Some`/`None`, an `error` value     | `{"t":"variant","family":"Result" \| "Option" \| "error","tag":"Ok","fields":[...]}`                                                                                            |
 | a sum type's or machine's constructor           | `{"t":"variant","named":"Door","tag":"Open","fields":[...]}`                                                                                                                    |
 | a function, handler or other runtime-only value | `{"t":"opaque","text":"<closure>"}`: out only, refused going in                                                                                                                 |
 
 The JS adapter maps these to JavaScript values: `bigint`, `string`, `boolean`,
-`UNIT`, `Tuple`, `Variant`, and `Opaque` for the last row.
+`UNIT`, `Tuple`, `RecordValue`, `Variant`, and `Opaque` for the last row.
 A `Float` is a JS `number`, a `List` a (frozen) JS array and a `Range` a
 `RangeValue` with `bigint` bounds `first` and `last` (`new RangeValue(-5n, 3n)`;
 any other bound type throws a host `TelosError`). An
@@ -142,13 +143,13 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`, 
 ```json
 {"error": {
   "kind": "syntax" | "check" | "runtime" | "host",
-  "reason": "syntax" | "rejected" | "incomplete" | "runtime" | "failed" | "unsupported" | "module" | "host",
+  "reason": "syntax" | "rejected" | "incomplete" | "runtime" | "failed" | "unsupported" | "module" | "artifact" | "host",
   "limitation": false,
   "code": "type-mismatch",
   "message": "...",
   "loc": {"line": 1, "col": 5},
   "origin": "src/util/lib.telos",
-  "diagnostics": [{"phase", "severity", "code", "message", "span"?, "line"?, "col"?, "range"?, "rendered"?, "origin"?}]
+  "diagnostics": [{"phase", "severity", "code", "message", "span"?, "line"?, "col"?, "range"?, "origin"?, "related"?, "help"?, "rendered"?}]
 }}
 ```
 
@@ -159,6 +160,8 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`, 
   `span` is UTF-8 byte offsets and `range` UTF-16 offsets into the source.
 - In a module graph, `origin` names the module (as its loader gave it) that `loc`
   and a diagnostic's span are in; `rendered` starts with it.
+- `related` lists other places, each a `message` and where it is, and `help` has a `message` and
+  maybe an `edit`. `draw` shows both.
 - Codes of the protocol itself: `malformed-request` and `unknown-handle`. Host
   contract refusals (missing capability, wrong argument type, refused answer, spent
   token) are `host-call`.
@@ -179,16 +182,11 @@ The adapter's `formatValue` writes values as the runtime does (`3.0`, `[1, 2]`, 
 
 ## Limitations
 
-- **Answer checks are shallow** for composite declared types: an operation declared
-  `-> Result<Int, BankError>` accepts any value, an `Option` included. Primitives,
-  tuple arity and opaque values are checked. The protocol transcript covers this case.
 - **Nesting**: a request nested deeper than 1000 JSON levels (about 490 nested
   Telos values) is refused as malformed. Responses are not bounded, but the JS
   adapter decodes values recursively, so an extremely deep result value can overflow
   the JS stack.
-- **One thread per instance.** Instantiate one module per worker; programs and
-  executions do not move between instances.
-- **A trap loses the instance** with every program and execution in it.
+- **One thread per instance.** Instantiate one module per worker.
 - **Memory is freed by `dispose()`** (or `using`). The adapter also registers
   programs and executions with a `FinalizationRegistry`, which is best-effort.
 - Handles are `u32`; an instance that loads more than 2^32 programs overflows.

@@ -348,12 +348,14 @@ The rule covers tagged unions, `Option<T>`, `Result<T, E>` and request types (§
 
 **Contextual selection.** In an expression or pattern, `.Case` selects the visible constructor of the expected family. Resolve aliases, type arguments and included alternatives just as for qualified selection. Never search lexical bindings or available operations by case name. A direct call can supply the expected family through a declared requirement. For example, given `click<M>(message: M) requires View<M>` inside a function declaring `requires View<Msg>`, `click(.Save)` expects a `Msg`. This also applies to constructor callbacks and closure results, including the payload of an optional result. The family must be unambiguous before considering the case name. A local installation of that effect, a partial call or competing families prevent this inference. The hint does not select an implementation or bypass ordinary type checking. Without a known family, write the qualifier. Existing bare names retain their meaning.
 
-```text
+```telos
 type Size = Small | Medium
 type Weight = Medium | Bold
 type Action = Resize(Size) | Reset
 
-fn start() -> Action { .Resize(.Medium) }
+fn start() -> Action {
+    .Resize(.Medium)
+}
 fn small(action: Action) -> Bool {
     match action {
         .Resize(size) => size == .Small

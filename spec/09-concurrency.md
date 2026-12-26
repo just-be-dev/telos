@@ -261,9 +261,7 @@ coordinate<A>(register: fn(Decision<A>) -> Unit requires Coordination)
 
 A rendezvous needs one transition containing **both** settlements and the value transfer. A second independent settlement could lose to a timeout after the first succeeds. An actor call instead needs separate acceptance and reply transitions (§9.4). Cancellation can withdraw a queued call or abandon a reply after acceptance. It cannot retract the accepted work.
 
-**Experiment.** The companion `coordinate.py` uses Python generators, immutable queue snapshots and staged writes. It exercises rendezvous, bounded buffers, nested choice, mapping, task observation, a serialized counter service and failure before publication. Its schedule check covers 2,880 orders and priority combinations for two submissions, two alarm signals and two cancellations. An alarm already fired when its caller submits competes in list order with any waiting partner. An alarm that settles an already parked decision prevents subsequent pairing.
-
-**Open.** Bound the cost of large choices, waiter cleanup and fan-out without exposing a half-published transition. The model assumes successful memory allocation and uses logical notification signals. It does not establish production memory safety, full task supervision, parallel correctness or safe user-defined registration. The representation of sources remains internal.
+**Open.** Bound the cost of large choices, waiter cleanup and fan-out without exposing a half-published transition. The representation of sources remains internal.
 
 ### 9.6 Delegated tasks
 

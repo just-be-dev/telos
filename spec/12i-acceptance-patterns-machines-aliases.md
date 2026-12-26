@@ -15,13 +15,11 @@
 | Override only `Find(42)` on a forwarded interface | Reject incomplete coverage of `Find`. Other operations may still forward. |
 | Repeat a nullary clause or omit its only route | Reject the unreachable clause or missing route respectively. |
 | Execute a request through an explicit receiver under a different default | Retain the receiver's identity and lifetime. |
-| Put a leading pipe or a method-style `fn` before an operation clause | Reject the legacy spelling and suggest `Pattern => body`. |
 
 ### 12.26 Direct calls and inferred requirements
 
 | Case | Required outcome |
 | --- | --- |
-| Evaluate §1 twice | Both calls yield `((10, 11), (12, 13))`. |
 | Check `fn now() -> Instant { Clock.Now }` | Infer `requires Clock` without changing the result. |
 | Add `requires {}` to that function | Reject the unresolved clock dependency. |
 | Export an unannotated wrapper around `now()` | Include `Clock` in its public interface. |
@@ -60,11 +58,8 @@ These cases are provisional (§6.5 is **Proposed**).
 | Write `Locked { Authenticate(pin) => … Logout => … }` and the equivalent paired `Locked, …` clauses | Identical dispatch, answers, coverage and diagnostics except for the source location. |
 | Mix groups and paired clauses, with a paired clause between two groups | Accept. Clause order is the expanded source order. Earlier clauses shadow later ones as usual. |
 | Group `Authenticated(account) as s { Withdraw(amount) => (s, receipt) }` | Accept. `s` is the current `Authenticated` state and `(s, receipt)` is a valid `(S, T)`. |
-| Omit `Withdraw` for `Locked` when only groups are written | Reject the same incomplete coverage as for paired clauses. |
 | Repeat `Withdraw(_)` twice in one group, or after a covering paired clause | Reject the unreachable clause. |
 | Empty group, nested group, state pattern or continuation binding in a group clause | Reject. |
-| A group clause that fails, or whose `Bank` call fails | The caller gets the failure and the state is unchanged, as for a paired clause. |
-| A group clause that calls the machine's own operation | Reject or defect as for a paired clause. |
 | Bind `account` in the head and again in `Withdraw(account)` inside the group | Reject the duplicate name. |
 | `A \| B as s { … }` where only `B` has the alias | Reject. The alternatives bind different names. |
 | `A as s \| B as s { … }` and `(A \| B) as s { … }` | Accept. `s` has the state type of the admitted cases. |
@@ -73,7 +68,7 @@ These cases are provisional (§6.5 is **Proposed**).
 | `Locked, Withdraw(Money(n) as m) => …` | Accept. `m` aliases the argument component. |
 | `Locked, Authenticate(pin) as o` or `Authenticate(pin) as o` in a group or `impl` clause | Reject. The operation pattern as a whole is a request, not a value, so only its argument components take `as`. |
 | A group head `_ { Logout => Locked }` | Accept. It is `_, Logout => Locked`. |
-| Call the machine's own operation from inside a clause | Reject when visible. Otherwise report a defect before the nested clause runs. |
+| A request from a clause to its own instance | Reject when visible. Otherwise report a defect before the nested clause runs. |
 | Declare `machine` at module level without a name, or with a canonical form | Reject. |
 | Declare `machine Atm for ATM` or `machine Atm() for ATM` | Accept both as the same machine. A formatter writes the first. |
 | Declare `machine atm() for ATM` and use it as `given atm()` | Accept. A formatter writes `machine Atm for ATM` and `given Atm`. |

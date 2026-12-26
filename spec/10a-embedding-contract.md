@@ -23,11 +23,11 @@ The host supplies access to files, networking, time and other external operation
 
 **Proposed.** Integers cross the boundary exactly. A host value for a fixed-width type (§2.3.9) must be an integer within its range. Otherwise it is a malformed payload, refused before any script code runs with it, and the report names the position, the type and the value. A binding maps each integer type to a host type that holds all its values:
 
-| Telos | Rust | JavaScript |
-| --- | --- | --- |
-| `Int8` to `Int32`, `UInt8` to `UInt32` | `i8` to `i32`, `u8` to `u32` | `number` |
-| `Int64`, `UInt64` | `i64`, `u64` | `bigint` |
-| `Int` | An unbounded integer type | `bigint` |
+| Telos | JavaScript |
+| --- | --- |
+| `Int8` to `Int32`, `UInt8` to `UInt32` | `number` |
+| `Int64`, `UInt64` | `bigint` |
+| `Int` | `bigint` |
 
 **Proposed: tracing belongs to the host.** A host can ask to be told of a run: the start and the end of each effect operation, whichever handler answers it, and of each forked task, with the operation or task each is part of. A program is not written for it, and its requirements, results and requests are the same whether it is traced or not.
 

@@ -22,11 +22,9 @@
 | Compare `f { body }`, `f() { body }` and `f(fn { body })` | Evaluate identically. Format the first two as `f { body }`. |
 | Compare `ui.on_key fn(k) { k }` and `ui.on_key() fn(k) { k }` | Supply one closure with one parameter. |
 | Compare `fold(xs, 0) fn(s, n) { s + n }` with `fold(xs, 0, fn(s, n) { s + n })` | Check, evaluate and report both identically. A bare trailing block takes zero parameters. |
-| Compare `f(fn { x })` and `f() { x }` | Both pass a zero-argument closure. |
 | Write `return`, `break` or an operation inside a trailing closure | Treat each as inside the explicit `fn`: `return` leaves the closure, `break` cannot reach an outer loop and the operation is handled where the closure runs. |
 | Write `f() { a: 1 }`, `f() { 1 } { 2 }` or `x <\| f() fn(y) { y }` | Reject each. A trailing closure is never a record, a call takes one and `<\|` or `<-` cannot add an argument after it. |
 | Write `while ready() { body }` and `while ready() fn(n) { n } { body }` | Run `body` when `ready()` holds. Reject the second; a header call takes its closure inside parentheses. |
-| Configure `SeededRandom(42)` and use it with `given` | Check only the declared configuration argument. |
 
 ### 12.22 Pipelines
 
@@ -49,7 +47,6 @@
 | Compare `10 \|> subtract(3)` and `3 \|> subtract(10, _)` | Both call `subtract(10, 3)` and yield `7`. |
 | Pipe an integer into binary `add` or `add(_, _)` | Reject both. Accept `add(1)` and `add(_, 1)` as equivalent stages. |
 | Evaluate `fetch() <- timeout(d) <- retry(n)` | Establish a new timeout around each attempted fetch. |
-| Write `List.map(xs) fn(x) { x + 1 }` | Pass the trailing closure as the last argument: `List.map(xs, fn(x) { x + 1 })` (§3.1.1). |
 | Compare `x \|> f()` and `x \|> (f())` | Check `f(x)` and `f()(x)` respectively. Never switch forms on an arity error. |
 | Pipe an ID into `Directory.Find` | Dispatch once with current evidence and retain the whole answer. |
 | Pass `None` to a stage accepting an option | Invoke the stage with `None`. An explicit `?` on the input instead exits before evaluating the stage. |

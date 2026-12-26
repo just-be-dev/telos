@@ -1,17 +1,12 @@
 // Lightweight consistency check for spec/ (no dependencies).
 //
-//   node scripts/check-spec.js                  structural checks only
-//   node scripts/check-spec.js --source FILE    also require that the chapters,
-//                                               with navigation stripped and
-//                                               joined in filename order, equal
-//                                               FILE byte for byte
+//   node scripts/check-spec.js
 //
-// Structural checks: navigation blocks match filename order, fences balance,
-// top-level sections run 1..N in order, heading anchors are unique per file,
+// Navigation blocks match filename order, fences balance, top-level sections run 1..N
+// in order, heading anchors are unique per file,
 // every relative link (file, and #anchor inside spec/) resolves, and spec/README.md
 // links every chapter file and every `##`/`###` heading.
 
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +16,6 @@ const errors = [];
 const fail = (msg) => errors.push(msg);
 
 const NAV = /<!-- spec-nav:start -->\n([^\n]*)\n<!-- spec-nav:end -->\n/;
-const sha256 = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 
 const chapters = readdirSync(specDir)
   .filter((f) => /^\d\d[a-z]?-.*\.md$/.test(f))
@@ -65,7 +59,6 @@ const anchorsOf = (headings) => new Set(headings.map((h) => h.slug));
 
 const anchors = new Map([["README.md", anchorsOf(headingsIn("README.md", readme))]]); // file -> Set(anchor)
 const headingsByFile = new Map(); // file -> [{level, text}]
-let rebuilt = "";
 const sectionNumbers = [];
 
 chapters.forEach((file, i) => {
@@ -81,7 +74,6 @@ chapters.forEach((file, i) => {
   const tail = `\n<!-- spec-nav:start -->\n${nav}\n<!-- spec-nav:end -->\n`;
   if (!text.endsWith(tail)) fail(`${file}: footer navigation missing or wrong`);
   else text = text.slice(0, -tail.length);
-  rebuilt += text;
 
   const hs = headingsIn(file, text);
   for (const h of hs) {
@@ -129,21 +121,6 @@ for (const [file, hs] of headingsByFile) {
     if (h.level !== 2 && h.level !== 3) continue;
     const link = `[${h.text}](${file}#${h.slug})`;
     if (!readme.includes(link)) fail(`README.md: no index entry for ${file} "${h.text}"`);
-  }
-}
-
-// optional comparison with the original source
-const srcIdx = process.argv.indexOf("--source");
-if (srcIdx !== -1) {
-  const source = readFileSync(process.argv[srcIdx + 1], "utf8");
-  if (source !== rebuilt) {
-    const a = source.split("\n");
-    const b = rebuilt.split("\n");
-    let k = 0;
-    while (k < a.length && a[k] === b[k]) k++;
-    fail(`reconstruction differs from source at line ${k + 1}`);
-  } else {
-    console.log(`reconstruction equals source (sha256 ${sha256(source)})`);
   }
 }
 

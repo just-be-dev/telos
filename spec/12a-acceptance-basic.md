@@ -4,7 +4,7 @@
 
 ## 12. Acceptance examples
 
-These are expected outcomes for a future implementation. Cases involving proposed rules are provisional.
+These are expected outcomes. Cases involving proposed rules are provisional.
 
 | Case | Expected outcome |
 | --- | --- |

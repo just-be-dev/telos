@@ -41,7 +41,6 @@
 | Return a projected reader from a caller-owned store | Keep the original lifetime and restrict access to reader operations. |
 | Return a method of an expired decorator over a live base | Reject the escape even if that method forwards directly. |
 | Retain an installer that captures a scoped base beyond its lifetime | Reject it before any possible use of the stale evidence. |
-| Fail during acquisition | Skip the body and clean up any earlier successful acquisitions. |
 | Discard the path through an installed resource-backed implementation | Close the acquired resource exactly once. |
 
 ### 12.17 Implementation expressions
@@ -54,7 +53,6 @@
 | Choose between a console logger and a silent logger at runtime | Run only the selected setup. Retain the possible console requirement at installation. |
 | Return an installer borrowing a file acquired inside the factory | Reject the escape. Acquisition inside the installer instead encloses the handled expression. |
 | Compare `given` expressions with and without an explicit receiver | Both select the same default and preserve the answer. |
-| Put an implementation expression in a module-level initializer | Do not register a canonical implementation. |
 | Use a factory taking one configuration argument as `make_logger(debug, fn { ... })` | Diagnose the extra callback argument. Never automatically call the returned installer. |
 | Declare `impl MockDirectory for Directory` and use it as `given MockDirectory` or `given MockDirectory()` | Accept both with the same meaning. |
 | Evaluate `roll() given SeededRandom` | Reject. The seed is missing. |

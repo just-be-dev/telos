@@ -190,7 +190,7 @@ machine Atm for ATM {
 }
 ```
 
-This is the same machine as the one above, except that `Authenticate(_) => s` returns the matched state. It expands to the paired clauses `Locked, Authenticate(pin)`, `Locked, Withdraw(_)`, `Authenticated(account) as s, Withdraw(amount)`, `Authenticated(account) as s, Authenticate(_)` and `_, Logout`, in that order, and so has the same coverage and answers.
+This is the same machine as the paired one below, except that `Authenticate(_) => s` returns the matched state. It expands to the paired clauses `Locked, Authenticate(pin)`, `Locked, Withdraw(_)`, `Authenticated(account) as s, Withdraw(amount)`, `Authenticated(account) as s, Authenticate(_)` and `_, Logout`, in that order, and so has the same coverage and answers.
 
 **Syntax check.** A clause or group begins at the start of a line after `initial` and each previous item. `initial` takes one expression, which ends at the end of its line unless the line continues by §3.2.2 or is incomplete. So in `initial Locked` followed by `Locked {`, the first `Locked` is the whole initial value. After the state patterns, the next token chooses the form: `,` starts a paired clause, `{` starts a group, and `as` continues the last state pattern. A constructor or tuple pattern takes `(…)` and never `{`, so `Locked {` is not read as a constructor with a body. The `as` of a state pattern is not the `as` after a `given` operand: the latter appears only in an expression, and the head begins a new line. `Authenticated(account) as s {` is therefore unambiguous after `initial`, after a paired clause and after another group.
 
