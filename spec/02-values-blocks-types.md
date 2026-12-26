@@ -485,7 +485,7 @@ match event {
 
 **Precedence.** `..` binds looser than `+`, `-`, `*`, `/` and `%` and tighter than the comparisons, `==`, `!=`, `&&` and `||`. It does not associate: `a..b..c` is a syntax error. `0..n - 1` is `0..(n - 1)`, and `0..n - 1 == r` is `(0..(n - 1)) == r`. A prefix minus binds tighter still, so `-3..-1` runs from `-3` to `-1`.
 
-**Iteration.** `for x in a..b` binds `x` to each `Int` from `a` to `b` in ascending order, one per iteration, and runs no iteration when the range is empty. The range is evaluated once before the first iteration. Advancing the loop computes the next integer from the previous one. It holds no list. `break` and `continue` behave as in a list loop (§2.2). `for` accepts a `List<T>`, a `Range` or a traversal view (§2.3.8) and rejects any other operand.
+**Iteration.** `for x in a..b` binds `x` to each `Int` from `a` to `b` in ascending order, one per iteration, and runs no iteration when the range is empty. The range is evaluated once before the first iteration. Advancing the loop computes the next integer from the previous one. It holds no list. `break` and `continue` behave as in a list loop (§2.2). `for` accepts any source with `Iterate` evidence (§2.2) and rejects any other operand.
 
 **Values.** A range is an ordinary immutable value. It can be bound, passed, returned and stored. Two ranges are equal under `==` when their bounds are equal, so `1..0 == 2..0` is `false` although both are empty. A range renders as `a..b` and crosses the host boundary as its two bounds (§10.1).
 

@@ -143,7 +143,7 @@ scenarios), and `host_checks` with `program`, `scenario`, `spec`, `expect`,
 `OpenFile` installation (`file.ReadLine`, `file.ReadAll`, `file.Write`). The
 host grants `File` like any capability; the conformance host
 (`blood/conformance/files.blood`) grants one directory and refuses every
-other path. The program installs a named `to_file` instead of §6b's inline
+other path. The program installs a named `ToFile` instead of §6b's inline
 `impl Logger { ... }` expression. Each `HostCheck` in `catalogue()` (`blood/conformance/host.blood`) names the hooks
 its scenarios need
 (`.CleanupRequests`, `.TaskIdentity`, `.ForcedCollection`, ...);
@@ -202,9 +202,7 @@ the portable format cannot express it. The schema comes from
 - A static rejection says *which* check fired only through its `check`
   report; a checker other than `telos-check` may report other codes or
   locations, and then fails those items.
-- Several cases use Proposed syntax (`caused_by`, field update,
-  `Impl<..>` types); `note` says so.
-- `bracket(acquire, release, use)` stands in for the undecided cleanup
-  primitive (P4).
+- Several cases use Proposed syntax (`caused_by`, `Impl<..>` types); `note`
+  says so.
 - Records have no value form in `telos-conformance/1`; record cases return
   fields instead.
