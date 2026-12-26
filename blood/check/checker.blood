@@ -346,6 +346,8 @@ struct Checker {
     /// The `Task.scope` callbacks around the expression being checked, innermost last: the
     /// error rows of the children forked into each (§9.1).
     task_scopes: Vec<Vec<u64>> = []
+    /// Each `scope` of `Task.scope` and `Fork` whose callback gives a value of an abstract type.
+    data_tasks: Set<core.Span>
     /// The functions declared `-> B ..R` (spec §5.8.1): their calls pass the row's completion
     /// projection to the runtime as evidence, so only a direct call can use them.
     full_rows: Vec<str> = []
@@ -468,7 +470,7 @@ fn Checker.new() -> Checker {
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
-        unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), generic: Set.new()
+        unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_tasks: Set.new(), generic: Set.new()
         members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
     }
 }

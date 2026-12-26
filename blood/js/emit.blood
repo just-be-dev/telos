@@ -1021,7 +1021,7 @@ fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
 fn waits(f: u64) -> bool {
     if !rt.is_imm(f, rt.IMM_BUILTIN) { return rt.is_imm(f, rt.IMM_OP) && (f >> 8) & 1 == 0 }
     match (f >> 8) & 63 {
-        rt.B_LIST_EACH | rt.B_LIST_MAP | rt.B_BOUNDARY | rt.B_EFFECT_PERFORM | rt.B_PERFORM | rt.B_BRACKET | rt.B_EXIT | rt.B_TASK_SCOPE | rt.B_TASK_FORK | rt.B_ACTOR => true
+        rt.B_LIST_EACH | rt.B_LIST_MAP | rt.B_BOUNDARY | rt.B_EFFECT_PERFORM | rt.B_PERFORM | rt.B_BRACKET | rt.B_EXIT | rt.B_TASK_SCOPE | rt.B_TASK_FORK | rt.B_DATA_SCOPE | rt.B_DATA_FORK | rt.B_ACTOR => true
         _ => false
     }
 }

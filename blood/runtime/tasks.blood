@@ -175,13 +175,14 @@ fn joined(mut m: Machine, w: Wake, site: u64) fails { Trap } {
     fail trap(mut m, "control", "Joined a task that was cancelled; it has no value (provisional)", site)
 }
 
-/// `Task.scope(f)`.
-fn task_scope(mut m: Machine, f: u64, site: u64) fails { Trap } {
+/// `Task.scope(f)`. With `data` what `f` gives is the value of an `Ok`, whatever it is.
+fn task_scope(mut m: Machine, f: u64, data: bool, site: u64) fails { Trap } {
     ensure_tasks(mut m)?
     let scope = open_scope(mut m, false)?
     let i = push(mut m, F_TASK_SCOPE, 0, 6)
     m.heap[i] = raw(scope)
     for j in 1..6 { m.heap[i + j] = 0 }
+    if data { m.heap[i + 3] = TRUE }
     m.args.clear()
     let closure = is_imm(f, IMM_FN) || is_obj(m, f, O_CLOSURE)
     if closure && arity_of(m, f) == 1 { m.args.push(imm(IMM_BUILTIN, B_TASK_SCOPE_VALUE | (scope_ref(m, scope) << 6))) }
@@ -209,10 +210,11 @@ fn scope_named(mut m: Machine, target: u64, member: str, site: u64) -> u64 fails
     scope
 }
 
-/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's reference + 1).
-fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
+/// `Task.Fork(f)` (`target` 0: the innermost scope) or `tasks.Fork(f)` (the scope's reference + 1). With `data` the task
+/// succeeds with what `f` gives, also if that is an `Err`.
+fn task_fork(mut m: Machine, target: u64, f: u64, data: bool, site: u64) fails { Trap } {
     let scope = scope_named(mut m, target, "Fork", site)?
-    let fiber = forked_fiber(mut m, F_TASK_START, f, 0)
+    let fiber = forked_fiber(mut m, F_TASK_START, f, 0, data)
     let id = fork_into(mut m, scope, move fiber)?
     if m.trace.on { trace_fork(mut m, id, 0) }
     give(mut m, imm(IMM_BUILTIN, B_TASK_HANDLE | (task_ref(m, id) << 6)))
@@ -220,11 +222,11 @@ fn task_fork(mut m: Machine, target: u64, f: u64, site: u64) fails { Trap } {
 
 /// The registers of a new task: a base under a start frame of `kind`, in the handler context
 /// of the fork site (§9 rule 2) and without its prompts.
-fn forked_fiber(mut m: Machine, kind: u64, a: u64, b: u64) -> Fiber {
+fn forked_fiber(mut m: Machine, kind: u64, a: u64, b: u64, data: bool) -> Fiber {
     let k = m.k
     let depth = m.depth
     m.k = 0
-    push0(mut m, F_TASK_BASE, 0)
+    push1(mut m, F_TASK_BASE, 0, if data { TRUE } else { FALSE })
     if kind == F_TASK_START { push1(mut m, kind, 0, a) } else { push2(mut m, kind, 0, a, b) }
     let fiber = idle_fiber()
     fiber.k = m.k
@@ -251,8 +253,8 @@ fn task_member(mut m: Machine, b: u64, name: u64, site: u64) -> bool fails { Tra
         join_task(mut m, id, site)?
         return true
     }
-    if kind == B_TASK_SCOPE_VALUE && m.syms[name] == "Fork" {
-        give(mut m, imm(IMM_BUILTIN, B_TASK_FORK | ((id + 1) << 6)))
+    if kind == B_TASK_SCOPE_VALUE && (m.syms[name] == "Fork" || m.syms[name] == syntax.DATA_FORK) {
+        give(mut m, imm(IMM_BUILTIN, (if m.syms[name] == "Fork" { B_TASK_FORK } else { B_DATA_FORK }) | ((id + 1) << 6)))
         return true
     }
     if kind == B_TASK_SCOPE_VALUE && m.syms[name] == syntax.DELEGATE {

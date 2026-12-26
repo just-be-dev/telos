@@ -3380,16 +3380,12 @@ pub fn repeat(schedule: Schedule, body) {
 pub fn timeout(limit: Int, body) {
     boundary(fn(exit) {
         Task.scope(fn(tasks) {
-            // In a tuple, because a task that answers with an `Err` has failed.
-            let work = tasks.Fork(fn {
-                (body(), ())
-            })
+            let work = tasks.Fork(body)
             tasks.Fork(fn {
                 Wait.Sleep(seconds(limit))
                 TimedOut(limit)
             })
-            let (answer, _) = work.Join
-            exit(Ok(answer))
+            exit(Ok(work.Join))
         })
     })
 }

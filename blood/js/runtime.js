@@ -1597,13 +1597,17 @@ function defectCause(id) {
 
 // --- functions of the prelude (builtins.blood) -----------------------------------------------------
 
-/** A function that the runtime implements. `id` is the number of a boundary, the slot of an effect, or the task or the scope itself. */
+/**
+ * A function that the runtime implements. `id` is the number of a boundary, the slot of an effect, or the task or the scope
+ * itself. `data`: a `Task.scope` or `Fork` whose callback gives data, also when that is an `Err` (§8.3.3).
+ */
 class Builtin {
-  constructor(what, name, n, id) {
+  constructor(what, name, n, id, data) {
     this.what = what;
     this.name = name;
     this.n = n;
     this.id = id;
+    this.data = data === true;
   }
 }
 const $b = {
@@ -1632,8 +1636,10 @@ const $b = {
   bracket: new Builtin("bracket", "bracket", 3),
   caused_by: new Builtin("caused_by", "caused_by", 2),
   scope: new Builtin("scope", "Task.scope", 1),
+  data_scope: new Builtin("scope", "Task.scope", 1, null, true),
   delegate: new Builtin("delegate", "Task.Delegate", 2, -1),
   fork: new Builtin("fork", "Task.Fork", 1, -1),
+  data_fork: new Builtin("fork", "Task.Fork", 1, -1, true),
   actor: new Builtin("actor", "actor", 2),
   seconds: new Builtin("seconds", "seconds", 1),
 };
@@ -1892,13 +1898,13 @@ function builtin(d, f, args, site, capture) {
       if (!$isInt(a)) throw trap("type-mismatch", `seconds expects an Int, got ${show(a)}`, site);
       return a;
     //#end
-    //#if $b.scope
+    //#if $b.scope | $b.data_scope
     case "scope":
-      return wait(() => taskScope(a, site));
+      return wait(() => taskScope(a, f.data, site));
     //#end
-    //#if $b.fork | Builtin fork
+    //#if $b.fork | $b.data_fork | Builtin fork
     case "fork":
-      return wait(() => taskFork(f.id, a, site));
+      return wait(() => taskFork(f.id, a, f.data, site));
     //#end
     //#if $b.delegate | Builtin delegate
     case "delegate":
@@ -2130,12 +2136,12 @@ function resumeBuiltin(f) {
     //#if kind TASK_BASE
     case TASK_BASE:
       pop();
-      return exitTask(v);
+      return f.data ? endTask(EX_SUCCESS, v) : exitTask(v);
     //#end
     //#if kind TASK_SCOPE
     case TASK_SCOPE:
       pop();
-      return closeTasks(f.scope, f.closing ? f.next : { kind: NX_VALUE, a: v });
+      return closeTasks(f.scope, f.closing ? f.next : { kind: NX_VALUE, a: f.data ? $Ok(v) : v });
     //#end
     //#if kind ACTOR
     case ACTOR:
@@ -3880,10 +3886,10 @@ function joined(w, site) {
   throw trap("control", "Joined a task that was cancelled; it has no value (provisional)", site);
 }
 
-function taskScope(f, site) {
+function taskScope(f, data, site) {
   ensureTasks();
   const scope = openScope(false);
-  push({ kind: TASK_SCOPE, scope, closing: false, next: null });
+  push({ kind: TASK_SCOPE, scope, data, closing: false, next: null });
   call(
     f,
     f instanceof $Fn && f.n === 1 ? [new Builtin("task scope", "task scope", 0, scope)] : [],
@@ -3915,16 +3921,16 @@ function scopeNamed(target, member, site) {
   return target;
 }
 
-/** `Task.Fork(f)`, in the innermost scope if `target` is -1. */
-function taskFork(target, f, site) {
+/** `Task.Fork(f)`, in the innermost scope if `target` is -1. With `data` it succeeds with an `Err` too. */
+function taskFork(target, f, data, site) {
   const scope = scopeNamed(target, "Fork", site);
-  const task = forkInto(scope, forkedFiber({ kind: TASK_START, f }));
+  const task = forkInto(scope, forkedFiber({ kind: TASK_START, f }, data));
   if (M.trace !== null) traceFork(task, null);
   give(new Builtin("task", "task", 0, task));
 }
 /** What a new task starts with: a base under the frame `start`, in the handler context of the fork. */
-function forkedFiber(start) {
-  start.b = { kind: TASK_BASE, b: null };
+function forkedFiber(start, data) {
+  start.b = { kind: TASK_BASE, b: null, data };
   return {
     k: start,
     depth: 2,
@@ -3941,7 +3947,8 @@ function forkedFiber(start) {
 /** `v.name` of a task handle or a scope. */
 function taskMember(v, name, site) {
   if (v.what === "task" && name === "Join") return wait(() => joinTask(v.id, site));
-  if (v.what === "task scope" && name === "Fork") return new Builtin("fork", "Task.Fork", 1, v.id);
+  if (v.what === "task scope" && (name === "Fork" || name === "#Fork"))
+    return new Builtin("fork", "Task.Fork", 1, v.id, name === "#Fork");
   //#if $delegateMember
   if (v.what === "task scope" && name === "#Delegate")
     return new Builtin("delegate", "Task.Delegate", 2, v.id);
@@ -3968,7 +3975,7 @@ function closeTasks(scope, next) {
   const task = currentTask();
   const failures = closeScope(scope);
   if (failures === null) {
-    push({ kind: TASK_SCOPE, scope, closing: true, next });
+    push({ kind: TASK_SCOPE, scope, data: false, closing: true, next });
     return parkRegisters(task);
   }
   // The first failure of a child is the scope's result; the others are secondary causes.
@@ -4090,7 +4097,7 @@ function startActor(config, f, site) {
   const task = currentTask();
   const scope = openScope(true);
   const service = { calls: openMailbox(), stop: openMailbox(), ready: openMailbox() };
-  const owner = forkInto(scope, forkedFiber({ kind: ACTOR_START, config, service }));
+  const owner = forkInto(scope, forkedFiber({ kind: ACTOR_START, config, service }, false));
   if (M.trace !== null) traceFork(owner, def);
   // Wait for the owner's ready signal, or its exit if setup fails.
   const t = coordinate();

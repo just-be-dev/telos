@@ -704,6 +704,91 @@ bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
 === conformance/cases/failures/catch-block.telos
 check: rejected
 :4:12: error[syntax]: catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line
+=== conformance/cases/failures/generic-task-results.telos
+parse c6c16aaa2321 c8130ee5ea13
+check: verified
+  after: fn(Int, fn() -> 'a) -> Result<'a, Late>
+  after_a_failure: fn(Int, Int) -> Result<Result<Int, Late>, Late>
+  beside: fn(fn() -> 'a) -> Result<Int, Never>
+  child: fn(fn() -> 'a) -> Result<'a, Late>
+  covered: fn(Int) -> Int
+  direct: fn(fn() -> 'a) -> Result<'a, Never>
+  in_child: fn(Int) -> Result<Int, Never>
+  in_joined_child: fn(Int) -> Result<Result<Int, Late>, Never>
+  in_scope: fn(Int) -> Result<Result<Int, Late>, Never>
+  in_scope_directly: fn(Int) -> Result<Result<Int, Late>, Never>
+  in_scope_inferred: fn(Int) -> Result<Result<Int, Late>, Never>
+  inferred: fn(fn() -> 'a) -> Result<'a, Never>
+  joined: fn(fn() -> 'a) -> Result<'a, Never>
+  late: fn(Int) -> Result<Int, Late>
+  with_a_failed_child: fn(Int) -> Result<Result<Int, Late>, Late>
+  wrap: fn(fn() -> 'a) -> Result<'a, Never>
+  written_out: fn(Int) -> Result<Int, Late>
+signatures 02c21c3014ed
+format same
+artifact v5 3328 e0b49cd00897
+contract 2a23b75624cd
+bindings d6237330413f 3829191d154e 5a96cae08d09
+> {"call":"after_a_failure","args":[{"int":"3"},{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"after_a_failure","args":[{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"after_a_failure","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"ok":{"int":"12"}}} Ok(Ok(12))
+> {"call":"covered","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"covered","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"covered","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"in_child","args":[{"int":"3"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"in_child","args":[{"int":"0"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"in_child","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"in_joined_child","args":[{"int":"3"}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"in_joined_child","args":[{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_joined_child","args":[{"int":"1"}]}
+< {"ok":{"ok":{"int":"1"}}} Ok(Ok(1))
+> {"call":"in_scope","args":[{"int":"3"}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"in_scope","args":[{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_scope","args":[{"int":"1"}]}
+< {"ok":{"ok":{"int":"1"}}} Ok(Ok(1))
+> {"call":"in_scope_directly","args":[{"int":"3"}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"in_scope_directly","args":[{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_scope_directly","args":[{"int":"1"}]}
+< {"ok":{"ok":{"int":"1"}}} Ok(Ok(1))
+> {"call":"in_scope_inferred","args":[{"int":"3"}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"in_scope_inferred","args":[{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_scope_inferred","args":[{"int":"1"}]}
+< {"ok":{"ok":{"int":"1"}}} Ok(Ok(1))
+> {"call":"late","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"late","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"late","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"with_a_failed_child","args":[{"int":"3"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"with_a_failed_child","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"with_a_failed_child","args":[{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"written_out","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"written_out","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"written_out","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
 === conformance/cases/failures/runtime-defects.telos
 parse c10ff61a7adc 149e95a5727d
 check: rejected
@@ -1537,7 +1622,7 @@ check: verified
   wrong: fn() -> Result<Int, Wrong>
 signatures e3360224dd9c
 format same
-artifact v5 6424 47f86c8e6d48
+artifact v5 6429 e64f96766cba
 contract b523605e78d8
 bindings c1f9fe91f1f8 2685d48ef896 0151554f17bb
 > {"call":"actor_in_child","args":[]}
