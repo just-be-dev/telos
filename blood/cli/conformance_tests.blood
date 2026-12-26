@@ -128,7 +128,7 @@ test "the extension corpus runs by feature" {
         let e = telos("--quiet ${std.text.join(["--feature $f" for f in x.features()], " ")}")
         assert e.status == PASSED
         assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
-        assert e.out.contains("\npending programs (not cases; never pass): 12 (12 host-protocol, 0 spec-decision)\n")
+        assert e.out.contains("\npending programs (not cases; never pass): 12\n")
         assert e.out.contains("\n268 cases\n") && e.out.ends_with("\nPASS\n")
 
         let negative = telos("--feature control-transfers --negative")
@@ -147,7 +147,7 @@ test "the extension corpus runs by feature" {
 test "a strict extension run fails while a program is pending" {
     provide { std.sys.MemFs } {
         // One pending program, that the catalogue does not know.
-        write("e/index.json", r#"{"format":"telos-conformance-index/1","readme":{"rev":"r","path":"p","section":"s"},"provisional":{},"bullets":[{"id":"f","readme":"","spec":[],"positive":[],"negative":[],"pending":[{"id":"ownership/unchecked","needs":"host-protocol","gap":"No host checks."}]}]}"#)?
+        write("e/index.json", r#"{"format":"telos-conformance-index/1","readme":{"rev":"r","path":"p","section":"s"},"provisional":{},"bullets":[{"id":"f","readme":"","spec":[],"positive":[],"negative":[],"pending":[{"id":"ownership/unchecked","gap":"No host checks."}]}]}"#)?
         write("e/pending/ownership/unchecked.telos", "fn main() { 1 }\n")?
         std.sys.Fs.make_dir_all("e/cases")?
         assert telos("--extensions --cases e").status == PASSED
@@ -156,7 +156,7 @@ test "a strict extension run fails while a program is pending" {
         let json = telos("--strict --json --extensions --cases e")
         assert json.status == FAILED
         let v = conformance.parse_json(json.out)?
-        assert v == conformance.parse_json(r#"{"format":"telos-conformance-extensions-report/1","verdict":"fail","cases":[],"pending_programs":[{"id":"ownership/unchecked","feature":"f","needs":"host-protocol","gap":"No host checks.","host_checked":false,"state":"pending"}],"host_checks":[]}"#)?
+        assert v == conformance.parse_json(r#"{"format":"telos-conformance-extensions-report/1","verdict":"fail","cases":[],"pending_programs":[{"id":"ownership/unchecked","feature":"f","gap":"No host checks.","host_checked":false,"state":"pending"}],"host_checks":[]}"#)?
         write("e/pending/other.telos", "")?
         assert telos("--list-features --cases e") == Ended { status: UNUSABLE, err: "malformed corpus: index: other is not listed under any feature\n" }
     }
@@ -172,7 +172,6 @@ test "the whole extension corpus passes strictly, its host scenarios on the jour
 
 /// A host whose scenarios all pass, but `D4`.
 layer AllButD4: conformance.HostChecks {
-    fn supports(hook: conformance.Hook) -> bool { true }
     fn run(input: conformance.ScenarioInput) -> conformance.Observed { if input.scenario.id == "D4" { conformance.Observed.fail_with("no") } else { conformance.Observed.pass("yes") } }
 }
 
@@ -247,18 +246,6 @@ test "spec mode leaves no failure, and the rejected runs' loads are judged" {
             if !(d.to is .Rejected) || d.tier == conformance.Tier.Legacy { continue }
             let .Some(i) = find(all, d.case, .Load) else { return std.test.fail_msg(d.case) }
             assert i.verdict == conformance.Verdict.Pass
-        }
-    }
-}
-
-test "a planned case that passes has to move to the extensions" {
-    // Only a positive case can tell: a rejection passes as long as the program uses something unknown.
-    provide { std.sys.Host } {
-        let planned = conformance.Extensions.open(conformance.beside_cases("planned"))?
-        for c in conformance.load(planned.cases_dir(), [])? {
-            if c.case.load != conformance.LoadOutcome.Ok { continue }
-            let r = conformance.run_case(c, conformance.Settings { load_locations: .UnpinnedWhenNull })
-            if !r.items.any({ i => i.verdict != conformance.Verdict.Pass }) { std.test.fail_msg("${c.id} passes: see conformance/planned/README.md") }
         }
     }
 }

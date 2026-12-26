@@ -10,7 +10,6 @@ conformance/
   case.schema.json      JSON Schema (2020-12) of a case, generated
   cases/<area>/<name>.telos
   cases/<area>/<name>.json
-  planned/              specified, not implemented yet (planned/README.md); not run by `check`
   run.ts                structural check and schema generator (Node, Effect)
   runner/               format schema and case loading
 ```

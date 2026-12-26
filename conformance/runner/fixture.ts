@@ -20,8 +20,7 @@ export const IntText = Schema.String.check(Schema.isPattern(/^-?(0|[1-9][0-9]*)$
  * `1e-7`, `2.5E+300`). The text denotes the nearest binary64 value (ties to
  * even, as `Number(text)` and Rust's `str::parse::<f64>` read it), which must
  * be finite. Two float texts are equal when they denote the same value, `-0.0`
- * and `0.0` being different values (see `floatEquals`). Provisional:
- * P9 (Float is a finite binary64).
+ * and `0.0` being different values. Provisional: P9 (Float is a finite binary64).
  */
 export const FloatText = Schema.String.check(
   Schema.isPattern(/^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/),
@@ -29,9 +28,6 @@ export const FloatText = Schema.String.check(
     expected: "a finite binary64 value",
   }),
 );
-
-/** Whether two float texts denote the same binary64 value (`-0` differs from `0`). */
-export const floatEquals = (a: string, b: string): boolean => Object.is(Number(a), Number(b));
 
 /**
  * A Telos value. Externally tagged, one key per object (serde's default enum
@@ -88,10 +84,8 @@ export const Value: Schema.Codec<Value> = Schema.Union([
 export const Loc = Schema.Struct({ line: Schema.Int, col: Schema.Int }).annotate({
   identifier: "Loc",
 });
-export interface Loc extends Schema.Schema.Type<typeof Loc> {}
 
 export const FailureKind = Schema.Literals(["syntax", "runtime", "host"]);
-export type FailureKind = typeof FailureKind.Type;
 
 export const Failure = Schema.Struct({
   kind: FailureKind,
@@ -99,14 +93,12 @@ export const Failure = Schema.Struct({
   /** Informative: the reference wording, without the location suffix. */
   message: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "Failure" });
-export interface Failure extends Schema.Schema.Type<typeof Failure> {}
 
 export const Request = Schema.Struct({
   effect: Schema.String,
   op: Schema.String,
   args: Schema.Array(Value),
 }).annotate({ identifier: "Request" });
-export interface Request extends Schema.Schema.Type<typeof Request> {}
 
 export const Outcome = Schema.Union([
   Schema.Struct({
@@ -119,13 +111,11 @@ export const Outcome = Schema.Union([
   /** The script ended while the execution still waits on this request. */
   Schema.Struct({ pending: Request }),
 ]).annotate({ identifier: "Outcome" });
-export type Outcome = typeof Outcome.Type;
 
 export const LoadOutcome = Schema.Union([
   Schema.Literal("ok"),
   Schema.Struct({ failure: Failure }),
 ]).annotate({ identifier: "LoadOutcome" });
-export type LoadOutcome = typeof LoadOutcome.Type;
 
 // --- host scripts ------------------------------------------------------------------
 
@@ -140,12 +130,10 @@ export const Reuse = Schema.Struct({
   expect: Failure,
 });
 export const Exchange = Schema.Union([Resume, Cancel, Reuse]).annotate({ identifier: "Exchange" });
-export type Exchange = typeof Exchange.Type;
 
 // --- cases -------------------------------------------------------------------------
 
 export const Tier = Schema.Literals(["normative", "legacy"]);
-export type Tier = typeof Tier.Type;
 
 /** Classification shared by cases and runs; a run inherits its case's. */
 const classification = {
@@ -170,13 +158,11 @@ export const Run = Schema.Struct({
   expect: Outcome,
   ...classification,
 }).annotate({ identifier: "Run" });
-export interface Run extends Schema.Schema.Type<typeof Run> {}
 
 export const Signature = Schema.Struct({
   params: Schema.Array(Schema.String),
   requirements: Schema.Array(Schema.String),
 }).annotate({ identifier: "Signature" });
-export interface Signature extends Schema.Schema.Type<typeof Signature> {}
 
 export const Diagnostic = Schema.Struct({
   code: Schema.String,
@@ -185,7 +171,6 @@ export const Diagnostic = Schema.Struct({
   /** Informative. */
   message: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "Diagnostic" });
-export interface Diagnostic extends Schema.Schema.Type<typeof Diagnostic> {}
 
 export const CheckExpect = Schema.Struct({
   status: Schema.Literals(["verified", "incomplete", "rejected"]),
@@ -193,7 +178,6 @@ export const CheckExpect = Schema.Struct({
   /** Informative: the reference rendering of top-level types, by name. */
   types: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 }).annotate({ identifier: "CheckExpect" });
-export interface CheckExpect extends Schema.Schema.Type<typeof CheckExpect> {}
 
 /** What an `import` names (spec §11.5): any text but `main`, the entry. */
 const ModulePath = /^(?!main$)[^]+$/;
@@ -210,10 +194,8 @@ export const Case = Schema.Struct({
   modules: Schema.optionalKey(
     Schema.Record(Schema.String.check(Schema.isPattern(ModulePath)), Schema.String),
   ),
+  ...classification,
   tier: Tier,
-  spec: Schema.optionalKey(Schema.Array(Schema.String)),
-  quirk: Schema.optionalKey(Schema.String),
-  note: Schema.optionalKey(Schema.String),
   /** Outcome of loading the source (parse and build declarations). */
   load: LoadOutcome,
   /** Static checker report, when the case covers the checker. */
@@ -223,41 +205,3 @@ export const Case = Schema.Struct({
   runs: Schema.Array(Run),
 }).annotate({ identifier: "Case" });
 export interface Case extends Schema.Schema.Type<typeof Case> {}
-
-// --- drafts (authoring only) -------------------------------------------------------
-
-// A draft is a case whose expectations may be missing; `run.ts --capture`
-// fills them from the reference. Only the inputs are decoded here.
-
-export const DraftExchange = Schema.Union([
-  Schema.Struct({ request: Schema.optionalKey(Request), resume: Value }),
-  Schema.Struct({ request: Schema.optionalKey(Request), cancel: Schema.Literal(true) }),
-  Schema.Struct({
-    reuse: Schema.Literals(["resume", "cancel"]),
-    answer: Schema.optionalKey(Value),
-    expect: Schema.optionalKey(Failure),
-  }),
-]);
-export type DraftExchange = typeof DraftExchange.Type;
-
-export const DraftRun = Schema.Struct({
-  ...Run.fields,
-  args: Schema.optionalKey(Schema.Array(Value)),
-  script: Schema.optionalKey(Schema.Array(DraftExchange)),
-  expect: Schema.optionalKey(Outcome),
-});
-export interface DraftRun extends Schema.Schema.Type<typeof DraftRun> {}
-
-export const DraftCase = Schema.Struct({
-  ...Case.fields,
-  format: Schema.optionalKey(Schema.Literal(FORMAT)),
-  load: Schema.optionalKey(LoadOutcome),
-  /** `true` asks for a checker report. */
-  check: Schema.optionalKey(Schema.Union([Schema.Literal(true), CheckExpect])),
-  /** A list of entry names asks for their signatures. */
-  signatures: Schema.optionalKey(
-    Schema.Union([Schema.Array(Schema.String), Schema.Record(Schema.String, Signature)]),
-  ),
-  runs: Schema.optionalKey(Schema.Array(DraftRun)),
-});
-export interface DraftCase extends Schema.Schema.Type<typeof DraftCase> {}

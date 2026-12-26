@@ -407,20 +407,10 @@ description = "Run conformance/extensions, e.g. `-- --feature control-transfers 
 depends = ["build:conformance"]
 run = "blood/out/telos-conformance --extensions"
 
-[tasks."conformance:planned"]
-description = "Run conformance/planned (specified, not implemented yet); expected to fail, not part of `check`"
-depends = ["build:conformance"]
-run = "blood/out/telos-conformance --cases conformance/planned --extensions"
-
 [tasks."conformance:format"]
-description = "Check conformance/cases against the corpus format without running them (id prefixes filter; --spec, --schema regenerates case.schema.json)"
+description = "Check every case against the corpus format without running it (id prefixes filter; --schema regenerates case.schema.json, then format it)"
 depends = ["deps"]
 run = "node conformance/run.ts"
-
-[tasks."conformance:index"]
-description = "Check the extension corpus structure and index.json (--readme also compares README.md's bullets)"
-depends = ["deps"]
-run = "node conformance/extensions/check.ts"
 
 # --- WebAssembly ------------------------------------------------------------------
 

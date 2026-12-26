@@ -65,11 +65,10 @@ pub fn ExtensionRun.render(r: ExtensionRun, policy: Policy, quiet: bool) -> str 
         let pending = r.selection.pending.count { p => p.0 == b.id }
         if cases + pending > 0 { out.push("  ${left(b.id, 32)} ${right(cases, 3)} cases: ${tally.show()}; $pending pending programs\n") }
     }
-    let on_host = r.selection.pending.count { p => p.1.needs == Need.HostProtocol }
-    out.push("pending programs (not cases; never pass): ${r.selection.pending.len()} ($on_host host-protocol, ${r.selection.pending.len() - on_host} spec-decision)\n")
+    out.push("pending programs (not cases; never pass): ${r.selection.pending.len()}\n")
     if !quiet { for (_, p) in r.selection.pending {
         let checked: str = if check_for(p.id).is_some() { " [host checks: ${program_state(p.id, r.checks).as_str()}]" } else { "" }
-        out.push("  ${left(p.needs.as_str(), 13)} pending/${p.id}: ${p.gap}$checked\n")
+        out.push("  pending/${p.id}: ${p.gap}$checked\n")
     } }
     if !r.checks.is_empty() {
         out.push("host checks (scenarios of pending programs): ${r.hosts(.Pass)} pass, ${r.hosts(.Fail)} fail, ${r.hosts(.Pending)} pending\n")
@@ -124,7 +123,6 @@ impl ToJson for ProgramState {
         let f = Fields.new()
         f.put("id", x.program.id)
         f.put("feature", x.feature)
-        f.put("needs", x.program.needs)
         f.put("gap", x.program.gap)
         f.put("host_checked", x.host_checked)
         f.put("state", x.state)

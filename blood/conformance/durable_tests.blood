@@ -14,7 +14,7 @@ fn pending_text(program: str) -> str needs { std.sys.Fs } fails { CorpusError } 
 /// `program#scenario` run on `source` instead of the corpus file.
 fn scenario_on(program: str, scenario: str, source: str) -> Observed needs { HostChecks, std.sys.Fs } {
     let known = check_for(program) ?? HostCheck { program: program.clone(), scenarios: [] }
-    let s = known.scenarios.find({ s => s.id == scenario }) ?? Scenario { id: scenario.clone(), spec: "", expect: "", needs: [] }
+    let s = known.scenarios.find({ s => s.id == scenario }) ?? Scenario { id: scenario.clone(), spec: "", expect: "" }
     HostChecks.run(ScenarioInput { program: program.clone(), source: source.clone(), scenario: move s, pending_dir: std.path.join(default_extensions_dir(), "pending") })
 }
 

@@ -13,8 +13,7 @@ conformance/extensions/
   cases/<area>/<name>.telos  source
   cases/<area>/<name>.json   telos-conformance/1 expectations
   cases/<area>/<name>/...    the other modules of a module-graph case (`modules`)
-  pending/<area>/<name>.telos  programs whose outcome needs a host protocol or a spec decision
-  check.ts                   structural check (does not run anything)
+  pending/<area>/<name>.telos  programs whose outcome needs a host protocol
 ```
 
 ## Format
@@ -40,21 +39,14 @@ directories with the same types. Extension cases add three conventions:
   program does not parse). A case without one compares only that loading
   fails and its `kind`.
 - **Pending** files are plain Telos with a header comment stating the
-  intended outcome and what is missing. They are not cases: either
+  intended outcome and what is missing. They are not cases, because
   `telos-conformance/1` cannot express the host side (several outstanding
-  requests, runtime cancellation, journals, limit outcomes, exit reports)
-  or the spec has not decided the behaviour (answer contracts). `index.json` tags each one `host-protocol` or
-  `spec-decision`.
+  requests, runtime cancellation, journals, limit outcomes, exit reports).
 
 A load failure stops a program before any run, so every negative case is
 its own small file rather than a run of a positive case.
 
 ## Running
-
-```sh
-mise run conformance:index             # validate structure and index (exit 1 on problems)
-mise run conformance:index --readme    # also compare the bullets with README.md at the index's rev
-```
 
 The [runner](../README.md#the-runner) runs them by feature (the `id` of
 an index entry):
@@ -71,18 +63,19 @@ mise run conformance:extensions --strict --feature numerics    # fail until the 
 With `--extensions` (implied by the other flags here) the runner validates
 `index.json` against every case first (exit 2 when it disagrees), runs the
 selected cases, prints a tally per feature, and lists the selected
-features' pending files with what they need. Pending files never pass as
+features' pending files with what is missing. Pending files never pass as
 cases: under `--strict` a selection that has any fails, like pending
 normative items, unless every host check of the program passes (see Host
 checks). An expected load failure with `loc: null` accepts any location but
 still compares `kind`, so a parse error does not pass for a semantic
 rejection; `--cases DIR` names another extension root.
 
-`check.ts` decodes every case with the `Case` schema (excess keys are
-errors), checks the conventions above, that requests only target granted
-capabilities, that every `.telos` has a JSON or a pending entry, and that
-`index.json` lists every case and pending file exactly once, with
-positive/negative matching the case's `load`. It never executes a case.
+Validation also checks the conventions above, that every `.telos` file belongs to a
+case or a pending entry, and that `index.json` lists every case and pending file
+exactly once, with positive/negative matching the case's `load`.
+
+To try cases for behavior that Telos does not have yet, keep them in a folder of the
+same layout and name it with `--cases DIR --extensions`. Move them here when they pass.
 
 To execute cases, use the runner (`--extensions`, above), or point another
 runner at `cases/` instead of `../cases/`.
@@ -154,10 +147,10 @@ them. `host::validate` checks the catalogue against `index.json`.
 
 `index.json` has one entry per README bullet: the bullet text, its spec
 sections, and the ids of positive cases, negative cases and pending files
-(with `needs` and a one-line `gap`). `provisional` holds the text of the
+(with a one-line `gap`). `provisional` holds the text of the
 decisions the cases cite. Features specified after the README's revision
 follow the bullets as entries marked `added` (the commit that specified
-them), with a summary in place of the bullet text; `--readme` skips them.
+them), with a summary in place of the bullet text.
 
 | feature (`--feature`) | positive | negative | pending |
 |---|---:|---:|---:|

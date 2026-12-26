@@ -7,11 +7,8 @@
 /// folder. A program that never stops asking fails after `MAX_REQUESTS`.
 namespace conformance
 
-/// The host on the journal; it has every hook.
+/// The host on the journal.
 pub layer JournalHost: HostChecks needs { std.sys.Fs, std.sys.Env } {
-    fn supports(hook: Hook) -> bool {
-        match hook { .Journal | .ForcedCollection | .CleanupRequests | .MaskedCancel | .ExitReport | .TaskIdentity | .LimitOutcome | .FileSystem => true }
-    }
     fn run(input: ScenarioInput) -> Observed {
         let done = try scenario_evidence(input)
         match done {

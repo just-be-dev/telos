@@ -9,14 +9,6 @@ fn open_in(dir: str) -> Opened needs { std.sys.Fs } fails { CorpusError } {
     Opened { x, cases }
 }
 
-test "the planned index agrees with the files" {
-    provide { std.sys.Host } {
-        let o = open_in(beside_cases("planned"))?
-        assert o.x.validate(o.cases) == []
-        assert o.x.index.readme.section == "Not implemented"
-    }
-}
-
 test "features select their cases by polarity" {
     provide { std.sys.Host } {
         let x = Extensions.open(default_extensions_dir())?
@@ -42,6 +34,32 @@ test "a mislisted case is reported" {
         let moved = o.x.index.bullets[0].negative.pop()?
         o.x.index.bullets[0].positive.push(moved.clone())
         assert o.x.validate(o.cases) == ["index: $moved is listed positive but expects a load failure"]
+    }
+}
+
+test "a case that breaks a convention is reported, and a program without a case" {
+    provide { std.sys.Host } {
+        let o = open_in(default_extensions_dir())?
+        for c in mut o.cases { if c.id == "modules/opaque-match" {
+            c.case.source = "other.telos"
+            c.case.modules = .Some([("ids", "other/ids.telos")])
+            c.case.tier = .Legacy
+            c.case.spec = .None
+            c.case.check = .Some(CheckExpect { status: .Verified, diagnostics: [], types: .None })
+        } }
+        let bullets = o.x.index.bullets.len()
+        o.x.index.bullets[bullets - 2].added = .Some("ADDED")
+        o.x.index.bullets[bullets - 1].added = .None
+        assert o.x.validate(o.cases) == [
+            "index: feature type-alternatives should name the commit that added it, not ADDED"
+            "index: feature sized-integers of the README comes after an added one"
+            "modules/opaque-match: its source should be opaque-match.telos"
+            "modules/opaque-match: its module other/ids.telos should be below opaque-match/"
+            "modules/opaque-match: an extension case is normative"
+            "modules/opaque-match: it names no spec section"
+            "modules/opaque-match: only a static rejection has a check report, a rejected one"
+            "cases/modules/opaque-match/ids.telos belongs to no case"
+        ]
     }
 }
 

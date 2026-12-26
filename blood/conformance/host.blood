@@ -8,56 +8,12 @@
 /// runs the scenario against the program's source (read from the corpus, never copied) and reports
 /// a `HostState`.
 ///
-/// The catalogue is portable data: ids, spec references, the expectation and the `Hook`s it needs.
-/// The service is the implementation's; `HostChecks.None` leaves every scenario pending. A scenario
-/// whose hooks the service does not support is pending without running, so a hook added later turns
-/// pending scenarios into executed ones without touching the runner.
+/// The catalogue is portable data: ids, spec references and the expectation. The service is the
+/// implementation's; `HostChecks.None` leaves every scenario pending.
 ///
 /// A pending program counts as covered only when every one of its scenarios passes; programs
 /// without catalogue entries stay pending.
 namespace conformance
-
-/// A host capability beyond starting, answering, cancelling and recovering a run.
-@derive(Copy, Eq, Ord, Hash)
-pub enum Hook {
-    /// A journal: start, answer, dispatch markers, cancellation, worker loss, recovery and
-    /// verification of a run (§10.1–10.5).
-    Journal
-    /// A control that collects at every safe point of a run, or never (§12.2).
-    ForcedCollection
-    /// Requests issued by cleanup code after the host cancels a pending operation (§10.4, §13;
-    /// `pending/cleanup/cancel-while-suspended`).
-    CleanupRequests
-    /// Cancelling while a release waits on the host: the cancellation is masked until the release
-    /// completes (§9.1; `pending/cleanup/masked-release`).
-    MaskedCancel
-    /// An exit report with secondary causes besides the primary outcome (§9.1, §13.4;
-    /// `pending/cleanup/release-failure`).
-    ExitReport
-    /// Several outstanding requests with task identity (§9; `pending/concurrency/*`).
-    TaskIdentity
-    /// A host execution-limit outcome (frame or heap limit), distinct from a value, an expected
-    /// failure and a crash, with configurable limits (§2.5 Budgets, §10;
-    /// `pending/control/recursion-limit`).
-    LimitOutcome
-    /// Real files below a granted directory answering the `File` capability of `File.open`
-    /// (`pending/cleanup/file-open`).
-    FileSystem
-}
-
-/// The kebab-case name used in reports.
-pub fn Hook.as_str(h: Hook) -> str {
-    match h {
-        .Journal => "journal"
-        .ForcedCollection => "forced-collection"
-        .CleanupRequests => "cleanup-requests"
-        .MaskedCancel => "masked-cancel"
-        .ExitReport => "exit-report"
-        .TaskIdentity => "task-identity"
-        .LimitOutcome => "limit-outcome"
-        .FileSystem => "file-system"
-    }
-}
 
 /// One documented expectation of a pending program.
 @derive(Eq)
@@ -68,8 +24,6 @@ pub struct Scenario {
     pub spec: str
     /// The expected outcome, from the program's header comment or the cited row.
     pub expect: str
-    /// Hooks the scenario needs besides running the program.
-    pub needs: Vec<Hook>
 }
 
 /// The scenarios of one pending program.
@@ -89,37 +43,31 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "D1"
                 spec: "§12.2 \"Run once in memory and once with journaled replies\", audit D1"
                 expect: "the in-memory façade and two journaled runs make the same requests in the same order and return the same result; the journals are identical"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "D2"
                 spec: "§10.1–10.3, §12.1 row 1, audit D2"
                 expect: "after the worker is lost at Approval.Wait, replay dispatches no second Model.Draft and suspends at the same Approval.Wait with the same op_id (run, task path, sequence), appending nothing"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "D3"
                 spec: "§10.3 item 1, audit D3"
                 expect: "requests get distinct op_ids, also when one source line issues several (the loop line of durability/collection-independence); re-execution reproduces them"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "D4"
                 spec: "§10.3 item 5, §12.1 row 7, audit D4"
                 expect: "replaying against a changed program or a changed request argument stops with a mismatch before dispatching or appending"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "D5"
                 spec: "§12.1 row 6, audit D5"
                 expect: "a journal round-trip of Ok(Err(ModelError(\"x\"))) keeps both layers and the nominal identity; a run failing with ModelError(\"x\") recovers and verifies to the same outcome"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "command-in-doubt"
                 spec: "§10.3 table, §12.1 row 3"
                 expect: "a Reports.Publish command dispatched before worker loss recovers under its original op_id as maybe-delivered (never as a fresh request); one not dispatched recovers as not started; recovery dispatches nothing and only one outcome commits"
-                needs: [Hook.Journal]
             }
         ] }
         HostCheck { program: "durability/worker-loss", scenarios: [
@@ -127,19 +75,16 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "no-cleanup-on-loss"
                 spec: "§10.4 (Proposed host profile), audit D7"
                 expect: "the worker lost while suspended on Log.Ev(\"use\") emits no release; a recovering worker finds the same Log.Ev(\"use\") pending"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "recover-completes"
                 spec: "§10.4 (Proposed host profile), audit D7"
                 expect: "a recovering worker that completes the run emits the release exactly once"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "recover-cancels"
                 spec: "§10.4 (Proposed host profile), audit D7"
                 expect: "a recovering worker that cancels the run later emits the release exactly once, as a request issued by cleanup after the cancel"
-                needs: [Hook.Journal, .CleanupRequests]
             }
         ] }
         HostCheck { program: "cleanup/cancel-while-suspended", scenarios: [
@@ -147,13 +92,11 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "release-after-cancel"
                 spec: "§7.1, §10 \"Cancel\", audit R5, 12a, 12.3"
                 expect: "cancelling while the body waits on Log.Ev(\"use\") issues Log.Ev(\"rel\") once as a request after the cancel; answering it ends the run cancelled; reusing the cancelled token fails"
-                needs: [Hook.CleanupRequests]
             }
             Scenario {
                 id: "journaled"
                 spec: "§10.3, §10.4, audit R5"
                 expect: "journaled, the cancel commits before the release request; a worker lost while the release waits recovers at the same Log.Ev(\"rel\") without re-running the body; the run ends cancelled with one release and verifies"
-                needs: [Hook.Journal, .CleanupRequests]
             }
         ] }
         HostCheck { program: "cleanup/masked-release", scenarios: [
@@ -161,7 +104,6 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "masked"
                 spec: "§9.1, audit R9"
                 expect: "a cancel while the release waits on Log.Ev(\"rel\") leaves that request pending; once answered the release has run once and the run ends cancelled, in memory and journaled (with verification)"
-                needs: [Hook.Journal, .CleanupRequests, .MaskedCancel]
             }
         ] }
         HostCheck { program: "cleanup/release-failure", scenarios: [
@@ -169,7 +111,6 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "secondary-cause"
                 spec: "§9.1, §13.4, audit R8"
                 expect: "main's primary failure is First; Second is kept as a secondary cause of the exit report"
-                needs: [Hook.ExitReport]
             }
         ] }
         HostCheck { program: "cleanup/file-open", scenarios: [
@@ -177,31 +118,26 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "writes-and-closes"
                 spec: "§4.2, §6.2, audit R11, P4"
                 expect: "with dashboard.log in the granted directory: the file opens, both writes happen, it closes exactly once after the body and before file_logger returns; the file holds the writes"
-                needs: [Hook.FileSystem]
             }
             Scenario {
                 id: "open-fails"
                 spec: "§4.2, §6.2, audit R11"
                 expect: "without dashboard.log: opening fails with FileNotFound, the body is skipped (no write, no close) and main returns the Err"
-                needs: [Hook.FileSystem]
             }
             Scenario {
                 id: "outside-grant"
                 spec: "§4.2, audit R11"
                 expect: "a path outside the granted directory (../, absolute) is PermissionDenied without touching the file; the body is skipped"
-                needs: [Hook.FileSystem]
             }
             Scenario {
                 id: "cancel-closes"
                 spec: "§7.1, §10 \"Cancel\", audit R5, R11, P4"
                 expect: "cancelling at the first write closes the file exactly once (a request issued by cleanup after the cancel), then the run ends cancelled with no handle open"
-                needs: [Hook.FileSystem, .CleanupRequests]
             }
             Scenario {
                 id: "journaled"
                 spec: "§10.1–10.3, §12.2, audit R11"
                 expect: "a journaled run makes the in-memory requests and result and verifies without touching the file again"
-                needs: [Hook.FileSystem, .Journal]
             }
         ] }
         HostCheck { program: "concurrency/scheduling-order", scenarios: [
@@ -209,19 +145,16 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "fork-order"
                 spec: "§9.3 (Proposed reference scheduler)"
                 expect: "both children are suspended at once: Log.Ev(\"a\") from task 0.0 then Log.Ev(\"b\") from task 0.1, in fork order, under distinct tokens"
-                needs: [Hook.TaskIdentity]
             }
             Scenario {
                 id: "any-answer-order"
                 spec: "§9.3 (Proposed reference scheduler)"
                 expect: "answering in fork order or in reverse order both yield ((), ())"
-                needs: [Hook.TaskIdentity]
             }
             Scenario {
                 id: "journaled"
                 spec: "§9.3, §10.1–10.4 (Proposed)"
                 expect: "journaled, both requests are pending at once as run/0.0/0 and run/0.1/0; answered in either order the run returns ((), ()) and its journal verifies; a worker lost after one answer recovers the other request without appending or re-asking, and a duplicate answer is refused"
-                needs: [Hook.TaskIdentity, .Journal]
             }
         ] }
         HostCheck { program: "control/recursion-limit", scenarios: [
@@ -229,13 +162,11 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "limit-outcome"
                 spec: "§2.5 Budgets, §10, audit C16"
                 expect: "main ends with a host execution-limit outcome (not a value, a catchable Err or a crash), under the default limits and a lowered frame limit"
-                needs: [Hook.LimitOutcome]
             }
             Scenario {
                 id: "limit-releases"
                 spec: "§2.5 Budgets, audit C16, P4"
                 expect: "guarded asks Log.Ev(\"acq\"), then Log.Ev(\"rel\") once, then ends with the limit outcome, in memory and journaled (with verification)"
-                needs: [Hook.LimitOutcome, .CleanupRequests, .Journal]
             }
         ] }
         HostCheck { program: "concurrency/fail-fast", scenarios: [
@@ -243,13 +174,11 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "runtime-cancel"
                 spec: "§9 rule 4, §9.1, audit R12"
                 expect: "b's Log.Ev(\"b\") is withdrawn by the runtime (the host cancels nothing); main returns Err(Boom); the withdrawn token is refused afterwards"
-                needs: [Hook.TaskIdentity]
             }
             Scenario {
                 id: "journaled"
                 spec: "§9 rule 4, §10.1–10.3"
                 expect: "journaled, b's request and its withdrawal are committed before the outcome Err(Boom); an answer to b is refused as stale; verification replays the same records"
-                needs: [Hook.TaskIdentity, .Journal]
             }
         ] }
         HostCheck { program: "concurrency/selective-waiting", scenarios: [
@@ -257,25 +186,21 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "receive-wins"
                 spec: "§9.5, 12.24 (provisional host provider)"
                 expect: "Wait.Receive(\"inbox\") then Wait.Sleep(5) are outstanding from task 0 in list order; answering the receive returns Received(..), withdraws the timer, and the timer's token is refused afterwards"
-                needs: [Hook.TaskIdentity]
             }
             Scenario {
                 id: "timer-wins"
                 spec: "§9.5, 12.24 (provisional host provider)"
                 expect: "answering the timer returns TimedOut and withdraws the receive, so no message is consumed: the receive's token is refused afterwards"
-                needs: [Hook.TaskIdentity]
             }
             Scenario {
                 id: "ready-together"
                 spec: "§9.5.2 rule 2 (provisional host provider)"
                 expect: "the timer and a message delivered in one check (timer listed first) resolve in depth-first list order: Received(..) wins, the timer is withdrawn and refused"
-                needs: [Hook.TaskIdentity]
             }
             Scenario {
                 id: "journaled"
                 spec: "§9.5, §10.1–10.4 (provisional host provider)"
                 expect: "journaled, a worker lost inside the choice recovers both leaves without appending; answers delivered together commit one batch naming the receive as winner, then the timer's withdrawal; the run returns Received(..), the timer's late answer is stale, and verification delivers the same batch to the same winner"
-                needs: [Hook.TaskIdentity, .Journal]
             }
         ] }
         HostCheck { program: "durability/collection-independence", scenarios: [
@@ -283,13 +208,11 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "baseline"
                 spec: "§12.2, audit D8"
                 expect: "without forced collection, the in-memory façade, two journaled runs and their verification log a, b, c in order and return 3"
-                needs: [Hook.Journal]
             }
             Scenario {
                 id: "forced-collection"
                 spec: "§12.2, audit D8"
                 expect: "collecting at every safe point gives the same request trace and result as no collection"
-                needs: [Hook.Journal, .ForcedCollection]
             }
         ] }
         HostCheck { program: "ownership/state-counter-aliases", scenarios: [
@@ -297,13 +220,11 @@ pub fn catalogue() -> Vec<HostCheck> {
                 id: "discharged"
                 spec: "§5.1, §5.2, 12a \"Invoke the counter aliases in §5.2\""
                 expect: "main handles its Counter requirements; main runs with no capabilities and returns (1, 2, 1); a host that offers Heap as a capability is refused"
-                needs: []
             }
             Scenario {
                 id: "collected-and-journaled"
                 spec: "§5.2, §10.1–10.3, §12.2"
                 expect: "collecting at every safe point, and a journaled run with no bindings (and its verification), also return (1, 2, 1): the aliased counter survives collection and no local Counter operation reaches the journal"
-                needs: [Hook.ForcedCollection, .Journal]
             }
         ] }
     ]
@@ -324,7 +245,7 @@ pub enum HostState {
     Pass
     /// Ran, or tried to: an expectation failed (including a source that does not load).
     Fail
-    /// Not run: the host lacks a hook the scenario needs, or has no host checks.
+    /// Not run: the host does not have the scenario, or the program has no host checks.
     Pending
 }
 
@@ -334,8 +255,8 @@ pub fn HostState.as_str(s: HostState) -> str { match s { .Pass => "pass", .Fail 
 @derive(Eq)
 pub struct Observed {
     pub state: HostState
-    /// Evidence on a pass, the first broken expectation on a failure, the missing hook or protocol
-    /// when pending.
+    /// Evidence on a pass, the first broken expectation on a failure, why not when
+    /// pending.
     pub detail: str
 }
 
@@ -402,16 +323,13 @@ fn read_pending(dir: str, id: str) -> Result<str, str> needs { std.sys.Fs } {
 
 /// An implementation's host side.
 pub service HostChecks {
-    /// Whether the host provides `hook`.
-    fn supports(hook: Hook) -> bool;
-    /// Run `input.scenario`. Only called when every hook it needs is supported. An unknown scenario
-    /// should be reported pending. A trap ends the whole process.
+    /// Run `input.scenario`. A scenario the host does not have should be reported pending. A trap ends
+    /// the whole process.
     fn run(input: ScenarioInput) -> Observed;
 }
 
 /// No host side: every scenario is pending.
 pub layer HostChecks.None: HostChecks {
-    fn supports(hook: Hook) -> bool { false }
     fn run(input: ScenarioInput) -> Observed { Observed.pending("no host adapter") }
 }
 
@@ -438,12 +356,10 @@ pub fn run_checks(x: Extensions, programs: Vec<(str, str)>, filters: Vec<str>) -
         let source = read_pending(pending_dir, program)
         for s in check.scenarios {
             if !filter_selects_scenario(filters, program, s.id) { continue }
-            let missing: Vec<str> = []
-            for h in s.needs { if !HostChecks.supports(h) { missing.push(h.as_str()) } }
-            let observed = if !missing.is_empty() { Observed.pending("host lacks hook ${std.text.join(missing, ", ")}") } else { match source {
+            let observed = match source {
                 .Err(e) => Observed.fail_with(e)
                 .Ok(text) => HostChecks.run(ScenarioInput { program: program.clone(), source: text.clone(), scenario: s.clone(), pending_dir: pending_dir.clone() })
-            } }
+            }
             out.push(ScenarioReport { program: program.clone(), scenario: s.id.clone(), feature: feature.clone(), spec: s.spec.clone(), expect: s.expect.clone(), state: observed.state, detail: observed.detail.clone() })
         }
     }
@@ -464,27 +380,16 @@ pub fn program_state(program: str, reports: Vec<ScenarioReport>) -> HostState {
     if ran && !pending { .Pass } else { .Pending }
 }
 
-/// Problems with the catalogue `checks` against the extension index: a program the index lists must
-/// be a `host-protocol` pending program; scenario ids are unique and non-empty.
-/// Programs the index does not list are skipped. Empty when consistent.
-pub fn Extensions.validate_checks(x: Extensions, checks: Vec<HostCheck>) -> Vec<str> {
+/// Problems with the catalogue `checks`: a program stands in it once, with scenarios whose ids are
+/// unique and not empty. Empty when consistent.
+pub fn validate_checks(checks: Vec<HostCheck>) -> Vec<str> {
     let out: Vec<str> = []
     let programs: Set<str> = Set.new()
     for c in checks {
         if !programs.insert(c.program.clone()) { out.push("host: ${c.program} has two catalogue entries") }
-        // Another extension root need not list every program.
-        if listed(x, c.program) is .Some(needs) {
-            if needs != Need.HostProtocol { out.push("host: ${c.program} needs ${needs.as_str()}, not a host protocol") }
-        }
         if c.scenarios.is_empty() { out.push("host: ${c.program} has no scenarios") }
         let ids: Set<str> = Set.new()
         for s in c.scenarios { if s.id.is_empty() || s.id.contains("#") || !ids.insert(s.id.clone()) { out.push("host: ${c.program} has a bad or repeated scenario id ${std.json.encode(s.id)}") } }
     }
     out
-}
-
-/// What the pending program `id` waits for, when the index lists it as one.
-fn listed(x: Extensions, id: str) -> Option<Need> {
-    for b in x.index.bullets { for p in b.pending { if p.id == id { return .Some(p.needs) } } }
-    .None
 }

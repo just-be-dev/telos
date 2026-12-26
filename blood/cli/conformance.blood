@@ -96,7 +96,7 @@ fn extensions(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs, conf
             let read = read_cases(x.cases_dir(), [])
             if !read.errors.is_empty() { return malformed(read.errors) }
             let problems = x.validate(read.cases)
-            problems.append_move(x.validate_checks(conformance.catalogue()))
+            problems.append_move(conformance.validate_checks(conformance.catalogue()))
             if !problems.is_empty() { return malformed([conformance.CorpusError.Extensions(move problems)]) }
             if o.list_features { return Ended { status: PASSED, out: x.render_features() } }
             let chosen = try x.select(o.features, o.polarity)
