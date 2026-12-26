@@ -728,7 +728,9 @@ fn Parser.op_params(mut p: Parser) -> Vec<ast.OpParam> fails { core.Diagnostic }
         let start = p.start()
         let name: Option<ast.Ident> = .None
         if p.is_ident() && p.is_sym_at(.Colon, 1) {
-            name = .Some(p.expect_ident()?)
+            let id = p.expect_ident()?
+            for q in params { if q.name is .Some(n) && n.name == id.name { fail syntax_error("Duplicate field ${id.name}", id.span) } }
+            name = .Some(move id)
             let _ = p.next()
         }
         let ty = p.ty()?

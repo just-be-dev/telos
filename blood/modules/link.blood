@@ -467,7 +467,7 @@ struct Tabulator {
     /// The values, then the types, that keep their plain names in the program.
     taken: Set<str>
     taken_types: Set<str>
-    /// The names of the entry that `std/module` declares too.
+    /// The names of the entry that never stay plain.
     moved: Set<str>
     out: Vec<core.Diagnostic>
 }
@@ -575,12 +575,13 @@ fn declared_names(d: ast.Decl) -> Vec<str> {
     own
 }
 
-/// The names that both the entry and `std/module` declare.
-fn declared_twice(mods: Vec<Parsed>) -> Set<str> {
+/// The names of the entry that `std/module` declares too, and those of its types that the checker reads as the language's.
+fn moved_always(mods: Vec<Parsed>) -> Set<str> {
     let builtin: Set<str> = Set.new()
     for m in mods { if m.builtin { for d in m.tree.program.decls { for n in declared_names(d) { let _ = builtin.insert(core.written_name(n)) } } } }
     let out: Set<str> = Set.new()
     if builtin.len() > 0 { for d in mods[ENTRY].tree.program.decls { for n in declared_names(d) { if builtin.contains(core.written_name(n)) { let _ = out.insert(core.written_name(n)) } } } }
+    for d in mods[ENTRY].tree.program.decls { if d is .Type(t) && check.list_has(["Float", "List", "Effect", "Impl"], t.name.name) { let _ = out.insert(t.name.name.clone()) } }
     out
 }
 
@@ -692,7 +693,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     }
     let cases: Map<str, Vec<str>> = Map.new()
     for c in PRELUDE_VALUES { cases.insert(c.clone(), ["the prelude"]) }
-    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: move cases, taken: Set.new(), taken_types: Set.new(), moved: declared_twice(mods), out: [] }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: move cases, taken: Set.new(), taken_types: Set.new(), moved: moved_always(mods), out: [] }
     for m in order {
         t.me = m
         for i in 0..mods[m].tree.program.decls.len() {

@@ -136,6 +136,8 @@ test "rejected syntax reports a syntax diagnostic" {
     assert_rejected("fn f(xs) {\n match xs {\n [..a, ..b] => 0\n }\n}", "A list pattern has at most one `..`: where a second one starts is not known", 3, 8)?
     assert_rejected("fn f(xs) {\n match xs {\n [a, ..r as s] => 0\n }\n}", "Expected a name after `..`, or `,` or `]`, but found 'as': `..` binds the items it stands for as one list", 3, 10)?
     assert_rejected("fn main() { f(..xs) }", "Unexpected '..'", 1, 15)?
+    for text in ["error E(a: Int, a: Int)", "type T = A(a: Int, a: Int)", "effect E = A(a: Int, a: Int)"] { assert rendered(text)?.ends_with("error[syntax]: Duplicate field a") }
+    assert rendered("error E(_: Int, _: Int)")? == "parsed"
 }
 
 test "machines and implementations have a capital, and parentheses only for parameters" {

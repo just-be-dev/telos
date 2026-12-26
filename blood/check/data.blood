@@ -5,6 +5,23 @@ namespace check
 /// The coverage family of a union's constructors.
 fn union_family(name: str) -> str { "union $name" }
 
+/// Whether `t` says what every program has as `Option` or `Result` (§2.3).
+fn restates_builtin(t: ast.TypeDecl) -> bool {
+    let .Union(alternatives) = t.body else { return false }
+    let cases: Vec<str> = []
+    for a in alternatives {
+        let .Ctor { name, fields, .. } = a else { return false }
+        cases.push("${name.name} ${std.text.join([plain_type_name(f.ty) ?? "?" for f in fields], " ")}")
+    }
+    let of = [p.name.clone() for p in t.params]
+    cases.sort()
+    match t.name.name {
+        "Option" => of.len() == 1 && cases == ["None ", "Some ${of[0]}"]
+        "Result" => of.len() == 2 && of[0] != of[1] && cases == ["Err ${of[1]}", "Ok ${of[0]}"]
+        _ => false
+    }
+}
+
 fn is_builtin_type(name: str) -> bool { list_has(["String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) || integer_type(name).is_some() }
 
 // --- declarations -----------------------------------------------------------------
@@ -15,9 +32,8 @@ fn Checker.declare_types(mut c: Checker, p: ast.Program) {
     for d in p.decls {
         if d is .Type(t) {
             let name = t.name.name.clone()
-            // `type Option<T> = | Some(T) | None` restates the built-in (§2.3).
-            if name == "Option" || name == "Result" { continue }
-            if c.types.contains(name) || is_builtin_type(name) {
+            if restates_builtin(t) { continue }
+            if c.types.contains(name) || is_builtin_type(name) || name == "Option" || name == "Result" {
                 let before = c.diags.len()
                 c.error(DUPLICATE_DECLARATION, "Duplicate type declaration $name", t.name.span)
                 if c.types.lookup(name) is .Some(first) { c.point(before, .At(first.name.span, "declared here")) }
@@ -30,6 +46,7 @@ fn Checker.declare_types(mut c: Checker, p: ast.Program) {
                 c.error(DUPLICATE_DECLARATION, "$name is declared as a type and as $kind; give one of them another name", t.name.span)
                 c.point(before, .Declared(name.clone()))
             }
+            for q in repeated(t.params) { c.declared_again(name, t.params, q) }
             c.types.insert(name, t.clone())
         }
     }
@@ -59,9 +76,29 @@ fn Checker.declare_types(mut c: Checker, p: ast.Program) {
     }
 }
 
+/// The names that `params` has already said.
+fn repeated(params: Vec<ast.Ident>) -> Vec<ast.Ident> {
+    let seen: Set<str> = Set.new()
+    [q.clone() for q in params if !seen.insert(q.name.clone())]
+}
+
+/// Report that `owner` declares its type parameter `q` twice, unless the type that `owner` is made for has said so.
+fn Checker.declared_again(mut c: Checker, owner: str, params: Vec<ast.Ident>, q: ast.Ident) {
+    if c.diags.any({ d => d.span == .Some(q.span) }) { return }
+    let before = c.diags.len()
+    c.error(DUPLICATE_DECLARATION, "$owner declares type parameter ${q.name} twice", q.span)
+    c.point(before, first_of_name(params, q.name))
+}
+
 fn Checker.placeholders(mut c: Checker, params: Vec<ast.Ident>) -> Vec<NamedTy> {
     let out: Vec<NamedTy> = []
     for q in params { out.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() }) }
+    out
+}
+
+fn declared_cases(d: ast.TypeDecl) -> Vec<ast.Ident> {
+    let out: Vec<ast.Ident> = []
+    if d.body is .Union(alternatives) { for a in alternatives { if a is .Ctor { name, .. } { out.push(name.clone()) } } }
     out
 }
 
@@ -85,6 +122,13 @@ fn Checker.union_def(mut c: Checker, d: ast.TypeDecl, mut visiting: Vec<str>) ->
     for a in alternatives {
         match a {
             .Ctor { name: ctor, fields, .. } => {
+                // Only a spread can bring a case that is there already.
+                if alts.any({ x => x.owner == name && x.name == ctor.name }) {
+                    let before = c.diags.len()
+                    c.error(DUPLICATE_DECLARATION, "$name declares ${ctor.name} twice", ctor.span)
+                    c.point(before, first_of_name(declared_cases(d), ctor.name))
+                    continue
+                }
                 let types: Vec<Ty> = []
                 for f in fields { types.push(c.resolve_at(d.span, f.ty)) }
                 c.add_alt(mut alts, Alt { owner: name.clone(), name: ctor.name.clone(), fields: types }, d)
@@ -176,7 +220,7 @@ fn Checker.declare_ctors(mut c: Checker, p: ast.Program) {
 /// The declared unions with a constructor named `name`.
 fn Checker.owners_of(c: Checker, name: str) -> Vec<str> {
     let out: Vec<str> = []
-    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { out.push(owner.clone()) } } }
+    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { if !list_has(out, owner) { out.push(owner.clone()) } } } }
     out
 }
 

@@ -616,9 +616,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             c.store.level = 1
             for q in d.type_params {
                 if named_ty(scope, q.name).is_some() {
-                    let before = c.diags.len()
-                    c.error(DUPLICATE_DECLARATION, "${d.name.name} declares type parameter ${q.name} twice", q.span)
-                    c.point(before, first_of_name(d.type_params, q.name))
+                    c.declared_again(d.name.name, d.type_params, q)
                     continue
                 }
                 scope.push(NamedTy { name: q.name.clone(), ty: c.store.fresh() })

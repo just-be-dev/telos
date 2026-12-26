@@ -205,6 +205,7 @@ fn take_templates(mut decls: Vec<ast.Decl>) -> Vec<ast.ImplDecl> {
 fn expand_member_rows(mut out: Lifted) {
     let templates = take_templates(mut out.program.decls)
     if templates.is_empty() { return }
+    for t in templates { for q in repeated(t.type_params) { out.errors.push(LiftError { code: DUPLICATE_DECLARATION, message: "$UNNAMED${t.effect.name} declares type parameter ${q.name} twice", at: q.span }) } }
     for t in templates { if !is_operation_row(t) { out.templates.push(t.clone()) } }
     let generated: Vec<ast.Decl> = []
     for t in templates {

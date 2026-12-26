@@ -4457,8 +4457,9 @@ function inward(value) {
         into[at] = $int(v);
         return;
       case "string":
-        // As the UTF-8 it stands for: half a surrogate pair is no character.
-        into[at] = v.isWellFormed === undefined || v.isWellFormed() ? v : v.toWellFormed();
+        if (v.isWellFormed !== undefined && !v.isWellFormed())
+          throw failure("host", "malformed-request", "A string holds half a surrogate pair", -1);
+        into[at] = v;
         return;
       case "boolean":
         into[at] = v;

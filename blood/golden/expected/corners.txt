@@ -3318,11 +3318,13 @@ check: rejected
 :6:6: error[duplicate-declaration]: Duplicate type declaration Unit
 :7:6: error[duplicate-declaration]: Duplicate type declaration Never
 :8:6: error[duplicate-declaration]: Duplicate type declaration Bool
+:11:6: error[duplicate-declaration]: Duplicate type declaration Option
+:12:6: error[duplicate-declaration]: Duplicate type declaration Result
 :13:10: error[unknown-name]: Unknown name One
 :14:48: error[unknown-name]: Unknown name More
   f: fn() -> Never
   g: fn(Float, List<Int>) -> (Float, List<Int>, List<'a>, Float, ?unchecked)
-signatures 8424fa058c53
+signatures 4a8cff04158f
 format 55a3d886c828
 === blood/check/corners/data-duplicate-type.telos
 parse f8858b2b156d 8f40143a841c
@@ -3449,7 +3451,7 @@ check: rejected
 :12:3: error[record]: { b: Int } has no field a
 :13:23: error[pattern]: a is bound twice in one pattern; use a different name
 :14:1: error[unknown-name]: Unknown name a
-  f: fn({ a: 'a, b: ('b, 'c), ..'d }) -> ('a, 'b, 'c, { ..'d})
+  f: fn({ a: 'a, b: ('b, 'c), ..'d }) -> ('a, 'b, 'c, { ..'d })
   g: fn({ a: Int }) -> Never
   h: fn(Int) -> Never
   i: fn({ a: Int, b: Int, ..'a }) -> { b: Int, ..'a }
@@ -3457,7 +3459,7 @@ check: rejected
   k: fn({ a: Int }) -> Never
   l: fn({ a: Int }) -> { a: Int }
   m: fn({ a: Int }) -> { a: Int }
-signatures 956fd585c963
+signatures 1031a11d7a5b
 format 8c97db2ecc79
 === blood/check/corners/data-record-type.telos
 parse c1554bc2b7bd e109dbe3d0f6
@@ -3468,11 +3470,11 @@ check: rejected
 :5:27: error[requirements]: R is a value type and cannot be used as a requirement
 :6:16: error[requirements]: R is a value type and cannot be used as a requirement
 :6:34: error[requirements]: R is a value type and cannot be used as a requirement
-:6:38: error[type-mismatch]: h returns: expected { ..R}, found R
+:6:38: error[type-mismatch]: h returns: expected { ..R }, found R
   f: fn({ a: String }, { a: Int, c: Int }, { a: Int, z: 'a, ..'b }) -> ({ a: String }, { a: Int, c: Int }, { a: Int, z: 'a, ..'b }, Int, 'a)
   g: fn({ a: Int, ..'a }, 'a) -> ({ a: Int, ..'a }, 'a)
-  h: fn({ ..'a}, 'a) -> { ..'a}
-signatures 6c8597bfd21b
+  h: fn({ ..'a }, 'a) -> { ..'a }
+signatures 10e52d1a9840
 format 45c0b5d52a7e
 === blood/check/corners/data-set-field.telos
 parse 91202352ef49 583e96b68e86
@@ -3540,12 +3542,12 @@ check: rejected
 :4:55: error[record]: The fields of these spreads are not known to be disjoint (§2.3.2)
 :5:26: error[record]: The fields of these spreads are not known to be disjoint (§2.3.2)
 :5:31: error[record]: The fields of these spreads are not known to be disjoint (§2.3.2)
-  f: fn({ ..'a}, { ..'b}) -> { ..'b}
-  g: fn({ a: Int }, { ..'a}) -> { a: Int, ..'a }
-  h: fn({ ..'a}, { a: Int }) -> { a: Int, b: Int, ..'a }
+  f: fn({ ..'a }, { ..'b }) -> { ..'b }
+  g: fn({ a: Int }, { ..'a }) -> { a: Int, ..'a }
+  h: fn({ ..'a }, { a: Int }) -> { a: Int, b: Int, ..'a }
   i: fn({ a: Int, ..'a }, { b: Int }) -> { a: Int, b: Int, ..'a }
-  j: fn({ ..'a}, { ..'b}, { ..'c}) -> { ..'c}
-signatures 5807882359f5
+  j: fn({ ..'a }, { ..'b }, { ..'c }) -> { ..'c }
+signatures e27f853f9f0f
 format 071b8247617f
 === blood/check/corners/data-spread-function.telos
 parse d4b76d864675 8996dfd7f650
@@ -3621,8 +3623,10 @@ format 093d5ecee90b
 parse 119c054c3fd5 4e93024839ba
 check: rejected
 :3:1: error[type-declaration]: C includes two constructors named X
+:4:16: error[duplicate-declaration]: D declares Y twice
 :5:1: error[type-declaration]: E includes two constructors named Y
-:6:1: error[type-declaration]: F includes Q twice with different payloads
+:6:21: error[duplicate-declaration]: F declares Q twice
+:7:21: error[duplicate-declaration]: G declares Q twice
   f: fn(C) -> Int
   g: fn(D) -> Int
   h: fn(F) -> Int
@@ -3667,6 +3671,7 @@ format 93b2d7806436
 parse b80190e71074 ff80284e1370
 check: rejected
 :1:16: error[duplicate-declaration]: Pair declares type parameter T twice
+:2:13: error[duplicate-declaration]: Req declares type parameter T twice
 :4:49: error[pattern]: Request pattern: expected Pair<'a>, found Pair<'F_0, 'F_1>
 :5:19: error[type-mismatch]: Request interface: expected Pair<Int, String>, found Pair<Int>
 :5:19: error[type-mismatch]: Argument 1 of label: expected Pair<'a, 'b>, found Pair<Int> (expected Effect<Pair<'a, 'b>>, found Effect<Pair<Int>, Int>)
@@ -3716,17 +3721,17 @@ parse 9f2b68bf3670 4f1aba8da0fe
 check: verified
   f: fn() -> Result<Int, None | Ok>
   main: fn() -> (Int?, List<Int>, (), Effect<Wait, ()>)
-signatures c8fc1cd9fd41
+signatures 876deff1def9
 format da455d50b9ac
-artifact v5 1270 72e401876b3d
-contract 84a32f79f8a7
-bindings refused 136b6aef19de refused
+artifact v5 1295 e05841c13c0b
+contract bcc19e308837
+bindings refused e08d582744b9 refused
 > {"call":"f","args":[]}
 < {"err":{"error":{"fields":[],"name":"None"}}} Err(None)
 > {"call":"main","args":[],"grant":["Wait"]}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
 > {"resume":"unit"}
-< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"List","fields":[{"int":"1"}],"tag":"Cons"}},"unit",{"opaque":"<request Wait.Sleep(2)>"}]} (Some(1), Cons(1), (), <request Wait.Sleep(2)>)
+< {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"List@duplicate-shadow-prelude","fields":[{"int":"1"}],"tag":"Cons"}},"unit",{"opaque"... 264 characters 172c8dfa8868
 > {"call":"main","args":[],"grant":["Wait"]}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Wait","op":"Sleep"}}
 > {"cancel":true}
@@ -3734,7 +3739,7 @@ bindings refused 136b6aef19de refused
 === blood/check/corners/duplicate-type-parameters-family.telos
 parse 42fd201db2ca db02db559cd2
 check: rejected
-:2:15: error[duplicate-declaration]: This implementation of Show declares type parameter T twice
+:2:15: error[duplicate-declaration]: Event declares type parameter T twice
 :3:15: error[duplicate-declaration]: display declares type parameter F twice
 :7:55: error[ambiguous]: main requires Show<Event<'a, Int>>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)
   display: fn('a) -> String
@@ -3747,26 +3752,18 @@ signatures 0eb3999f9f79
 format 75cb514d3c1d
 === blood/check/corners/duplicate-type-parameters-structural.telos
 parse 814d886b3d6c fc08d670ae0f
-check: verified
+check: rejected
+:3:12: error[duplicate-declaration]: This implementation of Show declares type parameter T twice
   impl Show#82#structEvent_0: impl Show#82#structEvent_0 for Show
   impl Show#82#structEvent_1: impl Show#82#structEvent_1 for Show
   main: fn() -> String
 signatures 4552efe2081c
 format ec26aedca8ca
-artifact v5 2188 a0c8ddcc5d0b
-contract c3a5ebd31821
-bindings refused 43ae88438322 deeac61f8c62
-> {"call":"main","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
-> {"resume":{"string":""}}
-< {"string":""} \"\"
-> {"call":"main","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
-> {"cancel":true}
-< {"cancelled":true}
 === blood/check/corners/duplicate-type-parameters.telos
 parse bec383b1d3a8 d516bb7c8b10
 check: rejected
+:1:13: error[duplicate-declaration]: Box declares type parameter T twice
+:2:15: error[duplicate-declaration]: Alias declares type parameter T twice
 :3:12: error[duplicate-declaration]: swap declares type parameter A twice
   impl Show#167: impl Show#167 for Show
   main: fn() -> (Box<'a, Int>, Int)
@@ -4897,14 +4894,13 @@ format a80b93ce5f47
 === blood/check/corners/expr-prelude-hidden.telos
 parse 1215e1c96c38 d03d80eccacc
 check: rejected
-:4:15: error[unknown-name]: List has no constructor each
 :5:16: error[unknown-operation]: Range has no operation by
-  a: fn() -> Never
+  a: fn() -> ()
   b: fn() -> Never
   c: fn() -> Result<Never, String>
   d: fn() -> List<'a>
   e: fn() -> Int
-signatures 7241dbbe0bcb
+signatures ceec335fde58
 format 3e2da397b020
 === blood/check/corners/expr-prelude-members.telos
 parse 57125e513344 a56681bf5a01
@@ -5491,8 +5487,8 @@ check: rejected
   main: fn() -> ((String, Bool), (String, String), { c: Int }, Int, (String, (String, Bool)), List<'a>)
   only: fn({ [k]: 'a }) -> 'a
   piped: fn() -> (String, Int)
-  rest: fn({ [k]: 'a, ..'b }) -> { ..'b}
-signatures 9039e4e8ab20
+  rest: fn({ [k]: 'a, ..'b }) -> { ..'b }
+signatures 5c4fac771763
 format 8f3ee4e31e76
 === blood/check/corners/label-calls.telos
 parse 7f75b424a9cb 57201f82945b
@@ -5509,13 +5505,13 @@ check: rejected
   main: fn() -> ((String, Bool), (String, String), { c: Int }, Int, Bool, ?unchecked, ?unchecked)
   mapped: fn() -> List<'a>
   only: fn({ [k]: 'a }) -> 'a
-  open_: fn({ ..'a}) -> Never
+  open_: fn({ ..'a }) -> Never
   partial_: fn() -> Never
   piped: fn() -> (String, Int)
-  rest: fn({ [k]: 'a, ..'b }) -> { ..'b}
+  rest: fn({ [k]: 'a, ..'b }) -> { ..'b }
   unlabelled: fn({ a: Int, b: Int }) -> (String, Int)
   value: fn() -> fn({ [k]: 'a, ..'b }) -> (String, 'a)
-signatures a0c55b64f7da
+signatures 3012588d383b
 format 4cdb3d507f17
 === blood/check/corners/label-everywhere.telos
 parse 6049f07a8cb5 8a2a7b904281
@@ -6224,8 +6220,8 @@ check: rejected
 :7:5: error[pattern]: Pattern (a, b) cannot match: expected ('a, 'b), found Int
 :8:5: error[pattern]: Pattern () cannot match: expected (), found Int
 :10:5: error[pattern]: Pattern { a, b: 1, ..r } cannot match: expected { a: 'a, b: 'b, ..'c }, found Int
-:11:5: error[pattern]: Pattern { ..r } cannot match: expected { ..'a}, found Int
-:12:5: error[pattern]: Pattern {  } cannot match: expected { ..'a}, found Int
+:11:5: error[pattern]: Pattern { ..r } cannot match: expected { ..'a }, found Int
+:12:5: error[pattern]: Pattern {  } cannot match: expected { ..'a }, found Int
 :13:5: error[pattern]: Pattern { a: { b }, ..r } cannot match: expected { a: 'a, ..'b }, found Int
 :15:5: error[pattern]: Pattern 1 cannot match: expected Int, found String
 :16:5: error[pattern]: Pattern -1 cannot match: expected Int, found String
@@ -7523,7 +7519,7 @@ format 1cd2874a19f2
 parse 9e2c558af78f 92f18abf21e4
 check: rejected
 :10:16: error[type-mismatch]: List item: a value would need an infinite type
-:11:15: error[type-mismatch]: List item: unexpected field a (expected { ..'a}, found { a: { ..'a}, ..'a })
+:11:15: error[type-mismatch]: List item: unexpected field a (expected { ..'a }, found { a: { ..'a }, ..'a })
 :12:18: error[type-mismatch]: List item: a value would need an infinite type
 :14:11: error[type-mismatch]: List item: a value would need an infinite type
 :16:25: error[type-mismatch]: List item: a value would need an infinite type
@@ -7536,9 +7532,9 @@ check: rejected
   Done: Done for E
   Keep: Keep('a) for E
   a: fn('a) -> List<'a>
-  b: fn({ ..'a}) -> List<{ ..'a}>
+  b: fn({ ..'a }) -> List<{ ..'a }>
   call: fn(fn() -> 'a ..'b) -> 'a ..'b
-  d: fn({ ..'a}, 'b) -> List<'b>
+  d: fn({ ..'a }, 'b) -> List<'b>
   e: fn({ a: Int, b: 'a, ..'b }) -> List<'a>
   f: fn('a ..'b) -> List<'a ..'b>
   g: fn('a?) -> List<'a??>
@@ -7547,7 +7543,7 @@ check: rejected
   j: fn('a) -> Bool
   k: fn(fn() -> 'a) -> List<fn() -> 'a>
   l: fn({ a: 'a, ..'b }) -> List<{ a: 'a, ..'b }>
-signatures 3c151f0207c3
+signatures af58619bf787
 format 0bed4cec8201
 === blood/check/corners/types-infinite.telos
 parse 1c1cbadad582 63be638ac07c
@@ -7759,7 +7755,7 @@ parse 85a95bd6938b f99b9a415e59
 check: rejected
 :17:7: error[record]: { a: Int, b: Int } has no field c
 :18:30: error[requirements]: R is a value type and cannot be used as a requirement
-:18:41: error[type-mismatch]: expected { ..'a}, found R
+:18:41: error[type-mismatch]: expected { ..'a }, found R
 :18:41: error[record]: Only a record can be spread, got R
 :23:9: error[type-mismatch]: List item: a value would need an infinite type (expected { a: 'a, ..'b }, found { a: { a: 'a, ..'b }, b: Int })
 :25:7: error[type-mismatch]: Cannot compare with ==: expected Int, found String (expected { b: Int }, found { b: String })

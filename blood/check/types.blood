@@ -511,7 +511,13 @@ fn Store.bind_var(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
 }
 
 fn Store.mismatch(s: Store, actual: Ty, expected: Ty) -> Mismatch {
-    shape_error("expected ${s.format(expected)}, found ${s.format(actual)}")
+    shape_error("expected ${s.beside(expected, actual)}, found ${s.beside(actual, expected)}")
+}
+
+/// `t` in an error about it and `other`, which can be a type of the program with its name.
+fn Store.beside(s: Store, t: Ty, other: Ty) -> str {
+    let name = match s.prune(t) { .List(_) => "List@", .Float => "Float@", _ => return s.format(t) }
+    if s.prune(other) is .Union(own, _) && own.starts_with(name) { "the prelude's ${s.format(t)}" } else { s.format(t) }
 }
 
 /// `Unify` equates two types. `Flow` lets a value of type `actual` be used where

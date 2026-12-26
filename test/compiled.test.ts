@@ -237,6 +237,9 @@ describe("a compiled program", () => {
     assert.strictEqual(formatValue(v), text);
     same((p) => p.call("shapes", 1n, 2n, door, at, some("a")));
     same((p) => p.call("shapes", 1n));
+    for (const p of [program, reference]) {
+      assert.throws(() => p.call("shapes", 1n, 1.5, door, at, some("a\ud83d")), /surrogate/);
+    }
     same((p) => p.call("missing"));
     same((p) => p.call("main"));
   });
