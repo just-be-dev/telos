@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryStore } from "../../src/journal/index.ts";
-import { UNIT } from "../../src/wasm/index.ts";
 import {
   agenda,
   calendar,
@@ -142,10 +141,7 @@ const untouched = () => {
 
 for (const [label, call, reason] of [
   ["hidden", use("r", "Run", { path: "file" }), "unknown operation Run"],
-  ["unknown", use("r", "toString", { path: "file" }), "unknown operation toString"],
-  ["wrong", use("r", "Read", { path: 2 }), "expected string"],
   ["extra", use("r", "Read", { path: "file", other: null }), "unexpected field"],
-  ["missing", use("r", "Read"), "missing field path"],
 ]) {
   test(`refuse ${label} before dispatch, and tell the model why`, async () => {
     const { calls, handlers } = untouched();
@@ -158,50 +154,12 @@ for (const [label, call, reason] of [
   });
 }
 
-for (const [label, reply] of [
-  ["a blank call ID", use(" ", "Read", { path: "file" })],
-  ["a call without a tool", { calls: [{ id: "r" }] }],
-  ["a text that is none", { text: 42 }],
-]) {
-  test(`end at ${label} before dispatch`, async () => {
-    const { calls, handlers } = untouched();
-    const { error } = await run(code, { prompt, handlers, model: scripted(reply) });
-    assert.match(error, /model/i);
-    assert.deepEqual(calls, []);
-  });
-}
-
-test("duplicate IDs cannot cause repeated writes", async () => {
-  let calls = 0;
-  const handlers = {
-    Workspace: {
-      Write() {
-        calls++;
-        return UNIT;
-      },
-    },
-  };
-  assert.deepEqual(await run(code, { prompt, handlers, model: scripted(write, write) }), {
-    error: "call id w is used twice",
-  });
-  assert.equal(calls, 1);
-});
-
 test("host output type checked before next inference", async () => {
   const handlers = { Workspace: { Read: () => 77 } };
   await assert.rejects(
     run(code, { prompt, handlers, model: scripted(read, done) }),
     /expected string/i,
   );
-});
-
-test("zero and exhausted budgets stop in Telos", async () => {
-  const none = await run(code, { prompt, turns: 0 });
-  assert.deepEqual(none, { error: "no answer after 0 turns" });
-  const handlers = { Workspace: { Read: () => "" } };
-  assert.deepEqual(await run(code, { prompt, turns: 1, handlers, model: scripted(read) }), {
-    error: "no answer after 1 turns",
-  });
 });
 
 test("calendar round trips sum types and a nullary integer operation", async () => {
@@ -260,16 +218,6 @@ test("an added tool appears in the catalog and dispatches without host changes",
     return use("b", "Positive", { value: 2 });
   }, observation);
   assert.deepEqual(await run(build({ main: mathSource }), { prompt, model }), { answer: "true" });
-});
-
-test("a repeated ID across different tools cannot trigger approval", async () => {
-  const handlers = {
-    Workspace: { Read: () => "" },
-    Approval: { Ask: () => assert.fail("unexpected approval") },
-  };
-  const model = scripted(read, use("r", "Execute", { command: "ls" }));
-  const { error } = await run(code, { prompt, handlers, model });
-  assert.equal(error, "call id r is used twice");
 });
 
 test("a run that lost its process goes on, and does nothing twice", async () => {

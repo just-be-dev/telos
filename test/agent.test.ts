@@ -168,9 +168,14 @@ describe("telos-js/agent", () => {
       () => ({ calls: [{ id: " ", tool: "Alarm", arguments: {} }] }),
       "A call of the model needs an id and a tool",
     ],
+    // What came back from the network can be anything.
+    [
+      "gives a call without a tool",
+      () => JSON.parse('{"calls": [{"id": "r"}]}'),
+      "A call of the model needs an id and a tool",
+    ],
     [
       "gives something else",
-      // What came back from the network can be anything.
       () => JSON.parse('{"text": 42}'),
       "The model's reply needs a text or a list of calls",
     ],

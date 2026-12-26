@@ -2,6 +2,7 @@
 //
 //     telos test examples/tui
 
+import std/iterate
 import std/list
 import std/test {Suite, TestsFailed, expect_equal, run, suite, test}
 import downloads {Network, Pretend, Pressed, app, files, start, update}
@@ -39,7 +40,7 @@ impl Script(steps: List<Do>) for Play {
                 Some(key)
             }
             [See(line), ..rest] => {
-                has(last(screens), line) ? {
+                iterate.any(iterate.last(screens) ?? [], fn(shown) { shown == line }) ? {
                     left = rest
                 }
                 // A line that never comes ends the script, so that the case fails and doesn't hang.
@@ -88,17 +89,6 @@ impl Watched for Network {
         Play.Note("hang up")
         Network.Hang(connection)
     }
-}
-
-fn last(screens: List<List<String>>) -> List<String> {
-    list.get(screens, list.length(screens) - 1) ?? []
-}
-
-fn has(screen: List<String>, line: String) -> Bool {
-    for l in screen {
-        l == line ? return true
-    }
-    false
 }
 
 fn play(steps: List<Do>) -> Record {

@@ -1,6 +1,6 @@
-// An effect implemented in another program. `remote` is the caller's side: it sends each
+// An effect implemented in another program. `Remote` is the caller's side: it sends each
 // request through Wire. `serve` is the other side: it checks the request and performs it.
-// Here `loopback` joins the two in one program. test/remote.test.js runs them over HTTP.
+// Here `Loopback` joins the two in one program. test/remote.test.js runs them over HTTP.
 import std/json {Json, Object, Integer, Text}
 import std/codec {DecodeError}
 import std/protocol {Protocol, perform_encoded}
@@ -73,7 +73,7 @@ impl Down for Wire {
     Call(operation, arguments) => Unreachable("no connection")
 }
 
-// Both stop at the request, where `remote` was installed.
+// Both stop at the request, where `Remote` was installed.
 // expect: (Err(Unreachable("no connection")), Err(Unreachable("unexpected answer: expected integer")), Ok("1 visits, then 1"))
 fn failures() requires {} {
     (client() given Down, client() given Answering(Text("one")), client() given Answering(Integer(1)))

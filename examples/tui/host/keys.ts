@@ -45,10 +45,9 @@ export function readKeys(input: string, ended: boolean): Read {
     const text = sequence?.[0] ?? String.fromCodePoint(left.codePointAt(0) ?? 0);
     const name = sequence?.[1] ?? text;
     left = left.slice(text.length);
-    if (Object.hasOwn(NAMED, name) && (sequence !== null || !/^[A-Z]$/.test(name))) {
-      const key = NAMED[name];
-      if (key !== undefined) keys.push(key);
-    } else if (sequence === null && !/^\p{Cc}/u.test(text)) keys.push(Key.Char(text));
+    const key = sequence === null && /^[A-Z]$/.test(name) ? undefined : NAMED[name];
+    if (key !== undefined) keys.push(key);
+    else if (sequence === null && !/^\p{Cc}/u.test(text)) keys.push(Key.Char(text));
   }
   return { keys, interrupted: false, rest: "" };
 }

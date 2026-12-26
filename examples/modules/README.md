@@ -42,26 +42,13 @@ Names and visibility:
 ## [`plugin-loading.telos`](plugin-loading.telos)
 
 Dynamic loading, acceptance case [§12.29](../../spec/12j-acceptance-modules.md).
-This example shows the part of §11.6 that is implemented; static imports do not
-depend on any of it.
-
-Supported today:
-
-- `import std/module {Module, LoadError}` brings in the generic effect `Module<T>` and
-  its error. `std/module` is supplied by the language, not the host.
-- The caller asks for a `Plugin` record; the expected type selects `Module<Plugin>`.
-- A scoped Telos implementation (`given Registry`) answers with plugins or a
-  `LoadError`. The checker holds it to the contract: an answer that lacks
-  `transform` is rejected with a `type-mismatch`.
-- With no implementation installed, `run` exits with status 64 and reports that
-  `main requires Module`.
-
-Proposed, not implemented: a host-backed `Module<T>` that fetches a module, checks
-it against `T` and records it for replay. The `Registry` fixture matches on the path;
-no code is fetched, compiled or pinned. See
+The file's header says what runs today: a scoped implementation (`given Registry`) answers
+`Module<Plugin>`, and no host fetches, checks or pins code yet. The checker holds that
+implementation to the contract: an answer that lacks `transform` is rejected with a
+`type-mismatch`. Without `given Registry`, `run` exits with status 64. See
 [Dynamic loading is separate work](../../docs/module-loading.md#dynamic-loading-is-separate-work).
 
 ## Checking one file
 
-The CLI's root is the entry's directory: checking `shapes/geometry/ids.telos` on its
-own looks for its imports under `shapes/geometry/`.
+The CLI's root is the entry's directory: checking `counter/counters/local.telos` on its
+own looks for its imports under `counter/counters/`.

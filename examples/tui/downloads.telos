@@ -128,10 +128,7 @@ fn count(model: Model, wanted: fn(State) -> Bool) -> Int {
 }
 
 fn loading(state: State) -> Bool {
-    match state {
-        Loading => true
-        _ => false
-    }
+    state == .Loading
 }
 
 fn change(model: Model, at: Int, with: fn(Download) -> Download) -> Model {
@@ -354,10 +351,7 @@ pub fn main() requires { Terminal, Timer } {
 
 fn done(model: Model) -> Int {
     count(model, fn(state) {
-        match state {
-            Done => true
-            _ => false
-        }
+        state == .Done
     })
 }
 
