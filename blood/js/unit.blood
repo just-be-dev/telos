@@ -116,10 +116,7 @@ fn close_block(mut c: Compiler) -> Vec<Item> {
     (try c.units[u].blocks.pop()).ok() ?? []
 }
 
-fn is_blank(items: Vec<Item>) -> bool {
-    for i in items { if i.text != "" { return false } }
-    true
-}
+fn is_blank(items: Vec<Item>) -> bool { items.all({ i => i.text == "" }) }
 
 fn last_of(items: Vec<Item>) -> u64 {
     let last: u64 = 0
@@ -237,6 +234,14 @@ fn declare(mut c: Compiler, name: str) -> str {
     let v = variable(mut c, name)
     let u = c.units.len() - 1
     c.units[u].vars.push(v.clone())
+    v
+}
+
+/// The variable of a new parameter of the unit.
+fn parameter(mut c: Compiler, name: str) -> str {
+    let v = variable(mut c, name)
+    let u = c.units.len() - 1
+    c.units[u].params.push(v.clone())
     v
 }
 

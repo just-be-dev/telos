@@ -486,7 +486,7 @@ fn forward(mut m: Machine, wrap: u64, v0: u64, a: u64, node: u64) fails { Trap }
 
 /// How many arguments a callable takes, or `NO_ARITY`.
 const NO_ARITY: u64 = 0xFFFF_FFFF
-fn arity_of(m: Machine, f: u64) -> u64 {
+pub fn arity_of(m: Machine, f: u64) -> u64 {
     if f & 7 == TAG_IMM {
         let s = (f >> 3) & 31
         let p = f >> 8

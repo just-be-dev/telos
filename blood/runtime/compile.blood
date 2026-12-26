@@ -506,31 +506,35 @@ fn load_row(mut m: Machine, mut c: Compiler, dst: u64, node: u64) {
 // --- values ------------------------------------------------------------------------------------------
 
 /// The value a name has when no binding is in view: what evaluating the global gives.
-fn global_value(m: Machine, s: u64) -> u64 {
+pub fn global_value(m: Machine, s: u64) -> u64 {
     let v = m.globals[s]
     if is_imm(v, IMM_CTOR) && m.ctors[v >> 8].arity == 0 && m.ctors[v >> 8].family == FAM_ERROR { imm(IMM_VAR0, v >> 8) } else { v }
 }
 
-/// The value of `node` if it is known, or `HOLE`.
-fn known(m: Machine, c: Compiler, node: u64) -> u64 {
-    if m.code[node] == N_CONST { return m.consts[m.code[node + 3].to_u64()] }
-    if m.code[node] == N_MEMBER {
-        // An operation of an effect named by the program is a value unless it is performed.
-        let effect = known(m, c, m.code[node + 3].to_u64())
-        if !is_imm(effect, IMM_EFFECT) { return HOLE }
-        let e = effect >> 8
-        let build: u64 = m.code[node + 5].to_u64()
-        if find_op(m, e, m.code[node + 4].to_u64()) is .Some(op) && (build == 1 || m.effects[e].ops[op].arity > 0) { return imm(IMM_OP, (e << 17) | (op << 1) | build) }
-        return HOLE
+/// The value of `node` if it is known, or `HOLE`. `local` says so for a name with a binding in view.
+pub fn known_value(m: Machine, node: u64, local: |u64| -> Option<u64>) -> u64 {
+    let of = if m.code[node] == N_MEMBER { m.code[node + 3].to_u64() } else { node }
+    let v = match m.code[of] {
+        N_CONST => m.consts[m.code[of + 3].to_u64()]
+        N_VAR => {
+            let s = m.code[of + 3].to_u64()
+            local(s) ?? global_value(m, s)
+        }
+        _ => HOLE
     }
-    if m.code[node] != N_VAR { return HOLE }
-    let s = m.code[node + 3].to_u64()
-    if find(c, s) is .Some(f) { f.l.known } else { global_value(m, s) }
+    if of == node { return v }
+    // An operation of an effect named by the program is a value unless it is performed.
+    if !is_imm(v, IMM_EFFECT) { return HOLE }
+    let e = v >> 8
+    let build: u64 = m.code[node + 5].to_u64()
+    if find_op(m, e, m.code[node + 4].to_u64()) is .Some(op) && (build == 1 || m.effects[e].ops[op].arity > 0) { imm(IMM_OP, (e << 17) | (op << 1) | build) } else { HOLE }
 }
+
+fn known(m: Machine, c: Compiler, node: u64) -> u64 { known_value(m, node, { s => if find(c, s) is .Some(f) { .Some(f.l.known) } else { .None } }) }
 
 /// Whether evaluating `node` outside a capture position can still give an `error` value: one
 /// read from a structure, which only a host can have put there.
-fn may_err(m: Machine, node: u64) -> bool {
+pub fn may_err(m: Machine, node: u64) -> bool {
     let a = node + 3
     match m.code[node] {
         N_INDEX | N_FIELD | N_COALESCE | N_ABSENT | N_PROPAGATE | N_FORWARD | N_ROW | N_CAPTURE | N_LOOP | N_WITH => true
@@ -595,17 +599,14 @@ const NO_KEEP: u64 = 0xFF_FFFF
 /// The `c` of `I_KEEP` for what is read out of `node`: the loan of a lent parameter.
 fn loan(m: Machine, c: Compiler, node: u64) -> u64 { if m.code[node] == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.l.lent { 3 } else { NO_KEEP } }
 
-/// Whether nothing of `later` can write the lent value of `l`: a box can change under any
+/// Whether nothing of `later` can write the lent value of a binding: a box can change under any
 /// call, a register only by this function's own code.
-fn stays(m: Machine, l: Local, later: Vec<u64>) -> bool {
-    for n in later { if if l.boxed { !is_simple(m, n) } else { may_assign(m, n) } { return false } }
-    true
-}
+pub fn stays(m: Machine, boxed: bool, later: Vec<u64>) -> bool { later.all({ n => if boxed { is_simple(m, n) } else { !may_assign(m, n) } }) }
 
 /// Evaluate `node`, the object of a read, and lend it while `later` is evaluated.
 fn lend_reg(mut m: Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Lent {
     let op = m.code[node]
-    if op == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.l.placed && f.l.known == HOLE && stays(m, f.l, later) {
+    if op == N_VAR && find(c, m.code[node + 3].to_u64()) is .Some(f) && f.l.placed && f.l.known == HOLE && stays(m, f.l.boxed, later) {
         let l = f.l
         if f.up == 0 && !l.boxed { return Lent { r: l.reg, b: l.reg + 1, c: 0 } }
         if l.boxed {
@@ -656,7 +657,7 @@ fn run_args(mut m: Machine, mut c: Compiler, u: u64, ids: Vec<u64>, first: u64) 
         if own_local(m, c, ids[i]) is .Some(l) && l.placed && is_lent(c.names, u, i) {
             let later: Vec<u64> = []
             for j in i + 1..ids.len() { later.push(ids[j]) }
-            if stays(m, l, later) {
+            if stays(m, l.boxed, later) {
                 add(mut c, I_MOVE_CHECKED, first + i, l.reg, 0, ids[i])
                 continue
             }
@@ -1054,7 +1055,7 @@ fn growth(mut m: Machine, mut c: Compiler, s: u64, f: Found, k: Mark) {
     let place = ids[0]
     let later: Vec<u64> = []
     for i in 1..ids.len() { later.push(ids[i]) }
-    let holds = !stays(m, f.l, later)
+    let holds = !stays(m, f.l.boxed, later)
     let n = if m.code[s] == S_PLACE { place_operands(m, s) - 1 } else { 0 }
     let root = root_of(mut c, f, s)
     let first = regs(mut c, n + (if holds { 3 } else { 0 }) + ids.len())
@@ -1200,7 +1201,7 @@ fn return_expr(mut m: Machine, mut c: Compiler, node: u64) {
 // --- calls ----------------------------------------------------------------------------------------------------
 
 /// Whether a callee takes `error` values as data: `Err(e)` and `e caused_by cause`.
-fn takes_errors(callee: u64) -> bool { callee == imm(IMM_CTOR, C_ERR) || callee == imm(IMM_BUILTIN, B_CAUSED_BY) }
+pub fn takes_errors(callee: u64) -> bool { callee == imm(IMM_CTOR, C_ERR) || callee == imm(IMM_BUILTIN, B_CAUSED_BY) }
 
 /// The call `node`, its value into `dst`; in tail position it completes the unit.
 fn call(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64, last: bool) {

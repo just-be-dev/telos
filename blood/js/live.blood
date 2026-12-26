@@ -215,8 +215,7 @@ fn Lives.before(mut l: Lives, body: Vec<Stmt>, out: Vec<bool>) -> Vec<bool> {
                 let other = l.before(s.other, live)
                 // The call of the condition waits: it goes on after the statement, or with an error in the branch.
                 if place_in(s.body) is .Some(n) {
-                    let kept: Vec<Stmt> = []
-                    for x in s.body { if !x.direct { kept.push(x.clone()) } }
+                    let kept = [x.clone() for x in s.body if !x.direct]
                     let raised = l.before(kept, live)
                     let after = live.clone()
                     // The last variable set is the one that the value goes to.
