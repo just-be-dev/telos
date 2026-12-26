@@ -75,6 +75,10 @@ struct MemberExpansion {
     arms: Map<core.Span, ast.Match>
     /// The written span behind each synthetic site.
     origins: Map<core.Span, core.Span>
+    /// Where each site in a copy that lift_any_effect.blood made is used, which is whose text asks for what it needs.
+    askers: Map<core.Span, u32>
+    /// The one for the sites that are made now.
+    asker: Option<u32> = .None
     /// The fixed-width type of each operator inside a copy, by the span of its expression.
     widths: Map<core.Span, ir.FixedInt>
     count: u64
@@ -82,7 +86,7 @@ struct MemberExpansion {
     any_effect: Set<str>
 }
 
-fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { any_effect: Set.new(), rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), errors: Map.new(), arms: Map.new(), origins: Map.new(), widths: Map.new(), count: 0 } }
+fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { any_effect: Set.new(), rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), errors: Map.new(), arms: Map.new(), origins: Map.new(), askers: Map.new(), widths: Map.new(), count: 0 } }
 
 /// The label and the payload binding of `[key](payload)`.
 struct LabelArm {
@@ -190,12 +194,19 @@ fn MemberExpansion.install(x: MemberExpansion, mut e: ast.Expr) -> bool {
 /// The written span of a synthetic one.
 fn MemberExpansion.restore(x: MemberExpansion, span: core.Span) -> core.Span { x.origins.lookup(span) ?? span }
 
+/// A position in the module that asks for what `span` needs: the one it's written in, but a copy for an effect asks for
+/// whoever named the effect.
+fn MemberExpansion.asked_at(x: MemberExpansion, span: core.Span) -> u32 { x.askers.lookup(span) ?? x.restore(span).start }
+
 /// A site of its own for a copy of `span`: evidence and implicit conversions are keyed by site. The
 /// start is kept for source locations, and copies differ by a synthetic end.
 fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
     let original = x.origins.lookup(span) ?? span
     let fresh = core.Span { start: span.start, end: std.u32.MAX - x.origins.len().to_u32() }
     x.origins.insert(fresh, original)
+    let asker = x.asker
+    if asker.is_none() { asker = x.askers.lookup(span) }
+    if asker is .Some(at) { x.askers.insert(fresh, at) }
     fresh
 }
 

@@ -248,7 +248,7 @@ fn Checker.want_result(mut c: Checker, effect: str, keys: Vec<Ty>, at: core.Span
         c.error(CANONICAL, "${c.fmt_instance(effect, keys)} cannot be derived beside the implementation for ${c.fmt(head[0])}, which has the same errors: the two would overlap. Implement it too, or name that one and install it with given (spec §5.6.3)", at)
         return
     }
-    let here = c.members.restore(at).start
+    let here = c.members.asked_at(at)
     let foreign = [e.clone() for e in errors if c.sealed_from(e, here)]
     for n in c.wanted_results { if n.effect == effect && n.errors == errors && n.failure == failure && n.foreign == foreign { return } }
     c.wanted_results.push(ResultNeed { effect: effect.clone(), errors, foreign, failure, at })
