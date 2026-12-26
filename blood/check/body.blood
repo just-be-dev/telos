@@ -188,18 +188,16 @@ fn Checker.completion_clause(mut c: Checker, k: ast.Completion, h: HandlerTy, na
     c.scope.leave()
 }
 
-struct OpRows {
-    op: str
-    rows: Vec<u64>
-    ok: bool
-}
-
 fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: EffectSig) {
     let name = d.name.name.clone()
-    let by_op: Vec<OpRows> = []
+    // Whether the patterns of each clause fit; `.None` for one that names no operation of these.
+    let fits: Vec<Option<bool>> = []
     for i in 0..d.clauses.len() {
         let clause = d.clauses[i]
-        let .Some(op) = c.clause_op(effect, clause.op, clause.patterns.len(), clause.span) else { continue }
+        let .Some(op) = c.clause_op(effect, clause.op, clause.patterns.len(), clause.span) else {
+            fits.push(.None)
+            continue
+        }
         c.scope.enter()
         // Incoming evidence of a clause is captured where its body starts.
         c.site_env.entry = .Some(clause.body.span)
@@ -226,33 +224,27 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             for tail in c.pop_boundary().tails { c.complete_tail(tail, op.answer, "The ${op.name} clause of impl $name answers", .Value, tail.span) }
         }
         c.scope.leave()
-        let at = by_op.len()
-        for k in 0..by_op.len() { if by_op[k].op == op.name { at = k } }
-        if at == by_op.len() { by_op.push(OpRows { op: op.name.clone(), rows: [], ok: true }) }
-        by_op[at].rows.push(i)
-        if !ok { by_op[at].ok = false }
+        fits.push(.Some(ok))
     }
     for op in effect.ops {
-        let found: Option<OpRows> = .None
-        for r in by_op { if r.op == op.name { found = .Some(r.clone()) } }
-        let .Some(r) = found else {
-            let written = false
-            for k in d.clauses { if k.op.name == op.name { written = true } }
-            if !written {
-                let before = c.diags.len()
-                c.error(HANDLER, "impl $name has no clause for ${effect.name}.${op.name}", d.span)
-                c.point(before, .Operation(effect.name.clone(), op.name.clone()))
-            }
-            continue
-        }
-        if !r.ok { continue }
         let rows: Vec<Vec<ast.Pattern>> = []
         let spans: Vec<core.Span> = []
-        for i in r.rows {
-            rows.push(d.clauses[i].patterns.clone())
-            spans.push(d.clauses[i].span)
+        let (written, ok) = (false, true)
+        for i in 0..d.clauses.len() {
+            if d.clauses[i].op.name != op.name { continue }
+            written = true
+            if fits[i] is .Some(fit) {
+                rows.push(d.clauses[i].patterns.clone())
+                spans.push(d.clauses[i].span)
+                ok = ok && fit
+            }
         }
-        c.impl_coverage(rows, op.params, spans, "impl $name", "${effect.name}.${op.name}", d.span)
+        if !written {
+            let before = c.diags.len()
+            c.error(HANDLER, "impl $name has no clause for ${effect.name}.${op.name}", d.span)
+            c.point(before, .Operation(effect.name.clone(), op.name.clone()))
+        }
+        if ok && !rows.is_empty() { c.impl_coverage(rows, op.params, spans, "impl $name", "${effect.name}.${op.name}", d.span) }
     }
 }
 

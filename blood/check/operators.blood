@@ -46,11 +46,7 @@ fn Checker.shown(mut c: Checker, t: Ty, e: ast.Expr) {
 }
 
 /// Whether a `Display` is given or declared here.
-fn SiteEnv.names_display(env: SiteEnv) -> bool {
-    for w in env.withs { if w.effect == DISPLAY { return true } }
-    for d in env.declared { if d.name == DISPLAY { return true } }
-    false
-}
+fn SiteEnv.names_display(env: SiteEnv) -> bool { env.withs.any({ w => w.effect == DISPLAY }) || env.declared.any({ d => d.name == DISPLAY }) }
 
 /// Whether the text of a `t` is given or declared here, where every number has an implementation too.
 fn Checker.display_in_scope(c: Checker, env: SiteEnv, t: Ty) -> bool {

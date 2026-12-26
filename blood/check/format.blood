@@ -26,17 +26,15 @@ pub fn Store.format_many(s: Store, ts: Vec<Ty>) -> Vec<str> {
 pub fn Store.req_rows(s: Store, t: Ty, mut out: Vec<u64>) {
     if s.made(t) is .Some(p) { return s.req_rows(p, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.req_rows(b, mut out) }
-    let p = t
-    match p {
+    match t {
         .Fn(params, ret, q) => {
             out.push(q)
             for i in params { s.req_rows(i, mut out) }
             s.req_rows(ret.view(), mut out)
         }
-        .Full(payload, _) => s.req_rows(payload.view(), mut out)
         .Handler(h) | .Config(h) => out.push(h.view().deps)
         .Request(_, _) => {}
-        _ => { let _ = any_part(p) { i =>
+        _ => { let _ = any_part(t) { i =>
             s.req_rows(i, mut out)
             false
         } }
@@ -69,8 +67,7 @@ fn Store.union_name(s: Store, name: str) -> str {
 pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
     if s.made(t) is .Some(p) { return s.write(p, mut names, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.write(b, mut names, mut out) }
-    let p = t
-    match p {
+    match t {
         .Int => out.push("Int")
         .Fixed(t) => out.push(t.name())
         .Float => out.push("Float")
@@ -104,7 +101,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             s.write(i.view(), mut names, mut out)
             out.push(if function { ")?" } else { "?" })
         }
-        .Record(_, _) => s.write_record(p, mut names, mut out)
+        .Record(_, _) => s.write_record(t, mut names, mut out)
         .Interface(name, args) | .Union(name, args) => {
             out.push(s.union_name(name))
             if !args.is_empty() {
@@ -207,17 +204,15 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
 pub fn Store.has_unknown(s: Store, t: Ty) -> bool {
     if s.made(t) is .Some(p) { return s.has_unknown(p) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.has_unknown(b) }
-    let p = t
-    match p {
+    match t {
         .Unknown => true
         .Handler(b) | .Config(b) => {
             let h = b.view()
             for q in h.params { if s.has_unknown(q) { return true } }
             if h.answer is .Some(a) { s.has_unknown(a) } else { false }
         }
-        .Full(payload, _) => s.has_unknown(payload.view())
         _ => {
-            any_part(p) { i => s.has_unknown(i) }
+            any_part(t) { i => s.has_unknown(i) }
         }
     }
 }
@@ -226,14 +221,13 @@ pub fn Store.has_unknown(s: Store, t: Ty) -> bool {
 pub fn Store.contains_var(s: Store, t: Ty) -> bool {
     if s.made(t) is .Some(p) { return s.contains_var(p) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.contains_var(b) }
-    let p = t
-    match p {
+    match t {
         .Var(_) => true
         .Record(fields, _) => {
             fields.any({ f => s.contains_var(f.ty) })
         }
         .Tuple(_) | .Result(_, _) | .Packed(_) | .Option(_) | .List(_) | .Interface(_, _) | .Union(_, _) => {
-            any_part(p) { i => s.contains_var(i) }
+            any_part(t) { i => s.contains_var(i) }
         }
         _ => false
     }
@@ -243,9 +237,8 @@ pub fn Store.contains_var(s: Store, t: Ty) -> bool {
 pub fn Store.free_vars(s: Store, t: Ty, mut out: Set<u64>) {
     if s.made(t) is .Some(p) { return s.free_vars(p, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.free_vars(b, mut out) }
-    let p = t
-    if p is .Var(v) { let _ = out.insert(v) }
-    let _ = any_part(p) { i =>
+    if t is .Var(v) { let _ = out.insert(v) }
+    let _ = any_part(t) { i =>
         s.free_vars(i, mut out)
         false
     }
@@ -272,11 +265,10 @@ fn Store.keys_in(s: Store, t: Ty, mut found: Set<str>) {
         .Error(row) => { let _ = found.insert("Error#${s.find_row(row)}") }
         .Union(name, args) => { let _ = found.insert("U$name(${std.text.join([s.comparison_key(a) for a in args], ",")})") }
         .Interface(name, args) => { let _ = found.insert("I$name(${std.text.join([s.comparison_key(a) for a in args], ",")})") }
-        _ => {
-            let key: str = ""
-            raw_key(p, mut key)
-            let _ = found.insert(move key)
-        }
+        .Var(v) => { let _ = found.insert("Var$v") }
+        // An effect can have the name of another type here.
+        .Live(name) => { let _ = found.insert("Live$name") }
+        _ => { let _ = found.insert(s.format(p)) }
     }
 }
 
@@ -292,63 +284,6 @@ fn Store.outgrows(s: Store, t: Ty, mut left: u64) -> bool {
     if left == 0 { return true }
     left -= 1
     any_part(s.prune(t)) { i => s.outgrows(i, mut left) }
-}
-
-/// `t` as it stands, with the numbers of its variables and rows: equal for two types exactly
-/// when Rust's `{:?}` is.
-fn raw_key(t: Ty, mut out: str) {
-    match t {
-        .Int => out.push("Int")
-        .Fixed(t) => out.push("Fixed(${t.name()})")
-        .Float => out.push("Float")
-        .Str => out.push("Str")
-        .Bool => out.push("Bool")
-        .Unit => out.push("Unit")
-        .Never => out.push("Never")
-        .Range => out.push("Range")
-        .Unknown => out.push("Unknown")
-        .View(v) => out.push("View(${v.name()})")
-        .Var(v) => out.push("Var($v)")
-        .Error(row) => out.push("Error($row)")
-        .State(n) => out.push("State($n)")
-        .Effect(n) => out.push("Effect($n)")
-        .Live(n) => out.push("Live($n)")
-        .Tuple(_) => raw_parts("Tuple", t, mut out)
-        .Option(_) => raw_parts("Option", t, mut out)
-        .List(_) => raw_parts("List", t, mut out)
-        .Packed(_) => raw_parts("Packed", t, mut out)
-        .Request(_, _) => raw_parts("Request", t, mut out)
-        .Full(_, _) => raw_parts("Full", t, mut out)
-        .Result(_, row) => raw_parts("Result#$row", t, mut out)
-        .Fn(_, _, q) => raw_parts("Fn#$q", t, mut out)
-        .Union(n, _) => raw_parts("Union#$n", t, mut out)
-        .Interface(n, _) => raw_parts("Interface#$n", t, mut out)
-        .Record(fields, rest) => {
-            out.push("Record")
-            for f in fields { out.push("#${f.name}") }
-            raw_parts(if rest.is_some() { "#.." } else { "" }, t, mut out)
-        }
-        .Handler(b) => raw_handler("Handler", b.view(), t, mut out)
-        .Config(b) => raw_handler("Config", b.view(), t, mut out)
-        .Shape(row, absent) => {
-            out.push(if absent { "Shape?" } else { "Shape" })
-            if row is .Some(r) { out.push("#$r") }
-        }
-    }
-}
-
-fn raw_parts(head: str, t: Ty, mut out: str) {
-    out.push(head)
-    out.push("(")
-    for i in parts(t) {
-        raw_key(i, mut out)
-        out.push(",")
-    }
-    out.push(")")
-}
-
-fn raw_handler(kind: str, h: HandlerTy, t: Ty, mut out: str) {
-    raw_parts("$kind#${h.name}#${h.effect}#${h.params.len()}#${h.args.len()}#${h.answer.is_some()}#${h.deps}", t, mut out)
 }
 
 /// The part of a type that cannot be compared with `==`, if any.
@@ -371,9 +306,8 @@ fn Store.alt_fields(s: Store, name: str, args: Vec<Ty>) -> Vec<Ty> {
 fn Store.incomparable_in(s: Store, t: Ty, mut seen: Set<str>) -> Option<Ty> {
     if s.made(t) is .Some(p) { return s.incomparable_in(p, mut seen) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.incomparable_in(b, mut seen) }
-    let p = t
-    match p {
-        .Fn(_, _, _) | .View(_) | .Handler(_) | .Config(_) | .Effect(_) | .Live(_) | .Packed(_) | .Request(_, _) | .Full(_, _) => .Some(p.clone())
+    match t {
+        .Fn(_, _, _) | .View(_) | .Handler(_) | .Config(_) | .Effect(_) | .Live(_) | .Packed(_) | .Request(_, _) | .Full(_, _) => .Some(t.clone())
         .Tuple(items) => s.incomparable_any(items, mut seen)
         .Result(ok, row) => {
             if s.incomparable_in(ok.view(), mut seen) is .Some(bad) { return .Some(bad.clone()) }
@@ -387,13 +321,13 @@ fn Store.incomparable_in(s: Store, t: Ty, mut seen: Set<str>) -> Option<Ty> {
         }
         // Its own implementation compares it, whatever is inside.
         .Union(name, _) if s.own_equal.contains(name) => .None
-        .Union(name, _) if s.is_reversed(name) => .Some(p.clone())
+        .Union(name, _) if s.is_reversed(name) => .Some(t.clone())
         .Union(name, args) if s.unions.contains(name) => {
-            if s.endless(p, seen) { return .Some(p.clone()) }
-            if !seen.insert(s.comparison_key(p)) { return .None }
+            if s.endless(t, seen) { return .Some(t.clone()) }
+            if !seen.insert(s.comparison_key(t)) { return .None }
             let bad = s.incomparable_any(s.alt_fields(name, args), mut seen)
             // Of the instances in one another, the first is the one that the program wrote.
-            if bad is .Some(.Union(inner, _)) && inner == name { .Some(p.clone()) } else { bad }
+            if bad is .Some(.Union(inner, _)) && inner == name { .Some(t.clone()) } else { bad }
         }
         .Interface(_, args) | .Union(_, args) => s.incomparable_any(args, mut seen)
         _ => .None
@@ -423,15 +357,14 @@ fn Store.owned_all(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> bool { items
 fn Store.owned_in(s: Store, t: Ty, mut seen: Set<str>) -> bool {
     if s.made(t) is .Some(p) { return s.owned_in(p, mut seen) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.owned_in(b, mut seen) }
-    let p = t
-    match p {
+    match t {
         .Int | .Fixed(_) | .Float | .Str | .Bool | .Unit | .Never | .Range | .View(_) => true
-        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => s.owned_all(parts(p), mut seen)
+        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => s.owned_all(parts(t), mut seen)
         .Result(ok, row) => s.owned_in(ok.view(), mut seen) && s.owned_errors(row, mut seen)
         .Error(row) => s.owned_errors(row, mut seen)
         .Union(name, args) if s.unions.contains(name) => {
-            if s.endless(p, seen) { return false }
-            if !seen.insert(s.comparison_key(p)) { return true }
+            if s.endless(t, seen) { return false }
+            if !seen.insert(s.comparison_key(t)) { return true }
             s.owned_all(s.alt_fields(name, args), mut seen)
         }
         _ => false
@@ -462,8 +395,7 @@ pub fn Store.require_comparable(mut s: Store, t: Ty) {
 fn Store.compared_rows(s: Store, t: Ty, mut seen: Set<str>, mut out: Vec<u64>) {
     if s.made(t) is .Some(p) { return s.compared_rows(p, mut seen, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.compared_rows(b, mut seen, mut out) }
-    let p = t
-    match p {
+    match t {
         .Tuple(items) | .Interface(_, items) => { for i in items { s.compared_rows(i, mut seen, mut out) } }
         .Result(ok, row) => {
             s.compared_rows(ok.view(), mut seen, mut out)
@@ -474,7 +406,7 @@ fn Store.compared_rows(s: Store, t: Ty, mut seen: Set<str>, mut out: Vec<u64>) {
         .Record(fields, _) => { for f in fields { s.compared_rows(f.ty, mut seen, mut out) } }
         .Union(name, args) => {
             for a in args { s.compared_rows(a, mut seen, mut out) }
-            if s.endless(p, seen) || !seen.insert(s.comparison_key(p)) { return }
+            if s.endless(t, seen) || !seen.insert(s.comparison_key(t)) { return }
             for f in s.alt_fields(name, args) { s.compared_rows(f, mut seen, mut out) }
         }
         _ => {}

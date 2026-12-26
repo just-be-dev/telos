@@ -119,7 +119,7 @@ fn Checker.member_reports(c: Checker, q: u64) -> Vec<MemberRow> {
 fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     let out = Signature {
         kind: .Function, ty: c.store.format(ty), params: [], result: .None, effect: .None, requires_: [], declared: .None
-        member_row: .None, member_rows: [], callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: []
+        member_rows: [], callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: []
     }
     match d {
         .Fn(f) => {
@@ -165,7 +165,6 @@ fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     if row is .Some(q) {
         for e in c.store.reqs.effects(q) { let _ = names_add(mut out.requires_, e) }
         out.member_rows = c.member_reports(q)
-        if !out.member_rows.is_empty() { out.member_row = .Some(out.member_rows[0].clone()) }
         if c.store.reqs.contract(q) is .Some(k) {
             for f in k.folds {
                 if f.dispatch { let _ = names_add(mut out.requires_, f.key) }

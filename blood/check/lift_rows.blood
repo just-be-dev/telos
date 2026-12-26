@@ -25,13 +25,10 @@ fn retype_lets(mut stmts: Vec<ast.Stmt>, map: Map<str, ast.Type>) {
 }
 
 fn substitute_required(mut reqs: Option<ast.Requires>, map: Map<str, ast.Type>) {
-    let next: Option<ast.Requires> = .None
-    if reqs is .Some(r) {
-        let copy = r.clone()
-        for list in mut copy.args { for t in mut list { t = substitute_type(t, map) } }
-        next = .Some(move copy)
-    }
-    if next.is_some() { reqs = move next }
+    let .Some(r) = reqs else { return }
+    let next = r.clone()
+    for list in mut next.args { for t in mut list { t = substitute_type(t, map) } }
+    reqs = .Some(next)
 }
 
 fn apply_row(mut d: ast.ImplDecl, map: Map<str, ast.Type>) {

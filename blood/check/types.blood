@@ -537,12 +537,11 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
             return
         }
     }
-    if flowing && a is .Never { if e is .Var(_) { return } }
+    if flowing && a is .Never { return }
     if e is .Var(y) && re.is_none() {
         s.bind_var(y, a)?
         return
     }
-    if flowing && a is .Never { return }
     // A rigid parameter equals only itself, or what a local equation makes it.
     if ra is .Some(x) { if s.equation(x) is .Some(t) {
         s.relate(t, e, mode)?

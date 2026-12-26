@@ -40,10 +40,7 @@ struct Installer {
 }
 
 fn source_place(s: EvidenceSource) -> (core.Span, str) {
-    match s {
-        .With { at, effect } => (at, effect.clone())
-        .Incoming { at, effect } => (at, effect.clone())
-    }
+    match s { .With { at, effect } | .Incoming { at, effect } => (at, effect.clone()) }
 }
 
 fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {

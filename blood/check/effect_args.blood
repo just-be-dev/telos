@@ -80,8 +80,7 @@ fn Checker.effect_args(mut c: Checker, effect: str, args: Vec<ast.Type>, span: c
         return resolved
     }
     if resolved.len() < arity {
-        let shown: Vec<str> = []
-        for t in first_of(resolved, keys) { shown.push(c.fmt(t)) }
+        let shown = [c.fmt(t) for t in first_of(resolved, keys)]
         for i in resolved.len()..arity {
             let t = if omit == Omit.Rigid { c.store.rigid("${names[i]} of $effect<${std.text.join(shown, ", ")}>") } else { c.store.fresh() }
             if omit == Omit.Rigid {

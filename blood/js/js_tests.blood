@@ -5,7 +5,7 @@ namespace js
 /// The module for `text`, without the runtime in front of the program.
 fn written(text: str, o: Options) -> str {
     let source = core.Source.new("a.telos", text.clone()) catch { _ => return "too large" }
-    let loaded = check.load(source, .RequireVerified) catch { e => return e.render(source) }
+    let loaded = check.load(source) catch { e => return e.render(source) }
     let program = check.compile(loaded.program, loaded.report)
     let m = rt.Machine.new()
     rt.load(mut m, program) catch { d => return d.message.clone() }
@@ -118,7 +118,7 @@ fn wrong(message: str) -> Entrypoints { Entrypoints { shared: message.clone(), m
 /// `text` as a module for each of `entries`; what is wrong with it as the shared one.
 fn cut(text: str, entries: Vec<str>) -> Entrypoints {
     let source = core.Source.new("a.telos", text.clone()) catch { _ => return wrong("too large") }
-    let loaded = check.load(source, .RequireVerified) catch { e => return wrong(e.render(source)) }
+    let loaded = check.load(source) catch { e => return wrong(e.render(source)) }
     let program = check.compile(loaded.program, loaded.report)
     let m = rt.Machine.new()
     rt.load(mut m, program) catch { d => return wrong(d.message.clone()) }

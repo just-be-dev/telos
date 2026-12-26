@@ -20,11 +20,10 @@ fn rest_of(items: Vec<Ty>, n: u64) -> Vec<Ty> { items.slice(std.num.min(n, items
 fn Store.collect_vars(s: Store, t: Ty, mut out: Set<u64>) {
     if s.made(t) is .Some(p) { return s.collect_vars(p, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.collect_vars(b, mut out) }
-    let p = t
-    match p {
+    match t {
         .Var(v) => { let _ = out.insert(v) }
         .Handler(_) | .Config(_) | .Full(_, _) => {}
-        _ => { let _ = any_part(p) { i =>
+        _ => { let _ = any_part(t) { i =>
             s.collect_vars(i, mut out)
             false
         } }
@@ -200,8 +199,7 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
     if s.made(t) is .Some(p) { return s.measure_in(p, mut m) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.measure_in(b, mut m) }
     m.size += 1
-    let p = t
-    match p {
+    match t {
         .Var(v) => {
             let n = m.occ.lookup(v) ?? 0
             m.occ.insert(v, n + 1)
@@ -227,7 +225,7 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
             let _ = try m.path.pop()
         }
         .Handler(_) | .Config(_) | .Full(_, _) => {}
-        _ => { let _ = any_part(p) { i =>
+        _ => { let _ = any_part(t) { i =>
             s.measure_in(i, mut m)
             false
         } }
@@ -236,15 +234,9 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
 
 // --- field labels -----------------------------------------------------------------
 
-fn has_label(t: Ty) -> bool {
-    if t is .Record(fields, _) { for f in fields { if f.name.starts_with("[") { return true } } }
-    false
-}
+fn has_label(t: Ty) -> bool { t is .Record(fields, _) && fields.any({ f => f.name.starts_with("[") }) }
 
-fn any_label(ts: Vec<Ty>) -> bool {
-    for t in ts { if has_label(t) { return true } }
-    false
-}
+fn any_label(ts: Vec<Ty>) -> bool { ts.any({ t => has_label(t) }) }
 
 /// `t` with its label parameter replaced by the selected field.
 fn replace_label(t: Ty, field: str) -> Ty {

@@ -65,11 +65,8 @@ test "diverged branches do not join" {
 /// The lines of the capture errors in `body`, which follows two effects with a few implementations.
 fn escapes(body: str) -> str {
     let text = "effect Counter = | Next -> Int\nimpl Fixed(n: Int) for Counter { Next => n }\neffect Store = | Put(f: fn() -> Int) -> Unit | Get -> fn() -> Int\nimpl Held() for Store {\n mut held = fn { 0 }\n Put(f) => { held = f }\n Get => held\n}\nimpl Holder(f: fn() -> Int) for Store { Put(g) => ()\n Get => f\n}\nimpl PassesOn() for Store { Put(f) => Store.Put(f)\n Get => fn { 0 }\n}\nfn apply(f, x) { f(x)\n ()\n}\nfn main() {\n$body\n}\n"
-    let made = try core.Source.new("t", text)
-    let .Ok(source) = made else { return "too large" }
-    let parsed = try syntax.parse(source)
-    if parsed is .Err(d) { return d.render(source) }
-    let .Ok(program) = parsed else { return "" }
+    let source = core.Source.new("t", text) catch { _ => return "too large" }
+    let program = syntax.parse(source) catch { d => return d.render(source) }
     let out: Vec<str> = []
     for d in verify(program).report.diagnostics { out.push(if d.code == CAPTURE { "${(if d.js_location(source) is .Some(at) { at.0.to_u64() } else { 0 }) - 18}" } else { d.render(source) }) }
     std.text.join(out, " ")
@@ -159,10 +156,8 @@ test "a number retains nothing" {
 }
 
 fn messages(text: str) -> Vec<str> {
-    let made = try core.Source.new("t", text.clone())
-    let .Ok(source) = made else { return [] }
-    let parsed = try syntax.parse(source)
-    let .Ok(program) = parsed else { return [] }
+    let source = core.Source.new("t", text.clone()) catch { _ => return ["too large"] }
+    let program = syntax.parse(source) catch { d => return [d.render(source)] }
     [d.message.clone() for d in verify(program).report.diagnostics]
 }
 

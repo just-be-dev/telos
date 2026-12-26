@@ -335,20 +335,14 @@ fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fa
 }
 
 /// Whether every one of these patterns matches whatever it is given.
-fn all_total(items: Vec<ast.Pattern>) -> bool {
-    for i in items { if !is_total(i) { return false } }
-    true
-}
+fn all_total(items: Vec<ast.Pattern>) -> bool { items.all({ i => is_total(i) }) }
 
 fn is_total(p: ast.Pattern) -> bool {
     match p.kind {
         .Wild | .Bind(_) => true
         .Alias { pattern, .. } => is_total(pattern.view())
         .Tuple(items) => all_total(items)
-        .Record { fields, .. } => {
-            for f in fields { if f.pattern is .Some(q) && !is_total(q) { return false } }
-            true
-        }
+        .Record { fields, .. } => fields.all({ f => if f.pattern is .Some(q) { is_total(q) } else { true } })
         .List { before, rest, after } => rest.is_some() && before.is_empty() && after.is_empty()
         _ => false
     }

@@ -41,7 +41,7 @@ fn loaded(text: str) -> rt.Machine {
     let m = rt.Machine.new()
     let ok = false
     if (try core.Source.new("t", text.clone())) is .Ok(source) {
-        if move (try check.load(source, .RequireVerified)) is .Ok(l) {
+        if move (try check.load(source)) is .Ok(l) {
             ok = try { rt.load(mut m, check.compile(l.program, l.report))?; true } catch { core.Diagnostic { .. } => false }
         }
     }

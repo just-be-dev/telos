@@ -115,8 +115,7 @@ fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<as
         }
         return r
     }
-    let plain = if reqs is .Some(r) { r.effects.is_some() } else { true }
-    if spreads.len() == 1 && plain { return spreads[0] }
+    if spreads.len() == 1 && reqs.is_none() { return spreads[0] }
     let r = c.store.req()
     for q in spreads { c.store.reqs.flow(q, r) }
     r
@@ -224,11 +223,7 @@ fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
         .Name { name, args } => {
             if args.is_empty() {
                 if name.name == "Never" { return }
-                if name.name == TAKEN {
-                    names.push(name.name.clone())
-                    return
-                }
-                if c.store.errors.contains(name.name) {
+                if name.name == TAKEN || c.store.errors.contains(name.name) {
                     names.push(name.name.clone())
                     return
                 }

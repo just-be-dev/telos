@@ -138,23 +138,6 @@ fn check_lifted(move lifted: Lifted) -> Verdict {
     Verdict { program: move program, report: move report }
 }
 
-/// Which reports the gate of `load` accepts.
-@derive(Copy, Eq)
-pub enum LoadPolicy {
-    /// Only `Verified`.
-    RequireVerified
-    /// Also `Incomplete`: no errors, but parts the checker did not establish.
-    AllowIncomplete
-}
-
-pub fn LoadPolicy.admits(p: LoadPolicy, status: Status) -> bool {
-    match status {
-        .Verified => true
-        .Incomplete => p == LoadPolicy.AllowIncomplete
-        .Rejected => false
-    }
-}
-
 /// A program that passed the gate, elaborated for the runtime, with the report that admitted it.
 pub struct Loaded {
     pub program: ast.Program
@@ -190,19 +173,15 @@ pub fn LoadError.render(e: LoadError, source: core.Source) -> str {
     std.text.join(lines, "\n")
 }
 
-/// Admit a parsed program: link the library it uses (`File.open`), check it and apply the policy.
+/// Admit a parsed program: link the library it uses (`File.open`), check it and refuse it unless it is verified.
 /// The admitted program is the linked, lifted one, with the checker's evidence installed.
-pub fn admit(written: ast.Program, policy: LoadPolicy) -> Loaded fails { LoadError } {
+pub fn admit(written: ast.Program) -> Loaded fails { LoadError } {
     let v = verify(written)
-    if !policy.admits(v.report.status) { fail LoadError { status: v.report.status, diagnostics: v.report.diagnostics.clone() } }
+    if v.report.status != Status.Verified { fail LoadError { status: v.report.status, diagnostics: v.report.diagnostics.clone() } }
     Loaded { program: v.elaborated(), report: v.report.clone() }
 }
 
 /// Parse, check and admit a source text.
-pub fn load(source: core.Source, policy: LoadPolicy) -> Loaded fails { LoadError } {
-    let parsed = try syntax.parse(source)
-    match parsed {
-        .Ok(p) => admit(p, policy)?
-        .Err(d) => { fail LoadError { status: .Rejected, diagnostics: [d.clone()] } }
-    }
+pub fn load(source: core.Source) -> Loaded fails { LoadError } {
+    admit(syntax.parse(source) catch { d => fail LoadError { status: .Rejected, diagnostics: [d] } })?
 }

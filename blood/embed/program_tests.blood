@@ -3,13 +3,13 @@
 namespace embed
 
 /// The checker's report of an admitted program.
-fn report(text: str) -> check.CheckReport fails { check.LoadError, core.SourceTooLarge } { check.load(core.Source.new("t", text.clone())?, .RequireVerified)?.report }
+fn report(text: str) -> check.CheckReport fails { check.LoadError, core.SourceTooLarge } { check.load(core.Source.new("t", text.clone())?)?.report }
 
 /// Why `text` is refused: every cause with its code and position. Empty if it loads.
 fn rejection(text: str) -> str {
     let made = try core.Source.new("t", text.clone())
     let .Ok(source) = made else { return "too large" }
-    let loaded = try check.load(source, .RequireVerified)
+    let loaded = try check.load(source)
     if loaded is .Err(e) { return e.render(source) }
     match (try program(text)) { .Ok(_) => "", .Err(e) => e.message() }
 }
@@ -649,7 +649,7 @@ test "conditional answers forward and keep scoped evidence" {
     let sigs = report(text)?.signatures
     let sig = sigs.get("execute")?
     assert std.text.join(sig.requires_, " ") == "Codec G"
-    assert sig.member_row is .Some(row) && row.packed && row.parameter == 0 && std.text.join(row.instances, " ") == "Codec<Answer>"
+    assert ["${r.packed} ${r.parameter} ${std.text.join(r.instances, " ")}" for r in sig.member_rows] == ["true 0 Codec<Answer>"]
     assert sigs.get("main")?.requires_.is_empty()
     let hidden = try program(text)?.signature("#members:execute:G:Store")
     assert hidden.is_err()

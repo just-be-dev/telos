@@ -103,10 +103,7 @@ fn label_of(p: ast.Pattern) -> Option<LabelArm> {
     .None
 }
 
-fn has_label_arm(m: ast.Match) -> bool {
-    for a in m.arms { if label_arm(a).is_some() { return true } }
-    false
-}
+fn has_label_arm(m: ast.Match) -> bool { m.arms.any({ a => label_arm(a).is_some() }) }
 
 /// Whether `e` is `.name`, a member of a family its context names.
 fn is_dot(e: ast.Expr) -> bool { if e.kind is .Var(n) { n.starts_with(".") } else { false } }
@@ -178,9 +175,7 @@ fn MemberExpansion.install(x: MemberExpansion, mut e: ast.Expr) -> bool {
         let path = ast.Type { kind: .Hole, span: e.span }
         e.kind = .Member { object: Box.new(syntax.node(.TypePath(Box.new(path), d.family.clone()), e.span)), name: syntax.ident(d.name, e.span) }
     } }
-    let expanded = false
-    if e.kind is .Match(m) { expanded = has_label_arm(m.view()) && x.arms.contains(e.span) }
-    if !expanded { return false }
+    if !(e.kind is .Match(m) && has_label_arm(m.view())) { return false }
     let .Some(found) = x.arms.lookup(e.span) else { return false }
     if move std.mem.replace(mut e.kind, .Unit) is .Match(boxed) {
         let held = move boxed
@@ -329,12 +324,8 @@ fn covered_member(arm: ast.MatchArm) -> Option<str> {
     let name: Option<str> = .None
     let wild = true
     match p.kind {
-        .Ctor { name: n, args } => {
+        .Ctor { name: n, args } | .Request { op: n, args, .. } => {
             name = .Some(n.name.clone())
-            for a in args { if !(a.kind is .Wild | .Bind(_)) { wild = false } }
-        }
-        .Request { op, args, .. } => {
-            name = .Some(op.name.clone())
             for a in args { if !(a.kind is .Wild | .Bind(_)) { wild = false } }
         }
         _ => {}

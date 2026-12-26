@@ -107,9 +107,8 @@ fn Store.subst_box(s: Store, t: Box<Ty>, map: Map<u64, Ty>, rows: Map<u64, u64>)
 fn Store.subst(s: Store, t: Ty, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Ty {
     if s.made(t) is .Some(p) { return s.subst(p, map, rows) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.subst(b, map, rows) }
-    let p = t
-    match p {
-        .Var(v) => map.lookup(v) ?? p.clone()
+    match t {
+        .Var(v) => map.lookup(v) ?? t.clone()
         .Tuple(items) => .Tuple(s.subst_all(items, map, rows))
         .Option(i) => .Option(s.subst_box(i, map, rows))
         .List(i) => .List(s.subst_box(i, map, rows))
@@ -127,7 +126,7 @@ fn Store.subst(s: Store, t: Ty, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Ty {
         .Interface(n, args) => .Interface(n.clone(), s.subst_all(args, map, rows))
         .Union(n, args) => .Union(n.clone(), s.subst_all(args, map, rows))
         .Handler(h) => .Handler(Box.new(s.subst_handler(h.view(), map, rows)))
-        _ => p.clone()
+        _ => t.clone()
     }
 }
 
@@ -145,10 +144,7 @@ fn only_in(a: Vec<FieldTy>, b: Vec<FieldTy>) -> Vec<FieldTy> {
 fn open_var(t: Option<Ty>) -> Option<u64> { if t is .Some(x) { if x is .Var(v) { return .Some(v) } }
     .None }
 
-fn Store.field_error(s: Store, what: str, field: str, a: Ty, e: Ty) -> Mismatch {
-    let head = if what == "missing" { "field $field is missing" } else { "unexpected field $field" }
-    shape_error("$head (expected ${s.format(e)}, found ${s.format(a)})")
-}
+fn Store.field_error(s: Store, what: str, a: Ty, e: Ty) -> Mismatch { shape_error("$what (expected ${s.format(e)}, found ${s.format(a)})") }
 
 /// Records relate field by field; a field one side lacks goes into the other side's open
 /// remainder, or is a mismatch when that side is closed.
@@ -163,8 +159,8 @@ fn Store.relate_records(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch
     let ve = open_var(re.rest)
     let same = va.is_some() && va == ve
     // A field the closed (or identical) actual side lacks, then one it has too many of.
-    if (va.is_none() || same) && !only_e.is_empty() { fail s.field_error("missing", only_e[0].name, a, e) }
-    if (ve.is_none() || same) && !only_a.is_empty() { fail s.field_error("extra", only_a[0].name, a, e) }
+    if (va.is_none() || same) && !only_e.is_empty() { fail s.field_error("field ${only_e[0].name} is missing", a, e) }
+    if (ve.is_none() || same) && !only_a.is_empty() { fail s.field_error("unexpected field ${only_a[0].name}", a, e) }
     if same { return }
     if va is .Some(v) {
         if ve is .Some(w) {

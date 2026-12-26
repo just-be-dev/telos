@@ -1,7 +1,7 @@
 namespace telos.bench
 
 fn artifact_of(text: str) -> Vec<u8> fails { check.LoadError, core.SourceTooLarge, ir.EncodeError } {
-    let l = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    let l = check.load(core.Source.new("t", text.clone())?)?
     ir.encode(check.compile(l.program, l.report))?
 }
 

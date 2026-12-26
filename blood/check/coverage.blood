@@ -513,11 +513,10 @@ fn defaults(rows: Vec<Vec<Norm>>) -> Vec<Vec<Norm>> {
 }
 
 fn rebuild(h: Head, w: Vec<Norm>) -> Vec<Norm> {
-    let args: Vec<Norm> = []
-    let rest: Vec<Norm> = []
-    for i in 0..w.len() { if i < h.arity { args.push(w[i].clone()) } else { rest.push(w[i].clone()) } }
-    let out: Vec<Norm> = [.Ctor(h.clone(), args)]
-    for r in rest { out.push(r.clone()) }
+    // A pattern with the wrong number of fields has fewer.
+    let n = std.num.min(h.arity, w.len())
+    let out: Vec<Norm> = [.Ctor(h.clone(), w.slice(0, n))]
+    out.append_move(w.slice(n, w.len()))
     out
 }
 

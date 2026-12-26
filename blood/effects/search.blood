@@ -93,7 +93,7 @@ fn checked(text: str) -> Checked {
     let out = Checked {}
     let made = try core.Source.new("t", text.clone())
     let .Ok(source) = made else { return out }
-    match move (try check.load(source, .RequireVerified)) {
+    match move (try check.load(source)) {
         .Err(e) => for d in e.diagnostics {
             if d.severity is .Warning { continue }
             if out.text == "" { out.text = d.render(source) }

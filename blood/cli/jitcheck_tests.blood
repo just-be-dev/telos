@@ -45,7 +45,7 @@ test "machine code does what the interpreter does, step by step, on programs wit
 /// What differs between the two for the program `text`, run from `entry` or from every function without arguments: `run` is the
 /// slice, the most slices and the seed.
 fn apart(text: str, entry: str, run: Vec<u64>, mut counts: Map<str, u64>) -> str needs { rt.Code } fails { core.SourceTooLarge, check.LoadError } {
-    let l = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    let l = check.load(core.Source.new("t", text.clone())?)?
     std.text.join(check_program(check.compile(l.program, l.report), entry, run, mut counts), "\n")
 }
 

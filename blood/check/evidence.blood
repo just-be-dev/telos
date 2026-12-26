@@ -264,11 +264,7 @@ fn Checker.store_value(mut c: Checker, ty: Ty, value: ValueNeeds) -> Ty {
 fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
     match needs {
         .Fixed(n) => n.clone()
-        .Closure(k) => {
-            let out: Vec<Inst> = []
-            for e in c.closures[k] { out.push(e.inst.clone()) }
-            out
-        }
+        .Closure(k) => [e.inst.clone() for e in c.closures[k]]
         .Stored(q) => c.store.reqs.layout(q) ?? []
     }
 }
@@ -334,20 +330,14 @@ fn Checker.match_needs(mut c: Checker, needs: Needs, declared: Vec<Inst>, span: 
         if candidates.is_empty() {
             c.error(CANONICAL, "This function value needs $shown, which its destination does not declare (spec §5.6.1)", span)
         } else {
-            let options: Vec<str> = []
-            for a in candidates { options.push(c.fmt_instance(n.name, a)) }
-            c.error(CANONICAL, "This function value needs $shown, but its destination declares ${std.text.join(options, " | ")} (spec §5.6.1)", span)
+            c.error(CANONICAL, "This function value needs $shown, but its destination declares ${std.text.join([c.fmt_instance(n.name, a) for a in candidates], " | ")} (spec §5.6.1)", span)
         }
     }
-    let moved = false
-    for m in mapping { if m.incoming != m.expected { moved = true } }
-    if moved { c.canonical_wraps.push(CanonicalWrap { span, layers: [.Adapter { arity, mapping }] }) }
+    if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span, layers: [.Adapter { arity, mapping }] }) }
 }
 
 fn sites_of(needs: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv) -> Vec<Site> {
-    let out: Vec<Site> = []
-    for n in needs { out.push(Site { destination: .None, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() }) }
-    out
+    [Site { destination: .None, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() } for n in needs]
 }
 
 /// Decide every site of the group (before its violations are reported).
@@ -461,8 +451,7 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
     let plan = SitePlan {}
     for site in group {
         if plan.failed { return }
-        let actual: Vec<Ty> = []
-        for a in site.args { actual.push(c.store.prune(a)) }
+        let actual = [c.store.prune(a) for a in site.args]
         let effect = site.effect.clone()
         let leftover: Vec<Leftover> = []
         // Instantiation copies the interface variable with the signature. Resolve after
@@ -710,13 +699,9 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         c.unroutable("This label arm requires $effect for each member outside the declared requirements", span, mut plan)
         return
     }
-    // A specialization leaves what its template learned from members to its callers.
-    if env.inferred_owner is .Some(owner) { if owner.starts_with("#members:") && c.members.rows.deferred.contains(DeferredNeed { at: span.start, effect: effect.clone() }) {
-        let slot = c.residual_slot(env, effect, args, span)
-        c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
-        return
-    } }
-    if env.kind == BodyKind.Canonical && env.inferred_owner.is_some() {
+    // A canonical implementation without a written row leaves what it needs to its callers, and a specialization what its
+    // template learned from members.
+    if env.inferred_owner is .Some(owner) && (env.kind == BodyKind.Canonical || owner.starts_with("#members:") && c.members.rows.deferred.contains(DeferredNeed { at: span.start, effect: effect.clone() })) {
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
         return
@@ -917,8 +902,7 @@ fn Checker.select_canonical(mut c: Checker, env: SiteEnv, span: core.Span, effec
         if i + 1 >= all.len() { break }
         let guarded = chosen.payloads.contains(i)
         if guarded { plan.guards += 1 }
-        let own: Vec<Ty> = []
-        for a in tuple_items(all[i + 1]) { own.push(c.store.prune(a)) }
+        let own = [c.store.prune(a) for a in tuple_items(all[i + 1])]
         c.resolve_site(env, span, chosen.prereqs[i], own, depth + 1, layer + 1, mut plan, mut leftover)
         if guarded { plan.guards -= 1 }
         if plan.failed { break }
