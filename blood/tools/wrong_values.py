@@ -129,6 +129,37 @@ ONE = [
     'match x { [..a] => a }',
     'match x { [[a, ..], ..] => a\n _ => 6 }',
     'match (x, 1) { ([1, ..a], b) => a\n _ => [] }',
+    # What comes out of a list can be an `error`.
+    'x[0] + 1',
+    '2 * x[0]',
+    'x[0] < 1.5',
+    'x[0] == 1',
+    'x[0]..2',
+    '{ mut t = 0\n for i in 1..x[0] { t += 1\n t > 5 ? { break } }\n t }',
+    'x[0][0]',
+    '[1][x[0]]',
+    'x[0].name',
+    'List.length(x[0])',
+    'List.get([1], x[0])',
+    '{ mut t = x[0]\n t = [..t, 1]\n t }',
+    '{ mut t = x\n t[0] = [..t[0], 1]\n t }',
+    # A variable that was fine at first can get one later.
+    '{ mut t = 1\n t = x[0]\n t * 2 }',
+    '{ mut t = 1\n for _ in 0..1 { t = x[0] }\n [1][t] }',
+    '{ mut t = 1\n t = x[0]\n let u = t\n u == 1 }',
+    '{ mut t = 1\n let f = fn { t + 1 }\n t = x[0]\n f() }',
+    '{ mut t = 1\n t = x[0]\n t += 1\n t }',
+    '{ mut t = [1]\n t = x[0]\n t[0] }',
+    '{ mut t = [1]\n t = x[0]\n (List.length(t), t) }',
+    '{ mut t = [1]\n t = x[0]\n t = [..t, 1]\n t }',
+    '{ mut t = [1]\n t = x[0]\n t[0] = 5\n t }',
+    '{ mut t = 1\n t = x[0]\n (t, [t], -(t)) }',
+    '{ mut t = 1\n mut u = 1\n for _ in 0..2 { u = t\n t = x[0] }\n u * 2 }',
+    '{ mut t = 1\n for i in 0..1 { t = { let u = x[i]\n u } }\n t * 2 }',
+    '{ mut t = 1\n for i in 0..1 { t = { mut u = 1\n u = x[i]\n u } }\n t * 2 }',
+    '{ mut t = 1\n t = x[0]\n let u = match true { true => t\n _ => 2 }\n u * 2 }',
+    '{ mut t = 1\n t = match x { [a, ..] => a\n _ => 3 }\n t * 2 }',
+    '{ mut t = 1\n for a in x { t = a }\n t * 2 }',
 ]
 # And with two, `x` and `y`.
 TWO = [
@@ -165,7 +196,7 @@ boom = {"error": {"name": "Boom", "fields": [int_(1)]}}
 BIG = [int_(2**53), int_(2**70)]
 VALUES = [
     *map(int_, (0, 1, 3, -2)), *BIG, {"float": "1.5"}, {"float": "2.0"}, {"bool": True}, {"bool": False}, {"string": "a"}, {"string": "0"}, {"string": ""}, "unit",
-    {"list": []}, {"list": [int_(1), int_(2)]}, {"list": [{"string": "a"}]}, {"list": [{"list": [int_(1)]}]}, {"tuple": [int_(1), int_(2)]}, {"range": {"first": "1", "last": "3"}},
+    {"list": []}, {"list": [int_(1), int_(2)]}, {"list": [{"string": "a"}]}, {"list": [{"list": [int_(1)]}]}, {"list": [boom]}, {"tuple": [int_(1), int_(2)]}, {"range": {"first": "1", "last": "3"}},
     named("Option", "Some", int_(1)), named("Option", "None"), {"ok": int_(1)}, {"err": boom}, boom, named("Color", "Red"), named("Color", "Green", int_(2)),
 ]
 

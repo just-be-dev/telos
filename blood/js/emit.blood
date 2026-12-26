@@ -29,6 +29,22 @@ fn operands(m: rt.Machine, mut c: Compiler, ids: Vec<u64>, cap: Cap) -> Vec<Ex> 
     out
 }
 
+/// Whether the value of `node` can be an `error` that nothing has asked about: one read out of something, if a host put
+/// it there. Most bindings are checked when they're read.
+fn unsound(m: rt.Machine, c: Compiler, node: u64) -> bool {
+    rt.may_hold(m, node, { s => if find(c, s) is .Some(l) { l.spoiled && !l.may_err } else { false } })
+}
+
+/// Fail if one of `vs`, the values of `ids`, is an `error`. All of them are there before the first is looked at.
+fn sound(m: rt.Machine, mut c: Compiler, ids: Vec<u64>, mut vs: Vec<Ex>) {
+    if !ids.any({ id => unsound(m, c, id) }) { return }
+    for i in 0..ids.len() { if !vs[i].atom { vs[i] = held(mut c, vs[i].clone()) } }
+    for i in 0..ids.len() {
+        let v = vs[i].text.clone()
+        if unsound(m, c, ids[i]) { line(mut c, "if (typeof $v === \"object\" && $$isErr($v)) ${raise(c, v)}") }
+    }
+}
+
 /// If statements came after slot `s`, put what `earlier` hold aside there.
 fn settle(mut c: Compiler, s: Slot, mut earlier: Vec<Ex>) {
     let u = c.units.len() - 1
@@ -388,6 +404,9 @@ fn lend(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
 fn read(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
     if m.code[node] == rt.N_FIELD {
         let o = lend(m, mut c, arg(m, node, 0), later)
+        let of: Vec<Ex> = [o.v.clone()]
+        sound(m, mut c, [arg(m, node, 0)], mut of)
+        o.v = of[0].clone()
         let name: str = m.syms[arg(m, node, 1)].clone()
         if may_perform(m, arg(m, node, 1)) {
             let t = temp(mut c)
@@ -406,11 +425,13 @@ fn read(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
     let i = value(m, mut c, index, .Fails)
     let list: Vec<Ex> = [o.v.clone()]
     settle(mut c, s, mut list)
+    list.push(move i)
+    sound(m, mut c, [arg(m, node, 0), index], mut list)
     let (first, x) = twice(mut c, list[0])
-    let (second, at) = twice(mut c, i)
+    let (second, at) = twice(mut c, list[1])
     let t = temp(mut c)
     // A host can pass anything where a list or an Int belongs.
-    let item: str = if i.number { "$x.a?.[$at]" } else { "typeof $at === \"number\" ? $x.a?.[$at] : undefined" }
+    let item: str = if list[1].number { "$x.a?.[$at]" } else { "typeof $at === \"number\" ? $x.a?.[$at] : undefined" }
     Read { v: ex("($first$second($t = $item) !== undefined ? $t : $$.index($x, $at, ${site(m, mut c, node)}))"), ends: o.ends }
 }
 
@@ -446,7 +467,9 @@ const LIMIT: str = "9007199254740991"
 fn binary(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
     let op = arg(m, node, 0)
     if op <= rt.OP_AND { return logic(m, mut c, node) }
-    let vs = operands(m, mut c, [arg(m, node, 1), arg(m, node, 2)], .Fails)
+    let ids: Vec<u64> = [arg(m, node, 1), arg(m, node, 2)]
+    let vs = operands(m, mut c, ids, .Fails)
+    sound(m, mut c, ids, mut vs)
     let at = site(m, mut c, node)
     if op == rt.OP_RANGE { return ex("$$range(${texts(vs)}, $at)") }
     let (first, x) = twice(mut c, vs[0])
@@ -826,7 +849,9 @@ fn direct_call(m: rt.Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64,
         rt.IMM_BUILTIN => {
             if p == rt.B_LIST_LENGTH {
                 let o = lend(m, mut c, ids[0], [])
-                return .Some(Ex { number: true, ..ex("(${o.v.text}.a?.length ?? $$length(${o.v.text}, ${site(m, mut c, node)}))") })
+                let of: Vec<Ex> = [o.v.clone()]
+                sound(m, mut c, ids, mut of)
+                return .Some(Ex { number: true, ..ex("(${of[0].text}.a?.length ?? $$length(${of[0].text}, ${site(m, mut c, node)}))") })
             }
             if p == rt.B_LIST_GET {
                 let o = lend(m, mut c, ids[0], [ids[1]])
@@ -834,7 +859,9 @@ fn direct_call(m: rt.Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64,
                 let i = value(m, mut c, ids[1], .Fails)
                 let list: Vec<Ex> = [o.v.clone()]
                 settle(mut c, s, mut list)
-                return .Some(kept_part(mut c, Read { v: ex("$$get(${list[0].text}, ${i.text}, ${site(m, mut c, node)})"), ends: o.ends }))
+                list.push(move i)
+                sound(m, mut c, ids, mut list)
+                return .Some(kept_part(mut c, Read { v: ex("$$get(${texts(list)}, ${site(m, mut c, node)})"), ends: o.ends }))
             }
             if p & 63 == rt.B_FIXED {
                 let vs = operands(m, mut c, ids, .Fails)
@@ -1020,7 +1047,7 @@ fn statement(m: rt.Machine, mut c: Compiler, s: u64) {
                         line(mut c, "$v$$t = 0;")
                     }
                 }
-                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: rt.may_err(m, e), known: rt.HOLE })
+                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: rt.may_err(m, e), spoiled: c.names.spoiled.contains(s), known: rt.HOLE })
             }
         }
         rt.S_EXPR => into(m, mut c, e, "")
@@ -1117,7 +1144,9 @@ fn grow(m: rt.Machine, mut c: Compiler, s: u64, l: Local) {
         whole = temp(mut c)
         line(mut c, "$had = $token; $kept = $token = ++$$tokens; $whole = $root;")
     }
-    let old = lend(m, mut c, old_id, []).v
+    let first: Vec<Ex> = [lend(m, mut c, old_id, []).v]
+    if m.code[old_id] != rt.N_VAR { sound(m, mut c, [old_id], mut first) }
+    let old = first[0].clone()
     if holds || !old.fixed { old = held(mut c, Ex { fixed: false, ..old }) }
     let vs: Vec<Ex> = []
     for v in operands(m, mut c, later, .Fails) { vs.push(if v.atom { v.clone() } else { held(mut c, v.clone()) }) }
@@ -1150,7 +1179,9 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
     let state: str = ""
     let counted = kind == rt.LOOP_FOR && start == 0 && m.code[over] == rt.N_BINARY && arg(m, over, 0) == rt.OP_RANGE
     if counted {
-        let vs = operands(m, mut c, [arg(m, over, 1), arg(m, over, 2)], .Fails)
+        let ids: Vec<u64> = [arg(m, over, 1), arg(m, over, 2)]
+        let vs = operands(m, mut c, ids, .Fails)
+        sound(m, mut c, ids, mut vs)
         walk = temp(mut c)
         line(mut c, "$walk = ${vs[0].text};")
         let end = held(mut c, vs[1].clone())

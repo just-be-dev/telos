@@ -23,6 +23,8 @@ struct Seen {
     sym: u64
     let_: u64
     param: u64
+    /// Any `let` statement, also of one that isn't `mut`.
+    stated: u64 = 0
 }
 
 pub struct Names {
@@ -32,6 +34,10 @@ pub struct Names {
     pub lambdas: Map<u64, Vec<u64>>
     pub boxed: Set<u64>
     pub placed: Set<u64>
+    /// Those that can get an `error` that wasn't in their first value, by `let` statement. Only noted for JavaScript.
+    pub spoiled: Set<u64>
+    /// A binding that gets another one's value: both statements.
+    copied: Vec<(u64, u64)>
     /// The parameters that may be kept, by id.
     kept: Set<u64>
     /// A parameter passed on as another function's.
@@ -53,7 +59,7 @@ pub struct Names {
 }
 
 pub fn Names.new() -> Names {
-    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), kept: Set.new(), passed: [], reaching: false, bodies: Map.new(), within: 0, mentions: Map.new() }
+    Names { view_: [], open: [], lambdas: Map.new(), boxed: Set.new(), placed: Set.new(), spoiled: Set.new(), copied: [], kept: Set.new(), passed: [], reaching: false, bodies: Map.new(), within: 0, mentions: Map.new() }
 }
 
 /// The same, where a `given` body reaches the names around it as a lambda does.
@@ -92,6 +98,49 @@ fn mention(mut n: Names, f: u64, s: u64) {
     let all = n.mentions.remove(f) ?? []
     add_name(mut all, s)
     n.mentions.insert(f, move all)
+}
+
+/// The `let` statement that the name `s` in view comes from, or 0.
+fn stated(n: Names, s: u64) -> u64 {
+    let i = n.view_.len()
+    while i > 0 { i -= 1; if n.view_[i].sym == s { return n.view_[i].stated } }
+    0
+}
+
+/// The binding of statement `to` gets the value of `e`, not at its start if `later`.
+fn note_value(m: Machine, mut n: Names, to: u64, e: u64, later: bool) {
+    if !n.reaching || to == 0 { return }
+    if later && may_err(m, e) { let _ = n.spoiled.insert(to) }
+    give_names(m, mut n, to, e)
+}
+
+/// `to` gets the value of each name that `e` can give.
+fn give_names(m: Machine, mut n: Names, to: u64, e: u64) {
+    let a = e + 3
+    match m.code[e] {
+        N_VAR => n.copied.push((to, stated(n, m.code[a].to_u64())))
+        N_IF => {
+            give_names(m, mut n, to, m.code[a + 1].to_u64())
+            if m.code[a + 2] != 0 { give_names(m, mut n, to, m.code[a + 2].to_u64()) }
+        }
+        N_MATCH => for i in 0..m.code[a + 1].to_u64() { give_names(m, mut n, to, m.code[a + 4 + 3 * i].to_u64()) }
+        N_BLOCK => {
+            let k = m.code[a].to_u64()
+            if k == 1 && m.code[m.code[a + 1].to_u64()] == S_EXPR { return give_names(m, mut n, to, m.code[m.code[a + 1].to_u64() + 3].to_u64()) }
+            // The names of a longer block aren't in view.
+            if may_hold(m, e, { _ => true }) { let _ = n.spoiled.insert(to) }
+        }
+        _ => {}
+    }
+}
+
+/// Settle which bindings get an `error` from others. Known once every function was walked.
+pub fn settle_spoiled(mut n: Names) {
+    let changed = true
+    while changed {
+        changed = false
+        for p in n.copied.clone() { if n.spoiled.contains(p.1) && n.spoiled.insert(p.0) { changed = true } }
+    }
 }
 
 /// The name `s` is used: note it in every lambda it reaches out of.
@@ -209,6 +258,7 @@ pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
         let e = m.code[s + 3].to_u64()
         match op {
             S_ASSIGN => {
+                note_value(m, mut n, stated(n, m.code[s + 4].to_u64()), e, true)
                 use_name(m, mut n, m.code[s + 4].to_u64(), if grows(m, s) { USE_PLACE } else { USE_KEPT })
                 walk(m, mut n, e)
             }
@@ -219,7 +269,8 @@ pub fn walk_statements(m: Machine, mut n: Names, id: u64) {
             _ => walk(m, mut n, e)
         }
         if op == S_LET && m.code[s + 4].to_u64() != NO_SYM {
-            bind_name(mut n, m.code[s + 4].to_u64(), if m.code[s + 5] == 1 { s } else { 0 })
+            note_value(m, mut n, s, e, false)
+            n.view_.push(Seen { sym: m.code[s + 4].to_u64(), let_: if m.code[s + 5] == 1 { s } else { 0 }, param: 0, stated: s })
         }
         if op == S_PATTERN { bind_pattern(m, mut n, m.code[s + 4].to_u64()) }
     }

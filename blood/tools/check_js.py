@@ -8,9 +8,10 @@
 Every program of golden/expected with commands is compiled, and run-js.mjs answers the commands in Node. The limit on
 scopes is not asked for: compiled programs have JavaScript's heap, which can't be counted.
 
-Three more groups are compared with out/golden, where that is built: `integers`, every operation of the integer types at its
+Four more groups are compared with out/golden, where that is built: `integers`, every operation of the integer types at its
 limits (one call in 11, or with --all each of them), `wrong`, every construct on values of every kind (tools/wrong_values.py),
-and `growing`, programs that grow lists held in more than one place (tools/growing_lists.py).
+`growing`, programs that grow lists held in more than one place (tools/growing_lists.py), and `numbers`, programs that calculate
+(tools/number_trees.py).
 """
 import argparse, collections, json, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,7 @@ sys.path.insert(0, HERE)
 from golden import GOLDEN, Blood, corpus, event, recording, short
 from growing_lists import growing_calls
 from integer_limits import limit_calls
+from number_trees import number_calls
 from wrong_values import wrong_calls
 
 BLOOD = os.path.dirname(HERE)
@@ -96,7 +98,7 @@ def main():
                 todo.append((f"{group} {name}", cwd, names[name], commands, events, os.path.join(folder, re.sub(r"\W", "_", f"{group}-{name}") + ".mjs")))
         with ThreadPoolExecutor(a.jobs) as pool:
             made = lambda g, make: pool.submit(against_runtime, a.golden, tmp, g, make, os.path.join(folder, g + ".mjs")) if not a.only and (not a.groups or g in a.groups) else None
-            extra = [f for f in (made("integers", some_limits if not a.all else limit_calls), made("wrong", wrong_calls), made("growing", growing_calls)) if f] if os.path.exists(a.golden) else []
+            extra = [f for f in (made("integers", some_limits if not a.all else limit_calls), made("wrong", wrong_calls), made("growing", growing_calls), made("numbers", number_calls)) if f] if os.path.exists(a.golden) else []
             for f in extra: todo += [f.result()]
             refusals = list(pool.map(lambda t: compiled(binary, t[1], t[2], t[5], ["--metered"] if a.metered else []), todo))
             ran = [t for t, r in zip(todo, refusals) if r is None]
