@@ -744,6 +744,10 @@ fn away_from_home(homes: Map<str, core.Span>, name: str, at: u32) -> bool {
 fn Checker.opaque_case(mut c: Checker, t: Ty, at: core.Span) -> bool {
     let .Union(name, _) = t else { return false }
     if !away_from_home(c.opaque, name, c.members.restore(at).start) { return false }
+    if name == syntax.REVERSED {
+        c.error(OPAQUE_TYPE, "Reversed is opaque: only reversed builds one, and no pattern takes it apart (spec §2.3.8)", at)
+        return true
+    }
     let home: str = name[(name.find("@") ?? 0) + 1..name.find("#") ?? name.len()].clone()
     c.error(OPAQUE_TYPE, "$name is opaque: only module $home constructs or matches it", at)
     true

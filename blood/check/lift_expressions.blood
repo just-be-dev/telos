@@ -41,6 +41,9 @@ fn traversal_request(op: str, args: Vec<str>, keyword: core.Span) -> ast.Expr {
     syntax.call(move callee, move list, keyword, keyword)
 }
 
+/// The keyword of the `for` loop at `span`.
+fn for_keyword(span: core.Span) -> core.Span { core.Span.new(span.start, span.start + 3) }
+
 /// The requests of a `for` loop over evidence (spec §2.2): `Iterate.Start(#source)` and
 /// `Iterate.Next(#source, #state)`, both anchored at the `for` keyword so the checker records one
 /// resolution site for the loop and routes them alike.
@@ -55,7 +58,7 @@ fn traversal_requests(keyword: core.Span) -> ast.Traversal {
 /// What `Lifter.effects` holds.
 fn plain_effects(decls: Vec<ast.Decl>) -> Map<str, str> {
     let out: Map<str, str> = Map.new()
-    for d in decls { if d is .Effect(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
+    for d in decls { if d.effect() is .Some(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
     for d in decls {
         let found: Option<(str, str)> = match d {
             .Impl(i) => .Some((i.name.name.clone(), i.effect.name.clone()))
@@ -452,10 +455,9 @@ fn Lifter.loop_kind(mut w: Lifter, move kind: ast.LoopKind, span: core.Span) -> 
         .For { binder, items, traversal } => {
             let source = w.walked(move items)
             w.pattern(binder)
-            // The keyword `for`.
             let requests: Option<Box<ast.Traversal>> = match move traversal {
                 .Some(t) => .Some(move t)
-                .None => .Some(Box.new(traversal_requests(core.Span.new(span.start, span.start + 3))))
+                .None => .Some(Box.new(traversal_requests(for_keyword(span))))
             }
             .For { binder: move binder, items: move source, traversal: move requests }
         }

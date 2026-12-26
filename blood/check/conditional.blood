@@ -90,13 +90,8 @@ fn find_fn(decls: Vec<ast.Decl>, name: str) -> Option<ast.FnDecl> {
 /// The number of type parameters of the effect or type `name`.
 fn family_arity(decls: Vec<ast.Decl>, name: str) -> Option<u64> {
     for d in decls {
-        let id = d.name()
-        if id.name != name { continue }
-        return match d {
-            .Effect(e) => .Some(e.type_params.len())
-            .Type(t) => .Some(t.params.len())
-            _ => .None
-        }
+        if d is .Type(t) && t.name.name == name { return .Some(t.params.len()) }
+        if d.effect() is .Some(e) && e.name.name == name { return .Some(e.type_params.len()) }
     }
     .None
 }
@@ -145,9 +140,32 @@ fn retype_params(mut params: Vec<ast.Param>, map: Map<str, ast.Type>) { for p in
 
 /// Substitute in the annotations `e` itself holds.
 fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
-    retype_block(mut e, map)
-    if !(e.kind is .TypePath(_, _) | .Lambda(_)) { return }
+    if !(e.kind is .Block(_) | .Capture(_) | .If(_) | .Loop(_) | .TypePath(_, _) | .Lambda(_) | .Impl(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
+        .Block(moved) => {
+            let b = move moved
+            retype_lets(mut b.stmts, map)
+            .Block(move b)
+        }
+        .Capture(moved) => {
+            let b = move moved
+            retype_lets(mut b.stmts, map)
+            .Capture(move b)
+        }
+        .If(boxed) => {
+            let held = move boxed
+            let i = held.take()
+            retype_if(mut i, map)
+            held.set(move i)
+            .If(move held)
+        }
+        .Loop(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            retype_lets(mut l.body.stmts, map)
+            held.set(move l)
+            .Loop(move held)
+        }
         .TypePath(t, owner) => .TypePath(Box.new(substitute_type(t.view(), map)), move owner)
         .Lambda(boxed) => {
             let held = move boxed
@@ -159,7 +177,38 @@ fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
             held.set(move l)
             .Lambda(move held)
         }
+        .Impl(boxed) => {
+            let held = move boxed
+            let d = held.take()
+            retype_params(mut d.params, map)
+            d.effect_args = substitute_types(d.effect_args, map)
+            substitute_required(mut d.reqs, map)
+            retype_lets(mut d.init, map)
+            held.set(move d)
+            .Impl(move held)
+        }
         _ => .Unit
+    }
+}
+
+fn retype_if(mut i: ast.If, map: Map<str, ast.Type>) {
+    retype_lets(mut i.then.stmts, map)
+    i.otherwise = match move std.mem.take(mut i.otherwise) {
+        .None => .None
+        .Some(other) => match move other {
+            .Block(moved) => {
+                let b = move moved
+                retype_lets(mut b.stmts, map)
+                .Some(.Block(move b))
+            }
+            .If(boxed) => {
+                let held = move boxed
+                let inner = held.take()
+                retype_if(mut inner, map)
+                held.set(move inner)
+                .Some(.If(move held))
+            }
+        }
     }
 }
 
@@ -292,7 +341,7 @@ fn Checker.row_need(mut c: Checker, owner: str, key: str, effect: str, args: Opt
     let .Some(i) = at else { return }
     if args is .Some(given) {
         let repeated = false
-        for n in contract.folds[i].reqs { if n.name == effect && same_args(c.store, n.args, given) { repeated = true } }
+        for n in contract.folds[i].reqs { if n.name == effect && c.store.same_all(n.args, given) { repeated = true } }
         if !repeated { contract.folds[i].reqs.push(Inst { name: effect.clone(), args: given.clone() }) }
     } else { contract.folds[i].dispatch = true }
     c.store.reqs.set_contract(q, contract)
@@ -351,43 +400,6 @@ fn Checker.member_function(c: Checker, e: ast.Expr) -> Option<str> {
 }
 
 fn is_function(t: Option<Ty>) -> bool { t is .Some(.Fn(_, _, _)) }
-
-fn same_args(s: Store, a: Vec<Ty>, b: Vec<Ty>) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() { if !same_ty(s, a[i], b[i]) { return false } }
-    true
-}
-
-/// Structural equality of two types as they stand (`canonical::same`).
-fn same_ty(s: Store, a: Ty, b: Ty) -> bool {
-    let x = s.prune(a)
-    let y = s.prune(b)
-    match x {
-        .Fn(ps, r, q) => if y is .Fn(os, t, w) { same_args(s, ps, os) && same_ty(s, r.view(), t.view()) && s.reqs.raw(q) == s.reqs.raw(w) } else { false }
-        .Packed(f) => if y is .Packed(g) { same_ty(s, f.view(), g.view()) } else { false }
-        .Request(f, t) => if y is .Request(g, u) { same_ty(s, f.view(), g.view()) && same_ty(s, t.view(), u.view()) } else { false }
-        .Error(r) => if y is .Error(q) { s.find_row(r) == s.find_row(q) } else { false }
-        .Option(t) => if y is .Option(u) { same_ty(s, t.view(), u.view()) } else { false }
-        .List(t) => if y is .List(u) { same_ty(s, t.view(), u.view()) } else { false }
-        .Tuple(ts) => if y is .Tuple(us) { same_args(s, ts, us) } else { false }
-        .Interface(n, ts) => if y is .Interface(m, us) { n == m && same_args(s, ts, us) } else { false }
-        .Union(n, ts) => if y is .Union(m, us) { n == m && same_args(s, ts, us) } else { false }
-        .Result(t, r) => if y is .Result(u, q) { same_ty(s, t.view(), u.view()) && s.find_row(r) == s.find_row(q) } else { false }
-        .Record(_, _) => {
-            let .Some(v) = s.record_view(x) else { return false }
-            let .Some(w) = s.record_view(y) else { return false }
-            if v.fields.len() != w.fields.len() { return false }
-            for i in 0..v.fields.len() { if v.fields[i].name != w.fields[i].name || !same_ty(s, v.fields[i].ty, w.fields[i].ty) { return false } }
-            match v.rest {
-                .Some(t) => if w.rest is .Some(u) { same_ty(s, t, u) } else { false }
-                .None => w.rest.is_none()
-            }
-        }
-        .Unknown | .Handler(_) | .Config(_) | .Full(_, _) | .Shape(_, _) => false
-        // Variables, scalars and names.
-        _ => x == y
-    }
-}
 
 // --- prerequisites in the syntax of a header ------------------------------------------
 

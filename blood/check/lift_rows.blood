@@ -24,24 +24,6 @@ fn retype_lets(mut stmts: Vec<ast.Stmt>, map: Map<str, ast.Type>) {
     }
 }
 
-/// `retype_lets` when `e` is a block.
-fn retype_block(mut e: ast.Expr, map: Map<str, ast.Type>) {
-    if !(e.kind is .Block(_) | .Capture(_)) { return }
-    e.kind = match move std.mem.replace(mut e.kind, .Unit) {
-        .Block(moved) => {
-            let b = move moved
-            retype_lets(mut b.stmts, map)
-            .Block(move b)
-        }
-        .Capture(moved) => {
-            let b = move moved
-            retype_lets(mut b.stmts, map)
-            .Capture(move b)
-        }
-        _ => .Unit
-    }
-}
-
 fn substitute_required(mut reqs: Option<ast.Requires>, map: Map<str, ast.Type>) {
     let next: Option<ast.Requires> = .None
     if reqs is .Some(r) {
@@ -54,7 +36,7 @@ fn substitute_required(mut reqs: Option<ast.Requires>, map: Map<str, ast.Type>) 
 
 fn apply_row(mut d: ast.ImplDecl, map: Map<str, ast.Type>) {
     substitute_required(mut d.reqs, map)
-    for c in mut d.clauses { walk_expr(mut c.body) { e => retype_block(mut e, map) } }
+    for c in mut d.clauses { walk_expr(mut c.body) { e => retype_expr(mut e, map) } }
 }
 
 struct RowField {
@@ -118,7 +100,7 @@ struct Family {
 }
 
 fn Family.of(d: ast.Decl, decls: Vec<ast.Decl>) -> Option<Family> {
-    if d is .Effect(e) {
+    if d.effect() is .Some(e) {
         let members = e.cases.clone()
         members.sort_by { a, b => a.name.name.cmp(b.name.name) }
         return .Some(Family { name: e.name.clone(), params: e.type_params.clone(), members, effect: true })
@@ -295,7 +277,7 @@ fn specialize_member(mut out: Lifted, t: ast.ImplDecl, row: ast.RowPattern, f: F
             s.kind = .Let { name: move name, mutable, ty: move ty, init: syntax.node(.Str(f.label(i)), init.span) }
         }
     }
-    let at = RowSite { family: f.clone(), index: i, row: row.clone(), key: key.clone() }
+    let at = RowSite { family: f.clone(), index: i, row: row.clone(), key: key.clone(), whole: f.suffix(i) }
     for c in mut d.clauses {
         walk_expr(mut c.body) { e =>
             out.members.fresh_sites(mut e)
@@ -330,6 +312,8 @@ struct RowSite {
     row: ast.RowPattern
     /// The label parameter.
     key: str
+    /// What the alias of the row stands for.
+    whole: ast.Type
     /// The type of a request constructed here, where `E.Op(...)` alone would leave its arguments open.
     request: Option<ast.Type> = .None
 }
@@ -462,7 +446,7 @@ fn RowSite.selects(x: RowSite, e: ast.Expr) -> bool {
                 if !x.family.effect { return false }
                 if t.view().kind is .Name { name: head, args } {
                     if head.name != "Effect" || args.len() != 1 { return false }
-                    return x.is_alias(plain_type_name(args[0]) ?? "")
+                    return x.row.alias.is_some() && same_type(args[0], x.whole)
                 }
             }
         }
@@ -487,6 +471,7 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     }
     let .Some(init) = payload else {
         errors.push(LiftError { code: PATTERN, message: "A computed constructor takes one payload", at: span })
+        e.kind = .TypePath(Box.new(ast.Type { kind: .Hole, span }), syntax.VALUE_PATH.clone())
         return
     }
     let binding = syntax.ident("#row_payload", span)

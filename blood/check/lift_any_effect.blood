@@ -37,7 +37,7 @@ fn expand_effect_choices(mut out: Lifted) {
     let x = EffectChoices { templates: Map.new(), effects: Map.new(), pending: [], made: 0, errors: [] }
     let kept: Vec<ast.Decl> = []
     for d in move std.mem.replace(mut out.program.decls, []) {
-        if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
+        if d.effect() is .Some(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
         let any = if d is .Impl(i) { answers_any_effect(i) } else { false }
         if !any {
             kept.push(move d)
@@ -250,14 +250,14 @@ fn operation_clause(c: ast.Clause, op: ast.OpCase, key: str, f: str, effect: ast
         index: 0
         row: ast.RowPattern { payload_requirements: [], hidden: [], member: .Operation(syntax.ident(key, span)), alias: .Some(syntax.ident(f, span)) }
         key: key.clone()
+        whole: effect.clone()
         request: .Some(request)
     }
     walk_expr(mut clause.body) { e =>
-        sites.fresh_sites(mut e)
+        retype_copy(mut e, map, mut sites)
         site.specialize(mut e, mut errors)
     }
     walk_expr(mut clause.body) { e => site.constructor_function(mut e, mut errors) }
-    walk_expr(mut clause.body) { e => retype_expr(mut e, map) }
     let body = std.mem.replace(mut clause.body, syntax.node(.Unit, span))
     if bound is .Some(n) { body = with_binding(n, .Record(entries), move body) }
     clause.body = with_binding(syntax.ident(key, span), .Str(op.name.name.clone()), move body)

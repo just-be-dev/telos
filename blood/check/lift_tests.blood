@@ -28,10 +28,55 @@ test "an implementation expression becomes a declaration over what it captures" 
     assert names == ["m"]
 }
 
+/// An implementation over the cases of a union, whose step for one case is `step`.
+fn over_cases(step: str) -> ast.Program { parsed("effect Dup<T> = dup(value: T) -> T\nimpl Dup<Never> { dup(value) => value }\ntype Shape = | Word(String) | Size(Int)\nimpl<k, T, R> Dup<{ [k](T), ..R } as U> requires { rest: Dup<R> } {\n    dup(value) => match value {\n        [k](p) => $step\n        ..other => rest.dup(other)\n    }\n}\n") }
+
+test "a step uses its type parameters wherever a type stands" {
+    for step in ["{ let same = fn(v: T) -> T { v }\n U.[k](same(p)) }", "{ let _ = fn(v) { Dup<R>.dup(v) }\n U.[k](Dup<T>.dup(p) given impl Dup<T> { dup(v) => v }) }", "k == \"Size\" ? { let q: T = p\n U.[k](q) } ?? { let q: U = value\n q }"] {
+        let said = [d.message.clone() for d in check(over_cases(step)).diagnostics]
+        assert said.is_empty()
+    }
+}
+
+test "a computed constructor with two payloads is one error" {
+    for step in ["[k](p, p)", "U.[k](p, p)"] {
+        let messages = [d.message.clone() for d in check(over_cases(step)).diagnostics]
+        assert messages == ["A computed constructor takes one payload"]
+    }
+}
+
 test "a mutable binding is not captured" {
     let out = lift(parsed("effect Log =\n    | Level -> Int\nfn f() {\n    mut m = 1\n    Log.Level given impl Log { Level => m }\n}\n"))
     assert out.errors.len() == 1
     assert out.errors[0].message.starts_with("impl Log captures the mutable binding m;")
+}
+
+/// How many errors there are when `Src` is included at `left` and at `right`.
+fn diamond(left: str, right: str) -> u64 { lift(parsed("effect Log = Say -> Unit\neffect Src<T> = Pull -> T\neffect Left = ..Src<$left>\neffect Right = ..Src<$right>\neffect Both =\n    | ..Left\n    | ..Right\n")).errors.len() }
+
+test "an effect reached by two paths is included once" {
+    for t in ["fn(String) -> Int", "fn()", "fn(Int) -> Int requires Log"] { assert diamond(t, t) == 0 }
+    for t in ["fn(Int) -> Int", "fn(String) -> Bool", "fn(String) -> Int requires Log"] { assert diamond("fn(String) -> Int", t) == 1 }
+}
+
+test "a later entry replaces an earlier one for the same errors" {
+    let one = "error Oops\nerror Late\neffect Src<T> = Pull -> T\nimpl One for Src<Result<Int, Oops | Late>> { Pull => 1 }\nfn f() -> Result<Int, Oops | Late> { Src<Result<Int, Oops | Late>>.Pull given { One, Two } }\n"
+    assert verdict("${one}impl Two for Src<Result<Int, Late | Oops>> { Pull => 2 }\n").ends_with("verified")
+}
+
+test "the effect of a machine is one like any other" {
+    let lamp = "machine Lamp {\n    effect = Toggle(times: Int) -> Int | Read -> Int\n    state = Int\n    initial 5\n    n, Toggle(t) => (n + t, n)\n    n, Read => (n, n)\n}\n"
+    for use in ["fn name_of<F>(request: Effect<F>) -> String { match request { [op] => op } }\nfn main() { name_of(Effect<Lamp>.Toggle(2)) }\n"
+        "effect More = ..Lamp\nimpl Fixed for More { Toggle(n) => n\n Read => 4 }\n"
+        "impl Pass<F> for F requires F { [k](args) => Effect.perform(Effect<F>.[k](args)) }\nfn main() { { Lamp.Read given Pass<Lamp> } given Lamp }\n"
+        "effect Name<F> = name(r: Effect<F>) -> String\nimpl Name<{}> { name(r) => \"\" }\nimpl<k, P, A, R> Name<{ [k](P) -> A, ..R }> requires rest: Name<R> {\n    name(r) => match r {\n        [k](p) => k\n        ..other => rest.name(other)\n    }\n}\nfn main() -> String requires {} { Name.name(Effect<Lamp>.Toggle(2)) }\n"] {
+        assert verdict("$lamp$use").ends_with("verified")
+    }
+}
+
+test "no pattern takes a reversed view apart" {
+    for f in ["fn f() { match reversed(1..4) { [k](p) => k } }", "fn f() { match reversed(1..4) { .ReversedView(p) => 1 } }", "fn name<X>(x: X) { match x { [k] => k } }\nfn f() { name(reversed(1..4)) }"] { assert verdict("$f\n").contains("error[opaque-type]: Reversed is opaque") }
+    assert verdict("type Reversed = | A(Int)\nfn f(r: Reversed) { match r { [k](p) => k } }\n").ends_with("verified")
 }
 
 test "a provision list is installed after what it needs" {

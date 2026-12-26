@@ -80,7 +80,7 @@ fn Checker.decl(c: Checker, p: ast.Program, name: str) -> Option<ast.Decl> {
 }
 
 fn operation(d: Option<ast.Decl>, name: str) -> Option<ast.OpCase> {
-    let effect: ast.EffectDecl = match d { .Some(.Effect(e)) => e.clone(), .Some(.Machine(m)) => m.inline_effect.clone()?, _ => return .None }
+    let effect = d?.effect()?
     for o in effect.cases { if o.name.name == name { return .Some(o.clone()) } }
     .None
 }

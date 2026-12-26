@@ -497,6 +497,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     for s in p.shared { c.shared.insert(s.at, s.clone()) }
     for s in p.sealed { c.sealed.insert(s.name.clone(), s.home) }
     for s in p.opaque { c.opaque.insert(s.name.clone(), s.home) }
+    if c.library.contains(syntax.REVERSED) { c.opaque.insert(syntax.REVERSED.clone(), core.Span.new(0, 0)) }
     c.main = p.main
     c.infer_kinds(p)
     c.declare(p)

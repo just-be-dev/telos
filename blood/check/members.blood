@@ -217,7 +217,7 @@ fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
 
 fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
     e.span = x.site(e.span)
-    if !(e.kind is .Call { .. } | .Index { .. } | .Member { .. } | .OptionalMember { .. }) { return }
+    if !(e.kind is .Call { .. } | .Index { .. } | .Member { .. } | .OptionalMember { .. } | .Loop(_) | .Impl(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Call { callee, args, open } => .Call { callee: move callee, args: move args, open: x.site(open) }
         .Index { object, index, open } => .Index { object: move object, index: move index, open: x.site(open) }
@@ -228,6 +228,28 @@ fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
         .OptionalMember { object, name, question } => {
             let at = x.site(name.span)
             .OptionalMember { object: move object, name: ast.Ident { name: name.name.clone(), span: at }, question }
+        }
+        .Loop(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            l.kind = match move std.mem.replace(mut l.kind, .Loop) {
+                .For { binder, items, traversal } => {
+                    let keyword = if traversal is .Some(t) { t.view().anchor } else { for_keyword(e.span) }
+                    .For { binder: move binder, items: move items, traversal: .Some(Box.new(traversal_requests(x.site(keyword)))) }
+                }
+                .While(c) => .While(move c)
+                .Loop => .Loop
+            }
+            held.set(move l)
+            .Loop(move held)
+        }
+        .Impl(boxed) => {
+            let held = move boxed
+            let d = held.take()
+            // Lifting makes a declaration of each copy.
+            d.name.name = "${d.name.name}#${x.origins.len()}"
+            held.set(move d)
+            .Impl(move held)
         }
         _ => .Unit
     }
