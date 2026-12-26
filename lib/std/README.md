@@ -289,10 +289,9 @@ fn main() -> Result<String, Unreachable> requires Wire {
 | `receive(reply)` | `fn(Result<Json, Unreachable>) -> Result<A, Unreachable> requires Codec<A>` | an answer that does not decode is `Unreachable` too |
 
 `banner` doesn't know that `Visits` is remote. A call that fails or an answer that doesn't
-decode ends it at that request, and `remote` returns `Err(Unreachable(reason))`. An
+decode ends it at that request, and `Remote` returns `Err(Unreachable(reason))`. An
 operation's own errors are different: they are part of its answer, so `resume` hands
-them to the caller's code. That needs the codec for `Result`, which only the Blood
-build derives so far.
+them to the caller's code.
 
 **The other side decides who may call what.** An entry like the example's `serve`
 performs every operation that the effect declares, for anyone who can reach it. Before
@@ -542,13 +541,9 @@ fn main() {
 }
 ```
 
-**Migrating to 0.4.** Move `iterate.collect` to `list.collect` and the
-summaries below to `iterate`. Swap the arguments to `list.prepend`.
-Use `list.map` and `iterate.each` for immediate callbacks. The prelude
-`List.map` and `List.each` keep their original index order even under a
-custom traversal. For physical first or last elements use `list.get` with
-index `0` or `list.length(items) - 1`. Traversal-based `iterate.last`
-visits every item.
+The prelude's `List.map` and `List.each` go by index even under a custom
+traversal. `iterate.last` visits every item. For the last one by index use
+`list.get(items, list.length(items) - 1)`.
 
 | Function | Type | Notes |
 | --- | --- | --- |
@@ -702,7 +697,7 @@ import std/iterate
 import std/list
 
 effect Offset = get -> Int
-impl Offset(n: Int) for Offset {
+impl Shift(n: Int) for Offset {
     get => n
 }
 
@@ -714,7 +709,7 @@ fn build() requires {} {
 
 fn main() requires {} {
     let view = build()
-    (list.collect(view) given Offset(0), list.collect(view) given Offset(10))
+    (list.collect(view) given Shift(0), list.collect(view) given Shift(10))
     // ([1, 2], [11, 12])
 }
 ```
@@ -767,9 +762,8 @@ the whole run with status 4. See [the example](../../examples/std/testing.telos)
 (`mise run telos:run examples/std/testing.telos`) and [the self-tests](../../test/std/test.telos)
 (`mise run std:test test`).
 
-**Running a project's tests.** `telos test` finds and runs the tests of a whole project. It is part of the
-[Blood port](../../blood/README.md) and not of the shipped `telos` yet. A test file exports its suites, and can keep a
-`main` to run without the command:
+**Running a project's tests.** `telos test` finds and runs the tests of a whole project. A test file
+exports its suites, and can keep a `main` to run without the command:
 
 ```telos
 import std/test {Suite, TestsFailed, expect_equal, run, suite, test}
@@ -905,10 +899,9 @@ The runner is itself a handler: `Pass` and `Fail` resume the body and `Stop`
 discards the rest of it, so each case ends with its own trace.
 
 **Limits.** A body cannot use `!` or return errors (match the result, or use
-`require_ok` and `expect_err`); errors carry no `Display`, so their failures do not
-show the error. Display text is for people: strings are not quoted, so
-`expected , got a` means the empty string. There is no I/O: the report reaches a
-person as the printed result. Cases cannot be selected by name.
+`require_ok` and `expect_err`, whose failures do not show the error). Display text
+is for people: strings are not quoted, so `expected , got a` means the empty string.
+There is no I/O: the report reaches a person as the printed result.
 
 ### `std/property`
 
@@ -1130,8 +1123,6 @@ handles them; `telos:app` grants none.
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers
   (`private-member`).
-- Inferred rows and error sets survive the module boundary: `std/result` is
-  unannotated and relies on inference generalizing its error set.
 - Several modules export the same function names (`map`, `first`, `values`, ...);
   linked names such as `map@std/option` keep them apart, and a program may declare
   its own `map` beside them. Values print with source names
