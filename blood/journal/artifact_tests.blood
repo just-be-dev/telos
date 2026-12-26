@@ -2,7 +2,7 @@
 namespace journal
 
 /// The artifact of `main`, which imports `rates` and a standard module.
-fn quoted(fee: str) -> Vec<u8> fails { core.SourceTooLarge, LoadError } {
+fn quoted(fee: str) -> Vec<u8> fails { LoadError } {
     let texts: Map<str, str> = Map.new()
     texts.insert("main", "import rates\nimport std/int\neffect Desk = Ask(city: String) -> Int\nfn main() -> Int requires Desk {\n    int.max(rates.with_fee(Desk.Ask(\"LIS\")), 0)\n}\n")
     texts.insert("rates", "pub fn with_fee(cents: Int) -> Int { cents + $fee }\n")

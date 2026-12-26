@@ -1,0 +1,39 @@
+/// What a source declares, as written: for a REPL that splits an input into definitions.
+namespace syntax
+
+/// Whether `d` is an error declared inside a grouped set (`error G { A B }`, §8.5), which is one
+/// declaration as written and lists its members itself.
+pub fn in_group(p: ast.Program, d: ast.Decl) -> bool {
+    if !(d is .Error(_)) { return false }
+    let at = d.span()
+    for x in p.decls { if x is .ErrorSet(set) && set.grouped && set.span.start <= at.start && at.end <= set.span.end { return true } }
+    false
+}
+
+/// A canonical implementation (spec §5.6) has no name: its made-up one depends on its offset. It is
+/// named by the effect and the arguments as written, `impl Show<List<T>>`, wherever it moves.
+pub fn outline_name(d: ast.Decl, source: core.Source) -> str {
+    if d is .Impl(x) && x.kind == ast.ImplKind.Canonical {
+        if x.effect_args.is_empty() { return "impl ${x.effect.name}" }
+        let args = [collapsed(source.slice(t.span) ?? "") for t in x.effect_args]
+        return "impl ${x.effect.name}<${std.text.join(args, ", ")}>"
+    }
+    core.written_name(d.name().name)
+}
+
+/// `text` with each run of whitespace as one space.
+fn collapsed(text: str) -> str {
+    let out: str = ""
+    let gap = false
+    let i: u64 = 0
+    while i < text.len() {
+        let c = std.text.decode_char(text, i)
+        i += c.len
+        if std.text.is_whitespace(c.c) { gap = !out.is_empty() } else {
+            if gap { out.push(" ") }
+            gap = false
+            std.text.push_char(mut out, c.c)
+        }
+    }
+    out
+}

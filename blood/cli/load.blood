@@ -58,17 +58,10 @@ pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { Unread } {
 pub fn read_stdin() -> str needs { std.sys.Stdio } fails { Unread } {
     let input = std.bytes.Bytes.new()
     loop {
-        let n = try std.sys.Stdio.read_in(mut input)
-        match n {
-            .Ok(k) => { if k == 0 { break } }
-            .Err(e) => fail Unread { reason: io_reason(e) }
-        }
+        let n = std.sys.Stdio.read_in(mut input) catch { e => fail Unread { reason: io_reason(e) } }
+        if n == 0 { break }
     }
-    let text = try input.to_str()
-    match move text {
-        .Ok(t) => t
-        .Err(_) => fail Unread { reason: NOT_UTF8.clone() }
-    }
+    input.to_str() catch { _ => fail Unread { reason: NOT_UTF8.clone() } }
 }
 
 /// The contents of the entry `file`, or of standard input.
@@ -202,10 +195,7 @@ pub layer modules.Host.Files(move h: FileHost): modules.Host needs { std.sys.Fs 
     fn load(id: str) -> modules.Loaded fails { modules.Refusal } {
         if id == h.id { return modules.Loaded { origin: h.name.clone(), text: h.text.clone() } }
         let path = h.path(id)
-        let text = try read_file(path)
-        match move text {
-            .Ok(t) => modules.Loaded { origin: move path, text: move t }
-            .Err(e) => fail modules.Refusal { reason: e.reason.clone() }
-        }
+        let text = read_file(path) catch { e => fail modules.Refusal { reason: e.reason.clone() } }
+        modules.Loaded { origin: move path, text: move text }
     }
 }

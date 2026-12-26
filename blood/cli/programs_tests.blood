@@ -5,9 +5,7 @@ namespace telos.run
 fn program_failure(file: str, warm: u32) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, rt.Code } {
     let found: Option<str> = try std.sys.Fs.read_text(file)
     let .Some(text) = found else { return "$file: not readable" }
-    let opened = try open_any(file, std.bytes.of_str(text))
-    if opened is .Err(e) { return e.text.clone() }
-    let .Ok(s) = move opened else { return "" }
+    let s = open_any(file, std.bytes.of_str(text)) catch { e => return e.text.clone() }
     s.program.use_native(warm)
     let expected: Option<str> = .None
     let ran: u64 = 0

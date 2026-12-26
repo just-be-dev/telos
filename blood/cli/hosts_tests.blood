@@ -59,9 +59,7 @@ fn wrong(why: str) -> Answer { Answer { out: "", err: why.clone(), status: telos
 /// The answer for the shop, or why the command line is wrong.
 fn asked(values: Vec<str>, entries: Vec<str>) -> Answer {
     try { answer(checked(SHOP)?, entries, hosts(values)?)? } catch {
-        telos.front.Stop { text, .. } => wrong(text[7..text.find("\n") ?? text.len()].clone())
-        contract.ContractError.UnknownEntry(n) => wrong("unknown $n")
-        contract.ContractError.NotVerified(_) => wrong("not verified")
+        telos.front.Stop { text, .. } => wrong(text[0..text.find("\n") ?? text.len()].strip_prefix("telos: ") ?? text)
         core.Diagnostic { message, .. } => wrong(message)
     }
 }
@@ -90,7 +88,7 @@ test "the status goes by the entries asked for" {
     assert asked(["page="], ["helper"]).out == "helper   page\n"
     let a = asked(["page="], ["twice"])
     assert a.status == telos.front.UNSUPPORTED && a.err == "main.telos: error[host-call]: no host can call twice: parameter f: a function has no host value\n"
-    assert asked(["page="], ["nope"]).err == "unknown nope"
+    assert asked(["page="], ["nope"]).err == "main.telos: error[host-call]: no function nope in the entry module\n"
 }
 
 test "an imported effect is named as a grant names it" {

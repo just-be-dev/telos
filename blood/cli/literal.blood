@@ -286,8 +286,8 @@ fn spelled(message: str, program: embed.Program) -> str {
 // --- writing ------------------------------------------------------------------------------------------------------
 
 /// What is still to print: `v`, or with a `mark` the text after its field `field`: the separator and the next field's
-/// name, or the end. `error`: `v` stands in an `Err`.
-struct Piece { v: view embed.HostValue, mark: bool, field: u64, error: bool }
+/// name, or the end.
+struct Piece { v: view embed.HostValue, mark: bool, field: u64 }
 
 /// The text before part `i` of `v`, or after the last one.
 fn between(v: embed.HostValue, i: u64) -> str {
@@ -305,7 +305,7 @@ fn between(v: embed.HostValue, i: u64) -> str {
 /// cannot write back (functions) shows as the runtime renders it.
 pub fn shown(program: embed.Program, v0: embed.HostValue) -> str {
     let out: str = ""
-    let work: Vec<Piece> = [Piece { v: v0, mark: false, field: 0, error: false }]
+    let work: Vec<Piece> = [Piece { v: v0, mark: false, field: 0 }]
     while (try work.pop()).ok() is .Some(p) {
         let v = p.v
         if p.mark {
@@ -313,7 +313,6 @@ pub fn shown(program: embed.Program, v0: embed.HostValue) -> str {
             continue
         }
         let n: u64 = 0
-        let error = false
         match v {
             .Unit => out.push("()")
             .Bool(b) => out.push(if b { "true" } else { "false" })
@@ -336,29 +335,28 @@ pub fn shown(program: embed.Program, v0: embed.HostValue) -> str {
                 out.push(if n == 0 { "{}" } else { "{ " })
             }
             .Variant { family, tag, fields } => {
-                out.push(constructor_name(program, family.clone(), tag.clone(), p.error))
+                out.push(constructor_name(program, family.clone(), tag.clone()))
                 n = fields.len()
                 if n > 0 { out.push("(") }
-                error = family == embed.Family.Result && tag == "Err"
             }
         }
         if n == 0 { continue }
-        work.push(Piece { v: p.v, mark: true, field: n, error: false })
+        work.push(Piece { v: p.v, mark: true, field: n })
         for i in 0..n {
             let j = n - 1 - i
             match v {
-                .List(items) | .Tuple(items) | .Variant { fields: items, .. } => work.push(Piece { v: items[j], mark: false, field: 0, error })
-                .Record(fields) => work.push(Piece { v: fields[j].1, mark: false, field: 0, error })
+                .List(items) | .Tuple(items) | .Variant { fields: items, .. } => work.push(Piece { v: items[j], mark: false, field: 0 })
+                .Record(fields) => work.push(Piece { v: fields[j].1, mark: false, field: 0 })
                 _ => {}
             }
-            work.push(Piece { v: p.v, mark: true, field: j, error: false })
+            work.push(Piece { v: p.v, mark: true, field: j })
         }
     }
     out
 }
 
 /// The shortest of `Open`, `DoorState.Open` and `ledger.DoorState.Open` that `resolve` takes for this constructor.
-fn constructor_name(program: embed.Program, family: embed.Family, tag: str, error: bool) -> str {
+fn constructor_name(program: embed.Program, family: embed.Family, tag: str) -> str {
     match family {
         .Result | .Option => tag.clone()
         .Error => if named(program.errors(), "", written(tag)).len() > 1 || !named(program.errors(), "", written(tag)).contains(tag) { spell(tag) } else { written(tag) }

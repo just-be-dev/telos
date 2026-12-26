@@ -13,11 +13,7 @@ struct Session {
 /// A command that is not the protocol's.
 struct BadCommand { message: str }
 
-fn quoted(s: str) -> str {
-    let out: str = ""
-    rt.push_json(mut out, s)
-    out
-}
+fn quoted(s: str) -> str { syntax.json_string(s) }
 
 fn host(message: str) -> str { "{\"failed\":{\"kind\":\"host\",\"code\":\"host\",\"message\":${quoted(message)},\"span\":null}}" }
 
@@ -211,7 +207,7 @@ fn respond(mut s: Session, line: str) -> str needs { rt.Code } {
 }
 
 /// Load a checked artifact, or say why it is refused.
-fn open(bytes: [u8]) -> Session fails { rt.Refused } {
+pub fn open(bytes: [u8]) -> Session fails { rt.Refused } {
     let loaded = try embed.Program.load(bytes)
     match move loaded {
         .Ok(p) => Session { program: move p, execution: .None, pending: .None, consumed: .None }

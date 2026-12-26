@@ -20,13 +20,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
         let a = args[i].clone()
         i += 1
         if flags && a == "--" { flags = false } else if flags && (a == "--entry" || a.starts_with("--entry=")) {
-            let name: str = ""
-            if a != "--entry" { name = a[8..a.len()].clone() } else if i < args.len() {
-                name = args[i].clone()
-                i += 1
-            }
-            if name.is_empty() { fail telos.front.usage("--entry needs a NAME") }
-            entries.push(name)
+            entries.push(telos.front.value(args, mut i, a, "--entry needs a NAME")?)
         } else if flags && a == "--host" {
             hosts.push(telos.hosts.parse(if i < args.len() { args[i] } else { "" }, hosts)?)
             i += 1

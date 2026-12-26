@@ -33,29 +33,23 @@ struct Output {
 
 fn damaged(why: str) -> Stop { Stop { message: "this file is damaged: $why", status: telos.front.INTERNAL } }
 
-fn le(bytes: [u8], at: u64, width: u64) -> u64 {
-    let n: u64 = 0
-    for i in 0..width { n = n | (bytes[at + i].to_u64() << (8 * i)) }
-    n
-}
-
 /// Where the program ends in the open file `fd` of `size` bytes: at the code signature of a Mac
 /// executable that has one, and at the end of any other file.
 fn program_end(fd: std.os.Fd, size: u64) -> u64 needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
     if size < MACH_HEADER { return size }
     let header = std.sys.Fs.read_exact_at(fd, 0, MACH_HEADER)?
-    if le(header, 0, 4) != MACH_MAGIC { return size }
-    let len = le(header, 20, 4)
+    if ir.le(header, 0, 4) != MACH_MAGIC { return size }
+    let len = ir.le(header, 20, 4)
     if len > size - MACH_HEADER { fail damaged("its header is longer than the file") }
     let commands = std.sys.Fs.read_exact_at(fd, MACH_HEADER, len)?
     let at: u64 = 0
     while at + 16 <= len {
-        if le(commands, at, 4) == SIGNATURE_COMMAND {
-            let end = le(commands, at + 8, 4)
+        if ir.le(commands, at, 4) == SIGNATURE_COMMAND {
+            let end = ir.le(commands, at + 8, 4)
             if end > size { fail damaged("its signature is behind its end") }
             return end
         }
-        let step = le(commands, at + 4, 4)
+        let step = ir.le(commands, at + 4, 4)
         if step < 8 { fail damaged("its header cannot be read") }
         at += step
     }
@@ -75,7 +69,7 @@ fn read_artifact(fd: std.os.Fd, size: u64) -> Vec<u8> needs { std.sys.Fs } fails
     if end < TRAILER_LEN { fail missing }
     let trailer = std.sys.Fs.read_exact_at(fd, end - TRAILER_LEN, TRAILER_LEN)?
     for i in 0..8 { if trailer[8 + i] != END[i] { fail missing } }
-    let len = le(trailer, 0, 8)
+    let len = ir.le(trailer, 0, 8)
     if len > end - TRAILER_LEN { fail damaged("its program is longer than the file") }
     std.sys.Fs.read_exact_at(fd, end - TRAILER_LEN - len, len)?
 }
@@ -97,14 +91,11 @@ fn call(artifact: [u8], move args: Vec<str>, native: u32) -> Output needs { rt.C
     let list: Vec<embed.HostValue> = []
     for a in args { list.push(.String(a.clone())) }
     let value = program.call_with("main", [.List(move list)]) catch {
-        embed.CallError.Failed(d) => fail Stop { message: d.message.clone(), status: DEFECT }
+        embed.CallError.Failed(d) => fail Stop { message: d.message.clone(), status: telos.front.DEFECT }
         embed.CallError.Host(d) => fail Stop { message: d.message.clone(), status: telos.front.INTERNAL }
     }
     output_of(value)?
 }
-
-/// A defect ended the run, as for `telos run`.
-const DEFECT: u8 = 4
 
 /// The std/cli `Output` record `v`.
 fn output_of(v: embed.HostValue) -> Output fails { Stop } {
@@ -145,9 +136,8 @@ fn run() -> Output needs { std.sys.Fs, std.sys.Env, std.os.Libc, rt.Code } fails
 fn own_name() -> str needs { std.sys.Env } {
     let .Some(b) = std.os.argv0_bytes() else { return "telos-standalone" }
     let path: str = b.to_str() ?? "telos-standalone"
-    let start: u64 = 0
-    for i in 0..path.len() { if path.byte(i) == '/' { start = i + 1 } }
-    path[start..path.len()].clone()
+    let at = path.rfind("/") ?? { return path.clone() }
+    path[at + 1..].clone()
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc } {

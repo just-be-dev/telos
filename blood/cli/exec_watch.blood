@@ -116,11 +116,7 @@ fn Watching.listen(mut w: Watching, mut j: Job, o: embed.Outstanding) -> bool ne
     }
     if line is .Some(l) {
         w.asked = .None
-        let _ = accepts(j.script, mut j.execution, o, l) catch {
-            embed.CallError.Host(d) => fail stopped(j.script, .Host(d.clone()))
-            embed.CallError.Failed(d) => fail stopped(j.script, .Failed(d.clone()))
-            telos.front.Stop { text, status, about } => fail telos.front.Stop { text: text.clone(), status, about: about.clone() }
-        }
+        let _ = accepts(j.script, mut j.execution, o, l)?
         return true
     }
     if !w.input.ended { return true }

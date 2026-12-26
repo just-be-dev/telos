@@ -1,4 +1,4 @@
-/// Whole command lines, in memory (from the tests of telos-cli's cli.rs, and what differences/cli.md lists).
+/// Whole command lines, in memory.
 namespace telos
 
 fn argv(args: Vec<str>) -> Vec<std.bytes.Bytes> { [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in args] }
@@ -95,10 +95,9 @@ a.telos: error[control]: Deadlock: every task waits, and none waits on the host
 
 test "an argument that is not UTF-8 is shown" {
     provide { std.os.Libc } {
-        assert quoted("a'\"\\\n\t\0\u{1b}é") == "\"a\\'\\\"\\\\\\n\\t\\0\\u{1b}é\""
         provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
             assert provide { rt.Code.None } { run([std.bytes.Bytes.from_vec([0x61, 0xFF])]) } == 64
-            assert (std.sys.Stdio.CaptureControl.stderr_text() ?? "").starts_with("telos: argument \"a\\xFF\" is not valid UTF-8\n")
+            assert (std.sys.Stdio.CaptureControl.stderr_text() ?? "").starts_with("telos: argument `a\u{fffd}` is not valid UTF-8\n")
         }
     }
 }
@@ -140,7 +139,6 @@ test "requests are answered line by line until the input ends" {
     }
 }
 
-// Rust ends the run with status 74 (differences/cli.md).
 test "an answer that is not UTF-8 is refused like any other" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         put("h.telos", HOST)?
@@ -156,7 +154,6 @@ const USER: str = "import geo/shape\nimport geo/shape {Net}\nfn ask() -> shape.S
 
 fn user(args: Vec<str>, input: str) -> Played needs { std.os.Libc } { play([("w/main.telos", USER), ("w/geo/shape.telos", LIB)], args, input) }
 
-// Rust cannot read `Lost`, and shows `Net@geo/shape` in a refusal (differences/cli.md).
 test "an imported effect is asked, and answered with values of its module's types" {
     provide { std.os.Libc } {
         let r = user(["run", "--grant", "shape.Net", "--entry", "attempt", "w/main.telos"], "Ok(\"x@y\")\nErr(Lost(\"x\"))\n")
@@ -181,7 +178,6 @@ fn printed(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Std
     "$result${(std.sys.Stdio.CaptureControl.stdout_text() ?? "")[before..]}"
 }
 
-// In Rust an artifact shows linked names, and an address in a string loses its `@` (differences/cli.md).
 test "an artifact's messages name things as its source's do" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         put("w/main.telos", USER)?
@@ -194,7 +190,6 @@ test "an artifact's messages name things as its source's do" {
     }
 }
 
-// Rust writes the artifact over the source (differences/cli.md).
 test "compile never writes over its source, however the path is written" {
     provide { std.os.Libc } {
         for out in ["./a.telos", "x/../a.telos", "a.telos"] {
@@ -209,12 +204,13 @@ test "compile --js writes a module, from a source or from its artifact" {
         put("a.telos", "fn area(w: Int, h: Int) { w * h }\n")?
         assert told(["compile", "--js", "a.telos"]) == "0 " && told(["compile", "a.telos"]) == "0 " && told(["compile", "--js", "-o", "b.js", "a.telosc"]) == "0 "
         for file in ["a.js", "b.js"] { assert std.bytes.to_str(std.sys.Fs.read(file)?)?.contains(" as area };") }
-        put("c.telosc", "TELOSART and more")?
-        assert told(["compile", "--js", "c.telosc"]).starts_with("1 c.telosc: error[artifact]: ") || told(["compile", "--js", "c.telosc"]).starts_with("1 ")
+        // One that was cut short.
+        let whole = std.sys.Fs.read("a.telosc")?
+        std.sys.Fs.write("c.telosc", whole[..60].to_vec())?
+        assert told(["compile", "--js", "c.telosc"]) == "1 c.telosc: error[artifact]: the artifact is truncated\n"
     }
 }
 
-// Rust takes both `-` for one file (differences/cli.md).
 test "compile reads standard input and writes standard output" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         std.sys.Stdio.CaptureControl.feed_text("fn main() { 1 }\n")

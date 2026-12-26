@@ -19,10 +19,6 @@ Type an expression to evaluate it, or a definition (fn, effect, type, import, ..
 Ctrl-C stops a run. Where an effect asks for an answer, it cancels the run.
 """
 
-/// `run`: the entry returned `Err(...)`, a defect ended the run, the run was cancelled.
-const ERR_VALUE: u8 = 3
-const CANCELLED: u8 = 5
-
 /// Transitions between two looks at the keyboard.
 const BUDGET: u64 = 1 << 18
 
@@ -184,17 +180,17 @@ fn Console.drive(mut c: Console, move started: repl.Run) -> u8 needs { std.sys.S
             }
             .Ok(.Done(v)) => {
                 c.print("${v.display()} : ${run.typed.ty}\n")?
-                return if v is .Variant { family, tag, .. } && family is .Result && tag == "Err" { ERR_VALUE } else { telos.front.OK }
+                return if v is .Variant { family, tag, .. } && family is .Result && tag == "Err" { telos.front.ERR_VALUE } else { telos.front.OK }
             }
             .Ok(.Cancelled) => {
                 c.note("cancelled")
-                return CANCELLED
+                return telos.front.CANCELLED
             }
             .Ok(.Paused) => {
                 if c.stopped()? {
                     run.execution.abandon()
                     c.note("stopped")
-                    return CANCELLED
+                    return telos.front.CANCELLED
                 }
             }
             .Ok(.Suspended(first)) => {
@@ -210,7 +206,7 @@ fn Console.drive(mut c: Console, move started: repl.Run) -> u8 needs { std.sys.S
                         if cancelling && stopped is .Deferred {
                             run.execution.abandon()
                             c.note("cancelled; the rest of the cleanup did not run")
-                            return CANCELLED
+                            return telos.front.CANCELLED
                         }
                         cancelling = true
                     }
@@ -289,12 +285,10 @@ fn Console.command(mut c: Console, mut s: repl.Session, line: str) -> bool needs
 
 /// `telos repl` with these arguments.
 pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
-    let parsed = try options(args)
-    if parsed is .Err(e) {
-        std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
+    let inputs = options(args) catch { BadUsage { message } => {
+        std.sys.Stdio.eprintln("telos: $message\n$USAGE_TEXT")
         return telos.front.USAGE
-    }
-    let .Ok(inputs) = move parsed else { return telos.front.USAGE }
+    } }
     let s = repl.Session.new(".")
     let c = Console.open(inputs.is_empty())
     if inputs.is_empty() {

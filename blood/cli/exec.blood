@@ -35,19 +35,10 @@ pub fn options(args: [str], name: str = "run") -> Options fails { telos.front.St
         let a = args[i].clone()
         i += 1
         if flags && a == "--" { flags = false } else if flags && a == "--watch" && name == "run" { watching = true } else if flags && a == "--no-cache" { no_cache = true } else if flags && (a == "--entry" || a == "--grant" || a.starts_with("--entry=") || a.starts_with("--grant=")) {
-            let value: str = ""
-            if a.len() > 7 { value = a[8..a.len()].clone() } else if i < args.len() {
-                value = args[i].clone()
-                i += 1
-            } else { fail telos.front.usage(if a == "--grant" { "--grant needs an EFFECT" } else { "--entry needs a NAME" }) }
-            if a.starts_with("--grant") {
-                if value.is_empty() { fail telos.front.usage("--grant needs an EFFECT") }
-                grants.push(value)
-            } else { entry = value }
+            if a.starts_with("--grant") { grants.push(telos.front.value(args, mut i, a, "--grant needs an EFFECT")?) } else { entry = telos.front.value(args, mut i, a, "--entry needs a NAME")? }
         } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for $name") } else { file = .Some(a) }
     }
     let .Some(file) = file else { fail telos.front.usage("$name needs a FILE") }
-    if entry.is_empty() { fail telos.front.usage("--entry needs a NAME") }
     if watching && file == telos.load.STDIN { fail telos.front.usage(telos.watch.NO_STDIN) }
     if file == telos.load.STDIN && !grants.is_empty() { fail telos.front.usage("standard input (-) cannot be both the script and the host's answers") }
     Options { entry: move entry, grants: move grants, watch: watching, no_cache, file: file.clone(), args: [a.clone() for a in args[i..args.len()]] }
@@ -76,7 +67,7 @@ pub fn Script.render(s: Script, d: core.Diagnostic) -> str { if s.origin is .Som
 /// Load `file`: an artifact by its magic, otherwise a script through the checker, whose warnings are printed. The
 /// file is read once: it may be a pipe. `files` gets what was read, unless `cache` had the program. A program for a debugger
 /// needs its source, and no cache has it.
-pub fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+pub fn load(file: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool = false) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Clock } fails { telos.front.Stop } {
     if file == telos.load.STDIN {
         let text = telos.load.read_stdin() catch { telos.load.Unread { reason } => fail unread(telos.load.STDIN_NAME, reason) }
         return script(file, text, cache, mut files, debugging)?
@@ -112,7 +103,7 @@ pub fn debuggable(front: telos.front.Front) -> Script needs { std.sys.Stdio } fa
 }
 
 /// The program of the script `file`, whose contents are `text`, from the cache if it has it.
-fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn script(file: str, move text: str, cache: Option<telos.cache.Cache>, mut files: watch.Files, debugging: bool) -> Script needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Clock } fails { telos.front.Stop } {
     let shown = telos.front.Screen.shown(2)
     let slot: Option<telos.cache.Slot> = if cache is .Some(c) { .Some(c.slot(.Program, file, text)) } else { .None }
     if slot is .Some(s) && s.find(shown) is .Some(k) {
@@ -180,23 +171,18 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front
     if o.watch { provide { Answers.Stdin } { watch_run(o)? } }
     let files = watch.Files.new()
     let j = begin(o, telos.cache.open(o.no_cache), mut files)?
-    let ended: Option<embed.HostValue> = drive(j.script, mut j.execution) catch {
-        embed.CallError.Host(d) => fail stopped(j.script, .Host(d.clone()))
-        embed.CallError.Failed(d) => fail stopped(j.script, .Failed(d.clone()))
-        telos.front.Stop { text, status, about } => fail telos.front.Stop { text: text.clone(), status, about: about.clone() }
-    }
-    let .Some(v) = ended else { fail telos.front.Stop { text: "${j.script.name}: cancelled: standard input ended while a request was pending\n", status: telos.front.CANCELLED } }
+    let .Some(v) = drive(j.script, mut j.execution)? else { fail telos.front.Stop { text: "${j.script.name}: cancelled: standard input ended while a request was pending\n", status: telos.front.CANCELLED } }
     telos.front.out("${shown(j.script.program, v)}\n")?
     if v is .Variant { family, tag, .. } && family == embed.Family.Result && tag == "Err" { telos.front.ERR_VALUE } else { telos.front.OK }
 }
 
 /// Step until the run returns, or answer its requests from standard input; `.None` once it is cancelled because the
 /// input ended.
-fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { std.sys.Stdio, rt.Code } fails { embed.CallError, telos.front.Stop } {
+fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { std.sys.Stdio, rt.Code } fails { telos.front.Stop } {
     let input = Input.new()
     let cancelled = false
     loop {
-        let progress = x.step_with(std.u64.MAX)?
+        let progress = x.step_with(std.u64.MAX) catch { e => fail stopped(s, e) }
         // Nobody is told which requests a timeout withdrew.
         let _ = x.take_withdrawn()
         match move progress {
@@ -206,7 +192,8 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
             .Suspended(o) => {
                 if answer(s, mut x, o, mut input)? { continue }
                 // Nothing can answer it any more, so an acquire that waits on it ends without a resource.
-                if x.give_up(o.token)? is .Unwinding {
+                let given = x.give_up(o.token) catch { e => fail stopped(s, e) }
+                if given is .Unwinding {
                     cancelled = true
                     continue
                 }
@@ -229,7 +216,7 @@ pub fn operation(r: embed.Request) -> str { "${spell(r.effect)}.${r.op}" }
 fn abandoned(o: embed.Outstanding) -> str { "telos: cleanup abandoned: a release waits on ${operation(o.request)} and no answer can follow; the remaining releases do not run\n" }
 
 /// Ask for an answer to `o` until one is accepted (true) or the input ends.
-fn answer(s: Script, mut x: embed.Execution, o: embed.Outstanding, mut input: Input) -> bool needs { std.sys.Stdio } fails { embed.CallError, telos.front.Stop } {
+fn answer(s: Script, mut x: embed.Execution, o: embed.Outstanding, mut input: Input) -> bool needs { std.sys.Stdio } fails { telos.front.Stop } {
     loop {
         ask(s, o)?
         let .Some(line) = input.line()? else { return false }
@@ -243,7 +230,7 @@ fn ask(s: Script, o: embed.Outstanding) needs { std.sys.Stdio } fails { telos.fr
 }
 
 /// Answer `o` with a line of input; `false` once it is said why that is refused.
-fn accepts(s: Script, mut x: embed.Execution, o: embed.Outstanding, line: [u8]) -> bool needs { std.sys.Stdio } fails { embed.CallError, telos.front.Stop } {
+fn accepts(s: Script, mut x: embed.Execution, o: embed.Outstanding, line: [u8]) -> bool needs { std.sys.Stdio } fails { telos.front.Stop } {
     let refusal: str = try {
         let text = std.bytes.to_str(line)?
         x.complete(o.token, literal(s.program, "answer", text)?)?
@@ -252,7 +239,7 @@ fn accepts(s: Script, mut x: embed.Execution, o: embed.Outstanding, line: [u8]) 
         std.Malformed { .. } => "it is not valid UTF-8"
         BadName { message } => message.clone()
         embed.CallError.Host(d) => s.names(d.message)
-        embed.CallError.Failed(d) => fail embed.CallError.Failed(d.clone())
+        embed.CallError.Failed(d) => fail stopped(s, .Failed(d.clone()))
     }
     telos.front.err("telos: answer refused: $refusal\n")?
     false

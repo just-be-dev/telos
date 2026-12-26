@@ -83,7 +83,8 @@ pub fn encode(program: CheckedProgram) -> Vec<u8> fails { EncodeError } {
     std.bytes.Bytes.into_vec(move out)
 }
 
-fn le(bytes: [u8], at: u64, width: u64) -> u64 {
+/// The little-endian number of `width` bytes at `at`.
+pub fn le(bytes: [u8], at: u64, width: u64) -> u64 {
     let n: u64 = 0
     for i in 0..width { n = n | (bytes[at + i].to_u64() << (8 * i)) }
     n

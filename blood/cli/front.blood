@@ -36,6 +36,18 @@ pub fn usage(message: str) -> Stop {
     Stop { text: "telos: $message\n${std.text.join(shown, "\n")}\nRun `telos help` for more.\n", status: USAGE }
 }
 
+/// The value of the flag `a`: what follows its `=`, or the argument at `i`, which is then used up. `needs` is what to say when
+/// there is none.
+pub fn value(args: [str], mut i: u64, a: str, needs: str) -> str fails { Stop } {
+    let value: str = ""
+    if (try a.find("=")) is .Ok(at) { value = a[at + 1..].clone() } else if i < args.len() {
+        value = args[i].clone()
+        i += 1
+    }
+    if value.is_empty() { fail usage(needs) }
+    value
+}
+
 /// The error `e` of standard input or output, which ends any command.
 pub fn broken(e: std.sys.IoError) -> Stop { Stop { text: "telos: ${telos.load.io_reason(e)}\n", status: IO } }
 

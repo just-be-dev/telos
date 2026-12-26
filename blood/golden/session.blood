@@ -9,9 +9,6 @@
 /// `causes`, the secondary causes, where there are any, `delivered` after `answers` and `deferred` after a masked `stop`.
 namespace telos.run
 
-/// A program loaded from its artifact, or why it was refused.
-pub fn open_artifact(bytes: [u8]) -> Session fails { rt.Refused } { open(bytes)? }
-
 pub fn answer(mut s: Session, line: str) -> str needs { rt.Code } {
     try { if line.starts_with("{\"begin\"") || line.starts_with("{\"answer") || line.starts_with("{\"stop\"") { hosted(mut s, std.json.Value.parse(line)?)? } else { respond(mut s, line) } } catch {
         BadCommand { message } => host(message)

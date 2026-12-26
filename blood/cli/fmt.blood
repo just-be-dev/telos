@@ -89,16 +89,11 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen }
     let changes: Vec<Change> = []
     let status = telos.front.OK
     for file in o.files {
-        let source: Option<core.Source> = .None
-        match (try read(file)) {
-            .Ok(s) => source = .Some(move s)
-            .Err(e) => {
-                telos.front.err("${shown.whole(telos.load.display_name(file), "read", e.reason)}\n")?
-                status = telos.front.REJECTED
-                continue
-            }
-        }
-        let .Some(original) = move source else { continue }
+        let original = read(file) catch { telos.load.Unread { reason } => {
+            telos.front.err("${shown.whole(telos.load.display_name(file), "read", reason)}\n")?
+            status = telos.front.REJECTED
+            continue
+        } }
         let done = try fmt.format(original, neighbours(file, original))
         match move done {
             .Ok(formatted) => {

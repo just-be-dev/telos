@@ -39,9 +39,7 @@ struct Ran { text: str, counts: Option<testing.Counts> }
 
 /// Test one file, or `.None` when it holds no tests and did not have to.
 fn test_file(f: testing.TestFile, o: Options, cache: Option<telos.cache.Cache>) -> Option<Ran> needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock, rt.Code } {
-    let read = try telos.load.read_file(f.path)
-    if read is .Err(e) { return .Some(Ran { text: "${telos.front.Screen.shown(1).whole(f.path, "read", e.reason)}\n", counts: .None }) }
-    let .Ok(text) = read else { return .None }
+    let text = telos.load.read_file(f.path) catch { e => return .Some(Ran { text: "${telos.front.Screen.shown(1).whole(f.path, "read", e.reason)}\n", counts: .None }) }
     if testing.expects_errors(text) { return expected_errors(f.path, text, o) }
     if !testing.exports_tests(text) {
         if !f.named { return .None }
@@ -80,18 +78,14 @@ fn expected_errors(path: str, text: str, o: Options) -> Option<Ran> needs { std.
 
 /// `telos test` with these arguments.
 pub fn command(args: Vec<str>) -> u8 needs { std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, rt.Code } fails { std.sys.IoError } {
-    let parsed = try options(args)
-    if parsed is .Err(e) {
-        std.sys.Stdio.eprintln("telos: ${e.message}\n$USAGE_TEXT")
+    let o = options(args) catch { BadUsage { message } => {
+        std.sys.Stdio.eprintln("telos: $message\n$USAGE_TEXT")
         return telos.front.USAGE
-    }
-    let .Ok(o) = parsed else { return telos.front.USAGE }
-    let found = try testing.discover(o.paths)
-    if found is .Err(e) {
+    } }
+    let files = testing.discover(o.paths) catch { e => {
         std.sys.Stdio.eprintln(telos.front.Screen.shown(2).whole(e.path, "read", e.reason))
         return telos.front.IO
-    }
-    let .Ok(files) = found else { return telos.front.IO }
+    } }
     let total = testing.Counts {}
     let ran: u64 = 0
     let broken: u64 = 0

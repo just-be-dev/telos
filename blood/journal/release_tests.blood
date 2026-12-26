@@ -9,7 +9,7 @@ fn at(p: journal.DurableProgram, time: i64, args: Vec<str>, crash: bool) -> str 
         std.sys.Clock.Test.advance(std.time.Duration { ns: time * 1_000_000_000 })
         match (try worker(p, "/d", args, crash)) {
             .Ok(s) => match s { .Waiting(o) => "waiting ${o.operation} ${if o.delivery is .MaybeDelivered(n) { n } else { 0 }}", .Finished(o) => o.show() }
-            .Err(e) => e.text.clone()
+            .Err(e) => e.message.clone()
         }
     }
 }
@@ -45,7 +45,7 @@ test "a timeout survives restarts and wins at the deadline" {
         assert tick_at(p, 399, []) == "waiting Check 1"
         assert reply(p, 400, "approve", review) == "done Err(Expired)"
         assert stays(p, "done Err(Expired)")?
-        assert reply(p, 401, "pass", scan) == "\"stale event\""
+        assert reply(p, 401, "pass", scan) == "stale event"
         assert !std.sys.Fs.exists("/d/registry")?
     }
 }
@@ -55,7 +55,7 @@ test "a missing armed timer does not restart the clock" {
     provide { std.sys.MemFs } {
         let (_, review) = started(p, "lost-timer")?
         std.sys.Fs.remove("/d/timer")?
-        assert reply(p, 200, "approve", review) == "\"missing or invalid timer record\""
+        assert reply(p, 200, "approve", review) == "missing or invalid timer record"
     }
 }
 
@@ -66,11 +66,11 @@ test "only the matching decision can advance the review" {
         let before = std.sys.Fs.read("/d/release.journal")?
         let stale = journal.Correlation.parse(review)?
         stale.input = journal.Correlation.parse(scan)?.input
-        assert reply(p, 105, "approve", stale.show()) == "\"stale event\""
-        assert reply(p, 106, "approve", scan) == "\"event does not match pending operation\""
+        assert reply(p, 105, "approve", stale.show()) == "stale event"
+        assert reply(p, 106, "approve", scan) == "event does not match pending operation"
         assert std.sys.Fs.read("/d/release.journal")? == before
         assert reply(p, 399, "approve", review) == "waiting Check 1"
-        assert reply(p, 400, "deny", review) == "\"stale event\""
+        assert reply(p, 400, "deny", review) == "stale event"
         // Approval already withdrew the timer. The scan may finish after its deadline.
         assert reply(p, 500, "pass", scan) == "done Ok(\"receipt-review/0/0\")"
         assert stays(p, "done Ok(\"receipt-review/0/0\")")?
@@ -85,7 +85,7 @@ test "rejected and cancelled releases withdraw the other requests" {
             let failed = action == "fail"
             assert reply(p, 110, action, if failed { scan } else { review }) == outcome
             assert stays(p, outcome)?
-            assert (if failed { reply(p, 111, "approve", review) } else { reply(p, 111, "pass", scan) }) == "\"stale event\""
+            assert (if failed { reply(p, 111, "approve", review) } else { reply(p, 111, "pass", scan) }) == "stale event"
             assert !std.sys.Fs.exists("/d/registry")?
         }
     }
@@ -96,12 +96,12 @@ test "a worker lost after publication reconciles" {
     provide { std.sys.MemFs } {
         let (scan, review) = started(p, "publish")?
         assert reply(p, 150, "pass", scan) == "waiting Receive 1"
-        assert at(p, 200, ["approve", review], true) == "\"the worker outlived its crash\""
+        assert at(p, 200, ["approve", review], true) == "the worker outlived its crash"
         let before = std.sys.Fs.read("/d/registry")?
         assert tick_at(p, 500, ["verify"]) == "waiting Publish 1"
         // An unavailable provider must not cause a fresh dispatch.
         std.sys.Fs.rename("/d/registry", "/d/offline")?
-        assert tick_at(p, 500, []) == "\"registry unavailable, reconcile before retrying\""
+        assert tick_at(p, 500, []) == "registry unavailable, reconcile before retrying"
         assert !std.sys.Fs.exists("/d/registry")?
         std.sys.Fs.rename("/d/offline", "/d/registry")?
         assert tick_at(p, 500, []) == "done Ok(\"receipt-publish/0/0\")"

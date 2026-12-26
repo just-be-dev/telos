@@ -181,12 +181,10 @@ fn shown(o: journal.Outcome) -> str {
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } {
-    let parsed = try options(std.os.args())
-    if parsed is .Err(e) {
-        std.sys.Stdio.eprintln(e.message)
+    let o = options(std.os.args()) catch { Stopped { message } => {
+        std.sys.Stdio.eprintln(message)
         return 64
-    }
-    let .Ok(o) = parsed else { return 64 }
+    } }
     // Or Blood's own handler reports the abort as a crash of the program, with a backtrace.
     if o.crash_in_charge { provide { std.sys.ProcSys } { let _ = std.sys.ProcSys.signal(SIGABRT, 0) } }
     let ended = try {

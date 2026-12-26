@@ -255,26 +255,6 @@ fn hinted(message: str) -> str { if message.starts_with("Expected a declaration"
 /// A definition cut out of an input, and the line it started on.
 struct Chunk { definition: Definition, line: u32 }
 
-/// `text` with each run of white space as one space.
-fn collapsed(text: str) -> str { std.text.join([w.clone() for w in text.replace("\n", " ").replace("\t", " ").split(" ") if !w.is_empty()], " ") }
-
-/// Whether `d` is an error declared inside a grouped set, which declares its members itself.
-fn in_group(p: ast.Program, d: ast.Decl) -> bool {
-    if !(d is .Error(_)) { return false }
-    for x in p.decls { if x is .ErrorSet(set) && set.grouped && set.span.start <= d.span().start && d.span().end <= set.span.end { return true } }
-    false
-}
-
-/// The name a later definition replaces `d` by. A canonical implementation (§5.6) has none, so it is
-/// `impl Show<List<T>>`, as written.
-fn name_of(d: ast.Decl, source: core.Source) -> str {
-    if d is .Impl(x) && x.kind == ast.ImplKind.Canonical {
-        let args = [collapsed(source.slice(t.span) ?? "") for t in x.effect_args]
-        return if args.is_empty() { "impl ${x.effect.name}" } else { "impl ${x.effect.name}<${std.text.join(args, ", ")}>" }
-    }
-    d.name().name.clone()
-}
-
 /// `std/iterate {first}`, `counters as c`.
 fn import_name(i: ast.Import, source: core.Source) -> str {
     let path = source.slice(i.place) ?? ""
@@ -303,11 +283,11 @@ fn split(source: core.Source) -> Vec<Chunk> fails { core.Diagnostic } {
         found.push((source.position(i.span.start).line, Definition { name: import_name(i, source), source: "", declares: [] }))
     }
     for d in m.program.decls {
-        if in_group(m.program, d) { continue }
+        if syntax.in_group(m.program, d) { continue }
         not_entry(d.name())?
         let declares: Vec<str> = []
         if d is .ErrorSet(set) && set.grouped { for x in m.program.decls { if x is .Error(e) && set.span.start <= e.span.start && e.span.end <= set.span.end { declares.push(e.name.name.clone()) } } }
-        found.push((source.position(d.span().start).line, Definition { name: name_of(d, source), source: "", declares }))
+        found.push((source.position(d.span().start).line, Definition { name: syntax.outline_name(d, source), source: "", declares }))
     }
     found.sort_by { a, b => a.0.cmp(b.0) }
     let out: Vec<Chunk> = []
@@ -413,7 +393,7 @@ fn Session.define(mut s: Session, input: str) -> Vec<str> needs { std.sys.Fs } f
 pub fn Run.failure(r: Run, e: embed.CallError) -> Failure {
     match e {
         .Host(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: telos.front.USAGE }
-        .Failed(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: 4 }
+        .Failed(d) => Failure { text: render_linked(r.places, r.linked, d, r.shown), status: telos.front.DEFECT }
     }
 }
 

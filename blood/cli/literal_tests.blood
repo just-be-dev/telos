@@ -1,4 +1,4 @@
-/// Literals and the names of grants (from the unit tests of telos-cli's args.rs and grants.rs).
+/// Literals and the names of grants.
 namespace telos.exec
 
 const DECLS: str = """
@@ -43,7 +43,7 @@ test "floats never show an exponent" {
         assert v is .Float(y) && y.to_bits() == x.to_bits()
     }
     assert float_literal(1e23) == "100000000000000000000000.0" && float_literal(-1.5e-7) == "-0.00000015"
-    // Rust's debug form, which the runtime prints.
+    // As the runtime prints it.
     assert float_literal(std.f64.INFINITY) == "inf"
 }
 
@@ -69,14 +69,12 @@ test "a malformed literal is quoted with what is wrong" {
     assert echoed(p, fine) == fine
 }
 
-// Rust refuses it as a 1-tuple (differences/cli.md).
 test "a constructor's values may end with a comma" {
     let p = program([("t.telos", DECLS)])?
     assert echoed(p, "Some(1,)") == "Some(1)" && echoed(p, "Circle(1.5,)") == "Circle(1.5)" && echoed(p, "Err(NotFound(\"k\",),)") == "Err(NotFound(\"k\"))"
     assert echoed(p, "Some(1, 2,)").contains("Some takes one value, got 2") && echoed(p, "Some(,)").contains("unexpected `,`")
 }
 
-// In Rust no literal names them (differences/cli.md).
 test "a value of an imported module's type or error is written by its name, or its module's too" {
     let main = "import geo/shape\nimport a/lib as one\nimport b/lib as two\ntype Mine = | Dot | Box(shape.Shape)\nfn main() -> Int { 1 }\nfn use(a: one.T, b: two.T) { 1 }\n"
     let p = program([("w/main.telos", main), ("w/geo/shape.telos", "pub type Shape = | Circle(Float) | Dot\npub error Lost(where: String)\n")
