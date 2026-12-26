@@ -77,12 +77,15 @@ const after = <A>(ms: number, value: A): Promise<A> =>
 // --- the committed bindings are current ----------------------------------------------
 
 describe("committed bindings", () => {
-  const BOUND: ReadonlyArray<readonly [string, string]> = [
-    ["examples/checkers/checkers.telos", "examples/checkers/bindings"],
-    [`${CONTRACTS}inventory/main.telos`, "test/fixtures/bind/inventory"],
-    [`${CONTRACTS}same-name/main.telos`, "test/fixtures/bind/same-name"],
-    ["test/fixtures/bind/shapes/shapes.telos", "test/fixtures/bind/shapes"],
-  ];
+  /** The script, its bindings, their targets if not both, and more flags. */
+  const BOUND: ReadonlyArray<readonly [string, string, ReadonlyArray<string>?, ...Array<string>]> =
+    [
+      ["examples/checkers/checkers.telos", "examples/checkers/bindings"],
+      [`${CONTRACTS}inventory/main.telos`, "test/fixtures/bind/inventory"],
+      [`${CONTRACTS}same-name/main.telos`, "test/fixtures/bind/same-name"],
+      ["test/fixtures/bind/shapes/shapes.telos", "test/fixtures/bind/shapes"],
+      ["examples/tui/downloads.telos", "examples/tui/bindings", ["typescript"], "--entry", "main"],
+    ];
 
   it(
     "are what telos bind generates now (mise run bind:examples regenerates them)",
@@ -90,10 +93,10 @@ describe("committed bindings", () => {
     () => {
       const out = mkdtempSync(join(tmpdir(), "telos-bind-"));
       try {
-        for (const [script, dir] of BOUND) {
-          for (const target of ["typescript", "effect-ts"]) {
+        for (const [script, dir, targets = ["typescript", "effect-ts"], ...flags] of BOUND) {
+          for (const target of targets) {
             const fresh = join(out, dir, target);
-            const r = telosCli(["bind", "--target", target, "--out", fresh, script]);
+            const r = telosCli(["bind", "--target", target, ...flags, "--out", fresh, script]);
             assert.strictEqual(r.status, 0, r.stderr);
             for (const file of readdirSync(fresh)) {
               assert.strictEqual(
