@@ -182,6 +182,27 @@ fn costs() requires Store {
     let more = Cost.Of([([1], [(2, [3])])])
     (some, more)
 }
+
+effect Shelf =
+    | At(i: Int) -> { price: Int }
+    | Put(i: Int, item: { price: Int }) -> ()
+
+impl Shelves(count: Int) for Shelf {
+    mut items = List.filled(count, { price: 1 })
+    At(i) => items[i]
+    Put(i, item) => {
+        items[i] = item
+    }
+}
+
+fn restock(count: Int, times: Int) {
+    {
+        for i in 1..times {
+            Shelf.Put(i, { price: Shelf.At(i - 1).price + 1 })
+        }
+        Shelf.At(times)
+    } given Shelves(count)
+}
 `;
 
 const folder = mkdtempSync(join(tmpdir(), "telos-compiled-"));
@@ -253,6 +274,23 @@ describe("a compiled program", () => {
 
   it("wakes any number of tasks at once", () => {
     assert.strictEqual(program.call("crowd", 150000n), "Ok(1)");
+  });
+
+  it("changes a list in place also when a record was read out of it", () => {
+    // Each copy of a list's items is a slice().
+    let copied = 0;
+    const { slice } = Array.prototype;
+    Array.prototype.slice = function (...range) {
+      copied += this.length;
+      return slice.apply(this, range);
+    };
+    try {
+      const last = program.call("restock", 5000n, 1000n);
+      assert.strictEqual(formatValue(last), "{ price: 1001 }");
+    } finally {
+      Array.prototype.slice = slice;
+    }
+    assert.isBelow(copied, 20000);
   });
 
   it("has an entry whose name JavaScript objects use", () => {

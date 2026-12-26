@@ -864,13 +864,15 @@ let $tokens = 0;
 let $loans = 0;
 /** The most items that the run lets a list have. */
 let $most = Infinity;
-/** A part kept of a lent list or record: whoever lent it can't edit in place any more. */
-const $keeps = (v) =>
-  v instanceof $List ||
-  v instanceof $Rec ||
-  v instanceof $V ||
-  v instanceof $Tuple ||
-  v instanceof $Fn;
+/**
+ * Whether what `v`, a part read out of a list or record, holds could change with a place there, so that whoever keeps `v` ends the
+ * right to edit in place. Only a list or record with a token that still counts could, also in what `List.get` answers (fast.blood,
+ * `token_on`).
+ */
+const $keeps = (v) => {
+  const held = v instanceof $V1 ? v._0 : v;
+  return (held instanceof $List || held instanceof $Rec) && held.t > $loans;
+};
 
 /** What a `for` counts with: the items of a `list`, the `text`, or the numbers from `next` to `last`. */
 class Walk {
