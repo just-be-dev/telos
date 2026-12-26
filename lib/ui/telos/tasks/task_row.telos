@@ -16,7 +16,6 @@ pub type TaskRowMessage =
     | ToggledDone(Bool)
     | ClickedEdit
     | UpdatedDraft(String)
-    | PressedDraftKey(String)
     | SubmittedDraft
     | ClickedCancelEdit
     | ClickedRemove
@@ -31,11 +30,10 @@ pub fn init(key: String) -> TaskRowModel {
 }
 
 fn element_id(task: Task, part: String) -> String {
-    let id = task.id
-    "task-{id}-{part}"
+    "task-{task.id}-{part}"
 }
 
-fn stop_editing(model: TaskRowModel, task: Task) -> Step<TaskRowModel, TaskRowEvent> {
+fn stop_editing(task: Task) -> Step<TaskRowModel, TaskRowEvent> {
     ui.set({ editing: false, draft: "" }) |> ui.focus(element_id(task, "edit"))
 }
 
@@ -44,14 +42,13 @@ pub fn update(model: TaskRowModel, message: TaskRowMessage, task: Task) -> Step<
         ToggledDone(done) => ui.set(model) |> ui.emit(Toggled(done))
         ClickedEdit => ui.set({ editing: true, draft: task.title }) |> ui.focus(element_id(task, "title"))
         UpdatedDraft(text) => ui.set({ ..model, draft: text })
-        PressedDraftKey(key) => key == "Escape" ? stop_editing(model, task) ?? ui.set(model)
-        ClickedCancelEdit => stop_editing(model, task)
+        ClickedCancelEdit => stop_editing(task)
         SubmittedDraft => {
             let title = string.trim(model.draft)
             string.is_empty(title) ? {
                 ui.set(model) |> ui.focus(element_id(task, "title"))
             } ?? {
-                stop_editing(model, task) |> ui.emit(RequestedRename(title))
+                stop_editing(task) |> ui.emit(RequestedRename(title))
             }
         }
         ClickedRemove => ui.set(model) |> ui.emit(RequestedRemove)
@@ -82,7 +79,7 @@ pub fn view<M>(model: TaskRowModel, task: Task, send: fn(TaskRowMessage) -> M) -
                         send(UpdatedDraft(text))
                     })
                     ui.on_key(fn(key: String) -> M? {
-                        send(PressedDraftKey(key)) ?> key == "Escape"
+                        send(ClickedCancelEdit) ?> key == "Escape"
                     })
                 })
                 ui.button(fn {

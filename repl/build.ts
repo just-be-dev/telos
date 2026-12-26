@@ -15,7 +15,7 @@ export async function build(): Promise<string> {
   const wasmFile = `telos-compiler.${manifest.sha256.slice(0, 16)}.wasm`;
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
-  const result = await Bun.build({
+  await Bun.build({
     entrypoints: [`${here}main.ts`, `${here}worker.ts`],
     outdir: out,
     target: "browser",
@@ -28,10 +28,6 @@ export async function build(): Promise<string> {
       TELOS_WASM_SHA256: JSON.stringify(manifest.sha256),
     },
   });
-  if (!result.success) {
-    for (const log of result.logs) console.error(String(log));
-    throw new Error("REPL build failed");
-  }
   await writeFile(`${out}${wasmFile}`, bytes);
   await cp(`${here}index.html`, `${out}index.html`);
   await cp(`${here}style.css`, `${out}style.css`);

@@ -32,17 +32,11 @@ export type Stream = Array<Line | typeof RESET>;
 export const RESET = "reset" as const;
 
 export interface Unit {
-  /** What the unit is, for logs and tests. */
-  readonly kind: "blob" | "diff" | "markdown";
-  readonly root: Element;
   readonly streams: ReadonlyArray<Stream>;
 }
 
-/** The text of a line element: its text nodes in order, as a Range over it would see them. */
-export const textOf = (el: Element): string => {
-  // textContent is the concatenation of descendant text nodes, which is what ranges index.
-  return el.textContent ?? "";
-};
+/** The text of a line element, without the line break that may end it. */
+const lineText = (el: Element): string => (el.textContent ?? "").replace(/\n$/, "");
 
 const isTelosPath = (path: string | null | undefined): boolean =>
   path !== null && path !== undefined && /\.telos$/i.test(path.trim().replace(/[\u200e\u200f]/g, ""));
@@ -54,9 +48,7 @@ const blobUnit = (doc: Document): Unit | undefined => {
   const path = decodeURIComponent(doc.location.pathname);
   if (!/^\/[^/]+\/[^/]+\/blob\/.+\.telos$/i.test(path)) return undefined;
   const lines = doc.querySelectorAll<HTMLElement>(".react-code-lines [id^='LC'].react-file-line");
-  const first = lines[0];
-  if (first === undefined) return undefined;
-  const root = first.closest(".react-code-lines") ?? first.parentElement ?? first;
+  if (lines.length === 0) return undefined;
   const byNumber = new Map<number, Element>();
   for (const el of lines) {
     const n = Number(el.id.slice(2));
@@ -79,16 +71,16 @@ const blobUnit = (doc: Document): Unit | undefined => {
     let prev = 0;
     for (const [n, el] of [...byNumber].sort((a, b) => a[0] - b[0])) {
       if (n !== prev + 1) stream.push(RESET);
-      stream.push({ text: textOf(el).replace(/\n$/, ""), el, offset: 0 });
+      stream.push({ text: lineText(el), el, offset: 0 });
       prev = n;
     }
   }
-  return { kind: "blob", root, streams: [stream] };
+  return { streams: [stream] };
 };
 
 /** Whether a rendered line shows `text` (an empty line renders as a newline or a space). */
 const shows = (el: Element, text: string): boolean => {
-  const t = textOf(el).replace(/\n$/, "");
+  const t = lineText(el);
   return t === text || (text === "" && (t === "" || t === " "));
 };
 
@@ -105,8 +97,6 @@ const pushLine = (old: Stream, neu: Stream, side: Side, text: string, el: Elemen
   }
 };
 
-const diffText = (inner: Element): string => textOf(inner).replace(/\n$/, "");
-
 /** The classic diff table of one file (pull request files, compare). */
 const classicDiff = (file: Element): Unit | undefined => {
   const table = file.querySelector("table.diff-table");
@@ -119,10 +109,7 @@ const classicDiff = (file: Element): Unit | undefined => {
       neu.push(RESET);
       continue;
     }
-    const cells = [...row.querySelectorAll("td.blob-code")].filter(
-      (td) => td.querySelector(".blob-code-inner") !== null,
-    );
-    for (const cell of cells) {
+    for (const cell of row.querySelectorAll("td.blob-code")) {
       const inner = cell.querySelector(".blob-code-inner");
       if (inner === null) continue;
       const split = cell.getAttribute("data-split-side");
@@ -136,10 +123,10 @@ const classicDiff = (file: Element): Unit | undefined => {
               : cell.classList.contains("blob-code-addition")
                 ? "new"
                 : "both";
-      pushLine(old, neu, side, diffText(inner), inner);
+      pushLine(old, neu, side, lineText(inner), inner);
     }
   }
-  return { kind: "diff", root: table, streams: [old, neu] };
+  return { streams: [old, neu] };
 };
 
 /** The file name above a React diff table: the nearest ancestor with one `h3` header. */
@@ -182,10 +169,10 @@ const reactDiff = (table: Element): Unit => {
             : code?.classList.contains("addition")
               ? "new"
               : "both";
-      pushLine(old, neu, side, diffText(inner), inner);
+      pushLine(old, neu, side, lineText(inner), inner);
     });
   }
-  return { kind: "diff", root: table, streams: [old, neu] };
+  return { streams: [old, neu] };
 };
 
 // --- Markdown ------------------------------------------------------------------------------
@@ -196,11 +183,11 @@ const markdownUnit = (pre: Element): Unit | undefined => {
   const code = pre.querySelector(":scope > code") ?? pre;
   const stream: Stream = [];
   let offset = 0;
-  for (const text of textOf(code).split("\n")) {
+  for (const text of (code.textContent ?? "").split("\n")) {
     stream.push({ text, el: code, offset });
     offset += text.length + 1;
   }
-  return { kind: "markdown", root: code, streams: [stream] };
+  return { streams: [stream] };
 };
 
 /** Every place on the page with Telos in it. */

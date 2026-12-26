@@ -4,7 +4,7 @@ import effect from "@mpsuesser/oxlint-plugin-effect";
 export default defineConfig({
   plugins: ["typescript"],
   jsPlugins: [...effect.configs.recommended.jsPlugins],
-  ignorePatterns: ["node_modules/**", "tree-sitter-telos/**", "editors/**"],
+  ignorePatterns: ["tree-sitter-telos/**", "editors/**"],
   rules: {
     "effect/avoid-non-null-assertion": "error",
     "effect/no-chained-type-assertions": "error",

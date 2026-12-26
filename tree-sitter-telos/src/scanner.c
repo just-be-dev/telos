@@ -1,6 +1,6 @@
 // External scanner for tree-sitter-telos.
 //
-// The Telos prototype parser ends an expression at a line break, so
+// Telos ends an expression at a line break, so
 // `f\n(x)` and `a\n-1` are two statements each, not a call and a subtraction.
 // This scanner emits CALL_OPEN for a `(` and BINARY_MINUS for a `-` only when
 // it sits on the same line as the preceding token, and INDEX_OPEN for a `[`
@@ -65,15 +65,6 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
   (void)payload;
   // During error recovery every symbol is valid; let the internal lexer work.
   if (valid_symbols[ERROR_SENTINEL]) return false;
-  if (!valid_symbols[CALL_OPEN] && !valid_symbols[BINARY_MINUS] && !valid_symbols[INDEX_OPEN] &&
-      !valid_symbols[SAME_LINE] && !valid_symbols[BRACE_SAME_LINE] && !valid_symbols[FN_SAME_LINE] &&
-      !valid_symbols[RANGE_OPERATOR] &&
-      !valid_symbols[COMPOUND_ASSIGNMENT_OPERATOR] && !valid_symbols[CONDITIONAL] &&
-      !valid_symbols[REVERSE_CONDITIONAL] && !valid_symbols[FALLBACK] &&
-      !valid_symbols[TRANSFER_VALUE] && !valid_symbols[FORWARD_STAR] &&
-      !valid_symbols[MODULE_TEXT] && !valid_symbols[MEMBER_DOT]) {
-    return false;
-  }
 
   // Skip horizontal whitespace only: a newline (or a comment, which runs to
   // the end of the line) means the expression has ended.

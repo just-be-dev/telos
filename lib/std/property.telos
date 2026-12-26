@@ -241,14 +241,6 @@ fn run_from(source: Source, body: fn() -> () requires { Draw, Assert }) -> Run {
     } given DrawingFrom(source)
 }
 
-fn front(items: List<Int>, count: Int) -> List<Int> {
-    mut kept = List.filled(count, 0)
-    for i in 0..count - 1 {
-        kept[i] = items[i]
-    }
-    kept
-}
-
 // The answer below `bound` that `source` gives next. A tape that has run out gives 0,
 // and an entry outside the range the nearest answer in it.
 fn next(source: Source, bound: Int) -> { value: Int, rest: Source, fits: Bool } {
@@ -359,9 +351,9 @@ fn cut(start: Shrink, body: fn() -> () requires { Draw, Assert }) -> Shrink {
 }
 
 fn without(tape: List<Int>, at: Int, size: Int) -> List<Int> {
-    mut kept = front(tape, List.length(tape) - size)
-    for i in at..List.length(kept) - 1 {
-        kept[i] = tape[i + size]
+    mut kept = List.filled(List.length(tape) - size, 0)
+    for i in 0..List.length(kept) - 1 {
+        kept[i] = tape[i < at ? i ?? i + size]
     }
     kept
 }

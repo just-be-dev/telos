@@ -62,7 +62,7 @@ fn sum(values: List<Int>, verbose: Bool) -> cli.Output {
 
 fn range(from: Int, to: Int, by: Int, separator: String) -> cli.Output {
     by < 1 ? cli.failure("--step must be at least 1, got {by}") ?? {
-        let numbers = from <= to ? texts(list.collect(Range.by(from..to, by))) ?? []
+        let numbers = texts(list.collect(Range.by(from..to, by)))
         cli.print(string.join(numbers, separator))
     }
 }

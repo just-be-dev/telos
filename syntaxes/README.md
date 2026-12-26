@@ -85,7 +85,7 @@ root package) and runs:
   on Oniguruma, the pair VS Code uses), the recovery after broken heads, and that the JSON is what
   `src/grammar.ts` generates.
 - `test/corpus.test.ts`: every Telos sample in the repository, each `.telos` file and each
-  ```` ```telos ```` fence in Markdown (about 700 samples, 21 000 lines). Each must tokenize
+  ```` ```telos ```` fence in Markdown. Each must tokenize
   without hitting the per-line time limit, leave no region open before the next declaration, and
   have no illegal token except in the cases that test a rejection.
 
@@ -98,7 +98,6 @@ To see what the grammar does with a file: `mise run syntax:tokens examples/atm.t
   (`languages.yml`: name, `.telos` extension, `tm_scope: source.telos`) and this grammar
   vendored from a public repository; Linguist asks that a language be in use in a few hundred
   repositories first. Until then GitHub shows `.telos` files as plain text.
-- **VS Code**: an extension that contributes `telos.tmLanguage.json` under `grammars` with
-  `"scopeName": "source.telos"` and a `telos` language for `.telos`.
+- **VS Code**: [`editors/vscode`](../editors/vscode) contributes the JSON as its grammar.
 - **Shiki** (and so most static-site highlighters): load the JSON as a custom language with
   `name: "telos"`.

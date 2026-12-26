@@ -287,15 +287,7 @@
           }
         },
         {
-          "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))\\s*(:)",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.telos"
-            },
-            "2": {
-              "name": "punctuation.separator.colon.telos"
-            }
-          }
+          "include": "#parameter-name"
         },
         {
           "include": "#code"
@@ -405,15 +397,7 @@
           "include": "#comment"
         },
         {
-          "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))\\s*(:)",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.telos"
-            },
-            "2": {
-              "name": "punctuation.separator.colon.telos"
-            }
-          }
+          "include": "#parameter-name"
         },
         {
           "match": "\\b(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)\\b(?=\\s*(?:[,)]|$))",
@@ -426,6 +410,17 @@
           "include": "#code"
         }
       ]
+    },
+    "parameter-name": {
+      "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))\\s*(:)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.telos"
+        },
+        "2": {
+          "name": "punctuation.separator.colon.telos"
+        }
+      }
     },
     "parameter-group": {
       "comment": "A tuple pattern or tuple type inside a parameter list.",
@@ -443,15 +438,7 @@
       },
       "patterns": [
         {
-          "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))\\s*(:)",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.telos"
-            },
-            "2": {
-              "name": "punctuation.separator.colon.telos"
-            }
-          }
+          "include": "#parameter-name"
         },
         {
           "match": "\\b(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)\\b(?=\\s*[,)])",

@@ -173,13 +173,7 @@ export const grammar = {
             2: { name: "entity.name.function.operation.telos" },
           },
         },
-        {
-          match: R`\b(${NAME})\s*(:)`,
-          captures: {
-            1: { name: "variable.parameter.telos" },
-            2: { name: "punctuation.separator.colon.telos" },
-          },
-        },
+        { include: "#parameter-name" },
         { include: "#code" },
       ],
     },
@@ -247,17 +241,19 @@ export const grammar = {
       name: "meta.parameters.telos",
       patterns: [
         { include: "#comment" },
-        {
-          match: R`\b(${NAME})\s*(:)`,
-          captures: {
-            1: { name: "variable.parameter.telos" },
-            2: { name: "punctuation.separator.colon.telos" },
-          },
-        },
+        { include: "#parameter-name" },
         { match: R`\b${NAME}\b(?=\s*(?:[,)]|$))`, name: "variable.parameter.telos" },
         { include: "#parameter-group" },
         { include: "#code" },
       ],
+    },
+
+    "parameter-name": {
+      match: R`\b(${NAME})\s*(:)`,
+      captures: {
+        1: { name: "variable.parameter.telos" },
+        2: { name: "punctuation.separator.colon.telos" },
+      },
     },
 
     "parameter-group": {
@@ -267,13 +263,7 @@ export const grammar = {
       end: R`\)|${TOP}`,
       endCaptures: { 0: { name: "punctuation.section.parens.end.telos" } },
       patterns: [
-        {
-          match: R`\b(${NAME})\s*(:)`,
-          captures: {
-            1: { name: "variable.parameter.telos" },
-            2: { name: "punctuation.separator.colon.telos" },
-          },
-        },
+        { include: "#parameter-name" },
         { match: R`\b${NAME}\b(?=\s*[,)])`, name: "variable.parameter.telos" },
         { include: "#parameter-group" },
         { include: "#code" },

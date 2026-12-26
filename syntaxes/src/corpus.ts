@@ -64,10 +64,9 @@ export const collect = Effect.fn("Corpus.collect")(function* () {
     .sort();
   const samples: Array<Sample> = [];
   for (const path of paths) {
-    const text = yield* Effect.tryPromise({
-      try: () => readFile(join(REPO_ROOT, path), "utf8"),
-      catch: (error) => new CorpusUnavailable({ message: `${path}: ${String(error)}` }),
-    }).pipe(Effect.catchTag("CorpusUnavailable", () => Effect.succeed(undefined)));
+    const text = yield* Effect.tryPromise(() => readFile(join(REPO_ROOT, path), "utf8")).pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
     if (text === undefined) continue; // deleted in the worktree, still in the index
     if (path.endsWith(".telos")) {
       samples.push({ label: path, kind: "file", text });

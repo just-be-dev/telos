@@ -286,7 +286,6 @@ end
 
 function Session:on_terminated()
   self:clear()
-  self.ended = true
   self.status = "The run is over"
   self.frames, self.scopes, self.threads, self.question = {}, {}, {}, nil
   self:draw()
@@ -472,9 +471,7 @@ function M.start(launch)
       s:open_panel()
       s:draw()
     else
-      session = nil
-      s:request("disconnect")
-      s.over = true
+      s:close()
       tell(why, vim.log.levels.ERROR)
     end
   end)

@@ -6,32 +6,21 @@
 import { RESET, type Stream, type Unit } from "./github.ts";
 import { classOf } from "./scopes.ts";
 import type { Span } from "./highlight.ts";
-import { type Grammar, initialStack, type Limits, tokenizeLine } from "./textmate.ts";
+import { type Grammar, initialStack, tokenizeLine } from "./textmate.ts";
 
-export interface PlanLimits extends Limits {
-  /** Longer lines get no colour and do not change the state (GitHub minified-like text). */
-  readonly maxLineLength: number;
-  /** Lines of one stream past this are left uncoloured. */
-  readonly maxStreamLines: number;
-  /** Yield to the caller after this many lines. */
-  readonly linesPerSlice: number;
-}
-
-export const LIMITS: PlanLimits = {
-  stepsPerLine: 5000,
-  maxLineLength: 5000,
-  maxStreamLines: 50_000,
-  linesPerSlice: 400,
-};
+/** Longer lines get no colour and do not change the state (GitHub minified-like text). */
+const MAX_LINE_LENGTH = 5000;
+/** Lines of one stream past this are left uncoloured. */
+const MAX_STREAM_LINES = 50_000;
+/** Yield to the caller after this many lines. */
+const LINES_PER_SLICE = 400;
+/** Streams that a StreamCache keeps. */
+const CACHED_STREAMS = 64;
 
 type LineSpans = ReadonlyArray<Span>;
 
 /** Spans of each line of a stream (one entry per Line, RESET entries skipped). */
-const tokenizeStream = function* (
-  grammar: Grammar,
-  stream: Stream,
-  limits: PlanLimits,
-): Generator<void, Array<LineSpans>> {
+const tokenizeStream = function* (grammar: Grammar, stream: Stream): Generator<void, Array<LineSpans>> {
   const out: Array<LineSpans> = [];
   let stack = initialStack(grammar);
   let n = 0;
@@ -40,12 +29,12 @@ const tokenizeStream = function* (
       stack = initialStack(grammar);
       continue;
     }
-    if (n >= limits.maxStreamLines || line.text.length > limits.maxLineLength) {
+    if (n >= MAX_STREAM_LINES || line.text.length > MAX_LINE_LENGTH) {
       out.push([]);
       n++;
       continue;
     }
-    const result = tokenizeLine(line.text, stack, limits);
+    const result = tokenizeLine(line.text, stack);
     stack = result.stack;
     const spans: Array<Span> = [];
     for (const t of result.tokens) {
@@ -59,7 +48,7 @@ const tokenizeStream = function* (
       }
     }
     out.push(spans);
-    if (++n % limits.linesPerSlice === 0) yield;
+    if (++n % LINES_PER_SLICE === 0) yield;
   }
   return out;
 };
@@ -67,10 +56,6 @@ const tokenizeStream = function* (
 /** A small cache of tokenized streams by text, so unchanged code is not tokenized again. */
 export class StreamCache {
   private readonly map = new Map<string, Array<LineSpans>>();
-  private readonly capacity: number;
-  constructor(capacity = 64) {
-    this.capacity = capacity;
-  }
   get(key: string): Array<LineSpans> | undefined {
     const hit = this.map.get(key);
     if (hit !== undefined) {
@@ -81,7 +66,7 @@ export class StreamCache {
   }
   set(key: string, value: Array<LineSpans>): void {
     this.map.set(key, value);
-    while (this.map.size > this.capacity) {
+    while (this.map.size > CACHED_STREAMS) {
       const oldest = this.map.keys().next();
       if (oldest.done === true) break;
       this.map.delete(oldest.value);
@@ -100,14 +85,13 @@ export const planUnit = function* (
   grammar: Grammar,
   unit: Unit,
   cache: StreamCache,
-  limits: PlanLimits = LIMITS,
 ): Generator<void, Map<Element, Array<Span>>> {
   const byElement = new Map<Element, Array<Span>>();
   for (const stream of unit.streams) {
     const key = streamKey(stream);
     let spans = cache.get(key);
     if (spans === undefined) {
-      spans = yield* tokenizeStream(grammar, stream, limits);
+      spans = yield* tokenizeStream(grammar, stream);
       cache.set(key, spans);
     }
     let i = 0;

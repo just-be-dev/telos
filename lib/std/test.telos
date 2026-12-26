@@ -266,11 +266,7 @@ pub fn report(results: List<Outcome>) -> List<String> {
     mut failed = 0
     mut skipped = 0
     for o in results {
-        let same = match current {
-            Some(name) => name == o.suite
-            None => false
-        }
-        same == false ? {
+        current != Some(o.suite) ? {
             lines = [..lines, "suite {o.suite}"]
             current = Some(o.suite)
         }

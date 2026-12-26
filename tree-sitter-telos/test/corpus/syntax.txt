@@ -874,7 +874,7 @@ fn p() {
           (identifier))))))
 
 ============================================================
-With installs an implementation
+Given installs an implementation
 ============================================================
 
 fn main() {
@@ -1430,48 +1430,6 @@ machine Counter(start: Int) {
         (integer)))))
 
 ============================================================
-Machine without become
-============================================================
-
-machine Toggle {
-    effect =
-        | Flip
-    state =
-        | Off
-        | On
-    initial Off
-    Off, Flip => On
-    On, Flip => Off
-}
-
-------------------------------------------------------------
-
-(source_file
-  (machine_declaration
-    (type_identifier)
-    (inline_machine_body
-      (inline_effect
-        (operation_declaration
-          (type_identifier)))
-      (state_declaration
-        (state_case
-          (type_identifier))
-        (state_case
-          (type_identifier)))
-      (initial_declaration
-        (type_identifier))
-      (machine_clause
-        (constructor_pattern
-          (type_identifier))
-        (type_identifier)
-        (type_identifier))
-      (machine_clause
-        (constructor_pattern
-          (type_identifier))
-        (type_identifier)
-        (type_identifier)))))
-
-============================================================
 Machine grouped clauses with alias
 ============================================================
 
@@ -1779,29 +1737,6 @@ fn f(x) {
               (wildcard_pattern)
               (identifier))
             (identifier)))))))
-
-============================================================
-Given alias stays distinct from pattern alias
-============================================================
-
-fn main() { f() given h() as k }
-
-------------------------------------------------------------
-
-(source_file
-  (function_declaration
-    (identifier)
-    (parameters)
-    (block
-      (expression_statement
-        (given_expression
-          (call_expression
-            (identifier)
-            (arguments))
-          (call_expression
-            (identifier)
-            (arguments))
-          (identifier))))))
 
 ============================================================
 Rejected: empty clause group

@@ -42,12 +42,9 @@ git --git-dir "$checkout/.git" fetch -q --depth 1 origin "$rev"
 (cd "$checkout" && git --git-dir "$checkout/.git" checkout -q "$rev")
 
 src="$checkout/$path/src"
-scanner=""
-[ -f "$src/scanner.c" ] && scanner="$src/scanner.c"
 echo "compiling with $clang"
-# shellcheck disable=SC2086
 "$clang" -fPIC -shared -Os -Wl,--export=tree_sitter_telos -Wl,--max-memory=4294967296 \
-  -o "$work/grammars/telos.wasm" -I "$src" "$src/parser.c" $scanner
+  -o "$work/grammars/telos.wasm" -I "$src" "$src/parser.c" "$src/scanner.c"
 ls -l "$work/grammars/telos.wasm"
 
 node --input-type=module - "$work/grammars/telos.wasm" <<'JS'
@@ -66,9 +63,5 @@ console.log("zed-style module: ok");
 JS
 
 ts="$root/tree-sitter-telos/node_modules/.bin/tree-sitter"
-if [ ! -x "$ts" ]; then
-  echo "error: run 'mise run setup' first" >&2
-  exit 1
-fi
 (cd "$checkout/$path" && "$ts" build --wasm -o "$work/cli.wasm" . >/dev/null)
 node "$root/tree-sitter-telos/scripts/check-fixtures.mjs" "$work/cli.wasm"

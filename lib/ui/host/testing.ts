@@ -1,6 +1,6 @@
 // A headless DomPort for tests: it keeps the last tree Telos drew, the commands it
 // asked for, and replays events as a browser would report them. Used by
-// test/ui-tasks.test.ts; no DOM needed.
+// test/ui-tasks.test.ts and test/ui-components.test.ts; no DOM needed.
 import { Cause, Effect, Fiber, Queue } from "effect";
 import type { Program } from "../../../src/wasm/index.ts";
 import { mount } from "./mount.ts";
@@ -121,7 +121,7 @@ export class Page {
   ): Promise<void> {
     const listener = element.listeners.find((l) => l.event === event);
     if (listener === undefined) throw new Error(`<${element.tag}> has no ${event} handler`);
-    await this.#send({
+    await this.sendRaw({
       handler: listener.handler,
       value: detail.value ?? "",
       key: detail.key ?? "",
@@ -130,16 +130,12 @@ export class Page {
   }
 
   /** Report a raw event (a stale or forged handler number, say). */
-  async #send(event: DomEvent): Promise<void> {
+  async sendRaw(event: DomEvent): Promise<void> {
     if (this.#ended !== undefined) throw this.#ended;
     await new Promise<void>((resolve, reject) => {
       this.#idle = { resolve, reject };
       Effect.runSync(Queue.offer(this.#events, event));
     });
-  }
-
-  sendRaw(event: DomEvent): Promise<void> {
-    return this.#send(event);
   }
 
   /** Type `text` into the field (one input event with the whole value, as browsers report it). */

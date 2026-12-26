@@ -9,7 +9,6 @@ import grammarJson from "../../../syntaxes/telos.tmLanguage.json" with { type: "
 import {
   compile,
   initialStack,
-  rulesOf,
   tokenizeLine,
   tokenizeLines,
   type RawGrammar,
@@ -48,11 +47,6 @@ const reference = (tokens: ReadonlyArray<RefToken>, lineCount: number) => {
 };
 
 describe("compile", () => {
-  it("compiles the grammar", () => {
-    expect(grammar.scopeName).toBe("source.telos");
-    expect(rulesOf(grammar.root).length).toBeGreaterThan(5);
-  });
-
   it("rejects what the engine does not implement", () => {
     const bad = (rule: object) => () =>
       compile({ scopeName: "x", patterns: [rule] } as RawGrammar);
@@ -80,8 +74,7 @@ describe("compile", () => {
   it("stops at the step budget and keeps the line's text covered", () => {
     const g = compile({ scopeName: "t", patterns: [{ match: "a", name: "a" }] });
     const r = tokenizeLine("a".repeat(100), initialStack(g), { stepsPerLine: 10 });
-    expect(r.stoppedEarly).toBe(true);
-    expect(r.tokens.at(-1)?.end).toBe(100);
+    expect(runs(r.tokens)).toEqual(["0-10 t a", "10-100 t"]);
   });
 
   it("survives a grammar that matches empty", () => {

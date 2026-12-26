@@ -3,7 +3,7 @@
 Syntax highlighting, bracket matching, auto-indentation, comment toggling
 (`cmd-/`), outline and text objects for `.telos` files, backed by the
 Tree-sitter grammar in [`../../tree-sitter-telos`](../../tree-sitter-telos).
-The grammar follows the canonical Telos spec (`Notes/Projects/Telos/spec.md`):
+The grammar follows the [Telos spec](../../spec):
 direct calls, `requires` rows, delayed work with `fn { ... }`, partial
 application holes, the four pipes `|>` `<|` `->` `<-`, scoped
 `given ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
@@ -91,55 +91,12 @@ mise run editor:verify      # Zed's own build steps, without Zed
 ```
 
 The tasks install tree-sitter-cli and web-tree-sitter into `tree-sitter-telos/`.
-The fixture checks (`tree-sitter-telos/scripts/check-fixtures.mjs`, the last step of
-`grammar:check`):
-
-- parses every `tree-sitter-telos/test/fixtures/*.telos` without ERROR/MISSING
-  nodes. Fixtures whose first line is `// grammar-only` (`machines.telos`,
-  `direct.telos`) are exempt from the parity check. `indexing.telos` is not:
-  Telos accepts it, and its statement counts must match. Neither is
-  `ranges.telos`: its statement counts must match too;
-- parser parity: for the other fixtures and the programs of the
-  frozen corpus (`tree-sitter-telos/test/programs.txt`),
-  every program Telos accepts
-  (through `blood/out/dump`, which the task builds) needs a clean
-  Tree-sitter parse, the same declarations, the same impl init/clauses and the
-  same statement count in every source block;
-- grammar gaps: the current examples and conformance programs are parsed too,
-  and those Telos accepts but Tree-sitter does not are counted (and
-  listed with `VERBOSE=1`) without failing the check;
-- compiles every query in `languages/telos/`;
-- checks the highlight assertions in `tree-sitter-telos/test/highlight/`
-  with Zed's rule for overlapping captures (the later pattern wins), and
-  the outline, bracket and indent captures on the fixtures.
-
-`mise run editor:verify` (`editors/zed/verify-build.sh`) repeats Zed's own build
-steps: it runs `setup.sh`, checks the grammar out with the same git commands Zed uses
-(`fetch --depth 1 origin <rev>` from the `file://` URL), compiles it with
-wasi-sdk clang and Zed's flags, checks the module's imports, and runs the
-fixture checks on a module built from that checkout.
+The headers of [`check-fixtures.mjs`](../../tree-sitter-telos/scripts/check-fixtures.mjs), the
+last step of `grammar:check`, and of [`verify-build.sh`](verify-build.sh) say what each checks.
 
 ## What is highlighted
 
-| Construct | Capture |
-| --- | --- |
-| `effect`, `error`, `impl`, `machine`, `state`, `initial`, `for`, `fn`, `let`, `mut`, `requires`, `given`, `as`, `type`, `import`, `pub`, `opaque` | `@keyword` |
-| `match`, a loop's `for` and `in` | `@keyword.control` |
-| pipes `\|>` `<\|` `->` `<-`, postfix `!` `?` `!?`, `??`, `..` | `@operator` |
-| `_` hole in an argument slot | `@variable.special` |
-| `as name` alias, loop binder in `for n in` | `@variable.definition` |
-| state constructors (`state_case`, patterns) | `@constructor` |
-| machine and error names | `@function.definition` / `@type.definition` |
-| effect name in `effect Counter =` | `@type.definition` |
-| operation in `\| Next -> Int`, in a clause `Next =>`, impl and fn names | `@function.definition` |
-| `Counter.Next` | `@type` + `@function` |
-| the implementation in `given Atm`, `given { Atm, TestBank("1234") }` and `Logged<Visits>` | `@function` |
-| continuation binder in `Next, k =>` | `@variable.special` |
-| parameters | `@variable.parameter` |
-| `Int`, `String`, `Bool`, `Unit`, `Option`, `Result`, `Never`, `List`, `_` in types | `@type.builtin` |
-| other type names | `@type` |
-| integers, strings, escapes, `true`/`false`, `()` | `@number`, `@string`, `@string.escape`, `@boolean`, `@constant.builtin` |
-| `// comments` | `@comment` |
+See [`highlights.scm`](languages/telos/highlights.scm), with an example above most queries.
 
 ## Limits
 
@@ -152,12 +109,6 @@ fixture checks on a module built from that checkout.
   the declaration), type declarations (aliases, `| Ctor(..)` alternatives,
   record types) and names qualified by a module (`counters.Counter`, also in
   constructor patterns).
-- Not covered yet: `while`/`loop`/`break`/`continue`/`return`, string
-  interpolation, record values and field update, canonical (unnamed) impls,
-  compound assignment (`+=`), row/record spreads other than `| ..Interface`
-  and `requires ..R`.
-- Legacy forms are no longer syntax: `run x` reads as an identifier `run`
-  followed by an expression.
 - Trailing closures (spec §3.1.1) occupy the call's `closure` field. A bare block
   is a zero-argument `trailing_closure`. An explicit `fn(x) { ... }` is a
   `lambda_expression`. Either must start on the line of the closing `)`.

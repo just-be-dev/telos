@@ -24,13 +24,7 @@ impl Supervised for Coding {
     Read(path) => Workspace.Read(path)
     Write(path, content) => Workspace.Write(path, content)
     Search(query) => Workspace.Search(query)
-    Execute(command) => {
-        Approval.Ask(command) ? {
-            Process.Run(command)
-        } ?? {
-            "Permission denied"
-        }
-    }
+    Execute(command) => Approval.Ask(command) ? Process.Run(command) ?? "Permission denied"
 }
 
 fn run_agent(prompt: String, turns: Int) {

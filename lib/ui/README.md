@@ -93,8 +93,7 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   `on_toggle(fn(Bool) -> M)`, `on_key(fn(String) -> M?)` (return `None` to ignore a
   key), `on_submit`, `on_blur`, or `on(event, fn(Event) -> M?)`. A handler with the
   wrong message type makes the program fail to check when it loads. The error
-  reads "No declared key matches ui.View<task.Filter>", reported at several call
-  sites, among them the wrong one.
+  is at the call that is wrong.
 - **Children are embedded by mapping their messages.** A child's `view` takes
   `send: fn(ChildMessage) -> M`. The parent passes a constructor of its own message
   type (`composer.view(model.composer, SentComposer)`) or a closure that adds a key
@@ -280,32 +279,7 @@ those types inside each instance and leaves its lifetime to the caller.
 The prototype needed no runtime or language changes. It ran into the following
 (repros are minimal files that reproduce with `blood/out/telos run`):
 
-1. **Type parameters of a generic type alias are not substituted capture-free.**
-   `fn swap<S, E>(p: Pair<E, S>) -> Pair<S, E>` with `type Pair<S, E> = {...}` is
-   rejected ("expected S, found E"). `ui.adopt` uses `P, D, C, F` to avoid it.
-2. **A generic function's parameter name collides with the caller's name.**
-   `fn apply<S>(other: fn(String) -> S) -> S` called from a function named `other`
-   fails with "other returns: expected Int, found S". With the parameter renamed, it
-   works. `ui.keep`, `ui.forward` and `ui.mount` name their function parameters
-   `start_child`, `update_child`, `step_with` and `draw` so they do not collide with
-   the usual `init`/`update`/`view`. The same thing happens with a pattern
-   binding: a `Property(p) => ...` clause in `building` broke every caller of the
-   element function `ui.p` ("No declared key matches View<M>", reported at `ui.el`).
-3. **Rebuilding a recursive generic variant at a new type is rejected.** A
-   `map_tree<A, B>(t: Tree<A>, f) -> Tree<B>` that matches `Branch(kids)` and returns
-   `Branch(...)` fails: with `List.map` it fails on the constructor's argument; with
-   a `for` loop it fails on the `Iterate` item. So there is no `ui.map(node, f)`
-   (Elm's `Html.map`). Children map messages through their `send` argument instead,
-   which avoids it.
-4. **Type errors are reported where inference meets them, not where they start.** A
-   wrong message in `filter_bar.view` (`ui.on_click(filter)`) yields 13 errors,
-   mostly in `tasks.telos` ("No declared key matches ui.View<task.Filter>", and
-   "SentComposer is not a case of task.Filter" at `composer.view`). The line that is
-   wrong is among them, but nothing marks it as the cause. The program is still
-   refused at load.
-5. **No tuple patterns in `let`.** `let (a, b) = t` is a syntax error. Records with
-   named fields (`Lowered<M>`) work instead.
-6. **A closure pipe body can lose its handler (a bug).** `body <- f()` should mean
+1. **A closure pipe body can lose its handler (a bug).** `body <- f()` should mean
    `f(fn { body })` (spec §3.2.3), and the views would read best as
    `{ ... } <- ui.li()`. But a `<-` body inside a conditional or `for` that is itself inside
    another `<-` body fails at run time with "Unhandled operation". In the repro below
@@ -358,16 +332,16 @@ The prototype needed no runtime or language changes. It ran into the following
    The parser gives the generated closure and its call the same span, the `<-`
    operator's (`lower_pipe` in `blood/syntax/expressions.blood`). That may be
    the cause, but I have not confirmed it.
-7. **A view's escaping closures cannot capture local mutable bindings** (§5.2). Copy it
-   into a `let` first, as `task_list` does with the filtered tasks.
+2. **A view's escaping closures cannot capture local mutable bindings** (§5.2). Copy it
+   into a `let` first, as `ui.mount` does with the model.
 
 Capabilities that would make the library closer to Effect UI:
 
 - **Keyed instance management** would let a view declare children by key and
   props. The independent example can already hold heterogeneous children
   through closures, but the caller still creates and disconnects each one.
-- **`ui.map` over `Node<M>`** needs (3) fixed.
-- **Closure pipes in views** need (6) fixed. Trailing closures (`ui.li { ... }`)
+- **`ui.map` over `Node<M>`** (Elm's `Html.map`). Nothing stops it, it isn't written.
+- **Closure pipes in views** need (1) fixed. Trailing closures (`ui.li { ... }`)
   already give views that shape. A custom grammar (spec §11 defers these) could go further,
   toward JSX-like markup.
 - **Host commands with answers.** A `Command` today returns nothing to `update`. A
