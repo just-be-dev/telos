@@ -318,7 +318,7 @@ test "answers delivered together record the batch and its winner" {
         // A refused batch leaves both pending and commits nothing.
         assert outcome(try r.answer_together([(timer.clone(), .Unit), (receive.clone(), int(1))])) == "refused: answer refused: Expected String for answer to Wait.Receive, got 1"
         assert outcome(try r.answer_together([(timer.clone(), .Unit), (timer.clone(), .Unit)])) == "stale: w/0/1 is answered twice in one batch"
-        assert outcome(try r.answer_together([(timer.clone(), .Unit), (receive.clone(), .Opaque("<fn f>"))])).starts_with("not durable: ")
+        assert outcome(try r.answer_together([(timer.clone(), .Unit), (receive.clone(), .Opaque("<fn f>"))])).starts_with("not-durable: ")
         assert kinds() == "HRR" && r.pending().len() == 2
         // The timer is listed first; the receive wins in the choice's list order.
         assert stands(r.answer_together([(timer.clone(), .Unit), (receive.clone(), string("hi"))])?) == "done Received(\"hi\")"

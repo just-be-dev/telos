@@ -1,5 +1,4 @@
-/// What the tests of durable runs share, and those of run.blood's own rules
-/// (../differences/journal-run.md and run.rs's unit test).
+/// What the tests of durable runs share, and those of run.blood's own rules.
 namespace journal
 
 fn durable(text: str) -> DurableProgram fails { LoadError } {
@@ -51,19 +50,8 @@ fn answered(mut r: DurableRun, l: str, value: embed.HostValue) -> str needs { St
 fn outcome(r: Result<Status, JournalError>) -> str { match r { .Ok(s) => stands(s), .Err(e) => why(e) } }
 
 fn why(e: JournalError) -> str {
-    let kind: str = match e {
-        .Store(_) => "store"
-        .Codec(_) => "codec"
-        .Start(_) => "start"
-        .Version { .. } => "version"
-        .Divergence { record, .. } => "divergence at $record"
-        .NotDurable(_) => "not durable"
-        .Stale(_) => "stale"
-        .Refused(_) => "refused"
-        .Journal(_) => "journal"
-        .Poisoned => "poisoned"
-    }
-    "$kind: ${e.message()}"
+    let at: str = if e is .Divergence { record, .. } { " at $record" } else { "" }
+    "${e.kind()}$at: ${e.message()}"
 }
 
 fn recovered(p: DurableProgram, bindings: Vec<Binding>) -> str needs { Store } { match (try DurableRun.recover(p, bindings)) { .Ok(r) => stands(r.status()), .Err(e) => why(e) } }
@@ -220,7 +208,7 @@ test "an empty batch does nothing, before and after the end" {
         let _ = answered(mut r, "a", .Unit)?
         let _ = answered(mut r, "b", .Unit)?
         assert stands(r.answer_together([])?) == "done ()"
-        // One that Rust committed replays.
+        // One that is in a journal already replays.
         MemoryControl.truncate(2)
         Store.append(2, Record.Together { answers: [], delivered: [] }.encode()?)?
         assert recovered(p, log()) == "waiting r/0/0 Log.Ev(\"a\")"
@@ -284,9 +272,9 @@ test "a result with no durable form is refused, or diverges from any history" {
     provide { MemoryStore([]) } {
         let id = run_named("r")?
         let refused = try DurableRun.start(p, id, "main", [], [])
-        assert refused is .Err(e) && why(e) == "not durable: <closure> is a code value or process-local handle; journals hold data only"
+        assert refused is .Err(e) && why(e) == "not-durable: <closure> is a code value or process-local handle; journals hold data only"
         assert kinds() == "H"
-        assert recovered(p, []).starts_with("not durable: ") && verified(p, []) == "done <closure>"
+        assert recovered(p, []).starts_with("not-durable: ") && verified(p, []) == "done <closure>"
         Store.append(1, Record.Terminal(.Done(int(1))).encode()?)?
         assert verified(p, []) == "divergence at 1: replay diverged at record 1: history has terminal outcome done 1, re-execution produced terminal outcome done <closure>; nothing was dispatched"
     }

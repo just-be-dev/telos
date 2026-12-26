@@ -1,5 +1,4 @@
-/// A journal in one file (port of `FileStore` in telos-journal's store.rs), one framed record after
-/// another:
+/// A journal in one file, one framed record after another:
 ///
 ///     TJ1 <payload length, hex> <SHA-256 of payload, hex>\n<payload>\n
 ///
@@ -89,8 +88,6 @@ pub fn FileStore.records(s: FileStore) -> [Vec<u8>] { s.records.view_of() }
 /// How many bytes of an interrupted append `FileStore.open` cut off.
 pub fn FileStore.repaired(s: FileStore) -> Option<u64> { s.repaired }
 
-pub fn FileStore.path(s: FileStore) -> view str { s.path }
-
 /// Commit `record` as record number `index`, from 0. It is on the disk when this returns. After a
 /// failure other than `Conflict` the store refuses appends until it is opened again.
 pub fn FileStore.append(mut s: FileStore, index: u64, record: [u8]) needs { std.sys.Fs } fails { StoreError } {
@@ -162,8 +159,8 @@ priv enum Head {
     Part(u64)
 }
 
-/// `exact` takes only what `frame_of` writes; otherwise capitals and leading zeros pass too, as in Rust.
-fn head_of(t: [u8], exact: bool) -> Head {
+/// Only what `frame_of` writes: no capitals, and no zero before other digits.
+fn head_of(t: [u8]) -> Head {
     let i: u64 = 0
     while i < FRAME_MAGIC.len() {
         if i == t.len() || t[i] != FRAME_MAGIC.byte(i) { return .Part(i) }
@@ -171,9 +168,8 @@ fn head_of(t: [u8], exact: bool) -> Head {
     }
     let first = i
     let len: u64 = 0
-    while i < t.len() && i < first + 16 && !(exact && i > first && t[first] == '0') {
-        if exact && !std.enc.is_lower_hex_byte(t[i]) { break }
-        let .Some(d) = std.enc.hex_nibble(t[i]) else { break }
+    while i < t.len() && i < first + 16 && !(i > first && t[first] == '0') {
+        let .Some(d) = nibble(t[i]) else { break }
         len = (len << 4) | d.to_u64()
         i += 1
     }
@@ -191,7 +187,7 @@ fn head_of(t: [u8], exact: bool) -> Head {
 /// Where the payload of the whole frame at `at` starts and ends, if one is there.
 fn payload_at(bytes: [u8], at: u64) -> Option<(u64, u64)> {
     let t = bytes[at..bytes.len()]
-    let .Line { len, sum, end } = head_of(t, false) else { return .None }
+    let .Line { len, sum, end } = head_of(t) else { return .None }
     if len >= t.len() - end || t[end + len] != '\n' { return .None }
     if !std.bytes.eq(t[sum..sum + 64], std.enc.hex_32(std.crypto.sha256(t[end..end + len]))) { return .None }
     .Some((at + end, at + end + len))
@@ -208,7 +204,7 @@ fn is_torn(bytes: [u8], at: u64) -> bool {
         if end == t.len() { return false }
         i = std.bytes.find(t, if end > i { end } else { i + 1 }, t.len(), FRAME_MAGIC)
     }
-    match head_of(t, true) {
+    match head_of(t) {
         .Line { len, sum, end } => {
             let rest = t.len() - end
             // An append writes nothing after its frame, whose last byte is a newline.
@@ -242,17 +238,4 @@ fn fits_any(t: [u8], sum: [u8]) -> bool {
     false
 }
 
-/// An I/O error as Rust words it. std reports EPERM and EACCES as one kind.
-fn store_io(what: str, path: str, e: std.sys.IoError) -> StoreError {
-    let code: i32 = match e.kind {
-        .NotFound => 2
-        .Denied => 13
-        .Exists => 17
-        .NotDir => 20
-        .IsDir => 21
-        .Invalid => 22
-        .Other { code } => code
-        _ => 0
-    }
-    StoreError.Io(if code == 0 { "$what $path: ${e.kind.message()}" } else { "$what $path: ${e.kind.message()} (os error $code)" })
-}
+fn store_io(what: str, path: str, e: std.sys.IoError) -> StoreError { StoreError.Io("$what $path: ${telos.load.io_reason(e)}") }

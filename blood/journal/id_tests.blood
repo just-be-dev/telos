@@ -5,7 +5,7 @@ fn op_text(text: str) -> str { match (try OpId.parse(text)) { .Ok(o) => o.show()
 fn correlation_text(text: str) -> str { match (try Correlation.parse(text)) { .Ok(c) => c.show(), .Err(e) => e.message.clone() } }
 
 test "ids render and parse back" {
-    let op = OpId { run: RunId.parse("order-7") ?? { fail BadId { message: "run" } }, task: TaskPath.root().child(2), seq: 3 }
+    let op = OpId { run: RunId.parse("order-7") ?? { fail BadId { message: "run" } }, task: TaskPath.parse("0.2")?, seq: 3 }
     assert op.show() == "order-7/0.2/3"
     assert OpId.parse(op.show())? == op
     let c = Correlation { op: move op, input: Digest.of(b"x") }

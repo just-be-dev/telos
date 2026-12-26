@@ -125,7 +125,7 @@ test "code values are never journaled" {
         assert code is .Err(e) && e is .NotDurable(m) && m == "<closure> is a code value or process-local handle; journals hold data only"
         assert count() == 0
         let r = DurableRun.start(p, id, "main", [int(1)], hook)?
-        assert outcome(try r.answer(oldest(r)?.correlation, .Opaque("<fn f>"))) == "not durable: <fn f> is a code value or process-local handle; journals hold data only"
+        assert outcome(try r.answer(oldest(r)?.correlation, .Opaque("<fn f>"))) == "not-durable: <fn f> is a code value or process-local handle; journals hold data only"
         assert stands(r.status()) == "waiting h/0/0 Hook.Get(1)" && r.pending().len() == 1 && count() == 2
     }
 }

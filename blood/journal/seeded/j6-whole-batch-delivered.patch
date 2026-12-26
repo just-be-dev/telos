@@ -3,10 +3,10 @@ diff --git a/blood/journal/run.blood b/blood/journal/run.blood
 index 6b80901..ac63316 100644
 --- a/blood/journal/run.blood
 +++ b/blood/journal/run.blood
-@@ -317,7 +317,8 @@ pub fn DurableRun.answer_together(mut r: DurableRun, answers: Vec<(Correlation,
-     let won = try r.execution[0].complete_together(given)
-     if won is .Err(e) { fail JournalError.Refused(e.clone()) }
-     let delivered: Vec<OpId> = if won is .Ok(tokens) { r.take_delivered(tokens) } else { [] }
+@@ -347,7 +347,8 @@ pub fn DurableRun.answer_together(mut r: DurableRun, answers: Vec<(Correlation,
+     let _ = encoded(Record.Together { answers: batch.clone(), delivered: [] })?
+     let won = r.execution[0].complete_together(given) catch { e => fail JournalError.Refused(e) }
+     let delivered = r.take_delivered(won)
 -    r.commit(Record.Together { answers: move batch, delivered: move delivered })?
 +    let all = if delivered.is_empty() { [] } else { [a.0.clone() for a in batch] }
 +    r.commit(Record.Together { answers: move batch, delivered: move all })?
