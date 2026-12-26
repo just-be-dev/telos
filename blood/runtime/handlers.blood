@@ -420,6 +420,7 @@ fn in_own_clause(m: Machine, inst: u64) -> bool {
 
 fn describe_def(m: Machine, def: u64) -> str {
     let name: str = m.syms[m.defs[def].name].clone()
+    if name.ends_with(syntax.CLIENT) { return "the actor ${name[..name.len() - syntax.CLIENT.len()]}" }
     if m.defs[def].machine { core.the_machine(name) } else { core.the_impl(name) }
 }
 

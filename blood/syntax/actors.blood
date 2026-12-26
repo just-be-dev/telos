@@ -1,0 +1,984 @@
+/// An actor written as the declarations it stands for (spec §9.8), before the checker sees it.
+///
+/// `actor Room(name: String) { ... }` becomes the effect `Room`, whose operations are its messages, and beside it names
+/// that no program can write: `Room#ref`, the type of `Room("lobby")`; `Room#run`, which takes one message after the
+/// other; `Room#home`, which `given Room` calls and which keeps every actor of that kind in the program; and `Room#wake`,
+/// which a host runs for one actor when nothing in the program gives it, with `Room#desk` for what it asks that host.
+///
+/// All but the program's own expressions is text (`parse_fixed`), where `Actor` is the actor and `Actor_x` and `actor_x`
+/// are `Room#x` (parser.blood, `made_name`). The spans of that text lie past the end of the program.
+namespace syntax
+
+/// Between an actor and the name of a type that has to be data, since hosts store it and send it to other places.
+pub const ACTOR_DATA: str = "#data"
+
+/// Where the text for the first actor starts: past any program, so that a trace can leave it out.
+pub const MADE_TEXT: u32 = 1 << 29
+
+/// After an actor's name: the type of one of them.
+pub const ACTOR_REF: str = "#ref"
+
+/// After an actor's name: what makes a value of that type.
+const MADE: str = "#new"
+
+fn effect_name_of(e: ast.Expr) -> Option<str> { if e.kind is .Var(name) && name.ends_with(MADE) { .Some(name[..name.len() - MADE.len()].clone()) } else { .None } }
+
+/// After an actor's name: what one asks of the host that runs it.
+pub const ACTOR_DESK: str = "#desk"
+
+/// After an actor's name: what answers its messages in the program.
+pub const CLIENT: str = "#client"
+
+/// Between an actor and the name of its copy of a machine.
+pub const HELD: str = "#held_"
+
+/// What ends a caller whose actor never answers.
+pub const LOST: str = "#lost"
+
+/// The name `linked` in the program's own text.
+fn source(linked: str) -> str { linked[..linked.find("@") ?? linked.len()].clone() }
+
+/// Before the name of a message that `self.After` sends (parser.blood).
+const TIMED: str = "#timed:"
+
+/// Replace every actor of `program`, and every `given` of one. Returns what is wrong with those.
+pub fn expand_actors(mut program: ast.Program) -> Vec<core.Diagnostic> {
+    let out: Vec<core.Diagnostic> = []
+    let names: Set<str> = Set.new()
+    let keyed: Set<str> = Set.new()
+    let end: u32 = 0
+    for d in program.decls {
+        end = std.num.max(end, d.span().end)
+        if d is .Actor(a) {
+            let _ = names.insert(a.name.name.clone())
+            if a.params.len() > 0 { let _ = keyed.insert(a.name.name.clone()) }
+        }
+    }
+    if names.is_empty() { return out }
+    let decls: Vec<ast.Decl> = []
+    let base = std.num.max(end + 1, MADE_TEXT)
+    // Every machine that an actor holds, with its effect.
+    let held: Vec<Machinery> = []
+    for d in program.decls { if d is .Actor(a) { for h in a.held { if machinery(program, a, h, mut out) is .Some(m) { held.push(move m) } } } }
+    for d in move std.mem.take(mut program.decls) {
+        if d is .Actor(a) {
+            let from = base
+            decls.append_move(actor_declarations(a.clone(), held, mut base))
+            program.made.push(ast.Made { text: core.Span.new(from, base), actor: a.name.span })
+        } else { decls.push(move d) }
+    }
+    program.decls = move decls
+    // `Room` with its parameters makes one, and before a message or after `given` it is all of them.
+    for d in mut program.decls {
+        visit_decl(
+            mut d
+            { e =>
+                let next: Option<ast.ExprKind> = match e.kind {
+                    .Var(name) => if keyed.contains(name) { .Some(.Var("$name$MADE")) } else { .None }
+                    .Member { object, name } => if effect_name_of(object.view()) is .Some(effect) { .Some(.Member { object: Box.new(var(effect, object.view().span)), name: name.clone() }) } else { .None }
+                    _ => .None
+                }
+                if move next is .Some(kind) { e.kind = move kind }
+                give_actors(mut e, names, mut out)
+            }
+            { p => if p.kind is .Ctor { name, args: inner } && keyed.contains(name.name) { p.kind = .Ctor { name: ident("${name.name}$MADE", name.span), args: inner.clone() } } }
+        )
+    }
+    out
+}
+
+/// What is written for one actor.
+struct ActorText {
+    actor: ast.ActorDecl
+    text: str = ""
+    /// The program's types, under the names that the text has for them.
+    types: Vec<ast.Decl> = []
+    /// The program's expressions and patterns, under the names that stand for them.
+    exprs: Map<str, ast.Expr> = Map.new()
+    patterns: Map<str, ast.Pattern> = Map.new()
+}
+
+fn ActorText.line(mut t: ActorText, line: str) {
+    t.text.push(line)
+    t.text.push("\n")
+}
+
+/// A name for the type `ty`, which has to be data.
+fn ActorText.data(mut t: ActorText, ty: ast.Type) -> str {
+    let n = t.types.len()
+    let name = "${t.actor.name.name}$ACTOR_DATA$n"
+    t.types.push(.Type(ast.TypeDecl { name: ident(name, ty.span), params: [], body: .Alias(ty.clone()), span: ty.span }))
+    "Actor_data$n"
+}
+
+/// A message as the text needs it.
+struct Message {
+    name: str
+    /// Its values as fields, `a0: Actor_data1, a1: Actor_data2`, and as what a clause of the text binds, `a0, a1`.
+    fields: str
+    values: str
+    count: u64
+    /// What the caller gets, and what the actor gives.
+    told: Option<str>
+    given: Option<str>
+    /// Whether the caller hears of an answer that can't come, and beside errors of the actor's own.
+    says: bool
+    among: bool
+}
+
+fn named(params: Vec<ast.OpParam>, name: str) -> bool {
+    for p in params { if p.name is .Some(id) && id.name == name { return true } }
+    false
+}
+
+fn joined(parts: Vec<str>) -> str { std.text.join(parts, ", ") }
+
+/// `(a, b)`, or nothing.
+fn listed(parts: Vec<str>) -> str { if parts.is_empty() { "" } else { "(${joined(parts)})" } }
+
+fn both(first: str, second: str) -> str { if first.is_empty() { second.clone() } else if second.is_empty() { first.clone() } else { "$first, $second" } }
+
+fn args(inside: str) -> str { if inside.is_empty() { "" } else { "($inside)" } }
+
+/// The answer without its `Abandoned`, if it has one: `Result<A, Abandoned>` is `A`, and `Result<A, E | Abandoned>` is
+/// `Result<A, E>`.
+pub fn without_abandoned(answer: ast.Type) -> Option<ast.Type> {
+    let .Name { name, args: inner } = answer.kind else { return .None }
+    if name.name != "Result" || inner.len() != 2 { return .None }
+    match inner[1].kind {
+        .Name { name: e, .. } => if e.name == "Abandoned" { .Some(inner[0].clone()) } else { .None }
+        .Union(items) => {
+            let rest: Vec<ast.Type> = []
+            for x in items { if !(x.kind is .Name { name: e, .. } && e.name == "Abandoned") { rest.push(x.clone()) } }
+            if rest.len() == items.len() { return .None }
+            let left = if rest.len() == 1 { rest[0].clone() } else { ast.Type { kind: .Union(move rest), span: inner[1].span } }
+            .Some(ast.Type { kind: .Name { name: name.clone(), args: [inner[0].clone(), move left] }, span: answer.span })
+        }
+        _ => .None
+    }
+}
+
+fn actor_declarations(move actor: ast.ActorDecl, held: Vec<Machinery>, mut base: u32) -> Vec<ast.Decl> {
+    let t = ActorText { actor: move actor }
+    let a = t.actor.clone()
+    let messages: Vec<Message> = []
+    for m in a.messages {
+        let fields: Vec<str> = []
+        let values: Vec<str> = []
+        for i in 0..m.params.len() {
+            fields.push("a$i: ${t.data(m.params[i].ty)}")
+            values.push("a$i")
+        }
+        let told: Option<str> = .None
+        let given: Option<str> = .None
+        let says = false
+        let among = false
+        if m.answer is .Some(answer) {
+            told = .Some(t.data(answer))
+            if without_abandoned(answer) is .Some(plain) {
+                says = true
+                if answer.kind is .Name { args: inner, .. } { among = inner[1].kind is .Union(_) }
+                given = .Some(t.data(plain))
+            } else { given = told.clone() }
+        }
+        messages.push(Message { name: m.name.name.clone(), fields: joined(fields), values: joined(values), count: values.len(), told: move told, given: move given, says, among })
+    }
+    let timed = false
+    for c in a.clauses {
+        let body = c.body.clone()
+        visit_expr(mut body, { e => if e.kind is .Var(name) && name.starts_with(TIMED) { timed = true } }, { _ => })
+    }
+    let copies: Vec<ast.Decl> = []
+    for m in held { if m.actor == a.name.name { m.kept(mut t, mut copies) } }
+    t.interface(messages)
+    t.host_side(messages, timed)
+    t.runner(messages, timed)
+    t.memory(messages, timed)
+    let ActorText { text, types, exprs, patterns, .. } = move t
+    let decls = parse_actor(text, base, a.name.name)
+    base += text.len().to_u32() + 1
+    put_back(mut decls, a, exprs, patterns)
+    decls = [in_own_words(d, a) ?? d.clone() for d in decls]
+    decls.append_move(move types)
+    decls.append_move(move copies)
+    decls
+}
+
+/// The effect of `a` and the type of its names as the program wrote them, for whoever reads those: hosts, editors and
+/// messages. `.None` for another declaration.
+fn in_own_words(d: ast.Decl, a: ast.ActorDecl) -> Option<ast.Decl> {
+    match d {
+        .Effect(e) if e.name.name == a.name.name => {
+            let whole = e.clone()
+            whole.name = a.name.clone()
+            whole.span = a.span
+            whole.cases = []
+            for i in 0..a.messages.len() {
+                let m = a.messages[i].clone()
+                let params: Vec<ast.OpParam> = []
+                if a.params.len() > 0 {
+                    // Who it goes to, first.
+                    let to = e.cases[i].params[0].clone()
+                    to.name = .Some(ident(if named(m.params, "actor") { "actor_" } else { "actor" }, to.span))
+                    params.push(move to)
+                }
+                for p in m.params { params.push(p.clone()) }
+                m.params = move params
+                whole.cases.push(move m)
+            }
+            .Some(.Effect(move whole))
+        }
+        .Type(t) if a.params.len() > 0 && t.name.name.ends_with(ACTOR_REF) => {
+            let whole = t.clone()
+            let fields: Vec<ast.OpParam> = []
+            for p in a.params { if p.ty is .Some(ty) { fields.push(ast.OpParam { name: .Some(p.name.clone()), ty: ty.clone(), span: p.span }) } }
+            whole.body = .Union([.Ctor { name: ident("${a.name.name}$MADE", a.name.span), fields: move fields, span: a.name.span }])
+            .Some(.Type(move whole))
+        }
+        _ => .None
+    }
+}
+
+/// The declarations of `text`, which always parses: what the program wrote is a name in it (a test checks it).
+fn parse_actor(text: str, base: u32, owner: str) -> Vec<ast.Decl> {
+    let made = try core.Source.new("<telos library: actor>", text.clone())
+    let decls: Vec<ast.Decl> = []
+    if made is .Ok(source) {
+        let parsed = try parse_with(source, ParseOptions { base, owner: owner.clone() })
+        if move parsed is .Ok(program) {
+            let ast.Program { decls: found } = move program
+            decls = move found
+        }
+    }
+    assert decls.len() > 0
+    decls
+}
+
+/// The effect of its messages, what names one, and the messages as values.
+fn ActorText.interface(mut t: ActorText, messages: Vec<Message>) {
+    let keys: Vec<str> = []
+    for p in t.actor.params.clone() { if p.ty is .Some(ty) { keys.push("${p.name.name}: ${t.data(ty)}") } }
+    let to = if keys.is_empty() { "" } else { "actor_to: Actor_ref" }
+    t.line("type Actor_ref = | ${if keys.is_empty() { "Actor_only" } else { "Actor_new" }}${listed(keys)}")
+    t.line("effect Actor =")
+    for m in messages { t.line("    | ${m.name}${args(both(to, m.fields))} -> ${m.told ?? "()"}") }
+    t.line("type Actor_mail =")
+    for m in messages { t.line("    | Actor_m_${m.name}${args(both(m.fields, if m.given is .Some(g) { "reply: Resolver<$g>" } else { "" }))}") }
+}
+
+/// What one actor asks the host that runs it, and the function that the host calls.
+fn ActorText.host_side(mut t: ActorText, messages: Vec<Message>, timed: bool) {
+    t.line("type Actor_letter =")
+    for m in messages { t.line("    | Actor_l_${m.name}${args(both(m.fields, if m.given.is_some() { "id: Int" } else { "" }))}") }
+    if timed {
+        t.line("type Actor_timed =")
+        for m in messages { if m.given.is_none() { t.line("    | Actor_t_${m.name}${args(m.fields)}") } }
+    }
+    t.line("effect Actor_desk =")
+    t.line("    | Next -> Actor_letter?")
+    if t.actor.state.clone() is .Some(state) {
+        let ty = t.data(state.ty)
+        t.line("    | Load(first: $ty) -> $ty")
+        t.line("    | Save(value: $ty) -> ()")
+    }
+    for h in t.actor.held.clone() {
+        t.line("    | Load_${h.alias.name} -> Actor_state_${h.alias.name}?")
+        t.line("    | Save_${h.alias.name}(value: Actor_state_${h.alias.name}) -> ()")
+    }
+    for m in messages { if m.given is .Some(g) { t.line("    | Answer_${m.name}(id: Int, value: Result<$g, Abandoned>) -> ()") } }
+    if timed { t.line("    | After(seconds: Int, message: Actor_timed) -> ()") }
+    t.line("    | Stop -> ()")
+    t.line("    | Stopped -> Bool")
+    t.line("fn actor_wake(me: Actor_ref) {")
+    t.line("    Task.scope(fn(tasks) {")
+    t.line("        actor_run(me, fn {")
+    t.line("            match Actor_desk.Next {")
+    t.line("                None => None")
+    t.line("                Some(letter) => match letter {")
+    for m in messages {
+        if m.given.is_none() {
+            t.line("                    Actor_l_${m.name}${args(m.values)} => Some(Actor_m_${m.name}${args(m.values)})")
+            continue
+        }
+        t.line("                    Actor_l_${m.name}(${both(m.values, "id")}) => {")
+        t.line("                        let (answer, reply) = tasks.Delegate")
+        t.line("                        let _ = tasks.Fork(fn { Actor_desk.Answer_${m.name}(id, answer.Join) })")
+        t.line("                        Some(Actor_m_${m.name}(${both(m.values, "reply")}))")
+        t.line("                    }")
+    }
+    t.line("                }\n            }\n        })\n    })!\n}")
+}
+
+/// Whether `name` gets a value in `e`.
+fn assigns(e: ast.Expr, name: str) -> bool {
+    let found = false
+    let look = e.clone()
+    // Statements are only in blocks, so what assigns is there.
+    visit_expr(mut look, { x =>
+        match x.kind {
+            .Block(b) | .Capture(b) => if stmts_assign(b.stmts, name) { found = true }
+            .Lambda(l) => if stmts_assign(l.view().body.stmts, name) { found = true }
+            .If(i) => if if_assigns(i.view(), name) { found = true }
+            .Loop(l) => if stmts_assign(l.view().body.stmts, name) { found = true }
+            .Impl(i) => if stmts_assign(i.view().init, name) { found = true }
+            _ => {}
+        }
+    }, { _ => })
+    found
+}
+
+fn mentions(e: ast.Expr, name: str) -> bool {
+    let found = false
+    let look = e.clone()
+    visit_expr(mut look, { x => if x.kind is .Var(n) && n == name { found = true } }, { _ => })
+    found
+}
+
+fn if_assigns(i: ast.If, name: str) -> bool {
+    if stmts_assign(i.then.stmts, name) { return true }
+    match i.otherwise {
+        .None => false
+        .Some(.Block(b)) => stmts_assign(b.stmts, name)
+        .Some(.If(other)) => if_assigns(other.view(), name)
+    }
+}
+
+fn stmts_assign(stmts: Vec<ast.Stmt>, name: str) -> bool {
+    for s in stmts {
+        match s.kind {
+            .Assign { name: n, .. } => if n.name == name { return true }
+            .SetField { root, .. } => if root.name == name { return true }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `Actor_run`: its state, and one message after the other until there are no more.
+fn ActorText.runner(mut t: ActorText, messages: Vec<Message>, timed: bool) {
+    let a = t.actor.clone()
+    t.line("fn actor_run(self: Actor_ref, actor_next: fn() -> Actor_mail?) {")
+    if a.params.len() > 0 { t.line("    let Actor_new(${joined([p.name.name.clone() for p in a.params])}) = self") }
+    let always = false
+    if a.state is .Some(state) {
+        t.exprs.insert("${a.name.name}#first", state.first.clone())
+        t.line("    mut state = Actor_desk.Load(actor_first)")
+        for s in a.init { if assigns(ast.Expr { kind: .Block(ast.Block { stmts: [s.clone()], span: s.span }), span: s.span }, "state") { always = true } }
+    }
+    t.line("    actor_init")
+    for _ in a.held { t.line("    {") }
+    // A function of its own forgets the message once it is done, so that a caller whose resolver it dropped hears of it.
+    t.line("    let actor_step = fn {")
+    t.line("        match actor_next() {")
+    t.line("            None => false")
+    t.line("            Some(actor_mail) => {")
+    t.line("            match actor_mail {")
+    for i in 0..a.clauses.len() {
+        let c = a.clauses[i]
+        let m: u64 = 0
+        for k in 0..messages.len() { if messages[k].name == c.op.name { m = k } }
+        let given = messages[m].given.clone()
+        let bound: Vec<str> = []
+        for k in 0..c.patterns.len() {
+            let name = "${a.name.name}#p${i}_$k"
+            t.patterns.insert(name, c.patterns[k].clone())
+            bound.push("actor_p${i}_$k")
+        }
+        let own = c.resume is .Some(_)
+        if given.is_some() { bound.push(if c.resume is .Some(r) { r.name.clone() } else { "actor_reply" }) }
+        t.exprs.insert("${a.name.name}#body$i", c.body.clone())
+        t.line("                Actor_m_${c.op.name}${listed(bound)} => {")
+        let answers = given.is_some() && !own
+        t.line(if answers { "                    let actor_answer = (fn -> ${given ?? "()"} { actor_body$i })()" } else { "                    (fn -> () { actor_body$i })()" })
+        if a.state.is_some() && (always || assigns(c.body, "state")) { t.line("                    Actor_desk.Save(state)") }
+        for h in a.held { if mentions(c.body, h.alias.name) { t.line("                    Actor_desk.Save_${h.alias.name}(${h.alias.name}.Actor_kept)") } }
+        if answers { t.line("                    let _ = actor_reply(actor_answer)") }
+        t.line("                }")
+    }
+    t.line("            }\n            true\n            }\n        }\n    }")
+    t.line("    loop {\n        actor_step() ? () ?? break\n    }")
+    for i in 0..a.held.len() {
+        let k = a.held.len() - 1 - i
+        let h = a.held[k]
+        let at = h.implementation.span
+        let all: Vec<ast.Expr> = []
+        if h.implementation.kind is .Call { args: written, .. } { for x in written { if x is .Expr(e) { all.push(e.clone()) } } }
+        all.push(node(.Member { object: Box.new(var("${a.name.name}#desk", h.alias.span)), name: ident("Load_${h.alias.name}", h.alias.span) }, h.alias.span))
+        t.exprs.insert("${a.name.name}#holding$k", call(var("${a.name.name}#held_${h.alias.name}", at), move all, h.span, h.span))
+        t.line("    } given actor_holding$k as ${h.alias.name}")
+    }
+    t.line("}")
+}
+
+/// `Actor_home(use)`: `use` with every actor of this kind in the program, each on a task of its own.
+fn ActorText.memory(mut t: ActorText, messages: Vec<Message>, timed: bool) {
+    let keyed = t.actor.params.len() > 0
+    t.line("fn actor_ask<A>(to: Actor_ref, question: fn(Resolver<A>) -> Actor_mail) -> Result<A, Abandoned> requires Actor_post {")
+    t.line("    Task.scope(fn {")
+    t.line("        let (answer, reply) = Task.Delegate")
+    t.line("        Actor_post.Put(to, question(reply))")
+    t.line("        answer.Join!")
+    t.line("    })")
+    t.line("}")
+    t.line("fn actor_told<A>(answer: Result<A, Abandoned>, message: String) -> A {")
+    t.line("    match answer {")
+    t.line("        Ok(value) => value")
+    t.line("        Err(Abandoned) => actor_lost(message)")
+    t.line("    }")
+    t.line("}")
+    t.line("impl Actor_client for Actor requires Actor_post {")
+    for m in messages {
+        let head = "    ${m.name}${args(both(if keyed { "to" } else { "" }, m.values))} =>"
+        let to = if keyed { "to" } else { "Actor_only" }
+        let .Some(told) = m.told else {
+            t.line("$head Actor_post.Put($to, Actor_m_${m.name}${args(m.values)})")
+            continue
+        }
+        let question = "actor_ask($to, fn(reply) { Actor_m_${m.name}(${both(m.values, "reply")}) })"
+        if !m.says { t.line("$head actor_told($question, \"${core.written_name(source(t.actor.name.name))}.${m.name}\")") } else if !m.among { t.line("$head $question") } else {
+            t.line("$head {")
+            t.line("        let value = $question!")
+            t.line("        value!")
+            t.line("    }")
+        }
+    }
+    t.line("}")
+    t.line("impl Actor_memory(me: Actor_ref) for Actor_desk requires Actor_post {")
+    t.line("    mut stopped = false")
+    t.line("    Next => None")
+    if t.actor.state.is_some() {
+        t.line("    Load(first) => first")
+        t.line("    Save(_) => ()")
+    }
+    for h in t.actor.held.clone() {
+        t.line("    Load_${h.alias.name} => None")
+        t.line("    Save_${h.alias.name}(_) => ()")
+    }
+    for m in messages { if m.given.is_some() { t.line("    Answer_${m.name}(_, _) => ()") } }
+    if timed { t.line("    After(seconds, message) => Actor_post.Later(me, seconds, message)") }
+    t.line("    Stop => {\n        stopped = true\n    }")
+    t.line("    Stopped => stopped")
+    t.line("}")
+    t.line(POST)
+    if timed { t.line(TIMED_POST) }
+    t.line(OFFICE.replace("    @TIMERS\n", if timed { "$TIMERS\n" } else { "" }))
+    if timed { t.line(TIMED_OFFICE) }
+    t.line("}")
+    t.line(HOME)
+    if timed {
+        t.line(TIMED_HOME)
+        t.line("fn actor_mailed(message: Actor_timed) -> Actor_mail {")
+        t.line("    match message {")
+        for m in messages { if m.given.is_none() { t.line("        Actor_t_${m.name}${args(m.values)} => Actor_m_${m.name}${args(m.values)}") } }
+        t.line("    }")
+        t.line("}")
+    }
+    t.line("fn actor_home<A, U>(use: fn() -> A requires { Actor, U }) {")
+    t.line("    actor_serve(Actor_office, fn {")
+    t.line("        let (out, _) = Task.scope(fn {")
+    if timed {
+        t.line("            let (closed, close) = Task.Delegate")
+        t.line("            let _ = Task.Fork(fn { actor_ring(fn {\n                let _ = closed.Join\n            }) })")
+    }
+    t.line("            let _ = Task.Fork(fn { actor_start(fn(gone) { ${if timed { "Actor_post.Unset(gone)" } else { "()" }} }) })")
+    t.line("            let out = use() given Actor_client")
+    if timed { t.line("            let _ = close(())") }
+    t.line("            Actor_post.Close")
+    // A pair, since a scope hands on the error of a Result.
+    t.line("            (out, ())")
+    t.line("        })!")
+    t.line("        out")
+    t.line("    })")
+    t.line("}")
+}
+
+/// Every actor of one kind in a program: `Take` is one waiting for its next message, and `Fresh` whoever starts one for
+/// each name that gets a message.
+const POST: str = """
+type Actor_box = | Actor_box(at: Actor_ref, messages: List<Actor_mail>, reader: Resolver<Actor_mail?>?)
+effect Actor_post =
+    | Put(to: Actor_ref, message: Actor_mail) -> ()
+    | Take(at: Actor_ref, give: Resolver<Actor_mail?>) -> ()
+    | Fresh(give: Resolver<Actor_ref?>) -> ()
+    | Done(at: Actor_ref) -> ()
+    | Close -> ()
+"""
+
+const TIMED_POST: str = """
+    | Later(to: Actor_ref, seconds: Int, message: Actor_timed) -> ()
+    | Alarm(give: Resolver<(Actor_ref, Int, Actor_timed, Int)>) -> ()
+    | Due(number: Int) -> Bool
+    | Unset(at: Actor_ref) -> ()
+type Actor_timer = | Actor_timer(to: Actor_ref, message: Actor_timed, number: Int)
+"""
+
+const OFFICE: str = """
+fn actor_resting(boxes: List<Actor_box>) -> Bool {
+    for box in boxes {
+        match box {
+            Actor_box(_, [], Some(_)) => ()
+            _ => return false
+        }
+    }
+    true
+}
+fn actor_finish(boxes: List<Actor_box>, starter: Resolver<Actor_ref?>) {
+    let _ = starter(None)
+    for box in boxes {
+        match box {
+            Actor_box(_, _, Some(give)) => {
+                let _ = give(None)
+            }
+            _ => ()
+        }
+    }
+}
+impl Actor_office for Actor_post {
+    mut boxes: List<Actor_box> = []
+    mut fresh: List<Actor_ref> = []
+    mut starter: Resolver<Actor_ref?>? = None
+    mut closed = false
+    mut over = false
+    @TIMERS
+    Put(to, message) => {
+        mut found = false
+        mut i = 0
+        for box in boxes {
+            let Actor_box(at, messages, reader) = box
+            at == to ? {
+                found = true
+                match reader {
+                    Some(give) => {
+                        boxes[i] = Actor_box(at, messages, None)
+                        let _ = give(Some(message))
+                    }
+                    None => {
+                        boxes[i] = Actor_box(at, [..messages, message], None)
+                    }
+                }
+                break
+            }
+            i += 1
+        }
+        found ? () ?? {
+            boxes = [..boxes, Actor_box(to, [message], None)]
+            match starter {
+                Some(give) => {
+                    starter = None
+                    let _ = give(Some(to))
+                }
+                None => {
+                    fresh = [..fresh, to]
+                }
+            }
+        }
+    }
+    Take(want, give) => {
+        mut i = 0
+        for box in boxes {
+            let Actor_box(at, messages, _) = box
+            at == want ? {
+                match messages {
+                    [first, ..rest] => {
+                        boxes[i] = Actor_box(at, rest, None)
+                        let _ = give(Some(first))
+                    }
+                    [] => over ? {
+                        let _ = give(None)
+                    } ?? {
+                        boxes[i] = Actor_box(at, [], Some(give))
+                    }
+                }
+                break
+            }
+            i += 1
+        }
+        match (closed && actor_resting(boxes), starter) {
+            (true, Some(start)) => {
+                over = true
+                starter = None
+                actor_finish(boxes, start)
+            }
+            _ => ()
+        }
+    }
+    Done(gone) => {
+        mut kept: List<Actor_box> = []
+        for box in boxes {
+            let Actor_box(at, messages, _) = box
+            match (at == gone, messages) {
+                (true, []) => ()
+                (true, _) => {
+                    kept = [..kept, Actor_box(at, messages, None)]
+                    match starter {
+                        Some(give) => {
+                            starter = None
+                            let _ = give(Some(at))
+                        }
+                        None => {
+                            fresh = [..fresh, at]
+                        }
+                    }
+                }
+                _ => {
+                    kept = [..kept, box]
+                }
+            }
+        }
+        boxes = kept
+        match (closed && actor_resting(boxes), starter) {
+            (true, Some(start)) => {
+                over = true
+                starter = None
+                actor_finish(boxes, start)
+            }
+            _ => ()
+        }
+    }
+    Fresh(give) => match fresh {
+        [first, ..rest] => {
+            fresh = rest
+            let _ = give(Some(first))
+        }
+        [] => closed && actor_resting(boxes) ? {
+            over = true
+            actor_finish(boxes, give)
+        } ?? {
+            starter = Some(give)
+        }
+    }
+    Close => {
+        closed = true
+        match (actor_resting(boxes), starter) {
+            (true, Some(start)) => {
+                over = true
+                starter = None
+                actor_finish(boxes, start)
+            }
+            _ => ()
+        }
+    }
+"""
+
+const TIMERS: str = """
+    mut timers: List<Actor_timer> = []
+    mut count = 0
+    mut alarms: List<(Actor_ref, Int, Actor_timed, Int)> = []
+    mut ringer: Resolver<(Actor_ref, Int, Actor_timed, Int)>? = None
+"""
+
+const TIMED_OFFICE: str = """
+    Later(to, seconds, message) => {
+        count += 1
+        mut left: List<Actor_timer> = []
+        for timer in timers {
+            let Actor_timer(whose, what, _) = timer
+            whose == to && what == message ? () ?? {
+                left = [..left, timer]
+            }
+        }
+        timers = [..left, Actor_timer(to, message, count)]
+        match ringer {
+            Some(give) => {
+                ringer = None
+                let _ = give((to, seconds, message, count))
+            }
+            None => {
+                alarms = [..alarms, (to, seconds, message, count)]
+            }
+        }
+    }
+    Alarm(give) => match alarms {
+        [first, ..rest] => {
+            alarms = rest
+            let _ = give(first)
+        }
+        [] => {
+            ringer = Some(give)
+        }
+    }
+    Due(number) => {
+        mut left: List<Actor_timer> = []
+        mut due = false
+        for timer in timers {
+            let Actor_timer(_, _, n) = timer
+            n == number ? {
+                due = true
+            } ?? {
+                left = [..left, timer]
+            }
+        }
+        timers = left
+        due && closed == false
+    }
+    Unset(gone) => {
+        mut left: List<Actor_timer> = []
+        for timer in timers {
+            let Actor_timer(to, _, _) = timer
+            to == gone ? () ?? {
+                left = [..left, timer]
+            }
+        }
+        timers = left
+    }
+"""
+
+const HOME: str = """
+fn actor_wait<A>(ask: fn(Resolver<A?>) -> ()) -> A? {
+    let got = Task.scope(fn {
+        let (answer, give) = Task.Delegate
+        ask(give)
+        answer.Join!
+    })
+    match got {
+        Ok(value) => value
+        Err(Abandoned) => None
+    }
+}
+fn actor_start(gone: fn(Actor_ref) -> ()) {
+    let _ = Task.scope(fn(tasks) {
+        loop {
+            match actor_wait(fn(give) { Actor_post.Fresh(give) }) {
+                Some(name) => {
+                    let _ = tasks.Fork(fn {
+                        {
+                            actor_run(name, fn {
+                                Actor_desk.Stopped ? None ?? actor_wait(fn(give) { Actor_post.Take(name, give) })
+                            })
+                        } given { Actor_memory(name), Actor_client }
+                        gone(name)
+                        Actor_post.Done(name)
+                    })
+                }
+                None => break
+            }
+        }
+    })
+}
+"""
+
+/// Sleepers are children of a scope that ends when the program is done with its actors.
+const TIMED_HOME: str = """
+fn actor_ring(until: fn() -> ()) {
+    actor_boundary(fn(out) {
+        let _ = Task.scope(fn(tasks) {
+            let _ = tasks.Fork(fn {
+                Task.scope(fn(sleepers) {
+                    loop {
+                        let got = Task.scope(fn {
+                            let (answer, give) = Task.Delegate
+                            Actor_post.Alarm(give)
+                            answer.Join!
+                        })
+                        match got {
+                            Ok((to, wait, message, number)) => {
+                                let _ = sleepers.Fork(fn {
+                                    let _ = Wait.Sleep(actor_seconds(wait))
+                                    Actor_post.Due(number) ? Actor_post.Put(to, actor_mailed(message)) ?? ()
+                                })
+                            }
+                            Err(Abandoned) => break
+                        }
+                    }
+                })
+            })
+            until()
+            out(())
+        })
+    })
+}
+"""
+
+/// Put the program's own expressions, patterns and statements where the text has a name for them.
+fn put_back(mut decls: Vec<ast.Decl>, a: ast.ActorDecl, exprs: Map<str, ast.Expr>, patterns: Map<str, ast.Pattern>) {
+    let owner = a.name.name.clone()
+    let init = "$owner#init"
+    let out: Vec<ast.Decl> = []
+    for d in move std.mem.take(mut decls) {
+        let next = move d
+        if next is .Fn(f) && f.name.name == "$owner#run" {
+            let whole = f.clone()
+            let stmts: Vec<ast.Stmt> = []
+            for s in f.body.stmts { if s.kind is .Expr(e) && e.kind is .Var(name) && name == init { for own in a.init { stmts.push(own.clone()) } } else { stmts.push(s.clone()) } }
+            whole.body.stmts = move stmts
+            next = .Fn(move whole)
+        }
+        visit_decl(
+            mut next
+            { e => if e.kind is .Var(name) { if exprs.lookup(name) is .Some(own) { e = own_body(own, owner) } } }
+            { p => if p.kind is .Bind(id) { if patterns.lookup(id.name) is .Some(own) { p = move own } } }
+        )
+        out.push(move next)
+    }
+    decls = move out
+}
+
+/// An expression of the actor `owner`, with what it asks of itself.
+fn own_body(e: ast.Expr, owner: str) -> ast.Expr {
+    let out = e.clone()
+    visit_expr(mut out, { x =>
+        let next: Option<ast.ExprKind> = match x.kind {
+            .Var(name) => if name.starts_with(TIMED) { .Some(.Var("$owner#t_${name[TIMED.len()..]}")) } else { .None }
+            .Member { object, name } => if object.view().kind is .Var(n) && n == "self" && (name.name == "After" || name.name == "Stop") {
+                .Some(.Member { object: Box.new(var("$owner#desk", object.view().span)), name: name.clone() })
+            } else { .None }
+            _ => .None
+        }
+        if move next is .Some(kind) { x.kind = move kind }
+    }, { _ => })
+    out
+}
+
+/// `e given Room`, where `Room` is an actor: `e` with every room in the program.
+fn give_actors(mut e: ast.Expr, names: Set<str>, mut out: Vec<core.Diagnostic>) {
+    let .With(boxed) = e.kind else { return }
+    let w = boxed.view().clone()
+    let given: Vec<ast.Expr> = []
+    let rest: Vec<ast.Expr> = []
+    match w.implementation.kind {
+        .Var(_) => if names.contains(var_name(w.implementation)) { given.push(w.implementation.clone()) }
+        .Provision(items) => for x in items { if names.contains(var_name(x)) { given.push(x.clone()) } else { rest.push(x.clone()) } }
+        _ => {}
+    }
+    if given.is_empty() { return }
+    if w.alias is .Some(alias) {
+        out.push(core.Diagnostic.error(.Check, "actor-given", "`given ${core.written_name(var_name(given[0]))}` keeps every one of them here, so there is no single one to name", .Some(alias.span)))
+        e = w.body.clone()
+        return
+    }
+    let body = w.body.clone()
+    for i in 0..given.len() {
+        let g = given[given.len() - 1 - i]
+        let at = g.span
+        let leaves = ways_out(body)
+        if leaves.other is .Some(span) {
+            out.push(core.Diagnostic.error(.Check, "actor-given", "This leaves `given ${core.written_name(var_name(g))}`, whose body runs beside its actors as a function of its own", .Some(span)))
+            e = w.body.clone()
+            return
+        }
+        let inner = move body
+        if leaves.fails { inner = call(var("Ok", at), one_expr(move inner), at, at) }
+        let from = inner.span
+        let stmts: Vec<ast.Stmt> = []
+        stmts.push(ast.Stmt { span: from, kind: .Expr(move inner) })
+        let use_ = node(.Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: w.with_span } })), at)
+        body = call(var("${var_name(g)}#home", at), one_expr(move use_), e.span, w.with_span)
+        if leaves.fails { body = node(.Propagate { operand: Box.new(move body), bang: w.with_span }, e.span) }
+    }
+    if rest.is_empty() {
+        e = move body
+        return
+    }
+    let left = ast.With {
+        body: move body
+        implementation: ast.Expr { kind: if rest.len() == 1 { rest[0].kind.clone() } else { .Provision(rest.clone()) }, span: w.implementation.span }
+        alias: .None
+        with_span: w.with_span
+        only: w.only.clone()
+    }
+    e = ast.Expr { kind: .With(Box.new(move left)), span: e.span }
+}
+
+/// The actor or whatever else `e` names.
+fn var_name(e: ast.Expr) -> str { if effect_name_of(e) is .Some(actor) { return actor.clone() }
+    if e.kind is .Var(name) { name.clone() } else { "" } }
+
+struct WaysOut {
+    /// `!`, which goes on outside.
+    fails: bool = false
+    other: Option<core.Span> = .None
+}
+
+/// How `e` leaves the function or the loop around it.
+fn ways_out(e: ast.Expr) -> WaysOut {
+    let out = WaysOut {}
+    let own = e.clone()
+    // What a closure or an implementation leaves is itself.
+    visit_expr(mut own, { x => if x.kind is .Lambda(_) | .Impl(_) | .Capture(_) { x.kind = .Unit } }, { _ => })
+    visit_expr(mut own, { x =>
+        match x.kind {
+            .Propagate { .. } => out.fails = true
+            .Absent { .. } | .Return(_) => out.other = .Some(x.span)
+            _ => {}
+        }
+    }, { _ => })
+    visit_expr(mut own, { x => if x.kind is .Loop(_) { x.kind = .Unit } }, { _ => })
+    visit_expr(mut own, { x => if x.kind is .Break(_) | .Continue { out.other = .Some(x.span) } }, { _ => })
+    out
+}
+
+// --- a machine that an actor holds -------------------------------------------------------------
+
+/// `given Nim as game` in an actor: a copy of `Nim`, which starts in the state that was saved and says which one it is in.
+struct Machinery {
+    actor: str
+    alias: ast.Ident
+    machine: ast.MachineDecl
+    effect: ast.EffectDecl
+}
+
+fn machinery(program: ast.Program, a: ast.ActorDecl, h: ast.Held, mut out: Vec<core.Diagnostic>) -> Option<Machinery> {
+    let name = match h.implementation.kind {
+        .Var(n) => n.clone()
+        .Call { callee, .. } => var_name(callee.view())
+        _ => ""
+    }
+    let machine: Option<ast.MachineDecl> = .None
+    for d in program.decls { if d is .Machine(m) { if m.name.name == name { machine = .Some(m.clone()) } } }
+    let .Some(m) = machine else {
+        out.push(core.Diagnostic.error(.Check, "actor-given", "An actor holds a machine here, whose state it saves; put another implementation around what needs it in a message", .Some(h.implementation.span)))
+        return .None
+    }
+    let effect = m.inline_effect.clone()
+    for d in program.decls { if d is .Effect(e) { if e.name.name == m.effect.name { effect = .Some(e.clone()) } } }
+    let .Some(e) = effect else { return .None }
+    .Some(Machinery { actor: a.name.name.clone(), alias: h.alias.clone(), machine: m, effect: e })
+}
+
+fn Machinery.kept(x: Machinery, mut t: ActorText, mut out: Vec<ast.Decl>) {
+    let at = x.alias.span
+    let own = x.alias.name.clone()
+    let state = ident("${x.actor}#state_$own", at)
+    let state_type = ast.Type { kind: .Name { name: state.clone(), args: [] }, span: at }
+    let _ = t.data(state_type)
+    let kept = ident("${x.actor}#kept", at)
+    // Its effect, and what state it is in.
+    let effect = x.effect.clone()
+    effect.name = ident("${x.actor}#ops_$own", at)
+    effect.span = at
+    effect.cases.push(ast.OpCase { name: kept.clone(), params: [], answer: .Some(state_type.clone()), span: at })
+    // Its states, as the cases of a type of their own.
+    let machine = x.machine.clone()
+    let cases: Map<str, str> = Map.new()
+    let body: ast.TypeBody = match x.machine.state {
+        .Type(ty) => .Alias(ty.clone())
+        .Cases(list) => {
+            let alternatives: Vec<ast.Alternative> = []
+            for c in list {
+                let name = "${x.actor}#${own}_${c.name.name}"
+                cases.insert(c.name.name.clone(), name.clone())
+                let fields: Vec<ast.OpParam> = []
+                for f in c.fields { if f.ty is .Some(ty) { fields.push(ast.OpParam { name: .Some(f.name.clone()), ty: ty.clone(), span: f.span }) } }
+                alternatives.push(.Ctor { name: ident(name, c.name.span), fields: move fields, span: c.span })
+            }
+            .Union(move alternatives)
+        }
+    }
+    out.push(.Type(ast.TypeDecl { name: state.clone(), params: [], body: move body, span: at }))
+    out.push(.Effect(effect.clone()))
+    machine.name = ident("${x.actor}$HELD$own", at)
+    machine.effect = effect.name.clone()
+    machine.inline_effect = .None
+    machine.state = .Type(state_type.clone())
+    machine.params.push(ast.Param { name: ident("#kept", at), ty: .Some(ast.Type { kind: .Name { name: ident("Option", at), args: [state_type.clone()] }, span: at }), span: at })
+    let first = machine.initial.clone()
+    machine.initial = node(.Coalesce { value: Box.new(var("#kept", at)), fallback: Box.new(first), op_span: at }, at)
+    machine.clauses.push(ast.MachineClause { state: ast.Pattern { kind: .Bind(ident("#now", at)), span: at }, op: kept, patterns: [], body: node(.Tuple([var("#now", at), var("#now", at)]), at), span: at, group: .None })
+    let whole: ast.Decl = .Machine(move machine)
+    visit_decl(
+        mut whole
+        { e => if e.kind is .Var(name) { if cases.lookup(name) is .Some(new) { e.kind = .Var(new.clone()) } } }
+        { p => if p.kind is .Ctor { name, args: inner } { if cases.lookup(name.name) is .Some(new) { p.kind = .Ctor { name: ident(new, name.span), args: inner.clone() } } } }
+    )
+    out.push(move whole)
+}

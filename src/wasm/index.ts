@@ -5,6 +5,7 @@ export { TelosError, type Loc, type TelosErrorKind } from "../errors.ts";
 export { UNIT, Tuple, Variant, err, errorValue, ok, type Value } from "../values.ts";
 export {
   ABI_VERSION,
+  type ActorInfo,
   Execution,
   OPTION_FAMILY,
   Opaque,

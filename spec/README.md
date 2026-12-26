@@ -94,6 +94,7 @@ chapter file and every `##` and `###` heading.
     - [9.5 Selective waiting](09-concurrency.md#95-selective-waiting)
     - [9.6 Delegated tasks](09-concurrency.md#96-delegated-tasks)
     - [9.7 Acquiring and releasing](09-concurrency.md#97-acquiring-and-releasing)
+    - [9.8 Actors](09-concurrency.md#98-actors)
 - [`10a-embedding-contract.md`](10a-embedding-contract.md): 10. Embedding contract (10–10.6)
   - [10. Embedding contract](10a-embedding-contract.md#10-embedding-contract)
     - [10.1 Optional host durability](10a-embedding-contract.md#101-optional-host-durability)

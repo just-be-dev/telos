@@ -44,6 +44,7 @@ struct Expansion {
 fn lift(move p: ast.Program) -> Lifted {
     let out = Lifted { program: move p, errors: [], includes: Map.new(), library: [], members: MemberExpansion.new(), derived: Set.new() }
     out.library = syntax.link_iterate(mut out.program)
+    place_held(mut out)
     expand_inclusions(mut out)
     expand_effect_choices(mut out)
     expand_member_rows(mut out)

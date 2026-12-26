@@ -581,6 +581,7 @@ fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {
     }
     // Provisional (§9.5): a duration in whole seconds of the host's time.
     if name == "seconds" { return c.store.pure_fn([.Int], .Int) }
+    if name == syntax.LOST { return c.store.pure_fn([.Str], .Never) }
     if name == "actor" {
         c.error(NOT_CALLABLE, "actor must be called directly: actor(implementation, fn { ... })", span)
         return .Unknown
@@ -673,7 +674,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     }
     let declared: Option<Ty> = if unit_context { .Some(.Unit) } else { .None }
     if l.ret is .Some(t) { declared = .Some(c.resolve_at(span, t)) }
-    let b = c.fn_boundary("This closure", declared)
+    let b = c.fn_boundary(c.closure_name(l.body.span), declared)
     b.returns = true
     b.expected = if declared.is_some() { declared.clone() } else { output.clone() }
     c.boundaries.push(move b)
@@ -681,7 +682,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     let loops = std.mem.replace(mut c.loops, [])
     let _ = c.block(l.body, true)
     c.loops = move loops
-    let ret = c.complete(c.pop_boundary(), declared, "This closure", .Value, .Some(l.body.span))
+    let ret = c.complete(c.pop_boundary(), declared, c.closure_name(l.body.span), .Value, .Some(l.body.span))
     c.pop_req_frame()
     c.site_env = move saved_env
     c.effect_args_here = move outer_args
@@ -841,6 +842,7 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
     let t: Ty = if explicit.is_some() { .Effect(qualified) } else { c.expr(object) }
     let o = c.store.prune(t)
     if c.task_value_member(o, name, at) is .Some(t) { return t.clone() }
+    if o is .Union(n, _) { if actor_of(n) is .Some(actor) { return c.actor_message(actor, name, at) } }
     let effect = ""
     match o {
         .Effect(e) | .Live(e) => { effect = e.clone() }
@@ -848,7 +850,7 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         .Record(_, _) => { return c.field(o, name, at) }
         .Var(_) => {
             let candidates: Vec<str> = []
-            for n in names_of(c.effects.keys()) { if c.effects.lookup(n) is .Some(s) { if s.op(name).is_some() { candidates.push(n.clone()) } } }
+            for n in names_of(c.effects.keys()) { if !n.contains("#") && c.effects.lookup(n) is .Some(s) { if s.op(name).is_some() { candidates.push(n.clone()) } } }
             if candidates.is_empty() {
                 // With no candidate operation, a lowercase name selects a field.
                 if !starts_uppercase(name) { return c.field(o, name, at) }
@@ -861,6 +863,10 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
                 return .Unknown
             }
             effect = candidates[0].clone()
+            if c.actor_type(effect) is .Some(one) {
+                let _ = c.unify(TYPE_MISMATCH, at, "", o, one)
+                return c.actor_message(effect, name, at)
+            }
             let _ = c.unify(TYPE_MISMATCH, at, "", o, .Live(effect.clone()))
         }
         _ => {

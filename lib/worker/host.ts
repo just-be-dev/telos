@@ -11,6 +11,7 @@ import { compiled, type CompiledModule } from "../../src/compiled.ts";
 import { TelosError } from "../../src/errors.ts";
 import { Tuple, type Value } from "../../src/values.ts";
 import { RecordValue, type HostFunctions } from "../../src/wasm/runtime.ts";
+import { actorEffects } from "./messages.ts";
 
 /** What a Worker's `fetch` gets besides the request. */
 export interface WorkerContext {
@@ -61,7 +62,8 @@ export const responseOf = (value: Value): Response => {
 };
 
 /**
- * The default export of a Worker. `effects` answers what the program asks of its host, for each request
+ * The default export of a Worker. Messages to actors go to the Durable Objects that are bound under their names
+ * (telos-js/worker/actors). `effects` answers what the program asks of its host, for each request
  * anew, with what the Worker is bound to. A run that fails is a 500 that says nothing more, and its error is in the Worker's log.
  */
 export const worker = <Env = unknown>(
@@ -76,7 +78,12 @@ export const worker = <Env = unknown>(
       try {
         // A handler may want the body too, or what else the Worker's own Request has.
         const value = await requestValue(request.clone());
-        return responseOf(await program.run(entry, [value], effects(env, request, context)));
+        return responseOf(
+          await program.run(entry, [value], {
+            ...actorEffects(program, env, context),
+            ...effects(env, request, context),
+          }),
+        );
       } catch (error) {
         console.error(error);
         return new Response("Internal error", { status: 500 });

@@ -1,0 +1,120 @@
+// Actors (spec §9.8): a chat room for each name, one job queue, and tables that each hold a game.
+actor Room(name: String) {
+    message =
+        | Say(who: String, text: String)
+        | History -> List<String>
+
+    state: { lines: List<String> } = { lines: [] }
+
+    Say(who, text) => {
+        state.lines = [..state.lines, "{who}: {text}"]
+    }
+    History => state.lines
+}
+
+// `Take` is answered when there is a job. Who waits for one isn't saved.
+actor Jobs {
+    message =
+        | Put(job: String)
+        | Take -> Result<String, Abandoned>
+
+    state: { jobs: List<String> } = { jobs: [] }
+    mut waiting: List<Resolver<String>> = []
+
+    Put(job) => {
+        let (jobs, still) = hand_out([..state.jobs, job], waiting)
+        state.jobs = jobs
+        waiting = still
+    }
+    Take, reply => {
+        let (jobs, still) = hand_out(state.jobs, [..waiting, reply])
+        state.jobs = jobs
+        waiting = still
+    }
+}
+
+fn hand_out(jobs: List<String>, waiting: List<Resolver<String>>) -> (List<String>, List<Resolver<String>>) {
+    match (jobs, waiting) {
+        ([job, ..left], [reply, ..rest]) => match reply(job) {
+            Ok(Delivered) => hand_out(left, rest)
+            _ => hand_out(jobs, rest)
+        }
+        _ => (jobs, waiting)
+    }
+}
+
+type Player = X | O
+
+error NotYourTurn
+error Over(winner: Player)
+
+effect Game =
+    | Move(player: Player, taken: Int) -> Result<(), NotYourTurn | Over>
+    | Left -> Int
+
+machine Nim for Game {
+    state =
+        | Playing(turn: Player, left: Int)
+        | Won(by: Player)
+
+    initial Playing(X, 5)
+
+    Playing(turn, left), Move(player, taken) => {
+        player != turn ? NotYourTurn
+        left <= taken ? Won(turn) ?? Playing(turn == X ? O ?? X, left - taken)
+    }
+    Won(by), Move(_, _) => Over(by)
+    Playing(_, left) as s, Left => (s, left)
+    Won(_) as s, Left => (s, 0)
+}
+
+actor Table(id: String) {
+    message =
+        | Play(player: Player, taken: Int) -> Result<(), NotYourTurn | Over>
+        | Left -> Int
+        | Moves -> Int
+
+    state: Int = 0
+    given Nim as game
+
+    Play(player, taken) => {
+        game.Move(player, taken)!
+        state += 1
+    }
+    Left => game.Left
+    Moves => state
+}
+
+fn greet(room: Room) -> List<String> requires Room {
+    room.Say("ada", "hi")
+    room.Say("bob", "hello")
+    room.History
+}
+
+fn rooms() {
+    (greet(Room("lobby")), Room("kitchen").History, greet(Room("lobby"))) given Room
+}
+
+fn queue() {
+    Task.scope(fn {
+        let early = Task.Fork(fn { Jobs.Take })
+        Jobs.Put("resize a photo")
+        Jobs.Put("send a mail")
+        (early.Join, Jobs.Take)
+    }) given Jobs
+}
+
+fn game() {
+    {
+        let table = Table("one")
+        let first = table.Play(X, 2)
+        let again = table.Play(X, 1)
+        let last = table.Play(O, 3)
+        let late = table.Play(X, 1)
+        ([first, again, last, late], table.Moves, table.Left, Table("two").Left)
+    } given Table
+}
+
+fn main() {
+    (rooms(), queue(), game())
+}

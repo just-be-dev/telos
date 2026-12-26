@@ -1,4 +1,57 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
+=== examples/actors.telos
+parse 8c4bdfb00733 3e2a31a8181c
+check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Nim: Nim for Game
+  game: fn() -> (List<Result<(), NotYourTurn | Over>>, Int, Int, Int)
+  greet: fn(Room) -> List<String>
+  hand_out: fn(List<String>, List<Resolver<String>>) -> (List<String>, List<Resolver<String>>)
+  main: fn() -> ((List<String>, List<String>, List<String>), Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>, (List<Result<(), NotYourTurn | Over>>, Int, Int, Int))
+  queue: fn() -> Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>
+  rooms: fn() -> (List<String>, List<String>, List<String>)
+signatures b7d376609227
+format same
+artifact v5 50389 4f29581e0718
+contract f44a4b2e14e0
+bindings 4bb061cad8f8 c03066601a25 5ae09c676eca
+> {"call":"game","args":[]}
+< {"tuple":[{"list":[{"ok":"unit"},{"err":{"error":{"fields":[],"name":"NotYourTurn"}}},{"ok":"unit"},{"err":{"error":{"fields":[{"variant":{"family":"Player","fields":[],"tag":"O"}}],"na... 300 characters af0502118dc1
+> {"call":"greet","args":[{"variant":{"family":"Room#ref","tag":"Room#new","fields":[{"string":"ab"}]}}],"grant":["Room"]}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"ab"}],"tag":"Room#new"}},{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"ab"}],"tag":"Room#new"}},{"string":"bob"},{"string":"hello"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"ab"}],"tag":"Room#new"}}],"effect":"Room","op":"History"}}
+> {"resume":{"list":[{"string":"ab"},{"string":""}]}}
+< {"list":[{"string":"ab"},{"string":""}]} [\"ab\", \"\"]
+> {"call":"greet","args":[{"variant":{"family":"Room#ref","tag":"Room#new","fields":[{"string":"ab"}]}}],"grant":["Room"]}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"ab"}],"tag":"Room#new"}},{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"greet","args":[{"variant":{"family":"Room#ref","tag":"Room#new","fields":[{"string":""}]}}],"grant":["Room"]}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":""}],"tag":"Room#new"}},{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":""}],"tag":"Room#new"}},{"string":"bob"},{"string":"hello"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":""}],"tag":"Room#new"}}],"effect":"Room","op":"History"}}
+> {"resume":{"list":[{"string":""},{"string":"a é\n"}]}}
+< {"list":[{"string":""},{"string":"a é\n"}]} [\"\", \"a é\\n\"]
+> {"call":"greet","args":[{"variant":{"family":"Room#ref","tag":"Room#new","fields":[{"string":"a é\n"}]}}],"grant":["Room"]}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"a é\n"}],"tag":"Room#new"}},{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"a é\n"}],"tag":"Room#new"}},{"string":"bob"},{"string":"hello"}],"effect":"Room","op":"Say"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"variant":{"family":"Room#ref","fields":[{"string":"a é\n"}],"tag":"Room#new"}}],"effect":"Room","op":"History"}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"list":[{"string":"ada: hi"},{"string":"bob: hello"}]},{"list":[]},{"list":[{"string":"ada: hi"},{"string":"bob: hello"},{"string":"ada: hi"},{"string":"bob: hello"... 729 characters 3900858ce5df
+> {"call":"queue","args":[]}
+< {"ok":{"tuple":[{"ok":{"string":"resize a photo"}},{"ok":{"string":"send a mail"}}]}} Ok((Ok(\"resize a photo\"), Ok(\"send a mail\")))
+> {"call":"rooms","args":[]}
+< {"tuple":[{"list":[{"string":"ada: hi"},{"string":"bob: hello"}]},{"list":[]},{"list":[{"string":"ada: hi"},{"string":"bob: hello"},{"string":"ada: hi"},{"string":"bob: hello"}]}]} ([\"... 278 characters 89914dd99822
 === examples/approval.telos
 parse 6948bb27eac6 7ec76450a5d8
 check: verified
@@ -725,6 +778,12 @@ bindings 2107d44f4c04 52db79f343f6 55e7954be829
 < {"int":"0"} 0
 > {"call":"squared","args":[{"int":"1"}]}
 < {"int":"1"} 1
+=== examples/rooms/app.telos
+parse 2a8832f7c6aa
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module http: no file examples/rooms/http.telos
+:3:8: error[unresolved-module]: cannot resolve module http: no file examples/rooms/http.telos
+format same
 === examples/std/cache.telos
 parse 812148f442cd
 check: verified

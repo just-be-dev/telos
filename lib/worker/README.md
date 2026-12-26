@@ -44,6 +44,46 @@ export default worker(app, () => ({
 
 [examples/worker](../../examples/worker/README.md) has both, and deploys them with [alchemy](https://alchemy.run).
 
+## Actors
+
+Each [actor](../../docs/actors.md) that the program sends messages to, and doesn't give itself, is a
+[Durable Object](https://developers.cloudflare.com/durable-objects/):
+
+```telos
+fn fetch(request: Request) -> Response requires Room {
+    let room = Room(request.path)
+    room.Say(request.body)
+    http.text(string.join(room.History, "\n"))
+}
+```
+
+Export a class for it, and bind the class under the actor's name:
+
+```ts
+import { worker } from "telos-js/worker";
+import { actor } from "telos-js/worker/actors";
+import * as app from "./app.telos.js";
+
+export class Room extends actor(app, "Room") {}
+
+export default worker(app);
+```
+
+```ts
+Cloudflare.Worker("App", { main: "worker.ts", env: { Room: Cloudflare.DurableObject("Room") } });
+```
+
+There's one object for each name that the program uses, anywhere in the world, and it handles one message at a time. `state`
+and timers are stored together when a message is done, and its answers leave after that. [examples/rooms](../../examples/rooms/README.md)
+is a whole Worker.
+
+- `actor(module, name, effects)`: `effects(env, state)` gives what the actor needs besides other actors, as in `worker`.
+- A message without an answer keeps the Worker alive until it's done. If it fails, that's in the Worker's log and nowhere else.
+- Cloudflare puts an object away when nobody has used it for a while. That drops what's in a `mut`, and `state` comes back with
+  the next message.
+- Renaming an actor gives it a new class, so what the old one stored needs a migration. Its parameters are its name: change their
+  number or types, and the old objects aren't found any more.
+
 ## `http`
 
 | Name | What it does |

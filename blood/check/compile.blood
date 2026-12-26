@@ -9,6 +9,8 @@ pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
     for i in report.elaboration.insertions { insertions.push(ir_insertion(i)) }
     let out = ir.CheckedProgram.new(program.clone(), .Checked(insertions))
     for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if inferred_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
+    // Only the checker asks what text an actor was written as.
+    out.program.made = []
     out.rows = ir_rows(report.elaboration)
     out.widths = report.elaboration.widths.clone()
     out.requirements = requirement_rows(report)

@@ -193,7 +193,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     }
     if params.len() != args.len() {
         let before = c.diags.len()
-        c.error(ARITY, if holes > 0 { "Invalid partial application: account for every parameter" } else { "$what expects ${params.len()} argument(s), got ${args.len()}" }, at)
+        let unnamed = args.len() + 1 == params.len() && c.actor_unnamed(callee, params)
+        c.error(ARITY, if holes > 0 { "Invalid partial application: account for every parameter" } else if unnamed { "There can be many of these; a message goes to the one that its parameters name, as in Name(...).Message" } else { "$what expects ${params.len()} argument(s), got ${args.len()}" }, at)
         c.point_called(before, callee, .None)
         return .Unknown
     }

@@ -108,6 +108,7 @@ fn lift_expressions(mut out: Lifted) {
             .Error(d) => .Error(move d)
             .ErrorSet(d) => .ErrorSet(move d)
             .Type(d) => .Type(move d)
+            .Actor(d) => .Actor(move d)
         }
         out.program.decls.push(move next)
         for d in move std.mem.replace(mut w.lifted, []) { out.program.decls.push(.Impl(move d)) }

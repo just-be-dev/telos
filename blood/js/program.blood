@@ -87,7 +87,7 @@ fn own_parts(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Own fails { cor
     }
     let types = types_text(m, c, p, entries)
     let sites = sites_text(c.spans, o.sources)
-    let before = "P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nentries: {"
+    let before = "P = {\nmetered: ${o.metered},\nartifact: ${quoted(o.artifact)},\neffects: [${std.text.join([quoted(e) for e in embed.effects_of(p)], ", ")}],\nactors: ${embed.actors_text(embed.actors_of(p, [f.name.name.clone() for f in entries]))},\nentries: {"
     let declarations = std.mem.take(mut c.heads)
     for x in c.out { declarations.push(x.clone()) }
     Own { declarations: move declarations, entries, listed: move list, before, after: "},\n${types}sites: $sites,\n};\n" }
@@ -131,6 +131,8 @@ fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ast.FnDecl> fails { core.
             if o.entries.is_empty() || o.entries.contains(name) { out.push(f.clone()) }
         }
     }
+    let wakes = embed.woken(p, [f.name.name.clone() for f in out])
+    for d in p.program.decls { if d is .Fn(f) && wakes.contains(f.name.name) { out.push(f.clone()) } }
     for e in o.entries {
         if !out.any({ f => f.name.name == e }) { fail core.Diagnostic.error(.Host, "host-call", "No function named $e", .None) }
     }
@@ -185,7 +187,7 @@ fn builtin_ref(b: u64) -> str {
         rt.B_RANGE_BY => "by", rt.B_SCALARS => "scalars", rt.B_STR_LENGTH => "str_length", rt.B_STR_FIND => "str_find", rt.B_STR_SLICE => "str_slice", rt.B_STR_SPLIT => "str_split", rt.B_STR_JOIN => "str_join", rt.B_ITER_START => "iterate_start", rt.B_ITER_STEP => "iterate_step"
         rt.B_REV_START => "reverse_start", rt.B_REV_STEP => "reverse_step", rt.B_BOUNDARY => "boundary", rt.B_EFFECT_PERFORM => "effect_perform"
         rt.B_PERFORM => "perform", rt.B_BRACKET => "bracket", rt.B_CAUSED_BY => "caused_by", rt.B_TASK_SCOPE => "scope", rt.B_TASK_FORK => "fork"
-        rt.B_ACTOR => "actor", rt.B_TASK_DELEGATE => "delegate", rt.B_SECONDS => "seconds", _ => ""
+        rt.B_ACTOR => "actor", rt.B_TASK_DELEGATE => "delegate", rt.B_SECONDS => "seconds", rt.B_LOST => "lost", _ => ""
     }
     if b & 63 != rt.B_FIXED { return "$$b.$name" }
     let of: str = if rt.fixed_type(b) is .Some(t) { t.name() } else { "Int" }
@@ -237,7 +239,12 @@ fn shape(mut c: Compiler, names: Vec<str>) -> str {
 /// The number of `node`'s place in the source.
 fn site(m: rt.Machine, mut c: Compiler, node: u64) -> u64 { span_site(mut c, m.code[node + 1], m.code[node + 2]) }
 
+/// No place, as `$$sites` has none for it.
+const NOWHERE: u64 = 999999
+
 fn span_site(mut c: Compiler, start: u32, end: u32) -> u64 {
+    // What the compiler writes for an actor.
+    if start >= syntax.MADE_TEXT { return NOWHERE }
     let key = (start.to_u64() << 32) | end.to_u64()
     if c.sites.lookup(key) is .Some(i) { return i }
     let i = c.spans.len()

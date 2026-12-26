@@ -1309,6 +1309,26 @@ impl Codec for ast.Decl {
                 put_uint(mut out, 6)
                 Codec.put(d, mut out)
             }
+            // Only a program that isn't checked has one, so nothing reads it (golden/report.blood compares trees).
+            .Actor(d) => {
+                put_uint(mut out, 7)
+                Codec.put(d.name, mut out)
+                Codec.put(d.params, mut out)
+                Codec.put(d.messages, mut out)
+                if d.state is .Some(state) {
+                    Codec.put(state.ty, mut out)
+                    Codec.put(state.first, mut out)
+                    Codec.put(state.span, mut out)
+                }
+                Codec.put(d.init, mut out)
+                for h in d.held {
+                    Codec.put(h.implementation, mut out)
+                    Codec.put(h.alias, mut out)
+                    Codec.put(h.span, mut out)
+                }
+                Codec.put(d.clauses, mut out)
+                Codec.put(d.span, mut out)
+            }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.Decl fails { ArtifactError } {

@@ -79,6 +79,7 @@ pub fn Level.span(l: Level, m: Machine) -> Option<core.Span> {
     if node == 0 { return .None }
     // The checker's call for the next item of a `for`, which takes the answer.
     if l.pc < m.bc.len() && ins_op(m.bc[l.pc]) == I_STEPPED { node = m.bc_node[l.pc].to_u64() }
+    if node_span(m, node).is_none() { return .None }
     let s = extent(m, node, 0)
     if s.is_empty() { .None } else { .Some(s) }
 }

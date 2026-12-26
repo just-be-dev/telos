@@ -1,0 +1,67 @@
+/// The actors that a host runs: those that an entry sends messages to and that nothing in the program gives (spec §9.8).
+namespace embed
+
+/// What a host has to know of one kind of actor. Its functions and effects are named after it: `Room#wake` runs one, and
+/// `Room#desk` is what that asks of its host.
+pub struct HostActor {
+    pub name: str
+    /// Whether parameters name one of them, which every message then starts with.
+    pub keyed: bool
+    /// The messages that whoever sends them waits for the answer of, and those whose answer says that it was abandoned.
+    pub asks: Vec<str>
+    pub says: Vec<str>
+}
+
+const WAKE: str = "#wake"
+
+/// The functions that run the actors which `entries` need, and which those need.
+pub fn woken(p: ir.CheckedProgram, entries: Vec<str>) -> Vec<str> {
+    let known: Set<str> = Set.new()
+    for d in p.program.decls { if d is .Fn(f) && f.name.name.ends_with(WAKE) { let _ = known.insert(f.name.name.clone()) } }
+    let out: Vec<str> = []
+    if known.is_empty() { return out }
+    let work = entries.clone()
+    while (try work.pop()).ok() is .Some(entry) {
+        for effect in p.requirements_of(entry) {
+            let wake = "$effect$WAKE"
+            if !known.remove(wake) { continue }
+            out.push(wake.clone())
+            work.push(move wake)
+        }
+    }
+    out
+}
+
+/// The actors that a host of `p` runs, by name.
+pub fn actors_of(p: ir.CheckedProgram, wakes: Vec<str>) -> Vec<HostActor> {
+    let out: Vec<HostActor> = []
+    for d in p.program.decls {
+        if !(d is .Effect(e) && wakes.contains("${e.name.name}$WAKE")) { continue }
+        let .Effect(e) = d else { continue }
+        let a = HostActor { name: e.name.name.clone(), keyed: false, asks: [], says: [] }
+        for c in e.cases {
+            if !c.params.is_empty() && c.params[0].ty.kind is .Name { name, .. } && name.name == "${a.name}${syntax.ACTOR_REF}" { a.keyed = true }
+            let .Some(answer) = c.answer else { continue }
+            a.asks.push(c.name.name.clone())
+            if syntax.without_abandoned(answer).is_some() { a.says.push(c.name.name.clone()) }
+        }
+        out.push(move a)
+    }
+    out.sort_by { a, b => a.name.cmp(b.name) }
+    out
+}
+
+/// `{"Room": {"keyed": true, "asks": ["History"], "says": []}}`, which is JSON and JavaScript.
+pub fn actors_text(actors: Vec<HostActor>) -> str {
+    let parts: Vec<str> = []
+    for a in actors { parts.push("${quoted(a.name)}: {\"keyed\": ${a.keyed}, \"asks\": [${quoted_all(a.asks)}], \"says\": [${quoted_all(a.says)}]}") }
+    "{${std.text.join(parts, ", ")}}"
+}
+
+fn quoted(s: str) -> str {
+    let out: str = ""
+    rt.push_json(mut out, s)
+    out
+}
+
+fn quoted_all(names: Vec<str>) -> str { std.text.join([quoted(n) for n in names], ", ") }
