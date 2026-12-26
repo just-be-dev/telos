@@ -10,7 +10,7 @@ namespace rt
 const LEAST_STEPS: u64 = 16
 
 /// The value of a register that machine code left at `h`; `sp`: its frame, by word of the stack.
-fn home_value(m: Machine, h: Home, sp: u64) -> u64 {
+@inline(always) fn home_value(m: Machine, h: Home, sp: u64) -> u64 {
     if h.place >= P_CONST { h.k } else if h.place < P_SLOT { m.jit.state[S_REGS + h.place.to_u64()] } else { m.jit.stack[sp + (h.place - P_SLOT).to_u64()] }
 }
 
