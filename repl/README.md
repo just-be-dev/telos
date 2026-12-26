@@ -10,10 +10,9 @@ mise run repl            # also: mise run dev
 # Telos: http://127.0.0.1:4173/  (REPL at /repl/; PORT=5000 mise run repl to change)
 ```
 
-`mise run repl` installs the dependencies, bundles `repl/main.ts` and
-`repl/worker.ts` into `dist/repl/` (git-ignored) and serves that directory on
-**127.0.0.1 only**. To build without serving, use `mise run repl:build`
-(also part of `mise run check`).
+`mise run repl` installs the dependencies, builds the whole site (landing page, tour
+and REPL) into `dist/` (git-ignored) and serves it on **127.0.0.1 only**. To bundle the
+REPL alone, use `mise run repl:build` (also part of `mise run check`).
 
 ## Using it
 
@@ -22,8 +21,8 @@ mise run repl            # also: mise run dev
   loads automatically after a successful run.
 - **Expressions** (`1 + 2`, `square(4)`, `let x = 1` then `x + 1` over several
   lines) print their value.
-- **Definitions** (`fn`, `effect`, `impl`, `error`, `machine`) are kept for later
-  inputs. Redefining a name replaces it. A definition that does not load is
+- **Definitions** (`fn`, `effect`, `impl`, `error`, `machine`, `type`, `import`) are kept
+  for later inputs. Redefining a name replaces it. A definition that does not load is
   rejected and the session is unchanged. Click a name under *Session
   definitions* to load its source back into the editor.
 - An expression that performs an **effect nobody handles** pauses and asks you
@@ -62,9 +61,9 @@ changing the language:
 - Errors are the runtime's and checker's. The compiler draws them twice, 76 and 40 columns
   wide, and the page shows the one that fits (`drawing.ts`, `DrawingOut.ts`). Screen readers get
   the message, the places and the help in words instead.
-- Host answers are limited to Int, String, Bool, Unit, tuples, `Ok`, `Err`.
-  The runtime checks an answer against the operation's declared answer type; a
-  refused answer leaves the same request open.
+- Host answers are literals: numbers, text (quoted, or plain for a String), `true`, `()`,
+  ranges, lists, records, tuples, constructors and errors. The runtime checks an answer
+  against the operation's declared answer type; a refused answer leaves the same request open.
 - Timeouts and Stop restart the worker, so a long-running program loses its work;
   nothing is resumable. Runaway recursion ends in a "Recursion too deep" error
   (100 000 frames per input) rather than a hang.
@@ -149,7 +148,7 @@ worker.ts    web worker: fetches, verifies and compiles the module, runs the eng
 headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)
 protocol.ts  page <-> worker messages
 model.ts     what the page holds, and what a step's outcome makes of it (test/repl-model.test.ts)
-main.ts      the page: editor, transcript, Stop/timeout, examples
+main.ts      mounts the page (Page.ts)
 examples.ts  starter examples (every step is run by the tests)
 build.ts     Bun.build into dist/repl, plus the checked Wasm module
 _headers     security headers for the deployed site
@@ -159,12 +158,11 @@ bun.d.ts     the few Bun types used, so no @types/bun dependency
 
 ## Site and structure
 
-`mise run build:site` (`site/build.ts`) renders the landing page (Effect UI, `site/Landing.ts`, no script) to
-`dist/index.html` and bundles the REPL into `dist/repl/`, served at `/repl/`. `mise run repl` builds and
-serves both on loopback. Projects deploys `dist/` (see `alchemy.run.ts`); `/repl/` and `/` are plain static paths.
+`mise run build:site` (`site/build.ts`) renders the landing page (Effect UI, `site/Landing.ts`) to
+`dist/index.html` and bundles the tour and the REPL, served at `/tour/` and `/repl/`. Projects deploys
+`dist/` (see `alchemy.run.ts`); all three are plain static paths.
 
 The REPL page is an Effect UI component (`Page.ts`); the worker sits behind the `Interpreter` service
 (`Interpreter.ts`: timeouts and crashes restart the worker, definitions kept). The editor is CodeMirror 6
 (`Editor.ts`), mounted in a shadow root so its styles are adopted stylesheets and the CSP keeps
 `style-src 'self'` (no `unsafe-inline`, no eval). Shortcuts: Ctrl/⌘+Enter run, Esc stop, Alt+↑/↓ history, Tab indent.
-Screenshots: `docs/screenshots/`.

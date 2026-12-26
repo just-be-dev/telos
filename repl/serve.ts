@@ -10,20 +10,9 @@ import { headersFor, parseHeaders } from "./headers.ts";
 const dir = await Effect.runPromise(buildSite());
 const rules = parseHeaders(readFileSync(`${dir}_headers`, "utf8"));
 const port = Number(process.env["PORT"] ?? 4173);
-const types: Record<string, string> = {
-  html: "text/html; charset=utf-8",
-  css: "text/css",
-  svg: "image/svg+xml",
-  png: "image/png",
-  js: "text/javascript",
-  map: "application/json",
-  woff2: "font/woff2",
-  wasm: "application/wasm",
-};
 
 const resolve = (pathname: string): string | undefined => {
   if (pathname.includes("..") || pathname.includes("\\")) return undefined;
-  if (pathname === "/repl") return "/repl/";
   const path = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
   return path.endsWith("_headers") ? undefined : path;
 };
@@ -42,7 +31,6 @@ const server = Bun.serve({
     return new Response(file, {
       headers: {
         ...headersFor(rules, url.pathname),
-        "content-type": types[path.split(".").pop() ?? ""] ?? "application/octet-stream",
         "cache-control": "no-store",
       },
     });

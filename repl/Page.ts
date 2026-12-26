@@ -246,7 +246,7 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
     .children(
       h.div.class("in").children(
         h.span.class("prompt").attr("aria-hidden", "true").children("›"),
-        h.pre.class("code-in").children(...highlighted(h, entry.input)),
+        h.pre.children(...highlighted(h, entry.input)),
         h.button
           .class("reuse")
           .attr("type", "button")
