@@ -1,6 +1,5 @@
-/// Constructor namespaces, resolved after module linking and member row specialization (port of
-/// telos-check/src/lift/constructors.rs). The written type is kept for checking, even when the
-/// runtime uses an alias's target.
+/// Constructor namespaces, resolved after module linking and member row specialization. The written type is kept for
+/// checking, even when the runtime uses an alias's target.
 namespace check
 
 /// What a constructor path selects: a union, or `Effect` with the interface of a request.
@@ -14,7 +13,7 @@ struct PathFrame {
     actual: Vec<ast.Type>
 }
 
-/// Follow just the head of a constructor path (`ast::constructor_path`). Each alias contributes a
+/// Follow just the head of a constructor path. Each alias contributes a
 /// frame mapping its parameters to the arguments in the caller's scope; payload types are not
 /// evaluated. Every name passed on the way is added to `passed`.
 fn constructor_path(head: str, given: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>, mut passed: Vec<str>) -> Option<ConstructorPath> {

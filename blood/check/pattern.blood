@@ -1,5 +1,4 @@
-/// Pattern typing and binders (§2.3): port of telos-check/src/checker/pattern.rs. Request
-/// patterns are in request.blood.
+/// Pattern typing and binders (§2.3). Request patterns are in request.blood.
 namespace check
 
 /// Type a pattern against `ty` and bind its names in the current frame. False if it
@@ -80,7 +79,7 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
             if sets.is_empty() { return ok }
             for b in sets[0] {
                 for i in 1..sets.len() {
-                    // The first binding of the name, as Rust's `find`.
+                    // The first binding of the name.
                     for u in sets[i] { if u.name == b.name {
                         let _ = c.unify(PATTERN, p.span, "${b.name} in the alternatives of ${format_pattern(p)}", b.ty, u.ty)
                         break
@@ -281,7 +280,7 @@ fn Checker.known_rows(c: Checker, columns: Vec<Ty>) -> Vec<KnownRow> {
     out
 }
 
-/// What a coverage question is about (the arguments Rust passes one by one).
+/// What a coverage question is about.
 struct CoverageInput {
     rows: Vec<Vec<ast.Pattern>>
     guarded: Vec<bool>

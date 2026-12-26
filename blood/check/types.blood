@@ -1,6 +1,5 @@
-/// Types, type variables, error rows and unification (port of telos-check/src/types.rs).
-/// A type is an owned tree, as in Rust; variables and rows are indices into the Store,
-/// so a trial unification is undone by putting back the entries it changed (undo/table.blood).
+/// Types, type variables, error rows and unification. A type is an owned tree; variables and rows are indices into the
+/// Store, so a trial unification is undone by putting back the entries it changed (undo/table.blood).
 namespace check
 
 /// The type of a traversal view (spec §2.3.8).
@@ -17,8 +16,7 @@ pub struct FieldTy {
     pub ty: Ty
 }
 
-/// A checker type; see the Rust enum of the same name for each case. Record fields are
-/// sorted by name.
+/// A checker type. Record fields are sorted by name.
 @derive(Eq)
 pub enum Ty {
     Int
@@ -53,8 +51,7 @@ pub enum Ty {
     Unknown
 }
 
-/// An `impl` or `machine` before configuration; a configured one (Rust's `ConfigTy`)
-/// has no parameters left.
+/// An `impl` or `machine` before configuration; a configured one has no parameters left.
 @derive(Eq)
 pub struct HandlerTy {
     pub name: str
@@ -431,9 +428,7 @@ pub fn Store.add_to_row(mut s: Store, r: u64, names: Vec<str>) fails { Mismatch 
     s.check_comparable_row(root)?
 }
 
-/// The types directly inside a pruned type, in the order Rust's walkers visit them.
-/// Rust repeats this match in seven functions; Blood has no callbacks in fields but
-/// needs none here.
+/// The types directly inside a pruned type, always in the same order.
 fn parts(t: Ty) -> Vec<Ty> {
     let out: Vec<Ty> = []
     let _ = any_part(t) { i =>

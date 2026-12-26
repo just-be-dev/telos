@@ -1,5 +1,4 @@
-/// Declaration groups (port of the rest of telos-check/src/checker/mod.rs): signatures,
-/// dependency order, generalization, and the report.
+/// Declaration groups: signatures, dependency order, generalization, and the report.
 namespace check
 
 /// The walk that finds the global names a declaration's bodies mention, leaving out names
@@ -449,7 +448,7 @@ fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
 
 fn span_of(d: core.Diagnostic) -> core.Span { d.owner() ?? core.Span.new(0, 0) }
 
-/// One run of the checker over a desugared program (`Checker::run`).
+/// One run of the checker over a desugared program.
 fn run_checker(lifted: Lifted) -> CheckerRun {
     let c = Checker.new()
     c.members = lifted.members.clone()

@@ -1,9 +1,8 @@
-/// Label arms (port of telos-check/src/checker/members.rs, and the state of conditional.rs):
-/// `[key](payload) => body` over a known family becomes one ordinary arm per member, before
-/// refinement and coverage. The runtime sees the same concrete arms that the checker saw.
+/// Label arms: `[key](payload) => body` over a known family becomes one ordinary arm per member, before refinement and
+/// coverage. The runtime sees the same concrete arms that the checker saw.
 namespace check
 
-/// A specialization of a function over members that a call needs (`conditional::Demand`).
+/// A specialization of a function over members that a call needs.
 struct Demand {
     name: str
     family: str
@@ -39,7 +38,7 @@ struct DeferredNeed {
     effect: str
 }
 
-/// The member rows of the callables being checked (`conditional::Rows`).
+/// The member rows of the callables being checked.
 struct MemberRows {
     pending: Vec<PendingRow>
     current: Option<CurrentRow>
@@ -66,7 +65,7 @@ struct DotMember {
     name: str
 }
 
-/// What the checker decided about label arms and unqualified members (`members::Expansion`).
+/// What the checker decided about label arms and unqualified members.
 struct MemberExpansion {
     rows: MemberRows
     dots: Map<core.Span, DotMember>

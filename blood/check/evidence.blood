@@ -1,11 +1,9 @@
-/// The evidence of each requirement (port of the second half of
-/// telos-check/src/checker/canonical.rs). A requirement of a generic effect, or of one with
-/// canonical implementations, is tracked per *site*: a request through the default route,
-/// or a call of a function whose signature requires the effect. Each site is decided at
-/// the end of its declaration group, in the order of §5.6.1: a matching `given` around it,
-/// a matching declared requirement, the unique canonical implementation whose head
-/// matches, and otherwise it stays in the row. Where a nearer installation of the same
-/// effect would answer instead of the chosen evidence, the site is wrapped in a rebinding.
+/// The evidence of each requirement. A requirement of a generic effect, or of one with canonical implementations, is
+/// tracked per *site*: a request through the default route, or a call of a function whose signature requires the
+/// effect. Each site is decided at the end of its declaration group, in the order of §5.6.1: a matching `given` around
+/// it, a matching declared requirement, the unique canonical implementation whose head matches, and otherwise it stays
+/// in the row. Where a nearer installation of the same effect would answer instead of the chosen evidence, the site is
+/// wrapped in a rebinding.
 namespace check
 
 /// The kind of body a requirement is resolved in.
@@ -837,7 +835,7 @@ fn plan_layer(mut plan: SitePlan, start: u64, effect: str, layer: u64) {
     plan.requests.push(SiteRequest { start, effect: effect.clone(), destination: .None, goal: .Layer(layer), rebind: .None })
 }
 
-/// The name of a union and its size, when `args` is one union type.
+/// The name of a union, when `args` is one union type.
 fn Checker.sole_union(c: Checker, args: Vec<Ty>) -> Option<str> {
     if args.len() != 1 { return .None }
     if c.store.prune(args[0]) is .Union(n, _) { .Some(n.clone()) } else { .None }

@@ -1,11 +1,9 @@
-/// Direct provision lists, elaborated into ordinary installations after the checker has selected the
-/// surviving entries and their dependency order (port of telos-check/src/provisions.rs). Every
-/// operand is bound before anything is installed: overwritten entries are evaluated too, but only
-/// survivors get setup and cleanup.
+/// Direct provision lists, elaborated into ordinary installations after the checker has selected the surviving entries
+/// and their dependency order. Every operand is bound before anything is installed: overwritten entries are evaluated
+/// too, but only survivors get setup and cleanup.
 namespace check
 
-/// What a list installs (Rust's `Plans` is `Map<core.Span, Plan>`, by the span of the list): its
-/// surviving entries, outermost first, and the effects it provides.
+/// What a list installs: its surviving entries, outermost first, and the effects it provides.
 struct Plan {
     order: Vec<u64>
     effects: Vec<str>

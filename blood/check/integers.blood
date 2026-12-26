@@ -1,5 +1,5 @@
-/// Integer types (spec §2.3.9): the type of a literal, arithmetic on fixed-width types, and
-/// the functions called through a type's name (port of telos-check/src/checker/integers.rs).
+/// Integer types (spec §2.3.9): the type of a literal, arithmetic on fixed-width types, and the functions called
+/// through a type's name.
 namespace check
 
 /// Whether `e` is built only from integer literals, so that as an operand or an argument it
@@ -198,7 +198,7 @@ fn Checker.int_pattern(mut c: Checker, p: ast.Pattern, bounds: Vec<ast.IntLitera
 
 /// The copies a label arm makes of its body, one per member (§5.9.4), share the spans of their
 /// operators, which name the recorded widths. Where the copies of an operator have different
-/// types, give each its own span. Rust keeps the width checked last for all of them.
+/// types, give each its own span.
 fn MemberExpansion.separate_widths(x: MemberExpansion, mut program: ast.Program, mut widths: Map<core.Span, ir.FixedInt>) {
     if x.widths.is_empty() { return }
     let mixed: Set<core.Span> = Set.new()

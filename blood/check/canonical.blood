@@ -1,6 +1,5 @@
-/// Implementation selection (spec §5.6.1-§5.6.3; port of the declarations half of
-/// telos-check/src/checker/canonical.rs): canonical implementations, coherence, and the
-/// matching and improvement of requests. The decision of each site is in evidence.blood.
+/// Implementation selection (spec §5.6.1-§5.6.3): canonical implementations, coherence, and the matching and
+/// improvement of requests. The decision of each site is in evidence.blood.
 namespace check
 
 /// A backstop on the depth of a prerequisite chain. Termination itself follows from the
@@ -41,7 +40,7 @@ fn Checker.key_count(c: Checker, effect: str) -> Option<u64> { if c.effects.get_
 /// determined parameters.
 fn Checker.keys_of(c: Checker, effect: str, len: u64) -> u64 { std.num.min(c.key_count(effect) ?? len, len) }
 
-/// The names of the parameters of `effect` from `start` on, before `end`.
+/// The names of the parameters of `effect`.
 fn Checker.param_names(c: Checker, effect: str) -> Vec<str> { if c.effects.get_view(effect) is .Some(s) { s.param_names.clone() } else { [] } }
 
 fn names_from(names: Vec<str>, at: u64) -> str { std.text.join(names.slice(std.num.min(at, names.len()), names.len()), ", ") }
@@ -164,7 +163,7 @@ fn Checker.fmt_instance(c: Checker, effect: str, args: Vec<Ty>) -> str {
     "$effect<${std.text.join(c.store.format_many(first_of(args, end)), ", ")}>"
 }
 
-/// Whether `t` mentions an inference variable (a written type parameter is rigid and does
+/// Whether one of `items` mentions an inference variable (a written type parameter is rigid and does
 /// not count).
 fn Checker.any_flexible(c: Checker, items: Vec<Ty>) -> bool {
     let vars = c.store.collect_all(items)

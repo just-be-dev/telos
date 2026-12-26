@@ -1,12 +1,11 @@
-/// The capture, lifetime and affine-use walk over one program (§5.2, §6.3-6.4, §7): port
-/// of telos-check/src/capture/walk.rs. Tasks, request descriptions and provision lists are in
-/// capture_task.blood.
+/// The capture, lifetime and affine-use walk over one program (§5.2, §6.3-6.4, §7). Tasks, request descriptions and
+/// provision lists are in capture_task.blood.
 ///
-/// Rust hands the pass a closure over the checker (`owned_data`); Blood closures cannot be
-/// stored, so the pass takes over the checker's store and expression types.
+/// The pass asks what the checker knows of types. Blood closures cannot be stored, so it takes over the checker's store
+/// and expression types.
 namespace check
 
-/// How many times summaries of mutually recursive functions are recomputed.
+/// The round from which each looks at the declarations in the order opposite to the one before.
 const MAX_ROUNDS: u64 = 12
 
 /// Identifies an expression: its span and its kind, since an expression can cover exactly
@@ -377,7 +376,7 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
     let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
         gone: Map.new(), op_params: Map.new(), clauses: Map.new(), held: Map.new(), bounds: Map.new(), called: Map.new(), installed: Map.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
-    // The last declaration of a name wins, as in Rust's maps.
+    // The last declaration of a name wins.
     let units: Map<str, u64> = Map.new()
     for i in 0..p.decls.len() {
         match p.decls[i] {
@@ -421,8 +420,8 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
     let order = [a.fns.clone(), implementations]
     let most = 4 * (MAX_ROUNDS + last.len())
     for round in 0..most {
-        // Until no contract changes. Rust stops after MAX_ROUNDS, also when a chain of more functions still has to
-        // learn what the last one does with a parameter. From there on both orders take turns.
+        // Until no contract changes. In one order, a chain of functions learns what its last one does with a parameter one
+        // function per round, so from MAX_ROUNDS on both orders take turns.
         let changed = false
         if round >= MAX_ROUNDS { for names in mut order { names.reverse() } }
         for names in order {
