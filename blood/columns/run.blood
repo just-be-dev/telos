@@ -1,0 +1,103 @@
+/// Running a function on every row of a table.
+namespace columns
+
+/// The columns of the shape `name` in `t`, in the order of its fields.
+fn Script.columns_of(s: Script, t: Table, name: str) -> Vec<u64> fails { No } {
+    let out: Vec<u64> = []
+    let i = s.shape(name) ?? s.shapes.len()
+    if i == s.shapes.len() { fail no("the script has no ${core.written_name(name)}") }
+    for f in s.shapes[i].fields {
+        let c = t.find(name, f.name) ?? t.columns.len()
+        if c == t.columns.len() || !(t.columns[c].kind == f.kind) { fail no("the table has no column ${core.written_name(name)}.${f.name}") }
+        out.push(c)
+    }
+    out
+}
+
+/// Columns that a run has written, beside the values that are still there.
+pub struct Written { columns: Vec<u64> }
+
+/// Make what a run has written the values of `t`, which has the same rows as then.
+pub fn Table.keep(mut t: Table, move w: Written) { for c in w.columns { t.columns[c].turn(t.len) } }
+
+/// Run function `f` on every row of `t`, with these arguments for what isn't a row, and keep what it gives. If it fails for a row, `t` stays
+/// as it was.
+pub fn Script.run(mut s: Script, f: u64, mut t: Table, arguments: [Value]) needs { rt.Code } fails { Failed } {
+    let w = s.compute(f, mut t, arguments)?
+    t.keep(move w)
+}
+
+/// `run` without keeping anything yet, for a host that runs `f` on several tables and wants all of it or nothing.
+pub fn Script.compute(mut s: Script, f: u64, mut t: Table, arguments: [Value]) -> Written needs { rt.Code } fails { Failed } {
+    let name = s.functions[f].name.clone()
+    let kinds = s.functions[f].arguments()
+    if kinds.len() != arguments.len() { fail Failed { function: name, row: 0, why: "it takes ${kinds.len()} arguments, not ${arguments.len()}" } }
+    for i in 0..kinds.len() {
+        if !(kinds[i] == arguments[i].kind()) { fail Failed { function: name, row: 0, why: "argument ${i + 1} is of another type" } }
+        if arguments[i] is .Float(x) && !x.is_finite() { fail Failed { function: name, row: 0, why: "argument ${i + 1} isn't finite" } }
+    }
+    let takes: Vec<Vec<u64>> = []
+    let gives: Vec<Vec<u64>> = []
+    try {
+        for x in s.functions[f].takes() { takes.push(s.columns_of(t, x)?) }
+        for x in s.functions[f].gives { gives.push(s.columns_of(t, x)?) }
+    } catch { No { why } => fail Failed { function: name.clone(), row: 0, why: why.clone() } }
+    // Take the kernel out, so that the script can be called beside it.
+    let taken = std.mem.take(mut s.functions[f].kernel)
+    let ran = try s.run_kernel(f, taken, mut t, takes, gives, arguments)
+    s.functions[f].kernel = move taken
+    match move ran {
+        .Err(e) => fail move e
+        .Ok(columns) => Written { columns: move columns }
+    }
+}
+
+/// The columns that were written, beside their values.
+fn Script.run_kernel(mut s: Script, f: u64, kernel: Option<Kernel>, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value]) -> Vec<u64> needs { rt.Code } fails { Failed } {
+    let all: Vec<u64> = []
+    for g in gives { for c in g {
+        t.columns[c].make_room(t.len)
+        all.push(c)
+    } }
+    let .Some(k) = kernel else {
+        s.call_rows(f, mut t, takes, gives, arguments, 0, t.len)?
+        return all
+    }
+    let reads: Vec<u64> = [t.find(r.0, r.1) ?? 0 for r in k.reads]
+    let outs: Vec<u64> = [t.find(o.0, o.1) ?? 0 for o in k.outs]
+    let r = Registers.of(k, arguments)
+    let at: u64 = 0
+    while at < t.len {
+        let m = std.num.min(CHUNK, t.len - at)
+        if chunk(k, mut r, t, reads, at, m) {
+            for i in 0..outs.len() {
+                let from = k.outs[i].3.to_u64() * CHUNK
+                if k.outs[i].2 { copy_ints(r.ints.view_of()[from..from + m], mut t.columns[outs[i]].next_ints, at) } else { copy_floats(r.floats.view_of()[from..from + m], mut t.columns[outs[i]].next_floats, at) }
+            }
+        } else { s.call_rows(f, mut t, takes, gives, arguments, at, at + m)? }
+        at += m
+    }
+    outs
+}
+
+fn Script.call_rows(mut s: Script, f: u64, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value], from: u64, to: u64) needs { rt.Code } fails { Failed } {
+    for row in from..to { s.call_row(f, mut t, takes, gives, arguments, row) catch { No { why } => fail Failed { function: s.functions[f].name.clone(), row, why: why.clone() } } }
+}
+
+/// A table without rows, for these shapes of the script.
+pub fn Script.table(s: Script, shapes: Vec<str>) -> Table {
+    let t = Table {}
+    for name in shapes { for x in s.shapes { if x.name == name { for f in x.fields { t.columns.push(Column { shape: name.clone(), field: f.name.clone(), kind: f.kind, floats: [], ints: [] }) } } } }
+    t
+}
+
+/// What a function that takes no row gives: a table of one row.
+pub fn Script.make(mut s: Script, f: u64, arguments: [Value]) -> Table needs { rt.Code } fails { Failed } {
+    let gives = s.functions[f].gives.clone()
+    if !s.functions[f].takes().is_empty() { fail Failed { function: s.functions[f].name.clone(), row: 0, why: "it takes a row" } }
+    let t = s.table(gives)
+    for c in mut t.columns { c.push(match c.kind { .Float => .Float(0.0), .Int => .Int(0), .Bool => .Bool(false) }) }
+    t.len = 1
+    s.run(f, mut t, arguments)?
+    t
+}

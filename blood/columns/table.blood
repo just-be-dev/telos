@@ -1,0 +1,85 @@
+/// The host's side: rows of records, a column for each field.
+namespace columns
+
+pub struct Column {
+    pub shape: str
+    pub field: str
+    pub kind: Kind
+    /// The values if they are `Float`s, or `Bool`s as 0.0 and 1.0.
+    pub floats: Vec<f64>
+    /// The values if they are `Int`s.
+    pub ints: Vec<i64>
+    /// Where a run writes, before it changes places with the values.
+    next_floats: Vec<f64> = []
+    next_ints: Vec<i64> = []
+}
+
+pub struct Table { pub len: u64 = 0, pub columns: Vec<Column> = [] }
+
+/// `len` rows of `value`.
+pub fn Column.filled(shape: str, field: str, value: Value, len: u64) -> Column {
+    let c = Column { shape: shape.clone(), field: field.clone(), kind: value.kind(), floats: [], ints: [] }
+    match value {
+        .Float(x) => c.floats = Vec.filled(len, x)
+        .Int(n) => c.ints = Vec.filled(len, n)
+        .Bool(b) => c.floats = Vec.filled(len, if b { 1.0 } else { 0.0 })
+    }
+    c
+}
+
+pub fn Column.get(c: Column, row: u64) -> Value { match c.kind { .Float => .Float(c.floats[row]), .Int => .Int(c.ints[row]), .Bool => .Bool(c.floats[row] != 0.0) } }
+
+/// A value of another kind changes nothing.
+pub fn Column.set(mut c: Column, row: u64, v: Value) {
+    match v {
+        .Float(x) if c.kind is .Float => c.floats[row] = x
+        .Int(n) if c.kind is .Int => c.ints[row] = n
+        .Bool(b) if c.kind is .Bool => c.floats[row] = if b { 1.0 } else { 0.0 }
+        _ => {}
+    }
+}
+
+/// Add a value. The host keeps the columns of a table equally long, and its `len` with them.
+pub fn Column.push(mut c: Column, v: Value) { match v { .Float(x) => c.floats.push(x), .Int(n) => c.ints.push(n), .Bool(b) => c.floats.push(if b { 1.0 } else { 0.0 }) } }
+
+/// Take the value of `row` out. The last one takes its place.
+pub fn Column.drop_row(mut c: Column, row: u64) {
+    if c.kind is .Int {
+        c.ints[row] = c.ints[c.ints.len() - 1]
+        c.ints.truncate(c.ints.len() - 1)
+    } else {
+        c.floats[row] = c.floats[c.floats.len() - 1]
+        c.floats.truncate(c.floats.len() - 1)
+    }
+}
+
+/// Room for a run to write `len` rows.
+fn Column.make_room(mut c: Column, len: u64) {
+    if c.kind is .Int { while c.next_ints.len() < len { c.next_ints.push(0) } } else { while c.next_floats.len() < len { c.next_floats.push(0.0) } }
+}
+
+fn Column.turn(mut c: Column, len: u64) {
+    if c.kind is .Int {
+        std.mem.swap(mut c.ints, mut c.next_ints)
+        c.ints.truncate(len)
+    } else {
+        std.mem.swap(mut c.floats, mut c.next_floats)
+        c.floats.truncate(len)
+    }
+}
+
+pub fn Table.find(t: Table, shape: str, field: str) -> Option<u64> { t.columns.find_index({ c => c.field == field && c.shape == shape }) }
+
+pub fn Table.has(t: Table, shape: str) -> bool { t.columns.any({ c => c.shape == shape }) }
+
+/// Add the row `row` of `from`, which has these columns too, in any order.
+pub fn Table.push_from(mut t: Table, from: Table, row: u64) {
+    for c in mut t.columns { if from.find(c.shape, c.field) is .Some(i) { c.push(from.columns[i].get(row)) } }
+    t.len += 1
+}
+
+/// Take a row out. The last one takes its place.
+pub fn Table.drop_row(mut t: Table, row: u64) {
+    for c in mut t.columns { c.drop_row(row) }
+    t.len -= 1
+}

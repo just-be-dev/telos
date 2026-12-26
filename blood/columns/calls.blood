@@ -1,0 +1,103 @@
+/// Calling a function for one row, on the runtime. It decides what is in doubt, and it does what kernels don't cover.
+namespace columns
+
+/// How many calls and turns of loops a row may take: a game has to go on when a rule doesn't end.
+const MOST_STEPS: u64 = 1000000
+
+/// How a shape's columns make its record. The fields of a record are sorted by name, as the runtime has them.
+enum Layout {
+    /// The place of the field in the shape.
+    Leaf(u64)
+    Record(Vec<(u64, Layout)>)
+}
+
+fn layout_of(mut m: rt.Machine, p: ast.Program, name: str) -> Layout {
+    let next: u64 = 0
+    laid_out(mut m, p, record_named(p, name) ?? [], mut next)
+}
+
+fn laid_out(mut m: rt.Machine, p: ast.Program, fs: Vec<ast.FieldType>, mut next: u64) -> Layout {
+    let out: Vec<(str, Layout)> = []
+    for f in fs {
+        if kind_of(f.ty).is_some() {
+            out.push((f.name.name.clone(), .Leaf(next)))
+            next += 1
+        } else { out.push((f.name.name.clone(), laid_out(mut m, p, inner_fields(p, f.ty) ?? [], mut next))) }
+    }
+    out.sort_by({ (a: (str, Layout), b: (str, Layout)) -> Ordering => a.0.cmp(b.0) })
+    let named: Vec<(u64, Layout)> = []
+    for x in move out {
+        let (name, l) = move x
+        named.push((rt.sym(mut m, name), move l))
+    }
+    .Record(move named)
+}
+
+fn word_of(mut m: rt.Machine, v: Value) -> u64 { match v { .Float(x) => rt.float_new(mut m, x), .Int(n) => rt.int_word(mut m, n), .Bool(b) => rt.boolean(b) } }
+
+/// The record of `row`, whose fields are in the columns from `first` on.
+fn record_of(mut m: rt.Machine, l: Layout, t: Table, first: [u64], row: u64) -> u64 {
+    match l {
+        .Leaf(i) => word_of(mut m, t.columns[first[i]].get(row))
+        .Record(fs) => {
+            let r = rt.alloc(mut m, rt.O_RECORD, 1 + 2 * fs.len(), 0)
+            rt.put(mut m, r, 0, 0)
+            for i in 0..fs.len() {
+                rt.put(mut m, r, 1 + 2 * i, rt.raw(fs[i].0))
+                let w = record_of(mut m, fs[i].1, t, first, row)
+                rt.put(mut m, r, 2 + 2 * i, w)
+            }
+            r
+        }
+    }
+}
+
+/// Put the record `w` in `row` of where the columns `to` are written.
+fn keep_record(m: rt.Machine, l: Layout, w: u64, mut t: Table, to: [u64], row: u64) fails { No } {
+    match l {
+        .Leaf(i) => {
+            let c = to[i]
+            match t.columns[c].kind {
+                .Float => t.columns[c].next_floats[row] = rt.float_of(m, w)
+                .Bool => t.columns[c].next_floats[row] = if w == rt.TRUE { 1.0 } else { 0.0 }
+                .Int => {
+                    let .Some(n) = rt.int_i64(m, w) else { fail no("its result has the Int ${rt.show_value(m, w)}, which is past 64 bits") }
+                    t.columns[c].next_ints[row] = n
+                }
+            }
+        }
+        .Record(fs) => for i in 0..fs.len() { keep_record(m, fs[i].1, rt.record_value(m, w, i), mut t, to, row)? }
+    }
+}
+
+/// Call function `f` for `row`. `takes` and `gives` have the columns of each shape in its parameters and its result.
+fn Script.call_row(mut s: Script, f: u64, mut t: Table, takes: Vec<Vec<u64>>, gives: Vec<Vec<u64>>, arguments: [Value], row: u64) needs { rt.Code } fails { No } {
+    rt.reset(mut s.machine)
+    s.machine.args.clear()
+    let shape: u64 = 0
+    let argument: u64 = 0
+    for p in s.functions[f].params {
+        let w = match p.takes {
+            .Row(name) => {
+                let l = s.shape(name) ?? 0
+                shape += 1
+                record_of(mut s.machine, s.layouts[l], t, takes[shape - 1][..], row)
+            }
+            .Argument(_) => {
+                argument += 1
+                word_of(mut s.machine, arguments[argument - 1])
+            }
+        }
+        s.machine.args.push(w)
+    }
+    let name = s.functions[f].name.clone()
+    let started = try { rt.start(mut s.machine, name)?; true } catch { rt.Trap {} => false }
+    let out = if started { rt.run_with(mut s.machine, MOST_STEPS) } else { rt.OUT_FAILED }
+    if out == rt.OUT_PAUSED { fail no("it went on for more than $MOST_STEPS steps") }
+    if out != rt.OUT_DONE { fail no(match embed.defect_of(s.machine) { .Host(d) | .Failed(d) => s.linked.explain(d) }) }
+    let w = s.machine.val
+    for i in 0..gives.len() {
+        let l = s.shape(s.functions[f].gives[i]) ?? 0
+        keep_record(s.machine, s.layouts[l], if gives.len() == 1 { w } else { rt.at(s.machine, w, i) }, mut t, gives[i][..], row)?
+    }
+}
