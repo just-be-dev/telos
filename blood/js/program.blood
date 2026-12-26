@@ -34,6 +34,9 @@ struct Compiler {
     floats: Map<u64, u64>
     sites: Map<u64, u64>
     spans: Vec<core.Span>
+    floats_in: Floats
+    /// Whether what is written is for when a fast path's tests fail.
+    slow: bool
     /// The loops that a `given` body leaves, and whether by `break`.
     left: Set<(u64, bool)>
 }
@@ -65,7 +68,7 @@ fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core
 fn own_parts(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Own fails { core.Diagnostic } {
     let c = Compiler {
         metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: [], out: [], called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
-        defs: Set.new(), shapes: Map.new(), layers: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], left: Set.new()
+        defs: Set.new(), shapes: Map.new(), layers: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], floats_in: floats_of(p.program), slow: false, left: Set.new()
     }
     for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
     rt.settle_params(mut c.names)
@@ -307,7 +310,8 @@ fn compile_function(m: rt.Machine, mut c: Compiler, u: u64, captured: Vec<Local>
         for i in 0..m.code[fun].to_u64() {
             let s = m.code[fun + rt.FN_PARAMS + i].to_u64()
             let v = parameter(mut c, m.syms[s])
-            add_local(mut c, Local { lent: top_level && rt.is_lent(c.names, u, i), ..plain(s, move v, s != m.sym_row) })
+            let float = top_level && c.floats_in.functions.contains("${m.syms[m.code[fun + rt.FN_NAME].to_u64()]}(${m.syms[s]}")
+            add_local(mut c, Local { lent: top_level && rt.is_lent(c.names, u, i), float, ..plain(s, move v, s != m.sym_row) })
         }
         bind_captured(m, mut c, captured, rt.NO_SYM)
         tail(m, mut c, m.code[fun + rt.FN_BODY].to_u64())

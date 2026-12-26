@@ -208,11 +208,16 @@ runtime can tell who still has a resolver.
   is kept for them until something waits.
 - **Deep recursion** moves to the heap after 600 calls, so a program isn't bound by JavaScript's stack.
 - **An `Int`** is a JavaScript number up to 2^53 and a `bigint` past it. Every operation checks which.
+- **A whole expression** has one test in front, for the values that the program's types say it gets. `(v.dx + p.x) * 0.5` is
+  JavaScript arithmetic if the end of it is a finite number. If the test fails, the code that checks every step runs from the
+  start. Types are only a guess for that, because a host can pass something else. A wrong guess is slower and never gives
+  another result.
 - **Lists and records** are updated in place when nothing else can see them, by the same rules as in the runtime.
   `xs = [..xs, x]` adds to the list that's there, so building one in a loop doesn't copy it each time.
 
-The compiler is in `blood/js/`, and works on the same loaded program as the interpreter. `blood/js/runtime.js` is the
-runtime, and [a program carries what it uses of it](#what-a-program-carries).
+The compiler is in `blood/js/`, with the tests in front of expressions in `fast.blood`, and works on the same loaded
+program as the interpreter. `blood/js/runtime.js` is the runtime, and
+[a program carries what it uses of it](#what-a-program-carries).
 
 ## What a program carries
 
@@ -269,8 +274,8 @@ comes on top. The first call is slower than the ones after it, because JavaScrip
 
 `blood/tools/check_js.py` compiles the programs in `blood/golden/expected` that have commands, and compares each
 event with the recording: answers, requests, messages and places. Then it does the same for every operation of the integer
-types at its limits, for every construct on values of every type, right or wrong, and for 400 made-up programs that grow
-lists other parts of the program hold too. A host can pass a value of the wrong type, and a compiled program has to refuse
+types at its limits, for every construct on values of every type, right or wrong, for 400 made-up programs that grow
+lists other parts of the program hold too, and for 300 that calculate, with numbers at the ends of their types. A host can pass a value of the wrong type, and a compiled program has to refuse
 it where the runtime does.
 
 `test/compiled.test.ts` runs the same program both ways through `telos-js`, with promises, Effect and a tracer.

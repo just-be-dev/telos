@@ -363,6 +363,15 @@ fn check_local(mut c: Compiler, l: Local, cap: Cap) {
     }
 }
 
+/// The same for a binding that is called, which is a function.
+fn check_callee(mut c: Compiler, l: Local) {
+    if l.mutable || !unchecked(c, l) { return }
+    let at = root_of(l)
+    line(mut c, "if (!($at instanceof $$Fn) && $$isErr($at)) ${raise(c, at)}")
+    let u = c.units.len() - 1
+    c.units[u].checked.push(l.var_.clone())
+}
+
 /// The value of a binding. Whoever gets it may keep it, unless it is `lent`: the binding can't be edited in place then.
 fn load(l: Local, lent: bool) -> Ex {
     let v: str = if l.boxed { "${l.var_}.v" } else { l.var_.clone() }
@@ -402,6 +411,7 @@ fn lend(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
 
 /// The index or field read `node`.
 fn read(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
+    if fast_read(m, mut c, node, later) is .Some(r) { return r }
     if m.code[node] == rt.N_FIELD {
         let o = lend(m, mut c, arg(m, node, 0), later)
         let of: Vec<Ex> = [o.v.clone()]
@@ -467,11 +477,13 @@ const LIMIT: str = "9007199254740991"
 fn binary(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
     let op = arg(m, node, 0)
     if op <= rt.OP_AND { return logic(m, mut c, node) }
+    if fast_binary(m, mut c, node) is .Some(v) { return v }
     let ids: Vec<u64> = [arg(m, node, 1), arg(m, node, 2)]
     let vs = operands(m, mut c, ids, .Fails)
     sound(m, mut c, ids, mut vs)
     let at = site(m, mut c, node)
     if op == rt.OP_RANGE { return ex("$$range(${texts(vs)}, $at)") }
+    if c.slow { return ex("$$.${slow_name(op)}(${texts(vs)}, $at)") }
     let (first, x) = twice(mut c, vs[0])
     let (second, y) = twice(mut c, vs[1])
     let lead = "$first$second"
@@ -479,16 +491,16 @@ fn binary(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
     if !vs[0].number { tests.push("typeof $x === \"number\"") }
     if !vs[1].number { tests.push("typeof $y === \"number\"") }
     if op == rt.OP_EQ || op == rt.OP_NOT_EQ {
-        let same: str = if op == rt.OP_EQ { "===" } else { "!==" }
+        let same = sign_of(op)
         if vs[0].number || vs[1].number || is_literal(m, arg(m, node, 1)) || is_literal(m, arg(m, node, 2)) { return ex("($lead$x $same $y)") }
-        return ex("(${lead}typeof $x !== \"object\" ? $x $same $y : $$.${if op == rt.OP_EQ { "eq" } else { "ne" }}($x, $y, $at))")
+        return ex("(${lead}typeof $x !== \"object\" ? $x $same $y : $$.${slow_name(op)}($x, $y, $at))")
     }
     if op >= rt.OP_LT && op <= rt.OP_GT_EQ {
-        let (sign, slow): (str, str) = if op == rt.OP_LT { ("<", "lt") } else if op == rt.OP_LT_EQ { ("<=", "le") } else if op == rt.OP_GT { (">", "gt") } else { (">=", "ge") }
+        let (sign, slow) = (sign_of(op), slow_name(op))
         if tests.is_empty() { return ex("($lead$x $sign $y)") }
         return ex("($lead${std.text.join(tests, " && ")} ? $x $sign $y : $$.$slow($x, $y, $at))")
     }
-    let slow: str = match op { rt.OP_ADD => "add", rt.OP_SUB => "sub", rt.OP_MUL => "mul", rt.OP_DIV => "div", _ => "rem" }
+    let slow = slow_name(op)
     let step = small_const(m, arg(m, node, 2))
     if op == rt.OP_DIV || op == rt.OP_REM {
         // A quotient of exact integers is exact once it is cut off.
@@ -498,18 +510,30 @@ fn binary(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
         return ex("($lead${std.text.join(tests, " && ")} ? $fast : $$.$slow($x, $y, $at))")
     }
     let t = temp(mut c)
-    let sign: str = if op == rt.OP_ADD { "+" } else if op == rt.OP_SUB { "-" } else { "*" }
-    let sum = "($t = $x $sign $y)"
-    // Which of the two ends the result can pass.
-    let up = true
-    let down = true
-    if step is .Some(n) && op != rt.OP_MUL {
-        up = (n >= 0) == (op == rt.OP_ADD)
-        down = !up
-    }
+    let sum = "($t = $x ${sign_of(op)} $y)"
+    let (up, down) = ends_of(op, step)
     tests.push(if up { "$sum <= $LIMIT" } else { "$sum >= -$LIMIT" })
     if up && down { tests.push("$t >= -$LIMIT") }
     ex("($lead${std.text.join(tests, " && ")} ? $t : $$.$slow($x, $y, $at))")
+}
+
+/// The operator in JavaScript.
+fn sign_of(op: u64) -> str {
+    match op { rt.OP_EQ => "===", rt.OP_NOT_EQ => "!==", rt.OP_LT => "<", rt.OP_LT_EQ => "<=", rt.OP_GT => ">", rt.OP_GT_EQ => ">=", rt.OP_ADD => "+", rt.OP_SUB => "-", _ => "*" }
+}
+
+/// The function of the runtime that does it for any values.
+fn slow_name(op: u64) -> str {
+    match op { rt.OP_EQ => "eq", rt.OP_NOT_EQ => "ne", rt.OP_LT => "lt", rt.OP_LT_EQ => "le", rt.OP_GT => "gt", rt.OP_GT_EQ => "ge", rt.OP_ADD => "add", rt.OP_SUB => "sub", rt.OP_MUL => "mul", rt.OP_DIV => "div", _ => "rem" }
+}
+
+/// Which of the two ends of the exact numbers `op` can pass, upwards and downwards, if `step` is what is on its right.
+fn ends_of(op: u64, step: Option<i64>) -> (bool, bool) {
+    if step is .Some(n) && op != rt.OP_MUL {
+        let up = (n >= 0) == (op == rt.OP_ADD)
+        return (up, !up)
+    }
+    (true, true)
 }
 
 /// The small number that `node` is.
@@ -809,6 +833,7 @@ fn call(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
 }
 
 fn callee_and_arguments(m: rt.Machine, mut c: Compiler, node: u64, f: u64, ids: Vec<u64>) -> (Ex, Vec<Ex>) {
+    if f == rt.HOLE && held_local(m, c, arg(m, node, 0)) is .Some(l) { check_callee(mut c, l) }
     let callee = if f != rt.HOLE { word(m, mut c, f) } else { value(m, mut c, arg(m, node, 0), .Fails) }
     if f != rt.HOLE && rt.is_error(m, f) { line(mut c, raise(c, callee.text)) }
     if f == rt.HOLE { callee = held(mut c, move callee) }
@@ -1047,16 +1072,26 @@ fn statement(m: rt.Machine, mut c: Compiler, s: u64) {
                         line(mut c, "$v$$t = 0;")
                     }
                 }
-                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: rt.may_err(m, e), spoiled: c.names.spoiled.contains(s), known: rt.HOLE })
+                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: rt.may_err(m, e), spoiled: c.names.spoiled.contains(s), float: seems_float(m, c, e), known: rt.HOLE })
             }
         }
         rt.S_EXPR => into(m, mut c, e, "")
         rt.S_PATTERN => {
-            let v = value(m, mut c, e, .Fails)
+            // A test that no `error` passes comes first, and the check that it is none only if that fails.
+            let late: Option<Local> = .None
+            if refuses_errors(m, arg(m, s, 1)) && held_local(m, c, e) is .Some(l) && unchecked(c, l) && !l.placed { late = .Some(l) }
+            let v = if late is .Some(l) { load(l, false) } else { value(m, mut c, e, .Fails) }
             v = held(mut c, move v)
             let binds: Vec<Bind> = []
             let holds = pattern_test(m, mut c, arg(m, s, 1), v.text, mut binds)
-            if holds != "" { line(mut c, "if (!($holds)) throw $$noMatch(${v.text}, \"let\", ${site(m, mut c, s)});") }
+            let missed = "throw $$noMatch(${v.text}, \"let\", ${site(m, mut c, s)});"
+            if late is .Some(l) {
+                open_block(mut c)
+                check_local(mut c, l, .Fails)
+                line(mut c, move missed)
+                let items = close_block(mut c)
+                branch(mut c, "!($holds)", items, [])
+            } else if holds != "" { line(mut c, "if (!($holds)) $missed") }
             bind_all(m, mut c, binds)
         }
         rt.S_ASSIGN => if target(m, mut c, s) is .Some(l) {

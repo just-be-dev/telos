@@ -1,0 +1,302 @@
+/// Fast paths. Most values are what the program's own types say, so the compiler writes the case that they are first:
+/// one test for a whole expression, in place of one for each operand and each step. If that test fails, the code that
+/// asks about everything runs instead, from the start.
+///
+/// The types are a guess here and never trusted. A host can pass a value that is something else, so the test of a fast
+/// path must fail for every such value. A wrong guess costs time and changes nothing.
+namespace js
+
+/// What the declarations say is a `Float`.
+struct Floats {
+    /// The fields of the constructors: `Position.0`.
+    ctors: Set<str>
+    /// The fields of records, by name.
+    fields: Set<str>
+    /// The parameters of the functions, `scale(by`, and the functions that give one, `scale`.
+    functions: Set<str>
+}
+
+fn is_float_type(t: ast.Type) -> bool { t.kind is .Name { name, args } && name.name == "Float" && args.is_empty() }
+
+fn floats_of(p: ast.Program) -> Floats {
+    let out = Floats { ctors: Set.new(), fields: Set.new(), functions: Set.new() }
+    // A name that is something else in another record is no hint.
+    let others: Set<str> = Set.new()
+    for d in p.decls {
+        match d {
+            .Type(t) => match t.body {
+                .Alias(body) => if body.kind is .Record { fields, .. } { for f in fields { if is_float_type(f.ty) { let _ = out.fields.insert(f.name.name.clone()) } else { let _ = others.insert(f.name.name.clone()) } } }
+                .Union(alts) => for a in alts { if a is .Ctor { name, fields, .. } { for i in 0..fields.len() { if is_float_type(fields[i].ty) { let _ = out.ctors.insert("${t.name.name}.${name.name}.$i") } } } }
+            }
+            .Fn(f) => {
+                for x in f.params { if x.ty is .Some(t) && is_float_type(t) { let _ = out.functions.insert("${f.name.name}(${x.name.name}") } }
+                if f.ret is .Some(t) && is_float_type(t) { let _ = out.functions.insert(f.name.name.clone()) }
+            }
+            _ => {}
+        }
+    }
+    for name in others.items_view() { let _ = out.fields.remove(name) }
+    out
+}
+
+/// Whether field `i` of constructor `k` is a `Float`.
+fn float_field(m: rt.Machine, c: Compiler, k: u64, i: u64) -> bool {
+    let d = m.ctors[k]
+    d.family >= rt.FAM_NAMED && c.floats_in.ctors.contains("${m.syms[(d.family - rt.FAM_NAMED).to_u64()]}.${m.syms[d.tag.to_u64()]}.$i")
+}
+
+fn is_float_word(w: u64) -> bool { w != rt.HOLE && !rt.is_int(w) && !rt.is_str(w) && w & 7 != rt.TAG_IMM }
+
+/// Whether `node` looks like a `Float`.
+fn seems_float(m: rt.Machine, c: Compiler, node: u64) -> bool {
+    match m.code[node] {
+        rt.N_CONST => is_float_word(m.consts[arg(m, node, 0)])
+        rt.N_VAR => find(c, arg(m, node, 0)) is .Some(l) && (l.float || is_float_word(l.known))
+        rt.N_FIELD => c.floats_in.fields.contains(m.syms[arg(m, node, 1)])
+        rt.N_NEGATE => seems_float(m, c, arg(m, node, 0))
+        rt.N_BINARY => {
+            let op = arg(m, node, 0)
+            (op == rt.OP_ADD || op == rt.OP_SUB || op == rt.OP_MUL || op == rt.OP_DIV) && (seems_float(m, c, arg(m, node, 1)) || seems_float(m, c, arg(m, node, 2)))
+        }
+        rt.N_IF => seems_float(m, c, arg(m, node, 1)) || arg(m, node, 2) != 0 && seems_float(m, c, arg(m, node, 2))
+        rt.N_BLOCK => {
+            let n = arg(m, node, 0)
+            n > 0 && m.code[arg(m, node, n)] == rt.S_EXPR && seems_float(m, c, arg(m, arg(m, node, n), 0))
+        }
+        rt.N_CALL => {
+            let f = known(m, c, arg(m, node, 0))
+            if f == rt.HOLE || !rt.is_imm(f, rt.IMM_FN) { return false }
+            let name = m.code[rt.fun_of(m, f >> 8) + rt.FN_NAME].to_u64()
+            name != rt.NO_SYM && c.floats_in.functions.contains(m.syms[name])
+        }
+        _ => false
+    }
+}
+
+/// A fast path being made.
+struct Fast {
+    /// What must hold, in order. A later one can use the variables that an earlier one sets.
+    tests: Vec<str>
+    /// The bindings it reads whose `error` check isn't written yet. The tests fail for an `error`.
+    pending: Vec<Local>
+    /// Whether it reads out of something, which has a check of its own in the plain code too.
+    reads: bool
+}
+
+fn Fast.new() -> Fast { Fast { tests: [], pending: [], reads: false } }
+
+fn Fast.need(mut q: Fast, move text: str) { if !q.tests.contains(text) { q.tests.push(move text) } }
+
+fn Fast.holds(q: Fast) -> str { if q.tests.is_empty() { "true" } else { std.text.join(q.tests, " && ") } }
+
+fn unchecked(c: Compiler, l: Local) -> bool { l.may_err && !top(c).checked.contains(l.var_) }
+
+/// The binding that `node` reads, if it has a variable.
+fn held_local(m: rt.Machine, c: Compiler, node: u64) -> Option<Local> {
+    if m.code[node] == rt.N_VAR && find(c, arg(m, node, 0)) is .Some(l) && l.known == rt.HOLE { .Some(l) } else { .None }
+}
+
+/// The value of that binding, only looked at.
+fn look(c: Compiler, mut q: Fast, l: Local) -> str {
+    if unchecked(c, l) && !q.pending.any({ p => p.var_ == l.var_ }) { q.pending.push(l.clone()) }
+    root_of(l)
+}
+
+/// What `node` is read from: a binding, or a part of one. `undefined` if it isn't there.
+fn fast_object(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
+    if held_local(m, c, node) is .Some(l) { return .Some(look(c, mut q, l)) }
+    if m.code[node] != rt.N_FIELD && m.code[node] != rt.N_INDEX { return .None }
+    fast_part(m, mut c, mut q, node)
+}
+
+/// The field or index read `node`.
+fn fast_part(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
+    let object = arg(m, node, 0)
+    let .Some(of) = fast_object(m, mut c, mut q, object) else { return .None }
+    q.reads = true
+    let safe: str = if m.code[object] == rt.N_VAR { "" } else { "?" }
+    if m.code[node] == rt.N_FIELD {
+        if may_perform(m, arg(m, node, 1)) { return .None }
+        let name = property(m.syms[arg(m, node, 1)])
+        return .Some("$of${if safe != "" && !name.starts_with(".") { "?." } else { safe }}$name")
+    }
+    let .Some(at) = fast_int(m, mut c, mut q, arg(m, node, 1)) else { return .None }
+    .Some("$of$safe.a?.[$at]")
+}
+
+/// `node` as an Int that is a number.
+fn fast_int(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
+    if small_const(m, node) is .Some(n) { return .Some(if n < 0 { "($n)" } else { "$n" }) }
+    if held_local(m, c, node) is .Some(l) {
+        let x = look(c, mut q, l)
+        q.need("typeof $x === \"number\"")
+        return .Some(x)
+    }
+    if m.code[node] == rt.N_FIELD || m.code[node] == rt.N_INDEX {
+        let .Some(part) = fast_part(m, mut c, mut q, node) else { return .None }
+        let t = temp(mut c)
+        q.need("typeof ($t = $part) === \"number\"")
+        return .Some(t)
+    }
+    if m.code[node] != rt.N_BINARY || !is_step(arg(m, node, 0)) { return .None }
+    let op = arg(m, node, 0)
+    let .Some(x) = fast_int(m, mut c, mut q, arg(m, node, 1)) else { return .None }
+    let .Some(y) = fast_int(m, mut c, mut q, arg(m, node, 2)) else { return .None }
+    let step = small_const(m, arg(m, node, 2))
+    if op == rt.OP_DIV || op == rt.OP_REM {
+        if step is .Some(n) { if n == 0 { return .None } } else { q.need("$y !== 0") }
+        return .Some(if op == rt.OP_DIV { "Math.trunc($x / $y)" } else { "($x % $y)" })
+    }
+    let t = temp(mut c)
+    let (up, down) = ends_of(op, step)
+    let sum = "($t = $x ${sign_of(op)} $y)"
+    q.need(if up { "$sum <= $LIMIT" } else { "$sum >= -$LIMIT" })
+    if up && down { q.need("$t >= -$LIMIT") }
+    .Some(t)
+}
+
+/// `node`, a Float, as the number in it. If a step of it isn't finite, neither is the end, and what is no Float
+/// gives NaN.
+fn fast_float(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
+    let w = known(m, c, node)
+    if m.code[node] == rt.N_CONST || is_float_word(w) {
+        if !is_float_word(w) { return .None }
+        let x = rt.float_of(m, w)
+        if x.is_nan() || x.is_infinite() { return .None }
+        return .Some(if x < 0.0 || x.to_bits() >> 63 == 1 { "(${rt.show_float(x)})" } else { rt.show_float(x) })
+    }
+    if held_local(m, c, node) is .Some(l) { return .Some("${look(c, mut q, l)}.v") }
+    match m.code[node] {
+        rt.N_FIELD | rt.N_INDEX => {
+            let .Some(part) = fast_part(m, mut c, mut q, node) else { return .None }
+            .Some("$part?.v")
+        }
+        rt.N_NEGATE => {
+            let .Some(x) = fast_float(m, mut c, mut q, arg(m, node, 0)) else { return .None }
+            .Some("(-$x)")
+        }
+        rt.N_BINARY => {
+            let op = arg(m, node, 0)
+            if !is_step(op) || op == rt.OP_REM { return .None }
+            let .Some(x) = fast_float(m, mut c, mut q, arg(m, node, 1)) else { return .None }
+            let .Some(y) = fast_float(m, mut c, mut q, arg(m, node, 2)) else { return .None }
+            if op == rt.OP_DIV {
+                // Something divided by what isn't finite can be.
+                let t = temp(mut c)
+                q.need("($t = $y) !== 0")
+                q.need("$t - $t === 0")
+                y = t
+            }
+            .Some("($x ${if op == rt.OP_DIV { "/" } else { sign_of(op) }} $y)")
+        }
+        _ => .None
+    }
+}
+
+/// Whether the operator `op` gives a number.
+fn is_step(op: u64) -> bool { op == rt.OP_ADD || op == rt.OP_SUB || op == rt.OP_MUL || op == rt.OP_DIV || op == rt.OP_REM }
+
+fn is_compare(op: u64) -> bool { op == rt.OP_EQ || op == rt.OP_NOT_EQ || op >= rt.OP_LT && op <= rt.OP_GT_EQ }
+
+/// The operator `node` with a fast path, if there is something to win.
+fn fast_binary(m: rt.Machine, mut c: Compiler, node: u64) -> Option<Ex> {
+    let op = arg(m, node, 0)
+    if c.slow || !is_step(op) && !is_compare(op) { return .None }
+    let (a, b) = (arg(m, node, 1), arg(m, node, 2))
+    let float = op != rt.OP_REM && (seems_float(m, c, a) || seems_float(m, c, b))
+    let from = top(c).temps
+    let r = temp(mut c)
+    let q = Fast.new()
+    let out: Option<str> = if float { floats(m, mut c, mut q, node) } else { ints(m, mut c, mut q, node) }
+    // Between Ints the plain code has as much to do, but for the checks.
+    if out.is_none() || !float && q.pending.is_empty() && !q.reads {
+        free_to(mut c, from)
+        return .None
+    }
+    let k = begin_slow(mut c)
+    let v = binary(m, mut c, node)
+    line(mut c, "$r = ${v.text};")
+    end_slow(mut c, k, q, [Item { text: "$r = ${out ?? ""};", last: 0 }])
+    .Some(name_ex(move r))
+}
+
+fn ints(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
+    let op = arg(m, node, 0)
+    if is_step(op) { return fast_int(m, mut c, mut q, node) }
+    let (a, b) = (arg(m, node, 1), arg(m, node, 2))
+    // What is equal can be anything, unless one of them says that it's an Int.
+    if (op == rt.OP_EQ || op == rt.OP_NOT_EQ) && small_const(m, a).is_none() && small_const(m, b).is_none() { return .None }
+    let .Some(x) = fast_int(m, mut c, mut q, a) else { return .None }
+    let .Some(y) = fast_int(m, mut c, mut q, b) else { return .None }
+    .Some("$x ${sign_of(op)} $y")
+}
+
+/// The same between Floats.
+fn floats(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
+    let op = arg(m, node, 0)
+    if is_step(op) {
+        let .Some(v) = fast_float(m, mut c, mut q, node) else { return .None }
+        let t = temp(mut c)
+        q.need("($t = $v) - $t === 0")
+        return .Some("new $$Float($t)")
+    }
+    let sides: Vec<str> = []
+    for side in [arg(m, node, 1), arg(m, node, 2)] {
+        let .Some(v) = fast_float(m, mut c, mut q, side) else { return .None }
+        if m.code[side] == rt.N_CONST { sides.push(move v) } else {
+            let t = temp(mut c)
+            q.need("($t = $v) - $t === 0")
+            sides.push(move t)
+        }
+    }
+    .Some("${sides[0]} ${sign_of(op)} ${sides[1]}")
+}
+
+/// Start the code for when the fast path's tests fail.
+fn begin_slow(mut c: Compiler) -> Mark {
+    open_block(mut c)
+    c.slow = true
+    mark(c)
+}
+
+/// Write `if (tests) { fast } else { slow }`, with the statements since `k` as the slow way. What the fast path looked at
+/// is checked on both.
+fn end_slow(mut c: Compiler, k: Mark, q: Fast, fast: Vec<Item>) {
+    c.slow = false
+    restore(mut c, k)
+    let slow = close_block(mut c)
+    if fast.is_empty() { branch(mut c, "!(${q.holds()})", slow, []) } else { branch(mut c, q.holds(), fast, slow) }
+    let u = c.units.len() - 1
+    for l in q.pending { if !l.mutable { c.units[u].checked.push(l.var_.clone()) } }
+}
+
+/// The read `node` from a binding, without a check of its own that the binding or the index is no `error`. `later`: as
+/// in `read`.
+fn fast_read(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Option<Read> {
+    if c.slow { return .None }
+    let .Some(l) = held_local(m, c, arg(m, node, 0)) else { return .None }
+    if l.placed && !rt.stays(m, l.boxed, later) { return .None }
+    let from = top(c).temps
+    let t = temp(mut c)
+    let q = Fast.new()
+    let part = fast_part(m, mut c, mut q, node)
+    if part.is_none() || q.pending.is_empty() {
+        free_to(mut c, from)
+        return .None
+    }
+    q.need("($t = ${part ?? ""}) !== undefined")
+    let k = begin_slow(mut c)
+    let r = read(m, mut c, node, later)
+    line(mut c, "$t = ${r.v.text};")
+    end_slow(mut c, k, q, [])
+    .Some(Read { v: name_ex(move t), ends: r.ends })
+}
+
+/// Whether the test for pattern `p` fails for every `error`.
+fn refuses_errors(m: rt.Machine, p: u64) -> bool {
+    match m.code[p] {
+        rt.P_CTOR => m.ctors[m.code[p + 1].to_u64()].family != rt.FAM_ERROR
+        rt.P_TUPLE | rt.P_LIST | rt.P_RECORD => true
+        _ => false
+    }
+}

@@ -74,6 +74,19 @@ test "a list that a program adds to grows in place, also in a loop" {
     assert out.contains("xs.a.push(i, 1);")
 }
 
+test "an expression has one test, and all the others are only behind it" {
+    let ints = written("fn main(a: Int, b: Int) { a * b + 1 }\n", Options {})
+    assert ints.contains("if (typeof a === \"number\" && typeof b === \"number\" && ($$2 = a * b) <= 9007199254740991 && $$2 >= -9007199254740991 && ($$3 = $$2 + 1) <= 9007199254740991) {\n$$1 = $$3;\n} else {\nif (typeof a === \"object\"")
+    // The checks of the plain code are there once, in the other branch.
+    assert ints.split("$$isErr(").len() == 3 && ints.contains("$$.add($$.mul(a, b, ")
+    // A Float by its type, by a constructor's or by what it's next to: only the end has to be finite.
+    for text in ["fn main(a: Float, b: Float) { a * b - a }\n", "type P = P(Float, Float)\nfn main(p: P) {\n    let P(a, b) = p\n    a * b - a\n}\n", "fn main(a, b) {\n    let c = a < 0.5\n    a * b - 0.5 * a\n}\n"] {
+        assert written(text, Options {}).contains(" * b.v) - ") && written(text, Options {}).contains(" === 0) {\n")
+    }
+    // What it's divided by has a test too: a number divided by infinity is finite.
+    assert written("fn main(a: Float, b: Float) { a / (b * b) }\n", Options {}).contains("($$2 = (b.v * b.v)) !== 0 && $$2 - $$2 === 0")
+}
+
 test "an operation's functions have names of their own" {
     let text = "effect Ask =\n    | It -> Int\neffect Clock =\n    | Time -> Int\n    | Timer -> Int\nimpl Asked for Clock {\n    Time => Ask.It + 1\n    Timer => Ask.It * 2\n}\nfn main() requires Ask { ({ Clock.Time + Clock.Timer }) given Asked }\n"
     let out = written(text, Options {})
