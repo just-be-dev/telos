@@ -51,8 +51,7 @@ pub fn value(args: [str], mut i: u64, a: str, needs: str) -> str fails { Stop } 
 /// The error `e` of standard input or output, which ends any command.
 pub fn broken(e: std.sys.IoError) -> Stop { Stop { text: "telos: ${telos.load.io_reason(e)}\n", status: IO } }
 
-/// Whether `e` says that the descriptor is closed. It then takes everything and holds nothing, as in
-/// Rust, whose runtime opens /dev/null in its place.
+/// Whether `e` says that the descriptor is closed. It then takes everything and holds nothing.
 pub fn is_closed(e: std.sys.IoError) -> bool { e.kind is .Other { code } && code == std.os.EBADF }
 
 /// Write to standard output.

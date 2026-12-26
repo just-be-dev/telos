@@ -1,5 +1,4 @@
-/// Reading a script and its module graph from the file system (port of telos-cli/src/input.rs and
-/// modules.rs).
+/// Reading a script and its module graph from the file system.
 ///
 /// The entry `app/main.telos` is the module `main` and `import counters/local` names
 /// `app/counters/local.telos`, whatever module writes it: a logical path is relative to the root, so
@@ -29,7 +28,7 @@ pub enum Graph {
     Rejected(modules.Rejected)
 }
 
-/// The reason as Rust's `io::Error` prints it. std reports EPERM and EACCES as one kind.
+/// The reason, with the system's number for it. std reports EPERM and EACCES as one kind.
 pub fn io_reason(e: std.sys.IoError) -> str {
     let code: i32 = match e.kind {
         .NotFound => 2
@@ -127,19 +126,19 @@ fn load_graph(entry: str, paths: FileHost, mut files: watch.Files) -> modules.Li
     graph.link()?
 }
 
-/// `Path::parent`, with `.` for the working directory (a script named without a directory).
+/// The folder that `file` is in, `.` for the working directory (a script named without a directory).
 fn parent(file: str) -> str {
     let n = file.len()
     while n > 0 && file.byte(n - 1) != '/' { n -= 1 }
     if n == 0 { return "." }
-    // The separator, and what Rust drops before it: more separators and `.` components.
+    // The separator, and what means nothing before it: more separators and `.` components.
     while n > 1 {
         if file.byte(n - 1) == '/' { n -= 1 } else if n > 1 && file.byte(n - 1) == '.' && file.byte(n - 2) == '/' { n -= 1 } else { break }
     }
     file[..n].clone()
 }
 
-/// `Path::file_stem`: the last component without its extension.
+/// The last component without its extension.
 fn stem(file: str) -> str {
     let start = file.len()
     while start > 0 && file.byte(start - 1) != '/' { start -= 1 }

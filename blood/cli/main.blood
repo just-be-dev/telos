@@ -1,4 +1,4 @@
-/// `telos`, the native command (port of crates/telos-cli): `telos help` prints the interface (cli/usage.blood). Each
+/// `telos`, the native command: `telos help` prints the interface (cli/usage.blood). Each
 /// command is `telos.NAME.command`, which takes the arguments after its name and gives the exit status, or fails with
 /// what to print and the status. `run` is `telos.exec`: `telos.run` is the protocol runner of cli/run.blood.
 namespace telos
@@ -41,7 +41,7 @@ fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
-    // A closed pipe is a failed write with a message and a status, as in Rust, instead of the end of the process.
+    // A closed pipe is a failed write with a message and a status, instead of the end of the process.
     let guard = std.sys.ignore_sigpipe_scoped()?
     let status = provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { run(std.os.args_bytes()) } }
     std.sys.SigpipeGuard.restore(move guard)

@@ -1,10 +1,9 @@
 /// `telos compile [--standalone] [--no-cache] [--out PATH] FILE`: load a program through the checker and write its checked
-/// artifact (port of crates/telos-cli/src/compile.rs and telos's `Compiled`), or with `--standalone` one
-/// executable file that runs it (cli/bundle.blood).
+/// artifact, or with `--standalone` one executable file that runs it (cli/bundle.blood).
 namespace telos.compile
 
-/// The checked program of `c` once the runtime `m` loads it (Rust: `Program::from_parsed`). Only a
-/// verified report (warnings allowed) is admitted. All of it has been loaded, and what comes back is what its entries use.
+/// The checked program of `c` once the runtime `m` loads it. Only a verified report
+/// (warnings allowed) is admitted. All of it has been loaded, and what comes back is what its entries use.
 pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fails { telos.front.Stop } {
     let name = c.name.clone()
     if c.report.status != check.Status.Verified {
