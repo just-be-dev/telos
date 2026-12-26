@@ -719,6 +719,7 @@ fn Seeker.ty(mut s: Seeker, t: ast.Type) {
             s.requirements(reqs)
         }
         .Spread(name) => s.ident(name)
+        .Generic { of, .. } => s.ty(of.view())
         .Full { payload, .. } => s.ty(payload.view())
     }
 }

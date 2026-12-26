@@ -1,0 +1,334 @@
+// The machines of test/lang/machines.telos, written with the library, and the same expectations.
+import std/test {Suite, expect, expect_equal, suite, test}
+import machine {Machine, or_stay}
+
+// --- committed transitions
+
+error Refused
+
+effect Steps =
+    | Step(ok: Bool) -> Result<Int, Refused>
+
+fn stepping<A>(n: Int, request: Effect<Steps, A>) -> (Int, A) {
+    match request {
+        Steps.Step(true) => (n + 1, Ok(n + 1))
+        Steps.Step(false) => (n, Err(Refused))
+    }
+}
+
+// --- setup, and a setting
+
+effect Counter =
+    | Next -> Int
+
+impl CountingFrom(first: Int) for Counter {
+    mut current = first
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+// `machine OffsetMeter(offset: Int)`: its settings are arguments, and its setup is what comes before.
+fn offset_meter(offset: Int) requires Counter {
+    let base = Counter.Next
+    Machine<Meter>(base + offset, metering)
+}
+
+fn metering<A>(n: Int, request: Effect<Meter, A>) -> (Int, A) {
+    match request {
+        Meter.Add(k) => (n + k, ())
+        Meter.Read => (n, n)
+    }
+}
+
+fn live_reference() {
+    {
+        Meter.Add(5)
+        let shared = Meter.Read given m
+        Meter.Add(1) given m
+        (shared, Meter.Read, Counter.Next)
+    } given offset_meter(100) as m
+}
+
+fn setup_per_installation() {
+    let a = Meter.Read given offset_meter(0)
+    let b = Meter.Read given offset_meter(0)
+    let c = Counter.Next given offset_meter(0)
+    (a, b, c)
+}
+
+// --- a toggle
+
+effect Toggle =
+    | Flip
+    | Peek -> Bool
+
+type Switch = Off | On
+
+fn toggle<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (On, ())
+        (On, Toggle.Flip) => (Off, ())
+        (Off, Toggle.Peek) => (Off, false)
+        (On, Toggle.Peek) => (On, true)
+    }
+}
+
+fn flips() {
+    {
+        let before = Toggle.Peek
+        Toggle.Flip
+        let after = Toggle.Peek
+        Toggle.Flip
+        (before, after, Toggle.Peek)
+    } given Machine<Toggle>(Off, toggle)
+}
+
+// --- the turn flow of spec 6.5.1
+
+error IllegalMove(reason: String)
+error GameOver
+error InProgress
+
+effect Board =
+    | Apply(from: Int, to: Int) -> Bool
+    | Moves -> Int
+
+impl FixedBoard for Board {
+    mut moves = 0
+
+    Apply(from, to) => {
+        moves = moves + 1
+        to - from == 2
+    }
+    Moves => moves
+}
+
+effect Game =
+    | Move(from: Int, to: Int) -> Result<Unit, IllegalMove | GameOver>
+    | Resign -> Unit
+    | Winner -> Result<String, InProgress>
+
+type Turn =
+    | Choosing(player: String)
+    | Jumping(player: String, piece: Int)
+    | Over(winner: String)
+
+fn opponent(player: String) -> String {
+    player == "black" ? "white" ?? "black"
+}
+
+fn check_move(piece: Int, from: Int, to: Int) -> Result<Unit, IllegalMove> {
+    from == to ? IllegalMove("no move")
+    piece != -1 && piece != from ? IllegalMove("continue the jump")
+    ()
+}
+
+fn moved(player: String, from: Int, to: Int) -> Turn requires Board {
+    Board.Apply(from, to) ? Jumping(player, to) ?? Choosing(opponent(player))
+}
+
+fn game<A>(state: Turn, request: Effect<Game, A>) -> (Turn, A) requires Board {
+    match (state, request) {
+        (Choosing(player), Game.Move(from, to)) => or_stay(state) {
+            check_move(-1, from, to)!
+            (moved(player, from, to), ())
+        }
+        (Jumping(player, piece), Game.Move(from, to)) => or_stay(state) {
+            check_move(piece, from, to)!
+            (moved(player, from, to), ())
+        }
+        (Over(_), Game.Move(_, _)) => (state, Err(GameOver))
+        (Choosing(player) | Jumping(player, _), Game.Resign) => (Over(opponent(player)), ())
+        (Over(_), Game.Resign) => (state, ())
+        (Over(winner), Game.Winner) => (state, Ok(winner))
+        (Choosing(_) | Jumping(_, _), Game.Winner) => (state, Err(InProgress))
+    }
+}
+
+fn illegal_first_move() {
+    {
+        let illegal = Game.Move(4, 4)
+        let before = Game.Winner
+        Game.Resign
+        (illegal, before, Game.Winner, Game.Move(1, 2), Board.Moves)
+    } given { Machine<Game>(Choosing("black"), game), FixedBoard }
+}
+
+fn continued_jump() {
+    {
+        let jump = Game.Move(1, 3)
+        let elsewhere = Game.Move(5, 7)
+        let again = Game.Move(3, 5)
+        let step = Game.Move(5, 6)
+        Game.Resign
+        (jump, elsewhere, again, step, Game.Winner, Board.Moves)
+    } given { Machine<Game>(Choosing("black"), game), FixedBoard }
+}
+
+// --- answers with more than one layer
+
+error A
+
+effect Layers =
+    | Whole -> Result<Int?, A>
+    | Nested -> Int??
+    | Turned -> Result<Int, A>?
+
+fn layers<B>(n: Int, request: Effect<Layers, B>) -> (Int, B) {
+    match request {
+        Layers.Whole => (n + 1, Ok(Some(n)))
+        Layers.Nested => (n + 1, Some(Some(n)))
+        Layers.Turned => (n + 1, Some(Ok(n)))
+    }
+}
+
+// --- requests between instances
+
+effect Echo =
+    | Ask(target: Echo) -> Int
+    | Value -> Int
+
+fn echo<A>(n: Int, request: Effect<Echo, A>) -> (Int, A) {
+    match request {
+        Echo.Ask(target) => (n, target.Value)
+        Echo.Value => (n, n)
+    }
+}
+
+fn echoing(value: Int) {
+    Machine<Echo>(value, echo)
+}
+
+fn other() {
+    (Echo.Ask(outer) given echoing(2)) given echoing(1) as outer
+}
+
+// --- one state for several operations: a nested match says it once
+
+effect Tally =
+    | Add(n: Int) -> Int
+    | Peek -> (Int, Int)
+    | Reset
+
+type Count = Empty | Counting(total: Int, steps: Int)
+
+fn tally<A>(state: Count, request: Effect<Tally, A>) -> (Count, A) {
+    match state {
+        Empty => match request {
+            Tally.Add(n) => (Counting(n, 1), n)
+            Tally.Peek => (state, (0, 0))
+            Tally.Reset => (state, ())
+        }
+        Counting(total, steps) => match request {
+            Tally.Add(n) => (Counting(total + n, steps + 1), total + n)
+            Tally.Peek => (state, (total, steps))
+            Tally.Reset => (Empty, ())
+        }
+    }
+}
+
+fn tallies() {
+    {
+        let before = Tally.Peek
+        Tally.Add(2)
+        Tally.Add(5)
+        let mid = Tally.Peek
+        Tally.Reset
+        (before, mid, Tally.Peek)
+    } given Machine<Tally>(Empty, tally)
+}
+
+// --- two machines for one effect
+
+effect Light =
+    | Press -> Int
+    | Look -> Int
+
+type Lamp = Dark | Lit(level: Int)
+
+fn lamp<A>(state: Lamp, request: Effect<Light, A>) -> (Lamp, A) {
+    match (state, request) {
+        (Dark, Light.Press) => (Lit(9), 9)
+        (Lit(_), Light.Press) => (Dark, 0)
+        (Dark, Light.Look) => (Dark, 0)
+        (Lit(level), Light.Look) => (state, level)
+    }
+}
+
+// Every press is a step brighter, up to `most`, and then off.
+fn dimmer(most: Int) {
+    Machine<Light>(0, fn(level, request) {
+        match request {
+            Light.Press => {
+                let next = (level + 1) % (most + 1)
+                (next, next)
+            }
+            Light.Look => (level, level)
+        }
+    })
+}
+
+fn looks() -> List<Int> requires Light {
+    [Light.Look, Light.Press, Light.Look, Light.Press, Light.Look, Light.Press]
+}
+
+pub fn tests() -> List<Suite> {
+    [
+        suite("machines as a library", [
+            test("a failing step writes nothing") {
+                let all = (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given Machine<Steps>(0, stepping)
+                expect(all == (Ok(1), Err(Refused), Err(Refused), Ok(2)), "expected (Ok(1), Err(Refused), Err(Refused), Ok(2))")
+            },
+            test("start runs once per installation, and a reference shares it") {
+                expect_equal(live_reference() given CountingFrom(10), (115, 116, 11))
+            },
+            test("settings and setup run once per installation, before the first request") {
+                expect_equal(setup_per_installation() given CountingFrom(1), (1, 2, 4))
+            },
+            test("two machines for one effect, one with a setting") {
+                expect_equal(looks() given Machine<Light>(Dark, lamp), [0, 9, 9, 0, 0, 9])
+                expect_equal(looks() given dimmer(2), [0, 1, 1, 2, 2, 0])
+                let both = (looks(), (looks() given dimmer(1))) given Machine<Light>(Lit(3), lamp)
+                expect_equal(both, ([3, 0, 0, 9, 9, 0], [0, 1, 1, 0, 0, 1]))
+            },
+            test("a toggle") {
+                expect_equal(flips(), (false, true, false))
+            },
+            test("an illegal first move fails and Black is still to move") {
+                let (illegal, before, winner, late, moves) = illegal_first_move()
+                expect(illegal == Err(IllegalMove("no move")), "the first move is Err(IllegalMove(\"no move\"))")
+                expect(before == Err(InProgress), "Winner before resigning is Err(InProgress)")
+                expect(winner == Ok("white"), "Black resigned, so White wins")
+                expect(late == Err(GameOver), "a move after the game is Err(GameOver)")
+                expect_equal(moves, 0)
+            },
+            test("a jump that can continue must be continued by the same piece") {
+                let (jump, elsewhere, again, step, winner, moves) = continued_jump()
+                expect(jump == Ok(()), "the jump is Ok(())")
+                expect(elsewhere == Err(IllegalMove("continue the jump")), "another piece is Err(IllegalMove(\"continue the jump\"))")
+                expect(again == Ok(()), "the continued jump is Ok(())")
+                expect(step == Ok(()), "the step is Ok(())")
+                expect(winner == Ok("black"), "White resigned, so Black wins")
+                expect_equal(moves, 3)
+            },
+            test("answers keep every layer") {
+                let all = (Layers.Whole, Layers.Nested, Layers.Turned) given Machine<Layers>(0, layers)
+                expect(all == (Ok(Some(0)), Some(Some(1)), Some(Ok(2))), "(Ok(Some(0)), Some(Some(1)), Some(Ok(2)))")
+            },
+            test("a request to another instance is answered by it") {
+                expect_equal(other(), 1)
+            },
+            test("a state stated once for several operations") {
+                expect_equal(tallies(), ((0, 0), (7, 2), (0, 0)))
+            },
+        ]),
+    ]
+}

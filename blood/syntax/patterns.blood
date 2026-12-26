@@ -472,15 +472,19 @@ fn Parser.types_to_paren(mut p: Parser) -> Vec<ast.Type> fails { core.Diagnostic
     items
 }
 
-/// `fn(A, B) -> C requires R` (spec §2.3.3); the result may carry full rows.
+/// `fn(A, B) -> C requires R` (spec §2.3.3); the result may carry full rows. `fn<A>(..)` is one for every `A`.
 fn Parser.fn_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
     let start = p.next().span.start
+    let generics = p.type_params()?
     let _ = p.expect_as(.LParen, .CallOpen)?
     let params = p.types_to_paren()?
     let ret: Option<Box<ast.Type>> = .None
     if p.return_type()? is .Some(t) { ret = .Some(Box.new(move t)) }
     let reqs = p.requirements()?
-    ast.Type { kind: .Fn { params: move params, ret: move ret, reqs: move reqs }, span: p.span_from(start) }
+    let f = ast.Type { kind: .Fn { params: move params, ret: move ret, reqs: move reqs }, span: p.span_from(start) }
+    if generics.is_empty() { return f }
+    let span = f.span
+    ast.Type { kind: .Generic { params: move generics, of: Box.new(move f) }, span }
 }
 
 fn Parser.tuple_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {

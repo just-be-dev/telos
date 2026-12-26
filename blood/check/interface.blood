@@ -185,6 +185,11 @@ fn write_type(t: ast.Type, mut out: str) {
             }
             out.push(if fields.is_empty() && rest.is_none() { "}" } else { " }" })
         }
+        .Generic { params, of } => {
+            let inner: str = ""
+            write_type(of.view(), mut inner)
+            out.push("fn<${std.text.join([q.name.clone() for q in params], ", ")}>${inner[2..]}")
+        }
         .Fn { params, ret, reqs } => {
             out.push("fn(")
             write_types(params, ", ", mut out)

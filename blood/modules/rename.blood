@@ -450,6 +450,12 @@ fn Renamer.ty(mut r: Renamer, mut t: ast.Type) {
             if n.name.contains(".") || (!r.is_type_param(n.name) && r.binding(n.name).is_some()) { r.value_name(mut n) }
             .Spread(move n)
         }
+        .Generic { params, of } => {
+            r.push_types(params, .None)
+            let inner = r.type_box(move of)
+            r.pop_types()
+            .Generic { params: move params, of: move inner }
+        }
         .Full { payload, rows } => .Full { payload: r.type_box(move payload), rows: move rows }
     }
 }

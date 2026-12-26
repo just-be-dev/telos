@@ -99,7 +99,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             // An immutable binding follows a function value's generic requirements to its
             // calls (spec §5.6.1); a cell could be reassigned.
             let follow = !mutable
-            if declared is .Some(d) { if d is .Fn(_, _, _) { follow = false } }
+            if declared is .Some(d) { if d is .Fn(_, _, _) | .Generic(_, _) { follow = false } }
             let needs: Option<Needs> = .None
             // The items of a packed list are checked one by one, none of them consumed.
             c.consuming = follow && packed.is_none()
@@ -197,12 +197,46 @@ fn Checker.expr(mut c: Checker, e: ast.Expr) -> Ty { c.expr_in(e, false) }
 /// A projected callable gets its slots from its type. A value entering storage gets a
 /// distinct occurrence at which to adapt its slot order.
 fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
+    if c.context is .Some(h) { if c.store.prune(h) is .Generic(ns, of) { if stays_generic(e) { return c.generic_value(e, ns, of.view()) } } }
     let consuming = std.mem.replace(mut c.consuming, false)
     let t = c.expr_kind(e, capture)
+    if c.store.prune(t) is .Generic(ns, of) { t = c.store.open(ns, of.view()) }
     c.expr_types.push_entry(expr_key(e), t.clone())
     if c.value_needs.is_none() { if c.store.prune(t) is .Fn(_, _, q) && c.store.reqs.has_layout(q) { c.value_needs = .Some(ValueNeeds { needs: .Stored(q), span: e.anchor() }) } }
     if !consuming { if std.mem.replace(mut c.value_needs, .None) is .Some(v) { return c.store_value(t, v) } }
     t
+}
+
+/// Whether evaluating `e` makes nothing that its type parameters could be shared through.
+fn stays_generic(e: ast.Expr) -> bool { match e.kind { .Lambda(_) | .Var(_) => true, .Member { object, .. } => stays_generic(object.view()), _ => false } }
+
+/// Check `e` where a function for all types that `ns` stand for in `of` is expected (§5.10). What `e` requires stays in a row of
+/// its own, which whoever takes the value relates to the expected one.
+fn Checker.generic_value(mut c: Checker, e: ast.Expr, ns: Vec<u64>, of: Ty) -> Ty {
+    let consuming = c.consuming
+    let whole: Ty = .Generic(ns.clone(), Box.new(of.clone()))
+    let outer = c.store.level
+    c.store.level += 1
+    let own = c.store.skolems(ns)
+    let same: Map<u64, u64> = Map.new()
+    let wanted = c.store.subst(of, own, same)
+    if wanted is .Fn(params, ret, _) { wanted = c.store.pure_fn(params.clone(), ret.view().to_owned()) }
+    c.context = .Some(wanted.clone())
+    if is_lambda(e) {
+        c.lambda_hint = .Some(wanted.clone())
+        c.lambda_declares = true
+    }
+    c.consuming = consuming
+    let got = c.expr_in(e, false)
+    let errors = c.diags.len()
+    let context = if e.kind is .Var(n) { core.written_name(n) } else { "This function" }
+    let fits = c.flow(TYPE_MISMATCH, e.anchor(), context, got, wanted)
+    c.store.level = outer
+    if fits && errors == c.diags.len() { if c.store.escaped(own, outer) is .Some(name) {
+        c.error(TYPE_MISMATCH, "$context is for one $name, and ${c.fmt(whole)} has to work for every $name", e.anchor())
+    } }
+    if of is .Fn(params, ret, _) { if c.store.prune(got) is .Fn(_, _, q) { return .Generic(ns.clone(), Box.new(ty_fn(params.clone(), ret.view().to_owned(), q))) } }
+    whole
 }
 
 struct Consumed {
@@ -605,7 +639,7 @@ fn Checker.param_types(mut c: Checker, params: Vec<ast.Param>) -> Vec<Ty> {
         let mark = c.effect_args_here.len()
         let t = if q.ty is .Some(w) { c.resolve(w) } else { c.store.fresh() }
         c.effect_args_here.truncate(mark)
-        needs.push(if t is .Fn(_, _, r) { c.store.reqs.layout(r) } else { .None })
+        needs.push(if c.store.callable(t) is .Fn(_, _, r) { c.store.reqs.layout(r) } else { .None })
         out.push(t)
     }
     c.param_needs_here = move needs
@@ -621,6 +655,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     c.type_site = outer_site
     let output: Option<Ty> = .None
     let unit_context = false
+    let declares = std.mem.replace(mut c.lambda_declares, false)
     if std.mem.replace(mut c.lambda_hint, .None) is .Some(h) { if c.store.prune(h) is .Fn(expected, result, _) {
         output = .Some(result.view().to_owned())
         if expected.len() == params.len() {
@@ -660,7 +695,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
         let needs: Option<Needs> = if param_needs[i].clone() is .Some(n) { .Some(.Fixed(n.clone())) } else { .None }
         c.define_value(l.params[i].name.name, params[i].clone(), needs)
     }
-    let declared: Option<Ty> = if unit_context { .Some(.Unit) } else { .None }
+    let declared: Option<Ty> = if unit_context { .Some(.Unit) } else if declares { output.clone() } else { .None }
     if l.ret is .Some(t) { declared = .Some(c.resolve_at(span, t)) }
     let b = c.fn_boundary("This closure", declared)
     b.returns = true

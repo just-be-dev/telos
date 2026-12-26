@@ -20,7 +20,7 @@ fn Store.collect_vars(s: Store, t: Ty, mut out: Set<u64>) {
     if s.made(t) is .Some(p) { return s.collect_vars(p, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.collect_vars(b, mut out) }
     match t {
-        .Var(v) => { let _ = out.insert(v) }
+        .Var(v) => { if !s.vars.at(v).binder { let _ = out.insert(v) } }
         .Handler(_) | .Config(_) | .Full(_, _) => {}
         _ => { let _ = any_part(t) { i =>
             s.collect_vars(i, mut out)
@@ -53,6 +53,13 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
         (.Var(v), .Var(w)) => v == w
         (.Int, .Int) | (.Float, .Float) | (.Str, .Str) | (.Bool, .Bool) | (.Unit, .Unit) | (.Range, .Range) | (.Never, .Never) => true
         (.Fn(xs, xr, q), .Fn(ys, yr, r)) => s.same_all(xs, ys) && s.same(xr.view(), yr.view()) && s.reqs.raw(q) == s.reqs.raw(r)
+        (.Generic(ns, i), .Generic(ms, j)) => {
+            if ns.len() != ms.len() { return false }
+            let own: Map<u64, Ty> = Map.new()
+            for k in 0..ns.len() { own.insert(ms[k], .Var(ns[k])) }
+            let rows: Map<u64, u64> = Map.new()
+            s.same(i.view(), s.subst(j.view(), own, rows))
+        }
         (.Packed(i), .Packed(j)) | (.Option(i), .Option(j)) | (.List(i), .List(j)) => s.same(i.view(), j.view())
         (.Request(i, p), .Request(j, q)) => s.same(i.view(), j.view()) && s.same(p.view(), q.view())
         (.Error(q), .Error(r)) => s.same_row(q, r)
@@ -174,7 +181,7 @@ fn Store.apart(s: Store, a: Ty, b: Ty) -> bool {
 fn shape_of(t: Ty) -> u64 {
     match t {
         .Int => 1, .Fixed(_) => 2, .Float => 3, .Str => 4, .Bool => 5, .Unit => 6, .Tuple(_) => 7, .Result(_, _) => 8
-        .Option(_) => 9, .List(_) => 10, .Range => 11, .View(_) => 12, .Fn(_, _, _) => 13, .Record(_, _) => 14, .Union(_, _) => 15
+        .Option(_) => 9, .List(_) => 10, .Range => 11, .View(_) => 12, .Fn(_, _, _) => 13, .Record(_, _) => 14, .Union(_, _) => 15, .Generic(_, _) => 16
         _ => 0
     }
 }
@@ -201,6 +208,7 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
     m.size += 1
     match t {
         .Var(v) => {
+            if s.vars.at(v).binder { return }
             let n = m.occ.lookup(v) ?? 0
             m.occ.insert(v, n + 1)
         }

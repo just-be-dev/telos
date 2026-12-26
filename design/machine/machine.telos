@@ -1,0 +1,22 @@
+// A machine as a library: a first state, and what each request to `F` does to the state.
+//
+//     fn toggle<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) { match (state, request) { .. } }
+//
+//     session() given Machine<Toggle>(Off, toggle)
+pub impl Machine<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for F requires R {
+    mut state = first
+
+    [k](args) => {
+        let (next, answer) = step(state, Effect<F>.[k](args))
+        state = next
+        answer
+    }
+}
+
+// The next state and the answer of `clause`, or the old state if it fails.
+pub fn or_stay(state, clause) {
+    match clause() {
+        Ok((next, answer)) => (next, Ok(answer))
+        Err(e) => (state, Err(e))
+    }
+}

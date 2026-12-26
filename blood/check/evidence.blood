@@ -283,6 +283,7 @@ fn Checker.new_closure(mut c: Checker) -> u64 {
 /// from the producer, so adapt only this occurrence.
 fn Checker.store_value(mut c: Checker, ty: Ty, value: ValueNeeds) -> Ty {
     let t = c.store.prune(ty)
+    if t is .Generic(ns, of) { return .Generic(ns.clone(), Box.new(c.store_value(of.view(), value))) }
     let .Fn(params, ret, req) = t else { return ty.clone() }
     let slot = c.store.req()
     c.store.reqs.flow(req, slot)
