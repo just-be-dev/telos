@@ -2852,6 +2852,7 @@ function captureKont(prompt, capture) {
     depth: 0,
     ctx: M.ctx,
     capture,
+    task: M.sched === null ? null : M.sched.current,
     span: M.trace === null ? 0 : M.trace.span,
   };
   if (prompt === null) return k;
@@ -2889,6 +2890,26 @@ function reinstate(k) {
 /** The continuation that the clause of frame `f` still holds, or null. */
 const stillHeld = (f) => (!f.explicit ? f.k : f.k.state === LIVE ? f.k.k : null);
 
+/** The current task goes on with `k0`, which another one took: what is open in it is this task's to close from now on. */
+function takeOver(k0) {
+  const to = M.sched.current;
+  k0.task = to;
+  for (const f of framesOf(k0)) {
+    if (f.kind === CLAUSE && stillHeld(f) !== null) stillHeld(f).task = to;
+    if (f.kind !== TASK_SCOPE && f.kind !== ACTOR) continue;
+    disownScope(f.scope);
+    f.scope.owner = to;
+    to.scopes.push(f.scope);
+  }
+}
+/** Task `from` no longer holds a continuation. A cancellation that waited for an acquire or a release in it starts now. */
+function endHold(from) {
+  if (!from.fiber.cancel_requested || masks(from.fiber.k)) return;
+  from.fiber.cancel_requested = false;
+  from.cancel = CN_NONE;
+  requestCancel(from);
+  flush();
+}
 /** The frames of `k0`, and of the continuations that clauses in it hold. */
 function* framesOf(k0) {
   const work = [k0];
@@ -3147,6 +3168,18 @@ function resumeKont(r, args, site, capture) {
     k.bottom.ctx = ctx;
     k.bottom.capture = after;
   }
+  //#if new Sched
+  if (M.sched !== null) {
+    // The code that ran before the first `Task.scope` is the root task's.
+    const from = k.task ?? M.sched.root;
+    if (from !== M.sched.current) {
+      takeOver(k);
+      const wrapped = reinstate(k);
+      endHold(from);
+      return giveChecked(v, wrapped);
+    }
+  }
+  //#end
   giveChecked(v, reinstate(k));
 }
 
@@ -3205,7 +3238,7 @@ class Task {
     this.state = TS_READY;
     this.decision = null;
     this.forks = 0;
-    /** The open scopes it owns, in the order they were opened, actors' included. */
+    /** The open scopes it owns, in the order they were opened or taken over, actors' included. */
     this.scopes = [];
     this.cancel = CN_NONE;
     this.resume = null;
@@ -3314,7 +3347,8 @@ function requestCancel(root, now = false) {
     //#end
     if (task.state >= TS_DONE || (task.cancel !== CN_NONE && !atOnce)) continue;
     task.cancel = CN_REQUESTED;
-    if (!atOnce && masks(stackOf(task))) {
+    const finishes = masks(stackOf(task));
+    if (!atOnce && finishes) {
       task.cancel = CN_DELIVERED;
       if (task === M.sched.current) M.cancel_requested = true;
       else task.fiber.cancel_requested = true;
@@ -3326,7 +3360,7 @@ function requestCancel(root, now = false) {
       M.sched.woken.push(task);
     }
     for (const scope of task.scopes) {
-      if (!scope.masked)
+      if (!scope.actor && !(scope.masked && finishes))
         for (let i = scope.children.length - 1; i >= 0; i--) work.push(scope.children[i]);
     }
   }
@@ -3345,10 +3379,10 @@ function takeCancellation(task) {
 }
 
 /**
- * A scope of tasks that the current one owns. `masked`: cancelling the owner leaves its children alone for now,
- * because they belong to an acquire or a release or are an actor's owner.
+ * A scope of tasks that the current one owns. `masked`: an acquire or a release opened it, and as long as that runs,
+ * cancelling the owner leaves its children alone. `actor`: its child is an actor's owner, which is left alone too.
  */
-function openScope(masked) {
+function openScope(actor) {
   const owner = currentTask();
   const scope = {
     owner,
@@ -3357,7 +3391,8 @@ function openScope(masked) {
     closing: null,
     failures: [],
     open: true,
-    masked: masked || masks(M.k),
+    masked: masks(M.k),
+    actor,
   };
   owner.scopes.push(scope);
   return scope;
@@ -3394,9 +3429,13 @@ function closeScope(scope) {
   }
   scope.open = false;
   scope.children = [];
-  // A continuation that the task has resumed can have older ones that are further in.
-  owner.scopes.splice(owner.scopes.lastIndexOf(scope), 1);
+  disownScope(scope);
   return scope.failures;
+}
+function disownScope(scope) {
+  // A continuation that the task has resumed can have older ones that are further in.
+  const { scopes } = scope.owner;
+  scopes.splice(scopes.lastIndexOf(scope), 1);
 }
 
 /** End the current task: wake its observers, and in its scope record a failure, which cancels its live siblings. */
@@ -5067,7 +5106,7 @@ function cancelRequest(id, failed) {
   if (ends) return true;
   if (masks(task.fiber.k)) return false;
   for (let { scope } = task; scope !== null; { scope } = scope.owner)
-    if (scope.masked) return false;
+    if (scope.actor || (scope.masked && masks(scope.owner.fiber.k))) return false;
   //#end
   return true;
 }

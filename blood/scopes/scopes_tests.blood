@@ -28,6 +28,22 @@ test "a scope inside a child's resource, in every order" {
     assert (t.ok, t.failed, t.cancelled) == (0, 170, 500)
 }
 
+/// Eight seeds run every program. Eight more run them again with two events at a time.
+test "a continuation that a child resumes, in every order" (seed: u64) {
+    let t = runs(eighth(handed(), seed), seed / 8 % 2 == 1)
+    assert t.wrong == ""
+    assert t.programs >= 29 && t.ok > 0 && t.failed > 0 && t.cancelled > 0
+}
+
+test "a continuation that a child resumes, interrupted anywhere" (seed: u64) {
+    let t = Tally {}
+    for p in eighth(handed(), seed) { if t.wrong == "" { t.every_interrupt(p) } }
+    assert t.wrong == ""
+    assert t.programs >= 29 && t.cancelled > 0
+}
+
+fn eighth(ps: Vec<Vec<Do>>, seed: u64) -> Vec<Vec<Do>> { [ps[i].clone() for i in 0..ps.len() if i % 8 == seed % 8] }
+
 /// How many seeds it takes to run every program. As many more seeds run them again with two events at a time.
 const PARTS: u64 = 512
 
@@ -40,11 +56,22 @@ test "cleanup, nested scopes and leaving early, in every order" (seed: u64) {
 test "random programs, in every order" (seed: u64) {
     let r = verify.check(seed: seed * 5, trials: 5, name: "programs") { mut d =>
         let t = Tally {}
-        t.every_run(drawn(mut d), false)
+        t.every_run(drawn(mut d, false), false)
         d.show("wrong", t.wrong)
         t.wrong == ""
     }
     assert matches.found(r) == ""
+}
+
+test "random programs that hand on continuations, in every order" (seed: u64) {
+    let d = std.tape.fresh(seed)
+    let t = Tally {}
+    for _ in 0..10 { if t.wrong == "" {
+        let p = drawn(mut d, true)
+        t.every_run(p, false)
+        if t.wrong == "" { t.every_interrupt(p) }
+    } }
+    assert t.wrong == ""
 }
 
 test "one child, interrupted anywhere" {
@@ -58,7 +85,7 @@ test "interrupted anywhere" (seed: u64) {
     let t = Tally {}
     for p in part(seed % PARTS, PARTS) { if t.wrong == "" { t.every_interrupt(p) } }
     let d = std.tape.fresh(seed)
-    for _ in 0..10 { if t.wrong == "" { t.every_interrupt(drawn(mut d)) } }
+    for _ in 0..10 { if t.wrong == "" { t.every_interrupt(drawn(mut d, false)) } }
     assert t.wrong == ""
     assert t.programs >= 15 && t.cancelled > 0
 }

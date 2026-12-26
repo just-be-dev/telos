@@ -553,3 +553,88 @@ bindings 98841ed36172 30e60b4ec8c1 93ffef515167
 < {"cancelled":true}
 > {"call":"main","args":[]}
 < {"tuple":[{"ok":{"int":"11"}},{"int":"11"},{"err":{"error":{"fields":[],"name":"Nope"}}},{"int":"11"},{"ok":{"int":"3"}},{"int":"14"},{"ok":{"int":"8"}},{"int":"16"},{"ok":{"int":"-1"}}... 307 characters 09b302f26efc
+=== resume-cancel
+parse 451bbdac797b f0040b429316
+check: verified
+  ByChild: ByChild for Baton
+  acquired: fn() -> String
+  in_acquire: fn() -> String
+  in_scope: fn() -> String
+  scoped: fn() -> String
+signatures 5e2f6ffeefc5
+format 287a69e1da20
+artifact v5 1935 159ebb8f45b7
+contract 2fc79c18dd82
+bindings 826072b15f96 b7836851d55c 3234c6cc4460
+> {"begin":"in_scope","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]],[1,"0.0 Net.Ask",[{"string":"a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"a"}]],[2,"0.1.0 Net.Ask",[{"string":"b"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.1.0 Net.Ask",[{"string":"b"}]]]}
+> {"answer":2,"with":"unit"}
+< {"string":"scoped"} \"scoped\"
+> {"begin":"in_scope","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]],[1,"0.0 Net.Ask",[{"string":"a"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"a"}]],[2,"0.1.0 Net.Ask",[{"string":"b"}]]]}
+> {"stop":1}
+< {"cancelled":true,"withdrawn":[[2,"0.1.0 Net.Ask",[{"string":"b"}]]]}
+> {"begin":"in_scope","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]],[1,"0.0 Net.Ask",[{"string":"a"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.1.0 Net.Ask",[{"string":"b"}]]]}
+> {"stop":2}
+< {"cancelled":true}
+> {"begin":"in_scope","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]],[1,"0.0 Net.Ask",[{"string":"a"}]]]}
+> {"stop":1}
+< {"cancelled":true,"withdrawn":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"begin":"in_acquire","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"use"}]]]}
+> {"answer":2,"with":"unit"}
+< {"suspended":true,"waiting":[[3,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":3,"with":"unit"}
+< {"string":"acquired"} \"acquired\"
+> {"begin":"in_acquire","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"stop":0}
+< {"deferred":true,"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"in_acquire","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open"}]]]}
+> {"stop":1}
+< {"deferred":true,"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":2,"with":"unit"}
+< {"cancelled":true}
+> {"begin":"in_acquire","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open"}]]]}
+> {"stop":1,"failed":true}
+< {"cancelled":true}
+> {"begin":"in_acquire","args":[],"grant":["Net"]}
+< {"suspended":true,"waiting":[[0,"0 Net.Ask",[{"string":"clause"}]]]}
+> {"answer":0,"with":"unit"}
+< {"suspended":true,"waiting":[[1,"0.0 Net.Ask",[{"string":"open"}]]]}
+> {"answer":1,"with":"unit"}
+< {"suspended":true,"waiting":[[2,"0.0 Net.Ask",[{"string":"use"}]]]}
+> {"stop":2}
+< {"suspended":true,"waiting":[[3,"0.0 Net.Ask",[{"string":"close"}]]]}
+> {"answer":3,"with":"unit"}
+< {"cancelled":true}

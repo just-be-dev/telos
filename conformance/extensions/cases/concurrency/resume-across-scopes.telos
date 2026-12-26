@@ -1,11 +1,15 @@
 // §7, §9: a continuation takes along the task scopes and actors that were open
 // at the request. A clause that resumes inside a scope of its own puts them
-// inside that one, and a clause that drops the continuation ends them.
+// inside that one, a child that resumes takes them over (§6.4.2), and a clause
+// that drops the continuation ends them.
 effect Quiz =
     | Next -> Int
 
 effect Counter =
     | Up -> Int
+
+effect Relay =
+    | Go -> Int
 
 error Wrong
 
@@ -24,6 +28,33 @@ impl InScope for Quiz {
             Ok(n) => n * 2
             Err(_) => 0
         }
+    }
+}
+
+impl InChild for Quiz {
+    Next, k => {
+        let child = Task.scope(fn { Task.Fork(fn { k(10) }).Join })
+        match child {
+            Ok(n) => n * 2
+            Err(_) => 0
+        }
+    }
+}
+
+impl RelayInChild for Relay {
+    Go, k => {
+        let child = Task.scope(fn { Task.Fork(fn { k(5) }).Join })
+        match child {
+            Ok(n) => n * 2
+            Err(_) => 0
+        }
+    }
+}
+
+impl Onward for Quiz {
+    Next, k => {
+        let n = Relay.Go
+        k(n)
     }
 }
 
@@ -126,4 +157,37 @@ fn dropped_scope() -> Int {
 
 fn dropped_actor() -> Int {
     Task.scope(fn { asked_in_actor() given Dropped })!
+}
+
+fn scope_in_child() -> Int {
+    asked_in_scope() given InChild
+}
+
+fn actor_in_child() -> Int {
+    asked_in_actor() given InChild
+}
+
+fn fork_from_child() -> Int {
+    fork_after() given InChild
+}
+
+fn named_from_child() -> Int {
+    named() given InChild
+}
+
+fn held_by_a_clause() -> Int {
+    { asked_in_scope() given Onward } given RelayInChild
+}
+
+fn named() -> Int requires Quiz {
+    let r = Task.scope(fn(tasks) {
+        let before = tasks.Fork(fn { 1 })
+        let q = Quiz.Next
+        let after = tasks.Fork(fn { q })
+        before.Join + after.Join + Quiz.Next
+    })
+    match r {
+        Ok(n) => n
+        Err(_) => -1
+    }
 }

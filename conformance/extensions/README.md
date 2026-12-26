@@ -131,7 +131,7 @@ decisions the cases cite. Features specified after the README's revision
 follow the bullets as entries marked `added` (the commit that specified
 them), with a summary in place of the bullet text.
 
-268 cases (532 runs) and 12 pending files; `--list-features` counts them for each
+268 cases (537 runs) and 12 pending files; `--list-features` counts them for each
 feature.
 `readme` names the source: the "Not implemented" section of `README.md` at
 `41710c4`, whose nine bullets the first nine entries quote verbatim.

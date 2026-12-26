@@ -179,6 +179,31 @@ fn acquiring() -> Vec<Vec<Do>> {
     out
 }
 
+/// A request in a scope, in a resource or beside an actor that a child task resumes.
+fn handed() -> Vec<Vec<Do>> {
+    let out: Vec<Vec<Do>> = []
+    for x in kinds(1) { for tail in tails(1) {
+        let after: Vec<Do> = [.Pass(0)]
+        for d in tail { after.push(d.clone()) }
+        let s: Vec<Do> = [.Given([scoped([x.clone()], after), .Log(0)]), .Log(0)]
+        out.push(s.clone())
+        // Beside a task whose failure cancels the clause and all of it.
+        out.push([scoped([s, [.Ask(0), .Fail(2)]], []), .Log(0)])
+    } }
+    for x in plain(1) {
+        let s = scoped([x.clone()], [.Pass(0), .Ask(0)])
+        out.push([.Given([hold([.Log(0), s.clone()], [.Log(0)], [.Ask(0)])]), .Log(0)])
+        out.push([.Given([hold([.Log(0)], [.Log(0), s.clone()], [.Ask(0)])]), .Log(0)])
+        out.push([.Given([hold([.Ask(0)], [.Ask(0)], [s.clone(), .Pass(0)])]), .Log(0)])
+        // Before the first scope of the run.
+        out.push([.Given([hold([.Pass(0), .Ask(0)], x, [.Ask(0)])]), .Log(0)])
+        out.push([.Given([hold([.Pass(0)], x, [.Ask(0)])]), .Log(0)])
+        out.push([.Given([.Serve([.Call(0), s.clone(), .Call(0)])]), .Log(0)])
+        out.push([.Given([.Given([s.clone(), .Pass(0)]), .Pass(0), .Ask(0)]), .Log(0)])
+    }
+    out
+}
+
 /// Part `i` of `of` of `twos`, `nested`, `around`, `served` and `acquiring`.
 fn part(i: u64, of: u64) -> Vec<Vec<Do>> {
     let all = twos()
@@ -191,23 +216,25 @@ fn part(i: u64, of: u64) -> Vec<Vec<Do>> {
 }
 
 /// A random program: scopes and actors in children, in releases and in one another, with up to 16 steps, four of them `Ask`s.
-struct Draw { asks: u64 = 0, left: u64 = 16 }
+/// `givens`: also `Given`s, and requests of them.
+struct Draw { asks: u64 = 0, left: u64 = 16, givens: bool }
 
-fn drawn(mut t: std.Tape) -> Vec<Do> {
-    let d = Draw {}
-    [.Serve([scoped([d.steps(mut t, 3, 0, false), d.steps(mut t, 3, 1, false)], d.steps(mut t, 2, 2, true)), .Log(0)]), .Log(0)]
+fn drawn(mut t: std.Tape, givens: bool) -> Vec<Do> {
+    let d = Draw { givens }
+    [.Serve([scoped([d.steps(mut t, 3, 0, false, false), d.steps(mut t, 3, 1, false, false)], d.steps(mut t, 2, 2, true, false)), .Log(0)]), .Log(0)]
 }
 
-/// Up to four steps, `deep` levels at most. `forks`: how many siblings it can join. `leaves`: a `boundary` is around it.
-fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool) -> Vec<Do> {
+/// Up to four steps, `deep` levels at most. `forks`: how many siblings it can join. `leaves`: a `boundary` is around it, and
+/// `passes`: a `Given`.
+fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool, passes: bool) -> Vec<Do> {
     let out: Vec<Do> = []
     for _ in 0..t.pick(4) + 1 {
         if d.left == 0 { return out }
         d.left -= 1
-        match t.pick(if deep == 0 { 5 } else { 10 }) {
+        match t.pick(if deep == 0 { 5 } else if d.givens { 11 } else { 10 }) {
             0 | 1 => if d.asks < 4 {
                 d.asks += 1
-                out.push(if t.pick(3) == 0 { Do.Call(0) } else { Do.Ask(0) })
+                out.push(if passes && t.bool() { Do.Pass(0) } else if t.pick(3) == 0 { Do.Call(0) } else { Do.Ask(0) })
             } else { out.push(.Log(0)) }
             2 => out.push(.Log(0))
             3 => if forks > 0 { out.push(if t.bool() { Do.Join(t.pick(forks)) } else { Do.Look(t.pick(forks)) }) }
@@ -215,12 +242,13 @@ fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool)
                 out.push(if leaves && t.bool() { Do.Leave } else { Do.Fail(t.pick(4)) })
                 return out
             }
-            5 | 6 => out.push(hold(d.steps(mut t, deep - 1, 0, leaves), d.steps(mut t, deep - 1, 0, leaves), d.steps(mut t, deep - 1, forks, leaves)))
-            7 => out.push(.Serve(d.steps(mut t, deep - 1, 0, false)))
+            5 | 6 => out.push(hold(d.steps(mut t, deep - 1, 0, leaves, passes), d.steps(mut t, deep - 1, 0, leaves, false), d.steps(mut t, deep - 1, forks, leaves, passes)))
+            7 => out.push(.Serve(d.steps(mut t, deep - 1, 0, false, passes)))
+            10 => out.push(.Given(d.steps(mut t, deep - 1, forks, false, true)))
             _ => {
                 let kids: Vec<Vec<Do>> = []
-                for i in 0..t.pick(2) + 1 { kids.push(d.steps(mut t, deep - 1, i, false)) }
-                out.push(scoped(kids, d.steps(mut t, deep - 1, kids.len(), true)))
+                for i in 0..t.pick(2) + 1 { kids.push(d.steps(mut t, deep - 1, i, false, false)) }
+                out.push(scoped(kids, d.steps(mut t, deep - 1, kids.len(), true, passes)))
             }
         }
     }

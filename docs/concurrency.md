@@ -12,6 +12,9 @@ that are provisional. The scheduler is `blood/runtime/scheduler.blood`; how it i
   lifetimes and shareability are checked before this (§9, §9.2), not by the scheduler. A task forks only
   into a scope that it opened itself, so the checker refuses one that captures its parent's scope, also by
   a closure that calls `Task.Fork`.
+- **Continuations.** A clause can have a child task resume its continuation. The scopes, actors and resources that were
+  open at the request are the child's from then on (§6.4.2, §7): it closes them, and a cancellation of it gets to
+  them. Before that they belong to the task that runs the clause.
 - **Failure.** A child that fails cancels its siblings, and the scope gives that failure. A parent that is
   waiting for one of the cancelled siblings leaves the scope's callback at that join.
 - **Host requests.** An unhandled operation parks its task, so several requests can be outstanding,

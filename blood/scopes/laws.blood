@@ -7,9 +7,9 @@ namespace scopes
 fn numbers(steps: Vec<Do>, calls: bool, mut out: Vec<u64>) {
     for s in steps {
         match s {
-            .Ask(n) | .Log(n) => out.push(n)
+            .Ask(n) | .Log(n) | .Pass(n) => out.push(n)
             .Call(n) => if calls { out.push(n) }
-            .Fork(_, b) | .Scope(b) | .Boundary(b) => numbers(b, calls, mut out)
+            .Fork(_, b) | .Scope(b) | .Boundary(b) | .Given(b) => numbers(b, calls, mut out)
             .Serve(b) => numbers(b, true, mut out)
             .Bracket { acquire, release, body } => {
                 numbers(acquire, calls, mut out)
@@ -65,7 +65,7 @@ fn Laws.after(mut l: Laws, earlier: Vec<u64>, later: Vec<u64>, what: str) {
 }
 
 /// The request that these steps make first, or last, if they begin or end with one; else 0.
-fn outermost(steps: Vec<Do>, last: bool) -> u64 { if steps.is_empty() { 0 } else { match steps[if last { steps.len() - 1 } else { 0 }] { .Ask(n) | .Log(n) => n, _ => 0 } } }
+fn outermost(steps: Vec<Do>, last: bool) -> u64 { if steps.is_empty() { 0 } else { match steps[if last { steps.len() - 1 } else { 0 }] { .Ask(n) | .Log(n) | .Pass(n) => n, _ => 0 } } }
 
 /// `finishes`: some acquire or release makes these steps, and `own`: the task that runs them does it in its own.
 fn Laws.walk(mut l: Laws, steps: Vec<Do>, finishes: bool, own: bool) {
@@ -80,18 +80,18 @@ fn Laws.walk(mut l: Laws, steps: Vec<Do>, finishes: bool, own: bool) {
             _ => numbers([s.clone()], false, mut earlier)
         }
         match s {
-            .Ask(n) | .Log(n) => {
+            .Ask(n) | .Log(n) | .Pass(n) => {
                 if l.at.cancel != 0 && l.at.asked[n] > l.at.cancel && !finishes { l.broken = "$n is asked after the run was cancelled" }
                 if l.at.gone[n] && own { l.broken = "$n, an acquire's or a release's, was taken back" }
             }
             .Fork(_, b) => l.walk(b, finishes, false)
-            .Scope(b) | .Boundary(b) | .Serve(b) => l.walk(b, finishes, own)
+            .Scope(b) | .Boundary(b) | .Serve(b) | .Given(b) => l.walk(b, finishes, own)
             .Bracket { acquire, release, body } => {
                 // Released once, after the use: so in reverse order (§7, §9 rule 5).
                 let held = numbers_of(body, true)
                 l.after(numbers_of(acquire, false), held, "the acquire")
                 l.after(numbers_of(body, false), numbers_of(release, true), "the use")
-                let r: u64 = if release.is_empty() { 0 } else { match release[0] { .Ask(n) | .Log(n) | .Call(n) => n, _ => 0 } }
+                let r: u64 = if release.is_empty() { 0 } else { match release[0] { .Ask(n) | .Log(n) | .Pass(n) | .Call(n) => n, _ => 0 } }
                 // Also when a cancel came in between (§9.7).
                 let done = outermost(acquire, true)
                 if l.over && r != 0 && l.at.asked[r] == 0 && done != 0 && l.at.answered[done] { l.broken = "$r is never asked, though $done was answered: what was acquired isn't released" }

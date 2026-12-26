@@ -1,0 +1,12 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/handlers.blood b/blood/runtime/handlers.blood
+--- a/blood/runtime/handlers.blood
++++ b/blood/runtime/handlers.blood
+@@ -927,7 +927,6 @@
+     // The code that ran before the first `Task.scope` is the root task's.
+     if from == NO_TASK && m.sched.forked { from = 0 }
+     let moves = from != m.sched.current
+-    if moves { take_over(mut m, k) }
+     let c = reinstate(mut m, k)
+     if moves { end_hold(mut m, from) }
+     give_checked(mut m, v, c)

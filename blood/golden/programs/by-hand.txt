@@ -307,3 +307,46 @@ machine M(k: Int) for Gate {
 }
 fn go() { (Gate.Open(1), Gate.Tick, Gate.Open(2), Gate.Tick, Gate.Open(3), Gate.Tick, Gate.Open(5), Gate.Tick, Gate.Open(9), Gate.Tick, Gate.Open(4), Gate.Tick) }
 fn main() { go() given M(10) }
+
+=== resume-cancel
+// A child task resumes a request made inside a scope, an actor or an acquire. What is open there is the child's from then on, so
+// a cancellation gets to it and to nothing else, and one that waited for the acquire still does.
+effect Net =
+    | Ask(what: String) -> Unit
+effect Baton =
+    | Pass -> Unit
+impl ByChild for Baton {
+    Pass, k => {
+        Net.Ask("clause")
+        let done = Task.scope(fn { Task.Fork(fn { k(()) }).Join })
+        match done {
+            Ok(text) => text
+            Err(_) => "failed"
+        }
+    }
+}
+fn scoped() -> String {
+    let r = Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn { Net.Ask("a") })
+        Baton.Pass
+        let b = tasks.Fork(fn { Net.Ask("b") })
+        a.Join
+        b.Join
+        "scoped"
+    })
+    match r {
+        Ok(text) => text
+        Err(_) => "failed"
+    }
+}
+fn acquired() -> String {
+    bracket(fn {
+        Baton.Pass
+        Net.Ask("open")
+    }, fn(_) { Net.Ask("close") }, fn(_) {
+        Net.Ask("use")
+        "acquired"
+    })
+}
+fn in_scope() { scoped() given ByChild }
+fn in_acquire() { acquired() given ByChild }

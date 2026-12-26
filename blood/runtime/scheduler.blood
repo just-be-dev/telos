@@ -83,8 +83,8 @@ struct Task {
     state: u64
     generation: u64
     forks: u32
-    /// Open scopes this task owns, in the order they were opened, actors' included. A continuation that the task holds or
-    /// has resumed can have older ones that are further in.
+    /// Open scopes this task owns, in the order they were opened or taken over, actors' included. A continuation that the
+    /// task holds or has resumed can have older ones that are further in.
     scopes: Vec<u64>
     cancel: u64
     resume: Wake
@@ -110,9 +110,11 @@ struct TaskScope {
     /// The children's errors in exit order.
     failures: Vec<u64>
     open: bool
-    /// A cancellation of its owner leaves these children alone for now. They belong to an acquire or a release, or are
-    /// an actor's owner, which serves the cleanup of the actor's callers and stops when control leaves it.
+    /// An acquire or a release of its owner opened it. As long as that runs, a cancellation of the owner leaves the children alone.
     masked: bool
+    /// The child is an actor's owner. It is left alone too, since it serves the cleanup of the actor's callers, and stops when
+    /// control leaves the actor.
+    actor: bool
 }
 
 @derive(Copy)
@@ -351,7 +353,8 @@ fn request_cancel(mut m: Machine, root: u64, now: bool) {
         if state == TS_DELEGATED { let _ = resolve_task(mut m, id, EX_CANCELLED, UNIT) }
         if state >= TS_DONE || (m.sched.tasks[id].cancel != CN_NONE && !at_once) { continue }
         m.sched.tasks[id].cancel = CN_REQUESTED
-        if !at_once && masks(m, stack_of(m, id)) {
+        let finishes = masks(m, stack_of(m, id))
+        if !at_once && finishes {
             m.sched.tasks[id].cancel = CN_DELIVERED
             if id == m.sched.current { m.cancel_requested = true } else { m.sched.tasks[id].fiber.cancel_requested = true }
         } else if state == TS_PARKED {
@@ -363,7 +366,7 @@ fn request_cancel(mut m: Machine, root: u64, now: bool) {
         }
         for i in 0..m.sched.tasks[id].scopes.len() {
             let s = m.sched.tasks[id].scopes[i]
-            if m.sched.scopes[s].masked { continue }
+            if m.sched.scopes[s].actor || (m.sched.scopes[s].masked && finishes) { continue }
             let n = m.sched.scopes[s].children.len()
             for j in 0..n { work.push(m.sched.scopes[s].children[n - 1 - j]) }
         }
@@ -389,9 +392,9 @@ fn take_cancellation(mut m: Machine, id: u64) -> bool {
 
 // --- scopes -------------------------------------------------------------------------------------
 
-fn open_scope(mut m: Machine, masked: bool) -> u64 fails { Trap } {
+fn open_scope(mut m: Machine, actor: bool) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
-    let scope = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masked || masking(m) }
+    let scope = TaskScope { owner, children: [], live: 0, closing: 0, failures: [], open: true, masked: masking(m), actor }
     let id = m.sched.scopes.len()
     if (try m.sched.free_scopes.pop()).ok() is .Some(free) {
         id = free
@@ -445,12 +448,24 @@ fn close_scope(mut m: Machine, scope: u64, mut failures: Vec<u64>) -> bool fails
         if !m.sched.tasks[c].resolver { free_task(mut m, c) }
     }
     let uses = m.sched.scopes[scope].uses
-    m.sched.scopes[scope] = TaskScope { uses, owner, children: [], live: 0, closing: 0, failures: [], open: false, masked: false }
+    m.sched.scopes[scope] = TaskScope { uses, owner, children: [], live: 0, closing: 0, failures: [], open: false, masked: false, actor: false }
     if uses < MAX_USES { m.sched.free_scopes.push(scope) }
+    disown_scope(mut m, scope)
+    true
+}
+
+fn disown_scope(mut m: Machine, scope: u64) {
+    let owner = m.sched.scopes[scope].owner
     let i = m.sched.tasks[owner].scopes.len() - 1
     while m.sched.tasks[owner].scopes[i] != scope { i -= 1 }
     let _ = (try m.sched.tasks[owner].scopes.remove(i)).ok()
-    true
+}
+
+/// The open `scope` is task `to`'s from now on.
+fn own_scope(mut m: Machine, scope: u64, to: u64) {
+    disown_scope(mut m, scope)
+    m.sched.scopes[scope].owner = to
+    m.sched.tasks[to].scopes.push(scope)
 }
 
 /// Nothing asks for the reclaimed task `id` any more, but for a stale handle.

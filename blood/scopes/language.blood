@@ -24,6 +24,12 @@ enum Do {
     /// Call that operation of the nearest `Serve`.
     Call(u64)
     Bracket { acquire: Vec<Do>, release: Vec<Do>, body: Vec<Do> }
+    /// `{ ... } given ByChild`, whose clause has a child task resume its continuation.
+    Given(Vec<Do>)
+    /// The one operation of the nearest `Given`. The clause makes a request first.
+    Pass(u64)
+    /// Only in meaning.blood: resume the continuation that the clause of task `t` holds.
+    Resume(u64)
 }
 
 /// The families write 0 for every request and fork, and `Join(i)` for the i-th fork of the scope around it. This gives each request its
@@ -37,6 +43,7 @@ fn numbered(mut n: Numbers, steps: Vec<Do>, mut here: Vec<u64>) -> Vec<Do> {
             .Ask(_) => { n.next += 1; Do.Ask(n.next - 1) }
             .Log(_) => { n.next += 1; Do.Log(n.next - 1) }
             .Call(_) => { n.next += 1; Do.Call(n.next - 1) }
+            .Pass(_) => { n.next += 1; Do.Pass(n.next - 1) }
             .Serve(body) => Do.Serve(numbered(mut n, body, mut here))
             .Fork(_, body) => {
                 let b = numbered(mut n, body, mut here)
@@ -48,6 +55,7 @@ fn numbered(mut n: Numbers, steps: Vec<Do>, mut here: Vec<u64>) -> Vec<Do> {
             .Look(i) => Do.Look(here[i])
             .Scope(body) => { let inner: Vec<u64> = []; Do.Scope(numbered(mut n, body, mut inner)) }
             .Boundary(body) => Do.Boundary(numbered(mut n, body, mut here))
+            .Given(body) => Do.Given(numbered(mut n, body, mut here))
             .Bracket { acquire, release, body } => {
                 let a = numbered(mut n, acquire, mut here)
                 let r = numbered(mut n, release, mut here)
@@ -72,7 +80,7 @@ fn program(steps: Vec<Do>) -> Program {
 fn can_fail(p: Program, steps: Vec<Do>) -> bool {
     for s in steps {
         let fails = match s {
-            .Fail(_) => true
+            .Fail(_) | .Given(_) => true
             .Join(i) => can_fail(p, p.forks[i])
             .Scope(b) => can_fail(p, b) || forks_fail(p, b)
             .Boundary(b) | .Serve(b) => can_fail(p, b)
@@ -88,7 +96,7 @@ fn forks_fail(p: Program, steps: Vec<Do>) -> bool {
     for s in steps {
         let fails = match s {
             .Fork(_, b) => can_fail(p, b)
-            .Boundary(b) | .Serve(b) => forks_fail(p, b)
+            .Boundary(b) | .Serve(b) | .Given(b) => forks_fail(p, b)
             .Bracket { body, .. } => forks_fail(p, body)
             _ => false
         }
@@ -97,7 +105,7 @@ fn forks_fail(p: Program, steps: Vec<Do>) -> bool {
     false
 }
 
-const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\neffect Desk =\n    | Put(id: Int) -> Unit\nimpl Drawer for Desk {\n    mut served = 0\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n}\n"
+const HEADER: str = "effect Net =\n    | Ask(id: Int) -> Unit\n    | Log(id: Int) -> Unit\nerror E0\nerror E1\nerror E2\nerror E3\neffect Desk =\n    | Put(id: Int) -> Unit\nimpl Drawer for Desk {\n    mut served = 0\n    Put(id) => {\n        served = served + 1\n        Net.Ask(id)\n    }\n}\neffect Baton =\n    | Pass(id: Int) -> Unit\nimpl ByChild for Baton {\n    Pass(id), k => {\n        Net.Ask(id)\n        Task.scope(fn { Task.Fork(fn { done(k(())) }).Join })\n    }\n}\nfn done(r: Result<Unit, E0 | E1 | E2 | E3>) -> Result<Unit, E0 | E1 | E2 | E3> {\n    r\n}\nfn handed(f: fn() -> Result<Unit, E0 | E1 | E2 | E3> requires _) -> Result<Unit, E0 | E1 | E2 | E3> requires _ {\n    f() given ByChild\n}\n"
 
 fn written(p: Program) -> str {
     let out = HEADER.clone()
@@ -122,6 +130,9 @@ fn lines(p: Program, steps: Vec<Do>, pad: str, exit: str) -> str {
             .Fork(i, b) => "let t$i = Task.Fork(${callback(p, "fn", b, pad, "", "()")})"
             .Join(i) => if can_fail(p, p.forks[i]) { "t$i.Join!" } else { "t$i.Join" }
             .Look(i) => "let _ = t$i.Join"
+            .Given(b) => "${callback(p, "handed(fn", b, pad, exit, "Ok(())")})!"
+            .Pass(n) => "Baton.Pass($n)"
+            .Resume(_) => ""
             .Scope(b) => "${callback(p, "Task.scope(fn", b, pad, exit, "()")})!"
             .Boundary(b) => {
                 let ok = if can_fail(p, b) { "Ok(())" } else { "()" }
