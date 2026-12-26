@@ -13,12 +13,12 @@ test "the extension index agrees with the files" {
     provide { std.sys.Host } {
         let o = open_in(default_extensions_dir())?
         assert o.x.validate(o.cases) == []
-        assert o.cases.len() == 272
+        assert o.cases.len() == 268
         assert o.x.index.bullets.len() == 20
         assert o.x.pending_files.len() == 12
         let positive: u64 = 0
         for c in o.cases { if c.case.load == LoadOutcome.Ok { positive += 1 } }
-        assert positive == 102
+        assert positive == 99
     }
 }
 

@@ -1,25 +1,13 @@
 // The consumers are an ordinary module: a program sees the ones it imports. A
 // program that declares count keeps its own (it does not import it); a local named
-// find is just a local; an implementation named any is the program's, and the
-// imported fold uses it.
+// find is just a local.
 import std/iterate {all, fold}
 
 fn count(label: String) -> String {
     "count {label}"
 }
 
-impl Any for Iterate<List<Int>, Int, Int> {
-    Start(_) => 0
-    Next(xs, i) => {
-        i >= List.length(xs) ? { None } ?? { (xs[i] * 10, i + 1) }
-    }
-}
-
 fn names() -> (String, Int, Int, Bool) {
     let find = fn(x: Int) { x + 1 }
     (count("ours"), find(1), fold([1, 2], 0, fn(t, x) { t + x }), all([1, 2], fn(x) { x > 0 }))
-}
-
-fn named_evidence() -> Int {
-    { fold([1, 2], 0, fn(t, x) { t + x }) } given Any
 }

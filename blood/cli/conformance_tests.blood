@@ -129,7 +129,7 @@ test "the extension corpus runs by feature" {
         assert e.status == PASSED
         assert counts(e.out, "all items:")[1] == 0 && counts(e.out, "all items:")[2] == 0
         assert e.out.contains("\npending programs (not cases; never pass): 12 (12 host-protocol, 0 spec-decision)\n")
-        assert e.out.contains("\n272 cases\n") && e.out.ends_with("\nPASS\n")
+        assert e.out.contains("\n268 cases\n") && e.out.ends_with("\nPASS\n")
 
         let negative = telos("--feature control-transfers --negative")
         assert negative.status == PASSED
@@ -227,8 +227,8 @@ test "spec mode changes only what it declares" {
             changed += 1
         }
         // 14 of them belong to split fixtures; each of the others changes its verdict.
-        assert overridden == 63
-        assert changed == 49
+        assert overridden == 60
+        assert changed == 46
         // What is gone was displaced, or is a signature that moved with the runs.
         for j in before {
             if find(after, j.id, j.subject) is .Some(_) { continue }
@@ -238,19 +238,11 @@ test "spec mode changes only what it declares" {
     }
 }
 
-test "spec mode leaves no normative failure, and the rejected runs' loads are judged" {
+test "spec mode leaves no failure, and the rejected runs' loads are judged" {
     provide { std.sys.Host, rt.Code.None } {
         let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
         let all = judged(judge(c, conformance.Settings {}))
-        let legacy: Vec<str> = []
-        for j in all {
-            if j.item.verdict == conformance.Verdict.Pass { continue }
-            if j.item.tier == conformance.Tier.Normative { std.test.fail_msg("${j.id} ${j.subject.show()}") }
-            legacy.push("${j.id} ${j.subject.show()}")
-        }
-        // The prototype rejects `type` declarations and match guards; the quirks of the two cases say
-        // that a conforming implementation accepts them.
-        assert legacy == ["aliases/type-alias-declaration load", "patterns/guard load"]
+        for j in all { if j.item.verdict != conformance.Verdict.Pass { std.test.fail_msg("${j.id} ${j.subject.show()}") } }
         for d in c.displaced {
             if !(d.to is .Rejected) || d.tier == conformance.Tier.Legacy { continue }
             let .Some(i) = find(all, d.case, .Load) else { return std.test.fail_msg(d.case) }

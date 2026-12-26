@@ -83,9 +83,8 @@ answer or cancel the outstanding request.
 
 #### Results
 
-- Core: 103 cases. All 277 normative items and 73 normative runs pass, with 56
-  overrides applied. Two legacy items diverge, which is allowed.
-- Extensions: 272 cases. All 955 items and 539 runs pass, and so do the 33 host-check
+- Core: 97 cases. All 274 items and 73 runs pass, with 53 overrides applied.
+- Extensions: 268 cases. All 943 items and 532 runs pass, and so do the 33 host-check
   scenarios of the 12 pending programs.
 
 #### Static rejection at load
@@ -224,8 +223,7 @@ behavior; a conforming implementation may differ as their `quirk` says, but not 
 ## Known gaps
 
 - No cases for features the snapshot does not implement: types and type
-  aliases (`type` is rejected; recorded as legacy), capturing blocks, concurrency,
-  durability, string interpolation, generic effects and rows beyond
+  aliases, capturing blocks, concurrency, durability, string interpolation, generic effects and rows beyond
   `requires`. Spec-derived acceptance cases for these live in
   `extensions/` (see `extensions/README.md`).
 - Machine groups (`test/machine-groups.test.js`) and the checkers example

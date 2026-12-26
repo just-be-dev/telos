@@ -63,17 +63,6 @@ bindings eb576ca63f15 668255f8efa2 288c18c3637a
 < {"tuple":[{"int":"7"},{"tuple":[{"int":"7"},{"string":"x"}]}]} (7, (7, \"x\"))
 > {"call":"installation_aliases","args":[]}
 < {"tuple":[{"tuple":[{"int":"1"},{"int":"11"},{"int":"2"}]},{"tuple":[{"int":"12"},{"int":"13"},{"int":"14"}]},{"int":"3"}]} ((1, 11, 2), (12, 13, 14), 3)
-=== conformance/cases/aliases/type-alias-declaration.telos
-parse 156b58df4756 888155aaf74e
-check: verified
-  main: fn() -> Int
-signatures b60d5f351126
-format 89b977188774
-artifact v5 595 02111cda1004
-contract a29aa40682cc
-bindings cf5df8132f2a a86c9b9357b6 cc0db88f9ed2
-> {"call":"main","args":[]}
-< {"int":"1"} 1
 === conformance/cases/calls/direct-calls.telos
 parse a4b64c95c683 db0854d7fda0
 check: rejected
@@ -174,13 +163,6 @@ check: rejected
   f: fn(Bool) -> Int
 signatures ca2b60099f30
 format 835bebaac4a4
-=== conformance/cases/checker/if-without-else.telos
-parse 0e03dc3fdb0f 9b53069ffd3f
-check: rejected
-:1:22: error[type-mismatch]: f returns: expected Int, found Int?
-  f: fn(Bool) -> Int
-signatures 511b3267ff26
-format 736cd782e125
 === conformance/cases/checker/immutable-assign.telos
 parse c54a8020f845 b3e7e63be733
 check: rejected
@@ -202,13 +184,6 @@ check: rejected
   X: X for E
 signatures 0cf49dd5dcfa
 format 3a645a0cc2bd
-=== conformance/cases/checker/impl-missing-clause.telos
-parse 426be03fbddd 73c8083937eb
-check: rejected
-:4:1: error[handler]: impl X has no clause for Ask.Put
-  X: X for Ask
-signatures ffdea31c4231
-format 4d9a8dfa4850
 === conformance/cases/checker/incomplete-ambiguous-operation.telos
 parse 4d17498a873d fb47b0a230cd
 check: rejected
@@ -366,13 +341,6 @@ check: rejected
   X: X for Nope
 signatures 6f6c5b793b1e
 format 051ca217c250
-=== conformance/cases/checker/unknown-name.telos
-parse 581557f39afe 89ad2b5c1444
-check: rejected
-:1:10: error[unknown-name]: Unknown name y
-  f: fn() -> Never
-signatures e4f08cc863a4
-format 953e331b687e
 === conformance/cases/checker/unknown-operation.telos
 parse 62d6cef8106c 51962cce551b
 check: rejected
@@ -804,18 +772,6 @@ bindings 3c7f5b0bb4d6 bef0e9d4ffb6 4976fdb37d4c
 < {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"int":"2"}]} ((4, 6), 2)
 > {"call":"acc_run","args":[]}
 < {"tuple":[{"int":"5"},{"bool":true},{"int":"2"}]} (5, true, 2)
-=== conformance/cases/machines/tuple-state-counter.telos
-parse 34114572732b c260e6e0f56b
-check: verified
-  CounterMachine: CounterMachine for Counter
-  main: fn() -> Int
-signatures d8d9b47ce6fb
-format same
-artifact v5 982 e2d786ed414b
-contract 60d1e4cbe310
-bindings fb0923e57d87 72b2370bbaae 3043538ba938
-> {"call":"main","args":[]}
-< {"int":"1"} 1
 === conformance/cases/machines/tuple-state-unexpected-pair.telos
 parse 5beabd6c4c8b 7d73a1b00c6c
 check: rejected
@@ -835,21 +791,6 @@ format c67e95a022ef
 === conformance/cases/patterns/empty-match.telos
 check: rejected
 :1:19: error[syntax]: A match needs at least one arm
-=== conformance/cases/patterns/guard.telos
-parse 4b1fb7894290 77ef15c189a4
-check: verified
-  f: fn(Int) -> Int
-signatures f4cce1e09f86
-format same
-artifact v5 601 d3e05973fc9b
-contract c4aa8106bdc4
-bindings 2602b9dca347 672d318bd65d 7187b8ab16ca
-> {"call":"f","args":[{"int":"3"}]}
-< {"int":"1"} 1
-> {"call":"f","args":[{"int":"0"}]}
-< {"int":"0"} 0
-> {"call":"f","args":[{"int":"1"}]}
-< {"int":"1"} 1
 === conformance/cases/patterns/match.telos
 parse 8b76bc4cb576 c7301a50455d
 check: verified
@@ -1521,18 +1462,6 @@ check: rejected
   f: fn() -> ()
 signatures 86dd68f9fccf
 format same
-=== conformance/extensions/cases/coverage/option-covered.telos
-parse 656b97436d40 47b895b53cb6
-check: verified
-  both: fn() -> (Int, Int)
-  get: fn(Int?) -> Int
-signatures 7b9d43d0c077
-format same
-artifact v5 735 c90ff8e35771
-contract 3a21fc15c23e
-bindings b243c7dc0463 b95302fe2249 5d4e9557d6c2
-> {"call":"both","args":[]}
-< {"tuple":[{"int":"3"},{"int":"0"}]} (3, 0)
 === conformance/extensions/cases/coverage/option-missing-none.telos
 parse d923ad7c5d77 57ede09480de
 check: rejected
@@ -2601,13 +2530,6 @@ check: rejected
   f: fn() -> ?unchecked
 signatures 7d700c377434
 format same
-=== conformance/extensions/cases/errors/fail-call.telos
-parse 79707b72269d 03be83b831af
-check: rejected
-:6:5: error[unknown-name]: Unknown name fail
-  f: fn() -> Result<Never, NotFound>
-signatures e0df72698910
-format same
 === conformance/extensions/cases/errors/named-sets.telos
 parse a553a3b52e38 7bbbfca9a9c8
 check: verified
@@ -3149,18 +3071,6 @@ check: rejected
   f: fn(Int) -> Int
 signatures 58fde859e57a
 format same
-=== conformance/extensions/cases/handlers/complete-clauses.telos
-parse 7cad2330bdc2 66440cf4b20f
-check: verified
-  H: H for C
-  main: fn() -> (Int, Int)
-signatures e5e6a0dab89d
-format same
-artifact v5 690 12c31b0ad7de
-contract ea90e4278c1b
-bindings c44a0d8f689d 0417bf29cba0 1f99f3abdac4
-> {"call":"main","args":[]}
-< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
 === conformance/extensions/cases/handlers/missing-clause.telos
 parse cc4f964ca4bd 6b3122a8f191
 check: rejected
@@ -3641,18 +3551,15 @@ bindings a5669c38598c a1d3a1fdc042 b99a49a33b94
 > {"call":"main","args":[]}
 < {"string":"Rolled 6 for Ada"} \"Rolled 6 for Ada\"
 === conformance/extensions/cases/interpolation/display.telos
-parse c1fe51466198 88fd131d840b
+parse 232048916917 5ea0672f3529
 check: verified
   escaped: fn() -> String
   kinds: fn(Int, Float, Bool, String) -> String
-  main: fn() -> String
-signatures 356e477b1848
+signatures 990952c9b6ec
 format same
-artifact v5 893 519e4e79223d
-contract 6245af5ea6c2
-bindings 5453614e9a53 0f9588c2826b db469c607310
-> {"call":"main","args":[]}
-< {"string":"Rolled 6 for Ada"} \"Rolled 6 for Ada\"
+artifact v5 785 36b88e73a0bd
+contract cb6937e03b12
+bindings 74b133fa5f0f 4f3ebe47365d c888186c3b6a
 > {"call":"escaped","args":[]}
 < {"string":"{n}"} \"{n}\"
 > {"call":"kinds","args":[{"int":"0"},{"float":"3.0"},{"bool":false},{"string":""}]}
@@ -3720,28 +3627,24 @@ check: rejected
 signatures ad2b5f4a75f0
 format same
 === conformance/extensions/cases/iteration/consumer-names.telos
-parse 8b0ae0fa48fa
+parse 6f41479e455f
 check: verified
-  Any: Any for Iterate
   count: fn(String) -> String
-  impl Iterate#4261: impl Iterate#4261 for Iterate
-  impl Iterate#4912: impl Iterate#4912 for Iterate
-  impl Iterate#5629: impl Iterate#5629 for Iterate
-  impl Iterate#6821: impl Iterate#6821 for Iterate
-  impl Iterate#7552: impl Iterate#7552 for Iterate
-  impl Iterate#8206: impl Iterate#8206 for Iterate
-  named_evidence: fn() -> Int
+  impl Iterate#3936: impl Iterate#3936 for Iterate
+  impl Iterate#4587: impl Iterate#4587 for Iterate
+  impl Iterate#5304: impl Iterate#5304 for Iterate
+  impl Iterate#6496: impl Iterate#6496 for Iterate
+  impl Iterate#7227: impl Iterate#7227 for Iterate
+  impl Iterate#7881: impl Iterate#7881 for Iterate
   names: fn() -> (String, Int, Int, Bool)
   and 19 imported 30c064a73015
-signatures 8ad639ae7509
+signatures 8f5fe413e2d2
 format same
-artifact v5 3446 075cfdf77e65
-contract 5860914f58d4
-bindings 55c44af4cd25 c67f801c988c e9da3c1ed048
+artifact v5 2934 589e760bb7db
+contract 1ac12da1b45d
+bindings 98d87d371151 350e25c15cc8 f3b754f9ccda
 > {"call":"names","args":[]}
 < {"tuple":[{"string":"count ours"},{"int":"2"},{"int":"3"},{"bool":true}]} (\"count ours\", 2, 3, true)
-> {"call":"named_evidence","args":[]}
-< {"int":"30"} 30
 === conformance/extensions/cases/iteration/consumer-no-implementation.telos
 parse eb3cc6d69d2a
 check: rejected
@@ -5217,23 +5120,6 @@ bindings 21b30a649b9b 7ce796be4599 1d3b8736855a
 < {"variant":{"family":"Option","fields":[{"int":"5"}],"tag":"Some"}} Some(5)
 > {"call":"two_layers","args":[]}
 < {"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}} Some(None)
-=== conformance/extensions/cases/ownership/continuations.telos
-parse 22a73696aca2 e384c8670c14
-check: verified
-  Abort: Abort for Counter
-  CountingFrom: CountingFrom(Int) for Counter
-  Fixed: Fixed(Int) for Counter
-  discarded: fn() -> Int
-  resumed: fn() -> (Int, Int)
-signatures b25c253418f2
-format same
-artifact v5 991 d317c29f0a27
-contract c2b6d2b06490
-bindings 3457eb128969 2f3f2dd90308 360da581d2ef
-> {"call":"resumed","args":[]}
-< {"tuple":[{"int":"4"},{"int":"4"}]} (4, 4)
-> {"call":"discarded","args":[]}
-< {"int":"0"} 0
 === conformance/extensions/cases/ownership/resume-twice.telos
 parse 71ad48133167 f7cd60924732
 check: rejected

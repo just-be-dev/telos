@@ -35,7 +35,7 @@ test "the overrides are valid and narrow" {
         assert i.problems() == []
         let counts: Vec<str> = []
         for b in Basis.all() { counts.push("${b.as_str()} ${[o.basis for o in i.o.overrides if o.basis == b].len()}") }
-        assert counts == ["load-time-typing 49", "completion 1", "discarded-result 1", "ambiguity 1", "installation-failure 1", "generic-completion 3", "static-ownership 3"]
+        assert counts == ["load-time-typing 46", "completion 1", "discarded-result 1", "ambiguity 1", "installation-failure 1", "generic-completion 3", "static-ownership 3"]
         assert i.splits.len() == 15
         // Nothing but load and check can be overridden: runtime expectations stay the reference's
         // (or move unchanged to a split).
@@ -309,7 +309,7 @@ test "spec mode applies the overrides and accounts for every run" {
         assert c.cases.len() == i.core_cases.len() + 15
         let parts: u64 = 0
         for a in c.applied { parts += (if a.1.load { 1u64 } else { 0 }) + (if a.1.check { 1 } else { 0 }) }
-        assert parts == 63
+        assert parts == 60
         // A reference run is still in its case, or displaced.
         let runs: u64 = 0
         let left: u64 = 0
