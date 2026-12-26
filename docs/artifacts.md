@@ -66,14 +66,14 @@ artifacts too.
 ```ts
 import * as Effect from "effect/Effect";
 import * as Telos from "telos-js/wasm/effect";
-import { loadTelosRuntimeWasm } from "telos-js/wasm/node";
+import { RUNTIME_WASM_PATH, readWasm } from "telos-js/wasm/node";
 
 const answer = Effect.gen(function* () {
   const program = yield* Telos.loadArtifact(bytes); // scoped, like load(source)
   return yield* Telos.run(program, "ticket_review", ["ship it"], {
     Approval: { Wait: (text) => Effect.succeed(true) },
   });
-}).pipe(Effect.scoped, Effect.provide(Telos.layer(loadTelosRuntimeWasm())));
+}).pipe(Effect.scoped, Effect.provide(Telos.layer(readWasm(RUNTIME_WASM_PATH))));
 ```
 
 `mise run example:artifact:wasm` compiles `examples/approval.telos` and runs
@@ -149,9 +149,7 @@ The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blo
 - The version changes whenever the bytes of some checked program would change
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
-- Version 2 adds Unit discard and changes a branch without a fallback to construct an option. Recompile version 1 artifacts from source.
-- Version 4 adds the fixed-width integer types of operators and patterns (spec §2.3.9). Recompile older artifacts from source.
-- Version 5 adds the spread of a list literal and list patterns (spec §2.3.10). Recompile older artifacts from source. It is pinned by `blood/golden/pinned/v5.telosc`. The committed
+- The version is pinned by `blood/golden/pinned/v5.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
   compiler writes for `v5.telos` beside it (`blood/golden/pinned_tests.blood`). When the
   checker's elaboration of that program changes but the format does not, write it again with
@@ -164,13 +162,13 @@ applies the §8.3.2 completions, the row decisions and each entry's requirement 
 exactly as recorded. A forged artifact can therefore make the runtime run a program
 the checker would have rejected, or advertise a weaker requirement row than the
 body performs. Load only artifacts you compiled yourself, or authenticated
-(signature or MAC) before calling `Program::load`. The FNV checksum only detects
+(signature or MAC) before calling `Program.load`. The FNV checksum only detects
 accidental damage. It is not a defence against tampering.
 
 These properties do not depend on the artifact being honest:
 
 - **Capabilities.** A host grants effects to `start`. An operation of an effect
-  that was not granted ends the execution with `CallError::Host` when it reaches
+  that was not granted ends the execution with `CallError.Host` when it reaches
   the host. It never reaches host code.
 - **Host values.** Every argument and every answer is checked against the declared
   types, as for a program loaded from source.
@@ -178,12 +176,12 @@ These properties do not depend on the artifact being honest:
   apply as usual.
 - **Decoding.** Decoding is bounded and never panics on any input (tests cover
   every truncation and every single-byte change). The bounds are:
-  `artifact::Limits::max_bytes` for the total size (default 64 MiB),
-  `artifact::Limits::max_depth` for the nesting depth of expressions, blocks,
+  `ir.Limits.max_bytes` for the total size (default 64 MiB),
+  `ir.Limits.max_depth` for the nesting depth of expressions, blocks,
   statements, patterns and types (default 1024, checked before recursing), and
   lengths that can never claim more elements than there are bytes left. Every tag,
-  boolean, span, string and integer is validated. Use `Program::load_with` for
-  tighter limits.
+  boolean, span, string and integer is validated. For tighter
+  limits a native host calls `ir.decode_with(bytes, limits)` and `Program.from_checked`.
 - **Runtime load checks.** The runtime still refuses what it cannot load, such as
   duplicate declarations or unsupported constructs.
 
@@ -191,10 +189,7 @@ A program that the checker didn't verify has no artifact. The format has no enco
 
 ## Limitations
 
-- An artifact holds no source text, so its diagnostics have no line or column.
-- There is no cross-version loading and no migration. Recompile instead.
 - The runtime-only Wasm module has no `contract` (`telos bind`) or graph
   operations; use the full module or the CLI on the source for those.
-- Artifacts are not signed. Authentication is the host's job.
 - `telos inspect` and `telos bind` read source only. The host contract of an
-  artifact is available through `Program::signature` and `Program::effects`.
+  artifact is available through `Program.signature` and `Program.effects`.
