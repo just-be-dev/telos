@@ -252,8 +252,7 @@ fn Reader.string(mut r: Reader) -> str fails { ParseError } {
     }
 }
 
-/// `text` as an unsigned integer up to `max`: decimal digits after an optional `+` (what Rust's
-/// `parse` reads).
+/// `text` as an unsigned integer up to `max`: decimal digits after an optional `+`.
 pub fn whole(text: str, max: u64) -> Option<u64> {
     let from: u64 = if text.starts_with("+") { 1 } else { 0 }
     if text.len() == from { return .None }
@@ -267,41 +266,9 @@ pub fn whole(text: str, max: u64) -> Option<u64> {
     .Some(n)
 }
 
-/// `text` in quotes as Rust's `{:?}` prints it, for messages: escapes for quotes, backslashes and the
-/// characters that do not show.
+/// `text` as a JSON string.
 pub fn quote(text: str) -> str {
-    let out: str = "\""
-    let i: u64 = 0
-    while i < text.len() {
-        let d = std.text.decode_char(text, i)
-        i += d.len
-        let c: u32 = d.c
-        match c {
-            0 => out.push("\\0")
-            9 => out.push("\\t")
-            10 => out.push("\\n")
-            13 => out.push("\\r")
-            0x22 => out.push("\\\"")
-            0x5C => out.push("\\\\")
-            _ => if hidden(c) { out.push("\\u{${hex(c)}}") } else { std.text.push_char(mut out, d.c) }
-        }
-    }
-    out.push("\"")
+    let out: str = ""
+    rt.push_json(mut out, text)
     out
-}
-
-/// Controls, spaces other than U+0020, combining marks, format characters and private use.
-fn hidden(c: u32) -> bool {
-    c < 0x20 || (c >= 0x7F && c <= 0xA0) || c == 0xAD || (c >= 0x300 && c <= 0x36F) || (c >= 0x2000 && c <= 0x200F) || (c >= 0x2028 && c <= 0x202F) || (c >= 0x205F && c <= 0x206F) || c == 0x3000 || (c >= 0xE000 && c <= 0xF8FF) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || (c >= 0xFFF0 && c <= 0xFFFB) || c >= 0xE0000
-}
-
-fn hex(c: u32) -> str {
-    let digits: str = ""
-    let shift: u32 = 24
-    loop {
-        let d = (c >> shift) & 15
-        if d != 0 || !digits.is_empty() || shift == 0 { digits.push("0123456789abcdef"[d.to_u64()..d.to_u64() + 1]) }
-        if shift == 0 { return digits }
-        shift -= 4
-    }
 }

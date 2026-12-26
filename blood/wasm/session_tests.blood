@@ -3,24 +3,6 @@
 /// tools/fuzz_session.py.
 namespace wasm.compiler
 
-/// `text` as a JSON string.
-fn quoted(text: str) -> str {
-    let out: str = ""
-    rt.push_json(mut out, text)
-    out
-}
-
-fn split(text: str, by: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let from: u64 = 0
-    loop {
-        let end = std.text.find_from(text, by, from) ?? text.len()
-        out.push(text[from..end].clone())
-        if end == text.len() { return out }
-        from = end + by.len()
-    }
-}
-
 /// `text` before and after its first space.
 fn halves(text: str) -> (str, str) {
     let at = std.text.find(text, " ") ?? { return (text.clone(), "") }
@@ -42,8 +24,8 @@ fn part_of(response: str, path: str) -> str { part(wasm.parse(response) ?? wasm.
 /// of it, `. path value` a part of it, `~ path text` within a part. A request without any must be
 /// answered `ok`.
 fn play(mut s: wasm.Session, script: str) needs { std.r#test.Asserts } {
-    for exchange in split(script[2..script.len()], "\n> ") {
-        let lines = split(exchange, "\n")
+    for exchange in std.text.split(script[2..script.len()].clone(), "\n> ") {
+        let lines = std.text.split(exchange, "\n")
         let (op, request) = halves(lines[0])
         let got = answer(mut s, op, request)
         if lines.len() == 1 { expect(got.starts_with("{\"ok\":"), lines[0], got, "ok") }
@@ -75,7 +57,7 @@ const WAITS: str = "\"status\":\"suspended\",\"token\":\"1:0\",\"task\":\"0\",\"
 test "load, call and dispose" {
     provide { std.sys.Host } {
         play(mut wasm.Session.new(), """
-        > load {"source":${quoted(example("approval")?)}}
+        > load {"source":${wasm.quote(example("approval")?)}}
         = {"ok":{"program":1,"effects":["Approval","Counter","Wait"],"functions":["main","pair","ticket_review","two_pairs"],"diagnostics":[]}}
         > call {"program":1,"entry":"main"}
         = {"ok":{"value":{"t":"tuple","items":[{"t":"tuple","items":[{"t":"int","v":"10"},{"t":"int","v":"11"}]},{"t":"tuple","items":[{"t":"int","v":"12"},{"t":"int","v":"13"}]}]}}}
@@ -92,7 +74,7 @@ test "load, call and dispose" {
 test "a run suspends, refuses an ill-typed answer, and takes a token once" {
     provide { std.sys.Host } {
         play(mut wasm.Session.new(), """
-        > load {"source":${quoted(example("approval")?)}}
+        > load {"source":${wasm.quote(example("approval")?)}}
         > start $REVIEW
         = {"ok":{"execution":1}}
         > step {"execution":1}
@@ -114,7 +96,7 @@ test "a run suspends, refuses an ill-typed answer, and takes a token once" {
 test "a budget pauses, and a cancelled run unwinds as it is stepped" {
     provide { std.sys.Host } {
         play(mut wasm.Session.new(), """
-        > load {"source":${quoted(example("approval")?)}}
+        > load {"source":${wasm.quote(example("approval")?)}}
         > start $REVIEW
         > step {"execution":1,"budget":1}
         = {"ok":{"status":"paused"}}
@@ -137,7 +119,7 @@ test "a budget pauses, and a cancelled run unwinds as it is stepped" {
 test "dropping or abandoning a live execution says it was abandoned" {
     provide { std.sys.Host } {
         play(mut wasm.Session.new(), """
-        > load {"source":${quoted(example("approval")?)}}
+        > load {"source":${wasm.quote(example("approval")?)}}
         > start $REVIEW
         > step {"execution":1}
         > abandon {"execution":1}
@@ -218,12 +200,12 @@ test "a source has names of the prelude for itself" {
     let own = "effect Iterate = Tick -> Int\ntype Order = Delivered | Cancelled\nerror Abandoned(n: Int)\n"
     let main = "fn main() { mut n = 0\n for i in [3, 4] { n += i }\n Task.scope(fn { let (h, r) = Task.Delegate\n let _ = r(n)\n (h.Join, Delivered, Err(Abandoned(1))) }) }\n"
     play(mut wasm.Session.new(), """
-    > check {"source":${quoted("$own$main")}}
+    > check {"source":${wasm.quote("$own$main")}}
     . ok.status verified
-    > load {"source":${quoted("$own$main")}}
+    > load {"source":${wasm.quote("$own$main")}}
     > call {"program":1,"entry":"main"}
     ~ ok.value "v":"7"
-    > check {"source":${quoted("${own}fn f(a: Abandoned) { 1 }\nfn g() { for i in [1] { Iterate.Start(i) } }\n")}}
+    > check {"source":${wasm.quote("${own}fn f(a: Abandoned) { 1 }\nfn g() { for i in [1] { Iterate.Start(i) } }\n")}}
     ~ ok.diagnostics Iterate has no operation Start
     """)
 }
@@ -318,7 +300,7 @@ fn same(x: Float) -> Float { x }
 test "floats and lists cross, typed" {
     let s = wasm.Session.new()
     play(mut s, """
-    > load {"source":${quoted(FLOATS)}}
+    > load {"source":${wasm.quote(FLOATS)}}
     . ok.program 1
     > call {"program":1,"entry":"mean","args":[{"t":"list","items":[{"t":"float","v":"1"},{"t":"float","v":"2.5e0"},{"t":"float","v":"-0.5"}]}]}
     = {"ok":{"value":{"t":"float","v":"1.0"}}}
@@ -400,7 +382,7 @@ test "records keep their field names and constructors their unions" {
     let shapes = "${variant("Shape", "Circle", int("1"))},${variant("Shape", "Square", int("2"))}"
     // A spread-in constructor keeps the union that declares it (§2.3.3).
     play(mut s, """
-    > load {"source":${quoted(DATA)}}
+    > load {"source":${wasm.quote(DATA)}}
     . ok.program 1
     > call {"program":1,"entry":"grow","args":[${variant("Shape", "Circle", int("2"))}]}
     = {"ok":{"value":${variant("Shape", "Circle", int("3"))}}}
@@ -428,7 +410,7 @@ test "records keep their field names and constructors their unions" {
 test "answers build records, unions and options" {
     let some = "{\"t\":\"variant\",\"family\":\"Option\",\"tag\":\"Some\",\"fields\":[{\"t\":\"int\",\"v\":\"99999999999999999999\"}]}"
     play(mut wasm.Session.new(), """
-    > load {"source":${quoted(DATA)}}
+    > load {"source":${wasm.quote(DATA)}}
     > start {"program":1,"entry":"ask","capabilities":["Ask"]}
     = {"ok":{"execution":1}}
     > step {"execution":1}
@@ -486,7 +468,7 @@ fn block(n: Int) -> Result<Int, Gone> {
 
 test "recovery, caused_by and guards run" {
     let s = wasm.Session.new()
-    play(mut s, "> load {\"source\":${quoted(RECOVERY)}}\n. ok.program 1")
+    play(mut s, "> load {\"source\":${wasm.quote(RECOVERY)}}\n. ok.program 1")
     // caused_by raises only the replacement: the cause is diagnostic only (§8.5).
     let cases: Vec<(str, str, str, str)> = [
         ("partial", "0", "Ok", int("100")), ("partial", "1", "Err", "Unavailable"), ("partial", "7", "Ok", int("7"))
@@ -502,7 +484,7 @@ test "std lists the bundled library" {
     let s = wasm.Session.new()
     let got = answer(mut s, "std", "{}")
     assert got.starts_with("{\"ok\":{\"version\":\"0.4.0\",\"modules\":[{\"path\":\"std/cache\",\"origin\":\"std/cache.telos\",\"source\":\"")
-    for name in split("cache codec display equal int iterate json list module option pair property protocol remote result schedule string task test workflow", " ") { expect(std.text.contains(got, "\"path\":\"std/$name\""), "std {}", got, name) }
+    for name in std.text.split("cache codec display equal int iterate json list module option pair property protocol remote result schedule string task test workflow", " ") { expect(std.text.contains(got, "\"path\":\"std/$name\""), "std {}", got, name) }
     play(mut s, "> stats {}\n= {\"ok\":{\"programs\":0,\"executions\":0,\"graphs\":0}}")
 }
 
@@ -527,7 +509,7 @@ fn row(n: Int) -> List<Int> { List.filled(n, 0) }
 // How deep a run is, in frames and in scopes, is the engine's to count, so this looks no closer.
 test "a limit of 0 is a limit" {
     play(mut wasm.Session.new(), """
-    > load {"source":${quoted(LIMITED)}}
+    > load {"source":${wasm.quote(LIMITED)}}
     > start {"program":1,"entry":"two","limits":{"maxFrames":0}}
     > step {"execution":1}
     . error.code frame-limit
@@ -540,7 +522,7 @@ test "a limit of 0 is a limit" {
 
 test "a module without the compiler has no compile side" {
     let s = wasm.Session.new()
-    for op in split("load check outline std contract graph_begin", " ") {
+    for op in std.text.split("load check outline std contract graph_begin", " ") {
         let got = wasm.answer(mut s, op, "{\"source\":\"fn main() { 1 }\"}")
         expect(part_of(got, "error.message") == "Unknown operation \"$op\"", op, got, "unknown")
     }
@@ -563,10 +545,10 @@ fn shapes() -> (List<Float>, Option<String>, Range) { ([1.5, -0.0], Some("x"), 1
 /// Load `source` in `a` and its artifact in `b`, then ask both every request: the answers are the
 /// same, but that a failure in `b` has no place in a source.
 fn same(mut a: wasm.Session, mut b: wasm.Session, source: str, requests: str) needs { std.r#test.Asserts } fails { core.SourceTooLarge, core.Diagnostic, ir.EncodeError } {
-    let x = answer(mut a, "load", "{\"source\":${quoted(source)}}")
+    let x = answer(mut a, "load", "{\"source\":${wasm.quote(source)}}")
     let y = answer(mut b, "load_artifact", artifact(source)?)
-    for key in split("ok.program ok.effects ok.functions", " ") { expect(part_of(x, key) != "(absent)" && part_of(x, key) == part_of(y, key), "load", y, x) }
-    for line in split(requests, "\n") {
+    for key in std.text.split("ok.program ok.effects ok.functions", " ") { expect(part_of(x, key) != "(absent)" && part_of(x, key) == part_of(y, key), "load", y, x) }
+    for line in std.text.split(requests, "\n") {
         let (op, request) = halves(line)
         x = answer(mut a, op, request)
         y = answer(mut b, op, request)
@@ -574,7 +556,7 @@ fn same(mut a: wasm.Session, mut b: wasm.Session, source: str, requests: str) ne
             expect(x == y, line, y, x)
             continue
         }
-        for key in split("error.kind error.reason error.code error.limitation", " ") { expect(part_of(x, key) != "(absent)" && part_of(x, key) == part_of(y, key), line, y, x) }
+        for key in std.text.split("error.kind error.reason error.code error.limitation", " ") { expect(part_of(x, key) != "(absent)" && part_of(x, key) == part_of(y, key), line, y, x) }
     }
 }
 

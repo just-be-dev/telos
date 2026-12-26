@@ -23,7 +23,7 @@ fn drawing(r: wasm.Json) -> str fails { wasm.Failure } {
     }
     if d.get("help") is .Some(help) { a.help.push(core.Help { message: wasm.string_field(help, "message")? }) }
     found.advise(move a)
-    let look = draw.Look { width: std.num.min(number_or(r, "width", 80)?, 1_000), unicode: switch(r, "unicode", true)?, color: switch(r, "color", false)? }
+    let look = draw.Look { width: std.num.min(number_or(r, "width", 80)?, 1_000), unicode: wasm.flag_field(r, "unicode", true)?, color: wasm.flag_field(r, "color")? }
     let out: str = "{\"text\":"
     rt.push_json(mut out, draw.explain(sources, found, look))
     out.push("}")
@@ -52,23 +52,11 @@ fn place_in(mut m: core.SourceMap, x: wasm.Json) -> Option<core.Span> fails { wa
     let .Some(i) = file else { return .None }
     let base = m.files[i].base.to_u64()
     let text = m.files[i].source.text
-    .Some(core.Span.new((base + character_at(text, start)).to_u32(), (base + character_at(text, end)).to_u32()))
-}
-
-/// Where the character that holds byte `at` starts.
-fn character_at(text: str, at: u64) -> u64 {
-    let i = std.num.min(at, text.len())
-    while !text.is_char_boundary(i) { i -= 1 }
-    i
+    .Some(core.Span.new((base + std.text.floor_char_boundary(text, std.num.min(start, text.len()))).to_u32(), (base + std.text.floor_char_boundary(text, std.num.min(end, text.len()))).to_u32()))
 }
 
 fn number_or(r: wasm.Json, key: str, absent: u64) -> u64 fails { wasm.Failure } {
     let .Some(v) = r.get(key) else { return absent }
     if v is .Number(n) && wasm.whole(n, 0xFFFF_FFFF) is .Some(k) { return k }
     fail wasm.refused("$key must be a whole number")
-}
-
-fn switch(r: wasm.Json, key: str, absent: bool) -> bool fails { wasm.Failure } {
-    let .Some(v) = r.get(key) else { return absent }
-    if v is .Bool(b) { b } else { fail wasm.refused("$key must be a boolean") }
 }

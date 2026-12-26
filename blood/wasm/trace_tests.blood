@@ -24,7 +24,7 @@ test "a traced run tells of each operation, and pauses to do so" {
     let name = "{\"start\":2,\"parent\":1,\"task\":\"0\",\"effect\":\"Ask\",\"op\":\"Name\",\"by\":\"host\"}"
     let ada = "{\"t\":\"string\",\"v\":\"Ada\"}"
     play(mut s, """
-    > load {"source":${quoted(ASKING)}}
+    > load {"source":${wasm.quote(ASKING)}}
     > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{}}
     = {"ok":{"execution":1}}
     > step {"execution":1}
@@ -45,7 +45,7 @@ test "arguments and answers are told on request, and effects left out" {
     let three = "{\"t\":\"int\",\"v\":\"3\"}"
     let ada = "{\"t\":\"string\",\"v\":\"Ada\"}"
     play(mut s, """
-    > load {"source":${quoted(ASKING)}}
+    > load {"source":${wasm.quote(ASKING)}}
     > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{"values":true,"skip":["Greet"]}}
     > step {"execution":1}
     . ok.events [{"start":2,"parent":0,"task":"0","effect":"Ask","op":"Name","by":"host","args":[$three]}]
@@ -64,7 +64,7 @@ test "a step that ends the run tells how its operations ended" {
     let s = wasm.Session.new()
     let source = "effect Bank = Share(pot: Int, people: Int) -> Int\nimpl Even for Bank {\n    Share(pot, people) => pot / people\n}\nfn main() -> Int { Bank.Share(12, 0) given Even }"
     play(mut s, """
-    > load {"source":${quoted(source)}}
+    > load {"source":${wasm.quote(source)}}
     > start {"program":1,"entry":"main","trace":{}}
     > step {"execution":1}
     . ok.status paused
@@ -77,7 +77,7 @@ test "a step that ends the run tells how its operations ended" {
 test "a cancelled request ends with the cancellation" {
     let s = wasm.Session.new()
     play(mut s, """
-    > load {"source":${quoted(ASKING)}}
+    > load {"source":${wasm.quote(ASKING)}}
     > start {"program":1,"entry":"main","capabilities":["Ask"],"trace":{}}
     > step {"execution":1}
     > step {"execution":1}

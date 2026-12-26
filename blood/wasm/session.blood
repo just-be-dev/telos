@@ -159,12 +159,11 @@ fn invalid_at(input: [u8]) -> u64 {
 
 /// Load a trusted artifact of `telos compile`.
 pub fn Session.load_artifact(mut s: Session, input: [u8]) -> str fails { Failure } {
-    let loaded = try embed.Program.load(input)
-    if loaded is .Err(e) {
-        if e is .Runtime(d) { fail runtime_failure(d) }
-        fail single("artifact", core.Diagnostic.error(.Runtime, "artifact", e.message(), .None))
+    let program = match move (try embed.Program.load(input)) {
+        .Ok(p) => move p
+        .Err(.Runtime(d)) => fail runtime_failure(d)
+        .Err(e) => fail single("artifact", core.Diagnostic.error(.Runtime, "artifact", e.message(), .None))
     }
-    let .Ok(program) = move loaded else { fail refused("") }
     let functions = program.entries()
     functions.sort()
     s.keep(Loaded { program: move program, sources: 0, report: .None, checked: .None }, functions, "[]")
@@ -345,11 +344,7 @@ fn Session.step(mut s: Session, r: Json) -> str fails { Failure } {
 
 /// A token of execution `id` in `text` (`"<execution>:<index>"`).
 fn Session.token(s: Session, i: u64, text: str) -> embed.Token fails { Failure } {
-    let colon: u64 = 0
-    while colon < text.len() && text.byte(colon) != ':' { colon += 1 }
-    let index: Option<u64> = if colon < text.len() { whole(text[colon + 1..text.len()], std.u64.MAX) } else { .None }
-    let id: Option<u64> = whole(text[0..colon], 0xFFFF_FFFF)
-    if index is .Some(n) && id is .Some(x) {
+    if (try std.text.split_once(text, ":")) is .Ok(p) && whole(p.after, std.u64.MAX) is .Some(n) && whole(p.before, 0xFFFF_FFFF) is .Some(x) {
         // Worded and located as the host API's own refusals.
         if x.to_u32() != s.executions.ids[i] { fail Failure { sources: s.executions.items[i].sources, ..host_failure("host-call", "This token belongs to another execution") } }
         return s.executions.items[i].execution.token(n)
@@ -387,12 +382,8 @@ fn Session.complete_together(mut s: Session, r: Json) -> str fails { Failure } {
         }
     } else { fail refused(ANSWERS.clone()) }
     let delivered = s.executions.items[i].execution.complete_together(answers) catch { e => fail call_failure(e, s.executions.items[i].sources) }
-    let out: str = "{\"delivered\":["
-    for k in 0..delivered.len() {
-        if k > 0 { out.push(",") }
-        out.push("\"$id:${delivered[k].index}\"")
-    }
-    out.push("]")
+    let out: str = "{\"delivered\":"
+    push_list(mut out, delivered) { mut o, t => o.push("\"$id:${t.index}\"") }
     push_news(mut out, id, mut s.executions.items[i].execution)
     out.push("}")
     out
@@ -424,23 +415,17 @@ fn write_request(mut out: str, id: u32, o: embed.Outstanding, before: str) {
     out.push("$before\"token\":\"$id:${o.token.index}\",\"task\":\"${o.task}\",\"request\":{\"effect\":")
     rt.push_json(mut out, o.request.effect)
     push_text(mut out, "op", o.request.op)
-    out.push(",\"args\":[")
-    for i in 0..o.request.args.len() {
-        if i > 0 { out.push(",") }
-        write_value(mut out, o.request.args[i])
-    }
-    out.push("]}")
+    out.push(",\"args\":")
+    write_values(mut out, o.request.args)
+    out.push("}")
     if o.span != 0 { out.push(",\"span\":${o.span}") }
 }
 
 fn write_requests(mut out: str, id: u32, items: Vec<embed.Outstanding>) {
-    out.push("[")
-    for i in 0..items.len() {
-        if i > 0 { out.push(",") }
-        write_request(mut out, id, items[i], "{")
-        out.push("}")
+    push_list(mut out, items) { mut o, x =>
+        write_request(mut o, id, x, "{")
+        o.push("}")
     }
-    out.push("]")
 }
 
 /// Append `,"withdrawn":[...]` when the runtime withdrew requests (their task was cancelled, or a
@@ -453,9 +438,9 @@ fn push_withdrawn(mut out: str, id: u32, items: Vec<embed.Outstanding>) {
 
 pub fn string_field(r: Json, key: str) -> str fails { Failure } { if r.get(key) is .Some(v) && v is .String(s) { s.clone() } else { fail refused("$key must be a string") } }
 
-/// An optional boolean, false when it is absent.
-fn flag_field(r: Json, key: str) -> bool fails { Failure } {
-    let .Some(v) = r.get(key) else { return false }
+/// An optional boolean.
+pub fn flag_field(r: Json, key: str, absent: bool = false) -> bool fails { Failure } {
+    let .Some(v) = r.get(key) else { return absent }
     if v is .Bool(b) { b } else { fail refused("$key must be a boolean") }
 }
 

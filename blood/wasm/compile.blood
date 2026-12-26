@@ -148,15 +148,13 @@ fn report_json(status: str, move diagnostics: Vec<core.Diagnostic>, types: str, 
 /// The bundled standard library: its version, and the modules `import std/...` loads without asking
 /// the host.
 fn standard_library() -> str {
-    let out: str = "{\"version\":\"${modules.STD_VERSION}\",\"modules\":["
-    let paths = modules.std_paths()
-    for i in 0..paths.len() {
-        if i > 0 { out.push(",") }
-        out.push("{\"path\":\"${paths[i]}\",\"origin\":\"${paths[i]}.telos\",\"source\":")
-        rt.push_json(mut out, modules.std_source(paths[i]) ?? "")
-        out.push("}")
+    let out: str = "{\"version\":\"${modules.STD_VERSION}\",\"modules\":"
+    wasm.push_list(mut out, modules.std_paths()) { mut o, path =>
+        o.push("{\"path\":\"$path\",\"origin\":\"$path.telos\",\"source\":")
+        rt.push_json(mut o, modules.std_source(path) ?? "")
+        o.push("}")
     }
-    out.push("]}")
+    out.push("}")
     out
 }
 

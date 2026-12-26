@@ -17,15 +17,13 @@ fn tracing_of(r: Json) -> Option<embed.Tracing> fails { Failure } {
 /// Append `,"events":[...]` if there are any.
 fn push_events(mut out: str, events: Vec<embed.TraceEvent>) {
     if events.is_empty() { return }
-    out.push(",\"events\":[")
-    for i in 0..events.len() {
-        if i > 0 { out.push(",") }
-        match events[i] {
-            .Start(s) => write_start(mut out, s)
-            .End(s) => write_end(mut out, s)
+    out.push(",\"events\":")
+    push_list(mut out, events) { mut o, e =>
+        match e {
+            .Start(s) => write_start(mut o, s)
+            .End(s) => write_end(mut o, s)
         }
     }
-    out.push("]")
 }
 
 fn write_start(mut out: str, s: embed.SpanStart) {
@@ -39,12 +37,8 @@ fn write_start(mut out: str, s: embed.SpanStart) {
         .Task { actor } => if actor is .Some(name) { push_text(mut out, "actor", name) }
     }
     if s.args is .Some(args) {
-        out.push(",\"args\":[")
-        for i in 0..args.len() {
-            if i > 0 { out.push(",") }
-            write_value(mut out, args[i])
-        }
-        out.push("]")
+        out.push(",\"args\":")
+        write_values(mut out, args)
     }
     out.push("}")
 }
