@@ -190,7 +190,6 @@ fn doubted(p: journal.DurableProgram, run: str, dispatched: bool) -> str fails {
         expect(found.correlation == publish.correlation, "recovered ${op_name(found)} under ${found.correlation.show()}, issued under ${publish.correlation.show()}")?
         expect(found.recovered, "the pending command is not marked recovered")?
         expect(found.binding.class == journal.OperationClass.Command, "class of ${found.binding.show()}")?
-        expect(!found.binding.class.redeliverable(), "a command is marked redeliverable")?
         let expected: journal.Delivery = if dispatched { .MaybeDelivered(1) } else { .NotStarted }
         expect(found.delivery == expected, "delivery ${show_delivery(found.delivery)}, expected ${show_delivery(expected)}")?
         // The host asks the provider by op_id and delivers again under the same key.

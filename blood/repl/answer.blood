@@ -32,13 +32,11 @@ fn generic(t: check.TypeTerm) -> bool {
     match t {
         .Var(_) | .Unknown | .Internal { .. } | .Fn { .. } => true
         .Tuple(items) | .Union(_, items) => {
-            for i in items { if generic(i) { return true } }
-            false
+            items.any({ i => generic(i) })
         }
         .List(i) | .Option(i) | .Result(i, _) => generic(i.view())
         .Record { fields, .. } => {
-            for f in fields { if generic(f.ty) { return true } }
-            false
+            fields.any({ f => generic(f.ty) })
         }
         _ => false
     }

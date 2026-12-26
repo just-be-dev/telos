@@ -148,8 +148,7 @@ fn fits(p: Pat, v: Val, mut bound: Bound) -> bool {
             true
         }
         .Or(alts) => {
-            for q in alts { if fits(q, v, mut bound) { return true } }
-            false
+            alts.any({ q => fits(q, v, mut bound) })
         }
         .As(of, _) => fits(of[0], v, mut bound)
     }

@@ -1,6 +1,5 @@
-/// Journal records and their canonical encoding, one store record each (port of telos-journal's
-/// record.rs). A journal is `Header`, then the run's events in the order they happened, then
-/// `Terminal`. The store frames and checksums records; this file gives them exact bytes.
+/// Journal records and their canonical encoding, one store record each. A journal is `Header`, then the run's events in the
+/// order they happened, then `Terminal`. The store frames and checksums records; this file gives them exact bytes.
 namespace journal
 
 /// The journal format written and read here. Another one is a version error, never migrated.
@@ -63,7 +62,7 @@ pub enum Outcome {
     Done(embed.HostValue)
     /// The host cancelled a pending operation, ending the run.
     Cancelled
-    /// `kind` is `defect` or `host` (Rust also writes `unsupported`).
+    /// `kind` is `defect`, `host` or `unsupported`.
     Failed { kind: str, code: str, message: str }
 }
 
@@ -88,8 +87,6 @@ pub fn Binding.show(b: Binding) -> str {
     let class = match b.class { .Observation => "Observation", .Command => "Command", .Wait => "Wait" }
     "${b.effect}@${b.version} ($class)"
 }
-/// Whether recovery may ask again for a pending operation whatever its delivery: not a command.
-pub fn OperationClass.redeliverable(c: OperationClass) -> bool { !(c is .Command) }
 /// `done VALUE`, `cancelled` or `failed (KIND CODE): MESSAGE`.
 pub fn Outcome.show(o: Outcome) -> str {
     match o {

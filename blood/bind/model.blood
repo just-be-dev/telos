@@ -1,8 +1,8 @@
 /// The host contract as generators read it: a typed view of the `telos.host-contract` document, version 1
-/// (docs/host-contract.md; port of telos-bindgen/src/model.rs).
+/// (docs/host-contract.md).
 ///
 /// It is read from the document `telos inspect` prints, not from the checker. Unknown fields are ignored, as the format
-/// asks; another format or version, a type `kind` this reader does not know, or a reference to a declaration the
+/// asks; a type `kind` this reader does not know, or a reference to a declaration the
 /// document does not hold is an error. Fields no target reads (visibility, roles, a type's `of`) are not kept.
 namespace bindgen
 
@@ -160,10 +160,7 @@ pub struct RecordField {
 /// Why a document is not a host contract this reader can use.
 pub struct BadContract { pub message: str }
 
-fn held(types: Vec<TypeDecl>, key: str) -> bool {
-    for t in types { if t.key == key { return true } }
-    false
-}
+fn held(types: Vec<TypeDecl>, key: str) -> bool { types.any({ t => t.key == key }) }
 
 fn malformed(why: str) -> BadContract { BadContract { message: "malformed host contract: $why" } }
 
@@ -175,12 +172,6 @@ pub fn Contract.effect(c: Contract, key: str) -> Option<view Effect> {
 pub fn Contract.type_decl(c: Contract, key: str) -> Option<view TypeDecl> {
     for i in 0..c.types.len() { if c.types[i].key == key { return .Some(c.types[i]) } }
     .None
-}
-
-/// Whether `f` is annotated with exactly one alias (`sku: Sku`), whose key `f.written` then is.
-pub fn Contract.written_alias(c: Contract, f: Field) -> bool {
-    if f.written is .Some(w) { if c.type_decl(w) is .Some(t) { return t.body is .Alias(_) } }
-    false
 }
 
 /// The effect that declares the operation `op` of `effect`: `effect` itself for its own operations, else the included
@@ -207,12 +198,6 @@ pub fn Contract.parse(text: str) -> Contract fails { BadContract } {
 
 /// Read a host contract document and check that every reference resolves.
 pub fn Contract.read(d: contract.Json) -> Contract fails { BadContract } {
-    let format = lookup(d, "contract")
-    if format is .Some(j) { if !(j is .Str(s) && s == contract.CONTRACT) {
-        fail BadContract { message: "not a host contract: `contract` is ${canonical(j)}, expected \"${contract.CONTRACT}\"" }
-    } } else { fail BadContract { message: "not a host contract: `contract` is missing, expected \"${contract.CONTRACT}\"" } }
-    let version = number(d, "version")?
-    if version != contract.VERSION { fail BadContract { message: "host contract version $version is not supported (this generator reads version ${contract.VERSION})" } }
     let made = get(d, "compatibility")?
     let entries: Vec<Entry> = []
     for j in array(d, "entries")?.view_of() { entries.push(read_entry(j)?) }

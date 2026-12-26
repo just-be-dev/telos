@@ -1,5 +1,5 @@
-/// Writing bindings safely: the plan of what a run would change in the output directory, and carrying it out (port of
-/// telos-bindgen/src/output.rs; docs/telos-bind.md, "The output directory").
+/// Writing bindings safely: the plan of what a run would change in the output directory, and carrying it out
+/// (docs/telos-bind.md, "The output directory").
 ///
 /// `telos bind` owns the files its manifest lists, with the digest each had when it wrote them, and touches no other. It
 /// writes each file to a temporary name and renames it into place, and the manifest last, so an interrupted run leaves
@@ -63,9 +63,6 @@ enum Found {
     Blocked
 }
 
-/// `path` under `dir`.
-pub fn join(dir: str, path: str) -> str { if dir.ends_with("/") { "$dir$path" } else { "$dir/$path" } }
-
 fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { std.sys.IoError } {
     let s = try std.sys.Fs.stat(path)
     match s {
@@ -88,7 +85,7 @@ fn look(out: str, path: str) -> Found needs { std.sys.Fs } fails { std.sys.IoErr
     let parts = path.split("/")
     let at = out.clone()
     for i in 0..parts.len() {
-        at = join(at, parts[i])
+        at = std.path.join(at, parts[i])
         let kind = kind_at(at)?
         if kind.is_none() { return .Missing }
         if i + 1 < parts.len() {
@@ -149,10 +146,7 @@ fn changes_in(out: str, manifest: str, bindings: Bindings) -> Plan needs { std.s
 }
 
 /// Whether the directory already holds exactly these bindings and manifest.
-pub fn Plan.is_current(p: Plan) -> bool {
-    for c in p.changes { if c.action != Action.Unchanged { return false } }
-    true
-}
+pub fn Plan.is_current(p: Plan) -> bool { p.changes.all({ c => c.action == Action.Unchanged }) }
 
 /// The conflicts that stop the run: with any, all of them, or with `force` only the blocked ones.
 pub fn Plan.refused(p: Plan, force: bool) -> Vec<Change> {
@@ -178,19 +172,11 @@ fn trimmed(path: str) -> str {
     path[0..n].clone()
 }
 
-/// The directory `path` is in; empty for the working directory, and for the root.
-fn parent_of(path: str) -> str {
-    let n = trimmed(path).len()
-    while n > 0 && path.byte(n - 1) != '/' { n -= 1 }
-    if n <= 1 { return "" }
-    trimmed(path[0..n])
-}
-
 /// The directory `path` and every missing one above it, with the permissions the user's mask leaves.
 fn make_dirs(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let dir = trimmed(path)
     if dir.is_empty() || kind_behind(dir)? is .Some(.Dir) { return }
-    make_dirs(parent_of(dir))?
+    make_dirs(std.path.parent(dir) ?? "")?
     // `new/..` is there once `new` is.
     if !(kind_behind(dir)? is .Some(.Dir)) { std.sys.Fs.create_dir_mode(dir, 0o777)? }
 }
@@ -198,18 +184,17 @@ fn make_dirs(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 fn write(out: str, path: str, contents: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let parts = path.split("/")
     let name = parts[parts.len() - 1].clone()
-    let target = join(out, path)
+    let target = std.path.join(out, path)
     let dir: str = target[0..target.len() - name.len()].clone()
     make_dirs(dir)?
     let temp = "$dir.$name.telos-bind-tmp"
     // A temporary left by an interrupted run may be anything; never open it.
     remove_file(temp) catch { e => { if !(e.kind is .NotFound) { fail e } } }
-    let failed: Option<std.sys.IoError> = .None
-    let done = try write_new(temp, target, contents)
-    if done is .Err(e) { failed = .Some(e.clone()) }
-    if failed is .Some(e) {
-        let _ = try std.sys.Fs.remove(temp)
-        fail e.clone()
+    write_new(temp, target, contents) catch {
+        e => {
+            let _ = try std.sys.Fs.remove(temp)
+            fail e
+        }
     }
 }
 
@@ -233,13 +218,13 @@ fn remove_file(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 
 /// Remove a file, and the directories it leaves empty up to the output directory.
 fn remove(out: str, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    remove_file(join(out, path))?
+    remove_file(std.path.join(out, path))?
     let dir = path.clone()
     loop {
-        dir = parent_of(dir)
+        dir = std.path.parent(dir) ?? ""
         if dir.is_empty() { break }
         // A directory that still holds something stays.
-        let removed = try std.sys.Fs.remove(join(out, dir))
+        let removed = try std.sys.Fs.remove(std.path.join(out, dir))
         if removed.is_err() { break }
     }
 }

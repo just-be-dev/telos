@@ -27,58 +27,28 @@ fn told(v: embed.HostValue) -> str { if (try journal.encode_value(v)) is .Ok(b) 
 fn bytes(v: std.json.Value) -> Vec<u8> fails { Bad } { std.enc.hex_decode_vec(text(v)) catch { _ => fail Bad { message: "not hex" } } }
 fn quoted(s: str) -> str { syntax.json_string(s) }
 
-/// A journal in memory whose append of record `at` goes wrong, once.
-layer Harmed(move store: Vec<Vec<u8>>, at: u64, kind: str, other: Vec<u8>): journal.Store {
-    let left: std.sync.Shared<std.sync.Mutex<bool>> = pending(kind)
-    let all: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> = kept(move store)
+/// The journal below, whose append of record `at` goes wrong, once.
+layer Harmed(at: u64, kind: str, other: Vec<u8>): journal.Store needs { journal.Store } {
+    let left: std.sync.Mutex<bool> = std.sync.Mutex.new<bool>(true)
     fn records() -> Vec<Vec<u8>> fails { journal.StoreError } {
-        let now = held(all)
-        if now.len() == at && kind == "early" && once(left) { added(all, at, other)? }
+        let now = journal.Store.records()?
+        if now.len() == at && kind == "early" && once(left) { journal.Store.append(at, other)? }
         now
     }
     fn append(index: u64, record: [u8]) fails { journal.StoreError } {
         if index == at && kind != "early" && once(left) {
-            if kind == "rival" { added(all, index, other)? } else {
-                if kind == "kept" { added(all, index, record)? }
+            if kind == "rival" { journal.Store.append(index, other)? } else {
+                if kind == "kept" { journal.Store.append(index, record)? }
                 fail journal.StoreError.Io("lost")
             }
         }
-        added(all, index, record)?
-        if index + 1 == at && kind == "early" && once(left) { added(all, at, other)? }
+        journal.Store.append(index, record)?
+        if index + 1 == at && kind == "early" && once(left) { journal.Store.append(at, other)? }
     }
 }
-fn kept(move store: Vec<Vec<u8>>) -> std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> { std.sync.Shared.new_mutex<Vec<Vec<u8>>>(move store) }
-fn pending(kind: str) -> std.sync.Shared<std.sync.Mutex<bool>> { std.sync.Shared.new_mutex<bool>(kind != "") }
-fn once(left: std.sync.Shared<std.sync.Mutex<bool>>) -> bool { std.sync.Shared.with_mutex<bool, bool>(left, |mut l: bool| -> bool { std.mem.replace(mut l, false) }) }
-fn held(records: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>>) -> Vec<Vec<u8>> {
-    let out: Vec<Vec<u8>> = []
-    std.sync.Shared.with_mutex<Vec<Vec<u8>>, ()>(records, |mut m: Vec<Vec<u8>>| { out = m.clone() })
-    out
-}
-fn added(records: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>>, index: u64, record: [u8]) fails { journal.StoreError } {
-    let found: u64 = 0
-    std.sync.Shared.with_mutex<Vec<Vec<u8>>, ()>(records, |mut m: Vec<Vec<u8>>| {
-        found = m.len()
-        if index == found { m.push(record.to_vec()) }
-    })
-    if index != found { fail journal.StoreError.Conflict { expected: index, found } }
-}
+fn once(left: view std.sync.Mutex<bool>) -> bool { left.with(|mut l: bool| -> bool { std.mem.replace(mut l, false) }) }
 
-fn why(e: journal.JournalError) -> str {
-    let kind = match e {
-        .Store(_) => "store"
-        .Codec(_) => "codec"
-        .Start(_) => "start"
-        .Version { .. } => "version"
-        .Divergence { .. } => "divergence"
-        .NotDurable(_) => "not-durable"
-        .Stale(_) => "stale"
-        .Refused(_) => "refused"
-        .Journal(_) => "journal"
-        .Poisoned => "poisoned"
-    }
-    "{\"error\":${quoted(kind)},\"message\":${quoted(e.message())}}"
-}
+fn why(e: journal.JournalError) -> str { "{\"error\":${quoted(e.kind())},\"message\":${quoted(e.message())}}" }
 
 fn shown(o: journal.PendingOperation) -> str {
     let args: Vec<str> = [told(a) for a in o.args]
@@ -164,12 +134,12 @@ fn life(l: std.json.Value) -> str needs { std.sys.Fs } fails { Bad } {
     let store: Vec<Vec<u8>> = []
     for r in array(l, "store") { store.push(bytes(r)?) }
     let harm = array(l, "harm")
-    let at: u64 = if harm.is_empty() { 0 } else { std.num.parse_u64(harm[0].encode()) ?? 0 }
+    let at: u64 = if harm.is_empty() { std.u64.MAX } else { std.num.parse_u64(harm[0].encode()) ?? 0 }
     let kind: str = if harm.is_empty() { "" } else { text(harm[1]) }
     let other: Vec<u8> = if harm.len() < 3 { [] } else { bytes(harm[2])? }
     let args: Vec<embed.HostValue> = []
     for a in array(l, "args") { args.push(value(a)?) }
-    let (said, left) = provide { Harmed(move store, at, kind, other) } { (lived(program, bindings, args, l)?, records()?) }
+    let (said, left) = provide { journal.MemoryStore(move store) } { provide { Harmed(at, kind, other) } { (lived(program, bindings, args, l)?, records()?) } }
     "{\"said\":[${std.text.join(said, ",")}],\"journal\":[${std.text.join(["\"${std.enc.hex_str(r)}\"" for r in left], ",")}]}"
 }
 

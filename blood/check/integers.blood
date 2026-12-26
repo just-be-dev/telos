@@ -39,17 +39,13 @@ fn Store.mentions_fixed(s: Store, t: Ty) -> bool {
         .Option(i) | .List(i) | .Result(i, _) | .Full(i, _) => s.mentions_fixed(i.view())
         .Tuple(items) | .Union(_, items) => s.any_fixed(items)
         .Record(fields, _) => {
-            for f in fields { if s.mentions_fixed(f.ty) { return true } }
-            false
+            fields.any({ f => s.mentions_fixed(f.ty) })
         }
         _ => false
     }
 }
 
-fn Store.any_fixed(s: Store, items: Vec<Ty>) -> bool {
-    for i in items { if s.mentions_fixed(i) { return true } }
-    false
-}
+fn Store.any_fixed(s: Store, items: Vec<Ty>) -> bool { items.any({ i => s.mentions_fixed(i) }) }
 
 /// Whether an expected type `t` can decide what an expression means: the type of a literal, or which of the unions that
 /// share a case.

@@ -64,7 +64,7 @@ bindings that fell behind their script.
 | 2      | `FILE` incomplete                                                              |
 | 64     | usage: a bad flag, an unknown target, entry or option, an invalid option value |
 | 69     | an entry or type the target cannot bind                                        |
-| 70     | internal error (a generator broke its contract)                                |
+| 70     | internal error                                                                 |
 | 73     | files in the way in `DIR`; nothing was written                                 |
 | 74     | writing `DIR` failed                                                           |
 
@@ -124,10 +124,9 @@ program's section by section (see each target). Every generated file starts with
 target, module, entries, contract version and fingerprint, and the implementation and
 `std` versions.
 
-A generator reads contract version 1. A document of another version is refused
-(`host contract version N is not supported`), and unknown fields are ignored, so a
-field added within a version does not break existing targets; a change existing readers
-would misread bumps the version (see [host-contract.md](host-contract.md#format)).
+A generator reads contract version 1 and ignores unknown fields, so a field added within a
+version does not break existing targets; a change existing readers would misread bumps the
+version (see [host-contract.md](host-contract.md#format)).
 
 ## `typescript` and `effect-ts`
 
@@ -247,10 +246,10 @@ tested with the rest. Adding one takes three steps in `blood/bind/generator.bloo
 1. A variant of `Target`, its name in `targets()` and `Target.name`, and its
    `Target.description`, which `--list-targets` prints.
 2. Its `--option` settings, if it has any, in `Target.options`. `generate` refuses other keys.
-3. An arm in `generate` that adds its files:
+3. An arm in `generate` that gives its file:
 
 ```blood
-.Plain => out.add("index.ts", plain(c, options)?)?
+.Plain => GeneratedFile { path: "index.ts", contents: plain(c, options)? }
 ```
 
 ### What a target is given
@@ -262,16 +261,12 @@ tested with the rest. Adding one takes three steps in `blood/bind/generator.bloo
 - `options: Options`, the `--option` settings; `Options.get(key)` returns one.
 
 Useful helpers on the model: `Contract.operation_owner(effect, op)` (the interface an
-included operation comes from), `Contract.written_alias(field)` (whether the source wrote
-an alias, for a nicer host type name) and `Type.text()` (Telos syntax, for comments and
-messages).
+included operation comes from) and `Type.text()` (Telos syntax, for comments and messages).
 
 ### What a target returns
 
-`Bindings`: files by path relative to `DIR`, added with `Bindings.add(path, text)`. A
-path is `/`-separated, relative, without `.` or `..` segments, backslashes or `:`, and
-not the manifest's name; a path may not also be a directory of another. `add` refuses
-others, so a target cannot write outside `DIR`.
+`Bindings`: files by path relative to `DIR`. A path is `/`-separated, relative, without `.`
+or `..` segments, backslashes or `:`, and not the manifest's name.
 
 ### The rules a target keeps
 
@@ -280,7 +275,7 @@ others, so a target cannot write outside `DIR`.
    maps in their (sorted) order and entries in contract order.
 2. **No placeholders.** A shape the target cannot express yet is
    `GenerateError.Unsupported` (exit 69), never stub code that
-   compiles and fails later. Returning no files is an error.
+   compiles and fails later.
 3. **Header.** Each generated file starts with `header(target, c, mark)` in
    the language's line comment, so a reader sees where it came from and that it is not
    for hand edits.

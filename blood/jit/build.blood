@@ -1347,8 +1347,7 @@ fn Builder.fits_clause(b: Builder, m: Machine, op: u64, a: u64, x: u64, c: u64) 
     if op == I_MOVE || op == I_MOVE_CHECKED || (op == I_CHECK && !b.resumes(a)) { return true }
     let e = effects_at(m, b.pc)
     if e.all { return false }
-    for r in e.reads { if b.resumes(r) { return false } }
-    true
+    e.reads.all({ r => !b.resumes(r) })
 }
 
 /// L_LT.. of the comparison instructions, in their order.

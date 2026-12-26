@@ -59,8 +59,7 @@ fn SiteEnv.names_display(env: SiteEnv) -> bool {
 /// Whether the text of a `t` is given or declared here, where every number has an implementation too.
 fn Checker.display_in_scope(c: Checker, env: SiteEnv, t: Ty) -> bool {
     for w in env.withs { if w.effect == DISPLAY { if w.args is .Some(a) { if c.store.same_all(a, [t.clone()]) { return true } } else { return true } } }
-    for d in env.declared { if d.name == DISPLAY && c.store.same_all(d.args, [t.clone()]) { return true } }
-    false
+    env.declared.any({ d => d.name == DISPLAY && c.store.same_all(d.args, [t.clone()]) })
 }
 
 /// Whether an operator on a `t` asks an implementation.
@@ -95,8 +94,7 @@ fn Checker.undecided(c: Checker, t: Ty) -> bool {
     let vars: Set<u64> = Set.new()
     c.store.free_vars(t, mut vars)
     if vars.is_empty() { return false }
-    for v in vars.items_view() { if c.generic.contains(v) || c.store.rigid_of(.Var(v)).is_some() { return false } }
-    true
+    vars.items_view().all({ v => !(c.generic.contains(v) || c.store.rigid_of(.Var(v)).is_some()) })
 }
 
 /// Whether comparing a `t` asks an implementation that the program wrote, or one that a caller supplies.
@@ -106,8 +104,7 @@ fn Store.compares_by_evidence(s: Store, t: Ty, generic: Set<u64>) -> bool {
 }
 
 fn Store.any_by_evidence(s: Store, items: Vec<Ty>, generic: Set<u64>, mut seen: Set<str>) -> bool {
-    for i in items { if s.by_evidence(i, generic, mut seen) { return true } }
-    false
+    items.any({ i => s.by_evidence(i, generic, mut seen) })
 }
 
 fn Store.by_evidence(s: Store, t: Ty, generic: Set<u64>, mut seen: Set<str>) -> bool {
@@ -165,8 +162,7 @@ fn Checker.lacks_default(c: Checker, effect: str, t: Ty, except: u64, mut seen: 
 }
 
 fn Checker.any_lacks(c: Checker, effect: str, items: Vec<Ty>, except: u64, mut seen: Set<str>) -> bool {
-    for t in items { if c.lacks_default(effect, t, except, mut seen) { return true } }
-    false
+    items.any({ t => c.lacks_default(effect, t, except, mut seen) })
 }
 
 /// `shown` has no implementation of `effect`, which no host answers.

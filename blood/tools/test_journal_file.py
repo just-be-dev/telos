@@ -24,7 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 SECTOR = 512
-HEAD = re.compile(rb"TJ1 ([0-9a-fA-F]{1,16}) ([0-9a-f]{64})\n")
+HEAD = re.compile(rb"TJ1 (0|[1-9a-f][0-9a-f]{0,15}) ([0-9a-f]{64})\n")
 
 
 def frame(record):

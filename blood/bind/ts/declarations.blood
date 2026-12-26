@@ -71,13 +71,8 @@ fn Gen.push_union(g: Gen, mut out: str, key: str, name: str, at: str, alternativ
     }
     owners.sort()
     let families = std.text.join([js(o) for o in owners], ", ")
-    out.push("export type $full =${if members.is_empty() { " never" } else { members.clone() }};\n")
+    out.push("export type $full =$members;\n")
     out.push("/** The constructors of `${doc(key)}`. */\nexport const $name = {\n$ctors};\n")
-    // Rust joins the cases with newlines, so a union without constructors has an empty line in their place.
-    if alternatives.is_empty() {
-        enc = "\n"
-        dec = "\n"
-    }
     let codec = """
 $$t.codec<$full>(
   $desc,

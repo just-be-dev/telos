@@ -205,8 +205,7 @@ fn program(ops: Vec<Op>) -> Program {
 fn Program.fails(p: Program, i: u64) -> bool {
     if p.nodes[i].op is .Fail | .Failing { return true }
     if p.nodes[i].op is .Capture { return false }
-    for q in p.nodes[i].parts { if p.fails(q) { return true } }
-    false
+    p.nodes[i].parts.any({ q => p.fails(q) })
 }
 
 /// Whether `op` gives its first (0) or second (1) part an `n` of its own.
@@ -303,10 +302,7 @@ fn Program.show(p: Program, i: u64, tag: str, mut functions: str) -> str {
     }
 }
 
-fn Program.runs(p: Program) -> bool {
-    for n in p.nodes { if n.op is .Run(_) | .RunHere(_) { return true } }
-    false
-}
+fn Program.runs(p: Program) -> bool { p.nodes.any({ n => n.op is .Run(_) | .RunHere(_) }) }
 
 /// The function `NAME` for this program, and those it needs. `row`: its `requires` clause, or "".
 fn Program.source(p: Program, name: str, row: str) -> str {

@@ -517,8 +517,7 @@ fn label_bound(decl: ast.Decl, label: str) -> bool {
         }
         .Impl(d) => {
             if d.kind != ast.ImplKind.Canonical { return false }
-            for t in d.effect_args { if has_label(t, label) { return true } }
-            false
+            d.effect_args.any({ t => has_label(t, label) })
         }
         _ => false
     }
@@ -606,7 +605,7 @@ fn Parser.import_decl(mut p: Parser, public: Option<core.Span>) -> ast.Import fa
     let span = p.span_from(start)
     let name: Option<ast.Ident> = .None
     if items.is_none() {
-        name = if alias is .Some(a) { .Some(a.clone()) } else { .Some(p.last_piece(path, token.span) ?? { fail unnamed(path, token.span) }) }
+        name = if alias is .Some(a) { .Some(a.clone()) } else { .Some(last_piece(path, token.span) ?? { fail unnamed(path, token.span) }) }
         if name is .Some(n) { let _ = p.modules.insert(n.name.clone()) }
     }
     ast.Import { public, path: move path, place: token.span, name: move name, items: move items, span }
@@ -633,7 +632,7 @@ fn Parser.import_items(mut p: Parser, start: u32) -> Vec<ast.ImportItem> fails {
 }
 
 /// The name that the module path at `place` gives, with its place in there where the path is written plainly.
-fn Parser.last_piece(p: Parser, path: str, place: core.Span) -> Option<ast.Ident> {
+fn last_piece(path: str, place: core.Span) -> Option<ast.Ident> {
     let at = module_name(path)?
     let name: str = path[at.0..at.1].clone()
     let plain = place.len().to_u64() == path.len()
@@ -1106,10 +1105,7 @@ struct StructuralHead {
     row: ast.RowPattern
 }
 
-fn declares(params: Vec<ast.Ident>, name: str) -> bool {
-    for x in params { if x.name == name { return true } }
-    false
-}
+fn declares(params: Vec<ast.Ident>, name: str) -> bool { params.any({ x => x.name == name }) }
 
 /// Only a canonical head can match a row; ordinary type syntax stays unambiguous.
 fn Parser.structural_head(mut p: Parser, params: Vec<ast.Ident>) -> StructuralHead fails { core.Diagnostic } {

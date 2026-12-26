@@ -255,7 +255,7 @@ fn Arm.put(mut w: Arm, p: Places, v: u32, r: u8) {
 }
 
 /// The register to compute `v` in: its own, or `scratch`, which `put` then stores.
-fn Arm.target(w: Arm, p: Places, v: u32, scratch: u8) -> u8 {
+fn arm_target(p: Places, v: u32, scratch: u8) -> u8 {
     let at_ = p.of[v.to_u64()]
     if at_ < P_SLOT { at_.to_u8() } else { scratch }
 }
@@ -381,14 +381,14 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
         L_LEAVE => w.s.arm_jump(EXIT_LABEL | l.t)
         L_MOVE => {
             if p.of[l.d.to_u64()] == p.of[l.x.to_u64()] { return }
-            let r = w.get(p, l.x, w.target(p, l.d, X12))
+            let r = w.get(p, l.x, arm_target(p, l.d, X12))
             w.put(p, l.d, r)
         }
         L_CONST => {
             let at_ = p.of[l.d.to_u64()]
             if at_ == P_NONE || at_ >= P_CONST { return }
             if at_ >= P_SLOT && l.k == 0 { return w.put(p, l.d, XZR) }
-            let r = w.target(p, l.d, X12)
+            let r = arm_target(p, l.d, X12)
             w.s.arm_k(r, l.k)
             w.put(p, l.d, r)
         }
@@ -402,7 +402,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
         L_ADD_WRAP | L_SUB_WRAP | L_AND | L_OR | L_XOR => {
             let op = match l.op { L_ADD_WRAP => ARM_ADD, L_SUB_WRAP => ARM_SUB, L_AND => ARM_AND, L_OR => ARM_OR, _ => ARM_XOR }
             let x = w.get(p, l.x, X12)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.alu(p, op, d, x, l.y, l.k)
             w.put(p, l.d, d)
         }
@@ -426,7 +426,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             w.s.arm_mem(true, X13, X21, 8 * S_ROWS)
             // add x13, x13, x, lsl 3
             w.s.arm(ARM_ADD | (3 << 10), X13, X13, x)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_mem(true, d, X13, 8 * l.k)
             w.put(p, l.d, d)
         }
@@ -436,7 +436,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             // The word of a text is eight times its number, plus three.
             w.s.arm(ARM_ADD, X13, X13, x)
             w.s.arm_add_k(ARM_SUB, X13, X13, TAG_STR)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_mem(true, d, X13, 0)
             w.put(p, l.d, d)
         }
@@ -444,13 +444,13 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             let y = w.get(p, l.y, X13)
             w.s.arm_shift(1, X13, y, 3)
             let x = w.get(p, l.x, X12)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm(if l.op == L_SHL_V { 0x9AC0_2000 } else { 0x9AC0_2800 }, d, x, X13)
             w.put(p, l.d, d)
         }
         L_SHL | L_SHR | L_SAR => {
             let x = w.get(p, l.x, X12)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_shift(if l.op == L_SHL { 0 } else if l.op == L_SHR { 1 } else { 2 }, d, x, l.k)
             w.put(p, l.d, d)
         }
@@ -473,7 +473,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
         }
         L_LOAD => {
             let x = w.get(p, l.x, X12)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_word(true, d, x, l.k)
             w.put(p, l.d, d)
         }
@@ -486,7 +486,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             let x = w.get(p, l.x, X12)
             w.alu(p, ARM_ADD, X14, x, l.y, 0)
             if l.op == L_LOAD_AT {
-                let d = w.target(p, l.d, X12)
+                let d = arm_target(p, l.d, X12)
                 w.s.arm_word(true, d, X14, l.k)
                 w.put(p, l.d, d)
             } else {
@@ -503,7 +503,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             w.s.arm_mem(true, X13, X21, 8 * S_LIMIT)
             w.s.arm(ARM_SUBS, XZR, X14, X13)
             w.exit_if(CC_ABOVE_ONLY, l.t)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_add_k(ARM_ADD, d, X20, 1)
             w.s.arm_mov(X20, X14)
             w.put(p, l.d, d)
@@ -584,7 +584,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             w.s.b4(ARM_RET)
         }
         L_STATE => {
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_mem(true, d, X21, 8 * l.k)
             w.put(p, l.d, d)
         }
@@ -592,7 +592,7 @@ fn Arm.instruction(mut w: Arm, u: LowUnit, p: Places, l: Low, mut returns: Vec<u
             let x = w.get(p, l.x, X12)
             // add x13, state, x, lsl 3
             w.s.arm(ARM_ADD | (3 << 10), X13, X21, x)
-            let d = w.target(p, l.d, X12)
+            let d = arm_target(p, l.d, X12)
             w.s.arm_mem(true, d, X13, 8 * (S_TABLE + w.units))
             w.put(p, l.d, d)
         }
@@ -626,7 +626,7 @@ fn Arm.by_constant(mut w: Arm, p: Places, l: Low) {
     let k = l.k
     let x = w.get(p, l.x, X12)
     if k == 1 { return w.put(p, l.d, if l.op == L_DIV_K { x } else { XZR }) }
-    let d = w.target(p, l.d, X12)
+    let d = arm_target(p, l.d, X12)
     if k & (k - 1) == 0 {
         if l.op == L_REM_K { w.s.arm_and_k(ARM_AND, d, x, 8 * k - 1) } else {
             w.s.arm_shift(1, d, x, k.trailing_zeros() + 3)

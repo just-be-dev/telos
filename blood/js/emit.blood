@@ -53,11 +53,7 @@ fn held(mut c: Compiler, move v: Ex) -> Ex {
     Ex { number: v.number, ..name_ex(move t) }
 }
 
-fn texts(vs: Vec<Ex>) -> str {
-    let out: Vec<str> = []
-    for v in vs { out.push(v.text.clone()) }
-    std.text.join(out, ", ")
-}
+fn texts(vs: Vec<Ex>) -> str { std.text.join([v.text.clone() for v in vs], ", ") }
 
 /// The parts of the list `node` from `first` on, whose values are `vs`, as `$join` takes them: each value and, for a
 /// spread, its place.
@@ -166,8 +162,7 @@ fn value(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
             ex(wrapped(arg(m, node, 1), v.text))
         }
         rt.N_INTERP => {
-            let ids: Vec<u64> = []
-            for i in 0..arg(m, node, 0) { if arg(m, node, 2 + 2 * i) == 1 { ids.push(arg(m, node, 3 + 2 * i)) } }
+            let ids = [arg(m, node, 3 + 2 * i) for i in 0..arg(m, node, 0) if arg(m, node, 2 + 2 * i) == 1]
             let vs = operands(m, mut c, ids, .Fails)
             let parts: Vec<str> = ["\"\""]
             let next: u64 = 0
@@ -314,13 +309,13 @@ fn named(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
         check_local(mut c, l, cap)
         return load(l, false)
     }
-    let w = global_value(m, s)
+    let w = rt.global_value(m, s)
     if w == rt.HOLE {
         line(mut c, "throw $$unknown(\"name\", ${quoted(m.syms[s])}, ${site(m, mut c, node)});")
         return unit_value()
     }
     let v = word(m, mut c, w)
-    if !is_error(m, w) { return v }
+    if !rt.is_error(m, w) { return v }
     failing(mut c, move v, cap)
 }
 
@@ -339,9 +334,6 @@ fn failing(mut c: Compiler, move v: Ex, cap: Cap) -> Ex {
         }
     }
 }
-
-/// The word is an `error` value of its own.
-fn is_error(m: rt.Machine, w: u64) -> bool { rt.is_imm(w, rt.IMM_VAR0) && m.ctors[w >> 8].family == rt.FAM_ERROR }
 
 /// Reading `l` fails if it holds an `error` value, which is tested once on each way.
 fn check_local(mut c: Compiler, l: Local, cap: Cap) {
@@ -369,45 +361,19 @@ fn row_of(m: rt.Machine, mut c: Compiler, node: u64) -> str {
     "0"
 }
 
-/// The value a name has when no binding is in view.
-fn global_value(m: rt.Machine, s: u64) -> u64 {
-    let v = m.globals[s]
-    if rt.is_imm(v, rt.IMM_CTOR) && m.ctors[v >> 8].arity == 0 && m.ctors[v >> 8].family == rt.FAM_ERROR { rt.imm(rt.IMM_VAR0, v >> 8) } else { v }
-}
-
 /// The value of `node` if it is known, or `rt.HOLE`.
-fn known(m: rt.Machine, c: Compiler, node: u64) -> u64 {
-    if m.code[node] == rt.N_CONST { return m.consts[arg(m, node, 0)] }
-    if m.code[node] == rt.N_MEMBER {
-        // An operation of an effect named by the program is a value unless it is performed.
-        let effect = known(m, c, arg(m, node, 0))
-        if !rt.is_imm(effect, rt.IMM_EFFECT) { return rt.HOLE }
-        let e = effect >> 8
-        let build = arg(m, node, 2)
-        if rt.find_op(m, e, arg(m, node, 1)) is .Some(op) && (build == 1 || m.effects[e].ops[op].arity > 0) { return rt.imm(rt.IMM_OP, (e << 17) | (op << 1) | build) }
-        return rt.HOLE
-    }
-    if m.code[node] != rt.N_VAR { return rt.HOLE }
-    let s = arg(m, node, 0)
-    if find(c, s) is .Some(l) { l.known } else { global_value(m, s) }
-}
+fn known(m: rt.Machine, c: Compiler, node: u64) -> u64 { rt.known_value(m, node, { s => if find(c, s) is .Some(l) { .Some(l.known) } else { .None } }) }
 
 // --- reads that lend ------------------------------------------------------------------------------------------
 
 /// A read, and the statement that ends the right to edit what it was read from, for a result that keeps a part of it.
 struct Read { v: Ex, ends: str }
 
-/// Whether nothing of `later` can write the lent value of `l`.
-fn stays(m: rt.Machine, l: Local, later: Vec<u64>) -> bool {
-    for n in later { if if l.boxed { !rt.is_simple(m, n) } else { rt.may_assign(m, n) } { return false } }
-    true
-}
-
 /// Evaluate `node`, the object of a read, and lend it while `later` is evaluated.
 fn lend(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
     let op = m.code[node]
     if op == rt.N_VAR && find(c, arg(m, node, 0)) is .Some(l) && l.known == rt.HOLE {
-        if l.placed && stays(m, l, later) {
+        if l.placed && rt.stays(m, l.boxed, later) {
             check_local(mut c, l, .Fails)
             return Read { v: Ex { fixed: true, ..load(l, true) }, ends: if l.boxed { "${l.var_}.t = 0" } else { "${l.var_}$$t = 0" } }
         }
@@ -635,15 +601,9 @@ fn record(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
         for i in 0..n { parts.push(if arg(m, node, 1 + 2 * i) == rt.NO_SYM { "[null, ${vs[i].text}, ${site(m, mut c, arg(m, node, 2 + 2 * i))}]" } else { "[${quoted(names[i])}, ${vs[i].text}]" }) }
         return ex("$$spread([${std.text.join(parts, ", ")}])")
     }
-    // In the order of the names; of two with one name the last counts.
+    // In the order of the names.
     let order: Vec<u64> = []
     for i in 0..n {
-        let later = false
-        for j in i + 1..n { if names[j] == names[i] { later = true } }
-        if later {
-            store(mut c, "", vs[i])
-            continue
-        }
         let at = order.len()
         while at > 0 && names[i] < names[order[at - 1]] { at -= 1 }
         order.push(0)
@@ -674,8 +634,7 @@ fn lambda(m: rt.Machine, mut c: Compiler, node: u64) -> Ex {
     if !top(c).resumed { compile_function(m, mut c, u, captured) }
     let n = m.code[rt.fun_of(m, u)]
     let name = function_name(m, u)
-    let vars: Vec<str> = []
-    for l in captured { if l.known == rt.HOLE { vars.push(l.var_.clone()) } }
+    let vars: Vec<str> = [l.var_.clone() for l in captured if l.known == rt.HOLE]
     if vars.is_empty() { return name_ex(function_value(m, mut c, u)) }
     let held: str = if vars.len() > 3 { "null, null, null, [${std.text.join(vars, ", ")}]" } else {
         while vars.len() < 3 { vars.push("null") }
@@ -774,25 +733,8 @@ fn layers_ref(mut c: Compiler, layers: str) -> str {
 
 // --- calls ---------------------------------------------------------------------------------------------------------------
 
-/// Whether a callee takes `error` values as data.
-fn takes_errors(f: u64) -> bool { f == rt.imm(rt.IMM_CTOR, rt.C_ERR) || f == rt.imm(rt.IMM_BUILTIN, rt.B_CAUSED_BY) }
-
 /// How deep a callee of this unit is.
 fn deeper(c: Compiler) -> str { if top(c).resumed { "1" } else { "$$d + 1" } }
-
-/// How many arguments a known callee takes.
-fn arity_of(m: rt.Machine, f: u64) -> u64 {
-    if f & 7 != rt.TAG_IMM { return rt.NO_SYM }
-    let p = f >> 8
-    match (f >> 3) & 31 {
-        rt.IMM_FN => m.code[rt.fun_of(m, p)].to_u64()
-        rt.IMM_CTOR => m.ctors[p].arity.to_u64()
-        rt.IMM_BUILTIN => rt.builtin_arity(p)
-        rt.IMM_HANDLER => m.defs[p].params.len()
-        rt.IMM_OP => m.effects[(p >> 17) & 0xFF_FFFF].ops[(p >> 1) & 0xFFFF].arity
-        _ => rt.NO_SYM
-    }
-}
 
 /// The arguments `ids` of function `u`. A `mut` list that the function only reads from is lent.
 fn arguments(m: rt.Machine, mut c: Compiler, u: u64, ids: Vec<u64>) -> Vec<Ex> {
@@ -801,7 +743,7 @@ fn arguments(m: rt.Machine, mut c: Compiler, u: u64, ids: Vec<u64>) -> Vec<Ex> {
         let s = slot(mut c)
         let lent = false
         if m.code[ids[i]] == rt.N_VAR && find(c, arg(m, ids[i], 0)) is .Some(l) && l.placed && !l.boxed && rt.is_lent(c.names, u, i) {
-            if stays(m, l, [ids[j] for j in i + 1..ids.len()]) {
+            if rt.stays(m, l.boxed, [ids[j] for j in i + 1..ids.len()]) {
                 check_local(mut c, l, .Fails)
                 settle(mut c, s, mut out)
                 out.push(Ex { fixed: true, ..load(l, true) })
@@ -817,17 +759,13 @@ fn arguments(m: rt.Machine, mut c: Compiler, u: u64, ids: Vec<u64>) -> Vec<Ex> {
 }
 
 /// The arguments a call gives; a hole is left out.
-fn present(m: rt.Machine, node: u64) -> Vec<u64> {
-    let ids: Vec<u64> = []
-    for i in 0..arg(m, node, 1) { if arg(m, node, 3 + i) != 0 { ids.push(arg(m, node, 3 + i)) } }
-    ids
-}
+fn present(m: rt.Machine, node: u64) -> Vec<u64> { [arg(m, node, 3 + i) for i in 0..arg(m, node, 1) if arg(m, node, 3 + i) != 0] }
 
 fn call(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
     let n = arg(m, node, 1)
     let ids = present(m, node)
     let f = known(m, c, arg(m, node, 0))
-    if ids.len() == n && f != rt.HOLE && arity_of(m, f) == n {
+    if ids.len() == n && f != rt.HOLE && rt.arity_of(m, f) == n {
         if direct_call(m, mut c, node, ids, f, cap) is .Some(v) { return v }
     }
     let (callee, vs) = callee_and_arguments(m, mut c, node, f, ids)
@@ -849,9 +787,9 @@ fn call(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
 
 fn callee_and_arguments(m: rt.Machine, mut c: Compiler, node: u64, f: u64, ids: Vec<u64>) -> (Ex, Vec<Ex>) {
     let callee = if f != rt.HOLE { word(m, mut c, f) } else { value(m, mut c, arg(m, node, 0), .Fails) }
-    if f != rt.HOLE && is_error(m, f) { line(mut c, raise(c, callee.text)) }
+    if f != rt.HOLE && rt.is_error(m, f) { line(mut c, raise(c, callee.text)) }
     if f == rt.HOLE { callee = held(mut c, move callee) }
-    let vs = operands(m, mut c, ids, if f == rt.HOLE { .Asked(callee.text.clone()) } else if takes_errors(f) { .Kept } else { .Fails })
+    let vs = operands(m, mut c, ids, if f == rt.HOLE { .Asked(callee.text.clone()) } else if rt.takes_errors(f) { .Kept } else { .Fails })
     (move callee, move vs)
 }
 
@@ -880,7 +818,7 @@ fn direct_call(m: rt.Machine, mut c: Compiler, node: u64, ids: Vec<u64>, f: u64,
             .Some(name_ex(move t))
         }
         rt.IMM_CTOR => {
-            let vs = operands(m, mut c, ids, if takes_errors(f) { .Kept } else { .Fails })
+            let vs = operands(m, mut c, ids, if rt.takes_errors(f) { .Kept } else { .Fails })
             if p == rt.C_ERR { return .Some(ex("$$err(${vs[0].text}, ${site(m, mut c, node)})")) }
             let v = ex(construct(m, mut c, p, vs))
             .Some(if m.ctors[p].family == rt.FAM_ERROR { failing(mut c, move v, cap) } else { move v })
@@ -922,25 +860,6 @@ fn construct(m: rt.Machine, mut c: Compiler, k: u64, vs: Vec<Ex>) -> str {
 
 // --- tail position ----------------------------------------------------------------------------------------------------------
 
-/// Whether evaluating `node` outside a capture position can still give an `error` value.
-fn may_err(m: rt.Machine, node: u64) -> bool {
-    match m.code[node] {
-        rt.N_INDEX | rt.N_FIELD | rt.N_COALESCE | rt.N_ABSENT | rt.N_PROPAGATE | rt.N_FORWARD | rt.N_ROW | rt.N_CAPTURE | rt.N_LOOP | rt.N_WITH => true
-        rt.N_BLOCK => {
-            let n = arg(m, node, 0)
-            if n == 0 { return false }
-            let s = arg(m, node, n)
-            m.code[s] == rt.S_EXPR && may_err(m, arg(m, s, 0))
-        }
-        rt.N_IF => may_err(m, arg(m, node, 1)) || (arg(m, node, 2) != 0 && may_err(m, arg(m, node, 2)))
-        rt.N_MATCH => {
-            for i in 0..arg(m, node, 1) { if may_err(m, arg(m, node, 4 + 3 * i)) { return true } }
-            false
-        }
-        _ => false
-    }
-}
-
 /// The unit's value is `v`. `checked`: it can be an `error` value, which a function fails with.
 fn give_back(mut c: Compiler, v: Ex, checked: bool) { line(mut c, if checked && !top(c).body { "return $$ret(${v.text});" } else { "return ${v.text};" }) }
 
@@ -980,7 +899,7 @@ fn tail(m: rt.Machine, mut c: Compiler, node: u64) {
         rt.N_RETURN if !top(c).inner => if arg(m, node, 0) == 0 { give_back(mut c, unit_value(), false) } else { tail(m, mut c, arg(m, node, 0)) }
         _ => {
             let v = value(m, mut c, node, .Fails)
-            give_back(mut c, v, may_err(m, node))
+            give_back(mut c, v, rt.may_err(m, node))
         }
     }
     free_to(mut c, from)
@@ -1001,7 +920,7 @@ fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
     let ids = present(m, node)
     let f = known(m, c, arg(m, node, 0))
     let after: str = if top(c).body { "$$tailBody()" } else { "$$tail()" }
-    if ids.len() == n && rt.is_imm(f, rt.IMM_FN) && arity_of(m, f) == n {
+    if ids.len() == n && rt.is_imm(f, rt.IMM_FN) && rt.arity_of(m, f) == n {
         let p = f >> 8
         let vs = arguments(m, mut c, p, ids)
         if top(c).fun == p && !c.metered { return again(mut c, vs) }
@@ -1010,7 +929,7 @@ fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
         needs_depth(mut c)
         return line(mut c, "return ($t = ${function_ref(m, mut c, p)}(${deeper(c)}, null$args)) === $$S ? $after : $t;")
     }
-    if ids.len() < n || f != rt.HOLE && (f >> 3) & 31 != rt.IMM_BUILTIN && (f >> 3) & 31 != rt.IMM_OP || f != rt.HOLE && !waits(f) {
+    if ids.len() < n || f != rt.HOLE && !waits(f) {
         let v = call(m, mut c, node, .Fails)
         return give_back(mut c, v, false)
     }
@@ -1070,7 +989,6 @@ fn again(mut c: Compiler, vs: Vec<Ex>) {
     let out: str = ""
     for i in 0..vs.len() {
         if vs[i].text == params[i] { continue }
-        // The last one can go straight into its place, and so can a constant.
         let t = temp(mut c)
         out.push("$t = ${vs[i].text}; ")
         moves.push("${params[i]} = $t;")
@@ -1102,7 +1020,7 @@ fn statement(m: rt.Machine, mut c: Compiler, s: u64) {
                         line(mut c, "$v$$t = 0;")
                     }
                 }
-                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: may_err(m, e), known: rt.HOLE })
+                add_local(mut c, Local { sym: x, var_: move v, mutable: arg(m, s, 2) == 1, boxed, placed, lent: false, may_err: rt.may_err(m, e), known: rt.HOLE })
             }
         }
         rt.S_EXPR => into(m, mut c, e, "")
@@ -1189,7 +1107,7 @@ fn grow(m: rt.Machine, mut c: Compiler, s: u64, l: Local) {
         let n = rt.place_operands(m, s) - 1
         for v in operands(m, mut c, [rt.place_operand(m, s, i) for i in 0..n], .Fails) { at.push(held(mut c, v.clone())) }
     }
-    let holds = !stays(m, l, later)
+    let holds = !rt.stays(m, l.boxed, later)
     let had: str = ""
     let kept: str = ""
     let whole: str = ""

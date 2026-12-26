@@ -100,10 +100,8 @@ fn own(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } {
 
 /// The folder that `path` is in.
 fn parent_of(path: str) -> str {
-    let end = path.len()
-    while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
-    let at = path[..end].rfind("/") ?? { return "." }
-    if at == 0 { "/" } else { path[0..at].clone() }
+    let above = std.path.parent(path) ?? "/"
+    if above.is_empty() { "." } else { above }
 }
 
 /// Whose folder `dir` is, or why that cannot be said.

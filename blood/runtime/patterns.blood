@@ -137,10 +137,7 @@ pub fn binds_names(p: ast.Pattern) -> bool {
     }
 }
 
-fn any_binds(ps: Vec<ast.Pattern>) -> bool {
-    for p in ps { if binds_names(p) { return true } }
-    false
-}
+fn any_binds(ps: Vec<ast.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
 
 // --- load-time checks ---------------------------------------------------------------------------
 

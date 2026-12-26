@@ -132,15 +132,9 @@ fn Run.new_task(mut r: Run, path: str, scope: u64, steps: Vec<Do>) {
     r.tasks.push(Task { path: path.clone(), scope, forks: 0, frames: [Frame { kind: .Task, steps: steps.clone(), at: 0 }], way: .On, place: .Ready, stop: false, now: false, stopping: false, desk: NOWHERE, owns: NOWHERE })
 }
 
-fn Run.in_release(r: Run, t: u64) -> bool {
-    for f in r.tasks[t].frames { if f.kind is .Release(_) { return true } }
-    false
-}
+fn Run.in_release(r: Run, t: u64) -> bool { r.tasks[t].frames.any({ f => f.kind is .Release(_) }) }
 
-fn Run.in_acquire(r: Run, t: u64) -> bool {
-    for f in r.tasks[t].frames { if f.kind is .Acquire { .. } { return true } }
-    false
-}
+fn Run.in_acquire(r: Run, t: u64) -> bool { r.tasks[t].frames.any({ f => f.kind is .Acquire { .. } }) }
 
 /// Neither is interrupted: a task that began one finishes it first.
 fn Run.finishes(r: Run, t: u64) -> bool { r.in_acquire(t) || r.in_release(t) }

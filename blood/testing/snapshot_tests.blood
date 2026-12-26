@@ -1,13 +1,6 @@
 /// Snapshots, and the lines a failure shows.
 namespace testing
 
-struct Dice { state: u64 }
-
-fn Dice.roll(mut d: Dice, n: u64) -> u64 {
-    d.state = std.hash.mix64(d.state.wrapping_add(0x9e3779b97f4a7c15))
-    d.state % n
-}
-
 /// The length of the longest common subsequence, by the table.
 fn common(a: Vec<str>, b: Vec<str>) -> u64 {
     let best: Vec<u64> = [0 for _ in 0..(a.len() + 1) * (b.len() + 1)]
@@ -23,10 +16,10 @@ fn common(a: Vec<str>, b: Vec<str>) -> u64 {
 }
 
 test "the lines kept are equal, in order and as many as can be" (seed: u64) {
-    let d = Dice { state: seed }
+    let d = std.rand.seeded(seed)
     for _ in 0..300 {
-        let old = std.text.join(["${d.roll(4)}" for _ in 0..d.roll(12)], "\n")
-        let new = std.text.join(["${d.roll(4)}" for _ in 0..d.roll(12)], "\n")
+        let old = std.text.join(["${d.below(4)}" for _ in 0..d.below(12)], "\n")
+        let new = std.text.join(["${d.below(4)}" for _ in 0..d.below(12)], "\n")
         let a = lines_of(old)
         let b = lines_of(new)
         let kept = matches(std.text.split_views(old, "\n"), std.text.split_views(new, "\n"))

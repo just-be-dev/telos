@@ -55,10 +55,7 @@ fn Scope.among_first(s: Scope, n: u64, name: str) -> bool {
     true
 }
 
-fn Scope.has(s: Scope, name: str) -> bool {
-    for b in s.bindings { if b.name == name { return true } }
-    false
-}
+fn Scope.has(s: Scope, name: str) -> bool { s.bindings.any({ b => b.name == name }) }
 
 fn Scope.bind(mut s: Scope, name: str, move binding: Binding) {
     if name != "_" { s.bindings.push(Bound2 { name: name.clone(), binding: move binding }) }

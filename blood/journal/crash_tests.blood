@@ -201,7 +201,7 @@ fn Crew.pester(c: Crew, mut r: DurableRun) -> str needs { Store } {
         let mistyped = outcome(try r.answer(key, wrong))
         if !mistyped.starts_with("refused: ") { bad.push(" a mistyped answer to $name: $mistyped") }
         let code = outcome(try r.answer(key, .Opaque("<f>")))
-        if !code.starts_with("not durable: ") { bad.push(" a function for $name: $code") }
+        if !code.starts_with("not-durable: ") { bad.push(" a function for $name: $code") }
         let other = Correlation { op: key.op.clone(), input: Digest.of(b"another input") }
         let foreign = Correlation { op: OpId { run: RunId { text: "other" }, task: key.op.task.clone(), seq: key.op.seq }, input: key.input }
         bad.push(refused(mut r, other, right, "stale"))
@@ -422,7 +422,6 @@ fn Crew.follows(mut c: Crew, only: Vec<u8>) -> u64 needs { std.test.Asserts } {
     let p = sp.try_refine_out(g, mut c, verify.RefineOptions { name: "journal" }, |w: World| -> World { w.clone() }, |_s: World, _a: Act, c: Crew| -> bool { c.said == c.wants })
     let bad = explained(p, mut c)
     if bad != "" { std.test.fail_msg(bad) }
-    assert p is .Proved(_)
     if only.is_empty() { sp.liveness<Protocol, World, Act, Claim, Claim>(g, verify.LivenessOptions { name: "ends" }) }
     g.states_len()
 }

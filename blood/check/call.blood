@@ -318,8 +318,7 @@ fn Checker.answered_by(c: Checker, q: u64, ret: Ty, row: u64) -> bool {
     if c.store.reqs.bounded_row(q) || !c.store.reqs.reaches(q, row) { return false }
     let result: Vec<u64> = []
     c.store.req_rows(ret, mut result)
-    for r in result { if c.store.reqs.reaches(q, r) { return false } }
-    true
+    result.all({ r => !c.store.reqs.reaches(q, r) })
 }
 
 /// The type of argument `i`, whose type is `ty`. Functions held in a record, a list, an option or a tuple that the call

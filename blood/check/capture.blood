@@ -221,8 +221,7 @@ struct CheckedTypes {
 /// Whether every value of `e` is owned data.
 fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
-    for i in types.view_of() { if !t.store.owned_data(i) { return false } }
-    true
+    types.view_of().all({ i => t.store.owned_data(i) })
 }
 
 /// Whether every value of `e` is plain data: owned, and with no error inside, whose cause its type doesn't tell (§8.5).
@@ -288,8 +287,7 @@ fn plain_within(s: Store, t: Ty, depth: u64, mut unions: Map<str, bool>, mut met
 }
 
 fn plain_types(s: Store, items: Vec<Ty>, depth: u64, mut unions: Map<str, bool>, mut met: Set<str>) -> bool {
-    for i in items { if !plain_within(s, i, depth + 1, mut unions, mut met) { return false } }
-    true
+    items.all({ i => plain_within(s, i, depth + 1, mut unions, mut met) })
 }
 
 /// Whether `e` is a result without errors, so that `!` lets nothing leave (§7.2).
@@ -305,8 +303,7 @@ fn CheckedTypes.succeeds(t: CheckedTypes, e: ast.Expr) -> bool {
 /// Whether `e` never completes.
 fn CheckedTypes.never(t: CheckedTypes, e: ast.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
-    for i in types.view_of() { if t.store.is_never(i) { return true } }
-    false
+    types.view_of().any({ i => t.store.is_never(i) })
 }
 
 /// The declarations whose implementations `e` may be.
@@ -609,10 +606,7 @@ fn Analyzer.bind(mut a: Analyzer, name: str, move held: Held) {
 
 fn Analyzer.bind_val(mut a: Analyzer, name: str, v: Val) { a.bind(name, .Value(v.clone())) }
 
-fn Analyzer.is_bound(a: Analyzer, name: str) -> bool {
-    for e in a.scopes { if e.name == name { return true } }
-    false
-}
+fn Analyzer.is_bound(a: Analyzer, name: str) -> bool { a.scopes.any({ e => e.name == name }) }
 
 /// Whether `callee` is the prelude's function `name`.
 fn Analyzer.names_function(a: Analyzer, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && !a.is_bound(n) && !list_has(a.fns, n) } else { false } }
@@ -1954,8 +1948,7 @@ fn Analyzer.finished(mut a: Analyzer, v: Val, at: core.Span) {
 /// Whether each installation of the implementation `e` has `mut` state of its own (§9.2).
 fn Analyzer.is_stateful(a: Analyzer, e: ast.Expr) -> bool {
     if list_has(a.stateful, handler_name(e)) { return true }
-    for n in a.checked.implementations(e) { if list_has(a.stateful, n) { return true } }
-    false
+    a.checked.implementations(e).any({ n => list_has(a.stateful, n) })
 }
 
 /// What `v` retains that only this task may use, described: a `mut` cell, a stateful instance or
@@ -2127,10 +2120,7 @@ fn Analyzer.without_exits(mut a: Analyzer, move out: Val, vals: Vec<Option<Val>>
     without(mut a.calls, out, drop)
 }
 
-fn has_hole(args: Vec<ast.Arg>) -> bool {
-    for x in args { if x is .Hole(_) { return true } }
-    false
-}
+fn has_hole(args: Vec<ast.Arg>) -> bool { args.any({ x => x is .Hole(_) }) }
 
 /// Acquisition, use and release execute locally. The bracket returns their completion, not
 /// the callbacks themselves.
@@ -2416,10 +2406,7 @@ fn Analyzer.operation_value(mut a: Analyzer, out: Val, object: ast.Expr, receive
 
 // --- plain data -------------------------------------------------------------------
 
-fn Analyzer.all_plain(a: Analyzer, items: Vec<ast.Type>, depth: u64) -> bool {
-    for t in items { if !a.plain(t, depth) { return false } }
-    true
-}
+fn Analyzer.all_plain(a: Analyzer, items: Vec<ast.Type>, depth: u64) -> bool { items.all({ t => a.plain(t, depth) }) }
 
 /// Whether every value of `t` is owned data that cannot retain a tracked root.
 fn Analyzer.plain(a: Analyzer, t: ast.Type, depth: u64) -> bool {

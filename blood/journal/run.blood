@@ -1,12 +1,12 @@
-/// Durable runs: start, strict replay, recovery, answers and cancellation (port of telos-journal's
-/// run.rs, §10.1 to 10.5). Every function that touches the journal needs a `Store`.
+/// Durable runs: start, strict replay, recovery, answers and cancellation (§10.1 to 10.5). Every function that touches the
+/// journal needs a `Store`.
 namespace journal
 
-/// The semantics version a `DurableProgram` pins by default; the same as Rust's, whose journals
-/// this port continues.
+/// The semantics version a `DurableProgram` pins by default. The journals written so far have this name, and a run goes on
+/// only under the name in its journal.
 pub const SEMANTICS_VERSION: str = "telos-rust-pre-1"
 
-/// The build a `DurableProgram` pins by default: the name and version of the Rust crate.
+/// The build a `DurableProgram` pins by default, an old name kept for the same reason.
 const IMPLEMENTATION: str = "telos-journal 0.0.0"
 
 /// Why a source gave no program.
@@ -55,6 +55,22 @@ pub fn JournalError.message(e: JournalError) -> str {
         .NotDurable(m) | .Stale(m) | .Journal(m) => m.clone()
         .Refused(x) => "answer refused: ${x.message()}"
         .Poisoned => "a journal append failed after the runtime advanced; recover from the store"
+    }
+}
+
+/// The kind of failure in a word.
+pub fn JournalError.kind(e: JournalError) -> str {
+    match e {
+        .Store(_) => "store"
+        .Codec(_) => "codec"
+        .Start(_) => "start"
+        .Version { .. } => "version"
+        .Divergence { .. } => "divergence"
+        .NotDurable(_) => "not-durable"
+        .Stale(_) => "stale"
+        .Refused(_) => "refused"
+        .Journal(_) => "journal"
+        .Poisoned => "poisoned"
     }
 }
 
@@ -143,16 +159,11 @@ fn History.diverge(h: History, record: u64, replayed: str) -> JournalError {
 
 /// Load `source` through the checker and pin it by the SHA-256 of its exact text.
 pub fn DurableProgram.load(source: core.Source) -> DurableProgram fails { LoadError } {
-    let parsed = try syntax.parse(source)
-    if parsed is .Err(d) { fail LoadError.Rejected([d.clone()]) }
-    let .Ok(tree) = move parsed else { fail LoadError.Rejected([]) }
+    let tree = syntax.parse(source) catch { d => fail LoadError.Rejected([d]) }
     let v = check.verify(tree)
     if v.report.status != check.Status.Verified { fail LoadError.Rejected(v.report.diagnostics.clone()) }
-    let loaded = try embed.Program.from_checked(check.compile(v.elaborated(), v.report))
-    match move loaded {
-        .Err(e) => fail LoadError.Runtime(move e)
-        .Ok(program) => DurableProgram.pinned(move program, Digest.of(std.bytes.of_str(source.text)))
-    }
+    let program = embed.Program.from_checked(check.compile(v.elaborated(), v.report)) catch { e => fail LoadError.Runtime(e) }
+    DurableProgram.pinned(move program, Digest.of(std.bytes.of_str(source.text)))
 }
 
 fn DurableProgram.pinned(move program: embed.Program, source: Digest) -> DurableProgram {
@@ -171,7 +182,6 @@ pub fn DurableProgram.with_limits(move p: DurableProgram, limits: embed.Limits) 
 pub fn DurableProgram.traced(move p: DurableProgram, tracing: embed.Tracing) -> DurableProgram { p.tracing = .Some(tracing.clone()); p }
 /// Collect after every transition, to test the collector. Not pinned: a run does not show it (§12.2).
 pub fn DurableProgram.collect_always(move p: DurableProgram) -> DurableProgram { p.program.collect_always(); p }
-pub fn DurableProgram.version(p: DurableProgram) -> ProgramVersion { p.version.clone() }
 pub fn DurableProgram.program(p: DurableProgram) -> view embed.Program { p.program }
 
 /// An execution of `entry(args...)`, recording its requests from the first step on; or the defect
@@ -285,7 +295,6 @@ fn History.whole(h: History, run: RunId) fails { JournalError } {
 /// Where the run stood after the last operation that succeeded. A run whose append failed keeps
 /// it, but has nothing pending.
 pub fn DurableRun.status(r: DurableRun) -> Status { r.status.clone() }
-pub fn DurableRun.run(r: DurableRun) -> RunId { r.header.run.clone() }
 /// Every pending operation, in issue order.
 pub fn DurableRun.pending(r: DurableRun) -> Vec<PendingOperation> { [w.op.clone() for w in r.pending] }
 /// The operations this worker withdrew since the last call, in order; each is committed as
@@ -314,8 +323,7 @@ pub fn DurableRun.answer(mut r: DurableRun, c: Correlation, value: embed.HostVal
     r.check_writable()?
     let i = r.pending_index(c)?
     let bytes = encoded(Record.Answered { op: c.op.clone(), value: value.clone() })?
-    let taken = try r.execution[0].complete(r.pending[i].token, value)
-    if taken is .Err(e) { fail JournalError.Refused(e.clone()) }
+    r.execution[0].complete(r.pending[i].token, value) catch { e => fail JournalError.Refused(e) }
     // The runtime consumed the token; until the answer is durable nothing may run.
     r.drop_pending(i)
     r.append(bytes)?
@@ -338,9 +346,8 @@ pub fn DurableRun.answer_together(mut r: DurableRun, answers: Vec<(Correlation, 
     }
     // Every answer needs a durable form before anything is delivered.
     let _ = encoded(Record.Together { answers: batch.clone(), delivered: [] })?
-    let won = try r.execution[0].complete_together(given)
-    if won is .Err(e) { fail JournalError.Refused(e.clone()) }
-    let delivered: Vec<OpId> = if won is .Ok(tokens) { r.take_delivered(tokens) } else { [] }
+    let won = r.execution[0].complete_together(given) catch { e => fail JournalError.Refused(e) }
+    let delivered = r.take_delivered(won)
     r.commit(Record.Together { answers: move batch, delivered: move delivered })?
     r.go_on()?
 }
@@ -519,8 +526,7 @@ fn DurableRun.replay_outcome(mut r: DurableRun, mut h: History) -> bool fails { 
             }
             .Answered { op, value } => {
                 let i = r.replayed(h, n, op)?
-                let taken = try r.execution[0].complete(r.pending[i].token, value)
-                if taken is .Err(e) { fail h.diverge(n, "a request whose answer type refuses it (${e.message()})") }
+                r.execution[0].complete(r.pending[i].token, value) catch { e => fail h.diverge(n, "a request whose answer type refuses it (${e.message()})") }
                 r.drop_pending(i)
                 return true
             }
@@ -530,9 +536,8 @@ fn DurableRun.replay_outcome(mut r: DurableRun, mut h: History) -> bool fails { 
                     let i = r.replayed(h, n, a.0)?
                     given.push((r.pending[i].token, a.1.clone()))
                 }
-                let won = try r.execution[0].complete_together(given)
-                if won is .Err(e) { fail h.diverge(n, "a batch the runtime refuses (${e.message()})") }
-                let winners: Vec<OpId> = if won is .Ok(tokens) { r.take_delivered(tokens) } else { [] }
+                let won = r.execution[0].complete_together(given) catch { e => fail h.diverge(n, "a batch the runtime refuses (${e.message()})") }
+                let winners = r.take_delivered(won)
                 if winners != delivered { fail h.diverge(n, "a batch that delivered ${std.text.join([o.show() for o in winners], ", ")}") }
                 return true
             }

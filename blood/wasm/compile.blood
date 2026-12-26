@@ -395,8 +395,7 @@ fn outline(r: wasm.Json) -> str fails { wasm.Failure } {
 fn in_group(p: ast.Program, d: ast.Decl) -> bool {
     if !(d is .Error(_)) { return false }
     let at = d.span()
-    for x in p.decls { if x is .ErrorSet(set) && set.grouped && set.span.start <= at.start && at.end <= set.span.end { return true } }
-    false
+    p.decls.any({ x => x is .ErrorSet(set) && set.grouped && set.span.start <= at.start && at.end <= set.span.end })
 }
 
 fn outline_json(p: ast.Program, source: core.Source) -> str {

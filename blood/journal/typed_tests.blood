@@ -1,54 +1,8 @@
-/// Typed payloads through worker loss, on the order program of telos-journal's examples (port of
-/// tests/typed_recovery.rs): record arguments, answers of tagged unions, `Option` and `Result` with
-/// declared errors, and an error raised `caused_by` a provider's error.
+/// Typed payloads through worker loss, on the program examples/journal/order.telos: record arguments, answers of tagged
+/// unions, `Option` and `Result` with declared errors, and an error raised `caused_by` a provider's error.
 namespace journal
 
-/// examples/journal/order.telos.
-const ORDER: str = r#"type Item = { sku: String, qty: Int }
-
-type Quote =
-    | Priced(total: Int)
-    | Backordered(days: Int)
-
-error OutOfStock(sku: String)
-error Declined(reason: String)
-error PaymentFailed(order: String)
-
-error OrderFailed = OutOfStock | PaymentFailed
-
-effect Inventory =
-    | Quote(item: Item) -> Result<Quote, OutOfStock>
-
-effect Approval =
-    | Wait(order: String, total: Int) -> Option<String>
-
-effect Payments =
-    | Charge(order: String, total: Int) -> Result<String, Declined>
-
-fn charge(order: String, total: Int) -> Result<String, PaymentFailed> requires Payments {
-    match Payments.Charge(order, total) {
-        Ok(value) => value
-        Err(Declined(_) as err) => PaymentFailed(order) caused_by err
-    }
-}
-
-fn place(order: String, item: Item)
-    -> Result<{ order: String, status: Quote, approver: String?, receipt: String? }, OrderFailed>
-    requires { Inventory, Approval, Payments }
-{
-    let quote = Inventory.Quote(item)!
-    match quote {
-        Backordered(_) => { order: order, status: quote, approver: None, receipt: None }
-        Priced(total) => match (Approval.Wait(order, total)) {
-            None => { order: order, status: quote, approver: None, receipt: None }
-            Some(who) => {
-                let receipt = charge(order, total)!
-                { order: order, status: quote, approver: Some(who), receipt: Some(receipt) }
-            }
-        }
-    }
-}
-"#
+fn order() -> DurableProgram needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, LoadError } { durable(std.sys.Fs.read_text("../examples/journal/order.telos")?)? }
 
 fn order_bindings() -> Vec<Binding> { [Binding.new("Inventory", "inventory-v1", .Observation), Binding.new("Approval", "approval-v1", .Wait), Binding.new("Payments", "payments-v1", .Command)] }
 
@@ -81,22 +35,8 @@ fn lost_charge(p: DurableProgram) -> Correlation needs { Store } fails { BadId, 
     charge
 }
 
-test "typed payloads have exact durable forms" {
-    let receipt: embed.HostValue = .Record([("approver", embed.HostValue.some(string("ada"))), ("order", string("o-1")), ("receipt", embed.HostValue.none()), ("status", quote("Priced", 30))])
-    let values: Vec<embed.HostValue> = [
-        item("tea"), ok(quote("Priced", 30)), ok(quote("Backordered", 9)), err("OutOfStock", "pot"), embed.HostValue.some(string("ada")), embed.HostValue.none(), err("Declined", "card"), err("PaymentFailed", "o-1"), ok(move receipt)
-    ]
-    for v in values {
-        let bytes = encode_value(v)?
-        let back = decode_value(bytes)?
-        assert encode_value(back)? == bytes
-        // The codec sorts a record's fields.
-        assert v is .Record(_) || back.display() == v.display()
-    }
-}
-
 test "a declined charge recovers as the declared error it caused" {
-    let p = durable(ORDER)?
+    let p = provide { std.sys.SystemFs } { order()? }
     provide { MemoryStore([]) } {
         let charge = lost_charge(p)?
         assert charge.op.show() == "typed/0/2"
@@ -117,12 +57,12 @@ test "a declined charge recovers as the declared error it caused" {
 }
 
 test "a recovered receipt rebuilds the typed result" {
-    let p = durable(ORDER)?
+    let p = provide { std.sys.SystemFs } { order()? }
     provide { MemoryStore([]) } {
         let charge = lost_charge(p)?
         let r = DurableRun.recover(p, order_bindings())?
-        let .Finished(end) = r.answer(charge, ok(string("rcpt-1")))? else { return }
-        let .Done(v) = move end else { return }
+        let .Finished(end) = r.answer(charge, ok(string("rcpt-1")))? else { assert false; return }
+        let .Done(v) = move end else { assert false; return }
         assert v.display() == "Ok({ approver: Some(\"ada\"), order: \"o-1\", receipt: Some(\"rcpt-1\"), status: Priced(30) })"
         // The constructor keeps its union.
         assert v is .Variant { fields, .. } && fields[0] is .Record(parts) && parts[3].1 is .Variant { family, .. } && family == embed.Family.Named("Quote")
@@ -131,7 +71,7 @@ test "a recovered receipt rebuilds the typed result" {
 }
 
 test "backordered and out-of-stock answers end without charging" {
-    let p = durable(ORDER)?
+    let p = provide { std.sys.SystemFs } { order()? }
     provide { MemoryStore([]) } {
         let r = placed(p, "pot", "o-2", item("pot"))?
         let end: str = "done Ok({ approver: None, order: \"o-2\", receipt: None, status: Backordered(9) })"
@@ -146,7 +86,7 @@ test "backordered and out-of-stock answers end without charging" {
 }
 
 test "ill-typed arguments are refused before anything is journaled" {
-    let p = durable(ORDER)?
+    let p = provide { std.sys.SystemFs } { order()? }
     let id = run_named("bad")?
     provide { MemoryStore([]) } {
         let refused = try DurableRun.start(p, id, "place", [string("o-3"), .Record([("sku", string("tea"))])], order_bindings())

@@ -1,12 +1,5 @@
 namespace journal
 
-// Pseudo-random choices, repeatable from a seed.
-struct Dice { state: u64 }
-fn Dice.roll(mut d: Dice, n: u64) -> u64 {
-    d.state = std.hash.mix64(d.state.wrapping_add(0x9e3779b97f4a7c15))
-    d.state % n
-}
-
 // What a journal must hold: `tried` is what was appended, and its first `sure` records were
 // acknowledged, or reported by an open. After any crash a prefix of `tried` with at least those
 // must come back.
@@ -23,18 +16,18 @@ fn Witness.see(mut w: Witness, got: [Vec<u8>]) -> Option<str> {
     .None
 }
 
-fn Witness.next(mut w: Witness, mut d: Dice) -> Vec<u8> {
+fn Witness.next(mut w: Witness, mut d: std.rand.Rng) -> Vec<u8> {
     w.count += 1
     let out: Vec<u8> = std.bytes.of_str("record ${w.count}\n")
-    let size = match d.roll(4) { 0 => 0, 1 => d.roll(64), 2 => 400 + d.roll(200), _ => d.roll(2500) }
-    let fill: u8 = match d.roll(3) { 0 => 0, 1 => '\n', _ => 'x' }
+    let size = match d.below(4) { 0 => 0, 1 => d.below(64), 2 => 400 + d.below(200), _ => d.below(2500) }
+    let fill: u8 = match d.below(3) { 0 => 0, 1 => '\n', _ => 'x' }
     for _ in 0..size { out.push(fill) }
     w.tried.push(out.clone())
     out
 }
 
 // One worker: open, check, append `n` records, close. `calm` says nothing may fail.
-fn work(mut w: Witness, mut d: Dice, n: u64, calm: bool) -> Option<str> needs { std.sys.Fs } {
+fn work(mut w: Witness, mut d: std.rand.Rng, n: u64, calm: bool) -> Option<str> needs { std.sys.Fs } {
     let s = match move (try FileStore.open("/j/run")) {
         .Ok(s) => move s
         .Err(e) => return if calm || !(e is .Io(_)) { .Some("open: ${e.message()}") } else { .None }
@@ -56,7 +49,7 @@ fn work(mut w: Witness, mut d: Dice, n: u64, calm: bool) -> Option<str> needs { 
 fn reopened(path: str) -> str needs { std.sys.Fs } {
     match move (try FileStore.open(path)) {
         .Ok(s) => {
-            let shown = "${s.path()}: ${s.records().len()} records, ${s.repaired() ?? 0} cut"
+            let shown = "$path: ${s.records().len()} records, ${s.repaired() ?? 0} cut"
             FileStore.close(move s)
             shown
         }
@@ -71,7 +64,7 @@ fn new_disk() needs { std.sim.Disk, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/j")?
 }
 
-test "frames are Rust's, byte for byte" {
+test "frames keep their format, byte for byte" {
     provide { std.sys.MemFs } {
         provide { FileJournal("run") } {
             Store.append(0, b"abc")?
@@ -183,9 +176,8 @@ test "an interrupted append may hold a journal's text" {
 test "a header damaged past reading cuts nothing" {
     provide { std.sys.MemFs } {
         for at in 75..148 { assert verdict(poke(two(), at, "~"))? == "$DAMAGED 75, before its final record" }
-        // Rust takes a capital for a length digit; the payload proves it right.
-        assert verdict(poke(two(), 75, "TJ1 2BC"))? == "2 records, 0 cut"
         // Text no append writes.
+        assert verdict(poke(two(), 75, "TJ1 2BC"))? == "$DAMAGED 75, before its final record"
         for tail in ["anything else", "TJ1 05", "TJ1 A", "TJ1  "] { assert verdict(with_tail(tail))? == "$DAMAGED 849, before its final record" }
         assert verdict(poke(two(), 848, "~"))? == "$DAMAGED 75, before its final record"
     }
@@ -254,7 +246,7 @@ test "the folder a linked journal is really in is synced" {
             std.sys.Fs.symlink("/there/run", "/j/run")?
             std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/j"))?
             let w = Witness.new()
-            let d = Dice { state: seed }
+            let d = std.rand.seeded(seed)
             assert work(mut w, mut d, 1, true) is .None
             power_loss(seed)
             assert work(mut w, mut d, 1, true) is .None
@@ -278,7 +270,7 @@ test "a journal deleted while it is opened is made again" {
     provide { std.sim.SimDisk, std.sys.SimFs } {
         std.sys.Fs.make_dir_all("/j")?
         let w = Witness.new()
-        let d = Dice { state: 1 }
+        let d = std.rand.seeded(1)
         provide { Deleted(once) } { assert work(mut w, mut d, 2, true) is .None }
         assert reopened("/j/run") == "/j/run: 2 records, 0 cut"
     }
@@ -291,7 +283,7 @@ test "power loss at every edge, then again at every edge of the recovery" {
             for seed in 0..12 {
                 new_disk()?
                 let w = Witness.new()
-                let d = Dice { state: seed }
+                let d = std.rand.seeded(seed)
                 arm_cut(first / 2 + 1, first % 2 == 0)
                 assert work(mut w, mut d, 4, false) is .None
                 power_loss(seed)
@@ -304,7 +296,7 @@ test "power loss at every edge, then again at every edge of the recovery" {
                 for seed in 0..6 {
                     new_disk()?
                     let w = Witness.new()
-                    let d = Dice { state: seed }
+                    let d = std.rand.seeded(seed)
                     arm_cut(first / 2 + 1, first % 2 == 0)
                     assert work(mut w, mut d, 3, false) is .None
                     // Killed, not yet a power loss: what was written is still in memory.
@@ -327,7 +319,7 @@ test "an I/O error at every write, sync and cut" {
             for seed in 0..32 {
                 new_disk()?
                 let w = Witness.new()
-                let d = Dice { state: seed }
+                let d = std.rand.seeded(seed)
                 std.sim.Disk.faults(.{ eio_at: if seed % 4 == 3 { 0 } else { at }, space: 0, short_write_at: if seed % 4 == 3 { at } else { 0 }, drop_dirty_on_sync_eio: seed % 4 == 1 })
                 for k in 0..3 {
                     assert work(mut w, mut d, 3, false) is .None
@@ -345,7 +337,7 @@ test "a full disk refuses the append and keeps the rest" {
         for space in 1..1500 {
             new_disk()?
             let w = Witness.new()
-            let d = Dice { state: space }
+            let d = std.rand.seeded(space)
             std.sim.Disk.faults(.{ eio_at: 0, space })
             assert work(mut w, mut d, 6, false) is .None
             assert work(mut w, mut d, 6, false) is .None
@@ -358,23 +350,23 @@ test "a full disk refuses the append and keeps the rest" {
 
 test "random workers, kills, power losses and faults" (seed: u64) {
     provide { std.sim.SimDisk, std.sys.SimFs } {
-        let d = Dice { state: seed }
+        let d = std.rand.seeded(seed)
         for _ in 0..400 {
             new_disk()?
             let w = Witness.new()
-            for _ in 0..2 + d.roll(4) {
+            for _ in 0..2 + d.below(4) {
                 std.sim.Disk.faults(.{
-                    eio_at: if d.roll(3) == 0 { 1 + d.roll(40) } else { 0 }
-                    space: if d.roll(6) == 0 { 1 + d.roll(4000) } else { 0 }
-                    short_write_at: if d.roll(6) == 0 { 1 + d.roll(12) } else { 0 }
-                    drop_dirty_on_sync_eio: d.roll(2) == 0
-                    subsector_tear: d.roll(2) == 0
+                    eio_at: if d.below(3) == 0 { 1 + d.below(40) } else { 0 }
+                    space: if d.below(6) == 0 { 1 + d.below(4000) } else { 0 }
+                    short_write_at: if d.below(6) == 0 { 1 + d.below(12) } else { 0 }
+                    drop_dirty_on_sync_eio: d.below(2) == 0
+                    subsector_tear: d.below(2) == 0
                 })
-                arm_cut(d.roll(16), d.roll(2) == 0)
-                let n = d.roll(6)
+                arm_cut(d.below(16), d.below(2) == 0)
+                let n = d.below(6)
                 let bad = work(mut w, mut d, n, false)
                 assert bad is .None
-                if d.roll(2) == 0 { power_loss(d.roll(1 << 40)) }
+                if d.below(2) == 0 { power_loss(d.below(1 << 40)) }
             }
             std.sim.Disk.faults(.{ eio_at: 0, space: 0 })
             arm_cut(0, false)
@@ -392,7 +384,7 @@ struct Platter {
     left: u64, dead: bool
     // Which sync fails, counting down; 0 is none.
     bad_sync: u64
-    dice: Dice
+    dice: std.rand.Rng
 }
 const DEAD: i32 = 91
 
@@ -413,7 +405,7 @@ fn Platter.step(mut p: Platter) -> bool {
 fn Platter.write(mut p: Platter, at: u64, part: [u8]) -> Option<i32> {
     if p.dead { return .Some(DEAD) }
     let dies = p.step()
-    let n = if dies { p.dice.roll(part.len() + 1) } else { part.len() }
+    let n = if dies { p.dice.below(part.len() + 1) } else { part.len() }
     if at + n > p.live.len() { p.resized = true }
     patch_at(mut p.live, at, part[0..n])
     if n > 0 { for i in at / 512..(at + n - 1) / 512 + 1 { let _ = p.dirty.insert(i) } }
@@ -428,10 +420,10 @@ fn Platter.cut(mut p: Platter, len: u64) -> Option<i32> {
 }
 // Write back the sectors that `all` or chance picks.
 fn Platter.land(mut p: Platter, all: bool) {
-    let len = if all || p.resized && p.dice.roll(2) == 0 { p.live.len() } else { p.disk.len() }
+    let len = if all || p.resized && p.dice.below(2) == 0 { p.live.len() } else { p.disk.len() }
     let next: Vec<u8> = []
     for i in 0..len / 512 + 1 {
-        let fresh = p.dirty.contains(i) && (all || p.dice.roll(2) == 0)
+        let fresh = p.dirty.contains(i) && (all || p.dice.below(2) == 0)
         next.append_move(sector_of(if fresh { p.live } else { p.disk }, i, len))
     }
     p.disk = next
@@ -443,7 +435,7 @@ fn Platter.sync(mut p: Platter) -> Option<i32> {
     if p.bad_sync == 1 {
         // Not the length: a file system that cannot write that stops.
         let len = p.disk.len()
-        for i in p.dirty.items() { if p.dice.roll(2) == 0 { patch_at(mut p.disk, i * 512, sector_of(p.live, i, p.live.len())) } }
+        for i in p.dirty.items() { if p.dice.below(2) == 0 { patch_at(mut p.disk, i * 512, sector_of(p.live, i, p.live.len())) } }
         if len < p.disk.len() { p.disk.truncate(len) }
         p.dirty.clear()
         return .Some(5)
@@ -457,12 +449,12 @@ fn Platter.pause(mut p: Platter, power: bool) {
     if power { p.land(false); p.live = p.disk.clone(); p.resized = false }
     else {
         for i in 0..p.live.len() / 512 + 1 {
-            if !p.dirty.contains(i) && p.dice.roll(3) == 0 { let old = sector_of(p.disk, i, p.live.len()); patch_at(mut p.live, i * 512, old) }
+            if !p.dirty.contains(i) && p.dice.below(3) == 0 { let old = sector_of(p.disk, i, p.live.len()); patch_at(mut p.live, i * 512, old) }
         }
     }
     p.dead = false
-    p.left = p.dice.roll(12)
-    p.bad_sync = if p.dice.roll(2) == 0 { 0 } else { 2 + p.dice.roll(6) }
+    p.left = p.dice.below(12)
+    p.bad_sync = if p.dice.below(2) == 0 { 0 } else { 2 + p.dice.below(6) }
 }
 
 priv layer Cached(state: std.sync.Shared<std.sync.Mutex<Platter>>): std.sys.Fs needs { std.sys.Fs } {
@@ -486,16 +478,16 @@ priv layer Cached(state: std.sync.Shared<std.sync.Mutex<Platter>>): std.sys.Fs n
 test "a failed sync loses pages that still read as written" (seed: u64) {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/j")?
-        let d = Dice { state: seed + 77 }
+        let d = std.rand.seeded(seed + 77)
         for _ in 0..1000 {
             let w = Witness.new()
-            let state = std.sync.Shared.new_mutex<Platter>(Platter { live: [], disk: [], dirty: Set.new<u64>(), resized: false, left: 0, dead: false, bad_sync: 0, dice: Dice { state: d.roll(1 << 40) } })
+            let state = std.sync.Shared.new_mutex<Platter>(Platter { live: [], disk: [], dirty: Set.new<u64>(), resized: false, left: 0, dead: false, bad_sync: 0, dice: std.rand.seeded(d.below(1 << 40)) })
             defer std.sync.Shared.release_mutex(move state)
             provide { Cached(state) } {
-                for _ in 0..2 + d.roll(5) {
-                    let n = d.roll(5)
+                for _ in 0..2 + d.below(5) {
+                    let n = d.below(5)
                     assert work(mut w, mut d, n, false) is .None
-                    let power = d.roll(2) == 0
+                    let power = d.below(2) == 0
                     state.with_mutex(|mut p: Platter| { p.pause(power) })
                 }
                 state.with_mutex(|mut p: Platter| { p.pause(true); p.left = 0; p.bad_sync = 0 })

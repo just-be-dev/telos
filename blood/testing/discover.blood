@@ -64,7 +64,4 @@ fn is_dir(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// Whether the file `text` exports `tests`.
-pub fn exports_tests(text: str) -> bool {
-    for line in std.text.split_views(text, "\n") { if line.starts_with("pub fn tests(") { return true } }
-    false
-}
+pub fn exports_tests(text: str) -> bool { std.text.split_views(text, "\n").any({ line => line.starts_with("pub fn tests(") }) }

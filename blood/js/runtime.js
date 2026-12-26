@@ -179,17 +179,13 @@ function $ctor(kind, family, tag, n) {
   }
   return c;
 }
-const C_OK = $ctor(F_RESULT, "Result", "Ok", 1);
-const C_ERR = $ctor(F_RESULT, "Result", "Err", 1);
-const C_SOME = $ctor(F_OPTION, "Option", "Some", 1);
-const C_NONE = $ctor(F_OPTION, "Option", "None", 0);
-const $NONE = C_NONE.none;
-const $OK = C_OK;
-const $ERR = C_ERR;
-const $SOME = C_SOME;
-const $Ok = (v) => new $V1(C_OK, v);
-const $Err = (v) => new $V1(C_ERR, v);
-const $Some = (v) => new $V1(C_SOME, v);
+const $OK = $ctor(F_RESULT, "Result", "Ok", 1);
+const $ERR = $ctor(F_RESULT, "Result", "Err", 1);
+const $SOME = $ctor(F_OPTION, "Option", "Some", 1);
+const $NONE = $ctor(F_OPTION, "Option", "None", 0).none;
+const $Ok = (v) => new $V1($OK, v);
+const $Err = (v) => new $V1($ERR, v);
+const $Some = (v) => new $V1($SOME, v);
 const variant = (c, items) =>
   items.length === 0
     ? c.none
@@ -232,25 +228,11 @@ function $shaped(made, names) {
   shapes.set(names.join(), made);
 }
 
-/** Name order is that of the names' UTF-8 bytes, which is that of their code points. */
-function before(a, b) {
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const x = a.charCodeAt(i);
-    const y = b.charCodeAt(i);
-    if (x === y) continue;
-    // A surrogate stands for a code point after every other unit.
-    const high = (u) => (u >= 0xd800 && u < 0xe000 ? u + 0x10000 : u);
-    return high(x) < high(y);
-  }
-  return a.length < b.length;
-}
-
 /** The record of these fields: a later field replaces an earlier one of the same name. */
 function recordOf(fields) {
   const m = new Map();
   for (const [name, v] of fields) m.set(name, v);
-  const names = [...m.keys()].sort((a, b) => (before(a, b) ? -1 : 1));
+  const names = [...m.keys()].sort(textOrder);
   return new ($shape(...names))(...names.map((x) => m.get(x)), 0);
 }
 /** The class of the records of class `from` with a field `name` too, and where that is among the names. */
@@ -260,7 +242,7 @@ function extended(from, name) {
   if (step === undefined) {
     const { names } = from.prototype;
     let at = 0;
-    while (at < names.length && before(names[at], name)) at++;
+    while (at < names.length && textOrder(names[at], name) < 0) at++;
     const has = names[at] === name;
     step = { to: has ? from : $shape(...names.slice(0, at), name, ...names.slice(at)), at, has };
     steps.set(name, step);
@@ -734,7 +716,7 @@ const $none = (v, what, site) => {
 };
 /** The error of an `Err` that `!` propagates. */
 function $unwrap(v, site) {
-  if (isVariantOf(v, C_ERR)) return v._0;
+  if (isVariantOf(v, $ERR)) return v._0;
   throw trap("propagate-non-result", `! expects a Result, got ${show(v)}`, site);
 }
 /** `Err(v)` as a program writes it. */
@@ -816,8 +798,8 @@ function $at(root, path, site, at) {
   }
   return cur;
 }
-/** How many items the list of `parts` has: each value, and the place of a spread one or -1. */
-function joinedLength(parts, site) {
+/** Check that `parts`, each value and the place of a spread one or -1, make a list within the limit. */
+function checkJoined(parts, site) {
   let total = 0;
   for (let i = 0; i < parts.length; i += 2) {
     const v = parts[i];
@@ -836,7 +818,6 @@ function joinedLength(parts, site) {
       `A list of ${total} items exceeds the run's limit of ${$most} list items`,
       site,
     );
-  return total;
 }
 /** Add the items of `parts` from number `i` on to `into`, which one of them may be. */
 function addParts(into, parts, i) {
@@ -849,7 +830,7 @@ function addParts(into, parts, i) {
 }
 /** `[parts...]`, where some are spread. */
 function $join(parts, site) {
-  joinedLength(parts, site);
+  checkJoined(parts, site);
   return new $List(itemsOf(parts), 0);
 }
 const itemsOf = (parts) =>
@@ -859,7 +840,7 @@ const itemsOf = (parts) =>
  * token, and the one it had while the other parts were evaluated, which could change it (data.blood, commit_growth).
  */
 function $grow(b, was, path, parts, site, node) {
-  joinedLength(parts, node);
+  checkJoined(parts, node);
   const old = parts[0];
   const cur = path === null ? b.v : $at(b.v, path, site, []);
   let token = b.t;
@@ -891,7 +872,7 @@ const $keeps = (v) =>
   v instanceof $Tuple ||
   v instanceof $Fn;
 
-/** What a `for` over `v` counts with: `[list items, 0]`, or `[null, next, last, step]`, or `[text, 0]`. */
+/** What a `for` counts with: the items of a `list`, the `text`, or the numbers from `next` to `last`. */
 class Walk {
   constructor(list, text, next, last, step) {
     this.list = list;
@@ -1114,8 +1095,7 @@ const internal = (message) => trap("internal", `Internal error: ${message}`, -1)
 let M = null;
 
 class Run {
-  constructor(program, limits) {
-    this.program = program;
+  constructor(limits) {
     this.max_frames = limits.maxFrames ?? 2097152;
     this.max_items = limits.maxListItems ?? 16777216;
     this.mode = STOPPED;
@@ -1137,7 +1117,6 @@ class Run {
     this.act = null;
     /** The frames of the functions that returned `$S`, innermost first. */
     this.frames = [];
-    this.steps = 0;
     this.boundaries = 0;
     this.pending = null;
     this.cancel_requested = false;
@@ -1616,7 +1595,7 @@ function defectCause(id) {
 
 // --- functions of the prelude (builtins.blood) -----------------------------------------------------
 
-/** A function that the runtime implements. `id` is that of a boundary, a task or a scope. */
+/** A function that the runtime implements. `id` is the number of a boundary, the slot of an effect, or the task or the scope itself. */
 class Builtin {
   constructor(what, name, n, id) {
     this.what = what;
@@ -1673,7 +1652,7 @@ const arityOf = (f) =>
             ? 1
             : -1;
 /** Whether a callee takes `error` values as data. */
-const $takes = (f) => f === C_ERR || f === $b.caused_by;
+const $takes = (f) => f === $ERR || f === $b.caused_by;
 
 /** A partial call: `args` holds `$HOLE` where one is left out. */
 function $partial(f, args, site) {
@@ -1738,7 +1717,7 @@ const call = (f, args, site, capture) => settle($call(0, f, args, site, capture)
 function construct(c, args, site) {
   if (args.length !== c.n)
     throw trap("arity-mismatch", `${c.tag} expects ${c.n} field(s), got ${args.length}`, site);
-  if (c === C_ERR && !$isErr(args[0]))
+  if (c === $ERR && !$isErr(args[0]))
     throw trap("err-operand", "Err expects a declared error", site);
   return variant(c, args);
 }
@@ -2069,11 +2048,11 @@ function resumeBuiltin(f) {
     case ACQUIRE: {
       pop();
       // A failed acquire runs neither use nor release.
-      if (isVariantOf(v, C_ERR)) {
+      if (isVariantOf(v, $ERR)) {
         endMask();
         return;
       }
-      const wrap = isVariantOf(v, C_OK);
+      const wrap = isVariantOf(v, $OK);
       const resource = wrap ? v._0 : v;
       push({ kind: BRACKET, release: f.release, resource, wrap });
       // A cancellation that waited skips the use, and releases what was acquired.
@@ -2143,10 +2122,10 @@ function resumeBuiltin(f) {
 function released(f, v) {
   pop();
   const n = f.next;
-  const failed = isVariantOf(v, C_ERR);
+  const failed = isVariantOf(v, $ERR);
   if (n.kind === NX_VALUE) {
     // The use's failure stays primary; the release's is secondary.
-    if (failed && isVariantOf(n.a, C_ERR)) M.causes.push(v._0);
+    if (failed && isVariantOf(n.a, $ERR)) M.causes.push(v._0);
     else if (failed) n.a = v;
     else if ((f.wrap || isResult(v)) && !isResult(n.a)) n.a = $Ok(n.a);
   } else if (failed) M.causes.push(v._0);
@@ -2843,10 +2822,10 @@ function $forward(wrap, v, site) {
     return $S;
   }
   if (wrap === W_OK || wrap === W_OK_SOME) {
-    if (isVariantOf(v, C_ERR)) return v;
-    if (isVariantOf(v, C_OK)) {
+    if (isVariantOf(v, $ERR)) return v;
+    if (isVariantOf(v, $OK)) {
       left = v._0;
-      if (wrap === W_OK || isVariantOf(left, C_SOME)) {
+      if (wrap === W_OK || isVariantOf(left, $SOME)) {
         M.val = wrap === W_OK ? left : left._0;
         return $S;
       }
@@ -2854,7 +2833,7 @@ function $forward(wrap, v, site) {
     }
   } else if (wrap === W_SOME) {
     if (v === $NONE) return v;
-    if (isVariantOf(v, C_SOME)) {
+    if (isVariantOf(v, $SOME)) {
       M.val = v._0;
       return $S;
     }
@@ -2976,6 +2955,17 @@ function discard(k, next) {
   reinstate(k);
   transfer(TR_DISCARD, $U, 0);
 }
+/** Nobody goes on with the continuation `k`, if there is one. `true`: its cleanup runs first, and then `next`. */
+function letGo(k, next) {
+  if (k === null) return false;
+  if (needsCleanup(k)) {
+    discard(k, next);
+    return true;
+  }
+  if (M.trace !== null) traceDropped(k);
+  dropKont(k);
+  return false;
+}
 /** The clause that holds resumption `r` finished: its continuation, if it was not resumed. */
 function takeKont(r) {
   if (r.state !== LIVE) return null;
@@ -3050,12 +3040,7 @@ function resumeHandler(f) {
         M.trace.span = f.around;
       }
       //#if new Resume
-      if (left !== null) {
-        if (needsCleanup(left))
-          return discard(left, { kind: NX_GIVE, a: v, b: f.capture, c: f.ctx });
-        if (M.trace !== null) traceDropped(left);
-        dropKont(left);
-      }
+      if (letGo(left, { kind: NX_GIVE, a: v, b: f.capture, c: f.ctx })) return;
       //#end
       M.ctx = f.ctx;
       return giveChecked(v, f.capture);
@@ -3081,14 +3066,7 @@ function abandonHandler(f) {
     // frames, and those below are the ones that made the request.
     const ctx = f.explicit ? f.ctx : k.bottom !== null ? k.bottom.ctx : k.ctx;
     pop();
-    if (k !== null) {
-      if (needsCleanup(k)) {
-        discard(k, going());
-        return true;
-      }
-      if (M.trace !== null) traceDropped(k);
-      dropKont(k);
-    }
+    if (letGo(k, going())) return true;
     M.ctx = ctx;
     return false;
   }
@@ -3112,14 +3090,7 @@ function unwindHandler(f) {
     if (f.explicit || to !== null) {
       // Not the clause failed: its request is abandoned too.
       const left = f.explicit ? takeKont(f.k) : f.k;
-      if (left !== null) {
-        if (needsCleanup(left)) {
-          discard(left, { kind: NX_FAIL, a: error, b: to });
-          return true;
-        }
-        if (M.trace !== null) traceDropped(left);
-        dropKont(left);
-      }
+      if (letGo(left, { kind: NX_FAIL, a: error, b: to })) return true;
       if (f.explicit) M.ctx = f.ctx;
       return false;
     }
@@ -3270,7 +3241,7 @@ class Sched {
     this.woken = [];
     /** What the host did since the last turn: `{ decision, branch, value }`, or a null decision to cancel the run. */
     this.inbox = [];
-    /** The outstanding host requests, in issue order: `{ id, decision, branch, effect, op, args }`. */
+    /** The outstanding host requests, in issue order: `{ id, decision, branch }`. */
     this.host = [];
     this.requests = 0;
     /** The delegated tasks that nobody resolved yet, in the order they were made. */
@@ -3290,15 +3261,11 @@ function spawn(path, scope, fiber) {
   M.sched.ready.push(task);
   return task;
 }
-function currentTask() {
-  if (M.sched.current === null) throw misuse("NoCurrentTask");
-  return M.sched.current;
-}
+const currentTask = () => M.sched.current;
 
 /** Between turns: deliver what the host did, in its order, and take the front of the ready queue; null: nothing can run. */
 function nextTurn() {
   const s = M.sched;
-  if (s.current !== null) throw misuse("TurnInProgress");
   for (const e of s.inbox) {
     if (e.decision === null) requestCancel(e.task ?? s.root, e.task !== undefined);
     else settleWait(e.decision, { kind: W_VALUE, branch: e.branch, value: e.value });
@@ -3918,7 +3885,7 @@ function joinTask(target, site) {
 /** The callback of `scope` finished: wait for the children, then go on with `next`. */
 function closeTasks(scope, next) {
   // Leaving early cancels the children first.
-  const failed = next.kind === NX_VALUE && isVariantOf(next.a, C_ERR);
+  const failed = next.kind === NX_VALUE && isVariantOf(next.a, $ERR);
   if (failed || next.kind !== NX_VALUE) cancelScope(scope);
   const task = currentTask();
   const failures = closeScope(scope);
@@ -3934,8 +3901,7 @@ function closeTasks(scope, next) {
 }
 
 /** The current task's callback returned `v`: `Err(e)` is a failure. */
-const exitTask = (v) =>
-  isVariantOf(v, C_ERR) ? endTask(EX_FAILURE, v._0) : endTask(EX_SUCCESS, v);
+const exitTask = (v) => (isVariantOf(v, $ERR) ? endTask(EX_FAILURE, v._0) : endTask(EX_SUCCESS, v));
 function endTask(exit, v) {
   exitCurrent(exit, v);
   clearRegisters();
@@ -4012,7 +3978,6 @@ function invokeWait(request, site) {
 /** Alternative `branch` won with `value`: run its transforms. */
 function wakeWait(f, branch, value) {
   const chain = f.chains[branch];
-  if (chain === undefined) throw misuse("bad branch");
   pop();
   for (let i = chain.length - 1; i >= 0; i--) push({ kind: WAIT_MAP, f: chain[i] });
   give(value);
@@ -4075,20 +4040,12 @@ function wakeActor(w) {
   if (w.kind === W_RECEIVED) {
     const proxy = new Installation(f.def, null, M.ctx, $U);
     proxy.calls = f.service.calls;
-    push({
-      kind: ACTOR,
-      scope: f.scope,
-      service: f.service,
-      phase: PH_RUNNING,
-      def: f.def,
-      f: null,
-      proxy,
-      next: null,
-    });
+    const body = f.f;
+    push(Object.assign(f, { phase: PH_RUNNING, f: null, proxy }));
     const outer = M.ctx;
     push({ kind: REBIND, ctx: outer });
     M.ctx = link(proxy, null, outer);
-    return call(f.f, [], -1, true);
+    return call(body, [], -1, true);
   }
   // The owner exited before it was ready: its setup failed.
   const failures = closeScope(f.scope);
@@ -4107,7 +4064,6 @@ function actorReady(service) {
 }
 function signal(mb) {
   const t = coordinate();
-  if (!mb.open) throw misuse("MailboxClosed");
   stageSubmit(t, mb, $U, false);
   publish(t, false);
 }
@@ -4198,14 +4154,7 @@ function traceOp(effect, op, args, def, actor) {
   const t = M.trace;
   const span = ++t.numbered;
   if (t.skip.has(effect.name)) return 0;
-  const by =
-    def === null
-      ? "host"
-      : actor
-        ? `actor ${written(def.name)}`
-        : def.machine
-          ? theMachine(def.name)
-          : theImpl(def.name);
+  const by = def === null ? "host" : actor ? `actor ${written(def.name)}` : describeDef(def);
   t.events.push({
     start: span,
     parent: t.span,
@@ -4240,7 +4189,7 @@ function traceEnd(span, outcome, error, value) {
 }
 const errorName = (v) => ($isErr(v) ? v.k.tag : "");
 function traceAnswer(span, v) {
-  if (isVariantOf(v, C_ERR)) traceEnd(span, TO_ERROR, errorName(v._0), v._0);
+  if (isVariantOf(v, $ERR)) traceEnd(span, TO_ERROR, errorName(v._0), v._0);
   else traceEnd(span, TO_OK, "", v);
 }
 /** `span` ends because the control transfer under way leaves it. */
@@ -4308,7 +4257,8 @@ function traceServing(from) {
 
 // --- the host's side (host.blood, embed/) -----------------------------------------------------------------
 //
-// A program is `{ entries, effects, types, errors, sets, declared, sites }`, as emit.blood writes it. A type there is
+// A program is `{ metered, artifact, effects, entries, types, errors, sets, declared, sites }`, as program.blood writes
+// it. A type there is
 // - null: Unit; `{ text }`: one that is not checked;
 // - a string: a named type without arguments; `[name, ...arguments]`: one with;
 // - `{ tuple }`, `{ union }`, or `{ record, open }`, whose fields are `[name, type]`.
@@ -4424,7 +4374,7 @@ function failure(phase, code, message, site) {
     diagnostics: [diagnostic],
   });
 }
-/** The program this file is for: `$P` is what emit.blood wrote. */
+/** The program this file is for, which program.blood writes. */
 let P = null;
 /** The places in the source by number: where each starts, and where it ends. */
 function $sites(all, files) {
@@ -4441,8 +4391,6 @@ const failed = (d) => failure(d.phase, d.code, d.message, d.site);
 
 const MAX_EXPANSION = 64;
 const ctorNames = { Ok: 1, Err: 1, Some: 1, None: 0 };
-const unionOf = (name) =>
-  P.types[name] !== undefined && P.types[name].union !== undefined ? P.types[name].union : null;
 
 /** The constructor that `v`, a host's variant of `n` fields, names. */
 function ctorOf(family, tag, n) {
@@ -4457,8 +4405,8 @@ function ctorOf(family, tag, n) {
     if (!Object.hasOwn(P.errors, tag)) throw new Refused(`No error named ${tag}`);
     arity = P.errors[tag].length;
   } else {
-    const alts = Object.hasOwn(P.types, family) ? unionOf(family) : null;
-    if (alts === null) throw new Refused(`No union named ${family} takes host values`);
+    const alts = Object.hasOwn(P.types, family) ? P.types[family].union : undefined;
+    if (alts === undefined) throw new Refused(`No union named ${family} takes host values`);
     arity = alts.find((a) => Array.isArray(a) && a[0] === tag)?.[1].length;
   }
   if (arity === undefined) throw new Refused(`No constructor ${tag} in ${family}`);
@@ -4506,7 +4454,7 @@ function inward(value) {
         items = v.fields;
         const c = ctorOf(v.family, v.tag, items.length);
         make = (parts) => {
-          if (c === C_ERR && !$isErr(parts[0]))
+          if (c === $ERR && !$isErr(parts[0]))
             throw new Refused(`Err carries a declared error, got ${show(parts[0])}`);
           return variant(c, parts);
         };
@@ -4695,12 +4643,12 @@ function conforms(type, value, what, deep) {
 function conformsBuiltin(name, args, v, work, check) {
   if (name === "Option") {
     if (v === $NONE) return true;
-    if (!isVariantOf(v, C_SOME)) return false;
+    if (!isVariantOf(v, $SOME)) return false;
     check(args[0], v._0);
     return true;
   }
   if (!isResult(v)) return false;
-  if (v.k === C_ERR)
+  if (v.k === $ERR)
     work.push({ ty: args[1] === undefined ? null : args[1], error: true, v: v._0, depth: 0 });
   else check(args[0], v._0);
   return true;
@@ -4781,7 +4729,7 @@ function begin(name, args, limits, trace) {
     throw refuse("A compiled program has no limit on scopes: JavaScript's heap can't be counted");
   if (args.length !== e.params.length)
     throw refuse(`${name} expects ${e.params.length} argument(s), got ${args.length}`);
-  const run = new Run(P, limits);
+  const run = new Run(limits);
   const values = admitted(() =>
     args.map((a, i) => {
       const v = inward(a);
@@ -4804,8 +4752,8 @@ function inRun(run, f) {
   const fuel = $F;
   const most = $most;
   M = run;
-  $most = run.max_items ?? Infinity;
-  $D = Math.min(DEEP, run.max_frames ?? DEEP);
+  $most = run.max_items;
+  $D = Math.min(DEEP, run.max_frames);
   try {
     return f();
   } finally {
@@ -5082,11 +5030,6 @@ class Live {
     this.cancelled.add(w.index);
     return "unwinding";
   }
-  interrupt() {
-    if (this.ended) throw refuse("This execution has already finished");
-    if (this.run.sched === null && this.waiting.length > 0) return false;
-    return inRun(this.run, interrupt);
-  }
   /** End the run without cleanup. False: it had ended. */
   abandon() {
     if (this.ended) return false;
@@ -5167,30 +5110,6 @@ function giveUp(asker) {
   M.sched.inbox.push({ decision: null, task: stops });
   return stops === asker;
 }
-/** Cancel a run that is busy, between two steps. False: not here, so go on and try again. */
-function interrupt() {
-  //#if new Sched
-  const cancelled = { decision: null };
-  if (M.sched !== null && M.sched.host.some((w) => masks(w.decision.task.fiber.k))) return false;
-  if (betweenTurns()) {
-    M.sched.inbox.push(cancelled);
-    return true;
-  }
-  //#end
-  if (M.mode !== RUN && M.mode !== RETURN) return false;
-  //#if new Sched
-  if (M.sched !== null) {
-    const task = M.sched.current;
-    requestCancel(M.sched.root);
-    flush();
-    if (takeCancellation(task)) cancelCurrent(task);
-    return true;
-  }
-  //#end
-  if (masks(M.k)) M.cancel_requested = true;
-  else transfer(TR_CANCEL, $U, 0);
-  return true;
-}
 /** End the run with the defect `d` for request `id`, which the host does not serve. */
 function refuseRequest(id, d) {
   M.defects.push(d);
@@ -5225,7 +5144,7 @@ class Program {
   }
   /** The functions a host may call. */
   get functions() {
-    return Object.keys(P.entries).sort((a, b) => (before(a, b) ? -1 : a === b ? 0 : 1));
+    return Object.keys(P.entries).sort(textOrder);
   }
   /** SHA-256 of the program's artifact, in hex: what a journal of its runs is tied to. */
   get artifact() {

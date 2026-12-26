@@ -1,5 +1,5 @@
-/// The output directory's manifest: the files `telos bind` wrote there, and from what (port of telos-bindgen/src/output.rs;
-/// docs/telos-bind.md, "The output directory").
+/// The output directory's manifest: the files `telos bind` wrote there, and from what
+/// (docs/telos-bind.md, "The output directory").
 namespace bindgen
 
 /// The manifest's file name in the output directory.
@@ -75,8 +75,15 @@ struct Owned {
     digest: str
 }
 
-/// The files a manifest `telos bind` wrote lists, sorted by path. `.None` for anything else: another format or version, a
-/// field missing, repeated or of another type, or a path outside the directory. Nothing such a file lists is trusted.
+/// Whether `path` is `/`-separated components that are not empty, `.` or `..`, without `\`, `:` or control characters, so
+/// that it stays inside the output directory on every platform.
+fn is_plain(path: str) -> bool {
+    for c in path.chars() { if c == '\\' || c == ':' || is_control(c) { return false } }
+    path.split("/").all({ part => !part.is_empty() && part != "." && part != ".." })
+}
+
+/// The files a manifest `telos bind` wrote lists, sorted by path. `.None` for anything else: another format or version, no
+/// list of files, or a path outside the directory. Nothing such a file lists is trusted.
 fn owned_files(bytes: [u8]) -> Option<Vec<Owned>> {
     let text = try std.text.from_utf8_slice(bytes)
     let .Ok(t) = text else { return .None }
@@ -84,20 +91,13 @@ fn owned_files(bytes: [u8]) -> Option<Vec<Owned>> {
     let .Ok(v) = parsed else { return .None }
     if text_member(v, "manifest") != .Some(MANIFEST_FORMAT.clone()) { return .None }
     if member(v, "version") is .Some(n) { if n.as_u64() != .Some(MANIFEST_VERSION) { return .None } } else { return .None }
-    if text_member(v, "target").is_none() || text_member(v, "module").is_none() { return .None }
-    if !(member(v, "entries") is .Some(e) && all_texts(e)) { return .None }
-    let .Some(options) = member(v, "options") else { return .None }
-    let .Object { values, .. } = options else { return .None }
-    for i in 0..values.len() { if !values[i].is_str() { return .None } }
-    if !(member(v, "contract") is .Some(c) && member(c, "version") is .Some(n) && n.as_u64().is_some() && text_member(c, "fingerprint").is_some()) { return .None }
-    if !(member(v, "compatibility") is .Some(m) && text_member(m, "implementation").is_some() && text_member(m, "std").is_some()) { return .None }
     let out: Vec<Owned> = []
     let .Some(files) = member(v, "files") else { return .None }
     let .List(items) = files else { return .None }
     for i in 0..items.len() {
         let .Some(path) = text_member(items[i], "path") else { return .None }
         let .Some(d) = text_member(items[i], "digest") else { return .None }
-        if path == MANIFEST || bad_path(path).is_some() { return .None }
+        if path == MANIFEST || !is_plain(path) { return .None }
         out.retain { o => o.path != path }
         out.push(Owned { path: path.clone(), digest: d.clone() })
     }
@@ -116,9 +116,3 @@ fn member(v: std.json.Value, key: str) -> Option<view std.json.Value> {
 }
 
 fn text_member(v: std.json.Value, key: str) -> Option<str> { if member(v, key) is .Some(s) { s.as_str() } else { .None } }
-
-fn all_texts(v: std.json.Value) -> bool {
-    let .List(items) = v else { return false }
-    for i in 0..items.len() { if !items[i].is_str() { return false } }
-    true
-}

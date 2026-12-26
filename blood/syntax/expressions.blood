@@ -1002,8 +1002,7 @@ fn is_list_pattern(p: ast.Pattern) -> bool {
         .List { .. } => true
         .Alias { pattern, .. } => is_list_pattern(pattern.view())
         .Or(alts) => {
-            for a in alts { if is_list_pattern(a) { return true } }
-            false
+            alts.any({ a => is_list_pattern(a) })
         }
         _ => false
     }

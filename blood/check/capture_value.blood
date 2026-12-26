@@ -175,8 +175,7 @@ fn Callable.puts(k: Callable) -> Vec<Place> {
 /// Whether the contract `i` names any place.
 fn names_places(calls: Vec<Callable>, i: u64) -> bool {
     if !calls[i].keeps.is_empty() || !calls[i].forks.is_empty() || val_names_places(calls, calls[i].ret) { return true }
-    for g in calls[i].gives { if val_names_places(calls, g.val) { return true } }
-    false
+    calls[i].gives.any({ g => val_names_places(calls, g.val) })
 }
 
 fn val_names_places(calls: Vec<Callable>, v: Val) -> bool {

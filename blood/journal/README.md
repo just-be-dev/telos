@@ -1,7 +1,6 @@
 # The journal in Blood
 
-If a worker dies, a replacement continues the run from the journal of its host operations. This is a port of the
-Rust crate telos-journal, which it replaced, over `embed/`. The journals are the same, byte for byte: a run that the Rust started can go on here.
+If a worker dies, a replacement continues the run from the journal of its host operations.
 
 | File | What it holds |
 |---|---|
@@ -101,7 +100,6 @@ Set `TELOS_BUILD_ID` to pin the runs to a build of your own. The worker reads it
     blood build telos.journal_store.main -o out/journal-store && python3 -I tools/test_journal_file.py
 
 The script opens tens of thousands of damaged files, and kills workers in the middle of an append.
-Where it differs from the Rust on purpose is in `differences/journal-*.md`.
 
 ## Crashes and two workers, checked against a model
 
@@ -137,24 +135,9 @@ outcome is the last record, and every run ends, whoever is lost.
 answered. The test plays each such life once with the real code and keeps the result. At each append where the model has a rival or a loss, it
 plays the life again with a store that lets the rival's record in first, or fails.
 
-**What is tried.** These are all the states within the limits, so for these programs and limits it's a proof, and for nothing larger.
-A life is one run of the real code; a harm is one with an append that goes wrong.
-
-| Program | Workers | Losses | Dispatches | Cancellations | States | Lives | Harms | Journals |
-|---|---|---|---|---|---|---|---|---|
-| `report`: the program of §10.1, with an observation, a wait, a command and two declared errors | 1 | 2 | 1 | 2 | 1,723 | 240 | 750 | 59 |
-| `retry`: the same request twice, then an error | 1 | 2 | 1 | 2 | 818 | 115 | 340 | 34 |
-| `bracket`: an acquire and a release that ask the host and can't be cancelled | 1 | 2 | 1 | 2 | 6,980 | 1,063 | 2,978 | 190 |
-| `choice`: two alternatives of one `Wait` | 1 | 2 | 1 | 2 | 1,357 | 152 | 640 | 59 |
-| `race`: two tasks, one of which can fail | 1 | 2 | 1 | 2 | 8,171 | 1,084 | 3,692 | 262 |
-| `release`: a failing task cancels one inside a `bracket` | 1 | 1 | 1 | 2 | 23,434 | 7,685 | 2,300 | 1,150 |
-| `report`, `retry`, `bracket`, `choice` | 1 | 1 | 2 | 2 | 15,697 | 4,611 | 1,710 | 855 |
-| `retry` | 2 | 1 | 1 | 1 | 30,625 | 115 | 680 | 34 |
-| `report` | 2 | 0 | 1 | 1 | 20,706 | 240 | 750 | 59 |
-| `choice` | 2 | 0 | 1 | 1 | 16,218 | 152 | 640 | 59 |
-| `bracket` | 2 | 0 | 0 | 1 | 6,434 | 110 | 322 | 27 |
-| `race` | 2 | 0 | 0 | 1 | 20,654 | 212 | 734 | 62 |
-| `release` | 2 | 0 | 0 | 1 | 54,564 | 543 | 1,664 | 106 |
+**What is tried.** Each program with one worker that is lost up to twice, and with two workers. `crash_tests.blood` has the limits on
+losses, dispatches and cancellations for each, and how many states and journals that gives. These are all the states within the limits, so
+for these programs and limits it's a proof, and for nothing larger.
 
 The model alone is also tried for `report` with two workers, one loss, one dispatch and one cancellation: 93,313 states.
 

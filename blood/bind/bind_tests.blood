@@ -167,11 +167,9 @@ test "a contract nests as deep as the program's types" {
     assert Contract.read(with_result(shallow, deep))?.entries.len() == 1
 }
 
-test "a contract of another format, version or shape, or with a loose reference, is refused" {
+test "a contract of another shape, or with a loose reference, is refused" {
     assert refused(document(entry("f", INT), "", "", "")) == "accepted"
     assert refused("[") == "malformed host contract: not JSON"
-    assert refused("{}") == "not a host contract: `contract` is missing, expected \"telos.host-contract\""
-    assert refused(document("", "", "", "").replace("\"version\":1", "\"version\":2")) == "host contract version 2 is not supported (this generator reads version 1)"
     assert refused(document(entry("f", "\"result\":{\"kind\":\"strange\"}"), "", "", "")) == "malformed host contract: unknown kind of type `strange`"
     assert refused(document(entry("f", "\"result\":{\"kind\":\"list\",\"item\":{\"kind\":\"named\",\"ref\":\"Sku\",\"args\":[]}}"), "", "", "")) == "malformed host contract: entries[f].result names type Sku, which it does not hold"
 }
@@ -198,23 +196,7 @@ test "a target refuses the options it does not declare and values it cannot use"
     assert refusal(c, .TypeScript, "package", "@t/js").is_empty()
 }
 
-test "generated files stay inside the output directory and do not overlap" {
-    let b = Bindings { files: [] }
-    b.add("a/b.ts", "")?
-    for path in ["", "/a", "../a", "a/./b", "a//b", "a\\b", "c:a", "a\nb", MANIFEST, "a/b.ts", "a", "a/b.ts/c"] {
-        assert (try b.add(path, "")).is_err()
-    }
-    b.add("a/c.ts", "")?
-    assert b.files.len() == 2
-}
-
-test "each difference between contracts names its section and path" {
-    let a = document("{\"name\":\"abs\",\"params\":[{\"name\":\"n\",\"type\":{\"kind\":\"int\",\"text\":\"Int\"},\"written\":\"Int\"}]},{\"name\":\"old\"}", "", "", "")
-    let b = document("{\"name\":\"abs\",\"new_field\":1,\"params\":[{\"name\":\"m\",\"type\":{\"kind\":\"int\",\"text\":\"Int\"},\"written\":null}]},{\"name\":\"new\"}", "", "", "")
-    assert differences(a, b)? == ["entry abs changed at params[0].name", "entry old is gone", "entry new is new"]
-    // Reader-only and unknown fields do not count.
-    assert differences(b, b.replace("\"new_field\":1", "\"other\":2").replace("null", "\"Int\""))?.is_empty()
-    assert differences(a, a.replace("\"module\":\"m\"", "\"module\":\"n\""))? == ["module changed"]
-    let later = try differences(a, a.replace("\"version\":1", "\"version\":2"))
-    assert later is .Err(e) && e.message == "host contract version 2 is not supported (bindings read version 1)"
+test "a path that could leave the output directory is not plain" {
+    for path in ["", "/a", "../a", "a/./b", "a//b", "a\\b", "c:a", "a\nb"] { assert !is_plain(path) }
+    assert is_plain("a/b.ts")
 }

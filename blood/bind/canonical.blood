@@ -1,5 +1,4 @@
-/// Canonical JSON and digests: the byte-exact forms behind contract fingerprints and the manifest's file digests (port of
-/// telos-bindgen/src/canonical.rs).
+/// Canonical JSON and digests: the byte-exact forms behind contract fingerprints and the manifest's file digests.
 ///
 /// Canonical JSON is the value on one line without spaces, object keys sorted by code point, strings escaped as
 /// `JSON.stringify` escapes them, integers in decimal. FNV-1a 64 over its UTF-8 bytes, written `fnv1a64:` and 16 hex
@@ -20,17 +19,7 @@ pub fn fingerprint(document: contract.Json) -> str {
     digest(canonical(.Object(kept)))
 }
 
-pub fn digest(bytes: [u8]) -> str {
-    let hash: u64 = 0xcbf29ce484222325
-    for b in bytes { hash = (hash ^ b.to_u64()).wrapping_mul(0x100000001b3) }
-    let digits = "0123456789abcdef"
-    let out: str = "fnv1a64:"
-    for i in 0..16u64 {
-        let d = (hash >> (60 - i * 4)) & 15
-        out.push(digits[d..d + 1])
-    }
-    out
-}
+pub fn digest(bytes: [u8]) -> str { "fnv1a64:${std.text.fmt_hex_u64(std.hash.fnv1a(bytes), 16)}" }
 
 fn write_canonical(mut out: str, value: contract.Json) {
     match value {

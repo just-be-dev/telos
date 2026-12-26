@@ -29,8 +29,7 @@ const MAX_EFFECT_COPIES: u64 = 4096
 /// Whether `d` answers one of its own type parameters.
 fn answers_any_effect(d: ast.ImplDecl) -> bool {
     if d.kind == ast.ImplKind.Canonical || !d.effect_args.is_empty() { return false }
-    for p in d.type_params { if p.name == d.effect.name { return true } }
-    false
+    d.type_params.any({ p => p.name == d.effect.name })
 }
 
 fn expand_effect_choices(mut out: Lifted) {
