@@ -178,7 +178,7 @@ fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { c.stor
 
 /// The end of an installation's body: its requirements other than what `handled`
 /// discharges flow to the enclosing row.
-fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option<str>, name: Option<str>, deps: Option<u64>, at: core.Span) {
+fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option<str>, args: Option<Vec<Ty>>, name: Option<str>, deps: Option<u64>, at: core.Span) {
     c.set_req(outer)
     let except: Vec<str> = []
     if handled is .Some(h) {
@@ -189,6 +189,7 @@ fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option
         if name is .Some(n) { c.shared_installs.push(SharedInstall { row: inner, outer, deps, effect: h.clone(), name: n.clone(), at }) }
     }
     c.store.reqs.edge(inner, outer, except)
+    if handled is .Some(h) { if args is .Some(a) { if c.generic_effect(h) && except.len() == 2 { c.store.reqs.binds(inner, outer, [Inst { name: h.clone(), args: a.clone() }]) } } }
 }
 
 /// A `mut` binding: a fresh cell owned by the innermost frame.

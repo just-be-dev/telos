@@ -1,0 +1,104 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An implementation gets each generic effect it needs from where it is installed, by key",
+  "source": "keyed-needs.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§6", "§6.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "two instances of one implementation",
+      "mode": "call",
+      "entry": "actors",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "7"
+            },
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "b"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "another key is nearer",
+      "mode": "call",
+      "entry": "nearer",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "3"
+            },
+            {
+              "string": "nearer"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a machine and its first state",
+      "mode": "call",
+      "entry": "machine_too",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "25"
+            },
+            {
+              "int": "30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an implementation of the effect that it needs",
+      "mode": "call",
+      "entry": "wrapped",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "12"
+        }
+      }
+    },
+    {
+      "name": "one that a function returns",
+      "mode": "call",
+      "entry": "from_a_function",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "7"
+        }
+      }
+    },
+    {
+      "name": "a list where each needs another instance",
+      "mode": "call",
+      "entry": "chained",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    }
+  ]
+}

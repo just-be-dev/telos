@@ -52,7 +52,7 @@ fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, s
             }
             if same { replaced = true } else { kept.push(s.clone()) }
         }
-        kept.push(PlanEntry { index: i, effect, deps })
+        kept.push(PlanEntry { index: i, effect, args, deps })
         survivors = move kept
     }
     let planned = try c.provision_order(survivors)
@@ -96,10 +96,24 @@ struct NoOrder {
 
 fn Checker.provides(c: Checker, effect: str, need: str) -> bool { effect == need || c.store.has_included(effect, need) }
 
+/// Whether `entry` can answer what an implementation with the requirements `deps` needs of `need`: of a generic effect, only for
+/// the same type arguments.
+fn Checker.answers_need(mut c: Checker, entry: PlanEntry, deps: u64, need: str) -> bool {
+    if !c.provides(entry.effect, need) { return false }
+    if entry.effect != need || !c.generic_effect(need) { return true }
+    let known = false
+    for n in c.store.reqs.layout(deps) ?? [] {
+        if before(n.name, SLOT) != need { continue }
+        known = true
+        if n.args.len() != entry.args.len() || c.could_unify(n.args, entry.args, c.keys_of(need, n.args.len())) { return true }
+    }
+    !known
+}
+
 /// The entries in the order they are installed: an entry after those it needs. Distinct effect
 /// interfaces must not overlap on this backend: nested scopes dispatch by proximity, unlike the
 /// spec's exact-key-first rule.
-fn Checker.provision_order(c: Checker, entries: Vec<PlanEntry>) -> Vec<u64> fails { NoOrder } {
+fn Checker.provision_order(mut c: Checker, entries: Vec<PlanEntry>) -> Vec<u64> fails { NoOrder } {
     for i in 0..entries.len() {
         for j in 0..i {
             let e = entries[i].effect.clone()
@@ -119,7 +133,7 @@ fn Checker.provision_order(c: Checker, entries: Vec<PlanEntry>) -> Vec<u64> fail
             if ready.is_some() { break }
             let waits = false
             if entries[remaining[k]].deps is .Some(row) {
-                for need in c.store.reqs.effects(row) { for j in remaining { if j != remaining[k] && c.provides(entries[j].effect, need) { waits = true } } }
+                for need in c.store.reqs.effects(row) { for j in remaining { if j != remaining[k] && c.answers_need(entries[j], row, need) { waits = true } } }
             }
             if !waits { ready = .Some(k) }
         }

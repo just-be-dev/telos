@@ -58,6 +58,35 @@ parameters and its result, each call from another one chooses type arguments of 
   arguments.
 - What such a function requires can be inferred, unless it depends on a type parameter: write `requires View<T>` then.
 
+### What an implementation needs (§5.6.1, §6.1)
+
+```telos
+effect Place<S> =
+    | Get -> S
+    | Put(value: S) -> Unit
+
+effect Actor<M> =
+    | Send(message: M) -> Unit
+
+impl At<S, M>(step: fn(S, M) -> S) for Actor<M> requires Place<S> {
+    Send(message) => Place.Put(step(Place<S>.Get, message))
+}
+```
+
+A named implementation, a machine and an `impl` expression can need a generic effect. Where a `given` or an `actor` installs one,
+the checker picks what answers each instance, as it does at a call: an installation around it with the same type arguments, then
+what the function requires, then a canonical implementation. So `At(add)` can keep its `Int` in one place while another `At`
+keeps a `List<String>` in the next one, whichever is nearer.
+
+- Without a `requires` clause the needs are inferred. An implementation that installs itself, or that a function it calls installs,
+  has to write them.
+- `Impl<Actor<Int>>` doesn't say what an implementation needs, so one with needs of a generic effect doesn't fit it.
+- A callback that an implementation or a closure keeps gets its instances where the implementation is installed or the closure is
+  called, or from a nearer installation for the same type around the place that calls it. Two callbacks that need the same effect
+  for different types are refused, and so is one that's called under an installation for another type.
+
+[Executable example](../conformance/extensions/cases/implementations/keyed-needs.telos)
+
 ### Effect parameters (§5.6.7)
 
 A function can require the effect named by the request it receives.

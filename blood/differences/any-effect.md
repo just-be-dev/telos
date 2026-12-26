@@ -26,6 +26,3 @@ those copies, so nothing after this step knows of the form, and a program withou
 - A function's own effect parameter in the brackets: "its clauses are made from the operations, and those of the type parameter F are not
   known here".
 - An implementation that is never used is not checked beyond its shape, like a structural implementation with no members to range over.
-- Passing the requests of an effect with type arguments on to an outer implementation, as in `logged<Reader<String>>()`. That is a limit of every
-  implementation today, written out or not: "this prototype routes the evidence of a generic effect only to functions and canonical
-  implementations". `remote<Reader<String>>()` works, since it performs only `Wire`.

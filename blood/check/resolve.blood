@@ -136,20 +136,6 @@ fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Id
     row
 }
 
-/// The requirement row of a machine: bounded by its `requires` clause.
-fn Checker.declared_row(mut c: Checker, reqs: Option<ast.Requires>, owner: str, span: core.Span) -> u64 {
-    if reqs is .Some(r) { if r.effects is .Some(effects) {
-        let names: Vec<str> = []
-        for e in effects { let _ = names_add(mut names, e.name) }
-        c.clauses.push(Clause { owner: span, reqs: r.clone() })
-        let level = c.store.level
-        let row = c.store.reqs.bounded(names, Origin { span, owner: owner.clone() }, level)
-        c.store.reqs.written_at(row, r.span)
-        return row
-    } }
-    c.store.req()
-}
-
 fn Checker.arity(mut c: Checker, name: str, args: Vec<ast.Type>, n: u64, span: core.Span) -> bool {
     if args.len() == n { return true }
     c.error(UNKNOWN_TYPE, "$name takes $n type argument(s)", span)

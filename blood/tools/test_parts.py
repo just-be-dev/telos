@@ -21,7 +21,7 @@ SECONDS = {
     "matches/closed_tests.blood": 54, "journal/crash_tests.blood": 52, "lifetimes/search_tests.blood": 49,
     "engines/chains_tests.blood": 38, "scopes/scopes_tests.blood": 36, "effects/search_tests.blood": 32,
     "matches/open_tests.blood": 29, "waits/waits_tests.blood": 26, "cli/jitcheck_tests.blood": 24,
-    "engines/states_tests.blood": 22, "tasks/search_tests.blood": 19, "errors/search_tests.blood": 55, "journal/file_tests.blood": 14,
+    "engines/states_tests.blood": 22, "tasks/search_tests.blood": 19, "errors/search_tests.blood": 55, "keys/search_tests.blood": 60, "journal/file_tests.blood": 14,
     "matches/drawn_tests.blood": 10, "cli/conformance_tests.blood": 6, "conformance/runner_tests.blood": 5,
     "engines/exact_tests.blood": 4, "cli/programs_tests.blood": 3, "cli/exec_watch_tests.blood": 3,
 }

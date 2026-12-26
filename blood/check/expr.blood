@@ -125,7 +125,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
                 if !c.never(t) { t = d.clone() }
             }
             let never = c.never(t)
-            if mutable { c.define_cell(name.name, t) } else if init.kind is .Incoming { effect, slot } { c.define_incoming(name.name, t, effect, slot) } else { c.define_value(name.name, t, needs) }
+            if mutable { c.define_cell(name.name, t) } else if init.kind is .Incoming { effect, slot } { c.define_incoming(name.name, t, effect, slot, init.span) } else { c.define_value(name.name, t, needs) }
             c.scope.place(name)
             if never { .Never } else { .Unit }
         }
@@ -220,7 +220,7 @@ fn Checker.consumed(mut c: Checker, e: ast.Expr) -> Consumed {
 }
 
 /// The receiver a named requirement (`requires E as name`) binds.
-fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident, slot: u64) {
+fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident, slot: u64, site: core.Span) {
     let instance: Option<Vec<Ty>> = .None
     let at: u64 = 0
     for d in c.site_env.declared { if d.name == effect.name {
@@ -228,6 +228,8 @@ fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident,
         at += 1
     } }
     if !c.effects.contains(effect.name) { c.error(REQUIREMENTS, "A named requirement must select a concrete interface", effect.span) }
+    let given = c.incoming_slot(c.site_env, effect.name, slot)
+    if c.site_env.installed != "" && of_installer(given) { if c.site_env.entry is .Some(at) { c.canonical_wraps.push(CanonicalWrap { span: site, layers: [.Rebind { source: .Incoming { at, effect: given.clone() }, effect: given }] }) } }
     let depth = c.scope.depth
     c.scope.bind(name, Binding { ty: ty.clone(), mutable: false, cell: .None, depth, instance })
 }
@@ -959,6 +961,20 @@ fn Checker.install_fails(mut c: Checker, h: HandlerTy, at: core.Span) {
     }
 }
 
+/// The place `at` installs the implementation `h`. What its clauses need of generic effects is resolved
+/// there one by one, and the rest joins the row.
+fn Checker.installs(mut c: Checker, h: HandlerTy, at: core.Span, from_: core.Span) {
+    let here = c.current_req()
+    let deps = h.deps
+    let except: Vec<str> = []
+    for n in c.store.reqs.layout(deps) ?? [] { let _ = names_add(mut except, without_slot(before(n.name, SLOT))) }
+    c.store.reqs.edge_at(deps, here, except, .Some(from_))
+    // Its clauses ask by slots of their own, so a function that it keeps gets what is around the installation.
+    c.store.reqs.binds(deps, here, [])
+    if !except.is_empty() { c.store.reqs.resolves(here, deps, except, from_) }
+    c.sites.push(.Install { deps, provides: h.effect.clone(), row: here, span: at, env: c.site_env.clone() })
+}
+
 fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     if w.implementation.kind is .Provision(entries) { return c.with_provision(w, entries, span) }
     let t = c.expr(w.implementation)
@@ -974,7 +990,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     match q {
         .Config(b) | .Handler(b) => {
             let h = b.view()
-            c.require_row(h.deps, .Some(w.implementation.span))
+            c.installs(h, w.with_span, w.implementation.span)
             c.install_fails(h, at)
             if !configured && !h.params.is_empty() {
                 c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
@@ -997,11 +1013,11 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
         c.scope.bind(a.name, Binding { ty: if effect is .Some(e) { .Live(e.clone()) } else { .Unknown }, mutable: false, cell: .None, depth, instance: written.clone() })
     }
     let outer = c.current_req()
-    if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written, outer }) }
+    if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written.clone(), outer }) }
     let inner = c.store.req()
     c.set_req(inner)
     let body = c.expr(w.body)
-    c.leave_install(outer, inner, effect, installed, deps, at)
+    c.leave_install(outer, inner, effect, written, installed, deps, at)
     if effect.is_some() { let _ = try c.site_env.withs.pop() }
     c.scope.leave()
     if input is .Some(i) {

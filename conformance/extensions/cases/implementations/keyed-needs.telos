@@ -1,0 +1,107 @@
+effect Place<S> =
+    | Get -> S
+    | Put(value: S) -> Unit
+
+effect Actor<M> =
+    | Send(message: M) -> Unit
+
+effect Counter =
+    | Next -> Int
+
+impl Cell<S>(first: S) for Place<S> {
+    mut state = first
+
+    Get => state
+    Put(value) => {
+        state = value
+    }
+}
+
+// Its state is wherever `Place<S>` says.
+impl At<S, M>(step: fn(S, M) -> S) for Actor<M> requires Place<S> {
+    Send(message) => Place.Put(step(Place<S>.Get, message))
+}
+
+fn add(n: Int, m: Int) -> Int {
+    n + m
+}
+
+fn join(all: List<String>, one: String) -> List<String> {
+    [..all, one]
+}
+
+fn two_actors() -> (Int, List<String>) requires { Actor<Int>, Actor<String>, Place<Int>, Place<List<String>> } {
+    Actor.Send(3)
+    Actor.Send("a")
+    Actor.Send(4)
+    Actor.Send("b")
+    (Place<Int>.Get, Place<List<String>>.Get)
+}
+
+fn actors() -> (Int, List<String>) requires {} {
+    two_actors() given { At(add), At(join), Cell(0), Cell([]) }
+}
+
+// Without a clause, what it needs is inferred.
+impl Counting for Counter {
+    let first = Place<Int>.Get
+
+    Next => {
+        Place.Put(Place<Int>.Get + 1)
+        Place<Int>.Get - first
+    }
+}
+
+fn nearer() -> (Int, String) requires {} {
+    (((Counter.Next + Counter.Next, Place<String>.Get) given Counting) given Cell("nearer")) given Cell(10)
+}
+
+machine Door for Counter requires Place<Int> {
+    state = Int
+
+    initial Place<Int>.Get
+
+    n, Next => (n + 1, n * Place<Int>.Get)
+}
+
+fn machine_too() -> (Int, Int) requires {} {
+    (((Counter.Next, Counter.Next) given Door) given Cell("nearer")) given Cell(5)
+}
+
+// The outer one is what its own clauses reach.
+impl Doubled for Place<Int> requires Place<Int> {
+    Get => Place<Int>.Get * 2
+    Put(value) => Place.Put(value)
+}
+
+fn wrapped() -> Int requires {} {
+    ((Place<Int>.Get given Doubled) given Doubled) given Cell(3)
+}
+
+fn made() {
+    impl Counter {
+        Next => Place<Int>.Get
+    }
+}
+
+fn from_a_function() -> Int requires {} {
+    (Counter.Next given made()) given { Cell("other"), Cell(7) }
+}
+
+impl Size for Place<Int> requires Place<String> {
+    Get => String.length(Place<String>.Get)
+    Put(_) => ()
+}
+
+impl First for Place<String> requires Place<List<String>> {
+    Get => match Place<List<String>>.Get {
+        [first, .._] => first
+        [] => ""
+    }
+    Put(_) => ()
+}
+
+// Each is installed inside the one that it needs, whatever the order here.
+fn chained() -> Int requires {} {
+    Place<Int>.Get given { Size, First, Cell(["four"]) }
+}

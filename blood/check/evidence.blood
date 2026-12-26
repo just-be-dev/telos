@@ -50,6 +50,8 @@ struct SiteEnv {
     served: Option<Inst> = .None
     /// The interfaces that a larger declared one answers.
     projected: Vec<str> = []
+    /// The implementation whose body this is, when it is one that a `given` installs.
+    installed: str = ""
 }
 
 /// The generic requirements a function value carries to its calls.
@@ -110,6 +112,27 @@ enum Pending {
     Invoke { needs: Needs, row: u64, span: core.Span, env: SiteEnv, routed: bool }
     /// Adapt the producer to a declared layout, or infer the storage layout.
     Store { needs: Needs, slot: u64, arity: u64, span: core.Span }
+    /// A `given` or an `actor` that installs an implementation with the requirements `deps`: what its clauses need of
+    /// generic effects is resolved here.
+    Install { deps: u64, provides: str, row: u64, span: core.Span, env: SiteEnv }
+    /// A call that gives an implementation or a function which keeps functions among the arguments.
+    Configure { kept: Vec<KeptFn>, span: core.Span }
+}
+
+/// The functions with the row `from`, which what a call gives back can call: an implementation with the requirements `deps` from
+/// its clauses, or a function with that row.
+struct KeptFn {
+    from: u64
+    installer: bool
+    deps: u64
+    span: core.Span
+}
+
+/// An installation whose evidence was chosen, when the implementation needed `count` instances.
+struct Installed {
+    deps: u64
+    count: u64
+    span: core.Span
 }
 
 /// A call of the group to one of its inferred members.
@@ -193,6 +216,7 @@ fn Checker.enter_body(mut c: Checker, owner: str, reqs: Option<ast.Requires>, wr
     let inferred: Option<str> = .None
     if !bound && kind == BodyKind.Fn { inferred = .Some(owner.clone()) }
     let env = SiteEnv { declared: requirements(reqs, written), inferred_owner: inferred, written: bound, kind, entry }
+    if kind == BodyKind.Installer { env.installed = owner.clone() }
     std.mem.replace(mut c.site_env, move env)
 }
 
@@ -298,6 +322,29 @@ fn open_site(span: core.Span, effect: str) -> str { "${span.start} $effect" }
 /// Between the name of an effect and the number of a slot for it.
 const SLOT: str = "#slot"
 
+/// The slot for the instance `index` of `effect` that the clauses of `implementation` need. Where it is installed fills it, and
+/// nothing else ever asks for it, so installations of other implementations around it or in its body change nothing.
+fn installer_slot(effect: str, implementation: str, index: u64) -> str { "$effect$SLOT:$implementation:$index" }
+
+/// Whether `slot` is one that `installer_slot` made.
+fn of_installer(slot: str) -> bool { slot.contains("$SLOT:") }
+
+/// The slot in which the body of `env` gets the instance `index` of `effect`.
+fn Checker.incoming_slot(c: Checker, env: SiteEnv, effect: str, index: u64) -> str {
+    if env.installed != "" && c.generic_effect(effect) { installer_slot(effect, env.installed, index) } else { slot_name(effect, index) }
+}
+
+/// What the implementation `name` needs of generic effects from where it is installed, by slot.
+fn Checker.installer_needs(c: Checker, name: str, needs: Vec<Inst>) -> Vec<Inst> {
+    let slots = SlotCount { next: Map.new() }
+    let out: Vec<Inst> = []
+    for n in needs {
+        let i = slots.take_next(n.name)
+        if c.generic_effect(n.name) { out.push(Inst { name: installer_slot(n.name, name, i), args: n.args.clone() }) }
+    }
+    out
+}
+
 /// `name` up to `mark`.
 fn before(name: str, mark: str) -> str { name[0..name.find(mark) ?? name.len()].clone() }
 
@@ -388,6 +435,8 @@ fn Checker.decide_sites(mut c: Checker) {
                     c.store.reqs.set_layout(slot, layout)
                 } else { c.match_needs(needs, declared, span, arity) }
             }
+            .Install { deps, provides, row, span, env } => c.decide_install(deps, provides, row, span, env)
+            .Configure { kept, span } => c.decide_kept(kept, span)
         }
     }
     // The evidence chosen above can say more of a type.
@@ -455,6 +504,161 @@ fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, callee: u64, di
     } }
 }
 
+/// What an implementation needs of generic effects is chosen where it is installed, as for a call there (§5.6.1).
+fn Checker.decide_install(mut c: Checker, deps: u64, provides: str, row: u64, span: core.Span, env: SiteEnv) {
+    let needs = c.store.reqs.layout(deps) ?? []
+    c.installs_decided.push(Installed { deps, count: needs.len(), span })
+    if needs.is_empty() { return }
+    let first = c.canonical_wraps.len()
+    let effects = [before(n.name, SLOT) for n in needs]
+    c.decide_group([Site { destination: .Some(needs[i].name.clone()), effect: effects[i].clone(), args: needs[i].args.clone(), row, span, env: env.clone() } for i in 0..needs.len()], true)
+    for i in first..c.canonical_wraps.len() { c.canonical_wraps[i].installs = .Some(c.kept(needs, provides, c.canonical_wraps[i].layers)) }
+}
+
+/// What `layers`, which supply `needs` to an implementation of `provides`, change for its body.
+fn Checker.kept(c: Checker, needs: Vec<Inst>, provides: str, layers: Vec<EvidenceLayer>) -> Kept {
+    let inside: Vec<str> = []
+    for n in needs { if !of_installer(n.name) { let _ = names_add(mut inside, n.name) } }
+    let outside: Vec<str> = []
+    for l in layers { match l {
+        .Canonical(name) | .Bind { name, .. } => {
+            let one = before(name, SPECIALIZED)
+            for d in c.canonicals { if d.name == one {
+                let _ = names_add(mut outside, d.effect)
+                for e in c.store.includes.lookup(d.effect) ?? [] { let _ = names_add(mut outside, e) }
+            } }
+        }
+        .Forward { slot, .. } | .Recursive { slot, .. } | .Rebind { effect: slot, .. } => { if !of_installer(slot) { let _ = names_add(mut outside, slot) } }
+        .Adapter { .. } => {}
+    } }
+    // The body gets what the implementation provides from there.
+    Kept { outside: [n.clone() for n in outside if !inside.contains(n)], inside: [n.clone() for n in inside if !c.offers(provides, n)] }
+}
+
+/// The functions that a call gives an implementation to keep ask for their instances by the slots that they were made with,
+/// from wherever a clause calls them. So whoever installs the implementation fills those too.
+fn Checker.decide_kept(mut c: Checker, kept: Vec<KeptFn>, span: core.Span) {
+    let generic = c.generic_effects()
+    for k in kept {
+        let needs = c.store.reqs.layout(k.from) ?? []
+        if needs.is_empty() { continue }
+        let all = c.store.reqs.layout(k.deps) ?? []
+        let slots = SlotCount { next: Map.new() }
+        // What answers these is inside, with how many there were of each effect up to it.
+        let skipped: Vec<(u64, Inst)> = []
+        for n in needs {
+            let shown = c.fmt_instance(n.name, n.args)
+            let slot = slot_name(n.name, slots.take_next(n.name))
+            let .Some(outside) = c.asks_outside(k, n, slot, generic) else {
+                c.error(CANONICAL, "A function in this argument needs $shown, but ${if k.installer { "the implementation" } else { "what this call gives" }} calls it under another handler or call of ${n.name}, which can't tell them apart (spec §5.6.1)", k.span)
+                let _ = c.kept_refused.insert(k.deps)
+                return
+            }
+            // Tasks that it's called in share the state of what answers there.
+            if outside.forked { c.store.reqs.ask(k.deps, "$FORKED${n.name}", span, .Some(n.clone())) }
+            if !outside.called && !outside.forked { skipped.push((slots.next.lookup(n.name) ?? 1, n.clone())); continue }
+            let taken: Option<Vec<Ty>> = .None
+            let own = SlotCount { next: Map.new() }
+            for a in all { if (if k.installer { a.name.clone() } else { slot_name(a.name, own.take_next(a.name)) }) == slot { taken = .Some(a.args.clone()) } }
+            if taken is .Some(t) {
+                if c.store.same_first(t, n.args, c.keys_of(n.name, n.args.len())) { continue }
+                c.error(CANONICAL, "This ${if k.installer { "implementation" } else { "function" }} needs both ${c.fmt_instance(n.name, t)} and $shown for the functions that it is given, which can't tell them apart (spec §5.6.1)", k.span)
+                let _ = c.kept_refused.insert(k.deps)
+                return
+            }
+            // The instances of a function that is made with the ones among the arguments follow its own. Those before this one
+            // that it doesn't need are asked for too, to keep the places.
+            if !k.installer { for s in skipped { if s.1.name == n.name && s.0 == count_of(all, n.name) + 1 {
+                all.push(s.1.clone())
+                c.store.reqs.ask(k.deps, n.name, span, .Some(s.1.clone()))
+            } } }
+            if !k.installer && slot != slot_name(n.name, count_of(all, n.name)) {
+                c.error(CANONICAL, "The function that this call gives needs its instances of ${n.name} in another order than the function in this argument, which can't tell them apart (spec §5.6.1)", k.span)
+                let _ = c.kept_refused.insert(k.deps)
+                return
+            }
+            all.push(Inst { name: if k.installer { slot } else { n.name.clone() }, args: n.args.clone() })
+            if k.installer || !names_has(c.store.reqs.effects(k.deps), n.name) { c.store.reqs.ask(k.deps, n.name, span, .Some(n.clone())) }
+        }
+        c.store.reqs.set_layout(k.deps, move all)
+    }
+}
+
+/// Whether a function that something keeps gets an instance from outside of that, where it's called, and where a task calls it.
+struct Outside {
+    called: bool = false
+    forked: bool = false
+}
+
+/// Whether the function `k`, which asks for `need` by `slot`, gets it from outside of what keeps it, in one of the places that
+/// call it. An installation or a call around such a place answers it instead when it binds that slot. None if one binds the
+/// slot to another instance, or this instance to another slot.
+fn Checker.asks_outside(mut c: Checker, k: KeptFn, need: Inst, slot: str, generic: Vec<str>) -> Option<Outside> {
+    let keys = c.keys_of(need.name, need.args.len())
+    let out = Outside {}
+    let seen: Set<(u64, bool)> = Set.new()
+    let work: Vec<(u64, bool)> = [(k.from, false)]
+    while (try work.pop()).ok() is .Some(p) {
+        let (q, forked) = p
+        if q == k.deps { if forked { out.forked = true } else { out.called = true }; continue }
+        if !seen.insert(p) { continue }
+        let edges = c.store.reqs.slots.at(q).out.clone()
+        for e in edges {
+            if !c.store.reqs.reaches(e.to, k.deps) { continue }
+            if names_has(e.except, need.name) && e.except != generic {
+                let .Some(binds) = e.binds else { return .None }
+                let answered = false
+                for b in binds { if before(b.name, SLOT) == need.name {
+                    if b.name == slot {
+                        if !c.store.same_first(b.args, need.args, keys) { return .None }
+                        answered = true
+                    }
+                } }
+                if answered { continue }
+                for b in binds { if before(b.name, SLOT) == need.name { if c.could_unify(b.args, need.args, keys) { return .None } } }
+            }
+            work.push((e.to, forked || e.fork))
+        }
+    }
+    .Some(out)
+}
+
+fn count_of(insts: Vec<Inst>, name: str) -> u64 {
+    let n: u64 = 0
+    for i in insts { if i.name == name { n += 1 } }
+    n
+}
+
+/// Now that the group is decided, whether each installation in it gave the implementation all that it needs.
+fn Checker.check_installs(mut c: Checker) {
+    let refused = std.mem.replace(mut c.kept_refused, Set.new())
+    for w in std.mem.replace(mut c.installs_decided, []) {
+        let needs = c.store.reqs.layout(w.deps) ?? []
+        let late = needs.len() != w.count
+        for e in c.store.reqs.effects(w.deps) { if c.generic_effect(e) && !needs.any({ n => before(n.name, SLOT) == e }) { late = true } }
+        if late && !refused.contains(w.deps) { c.error(CANONICAL, "Not all that this implementation needs of generic effects is known here; install it where it is made, or write its requires clause (spec §5.6.1)", w.span) }
+    }
+}
+
+/// Note what the implementation or machine `name` needs of generic effects, for wherever it is installed. `recursive`:
+/// a declaration that it uses can install it.
+fn Checker.export_installer(mut c: Checker, name: str, sig: Ty, recursive: bool) {
+    let .Some(exports) = c.inferred_exports.remove(name) else { return }
+    let h = handler_of(sig)
+    let reachable: Set<u64> = Set.new()
+    for t in h.params { c.store.free_vars(t, mut reachable) }
+    for t in h.args { c.store.free_vars(t, mut reachable) }
+    for e in exports {
+        let shown = c.fmt_instance(e.inst.name, e.inst.args)
+        let vars: Set<u64> = Set.new()
+        for a in first_of(e.inst.args, c.keys_of(e.inst.name, e.inst.args.len())) { c.store.free_vars(a, mut vars) }
+        if !vars.is_subset(reachable) { c.error(AMBIGUOUS, "$name requires $shown, whose type arguments nothing determines: they do not occur in its parameters or in what it implements, so nobody who installs it can choose the evidence; annotate the type (spec §5.6.3)", e.at) }
+        if recursive { c.installs_decided = [] }
+        if recursive { c.error(CANONICAL, "$name needs $shown and is installed by what its own clauses use. Write its requires clause (spec §5.6.1)", e.at) }
+    }
+    c.store.reqs.set_layout(h.deps, c.installer_needs(name, [e.inst.clone() for e in exports]))
+}
+
 /// Decide the sites of one call or request. `routed`: evidence can be rebound around it.
 fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
     if written.is_empty() { return }
@@ -519,7 +723,7 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
     // What the call installs is nearer than anything rebound around it.
     let last = env.withs.len()
     if last > 0 && env.withs[last - 1].inside {
-        let frames = c.needs_frames(plan)
+        let frames = c.needs_frames(plan, env)
         for r in plan.requests { if c.offers(env.withs[last - 1].effect, r.effect) && (frames || r.goal != Goal.With(last - 1)) {
             c.unroutable("The callback of this actor requests another instance of ${r.effect} than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)", span, mut plan)
             return
@@ -714,10 +918,6 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
     }
     if declared is .Some(d) {
         c.improve(effect, args, d.args, "The declared requirement", span)
-        if generic && env.kind == BodyKind.Installer {
-            c.unroutable("This implementation needs $effect from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
-            return
-        }
         c.dynamic(env, effect, args, start, .Incoming(d.slot), mut plan, mut leftover)
         return
     }
@@ -852,12 +1052,9 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
         return
     } } }
     // Otherwise it joins the row.
-    if env.kind == BodyKind.Fn || env.kind == BodyKind.Closure && generic {
+    if env.kind == BodyKind.Fn || generic && (env.kind == BodyKind.Closure || env.kind == BodyKind.Installer) {
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
-    } else if env.kind == BodyKind.Installer && generic {
-        c.unroutable("This implementation requests $shown from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)", span, mut plan)
-        leftover.push(Leftover { effect: effect.clone(), args: args.clone(), row: .None })
     } else { c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover) }
 }
 
@@ -961,10 +1158,12 @@ fn Checker.any_offers(c: Checker, provides: Vec<str>, from_: u64, to: u64, effec
 
 /// Whether a boundary repeats an interface, or a sibling subtree would intercept a later
 /// prerequisite: then every callee needs an explicit frame.
-fn Checker.needs_frames(c: Checker, plan: SitePlan) -> bool {
+fn Checker.needs_frames(c: Checker, plan: SitePlan, env: SiteEnv) -> bool {
     let seen: Set<str> = Set.new()
     for r in plan.requests {
         if r.destination.is_some() { return true }
+        // What an implementation gets where it is installed has a slot of its own.
+        if r.goal is .Incoming(i) && c.incoming_slot(env, r.effect, i) != r.effect { return true }
         if r.goal is .Incoming(i) && i > 0 { return true }
         if !seen.insert("${r.start} ${r.effect}") { return true }
         if r.goal is .Layer(i) { if i < r.start || c.any_offers(plan.provides, r.start, i, r.effect) { return true } }
@@ -977,8 +1176,8 @@ fn Checker.needs_frames(c: Checker, plan: SitePlan) -> bool {
 /// outside the layer that makes it. Then check by walking the layers as the runtime does; a
 /// plan whose layers capture each other's requests is rejected, never run.
 fn Checker.route(mut c: Checker, env: SiteEnv, span: core.Span, mut plan: SitePlan) {
-    if c.needs_frames(plan) {
-        let made = try keyed_layers(plan, env, span, 0)
+    if c.needs_frames(plan, env) {
+        let made = try c.keyed_layers(plan, env, span, 0)
         match made {
             .Ok(layers) => { plan.layers = layers.clone() }
             .Err(m) => c.unroutable(m.message.clone(), span, mut plan)
@@ -1033,7 +1232,7 @@ struct NoRoute { message: str }
 /// Build inside out: bind all the callee's slots together, then surround them with each
 /// canonical installation and its own prerequisite frame. Sibling prerequisites cannot
 /// redirect a request made through a captured slot.
-fn keyed_layers(plan: SitePlan, env: SiteEnv, span: core.Span, start: u64) -> Vec<EvidenceLayer> fails { NoRoute } {
+fn Checker.keyed_layers(c: Checker, plan: SitePlan, env: SiteEnv, span: core.Span, start: u64) -> Vec<EvidenceLayer> fails { NoRoute } {
     let slots = SlotCount { next: Map.new() }
     let layers: Vec<EvidenceLayer> = []
     let outer: Vec<EvidenceLayer> = []
@@ -1051,14 +1250,14 @@ fn keyed_layers(plan: SitePlan, env: SiteEnv, span: core.Span, start: u64) -> Ve
                 }
                 if bound.insert(i) {
                     if plan.layers[i] is .Canonical(name) { outer.push(.Bind { name: name.clone(), alias: alias.clone() }) }
-                    for l in keyed_layers(plan, env, span, i + 1)? { outer.push(l.clone()) }
+                    for l in c.keyed_layers(plan, env, span, i + 1)? { outer.push(l.clone()) }
                 }
                 layers.push(.Forward { alias, slot })
             }
             .With(i) => layers.push(.Rebind { source: .With { at: env.withs[i].anchor, effect: r.effect.clone() }, effect: slot })
             .Incoming(i) => {
                 let .Some(at) = env.entry else { fail NoRoute { message: "Cannot capture incoming ${r.effect} here" } }
-                layers.push(.Rebind { source: .Incoming { at, effect: slot_name(r.effect, i) }, effect: slot })
+                layers.push(.Rebind { source: .Incoming { at, effect: c.incoming_slot(env, r.effect, i) }, effect: slot })
             }
         }
     }

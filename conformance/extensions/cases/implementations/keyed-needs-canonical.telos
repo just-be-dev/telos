@@ -1,0 +1,48 @@
+effect Name<T> =
+    | Of(value: T) -> String
+
+impl Name<Int> {
+    Of(value) => "int {value}"
+}
+
+impl<T> Name<List<T>> requires Name<T> {
+    Of(values) => match values {
+        [] => "none"
+        [first, .._] => {
+            let inner = Name.Of(first)
+            "[{inner}]"
+        }
+    }
+}
+
+impl Loud for Name<Int> {
+    Of(_) => "LOUD"
+}
+
+effect Label =
+    | Say -> String
+
+impl Labels<T>(value: T) for Label requires Name<T> {
+    Say => Name.Of(value)
+}
+
+fn both() -> (String, String) requires { Label, Name<Int> } {
+    (Label.Say, Name.Of(1))
+}
+
+// `Labels` gets the canonical `Name<List<Int>>`, which needs `Name<Int>`. The body still has the caller's.
+fn labelled() -> (String, String) requires Name<Int> {
+    both() given Labels([5])
+}
+
+fn canonical() {
+    labelled()
+}
+
+fn loud() {
+    labelled() given Loud
+}
+
+fn inside() {
+    (both() given Loud) given Labels([5])
+}
