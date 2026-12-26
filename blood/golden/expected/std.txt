@@ -778,8 +778,8 @@ check: verified
   cut: fn({ best: { fits: Bool, notes: List<String>, rest: Source, tape: List<Int>, verdict: Verdict }, runs_left: Int, shrinks: Int }, fn() -> ()) -> { best: { fits: Bool, notes: List<St... 275 characters 26ef7470527c
   descend: fn({ best: { fits: Bool, notes: List<String>, rest: Source, tape: List<Int>, verdict: Verdict }, runs_left: Int, shrinks: Int }, Int, Int, Int, fn() -> ()) -> { best: { fits: B... 294 characters 5d22f0ef8c1e
   described: fn(List<String>, String) -> String
-  impl Assert#38031: impl Assert#38031(String) for test.Assert
-  impl Assert#39255: impl Assert#39255 for test.Assert
+  impl Assert#38007: impl Assert#38007(String) for test.Assert
+  impl Assert#39231: impl Assert#39231 for test.Assert
   impl Display#16010: impl Display#16010 for display.Display
   impl Display#16056: impl Display#16056 for display.Display
   impl Display#16104: impl Display#16104 for display.Display
@@ -812,17 +812,17 @@ check: verified
   impl Display#19125: impl Display#19125 for display.Display
   impl Display#19174: impl Display#19174 for display.Display
   impl Display#19223: impl Display#19223 for display.Display
-  impl Equal#43230: impl Equal#43230 for equal.Equal
-  impl Equal#43276: impl Equal#43276 for equal.Equal
-  impl Equal#43324: impl Equal#43324 for equal.Equal
-  impl Equal#43373: impl Equal#43373 for equal.Equal
-  impl Equal#43420: impl Equal#43420 for equal.Equal
-  impl Equal#43466: impl Equal#43466 for equal.Equal
-  and 48 more 7e049ed969b0
-  and 80 imported ff971d630875
-signatures ceb7b185a227
+  impl Equal#43206: impl Equal#43206 for equal.Equal
+  impl Equal#43252: impl Equal#43252 for equal.Equal
+  impl Equal#43300: impl Equal#43300 for equal.Equal
+  impl Equal#43349: impl Equal#43349 for equal.Equal
+  impl Equal#43396: impl Equal#43396 for equal.Equal
+  impl Equal#43442: impl Equal#43442 for equal.Equal
+  and 48 more 5980bf58f483
+  and 80 imported f82e785e8efa
+signatures d8ca5907e3c6
 format same
-artifact v5 21444 5b49cd6f220b
+artifact v5 21444 3190f946d012
 contract 27a4d2d2f7a9
 bindings aebd3e9594a2 5ca35338ede9 4559d9d91f1f
 > {"call":"assume","args":[{"bool":true}],"grant":["Draw"]}
@@ -1027,35 +1027,35 @@ bindings bbb1d71eb091 de4011240cfa 4b3acc86d36c
 > {"resume":{"ok":"unit"}}
 < {"ok":"unit"} Ok(())
 === lib/std/result.telos
-parse 13dcd404241e 718c08a2c8a6
+parse f7b1b0e59341 4de44f31351f
 check: verified
-  and_then: fn(Result<'a, Never>, fn('a) -> Result<'b, Never>) -> Result<'b, Never>
-  is_err: fn(Result<'a, Never>) -> Bool
-  is_ok: fn(Result<'a, Never>) -> Bool
-  map: fn(Result<'a, Never>, fn('a) -> 'b) -> Result<'b, Never>
-  ok: fn(Result<'a, Never>) -> 'a?
-  traverse: fn('a, fn('b) -> Result<'c, Never>) -> Result<List<'c>, Never>
-  unwrap_or: fn(Result<'a, Never>, 'a) -> 'a
+  and_then: fn(Result<'a, E>, fn('a) -> Result<'b, F>) -> Result<'b, E | F>
+  is_err: fn(Result<'a, E>) -> Bool
+  is_ok: fn(Result<'a, E>) -> Bool
+  map: fn(Result<'a, E>, fn('a) -> 'b) -> Result<'b, E>
+  ok: fn(Result<'a, E>) -> 'a?
+  traverse: fn('a, fn('b) -> Result<'c, E>) -> Result<List<'c>, E>
+  unwrap_or: fn(Result<'a, E>, 'a) -> 'a
   values: fn('a) -> List<'b>
-signatures 768475c05cb8
+signatures c32786f8095f
 format same
-artifact v5 1916 0974526b5431
-contract 72fe31cbecf8
-bindings 737279c3498e 140acfeeed01 843def051b84
+artifact v5 2728 9c59e8efc199
+contract ddc86a9983ac
+bindings 0d00d9f784b0 a4c7bd030b83 48865c8dba4c
 === lib/std/schedule.telos
-parse 7986e4aa7365 2014cf60db5b
+parse 27345feb9d58 e04ecaaeefdc
 check: verified
   capped: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
   exponential: fn(Int) -> fn(Int) -> Int?
   repeat: fn(fn(Int) -> Int?, fn() -> 'a) -> 'a
-  retry: fn(fn(Int) -> Int?, fn() -> Result<'a, Never>) -> Result<'a, Never>
+  retry: fn(fn(Int) -> Int?, fn() -> Result<'a, E>) -> Result<'a, E>
   spaced: fn(Int) -> fn(Int) -> Int?
   timeout: fn(Int, fn() -> 'a) -> Result<'a, TimedOut>
   up_to: fn(fn(Int) -> Int?, Int) -> fn(Int) -> Int?
-signatures dfeb080c2f38
+signatures afa14d537324
 format same
-artifact v5 2938 199548b4a4c1
-contract e74fe19cf9aa
+artifact v5 3256 2bd4321b434c
+contract cc072ea28da7
 bindings refused bf3b24dbc22d refused
 > {"call":"exponential","args":[{"int":"3"}]}
 < {"opaque":"<closure>"} <closure>
@@ -1260,65 +1260,65 @@ artifact v5 5626 39554bff66ad
 contract 3e00a304ac30
 bindings a7cf52313aca f95498a8459c b4969831193d
 === lib/std/test.telos
-parse 853baa3e680a
+parse 6e47b68f89e3
 check: verified
   Counted: Counted for Tally
   count_line: fn(Int, Int, Int, Int) -> String
   differs: fn(String, String) -> String
   expect: fn(Bool, String) -> ()
   expect_equal: fn('a, 'a) -> ()
-  expect_err: fn(Result<'a, Never>) -> ()
+  expect_err: fn(Result<'a, E>) -> ()
   expect_none: fn('a?) -> ()
   expect_not_equal: fn('a, 'a) -> ()
   expect_snapshot: fn(String, String) -> ()
   fail: fn(String) -> ()
   failure_lines: fn(List<{ checks: Int, failures: List<{ check: Int, message: String }>, name: String, status: Status, suite: String }>) -> List<String>
-  impl Assert#5956: impl Assert#5956(String) for Assert
-  impl Assert#7180: impl Assert#7180 for Assert
-  impl Display#11059: impl Display#11059 for display.Display
-  impl Display#11105: impl Display#11105 for display.Display
-  impl Display#11153: impl Display#11153 for display.Display
-  impl Display#11198: impl Display#11198 for display.Display
-  impl Display#11245: impl Display#11245 for display.Display
-  impl Display#11296: impl Display#11296 for display.Display
-  impl Display#11509: impl Display#11509 for display.Display
-  impl Display#11779: impl Display#11779 for display.Display
-  impl Display#11981: impl Display#11981 for display.Display
-  impl Display#12249: impl Display#12249 for display.Display
-  impl Display#13256: impl Display#13256 for display.Display
-  impl Display#13305: impl Display#13305 for display.Display
-  impl Display#13608: impl Display#13608 for display.Display
-  impl Display#13661#structStatus_0: impl Display#13661#structStatus_0 for display.Display
-  impl Display#13661#structStatus_1: impl Display#13661#structStatus_1 for display.Display
-  impl Display#13661#structStatus_2: impl Display#13661#structStatus_2 for display.Display
-  impl Display#13935: impl Display#13935 for display.Display
-  impl Display#13982: impl Display#13982 for display.Display
-  impl Display#14030: impl Display#14030 for display.Display
-  impl Display#14078: impl Display#14078 for display.Display
-  impl Display#14126: impl Display#14126 for display.Display
-  impl Display#14174: impl Display#14174 for display.Display
-  impl Display#14223: impl Display#14223 for display.Display
-  impl Display#14272: impl Display#14272 for display.Display
-  impl Equal#14690: impl Equal#14690 for equal.Equal
-  impl Equal#14736: impl Equal#14736 for equal.Equal
-  impl Equal#14784: impl Equal#14784 for equal.Equal
-  impl Equal#14833: impl Equal#14833 for equal.Equal
-  impl Equal#14880: impl Equal#14880 for equal.Equal
-  impl Equal#14926: impl Equal#14926 for equal.Equal
-  impl Equal#15108: impl Equal#15108 for equal.Equal
-  impl Equal#15384: impl Equal#15384 for equal.Equal
-  impl Equal#15530: impl Equal#15530 for equal.Equal
-  impl Equal#15726: impl Equal#15726 for equal.Equal
-  impl Equal#15974: impl Equal#15974 for equal.Equal
-  impl Equal#16018: impl Equal#16018 for equal.Equal
-  impl Equal#16252: impl Equal#16252 for equal.Equal
-  and 31 more 759848e48ee8
+  impl Assert#5932: impl Assert#5932(String) for Assert
+  impl Assert#7156: impl Assert#7156 for Assert
+  impl Display#11035: impl Display#11035 for display.Display
+  impl Display#11081: impl Display#11081 for display.Display
+  impl Display#11129: impl Display#11129 for display.Display
+  impl Display#11174: impl Display#11174 for display.Display
+  impl Display#11221: impl Display#11221 for display.Display
+  impl Display#11272: impl Display#11272 for display.Display
+  impl Display#11485: impl Display#11485 for display.Display
+  impl Display#11755: impl Display#11755 for display.Display
+  impl Display#11957: impl Display#11957 for display.Display
+  impl Display#12225: impl Display#12225 for display.Display
+  impl Display#13232: impl Display#13232 for display.Display
+  impl Display#13281: impl Display#13281 for display.Display
+  impl Display#13584: impl Display#13584 for display.Display
+  impl Display#13637#structStatus_0: impl Display#13637#structStatus_0 for display.Display
+  impl Display#13637#structStatus_1: impl Display#13637#structStatus_1 for display.Display
+  impl Display#13637#structStatus_2: impl Display#13637#structStatus_2 for display.Display
+  impl Display#13911: impl Display#13911 for display.Display
+  impl Display#13958: impl Display#13958 for display.Display
+  impl Display#14006: impl Display#14006 for display.Display
+  impl Display#14054: impl Display#14054 for display.Display
+  impl Display#14102: impl Display#14102 for display.Display
+  impl Display#14150: impl Display#14150 for display.Display
+  impl Display#14199: impl Display#14199 for display.Display
+  impl Display#14248: impl Display#14248 for display.Display
+  impl Equal#14666: impl Equal#14666 for equal.Equal
+  impl Equal#14712: impl Equal#14712 for equal.Equal
+  impl Equal#14760: impl Equal#14760 for equal.Equal
+  impl Equal#14809: impl Equal#14809 for equal.Equal
+  impl Equal#14856: impl Equal#14856 for equal.Equal
+  impl Equal#14902: impl Equal#14902 for equal.Equal
+  impl Equal#15084: impl Equal#15084 for equal.Equal
+  impl Equal#15360: impl Equal#15360 for equal.Equal
+  impl Equal#15506: impl Equal#15506 for equal.Equal
+  impl Equal#15702: impl Equal#15702 for equal.Equal
+  impl Equal#15950: impl Equal#15950 for equal.Equal
+  impl Equal#15994: impl Equal#15994 for equal.Equal
+  impl Equal#16228: impl Equal#16228 for equal.Equal
+  and 31 more 184ea080c157
   and 3 imported b846b35058a5
-signatures 99f4507f288b
+signatures d7d303c52957
 format same
-artifact v5 12285 04dd166e332f
-contract 3755e7dab028
-bindings ad31e3519ac2 34260a8ec909 5a24d70b4e43
+artifact v5 12425 7501605bc269
+contract 02e8207c3b6f
+bindings a5bcbc5898fb a4c77940ddd3 60d8f1b69abf
 > {"call":"count_line","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
 < {"string":"3 passed, 0 failed, 1 skipped, 12 total"} \"3 passed, 0 failed, 1 skipped, 12 total\"
 > {"call":"count_line","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
@@ -1406,14 +1406,14 @@ bindings ad31e3519ac2 34260a8ec909 5a24d70b4e43
 > {"call":"summarize","args":[{"list":[]}]}
 < {"opaque":"{ failed: 0, passed: 0, report: [\"0 passed, 0 failed, 0 skipped, 0 total\"], skipped: 0, total: 0 }"} { failed: 0, passed: 0, report: [\"0 passed, 0 failed, 0 skipped, 0 total\"], skipped: 0, total: 0 }
 === lib/std/workflow.telos
-parse 76f41d1c96c8 49b76491cdc7
+parse 162ae82fd3a5 6fb7dcc6e4de
 check: verified
-  on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  on_failure: fn(fn() -> 'a, fn() -> Result<'b, E>) -> Result<'b, E>
   receive_within: fn(String, Int) -> String?
-signatures de6265ed39c9
+signatures dce8f1fbc490
 format same
-artifact v5 1745 04a6a8ea379b
-contract c67f8276f2a5
+artifact v5 1916 463a8f31c25a
+contract 32be512cdecd
 bindings 8842954591f1 fcb7aaac0f13 dc6b6adc9e2f
 > {"call":"receive_within","args":[{"string":"ab"},{"int":"0"}],"grant":["Wait"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Wait","op":"Receive"}}

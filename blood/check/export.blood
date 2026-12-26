@@ -15,6 +15,10 @@ fn Store.internal(s: Store, kind: str, t: Ty, mut names: Map<u64, str>) -> TypeT
     .Internal { kind: kind.clone(), text }
 }
 
+/// The errors that a host can use for `r`. For an error parameter it has none to choose, as for an inferred set that
+/// callers decide.
+fn Store.host_errors(s: Store, r: u64) -> Vec<str> { [n.clone() for n in s.row_names(r) if !is_error_param(n)] }
+
 /// The type as data, its variables named as `Store.write` names them; `names` is shared
 /// across the types of one signature.
 pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
@@ -34,9 +38,9 @@ pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
         .Option(i) => .Option(Box.new(s.term(i.view(), mut names)))
         .Result(ok, r) => {
             let payload = s.term(ok.view(), mut names)
-            .Result(Box.new(payload), s.row_names(r))
+            .Result(Box.new(payload), s.host_errors(r))
         }
-        .Error(r) => .Error(s.row_names(r))
+        .Error(r) => .Error(s.host_errors(r))
         .Record(_, _) => {
             let .Some(v) = s.record_view(p) else { return .Unknown }
             let fields: Vec<TermField> = []

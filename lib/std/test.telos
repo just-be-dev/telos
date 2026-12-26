@@ -125,8 +125,7 @@ pub fn require_some<A>(o: A?) -> A requires Assert {
 }
 
 // `r` is `Ok`; its value is returned. An `Err` ends the case.
-// require_ok: fn(Result<A, E>) -> A requires Assert
-pub fn require_ok(r) {
+pub fn require_ok<A, E>(r: Result<A, E>) -> A requires Assert {
     match r {
         Ok(value) => {
             Assert.Pass
@@ -137,8 +136,7 @@ pub fn require_ok(r) {
 }
 
 // `r` is `Err`; an `Ok` is a failure.
-// expect_err: fn(Result<A, E>) requires Assert
-pub fn expect_err(r) {
+pub fn expect_err<A, E>(r: Result<A, E>) requires Assert {
     match r {
         Ok(_) => Assert.Fail("expected Err(..), got Ok(..)")
         Err(_) => Assert.Pass

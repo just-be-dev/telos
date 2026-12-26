@@ -4,8 +4,10 @@
 
 // Runs `rest`. If it fails, runs `undo` and then fails the same way. Put one around everything that
 // comes after a step, and the undos run last to first.
-// on_failure: fn(fn() -> B requires U, fn() -> Result<A, E> requires R) -> Result<A, E> requires { U, R }
-pub fn on_failure(undo, rest) {
+pub fn on_failure<A, B, E, R, U>(
+    undo: fn() -> B requires U,
+    rest: fn() -> Result<A, E> requires R
+) -> Result<A, E> requires { U, R } {
     match rest() {
         Ok(value) => Ok(value)
         Err(e) => {

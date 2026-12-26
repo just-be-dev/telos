@@ -1,0 +1,229 @@
+/// Every small function with two error parameters, and every way to call it. The oracle is a dozen lines (`raised`, `chosen`):
+/// what each body can fail with, as sets of letters.
+namespace errors
+
+const HEAD: str = "error G\nerror L\nerror S\nfn pass<X>(x: Result<Int, G | X>) -> Result<Int, G | X> { x }\n"
+
+/// The sets of the three letters of `all`, by number.
+fn set(all: str, n: u64) -> str { std.text.join([all[i..i + 1].clone() for i in 0..all.len() if n >> i & 1 == 1], "") }
+fn has(s: str, letter: str) -> bool { s.contains(letter) }
+fn within(a: str, b: str) -> bool { minus(a, b).is_empty() }
+fn minus(a: str, b: str) -> str { std.text.join([c.clone() for c in letters(a) if !has(b, c)], "") }
+fn both(a: str, b: str) -> str { "$a${minus(b, a)}" }
+fn letters(s: str) -> Vec<str> { [s[i..i + 1].clone() for i in 0..s.len()] }
+fn sorted(s: str) -> str {
+    let all = letters(s)
+    all.sort()
+    std.text.join(all, "")
+}
+/// An error set as a program writes it.
+fn written(s: str) -> str { if s.is_empty() { "Never" } else { std.text.join(letters(s), " | ") } }
+
+/// How `f<E, F>(r, s)` gets its two results, and what its body is.
+@derive(Copy, Eq)
+enum Form { Results, Callbacks }
+
+fn body(k: u64) -> str {
+    match k {
+        0 => "r!"
+        1 => "r! + s!"
+        2 => "match r { Ok(n) => n\n Err(G) => s!\n Err(e) => e }"
+        3 => "match r { Ok(n) => n\n Err(_) => s! }"
+        4 => "match ({ r! + s! }) { Ok(n) => n\n Err(G) => 1\n Err(e) => e }"
+        5 => "{ let both = fn { r! + s! }\n both()! }"
+        _ => "pass(r)! + s!"
+    }
+}
+
+/// What body `k` fails with when `r` can hold `p` and `s` can hold `q`, or `.None` when an arm of it is refused or unreachable.
+fn raised(k: u64, p: str, q: str) -> Option<str> {
+    match k {
+        0 => .Some(p.clone())
+        2 => if has(p, "G") && p.len() > 1 { .Some(both(minus(p, "G"), q)) } else { .None }
+        3 => if p.is_empty() { .None } else { .Some(q.clone()) }
+        4 => if has(both(p, q), "G") && both(p, q).len() > 1 { .Some(minus(both(p, q), "G")) } else { .None }
+        // Without errors the closure gives a plain number.
+        5 => if both(p, q).is_empty() { .None } else { .Some(both(p, q)) }
+        6 => .Some(both(both("G", p), q))
+        _ => .Some(both(p, q))
+    }
+}
+
+/// The errors that a call has for `E` and `F`, when it passes results with `a` and `b` for `p` and `q`: what `p` and `q` don't name.
+/// A set with both parameters gives each of them all it gets. `.None`: an error has no parameter to go to.
+fn chosen(p: str, q: str, a: str, b: str) -> Option<(str, str)> {
+    let e = ""
+    let f = ""
+    for _ in 0..3 { for (want, got) in [(p.clone(), a.clone()), (q.clone(), b.clone())] {
+        let all = got.clone()
+        if has(want, "E") { all = both(all, e) }
+        if has(want, "F") { all = both(all, f) }
+        let rest = minus(all, minus(want, "EF"))
+        if !has(want, "E") && !has(want, "F") && !rest.is_empty() { return .None }
+        if has(want, "E") { e = both(e, rest) }
+        if has(want, "F") { f = both(f, rest) }
+    } }
+    .Some((e, f))
+}
+
+fn chosen_in(s: str, by: (str, str)) -> str {
+    let out = minus(s, "EF")
+    if has(s, "E") { out = both(out, by.0) }
+    if has(s, "F") { out = both(out, by.1) }
+    sorted(out)
+}
+
+fn function(form: Form, k: u64, p: str, q: str, r: str) -> str {
+    if form == Form.Results { return "fn f<E, F>(r: Result<Int, ${written(p)}>, s: Result<Int, ${written(q)}>) -> Result<Int, ${written(r)}> { ${body(k)} }\n" }
+    "fn f<E, F>(one: fn() -> Result<Int, ${written(p)}>, two: fn() -> Result<Int, ${written(q)}>) -> Result<Int, ${written(r)}> { let r = one()\n let s = two()\n ${body(k)} }\n"
+}
+
+struct Told {
+    status: check.Status
+    /// The lines with an error, and all of them as text.
+    lines: Vec<u64>
+    text: str
+    types: Map<str, str>
+}
+
+fn told(text: str) -> Told {
+    let out = Told { status: .Rejected, lines: [], text: "", types: Map.new() }
+    let source = core.Source.new("t", text.clone()) catch { _ => return out }
+    let program = syntax.parse(source) catch { d => return Told { text: d.render(source), ..out } }
+    let r = check.verify(program).report
+    for d in r.diagnostics {
+        let shown = d.render(source)
+        out.text.push("$shown\n")
+        if shown.split(":").len() > 1 { out.lines.push(std.num.parse_u64(shown.split(":")[1]) ?? 0) }
+    }
+    for t in r.types { out.types.insert(t.name.clone(), t.ty.clone()) }
+    out.status = r.status
+    out
+}
+
+struct Count {
+    accepted: u64 = 0
+    refused: u64 = 0
+    calls: u64 = 0
+    refused_calls: u64 = 0
+}
+
+/// Check every `f` with body `k`, and every call of those that the checker accepts, directly and through a function without
+/// a signature. A call has the errors that `chosen` says; it is refused when that finds no place for one; and a `match` on it
+/// without an arm for an error that it can really have is refused.
+fn every(form: Form, k: u64) -> Count needs { std.test.Asserts } {
+    let count = Count {}
+    for i in 0..8 { for j in 0..8 {
+        let p = set("GEF", i)
+        let q = set("GEF", j)
+        let .Some(fails_with) = raised(k, p, q) else { continue }
+        for n in 0..8 {
+            let r = set("GEF", n)
+            let f = "$HEAD${function(form, k, p, q, r)}"
+            let fits = within(fails_with, r)
+            let said = told(f)
+            assert (if said.status == check.Status.Verified == fits { "" } else { "${if fits { "refused" } else { "unsound" }}: $f${said.text}" }) == ""
+            if !fits {
+                count.refused += 1
+                continue
+            }
+            count.accepted += 1
+            calls(form, k, f, p, q, r, mut count)
+        }
+    } }
+    count
+}
+
+fn calls(form: Form, k: u64, f: str, p: str, q: str, r: str, mut count: Count) needs { std.test.Asserts } {
+    let good = f.clone()
+    let bad = f.clone()
+    let want: Map<str, str> = Map.new()
+    let bad_lines: Vec<u64> = []
+    let narrow = f.clone()
+    let narrow_lines: Vec<u64> = []
+    let left: Vec<str> = []
+    let names: Vec<str> = []
+    for x in 0..4 { for y in 0..4 {
+        let a = set("GL", x)
+        let b = set("GS", y)
+        let id = "$x$y"
+        let given = if form == Form.Results { ("a$id()", "b$id()") } else { ("a$id", "b$id") }
+        let made = "fn a$id() -> Result<Int, ${written(a)}> { 1 }\nfn b$id() -> Result<Int, ${written(b)}> { 1 }\n"
+        let by = chosen(p, q, a, b)
+        if by is .None {
+            bad.push(made)
+            bad.push("fn c$id() { f(${given.0}, ${given.1}) }\n")
+            bad_lines.push(bad.split("\n").len() - 1)
+            count.refused_calls += 1
+            continue
+        }
+        let .Some(sets) = by else { continue }
+        good.push(made)
+        good.push("fn c$id() { f(${given.0}, ${given.1}) }\nfn open$id(x) { f(x, ${given.1}) }\nfn through$id() { open$id(${given.0}) }\n")
+        let has_ = chosen_in(r, sets)
+        want.insert("c$id", "fn() -> Result<Int, ${written(has_)}>")
+        want.insert("through$id", "fn() -> Result<Int, ${written(has_)}>")
+        // An arm that names what is left has to know what callers can pass, or limit it.
+        narrow.push("${made}fn left$id(x) { match f(x, ${given.1}) { Ok(n) => n\n Err(G) => 0\n Err(e) => e } }\nfn n$id() { left$id(${given.0}) }\n")
+        narrow_lines.push(narrow.split("\n").len() - 1)
+        count.calls += 1
+        // The errors the call can really have: what the body does with the results that it gets.
+        let real = if raised_really(k, a, b) is .Some(s) { s } else { "" }
+        assert within(real, has_)
+        left.push(minus(real, "G"))
+        names.push("n$id")
+        for call in ["f(${given.0}, ${given.1})", "open$id(${given.0})"] { for missing in letters(real) {
+            let arms = [" Err($e) => 0\n" for e in letters(minus(has_, missing))]
+            if call.starts_with("open") { bad.push("fn open$id$missing(x) { f(x, ${given.1}) }\n") }
+            if !bad.contains(made) { bad.push(made) }
+            let shown = if call.starts_with("open") { "open$id$missing(${given.0})" } else { call.clone() }
+            bad.push("fn m$id$missing${if call.starts_with("open") { "o" } else { "" }}() -> Int { match $shown { Ok(n) => n \n${std.text.join(arms, "")} } }\n")
+            bad_lines.push(bad.split("\n").len() - 2 - arms.len())
+        } }
+    } }
+    let said = told(good)
+    assert (if said.status == check.Status.Verified { "" } else { "refused: $good${said.text}" }) == ""
+    for name in want.keys_view() {
+        let got = said.types.lookup(name) ?? "no type"
+        assert (if got == (want.lookup(name) ?? "") { "" } else { "$name: $got, not ${want.lookup(name) ?? ""}\n$good" }) == ""
+    }
+    let narrowed = told(narrow)
+    for i in 0..left.len() {
+        if narrowed.lines.contains(narrow_lines[i]) || narrowed.lines.contains(narrow_lines[i] - 1) { continue }
+        let got = narrowed.types.lookup(names[i]) ?? "no type"
+        for e in letters(left[i]) { assert (if got.contains(e) { "" } else { "unsound: ${names[i]}: $got without $e\n$narrow${narrowed.text}" }) == "" }
+    }
+    let refused = told(bad)
+    for at in bad_lines { assert (if refused.lines.contains(at) { "" } else { "unsound: line $at of\n$bad${refused.text}" }) == "" }
+}
+
+/// `raised` for errors that a call really passes, where an arm may be of no use.
+fn raised_really(k: u64, a: str, b: str) -> Option<str> {
+    match k {
+        2 => .Some(both(minus(a, "G"), if has(a, "G") { b.clone() } else { "" }))
+        3 => .Some(if a.is_empty() { "" } else { b.clone() })
+        4 => .Some(minus(both(a, b), "G"))
+        5 | 6 => .Some(both(a, b))
+        _ => raised(k, a, b)
+    }
+}
+
+fn tried(form: Form, k: u64) -> str needs { std.test.Asserts } {
+    let c = every(form, k)
+    "${c.accepted} ${c.refused} ${c.calls} ${c.refused_calls}"
+}
+
+test "every function and call, results: propagates one" { assert tried(.Results, 0) == "216 296 2052 1404" }
+test "every function and call, results: propagates both" { assert tried(.Results, 1) == "125 387 1200 800" }
+test "every function and call, results: one error caught, then the rest" { assert tried(.Results, 2) == "48 144 608 160" }
+test "every function and call, results: any error caught" { assert tried(.Results, 3) == "189 259 1976 1048" }
+test "every function and call, results: both captured, one error caught" { assert tried(.Results, 4) == "126 234 1456 560" }
+test "every function and call, results: in a closure" { assert tried(.Results, 5) == "117 387 1192 680" }
+test "every function and call, results: through another generic function" { assert tried(.Results, 6) == "100 412 980 620" }
+test "every function and call, callbacks: propagates one" { assert tried(.Callbacks, 0) == "216 296 2052 1404" }
+test "every function and call, callbacks: propagates both" { assert tried(.Callbacks, 1) == "125 387 1200 800" }
+test "every function and call, callbacks: one error caught, then the rest" { assert tried(.Callbacks, 2) == "48 144 608 160" }
+test "every function and call, callbacks: any error caught" { assert tried(.Callbacks, 3) == "189 259 1976 1048" }
+test "every function and call, callbacks: both captured, one error caught" { assert tried(.Callbacks, 4) == "126 234 1456 560" }
+test "every function and call, callbacks: in a closure" { assert tried(.Callbacks, 5) == "117 387 1192 680" }
+test "every function and call, callbacks: through another generic function" { assert tried(.Callbacks, 6) == "100 412 980 620" }

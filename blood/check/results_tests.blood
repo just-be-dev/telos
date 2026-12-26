@@ -50,3 +50,52 @@ test "`_` infers the errors of a result" {
     assert verdict("${head}fn f() -> Int { let g = fn(n: Int) -> Result<Int, _> { Gone }\n let r: Result<Int, _> = (g(1))\n match r { Ok(n) => n\n Err(Gone) => 0 } }\n") == "f: fn() -> Int; verified"
     for decl in ["effect A = | Get -> Result<Int, _>", "type A = Result<Int, _>", "fn f() -> Result<Int, Gone | _> { Gone }"] { assert verdict("$head$decl\n").contains("error[error-type-position]: Name the errors here") }
 }
+
+/// The verdict on `text` after two errors, without the types.
+fn generic(text: str) -> str {
+    let shown = verdict("error Gone\nerror Slow(n: Int)\n$text")
+    let out = [p.clone() for p in shown.split("; ") if p.contains("error[")]
+    if out.is_empty() && shown.ends_with("; verified") { "verified" } else { std.text.join(out, "\n") }
+}
+
+test "a type parameter can stand for errors" {
+    let get = "fn get<A, E>(r: Result<A, E>, other: A) -> A { match r { Ok(a) => a\n Err(_) => other } }\n"
+    assert verdict("error Gone\nfn f<A, E>(r: Result<A, E>) -> Result<A, Gone | E> { r }\n") == "f: fn(Result<'a, E>) -> Result<'a, Gone | E>; verified"
+    // The spec's example (§5).
+    assert verdict("fn twice<A, E, R>(work: fn() -> Result<A, E> requires R) -> Result<(A, A), E> requires R { (work()!, work()!) }\n") == "twice: fn(fn() -> Result<'a, E>) -> Result<('a, 'a), E>; verified"
+    // `..E` is the same set, and so is that of a named one.
+    assert verdict("error Gone\nerror All = Gone\nfn f<E>(r: Result<Int, Gone | ..E>) -> Result<Int, ..All | E> { r }\n") == "f: fn(Result<Int, Gone | E>) -> Result<Int, Gone | E>; verified"
+    assert generic("fn f() -> Result<Int, Slow | ..Gone> { 1 }\n").contains("Gone is an error, not a set")
+    // Each call has errors of its own.
+    assert generic("${get}fn a() -> Result<Int, Gone> { Gone }\nfn b() -> Result<Int, Slow> { 1 }\nfn main() { get(a(), 1) + get(b(), 2) }\n") == "verified"
+}
+
+test "a body can't look into an error parameter" {
+    assert generic("fn f<E>(r: Result<Int, E>) -> Result<Int, Gone> { r! }\n").contains("E is not in the declared error set Gone")
+    assert generic("fn f<E>(r: Result<Int, E>) -> Result<Int, E> { Gone }\n").contains("Gone is not in the declared error set E")
+    assert generic("fn f<E, F>(r: Result<Int, E>) -> Result<Int, F> { r }\n").contains("E is not in the declared error set F")
+    assert generic("fn f<E>(r: Result<Int, Gone | E>) -> Int { match r { Ok(n) => n\n Err(Gone) => 0 } }\n").contains("This match does not cover Err(_)")
+    assert generic("fn f<E>(r: Result<Int, E>) -> Int { match r { Ok(n) => n\n Err(Gone) => 0\n Err(_) => 1 } }\n").contains("Pattern Gone can never match")
+}
+
+test "an error parameter is no type and no requirement" {
+    assert generic("fn f<E>(r: Result<Int, E>, e: E) -> Int { 1 }\n").contains("E stands for errors in a Result, so it cannot be used as a value type")
+    assert generic("fn f<E>(r: Result<Int, E>) -> Int { let e: E? = None\n 1 }\n").contains("E stands for errors, so it can only appear in the error set of a Result")
+    assert generic("fn f<E>(r: Result<Int, E>) -> Int requires E { 1 }\n").contains("E stands for errors in a Result, so it cannot be used as a requirement")
+}
+
+test "comparing and showing results with an error parameter ask the caller" {
+    let same = "fn same<E>(a: Result<Int, E>, b: Result<Int, E>) -> Bool { a == b }\n"
+    assert generic("${same}fn a() -> Result<Int, Slow> { 1 }\nfn main() { same(a(), a()) }\n") == "verified"
+    // A function has no Equal.
+    assert generic("${same}error Call(f: fn() -> Int)\nfn a() -> Result<Int, Call> { 1 }\nfn main() { same(a(), a()) }\n").contains("fn() -> Int has no Equal")
+    // `alike` compares without asking, so its callers have to say which errors.
+    assert generic("fn alike(a, b) { let _ = match a { Ok(n) => n + 1\n Err(_) => 0 }\n a == b }\nfn f<E>(r: Result<Int, E>) { alike(r, r) }\n").contains("E stands for errors that callers choose")
+    assert generic("fn shown<E>(r: Result<Int, E>) -> String { \"{r}\" }\nfn a() -> Result<Int, Slow> { 1 }\nfn main() { shown(a()) }\n") == "verified"
+}
+
+test "functions with error parameters call each other and themselves" {
+    let odd = "fn odd<E>(n: Int, r: Result<Int, E>) -> Result<Int, E> { n == 0 ? Ok(0) ?? even(n - 1, r) }\n"
+    assert generic("fn even<E>(n: Int, r: Result<Int, E>) -> Result<Int, E> { n == 0 ? r ?? odd(n - 1, r) }\n${odd}fn main() -> Result<Int, Gone> { even(3, Ok(1)) }\n") == "verified"
+    assert generic("fn even<E>(n: Int, r: Result<Int, E>) -> Result<Int, Gone> { n == 0 ? Ok(1) ?? odd(n - 1, r) }\n$odd").contains("E is not in the declared error set Gone")
+}

@@ -127,8 +127,31 @@ fn with_log<R>(f: fn() -> Int requires { Logger, ..R }) -> Int requires R {
   function and instantiated fresh at each call.
 - Handling `Logger` around `f()` discharges it; the rest flows to the caller
   through `R`.
-- A row spread alone as a type argument (`List<..R>`) or in an error set is
-  rejected as unsupported.
+- A row spread alone as a type argument (`List<..R>`) is rejected as unsupported.
+
+### Error parameters (§5, §8.1)
+
+```telos
+error Slow
+
+fn or_slow<A, E>(body: fn() -> Result<A, E>, late: Bool) -> Result<A, Slow | E> {
+    late ? {
+        Slow
+    }
+    body()
+}
+```
+
+- A type parameter of a function that is used in the error set of a `Result` stands for a
+  set of errors, `Never` included. In `Slow | ..E`, `..E` means the same as `E`. Used as a value type or a
+  requirement as well, it is an error.
+- The body can pass its errors on, but can't name one of them: a `match` needs an arm for
+  whatever `E` has.
+- At a call, what the caller passes for `Slow | E` and isn't `Slow` is one of `E`.
+- `==` and text on a `Result<A, E>` ask the caller for `Equal` and `Display`, as they do
+  for a type parameter.
+- `telos check --types` prints the name of the parameter: `Result<'a, Slow | E>`.
+- The parameters of types, effects and implementations can't stand for errors yet.
 
 ### Full computation rows and `*` (§5.8.2)
 

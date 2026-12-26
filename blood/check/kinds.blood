@@ -19,8 +19,13 @@ struct KindScan {
     params: Vec<ast.Ident>
     links: Vec<KindLink>
     rows: Vec<KindUse>
+    /// The parameters spread in an error set, `..E`.
+    spread: Vec<KindUse>
     bare: Vec<KindUse>
 }
+
+/// The second argument of `Result`, which takes errors.
+const ERROR_SLOT: str = "Result#1"
 
 fn slot_key(owner: str, index: u64) -> str { "$owner#$index" }
 
@@ -53,7 +58,9 @@ fn KindScan.type_(mut s: KindScan, t: ast.Type, position: str) {
             if s.slot(name.name) is .Some(k) { s.links.push(KindLink { slot: k.clone(), target: position.clone(), at: name.span }) }
             s.args(name.name, args)
         }
-        .Tuple(items) | .Union(items) => s.values(items)
+        .Tuple(items) => s.values(items)
+        // The members of an error set. Nothing else has a union here.
+        .Union(items) => { for i in items { s.type_(i, position) } }
         .Record { fields, rest } => {
             for f in fields { s.type_(f.ty, "") }
             if rest is .Some(r) { s.row(r) }
@@ -67,7 +74,7 @@ fn KindScan.type_(mut s: KindScan, t: ast.Type, position: str) {
             s.type_(payload.view(), "")
             for r in rows { s.row(r) }
         }
-        .Spread(r) => s.row(r)
+        .Spread(r) => { if position == ERROR_SLOT { if s.slot(r.name) is .Some(k) { s.spread.push(KindUse { slot: k.clone(), at: r.span }) } } else { s.row(r) } }
         .Hole => {}
     }
 }
@@ -119,7 +126,7 @@ fn type_params_of(d: ast.Decl) -> Vec<ast.Ident> {
 }
 
 fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
-    let s = KindScan { owner: "", params: [], links: [], rows: [], bare: [] }
+    let s = KindScan { owner: "", params: [], links: [], rows: [], spread: [], bare: [] }
     let names: Map<str, str> = Map.new()
     let spans: Map<str, core.Span> = Map.new()
     for d in p.decls {
@@ -140,17 +147,27 @@ fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
     while (try work.pop()).ok() is .Some(key) {
         if interfaces.insert(key.clone()) { for l in s.links { if l.target == key { work.push(l.slot.clone()) } } }
     }
+    let errors: Set<str> = Set.new()
+    for u in s.spread { let _ = errors.insert(u.slot.clone()) }
+    for l in s.links { if l.target == ERROR_SLOT { let _ = errors.insert(l.slot.clone()) } }
     let values: Set<str> = Set.new()
+    let mixed: Set<str> = Set.new()
     for l in s.links {
-        if interfaces.contains(l.target) { continue }
+        if interfaces.contains(l.target) || l.target == ERROR_SLOT { continue }
         let _ = values.insert(l.slot.clone())
         if interfaces.contains(l.slot) { c.error(UNKNOWN_TYPE, "${names.lookup(l.slot) ?? ""} is an effect parameter and cannot be used as a value type", l.at) }
+        if errors.contains(l.slot) && !mixed.contains(l.slot) {
+            // Once for a parameter, however often it is used.
+            let _ = mixed.insert(l.slot.clone())
+            c.error(ERROR_TYPE_POSITION, "${names.lookup(l.slot) ?? ""} stands for errors in a Result, so it cannot be used as a value type (§8.1)", l.at)
+        }
     }
     for u in s.rows { if interfaces.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} is one effect and cannot be spread as a row", u.at) } }
     let used = s.rows.clone()
     for u in s.bare { used.push(u.clone()) }
-    for u in used { if values.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} is a value type and cannot be used as a requirement", u.at) } }
+    for u in used { if errors.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} stands for errors in a Result, so it cannot be used as a requirement", u.at) } else if values.contains(u.slot) { c.error(REQUIREMENTS, "${names.lookup(u.slot) ?? ""} is a value type and cannot be used as a requirement", u.at) } }
     for k in interfaces.items_view() { if spans.lookup(k) is .Some(at) { let _ = c.kind_params.insert(at) } }
+    for k in errors.items_view() { if spans.lookup(k) is .Some(at) { let _ = c.error_kinds.insert(at) } }
     c.interfaces = move interfaces
 }
 

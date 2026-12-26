@@ -339,7 +339,8 @@ fn Store.is_reversed(s: Store, name: str) -> bool { if name == syntax.REVERSED &
 /// The incomparable part of a payload of an error in `row`, if any.
 fn Store.incomparable_errors(s: Store, row: u64, mut seen: Set<str>) -> Option<Ty> {
     for name in s.row_names(row) {
-        if !seen.insert("error $name") { continue }
+        // Callers supply its Equal, as for a type parameter (operators.blood).
+        if is_error_param(name) || !seen.insert("error $name") { continue }
         if s.incomparable_any(s.error_fields(name), mut seen) is .Some(bad) { return .Some(bad.clone()) }
     }
     .None

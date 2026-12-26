@@ -3271,14 +3271,9 @@ const STD_RESULT: str = r#"// std/result: working with results, `Result<A, E>` (
 // The error set `E` passes through unchanged; `and_then` unions the two sets. An
 // error occurrence is never passed to a callback (an occurrence used alone re-raises
 // it, §8.1), so there is no `map_err` here: match `r` with an arm such as `Err(NotFound(id)) => ...`.
-//
-// Signatures are not annotated because a generic error-set parameter cannot be
-// written in this revision (`error-type-position`); the inferred types are the
-// ones in the comments.
 
 // Whether `r` is `Ok`.
-// is_ok: fn(Result<A, E>) -> Bool
-pub fn is_ok(r) {
+pub fn is_ok<A, E>(r: Result<A, E>) -> Bool {
     match r {
         Ok(_) => true
         Err(_) => false
@@ -3286,8 +3281,7 @@ pub fn is_ok(r) {
 }
 
 // Whether `r` is `Err`.
-// is_err: fn(Result<A, E>) -> Bool
-pub fn is_err(r) {
+pub fn is_err<A, E>(r: Result<A, E>) -> Bool {
     match r {
         Ok(_) => false
         Err(_) => true
@@ -3295,8 +3289,7 @@ pub fn is_err(r) {
 }
 
 // The success value, or `None` (the error is dropped).
-// ok: fn(Result<A, E>) -> A?
-pub fn ok(r) {
+pub fn ok<A, E>(r: Result<A, E>) -> A? {
     match r {
         Ok(value) => value
         Err(_) => None
@@ -3305,8 +3298,7 @@ pub fn ok(r) {
 
 // The success value, or `fallback` for any error. The argument is evaluated even
 // on success. A `match` with `Err(_) => fallback()` runs recovery only on failure.
-// unwrap_or: fn(Result<A, E>, A) -> A
-pub fn unwrap_or(r, fallback) {
+pub fn unwrap_or<A, E>(r: Result<A, E>, fallback: A) -> A {
     match r {
         Ok(value) => value
         Err(_) => fallback
@@ -3314,20 +3306,20 @@ pub fn unwrap_or(r, fallback) {
 }
 
 // `Ok(f(value))`, or the same error without calling `f`.
-// map: fn(Result<A, E>, fn(A) -> B requires R) -> Result<B, E> requires R
-pub fn map(r, f) {
+pub fn map<A, B, E, R>(r: Result<A, E>, f: fn(A) -> B requires R) -> Result<B, E> requires R {
     f(r!)
 }
 
 // `f(value)` for a fallible step, or the same error without calling `f`.
-// and_then: fn(Result<A, E>, fn(A) -> Result<B, F> requires R) -> Result<B, E | F> requires R
-pub fn and_then(r, f) {
+pub fn and_then<A, B, E, F, R>(
+    r: Result<A, E>,
+    f: fn(A) -> Result<B, F> requires R
+) -> Result<B, E | F> requires R {
     f(r!)!
 }
 
 // The success values of `results`, in order; errors are skipped.
-// values: fn(List<Result<A, E>>) -> List<A>
-pub fn values(results) {
+pub fn values<S, A, E>(results: S) -> List<A> requires Iterate<S, Result<A, E>> {
     mut out = []
     for r in results {
         match r {
@@ -3342,8 +3334,10 @@ pub fn values(results) {
 
 // Calls `f` on each item in order and collects the values, or stops at the first
 // error and returns it (the remaining items are not visited).
-// traverse: fn(List<A>, fn(A) -> Result<B, E> requires R) -> Result<List<B>, E> requires R
-pub fn traverse(items, f) {
+pub fn traverse<S, A, B, E, R>(
+    items: S,
+    f: fn(A) -> Result<B, E> requires R
+) -> Result<List<B>, E> requires { Iterate<S, A>, R } {
     mut out = []
     for item in items {
         out = [..out, f(item)!]
@@ -3397,8 +3391,10 @@ pub fn up_to(schedule: Schedule, attempts: Int) -> Schedule {
 }
 
 // Calls `body` until it gives an `Ok` or the schedule stops, and gives its last answer.
-// retry: fn(Schedule, fn() -> Result<A, E> requires R) -> Result<A, E> requires { Wait, R }
-pub fn retry(schedule: Schedule, body) {
+pub fn retry<A, E, R>(
+    schedule: Schedule,
+    body: fn() -> Result<A, E> requires R
+) -> Result<A, E> requires { Wait, R } {
     mut attempt = 1
     loop {
         match body() {
@@ -3413,8 +3409,7 @@ pub fn retry(schedule: Schedule, body) {
 }
 
 // Calls `body` until the schedule stops, whatever it answers, and gives its last answer.
-// repeat: fn(Schedule, fn() -> A requires R) -> A requires { Wait, R }
-pub fn repeat(schedule: Schedule, body) {
+pub fn repeat<A, R>(schedule: Schedule, body: fn() -> A requires R) -> A requires { Wait, R } {
     mut attempt = 1
     loop {
         let answer = body()
@@ -3429,8 +3424,10 @@ pub fn repeat(schedule: Schedule, body) {
 // The answer of `body`, or `TimedOut` when it takes longer than `limit` seconds. `body` runs in
 // a task of its own, which is cancelled then, and what it holds is released first. A `bracket`
 // in it that has begun to acquire finishes that, so a slow acquire can take longer than `limit`.
-// timeout: fn(Int, fn() -> A requires R) -> Result<A, TimedOut> requires { Wait, R }
-pub fn timeout(limit: Int, body) {
+pub fn timeout<A, R>(
+    limit: Int,
+    body: fn() -> A requires R
+) -> Result<A, TimedOut> requires { Wait, R } {
     boundary(fn(exit) {
         Task.scope(fn(tasks) {
             let work = tasks.Fork(body)
@@ -3832,8 +3829,7 @@ pub fn require_some<A>(o: A?) -> A requires Assert {
 }
 
 // `r` is `Ok`; its value is returned. An `Err` ends the case.
-// require_ok: fn(Result<A, E>) -> A requires Assert
-pub fn require_ok(r) {
+pub fn require_ok<A, E>(r: Result<A, E>) -> A requires Assert {
     match r {
         Ok(value) => {
             Assert.Pass
@@ -3844,8 +3840,7 @@ pub fn require_ok(r) {
 }
 
 // `r` is `Err`; an `Ok` is a failure.
-// expect_err: fn(Result<A, E>) requires Assert
-pub fn expect_err(r) {
+pub fn expect_err<A, E>(r: Result<A, E>) requires Assert {
     match r {
         Ok(_) => Assert.Fail("expected Err(..), got Ok(..)")
         Err(_) => Assert.Pass
@@ -4033,8 +4028,10 @@ const STD_WORKFLOW: str = r#"// What a program that runs for days needs beyond t
 
 // Runs `rest`. If it fails, runs `undo` and then fails the same way. Put one around everything that
 // comes after a step, and the undos run last to first.
-// on_failure: fn(fn() -> B requires U, fn() -> Result<A, E> requires R) -> Result<A, E> requires { U, R }
-pub fn on_failure(undo, rest) {
+pub fn on_failure<A, B, E, R, U>(
+    undo: fn() -> B requires U,
+    rest: fn() -> Result<A, E> requires R
+) -> Result<A, E> requires { U, R } {
     match rest() {
         Ok(value) => Ok(value)
         Err(e) => {

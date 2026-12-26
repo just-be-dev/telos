@@ -6755,12 +6755,11 @@ bindings da10031329e3 ea35b44c8534 d535937b8ddc
 parse dafdfaaf3731 25ec35d68ddc
 check: rejected
 :9:26: error[undeclared-error]: b returns: B is not in the declared error set A (expected Result<Int, A>, found Result<Int, B>)
-:21:1: error[error-type-position]: The error set of a Result names declared errors; E is not an error
   a: fn() -> Result<Int, A | B>
   b: fn() -> Result<Int, A>
   c: fn(Result<Int, A>) -> Result<Int, A | B>
-  d: fn(fn() -> Result<Int, Never>) -> Result<Int, A>
-signatures 22284b950e5d
+  d: fn(fn() -> Result<Int, E>) -> Result<Int, A | E>
+signatures 956905d9cb05
 format same
 === blood/check/corners/task-children-payload-differs.telos
 parse d80e98c96876 094dedbecabc
@@ -7111,7 +7110,6 @@ format 7350efe8befc
 parse c5b923d647c2 2d103515dfc9
 check: rejected
 :3:1: error[error-type-position]: A union of types is only allowed as the error set of a Result
-:3:1: error[error-type-position]: The error set of a Result names declared errors; this type is not an error
   one: fn(?unchecked?) -> Result<Int, A>
 signatures fa4bed897caa
 format 9e2e3d8605da
@@ -8068,6 +8066,7 @@ format 0ebbb0e643c5
 === blood/check/corners/uncovered-inclusion-substitution.telos
 parse 910ccfc60c11 a022f9de5def
 check: rejected
+:1:32: error[error-type-position]: A stands for errors in a Result, so it cannot be used as a value type (§8.1)
 :1:101: error[unknown-type]: ..R spreads a row variable; declare it as a type parameter (spec §5.8)
 :1:131: error[error-type-position]: The error set of a Result names declared errors; A is not an error
 :1:131: error[error-type-position]: The error set of a Result names declared errors; Int is not an error
@@ -8171,7 +8170,7 @@ bindings refused b7f5d79e7479 refused
 parse f8cb0b51fb6d e87b30519eac
 check: rejected
 :3:43: error[unknown-type]: H is an effect parameter and cannot be used as a value type
-:6:1: error[error-type-position]: The error set of a Result names declared errors; this type is not an error
+:6:1: error[error-type-position]: The error set of a Result names declared errors; ..R is no set of them
   main: fn() -> (String, Int)
 signatures 36be4b754c3a
 format 2ddb012a6149

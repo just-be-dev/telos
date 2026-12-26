@@ -1,0 +1,33 @@
+error Gone(id: Int)
+error Slow
+
+fn twice<A, E, R>(work: fn() -> Result<A, E> requires R) -> Result<(A, A), E> requires R {
+    (work()!, work()!)
+}
+
+fn unless_slow<A, E>(r: Result<A, Slow | E>, other: A) -> Result<A, E> {
+    match r {
+        Ok(value) => value
+        Err(Slow) => other
+        Err(err) => err
+    }
+}
+
+fn read(id: Int) -> Result<Int, Gone | Slow> {
+    match id {
+        0 => Gone(0)
+        1 => Slow
+        _ => id
+    }
+}
+
+fn both(id: Int) -> Result<(Int, Int), Gone | Slow> {
+    twice(fn {
+        read(id)
+    })
+}
+
+// `Slow` is caught, and only `Gone` is left.
+fn patient(id: Int) -> Result<Int, Gone> {
+    unless_slow(read(id), 7)
+}
