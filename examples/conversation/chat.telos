@@ -1,0 +1,12 @@
+// A conversation with two plugins that don't know about each other, and a person who is asked first.
+import conversation {Added, Turn, asking, open, step}
+import shell {shell}
+import todo {todo}
+
+pub fn main(turn: Turn) -> Added {
+    step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
+        <- asking(["Deploy"])
+        <- todo
+        <- shell
+        <- open(turn)
+}

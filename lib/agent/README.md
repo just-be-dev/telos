@@ -76,6 +76,61 @@ beside yours. [examples/agent](../../examples/agent/README.md) has four agents t
 - **An `Err` of a tool goes to the model** as the answer. It doesn't end the run.
 - **A call id counts once.** If the model uses one again, the run stops before the call is made.
 
+## A conversation that lasts
+
+A prototype: [conversation.telos](conversation.telos) and its host, [conversation.ts](conversation.ts). The
+conversation goes on after a crash, for as long as you like, and its plugins can change in between.
+
+```telos
+import conversation {Added, Turn, asking, open, step}
+import shell {shell}
+import todo {todo}
+
+pub fn main(turn: Turn) -> Added {
+    step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
+        <- asking(["Deploy"])
+        <- todo
+        <- shell
+        <- open(turn)
+}
+```
+
+**A plugin is a function around the step.** It answers the operations of `Agent` that it cares about and leaves the
+rest to the plugins below it with `..Agent`:
+
+```telos
+import conversation {Agent}
+
+pub fn careful<A, R>(body: fn() -> A requires { Agent, R }) {
+    body() given impl Agent {
+        ..Agent
+        Instructions => [..Agent.Instructions, "Never delete a file."]
+    }
+}
+```
+
+| Operation | What a plugin can do there |
+| --- | --- |
+| `Tools`, `Use(call)` | Add tools. `tools(Protocol<Files>.request)` does it for an effect. |
+| `Instructions` | Add to the instructions |
+| `Think(prompt)` | See or change what the model gets and says, ask it again, ask another one |
+| `Prepare(call)` | Change a call before anybody judges it |
+| `Allow(call)` | Refuse a call, or ask a person first (`asking`) |
+
+`keep`, `kept` and `change` give a plugin a state of its own, with a version. `shortening` is a plugin too: it has the
+model sum up a conversation that got long.
+
+**A step is one thing:** the model's reply, or the calls it asked for. The host keeps a log with what each step added,
+and a [journal](../../docs/compiled-js.md#durable-runs) for the step under way. A crash loses nothing that was
+answered. A new version of a plugin counts from the next step on, and the step under way ends on the version it began with.
+
+**What happens to a call that was under way** is up to its effect. If the host binds the effect as an `observation`,
+it's asked again. A `command` isn't, and the model hears `Interrupted` if that's one of the answers that the operation
+declares. If it isn't, the conversation is held until somebody says what became of it.
+
+`node examples/conversation/demo.mjs` kills a worker during a call and changes a plugin between two messages. It needs
+the `telos` command (`mise run build:telos`).
+
 ## What Telos already does
 
 None of this needs anything from the library, and [the tests](agent_test.telos) have a program for each.
@@ -141,5 +196,6 @@ Left out on purpose, to keep the base small:
 ```sh
 mise run telos test lib/agent             # agent_test.telos
 npx vitest run test/agent.test.ts         # the same through WebAssembly, and host.ts
+npx vitest run test/conversation.test.ts  # a worker lost at every place in a conversation
 node --test examples/agent/agent.test.mjs # the examples
 ```
