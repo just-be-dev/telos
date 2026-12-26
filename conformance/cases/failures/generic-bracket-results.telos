@@ -1,0 +1,85 @@
+// What `use` gives a `bracket` is data where its type is a parameter, so an `Err` of a caller's is no failure of the bracket.
+
+error Late
+error Shut
+error Stuck
+
+fn late(n: Int) -> Result<Int, Late> {
+    n > 0 ? { n } ?? { Late }
+}
+
+fn acquire(n: Int) -> Result<Int, Shut> {
+    n > 0 ? { n } ?? { Shut }
+}
+
+fn release(n: Int) -> Result<(), Stuck> {
+    n > 0 ? { () } ?? { Stuck }
+}
+
+fn opened<A>(a: Int, use: fn() -> A) -> Result<A, Shut> {
+    bracket(fn { acquire(a) }, fn(_) { () }, fn(_) { use() })
+}
+
+fn directly<A>(a: Int, use: fn(Int) -> A) -> Result<A, Shut> {
+    bracket(fn { acquire(a) }, fn(_) { () }, use)
+}
+
+fn inferred(a: Int, use) {
+    bracket(fn { acquire(a) }, fn(_) { () }, fn(_) { use() })
+}
+
+fn closed<A>(r: Int, use: fn() -> A) -> Result<A, Stuck> {
+    bracket(fn { r }, release, fn(_) { use() })
+}
+
+fn both<A>(a: Int, r: Int, use: fn() -> A) -> Result<A, Shut | Stuck> {
+    bracket(fn { acquire(a) }, fn(_) { release(r) }, fn(_) { use() })
+}
+
+// Nothing here can fail, so there's no layer to add.
+fn safe<A>(use: fn() -> A) -> A {
+    bracket(fn { 1 }, fn(_) { () }, fn(_) { use() })
+}
+
+// `use` fails in a way of its own.
+fn after<A>(n: Int, use: fn() -> A) -> Result<A, Late | Shut> {
+    bracket(fn { acquire(1) }, fn(_) { () }, fn(_) {
+        let _ = late(n)!
+        use()
+    })
+}
+
+fn in_opened(a: Int, n: Int) {
+    opened(a, fn { late(n) })
+}
+fn in_directly(a: Int, n: Int) {
+    directly(a, fn(_) { late(n) })
+}
+fn in_inferred(a: Int, n: Int) {
+    inferred(a, fn { late(n) })
+}
+fn in_closed(r: Int, n: Int) {
+    closed(r, fn { late(n) })
+}
+fn in_both(a: Int, r: Int, n: Int) {
+    both(a, r, fn { late(n) })
+}
+fn in_safe(n: Int) {
+    safe(fn { late(n) })
+}
+fn after_a_failure(m: Int, n: Int) {
+    after(m, fn { late(n) })
+}
+
+// Where the type is a result, an `Err` is a failure.
+fn written_out(n: Int) {
+    bracket(fn { acquire(1) }, fn(_) { () }, fn(_) { late(n) })
+}
+
+fn covered(a: Int, n: Int) {
+    match opened(a, fn { late(n) }) {
+        Ok(Ok(m)) => m
+        Ok(Err(Late)) => 0
+        Err(Shut) => 1000
+    }
+}

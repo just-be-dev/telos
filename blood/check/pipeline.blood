@@ -25,7 +25,7 @@ pub struct Verdict {
 /// The program the runtime runs: the checked tree with the evidence and labels installed.
 pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
     let program = v.program.clone()
-    mark_data_tasks(mut program, v.report.elaboration.data_tasks)
+    mark_data_callbacks(mut program, v.report.elaboration.data_callbacks)
     install_canonical(mut program, v.report.elaboration)
     specialize_labels(mut program, v.report.elaboration.labels)
     program
@@ -34,7 +34,7 @@ pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
 /// `elaborated`, with the report, without a copy of either.
 pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
     let Verdict { program, report } = move v
-    mark_data_tasks(mut program, report.elaboration.data_tasks)
+    mark_data_callbacks(mut program, report.elaboration.data_callbacks)
     install_canonical(mut program, report.elaboration)
     specialize_labels(mut program, report.elaboration.labels)
     Loaded { program: move program, report: move report }

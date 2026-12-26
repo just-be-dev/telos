@@ -187,6 +187,7 @@ fn word(m: rt.Machine, mut c: Compiler, w: u64) -> Ex {
 }
 
 fn builtin_ref(b: u64) -> str {
+    if b == rt.DATA_BRACKET { return "$$b.data_bracket" }
     let name: str = match b & 63 {
         rt.B_LIST_EACH => "each", rt.B_LIST_MAP => "map", rt.B_LIST_FILLED => "filled", rt.B_LIST_GET => "get", rt.B_LIST_LENGTH => "length"
         rt.B_RANGE_BY => "by", rt.B_SCALARS => "scalars", rt.B_STR_LENGTH => "str_length", rt.B_STR_FIND => "str_find", rt.B_STR_SLICE => "str_slice", rt.B_STR_SPLIT => "str_split", rt.B_STR_JOIN => "str_join", rt.B_FLOAT_FROM => "float_from", rt.B_FLOAT_FLOOR => "float_floor", rt.B_FLOAT_SQRT => "float_sqrt", rt.B_ITER_START => "iterate_start", rt.B_ITER_STEP => "iterate_step"

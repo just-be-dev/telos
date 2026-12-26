@@ -704,6 +704,105 @@ bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
 === conformance/cases/failures/catch-block.telos
 check: rejected
 :4:12: error[syntax]: catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line
+=== conformance/cases/failures/generic-bracket-results.telos
+parse abcb859c5546 edc2fcb14b0e
+check: verified
+  acquire: fn(Int) -> Result<Int, Shut>
+  after: fn(Int, fn() -> 'a) -> Result<'a, Late | Shut>
+  after_a_failure: fn(Int, Int) -> Result<Result<Int, Late>, Late | Shut>
+  both: fn(Int, Int, fn() -> 'a) -> Result<'a, Shut | Stuck>
+  closed: fn(Int, fn() -> 'a) -> Result<'a, Stuck>
+  covered: fn(Int, Int) -> Int
+  directly: fn(Int, fn(Int) -> 'a) -> Result<'a, Shut>
+  in_both: fn(Int, Int, Int) -> Result<Result<Int, Late>, Shut | Stuck>
+  in_closed: fn(Int, Int) -> Result<Result<Int, Late>, Stuck>
+  in_directly: fn(Int, Int) -> Result<Result<Int, Late>, Shut>
+  in_inferred: fn(Int, Int) -> Result<Result<Int, Late>, Shut>
+  in_opened: fn(Int, Int) -> Result<Result<Int, Late>, Shut>
+  in_safe: fn(Int) -> Result<Int, Late>
+  inferred: fn(Int, fn() -> 'a) -> Result<'a, Shut>
+  late: fn(Int) -> Result<Int, Late>
+  opened: fn(Int, fn() -> 'a) -> Result<'a, Shut>
+  release: fn(Int) -> Result<(), Stuck>
+  safe: fn(fn() -> 'a) -> 'a
+  written_out: fn(Int) -> Result<Int, Late | Shut>
+signatures 486a8483f390
+format same
+artifact v5 4372 2875e3478bcc
+contract b8e52ead8e41
+bindings b046b02b6638 a032ddd6dd88 6481b3c1e17f
+> {"call":"acquire","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"acquire","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Shut"}}} Err(Shut)
+> {"call":"acquire","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"after_a_failure","args":[{"int":"3"},{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"after_a_failure","args":[{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"after_a_failure","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"ok":{"int":"12"}}} Ok(Ok(12))
+> {"call":"covered","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"covered","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1000"} 1000
+> {"call":"covered","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"12"} 12
+> {"call":"in_both","args":[{"int":"3"},{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Stuck"}}} Err(Stuck)
+> {"call":"in_both","args":[{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[],"name":"Shut"}}} Err(Shut)
+> {"call":"in_both","args":[{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"ok":{"int":"3"}}} Ok(Ok(3))
+> {"call":"in_closed","args":[{"int":"3"},{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_closed","args":[{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Stuck"}}} Err(Stuck)
+> {"call":"in_closed","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"ok":{"int":"12"}}} Ok(Ok(12))
+> {"call":"in_directly","args":[{"int":"3"},{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_directly","args":[{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Shut"}}} Err(Shut)
+> {"call":"in_directly","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"ok":{"int":"12"}}} Ok(Ok(12))
+> {"call":"in_inferred","args":[{"int":"3"},{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_inferred","args":[{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Shut"}}} Err(Shut)
+> {"call":"in_inferred","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"ok":{"int":"12"}}} Ok(Ok(12))
+> {"call":"in_opened","args":[{"int":"3"},{"int":"0"}]}
+< {"ok":{"err":{"error":{"fields":[],"name":"Late"}}}} Ok(Err(Late))
+> {"call":"in_opened","args":[{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[],"name":"Shut"}}} Err(Shut)
+> {"call":"in_opened","args":[{"int":"1"},{"int":"12"}]}
+< {"ok":{"ok":{"int":"12"}}} Ok(Ok(12))
+> {"call":"in_safe","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"in_safe","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"in_safe","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"late","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"late","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"late","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"release","args":[{"int":"3"}]}
+< {"ok":"unit"} Ok(())
+> {"call":"release","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Stuck"}}} Err(Stuck)
+> {"call":"release","args":[{"int":"1"}]}
+< {"ok":"unit"} Ok(())
+> {"call":"written_out","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"written_out","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
+> {"call":"written_out","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
 === conformance/cases/failures/generic-task-results.telos
 parse c6c16aaa2321 c8130ee5ea13
 check: verified
@@ -5914,7 +6013,7 @@ check: verified
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
 signatures 84aea2cab65e
 format same
-artifact v5 2520 c554a6ce2c6a
+artifact v5 2525 939749de873d
 contract 5b287f52ed3d
 bindings aa2dcc97c503 628596e522bf f6fbb9110ced
 > {"call":"main","args":[],"grant":["File"]}
