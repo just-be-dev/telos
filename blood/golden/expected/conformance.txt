@@ -5346,6 +5346,54 @@ check: rejected
   f: fn() -> Float
 signatures b9657a2e0d7f
 format same
+=== conformance/extensions/cases/numerics/float-functions.telos
+parse 315ba20dea1d 58526a120027
+check: verified
+  conversions: fn() -> (Float, Float, Float, Float)
+  floors: fn() -> List<Int>
+  passed: fn() -> List<Int>
+  power: fn(Int) -> Float
+  root: fn(Float) -> Float
+  roots: fn() -> (Float, Float, Float)
+signatures c95f69176c29
+format same
+artifact v5 1723 8dec58fd5f31
+contract 5ef43a3996de
+bindings 85b248caf98a 5f673da9f50a 2d4c87e861b4
+> {"call":"conversions","args":[]}
+< {"tuple":[{"float":"3.0"},{"float":"9007199254740992.0"},{"float":"9007199254740996.0"},{"float":"-1.8446744073709552e+19"}]} (3.0, 9007199254740992.0, 9007199254740996.0, -1.8446744073709552e19)
+> {"call":"floors","args":[]}
+< {"list":[{"int":"1"},{"int":"-2"},{"int":"0"},{"int":"9007199254740992"},{"int":"-1000000000000000000000"}]} [1, -2, 0, 9007199254740992, -1000000000000000000000]
+> {"call":"passed","args":[]}
+< {"list":[{"int":"3"},{"int":"9"}]} [3, 9]
+> {"call":"power","args":[{"int":"3"}]}
+< {"float":"8.0"} 8.0
+> {"call":"power","args":[{"int":"0"}]}
+< {"float":"1.0"} 1.0
+> {"call":"power","args":[{"int":"1"}]}
+< {"float":"2.0"} 2.0
+> {"call":"root","args":[{"float":"1.5"}]}
+< {"float":"1.224744871391589"} 1.224744871391589
+> {"call":"root","args":[{"float":"0.0"}]}
+< {"float":"0.0"} 0.0
+> {"call":"root","args":[{"float":"-2.25"}]}
+< {"failed":{"code":"negative-root","kind":"runtime","message":"Float.sqrt needs a number of at least 0, got -2.25","span":[689,690]}}
+> {"call":"roots","args":[]}
+< {"tuple":[{"float":"0.0"},{"float":"1.4142135623730951"},{"float":"0.1"}]} (0.0, 1.4142135623730951, 0.1)
+=== conformance/extensions/cases/numerics/float-sqrt-int.telos
+parse f0989533d474 534ebaabfd7a
+check: rejected
+:3:16: error[type-mismatch]: Argument 1 of operation sqrt: expected Float, found Int
+  main: fn() -> Float
+signatures 89e50003575c
+format same
+=== conformance/extensions/cases/numerics/float-unknown-function.telos
+parse 4d520aeb09e9 e3df512f49c5
+check: rejected
+:3:11: error[unknown-name]: Float has no function sin; it has from, floor and sqrt. std/float has more
+  main: fn() -> Never
+signatures 57cba95cfde2
+format same
 === conformance/extensions/cases/numerics/float.telos
 parse 8504bbaa7044 d42a04ccc6a9
 check: verified

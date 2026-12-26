@@ -1623,6 +1623,9 @@ const $b = {
   str_slice: new Builtin("str_slice", "String.slice", 3),
   str_split: new Builtin("str_split", "String.split", 2),
   str_join: new Builtin("str_join", "String.join", 2),
+  float_from: new Builtin("float_from", "Float.from", 1),
+  float_floor: new Builtin("float_floor", "Float.floor", 1),
+  float_sqrt: new Builtin("float_sqrt", "Float.sqrt", 1),
   iterate_start: new Builtin("iterate_start", "iterate_start", 1),
   iterate_step: new Builtin("iterate_step", "iterate_step", 2),
   reverse_start: new Builtin("reverse_start", "reverse_start", 1),
@@ -1835,6 +1838,18 @@ function builtin(d, f, args, site, capture) {
     case "str_join":
       return $strJoin(a, b, site);
     //#end
+    //#if $b.float_from
+    case "float_from":
+      return $floatFrom(a, site);
+    //#end
+    //#if $b.float_floor
+    case "float_floor":
+      return $floatFloor(a, site);
+    //#end
+    //#if $b.float_sqrt
+    case "float_sqrt":
+      return $floatSqrt(a, site);
+    //#end
     //#if $b.iterate_start
     case "iterate_start":
       return traversalStart(a, site);
@@ -1968,6 +1983,28 @@ function $strJoin(parts, separator, site) {
         site,
       );
   return parts.a.join(separator);
+}
+
+function $floatFrom(a, site) {
+  if (!$isInt(a)) throw trap("type-mismatch", `Float.from expects an Int, got ${show(a)}`, site);
+  const x = Number(a);
+  if (!Number.isFinite(x))
+    throw trap("float-overflow", "Float.from overflowed the Float range", site);
+  return new $Float(x);
+}
+function $floatFloor(a, site) {
+  if (!(a instanceof $Float))
+    throw trap("type-mismatch", `Float.floor expects a Float, got ${show(a)}`, site);
+  // An Int has no -0.
+  const n = Math.floor(a.v) + 0;
+  return Number.isSafeInteger(n) ? n : BigInt(n);
+}
+function $floatSqrt(a, site) {
+  if (!(a instanceof $Float))
+    throw trap("type-mismatch", `Float.sqrt expects a Float, got ${show(a)}`, site);
+  if (a.v < 0)
+    throw trap("negative-root", `Float.sqrt needs a number of at least 0, got ${show(a)}`, site);
+  return new $Float(Math.sqrt(a.v));
 }
 
 function $length(a, site) {
