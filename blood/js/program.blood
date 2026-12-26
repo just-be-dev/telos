@@ -69,6 +69,7 @@ fn own_parts(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Own fails { cor
     }
     for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
     rt.settle_params(mut c.names)
+    rt.settle_spoiled(mut c.names)
     let entries = entries_of(p, o)?
     let list: Vec<str> = []
     for f in entries {
@@ -345,6 +346,7 @@ fn def_ref(m: rt.Machine, mut c: Compiler, d: u64) -> str {
 /// Implementation `d`: its setup, a function for each operation, and its completion clause.
 fn define(m: rt.Machine, mut c: Compiler, d: u64) {
     let used = rt.walk_handler(m, mut c.names, d)
+    rt.settle_spoiled(mut c.names)
     let uses: Vec<u64> = []
     for names in used { for s in names { rt.add_name(mut uses, s) } }
     let name = ident(m.syms[m.defs[d].name])

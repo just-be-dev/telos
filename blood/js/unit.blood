@@ -26,6 +26,8 @@ struct Local {
     lent: bool
     /// May hold an `error` value, so reading it checks.
     may_err: bool
+    /// May hold one that reading it lets pass. An operator fails with it.
+    spoiled: bool
     /// A known word, or `rt.HOLE`.
     known: u64
 }
@@ -265,7 +267,7 @@ fn add_local(mut c: Compiler, move l: Local) {
 }
 
 fn plain(sym: u64, move v: str, may_err: bool) -> Local {
-    Local { sym, var_: move v, mutable: false, boxed: false, placed: false, lent: false, may_err, known: rt.HOLE }
+    Local { sym, var_: move v, mutable: false, boxed: false, placed: false, lent: false, may_err, spoiled: false, known: rt.HOLE }
 }
 
 fn known_local(sym: u64, word: u64) -> Local { Local { known: word, ..plain(sym, "", false) } }
