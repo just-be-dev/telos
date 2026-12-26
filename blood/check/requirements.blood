@@ -365,6 +365,15 @@ pub fn Reqs.equate(mut r: Reqs, a: u64, b: u64) {
     r.flow(b, a)
 }
 
+/// A row that holds what `q` holds, now and later, and can have a layout of its own.
+pub fn Reqs.twin(mut r: Reqs, q: u64, level: u32) -> u64 {
+    let bound = r.slots.at(q).bound.clone()
+    let c = r.fresh(level)
+    r.slots.edit_with(c, move bound) { mut s, move b => s.bound = move b }
+    r.equate(q, c)
+    c
+}
+
 /// Whether names added to `source` can reach `to` (ignoring exclusions and bounds).
 pub fn Reqs.reaches(r: Reqs, source: u64, to: u64) -> bool {
     let seen: Set<u64> = Set.new()

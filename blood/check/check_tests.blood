@@ -18,6 +18,36 @@ test "generalizes and infers error rows" {
     assert verdict("error Odd(n: Int)\nfn id(x) { x }\nfn f(n) { n == 3 ? { Odd(n) } ?? { id(n) * 2 } }\nfn g(n) { f(n)! + 1 }\n") == "f: fn(Int) -> Result<Int, Odd>; g: fn(Int) -> Result<Int, Odd>; id: fn('a) -> 'a; verified"
 }
 
+test "each call within a group has type arguments of its own" {
+    let types = "main: fn() -> Int?; odd: fn(List<'a>, 'a?) -> 'a?; verified"
+    assert verdict("fn even<M>(xs: List<M>, last: M?) -> M? { match xs { [] => last\n [x, ..rest] => odd(rest, Some(x)) } }\nfn odd<M>(xs: List<M>, last: M?) -> M? { match xs { [] => None\n [_, ..rest] => even(rest, last) } }\nfn main() -> Int? { even([1], None) }\n") == "even: fn(List<'a>, 'a?) -> 'a?; $types"
+    // What a body or a call says of them has to hold all the same.
+    let b = "fn b<M>(x: M, y: M) -> M { a(x, y) }\n"
+    assert verdict("fn a<M>(x: M, y: M) -> M { b([x], [y])\n b(x, y) }\n$b").ends_with("verified")
+    assert verdict("fn a<M>(x: M, y: M) -> M { b(x, 1) }\n$b").contains("Argument 2 of b: expected M, found Int")
+    assert verdict("fn a<M>(x: M, y: M) -> M { b(1, 1) }\n$b").contains("a returns: expected M, found Int")
+    assert verdict("fn a<M>(x: M, y: M) -> M { b(x, y)\n 1 }\n$b").contains("a returns: expected M, found Int")
+}
+
+test "a group with type parameters infers its requirements and errors together" {
+    let b = "fn b<M>(x: M, n: Int, f: fn(M) -> M) -> M { Log.Say(\"b\")\n n < 0 ? { f(x) } ?? { a(x, n) } }\n"
+    let log = "effect Log = Say(s: String) -> ()\neffect Tick = Now -> Int\n"
+    let a = "fn a<M>(x: M, n: Int) -> M { let _ = b([n], n - 1, fn(y) { let _ = Tick.Now\n y })\n x }\n"
+    // `a` is checked first, and its callback runs in `b`.
+    assert verdict("$log$a${b}fn main() requires { Log, Tick } { a(1, 2) }\n").ends_with("verified")
+    assert verdict("$log$a${b}fn main() requires Tick { a(1, 2) }\n").contains("main needs Log, which its signature doesn't list")
+    assert verdict("$log$a${b}fn main() requires Log { a(1, 2) }\n").contains("main needs Tick, which its signature doesn't list")
+    let errors = "error Odd\nerror Neg\nfn a<M>(x: M, n: Int) -> Result<M, _> { n < 0 ? { Neg } ?? { b(x, n - 1) } }\n"
+    assert verdict("${errors}fn b<M>(x: M, n: Int) -> Result<M, Odd | Neg> { n == 0 ? { Odd } ?? { a(x, n - 1) } }\n").contains("a: fn('a, Int) -> Result<'a, Neg | Odd>; ")
+    assert verdict("${errors}fn b<M>(x: M, n: Int) -> Result<M, Odd> { n == 0 ? { Odd } ?? { a(x, n - 1) } }\n").contains("b returns: Neg is not in the declared error set Odd")
+}
+
+test "a row variable stands for other rows in each function of a group" {
+    let group = "effect Log = Say(s: String) -> Int\nfn a<M, R>(x: M, n: Int, f: fn(M) -> Int requires R) -> Int requires R { n == 0 ? { f(x) } ?? { b([x], n - 1, fn(y) requires R { f(x) }) } }\nfn b<M, R>(x: M, n: Int, f: fn(M) -> Int requires R) -> Int requires R { a(x, n, f) }\n"
+    assert verdict("${group}fn main() requires Log { a(1, 2, fn(x) { Log.Say(\"s\") + x }) }\n").ends_with("verified")
+    assert verdict("${group}fn main() requires {} { a(1, 2, fn(x) { Log.Say(\"s\") + x }) }\n").contains("main needs Log, which its signature doesn't list")
+}
+
 test "locates a mismatch and keeps the declared type" {
     assert verdict("fn f(r: Range) -> List<Int> {\n    r\n}\n") == "t:1:29: error[type-mismatch]: f returns: expected List<Int>, found Range; f: fn(Range) -> List<Int>; rejected"
 }

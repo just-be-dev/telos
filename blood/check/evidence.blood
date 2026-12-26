@@ -120,6 +120,12 @@ struct GroupCall {
     row: u64
 }
 
+/// A use, with type arguments of its own, of an inferred member of the group.
+struct GroupUse {
+    callee: str
+    span: core.Span
+}
+
 /// Where one request of a routed site finds its evidence.
 @derive(Copy, Eq)
 enum Goal {
@@ -531,6 +537,25 @@ fn Checker.incoming_param(c: Checker, env: SiteEnv, v: u64) -> Option<str> {
         if c.store.prune(d.args[0]) is .Var(w) && w == v { return .Some(d.name.clone()) }
     }
     .None
+}
+
+/// The inferred members of a group pass one layout on unchanged, so what they need can't depend on the type arguments
+/// of a use.
+fn Checker.check_group_uses(mut c: Checker) {
+    for u in std.mem.replace(mut c.group_uses, []) {
+        let .Some(shared) = c.group_alias.lookup(u.callee) else { continue }
+        let own: Set<u64> = Set.new()
+        for f in c.fn_type_params { if f.name == u.callee { for t in f.types { c.store.free_vars(t.ty, mut own) } } }
+        for e in c.inferred_exports.lookup(shared) ?? [] {
+            let vars: Set<u64> = Set.new()
+            for a in e.inst.args { c.store.free_vars(a, mut vars) }
+            if !vars.items_view().any({ v => own.contains(v) }) { continue }
+            c.error(CANONICAL, "${u.callee} and its caller are in one recursion group and the requirements of ${u.callee} are inferred; it needs ${c.fmt_instance(e.inst.name, e.inst.args)}, which depends on the type arguments of this use, and this prototype cannot infer that within the group. Write a requires clause for ${u.callee} (spec §5.6.1)", u.span)
+            // The other members can't name it either.
+            let _ = c.inferred_exports.remove(shared)
+            break
+        }
+    }
 }
 
 /// Route the calls of the group to its inferred members, whose requirements are known only
@@ -1086,6 +1111,13 @@ fn Checker.instantiate_tracked(mut c: Checker, name: str) -> Option<Callee> {
     if c.store.reqs.contract(q).is_none() {
         let tracked = c.group_tracked.lookup(name)
         let parameters = c.decl_param_needs.lookup(name)
+        if c.group_written.contains(name) && name != c.checking {
+            let k = Contract { instances: tracked ?? [], parameters: parameters ?? [], folds: [] }
+            let Instantiated { ty, rows } = c.store.instantiate_member(scheme.ty, mut k)
+            // The copy of a row variable is released with it.
+            for q in c.rigid_rows.clone() { if rows.lookup(q) is .Some(copy) { c.rigid_rows.push(copy) } }
+            return .Some(Callee { ty, instances: k.instances.clone(), parameters: k.parameters.clone() })
+        }
         if tracked.is_none() && parameters.is_none() { return .None }
         return .Some(Callee { ty: c.store.instantiate(scheme), instances: tracked ?? [], parameters: parameters ?? [] })
     }

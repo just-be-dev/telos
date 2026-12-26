@@ -258,7 +258,9 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     }
     c.group_sigs = sigs.clone()
     c.group_requirements(p, group)
+    c.group_generic(p, group, sigs)
     for k in 0..group.len() {
+        c.checking = p.decls[group[k]].name().name.clone()
         match p.decls[group[k]] {
             .Fn(d) => c.check_fn(d, sigs[k])
             .Impl(d) => c.check_impl(d, sigs[k])
@@ -274,6 +276,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
         c.store.require_comparable(d.ty)
     }
     c.decide_sites()
+    c.check_group_uses()
     c.route_group_calls()
     for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) {
         c.export_prerequisites(d, sigs[k])
@@ -289,6 +292,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     for r in std.mem.replace(mut c.rigid_rows, []) { c.store.reqs.release(r) }
     c.store.level = 0
     c.group_tracked = Map.new()
+    c.group_written = Set.new()
     for k in 0..group.len() {
         if p.decls[group[k]] is .Fn(d) { c.export_requirements(d, sigs[k]) }
         if c.keeps_answer(sigs[k]) is .Some(h) { sigs[k] = .Handler(Box.new(h.clone())) }
@@ -334,6 +338,22 @@ fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
             }
         }
     }
+}
+
+/// The generic functions of the group whose parameters and result are written in full: each use by another member takes
+/// type arguments of its own. What they require can still be inferred, since a row holds names and no types.
+fn Checker.group_generic(mut c: Checker, p: ast.Program, group: Vec<u64>, sigs: Vec<Ty>) {
+    c.group_written = Set.new()
+    c.group_uses = []
+    if group.len() < 2 { return }
+    for k in 0..group.len() { if p.decls[group[k]] is .Fn(d) {
+        let name = d.name.name.clone()
+        if d.type_params.is_empty() || c.members.rows.has(name) { continue }
+        let written = Contract { instances: c.group_tracked.lookup(name) ?? [], parameters: c.decl_param_needs.lookup(name) ?? [], folds: [] }
+        let vars: Set<u64> = Set.new()
+        for t in c.store.member_types(sigs[k], written).types { c.store.free_vars(t, mut vars) }
+        if vars.items_view().all({ v => c.store.rigid_of(.Var(v)).is_some() }) { let _ = c.group_written.insert(name) }
+    } }
 }
 
 /// Re-examine, before the group is generalized, the decisions taken while a type or

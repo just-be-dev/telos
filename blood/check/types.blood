@@ -812,8 +812,14 @@ fn Store.copy_insts(mut s: Store, mut insts: Vec<Inst>, level: u32, mut m: Maps)
 
 pub fn Store.instantiate_rows(mut s: Store, scheme: Scheme) -> Instantiated {
     let m = Maps { tmap: Map.new(), rmap: Map.new(), qmap: Map.new() }
-    let level = scheme.level
-    let ty = s.copy_ty(scheme.ty, level, mut m)
+    let ty = s.copy_ty(scheme.ty, scheme.level, mut m)
+    s.copy_needs(scheme.level, mut m)
+    let Maps { tmap, rmap, qmap } = move m
+    Instantiated { ty: move ty, rows: move qmap }
+}
+
+/// Copy what the copied requirement rows say of types.
+fn Store.copy_needs(mut s: Store, level: u32, mut m: Maps) {
     // Rows can refer to callable keys, including a row already copied. The map keeps
     // insertion order, so an index walks it while it grows.
     let at: u64 = 0
@@ -828,18 +834,75 @@ pub fn Store.instantiate_rows(mut s: Store, scheme: Scheme) -> Instantiated {
         }
         if s.reqs.contract(old) is .Some(k) {
             let c = k.clone()
-            for i in 0..c.folds.len() {
-                let family = s.copy_ty(c.folds[i].family, level, mut m)
-                c.folds[i].family = move family
-            }
-            s.copy_insts(mut c.instances, level, mut m)
-            for i in 0..c.parameters.len() { s.copy_insts(mut c.parameters[i].insts, level, mut m) }
-            for i in 0..c.folds.len() { s.copy_insts(mut c.folds[i].reqs, level, mut m) }
+            s.copy_contract(mut c, level, mut m)
             s.reqs.set_contract(copy, c)
         }
     }
+}
+
+fn Store.copy_contract(mut s: Store, mut c: Contract, level: u32, mut m: Maps) {
+    for i in 0..c.folds.len() {
+        let family = s.copy_ty(c.folds[i].family, level, mut m)
+        c.folds[i].family = move family
+    }
+    s.copy_insts(mut c.instances, level, mut m)
+    for i in 0..c.parameters.len() { s.copy_insts(mut c.parameters[i].insts, level, mut m) }
+    for i in 0..c.folds.len() { s.copy_insts(mut c.folds[i].reqs, level, mut m) }
+}
+
+/// The types that a function's type and contract are written with, and every requirement row in them.
+struct MemberTypes {
+    types: Vec<Ty>
+    rows: Vec<u64>
+}
+
+fn Store.member_types(s: Store, ty: Ty, k: Contract) -> MemberTypes {
+    let types: Vec<Ty> = [ty.clone()]
+    for i in k.instances { for a in i.args { types.push(a.clone()) } }
+    for p in k.parameters { for i in p.insts { for a in i.args { types.push(a.clone()) } } }
+    let rows: Vec<u64> = []
+    // What a row lists has types with rows of their own.
+    let at: u64 = 0
+    while at < types.len() {
+        let found: Set<u64> = Set.new()
+        s.callable_rows(types[at], mut found)
+        at += 1
+        for q in found.items_view() {
+            if rows.contains(q) { continue }
+            rows.push(q)
+            for i in s.reqs.layout(q) ?? [] { for a in i.args { types.push(a.clone()) } }
+        }
+    }
+    MemberTypes { types, rows }
+}
+
+/// The type `ty` and contract `k` of a function whose declaration group is still being checked, for one use: with type
+/// parameters of its own. Only those are copied. What the rows hold is still being learned, so every use shares it, and
+/// a requirement row is a new one only so that it can list other instances.
+pub fn Store.instantiate_member(mut s: Store, ty: Ty, mut k: Contract) -> Instantiated {
+    let m = Maps { tmap: Map.new(), rmap: Map.new(), qmap: Map.new() }
+    let MemberTypes { types, rows } = s.member_types(ty, k)
+    let errors: Set<u64> = Set.new()
+    for t in types { s.error_rows(t, mut errors) }
+    for r in errors.items_view() { m.rmap.insert(r, r) }
+    let level = s.level
+    for q in rows { m.qmap.insert(q, s.reqs.twin(q, level)) }
+    let copy = s.copy_ty(ty, 0, mut m)
+    s.copy_needs(0, mut m)
+    s.copy_contract(mut k, 0, mut m)
     let Maps { tmap, rmap, qmap } = move m
-    Instantiated { ty: move ty, rows: move qmap }
+    Instantiated { ty: move copy, rows: move qmap }
+}
+
+/// Every requirement row that `t` mentions.
+fn Store.callable_rows(s: Store, t: Ty, mut out: Set<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Fn(_, _, q) => { let _ = out.insert(q) }
+        .Handler(h) | .Config(h) => { let _ = out.insert(h.view().deps) }
+        _ => {}
+    }
+    for i in parts(p) { s.callable_rows(i, mut out) }
 }
 
 fn Store.copy_error_row(mut s: Store, r: u64, level: u32, mut rmap: Map<u64, u64>) -> u64 {

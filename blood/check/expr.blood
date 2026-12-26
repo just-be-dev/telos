@@ -547,6 +547,7 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
 /// A declared function, implementation or machine as a value or callee.
 fn Checker.global_value(mut c: Checker, name: str, scheme: Scheme, span: core.Span) -> Ty {
     let callee = std.mem.replace(mut c.want_callee_args, false)
+    if c.group_alias.contains(name) && c.group_written.contains(name) && name != c.checking { c.group_uses.push(GroupUse { callee: name.clone(), span }) }
     let .Some(made) = c.instantiate_tracked(name) else { return c.store.instantiate(scheme) }
     if callee {
         c.callee_req_args = .Some(made.instances.clone())
