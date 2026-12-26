@@ -56,7 +56,7 @@ fn close_names(name: str, candidates: Vec<str>) -> Vec<str> {
         let plain = plain_name(c)
         if plain == name || !is_word(plain) || !seen.insert(c.clone()) { continue }
         if plain.len() > name.len() + limit || name.len() > plain.len() + limit { continue }
-        let distance = if lower(plain) == lower(name) { 0 } else { edit_distance(name, plain) }
+        let distance = if std.text.eq_ignore_ascii_case(plain, name) { 0 } else { edit_distance(name, plain) }
         if distance <= limit && distance < std.num.min(name.len(), plain.len()) { found.push(Close { name: c.clone(), distance }) }
     }
     found.sort_by { a, b => if a.distance == b.distance { a.name.cmp(b.name) } else { a.distance.cmp(b.distance) } }
@@ -69,15 +69,4 @@ fn is_word(name: str) -> bool { !name.is_empty() && (name.byte(0) == '_' || name
 /// "did you mean" for the unknown `name` written at `at`.
 pub fn did_you_mean(name: str, candidates: Vec<str>, at: Option<Span>) -> Vec<Help> {
     [Help { message: "did you mean `$c`?", edit: if at is .Some(span) { .Some(Edit { span, text: c.clone() }) } else { .None }, guess: true } for c in close_names(name, candidates)]
-}
-
-fn lower(s: str) -> str {
-    let out: str = ""
-    let i: u64 = 0
-    while i < s.len() {
-        let c = std.text.decode_char(s, i)
-        if s.byte(i) >= 'A' && s.byte(i) <= 'Z' { out.push_byte(s.byte(i) + 32) } else { out.push(s[i..i + c.len]) }
-        i += c.len
-    }
-    out
 }

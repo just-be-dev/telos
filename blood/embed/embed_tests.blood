@@ -2,7 +2,7 @@
 namespace embed
 
 fn program(text: str) -> Program fails { LoadError } {
-    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0], utf16_len: 0 }
+    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0] }
     let v = check.verify(syntax.parse(source) ?? ast.Program { decls: [] })
     if v.report.status != check.Status.Verified { fail LoadError.Artifact("not verified") }
     Program.from_checked(check.compile(v.elaborated(), v.report))?

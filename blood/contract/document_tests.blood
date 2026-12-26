@@ -5,7 +5,7 @@ namespace contract
 fn report(text: str) -> check.CheckReport fails { core.SourceTooLarge, core.Diagnostic } { check.check(syntax.parse(core.Source.new("test.telos", text.clone())?)?) }
 
 /// The origins of a module `main` with one function.
-fn alone(name: str) -> Origins { Origins.linked([Declaration { linked: name.clone(), name: name.clone(), module: "main", role: .Entry, visibility: .Private }], ["main"]) }
+fn alone(name: str) -> Origins { Origins.linked([modules.Declaration { linked: name.clone(), name: name.clone(), owner: "main", role: .Entry, visibility: .Private }], ["main"]) }
 
 test "a contract names its format, its versions and what each entry takes and gives" {
     let made = contract(report("fn add(a: Int, b: Int) -> Int { a + b }\n")?, alone("add"), [])?

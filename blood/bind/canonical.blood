@@ -8,7 +8,7 @@ namespace bindgen
 /// The canonical form of `value`.
 pub fn canonical(value: contract.Json) -> str {
     let out: str = ""
-    write_canonical(mut out, value)
+    value.write_compact(mut out, true)
     out
 }
 
@@ -20,35 +20,6 @@ pub fn fingerprint(document: contract.Json) -> str {
 }
 
 pub fn digest(bytes: [u8]) -> str { "fnv1a64:${std.text.fmt_hex_u64(std.hash.fnv1a(bytes), 16)}" }
-
-fn write_canonical(mut out: str, value: contract.Json) {
-    match value {
-        .Array(items) => {
-            out.push("[")
-            for i in 0..items.len() {
-                if i > 0 { out.push(",") }
-                write_canonical(mut out, items[i])
-            }
-            out.push("]")
-        }
-        .Object(fields) => {
-            let order: Vec<u64> = []
-            for i in 0..fields.len() { order.push(i) }
-            // UTF-8 byte order is code point order.
-            order.sort_by { a, b => std.Ord.cmp(fields[a].key, fields[b].key) }
-            out.push("{")
-            for i in 0..order.len() {
-                if i > 0 { out.push(",") }
-                contract.write_string(mut out, fields[order[i]].key)
-                out.push(":")
-                write_canonical(mut out, fields[order[i]].value)
-            }
-            out.push("}")
-        }
-        // The rest prints on one line anyway.
-        _ => value.write(mut out, 0)
-    }
-}
 
 /// The value of `key` in the object `j`.
 fn lookup(j: contract.Json, key: str) -> Option<view contract.Json> {

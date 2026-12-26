@@ -89,16 +89,39 @@ fn Json.write(j: Json, mut out: str, depth: u64) {
     }
 }
 
+/// The value on one line without spaces. With `sorted` the keys of each object are in the order of their code points.
+pub fn Json.write_compact(j: Json, mut out: str, sorted: bool = false) {
+    match j {
+        .Array(items) => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                items[i].write_compact(mut out, sorted)
+            }
+            out.push("]")
+        }
+        .Object(fields) => {
+            let order: Vec<u64> = [i for i in 0..fields.len()]
+            // UTF-8 byte order is code point order.
+            if sorted { order.sort_by { a, b => fields[a].key.cmp(fields[b].key) } }
+            out.push("{")
+            for i in 0..order.len() {
+                if i > 0 { out.push(",") }
+                write_string(mut out, fields[order[i]].key)
+                out.push(":")
+                fields[order[i]].value.write_compact(mut out, sorted)
+            }
+            out.push("}")
+        }
+        // The rest prints on one line anyway.
+        _ => j.write(mut out, 0)
+    }
+}
+
 /// The value on one line, if it is at most `INLINE` characters.
 fn Json.inline(j: Json) -> Option<str> {
     let out: str = ""
     if j.write_inline(mut out) { .Some(out) } else { .None }
-}
-
-fn char_count(s: str) -> u64 {
-    let n: u64 = 0
-    for i in 0..s.len() { if s.byte(i) & 0xC0 != 0x80 { n += 1 } }
-    n
 }
 
 /// Whether what is written so far fits.
@@ -124,7 +147,7 @@ fn Json.write_inline(j: Json, mut out: str) -> bool {
         }
         _ => j.write(mut out, 0)
     }
-    out.len() <= INLINE || char_count(out) <= INLINE
+    out.len() <= INLINE || std.text.char_count(out) <= INLINE
 }
 
 fn hex(n: u32) -> str {

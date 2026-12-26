@@ -22,18 +22,4 @@ pub fn outline_name(d: ast.Decl, source: core.Source) -> str {
 }
 
 /// `text` with each run of whitespace as one space.
-fn collapsed(text: str) -> str {
-    let out: str = ""
-    let gap = false
-    let i: u64 = 0
-    while i < text.len() {
-        let c = std.text.decode_char(text, i)
-        i += c.len
-        if std.text.is_whitespace(c.c) { gap = !out.is_empty() } else {
-            if gap { out.push(" ") }
-            gap = false
-            std.text.push_char(mut out, c.c)
-        }
-    }
-    out
-}
+fn collapsed(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
