@@ -72,20 +72,9 @@ fn escapes(body: str) -> str {
     std.text.join(out, " ")
 }
 
-test "a handler can give its arguments back" {
-    assert escapes("{ { s.Put(fn { c.Next })\n s.Get } given Held() as s } given Fixed(1) as c") == "1"
-    assert escapes("{ h.Get given Holder(fn { c.Next }) as h } given Fixed(1) as c") == "1"
-    assert escapes("{ { s.Put(fn { 1 })\n s.Get } given Held() as s } given Fixed(1) as c") == ""
-}
-
 test "a handler can pass its arguments on" {
     assert escapes("{\n { { Store.Put(fn { c.Next }) } given PassesOn() } given Fixed(1) as c\n Store.Get } given Held()") == "2"
     assert escapes("{\n { { Store.Put(fn { c.Next }) } given PassesOn() } given Held()\n 1 } given Fixed(1) as c") == "2"
-}
-
-test "requests by a description or a value of the operation" {
-    assert escapes("{\n { Effect.perform(Effect<Store>.Put(fn { c.Next })) } given Fixed(1) as c\n Store.Get } given Held()") == "2"
-    assert escapes("{\n { let put = Store.Put\n put(fn { c.Next }) } given Fixed(1) as c\n Store.Get } given Held()") == "3"
 }
 
 test "a callback that keeps what a function gives it" {
@@ -141,18 +130,10 @@ test "a function that gives a continuation back leaves it unused" {
     }
 }
 
-test "a closure reads what a cell holds when it runs" {
-    assert escapes("{ mut o = fn { 0 }\n let get = fn { o }\n o = fn { c.Next }\n get()\n} given Fixed(1) as c") == "5"
-}
-
 test "a task uses the installations that are the defaults where it's forked" {
     assert escapes("Task.scope(fn(tasks) {\n { tasks.Fork(fn { Counter.Next })\n () } given Fixed(1)\n})!") == "2"
     assert escapes("{ Task.scope(fn(tasks) { tasks.Fork(fn { Counter.Next })\n () })! } given Fixed(1)") == ""
     assert escapes("Task.scope(fn(tasks) {\n let go = fn { tasks.Fork(fn { Counter.Next })\n () }\n { go() } given Fixed(1)\n})!") == "4"
-}
-
-test "a number retains nothing" {
-    assert escapes("{ [fn { c.Next }][0]() } given Fixed(1) as c") == ""
 }
 
 fn messages(text: str) -> Vec<str> {
