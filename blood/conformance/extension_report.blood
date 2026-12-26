@@ -1,5 +1,4 @@
-/// What a run of the extension corpus came to, as text and as JSON (port of the extension report in
-/// conformance/src/cli.rs).
+/// What a run of the extension corpus came to, as text and as JSON.
 namespace conformance
 
 pub const REPORT_FORMAT: str = "telos-conformance-extensions-report/1"
@@ -90,8 +89,7 @@ fn CaseReport.state(r: CaseReport) -> HostState {
     if pending { .Pending } else { .Pass }
 }
 
-/// `--json`: the states of the cases, pending programs and host scenarios as one document, laid out
-/// as `serde_json` does.
+/// `--json`: the states of the cases, pending programs and host scenarios as one document.
 pub fn ExtensionRun.json(r: ExtensionRun, policy: Policy) -> str fails { std.json.Bad } {
     let cases: Vec<CaseState> = [CaseState { id: c.id.clone(), feature: r.x.feature_of(c.id) ?? "", state: c.state() } for c in r.reports]
     let programs: Vec<ProgramState> = [ProgramState { feature: p.0.clone(), program: p.1.clone(), host_checked: check_for(p.1.id).is_some(), state: program_state(p.1.id, r.checks) } for p in r.selection.pending]

@@ -1,4 +1,4 @@
-/// Comparing expected and observed fixture data (port of conformance/src/compare.rs).
+/// Comparing expected and observed fixture data.
 ///
 /// Normative parts (kinds, locations, values, requests, outcomes, signatures, and the code,
 /// severity and location of diagnostics) must match exactly. Informative parts (`message`,
@@ -78,7 +78,7 @@ fn differences(path: str, expected: std.json.Value, observed: std.json.Value) ->
 /// The JSON text of fixture data, for messages. Keys are sorted.
 pub fn show<T: ToJson>(x: T) -> str { sorted(ToJson.to_json(x)).encode() }
 
-/// `v` with the keys of every object in order, as `serde_json::Value` keeps them.
+/// `v` with the keys of every object in order.
 pub fn sorted(v: std.json.Value) -> std.json.Value {
     match v {
         .List { items } => {

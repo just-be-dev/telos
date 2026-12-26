@@ -1,4 +1,4 @@
-/// The extension report (from the tests of conformance/tests/cli.rs), on a run put together by hand.
+/// The extension report, on a run put together by hand.
 namespace conformance
 
 fn program(id: str) -> PendingProgram { PendingProgram { id: id.clone(), gap: "a \"gap\"" } }
@@ -63,7 +63,7 @@ test "a run fails for its cases first, and strictly for what is pending" {
     assert last_line(waits, .Strict) == strict
 }
 
-test "the report as json is laid out as serde_json does" {
+test "the report as json is one indented document" {
     let r = report_run(.Pass, [])
     let _ = r.selection.pending.pop()?
     r.reports[0].id = "b/\u{1}é\u{7f}"

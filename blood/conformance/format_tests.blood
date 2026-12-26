@@ -53,7 +53,7 @@ test "range values are two decimal bounds" {
 /// Why `text` is refused as a value.
 fn refusal(text: str) -> str { if (try decode<Value>(text)) is .Err(e) { e.message() } else { "accepted" } }
 
-test "text is escaped as serde_json escapes it" {
+test "text is escaped the shortest way" {
     let v: Value = decode(r#"{"string":"\u00e9\ud83d\ude00\u0001\u007f\b\f\n\r\t\/\\\""}"#)?
     assert v == .String("é😀\u{1}\u{7f}\u{8}\u{c}\n\r\t/\\\"")
     assert json_of(v).encode() == "{\"string\":\"é😀\\u0001\u{7f}\\b\\f\\n\\r\\t/\\\\\\\"\"}"
@@ -62,7 +62,6 @@ test "text is escaped as serde_json escapes it" {
 test "a file that is not JSON is refused with a position" {
     assert refusal("{\"string\": \n x}").starts_with("not JSON: ")
     assert refusal("{\"string\": \n x}").contains("2:2")
-    // serde_json refuses these two as well.
     assert refusal(r#"{"string":"\ud800"}"#).starts_with("not JSON: ")
     assert refusal("${"[".repeat(128)}${"]".repeat(128)}").starts_with("not JSON: ")
     assert refusal("${"[".repeat(127)}${"]".repeat(127)}").starts_with("$: expected")
@@ -75,7 +74,6 @@ test "a refusal names the place" {
 }
 
 test "a struct is an object and a plain variant is text" {
-    // serde also takes a struct as an array and a plain variant as an object: see blood/differences/conformance.md.
     assert refusal(r#"{"range":["1","2"]}"#) == "$.range: expected an object, found an array"
     assert refusal(r#"{"unit":null}"#).starts_with("$: expected \"unit\" or")
     assert (try decode<Loc>("[1,2]")).ok().is_none()

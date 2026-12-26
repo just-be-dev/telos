@@ -1,8 +1,7 @@
-/// Judging cases (from conformance/tests/{runner,runtime,check,syntax}.rs). Rust runs them against an oracle that answers
-/// from the case itself; here a shipped case that passes is edited and run for real.
+/// Judging cases: a shipped case that passes is edited and run for real.
 namespace conformance
 
-/// The case `id` without its report, whose types Rust and the prototype write differently.
+/// The case `id` without its report, so that its items are its load, signatures and runs.
 fn unchecked(id: str) -> LoadedCase needs { std.sys.Fs } fails { CorpusError } {
     let c = shipped(id)?
     c.case.check = .None

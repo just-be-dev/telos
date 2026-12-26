@@ -1,4 +1,3 @@
-/// Port of the tests of conformance/tests/host.rs that run programs on `JournalHost`.
 namespace conformance
 
 /// The reports of `programs` on the host in scope, by key.
@@ -120,7 +119,7 @@ test "scenarios reject edited programs" {
         ("cleanup/release-failure", "secondary-cause", "fn(_) { Second }", "fn(_) { () }")
         // Recursion that ends.
         ("control/recursion-limit", "limit-outcome", "deep(1000000000)\n}\n\nfn guarded", "deep(10)\n}\n\nfn guarded")
-        // An error whose name only begins with `First`, which the Rust takes for it (differences/conformance-durable.md).
+        // An error whose name only begins with `First`.
         ("cleanup/release-failure", "secondary-cause", "error Second\n\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Second }, fn(_) { First }", "error FirstOfAll\nerror Second\n\nfn main() requires Log {\n    bracket(fn { Log.Ev(\"acq\") }, fn(_) { Second }, fn(_) { FirstOfAll }")
     ]
     provide { std.sys.Host, JournalHost } {

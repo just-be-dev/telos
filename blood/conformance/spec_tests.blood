@@ -1,5 +1,4 @@
-/// Port of conformance/tests/spec.rs, without the tests that run cases: the overrides validate,
-/// cannot be bent to mask a discrepancy, and change only what they declare.
+/// The overrides validate, cannot be bent to mask a discrepancy, and change only what they declare.
 namespace conformance
 
 struct Inputs { core_cases: Vec<LoadedCase>, splits: Vec<LoadedCase>, o: Overrides }
@@ -243,7 +242,6 @@ test "a split only blanks lines and together they cover the original" {
 }
 
 test "an override cannot pass by leaving out what its basis is about" {
-    // Rust's validation accepts each of these.
     provide { std.sys.Host } {
         // Static ownership that only fails the load, anywhere: of a core case, of a split.
         let i = inputs()?

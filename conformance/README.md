@@ -95,14 +95,9 @@ see [`spec/README.md`](spec/README.md).
 
 ### Authoring a case
 
-Write the `.telos` file and a draft JSON holding only the inputs: `title`,
-`source`, `tier`, optional `spec`/`quirk`/`note`, `check: true` to record a
-checker report, `signatures: ["entry", ...]` to record entry contracts, and
-`runs` without `expect`. For `start` runs, list host answers in `script` as
-`{ "resume": <value> }`, `{ "cancel": true }` or
-`{ "reuse": "resume" | "cancel", "answer"?: <value> }`. Then write each
-`request` and `expect` from the spec. The runner shows the implementation under test, so do
-not copy its output into a case without checking it against the spec. Run
+Write the `.telos` file and its JSON by hand, in the format below. Take each `load`,
+`check`, `request` and `expect` from the spec. The runner shows the implementation under
+test, so do not copy its output into a case without checking it against the spec. Run
 `mise run conformance:format <id>` to check the format.
 
 ## Format (`telos-conformance/1`)
@@ -136,8 +131,8 @@ inherits the case's.
 A case with `modules` is a static module graph: the runner is the host
 (§11.5) and resolves an import to exactly the files the case lists, or to
 the built-in `std/...` modules; nothing else is read while linking, and an
-unlisted path is an unresolved module. A path is `/`-separated lowercase
-identifiers and never `main` (the entry's name). The graph is linked before
+unlisted path is an unresolved module. A path is any text but `main` (the entry's
+name). The graph is linked before
 checking and runs in one span space with the entry first, so locations in
 `load`, `check` and run failures are entry locations; a diagnostic in
 another module has `loc: null`. `"modules": {}` links the entry alone (built-in
@@ -228,5 +223,4 @@ behavior; a conforming implementation may differ as their `quirk` says, but not 
   `extensions/` (see `extensions/README.md`).
 - Machine groups (`test/machine-groups.test.js`) and the checkers example
   are not captured yet.
-- The `variant` and `opaque` value forms are defined but no case returns
-  one yet. `float`, `list` and `range` are used by extension cases only.
+- `float`, `list`, `range`, `variant` and `opaque` values are used by extension cases only.
