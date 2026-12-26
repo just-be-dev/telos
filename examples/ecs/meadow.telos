@@ -1,0 +1,364 @@
+// Fireworks over a dry meadow. Sparks set the grass on fire, the fire spreads and throws embers into the wind, and rain
+// puts it out. The page around it only draws dots and says where someone clicked.
+//
+// Nothing here is a kind of thing with methods. A rocket, a spark, an ember and a raindrop are entities with other
+// components, so one `drift` moves them all, and grass burns because it has `Burning`, for as long as it has it.
+
+import ecs {Entities, Entity, Kind, Reads, Writes, component, each, each2, update, update2, world}
+
+// --- components ----------------------------------------------------------------------------------------------------------
+//
+// Lengths are in 256ths of a pixel, and times in frames.
+
+type Position = Position(x: Int, y: Int)
+
+type Velocity = Velocity(dx: Int, dy: Int)
+
+// Pulled down, or up if it's hot air.
+type Falls = Falls(Int)
+
+// Light enough for the wind, by how many 256ths of the difference it takes on in a frame.
+type Light = Light(Int)
+
+// Gone after `left` frames of `of`.
+type Fading = Fading(left: Int, of: Int)
+
+// Which of the host's pictures it is, and how bright from 0 to 15.
+type Look = Look(picture: Int, bright: Int)
+
+// A rocket that bursts in this color.
+type Fuse = Fuse(left: Int, color: Int)
+
+// What happens to the grass where it lands.
+type Lands = Ignites | Douses
+
+// Grass, by its place from the left.
+type Grass = Grass(Int)
+
+type Burning = Burning(left: Int)
+
+type Burnt = Burnt(left: Int)
+
+// --- what isn't an entity --------------------------------------------------------------------------------------------------
+
+pub type Input = { clicks: List<(Int, Int)>, rain: Bool }
+
+// The host: it draws the dots it's shown, waits for the next frame and says what happened.
+pub effect Stage =
+    | Show(dots: List<Int>) -> Input
+
+effect Random =
+    | Below(limit: Int) -> Int
+
+impl Seeded(seed: Int) for Random {
+    mut state = seed
+    Below(limit) => {
+        state = state * 48271 % 2147483647
+        state % limit
+    }
+}
+
+effect Weather =
+    | Wind -> Int
+    | Turn -> ()
+
+impl Breeze for Weather {
+    mut wind = 60
+    mut aim = 60
+    Wind => wind
+    Turn => {
+        Random.Below(120) == 0 ? {
+            aim = Random.Below(400) - 200
+        }
+        wind += (aim - wind) / 32
+    }
+}
+
+// The grass from left to right, so that whatever lands finds it without looking at all of it.
+effect Meadow =
+    | At(place: Int) -> Entity?
+
+impl Rooted(grass: List<Entity>) for Meadow {
+    At(place) => place < 0 ? None ?? List.get(grass, place)
+}
+
+fn width() -> Int {
+    640 * 256
+}
+
+fn ground() -> Int {
+    338 * 256
+}
+
+fn apart() -> Int {
+    4 * 256
+}
+
+// --- systems -------------------------------------------------------------------------------------------------------------
+
+fn blow() {
+    let wind = Weather.Wind
+    update2(fn(Velocity(dx, dy), Light(share)) {
+        Velocity(dx + (wind - dx) * share / 256, dy - dy * share / 256)
+    })
+}
+
+fn fall() {
+    update2(fn(Velocity(dx, dy), Falls(pull)) {
+        Velocity(dx, dy + pull)
+    })
+}
+
+fn drift() {
+    update2(fn(Position(x, y), Velocity(dx, dy)) {
+        Position(x + dx, y + dy)
+    })
+}
+
+fn fade() {
+    update(fn(Fading(left, of)) { Fading(left - 1, of) })
+    update2(fn(Look(picture, _), Fading(left, of)) { Look(picture, left * 15 / of) })
+    each(fn(entity, Fading(left, _)) {
+        left <= 0 ? {
+            Entities.Despawn(entity)
+        }
+    })
+}
+
+fn burst() {
+    update(fn(Fuse(left, color)) { Fuse(left - 1, color) })
+    each2(fn(rocket, Fuse(left, color), Position(x, y)) {
+        left <= 0 ? {
+            Entities.Despawn(rocket)
+            // Each spark flies off a golden angle further around than the one before.
+            mut dx = 900 + Random.Below(400)
+            mut dy = 0
+            for n in 1..90 {
+                let turned = (dx * -755 - dy * 692) / 1024
+                dy = (dx * 692 - dy * 755) / 1024
+                dx = turned
+                let far = 40 + Random.Below(216)
+                spark(x, y, dx * far / 256, dy * far / 256, color)
+            }
+        }
+    })
+}
+
+fn land() {
+    each2(fn(entity, lands: Lands, Position(x, y)) {
+        y >= ground() ? {
+            Entities.Despawn(entity)
+            match Meadow.At(x / apart()) {
+                Some(grass) => match lands {
+                    Ignites => ignite(grass)
+                    Douses => Writes<Burning>.Remove(grass)
+                }
+                None => ()
+            }
+        }
+    })
+}
+
+fn burn() {
+    update(fn(Burning(left)) { Burning(left - 1) })
+    each2(fn(grass, Burning(left), Grass(place)) {
+        Random.Below(20) == 0 ? {
+            ember(place)
+        }
+        Random.Below(90) == 0 ? {
+            let wind = Weather.Wind
+            let next = Random.Below(400) < 200 + wind ? place + 1 ?? place - 1
+            match Meadow.At(next) {
+                Some(other) => ignite(other)
+                None => ()
+            }
+        }
+        left <= 0 ? {
+            Writes<Burning>.Remove(grass)
+            Writes.Set(grass, Burnt(500 + Random.Below(300)))
+        }
+    })
+}
+
+fn grow() {
+    update(fn(Burnt(left)) { Burnt(left - 1) })
+    each(fn(grass, Burnt(left)) {
+        left <= 0 ? {
+            Writes<Burnt>.Remove(grass)
+        }
+    })
+}
+
+fn rain() {
+    for _ in 1..6 {
+        let drop = Entities.Spawn
+        Writes.Set(drop, Position(Random.Below(width()), 0))
+        Writes.Set(drop, Velocity(Weather.Wind, 1500 + Random.Below(500)))
+        Writes.Set(drop, Look(8, 12))
+        Writes.Set(drop, Douses)
+    }
+}
+
+// Every system runs in this order, so the same clicks and the same seed give the same evening.
+fn frame() {
+    Weather.Turn
+    burst()
+    blow()
+    fall()
+    drift()
+    land()
+    burn()
+    grow()
+    fade()
+}
+
+// --- what they make ------------------------------------------------------------------------------------------------------
+
+// Set off from the ground, to burst about where someone clicked.
+fn rocket(x: Int, y: Int) {
+    let height = ground() - y
+    let rocket = Entities.Spawn
+    // With a pull of 12 it needs `speed / 12` frames up there, and is `speed * speed / 24` high.
+    mut speed = 500
+    while speed * speed / 24 < height {
+        speed += 20
+    }
+    Writes.Set(rocket, Position(x, ground()))
+    Writes.Set(rocket, Velocity(Random.Below(80) - 40, -speed))
+    Writes.Set(rocket, Falls(12))
+    Writes.Set(rocket, Look(0, 15))
+    Writes.Set(rocket, Fuse(speed / 12, 1 + Random.Below(5)))
+}
+
+fn spark(x: Int, y: Int, dx: Int, dy: Int, color: Int) {
+    let spark = Entities.Spawn
+    let left = 70 + Random.Below(90)
+    Writes.Set(spark, Position(x, y))
+    Writes.Set(spark, Velocity(dx, dy))
+    Writes.Set(spark, Falls(6))
+    Writes.Set(spark, Light(6))
+    Writes.Set(spark, Fading(left, left))
+    Writes.Set(spark, Look(color, 15))
+    Writes.Set(spark, Ignites)
+}
+
+fn ember(place: Int) {
+    let ember = Entities.Spawn
+    let left = 60 + Random.Below(120)
+    Writes.Set(ember, Position(place * apart() + Random.Below(apart()), ground() - Random.Below(2000)))
+    Writes.Set(ember, Velocity(Random.Below(120) - 60, -200 - Random.Below(200)))
+    Writes.Set(ember, Falls(-3))
+    Writes.Set(ember, Light(8))
+    Writes.Set(ember, Fading(left, left))
+    Writes.Set(ember, Look(6, 15))
+}
+
+fn ignite(grass: Entity) {
+    match (Reads<Burning>.Get(grass), Reads<Burnt>.Get(grass)) {
+        (None, None) => Writes.Set(grass, Burning(120 + Random.Below(120)))
+        _ => ()
+    }
+}
+
+// --- drawing ---------------------------------------------------------------------------------------------------------------
+
+// A dot is one number for the host: `((picture * 16 + bright) * 1024 + x) * 1024 + y`, in pixels.
+fn dot(picture: Int, bright: Int, x: Int, y: Int) -> Int {
+    ((picture * 16 + bright) * 1024 + x / 256) * 1024 + y / 256
+}
+
+fn dots() {
+    mut dots = []
+    each2(fn(_, Position(x, y), Look(picture, bright)) {
+        x >= 0 && x < width() && y >= 0 ? {
+            dots = [..dots, dot(picture, bright, x, y)]
+        }
+    })
+    // A flame or ashes on top of the grass that has them.
+    each2(fn(_, Position(x, y), Burnt(_)) {
+        dots = [..dots, dot(13, 15, x, y)]
+    })
+    each2(fn(_, Position(x, y), Burning(left)) {
+        dots = [..dots, dot(9, left > 60 ? 3 + left % 3 ?? 1 + left / 20, x, y - (3 + left % 7) * 256)]
+    })
+    dots
+}
+
+// --- the evening -----------------------------------------------------------------------------------------------------------
+
+fn sow() -> List<Entity> {
+    mut grass = []
+    for place in 0..width() / apart() - 1 {
+        let blade = Entities.Spawn
+        Writes.Set(blade, Position(place * apart(), ground()))
+        Writes.Set(blade, Look(10 + Random.Below(3), 15))
+        Writes.Set(blade, Grass(place))
+        grass = [..grass, blade]
+    }
+    grass
+}
+
+fn play(frames: Int) {
+    let grass = sow()
+    {
+        mut input = Stage.Show(dots())
+        mut left = frames
+        while left != 0 {
+            left -= 1
+            for (x, y) in input.clicks {
+                rocket(x * 256, y * 256)
+            }
+            input.rain ? {
+                rain()
+            }
+            frame()
+            input = Stage.Show(dots())
+        }
+    } given Rooted(grass)
+}
+
+fn main() requires Stage {
+    evening(-1)
+}
+
+// Keeps each component that the systems name. Leave one out, and the checker says which. Fewer than no frames never end.
+pub fn evening(frames: Int) requires Stage {
+    let position: Kind<Position> = Kind
+    let velocity: Kind<Velocity> = Kind
+    let falls: Kind<Falls> = Kind
+    let light: Kind<Light> = Kind
+    let fading: Kind<Fading> = Kind
+    let look: Kind<Look> = Kind
+    let fuse: Kind<Fuse> = Kind
+    let lands: Kind<Lands> = Kind
+    let grass: Kind<Grass> = Kind
+    let burning: Kind<Burning> = Kind
+    let burnt: Kind<Burnt> = Kind
+    {
+        world {
+            component(position) {
+                component(velocity) {
+                    component(falls) {
+                        component(light) {
+                            component(fading) {
+                                component(look) {
+                                    component(fuse) {
+                                        component(lands) {
+                                            component(grass) {
+                                                component(burning) {
+                                                    component(burnt) {
+                                                        play(frames)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } given { Breeze, Seeded(20261226) }
+}
