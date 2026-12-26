@@ -11,7 +11,7 @@ import { EXAMPLES } from "./examples.ts";
 import { answerPrompt } from "./hint.ts";
 import {
   Interpreter,
-  type Step as InterpreterStep,
+  Step as WorkerStep,
   StepTimedOut,
   WorkerCrashed,
   browserLayer,
@@ -50,10 +50,7 @@ type Def = typeof DefinitionSchema.Type;
 // --- schemas -----------------------------------------------------------------
 
 const Step = Schema.Union([
-  Schema.TaggedStruct("Submit", { input: Schema.String }),
-  Schema.TaggedStruct("Answer", { text: Schema.String }),
-  Schema.TaggedStruct("Choose", { index: Schema.Finite }),
-  Schema.TaggedStruct("Cancel", {}),
+  Schema.TaggedStruct("Send", { request: WorkerStep }),
   Schema.TaggedStruct("Abort", { message: Schema.String }),
   Schema.TaggedStruct("Reset", {}),
 ]);
@@ -104,19 +101,8 @@ export class RunStep extends Command.Service<RunStep>()("repl/RunStep", {
               .pipe(Effect.as(Message.FailedStep({ id, kind: "runtime", message: step.message })));
           case "Reset":
             return interpreter.restart([]).pipe(Effect.as(Message.CompletedReset()));
-          case "Submit":
-          case "Answer":
-          case "Choose":
-          case "Cancel": {
-            const request: InterpreterStep =
-              step._tag === "Submit"
-                ? { type: "submit", input: step.input }
-                : step._tag === "Answer"
-                  ? { type: "answer", text: step.text }
-                  : step._tag === "Choose"
-                    ? { type: "choose", index: step.index }
-                    : { type: "cancel" };
-            return interpreter.step(request, timeoutMs).pipe(
+          case "Send":
+            return interpreter.step(step.request, timeoutMs).pipe(
               Effect.map((reply) => Message.CompletedStep({ id, reply })),
               Effect.catchTags({
                 "Repl.StepTimedOut": (error: StepTimedOut) =>
@@ -133,12 +119,14 @@ export class RunStep extends Command.Service<RunStep>()("repl/RunStep", {
                   ),
               }),
             );
-          }
         }
       };
     }),
   );
 }
+
+const stepFor = (model: Model, id: number, step: typeof Step.Type) =>
+  RunStep.make({ id, step, timeoutMs: model.timeoutMs });
 
 const AnswerInput = Html.ref("AnswerInput", "input");
 
@@ -258,7 +246,7 @@ const EntryView = (h: Html.H<typeof Message.Type>, model: Model, entry: Entry) =
     .children(
       h.div.class("in").children(
         h.span.class("prompt").attr("aria-hidden", "true").children("›"),
-        h.pre.class("code-in").children(...highlighted(h, entry.input)),
+        h.pre.children(...highlighted(h, entry.input)),
         h.button
           .class("reuse")
           .attr("type", "button")
@@ -349,10 +337,9 @@ const PageNoDeps = Def.make({
       const { model } = $;
       if (model.current !== null || model.text.trim() === "") return $.model;
       return $.evolve(started(model)).run(
-        RunStep.make({
-          id: model.nextId,
-          step: { _tag: "Submit", input: model.text },
-          timeoutMs: model.timeoutMs,
+        stepFor(model, model.nextId, {
+          _tag: "Send",
+          request: { type: "submit", input: model.text },
         }),
       );
     },
@@ -360,13 +347,9 @@ const PageNoDeps = Def.make({
       $.model.current === null
         ? $.model
         : $.run(
-            RunStep.make({
-              id: $.model.current,
-              step: {
-                _tag: "Abort",
-                message: "Stopped. The interpreter was restarted; definitions are kept.",
-              },
-              timeoutMs: $.model.timeoutMs,
+            stepFor($.model, $.model.current, {
+              _tag: "Abort",
+              message: "Stopped. The interpreter was restarted; definitions are kept.",
             }),
           ),
     RequestedHistory: ($, { delta }) => {
@@ -400,9 +383,7 @@ const PageNoDeps = Def.make({
           },
         ],
       );
-      return $.evolve({ ...next, nextId: next.nextId + 1 }).run(
-        RunStep.make({ id: 0, step: { _tag: "Reset" }, timeoutMs: m.timeoutMs }),
-      );
+      return $.evolve({ ...next, nextId: next.nextId + 1 }).run(stepFor(m, 0, { _tag: "Reset" }));
     },
     ClickedClear: ($) => $.evolve(cleared($.model)),
     ChangedTimeout: ($, { value }) => $.evolve({ timeoutMs: Number(value) }),
@@ -429,10 +410,9 @@ const PageNoDeps = Def.make({
       const asked = asking($.model);
       if (asked === undefined) return $.model;
       return $.evolve(replied($.model, asked)).run(
-        RunStep.make({
-          id: asked.id,
-          step: { _tag: "Answer", text: asked.out.answer },
-          timeoutMs: $.model.timeoutMs,
+        stepFor($.model, asked.id, {
+          _tag: "Send",
+          request: { type: "answer", text: asked.out.answer },
         }),
       );
     },
@@ -440,22 +420,14 @@ const PageNoDeps = Def.make({
       const asked = asking($.model);
       if (asked === undefined) return $.model;
       return $.evolve(replied($.model, asked)).run(
-        RunStep.make({
-          id: asked.id,
-          step: { _tag: "Choose", index },
-          timeoutMs: $.model.timeoutMs,
-        }),
+        stepFor($.model, asked.id, { _tag: "Send", request: { type: "choose", index } }),
       );
     },
     ClickedCancelAsk: ($) => {
       const asked = asking($.model);
       if (asked === undefined) return $.model;
       return $.evolve(replied($.model, asked)).run(
-        RunStep.make({
-          id: asked.id,
-          step: { _tag: "Cancel" },
-          timeoutMs: $.model.timeoutMs,
-        }),
+        stepFor($.model, asked.id, { _tag: "Send", request: { type: "cancel" } }),
       );
     },
     CompletedStep: ($, { id, reply }) => {
@@ -539,10 +511,7 @@ const PageNoDeps = Def.make({
                   h.button
                     .attr("type", "button")
                     .on("click", Message.ClickedExample({ id: ex.id }))
-                    .children(
-                      h.span.class("t").children(ex.title),
-                      h.span.class("b").children(ex.blurb),
-                    ),
+                    .children(h.span.children(ex.title), h.span.class("b").children(ex.blurb)),
                 ),
               ),
             ),

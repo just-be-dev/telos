@@ -53,7 +53,12 @@ import {
   type Drawing,
   type Segment,
 } from "./drawing.ts";
-import type { AnswerHint } from "./hint.ts";
+import type {
+  DefinitionSchema,
+  OutcomeSchema,
+  ReplErrorSchema,
+  RequestViewSchema,
+} from "./schema.ts";
 
 export const ENTRY = "__it";
 
@@ -80,66 +85,10 @@ const PREFIX = `fn ${ENTRY}() { `;
 /** The name of a definition, or of an import, that takes `ENTRY`. */
 const TAKEN = new RegExp(`\\b${ENTRY}\\b`);
 
-export interface Definition {
-  readonly name: string;
-  readonly kind: "effect" | "error" | "errorset" | "impl" | "machine" | "fn" | "type" | "import";
-  readonly source: string;
-  /**
-   * Other names it declares: the errors of a grouped error set (`error G { A B }`,
-   * spec §8.5). A later definition of one of them does not replace the group.
-   */
-  readonly declares?: ReadonlyArray<string>;
-}
-
-export interface ReplError {
-  /** "check" is a static rejection by the checker; "internal" a runtime fault. */
-  readonly kind: "syntax" | "check" | "runtime" | "host" | "internal";
-  readonly message: string;
-  /** Position inside the submitted input (1-based), when known. */
-  readonly line?: number;
-  readonly col?: number;
-  /** Set when the position is inside an earlier definition rather than the input. */
-  readonly inDefinition?: string;
-  readonly hint?: string;
-  /** The error with its source, when it has a place in it. */
-  readonly drawing?: Drawing;
-}
-
-/**
- * A host request as the REPL shows it. `task`: the path of the task that made it
- * (`"0"` is the input's own task, `"0.1"` the second task it forked; §9.3).
- */
-export interface RequestView {
-  readonly task: string;
-  readonly effect: string;
-  readonly op: string;
-  readonly args: ReadonlyArray<string>;
-}
-
-export type Outcome =
-  | { readonly type: "empty" }
-  | { readonly type: "defined"; readonly names: ReadonlyArray<string> }
-  | {
-      readonly type: "value";
-      readonly text: string;
-      /** Requests the runtime withdrew on the way (a cancelled task, a lost `Wait` alternative). */
-      readonly withdrawn?: ReadonlyArray<RequestView>;
-    }
-  | {
-      readonly type: "request";
-      readonly effect: string;
-      readonly op: string;
-      readonly args: ReadonlyArray<string>;
-      /** The requesting task, when the input forked tasks (not the input's own task "0"). */
-      readonly task?: string;
-      /** The other requests waiting at the same time, any of which may be answered instead. */
-      readonly waiting?: ReadonlyArray<RequestView>;
-      readonly withdrawn?: ReadonlyArray<RequestView>;
-      /** The answer the operation expects, when its type is known. */
-      readonly expects?: AnswerHint;
-    }
-  | { readonly type: "cancelled"; readonly withdrawn?: ReadonlyArray<RequestView> }
-  | { readonly type: "error"; readonly error: ReplError };
+export type Definition = typeof DefinitionSchema.Type;
+export type ReplError = typeof ReplErrorSchema.Type;
+export type RequestView = typeof RequestViewSchema.Type;
+export type Outcome = typeof OutcomeSchema.Type;
 
 const DEFINITION_START =
   /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z]|import\s|pub[ \t]+[a-z])/;
@@ -233,15 +182,6 @@ function splitDeclarations(
 // --- host answers ---------------------------------------------------------------
 // When an expression performs an effect nobody handles, the REPL asks the user
 // for the answer (answer.ts reads it, as the operation's answer type when known).
-
-export {
-  NO_CONSTRUCTORS,
-  constructorsOf,
-  hintFor,
-  parseAnswer,
-  type Constructors,
-  type Expectation,
-} from "./answer.ts";
 
 /** The parts of the host contract the answers need (docs/host-contract.md). */
 const AnswerContract = Schema.Struct({
@@ -343,11 +283,6 @@ export class ReplEngine {
 
   hasPendingRequest(): boolean {
     return this.#pending !== null;
-  }
-
-  reset(): void {
-    this.#drop();
-    this.#defs = [];
   }
 
   /** Replace the session with previously accepted definitions (after a worker restart). */
@@ -615,9 +550,7 @@ export class ReplEngine {
       if (e instanceof TelosWasmError) {
         return { type: "error", error: toReplError(e, []) };
       }
-      return this.#guard(pending.composed, () => {
-        throw e;
-      });
+      return this.#failed(e, pending.composed);
     }
     this.#pending = null;
     return this.#guard(pending.composed, () =>

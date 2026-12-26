@@ -20,13 +20,13 @@ def kind(t):
     return "punct"
 
 
-def mutate(rng, text, edits=3, words=False):
-    """`text` with one to `edits` token edits (`words`: only of names, types, literals and operators,
+def mutate(rng, text, words=False):
+    """`text` with one to three token edits (`words`: only of names, types, literals and operators,
     each by one of its kind, so most results parse), or None when it has no tokens."""
     toks = TOKEN.findall(text)
     solid = [k for k, t in enumerate(toks) if t.strip() and not t.startswith("//")]
     if not solid: return None
-    for _ in range(rng.randint(1, edits)):
+    for _ in range(rng.randint(1, 3)):
         k = rng.choice(solid)
         if k >= len(toks): continue
         op = rng.random() * (0.8 if words else 1)

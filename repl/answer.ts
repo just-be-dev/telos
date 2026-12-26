@@ -467,18 +467,13 @@ export function parseAnswer(
     if (!alts) return untyped();
     const word = IDENT.exec(text.slice(i))?.[0];
     if (word === undefined) return mismatch(type);
-    let name = word;
-    let qualified = false;
     const dotted = new RegExp(`^${word}\\.([A-Za-z_]\\w*)`).exec(text.slice(i))?.[1];
-    if (dotted !== undefined) {
-      name = dotted;
-      qualified = true;
-    }
-    const alt = alts.find((a) => a.name === name && (!qualified || a.owner === word));
+    const name = dotted ?? word;
+    const alt = alts.find((a) => a.name === name && (dotted === undefined || a.owner === word));
     const names = alts.map((a) => a.name).join(", ");
     if (alt === undefined)
       return mismatch(type, `${name} is not one of its constructors (${names})`);
-    i += qualified ? word.length + 1 + name.length : word.length;
+    i += dotted === undefined ? word.length : word.length + 1 + name.length;
     const fields = payload(alt.fields.map((f) => f.type));
     if (fields.length !== alt.fields.length) {
       return fail(
@@ -491,7 +486,6 @@ export function parseAnswer(
   /** A literal of no particular type. */
   const untyped = (): Value => {
     const c = text[i];
-    if (c === undefined) return fail("Expected a value");
     if (c === '"') return quoted();
     if (c === "(") {
       i++;

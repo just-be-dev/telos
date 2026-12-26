@@ -21,7 +21,7 @@
 // This module is Effect-free; src/wasm/effect.ts drives the same graph with Effects.
 
 import { TelosError } from "../errors.ts";
-import type { CheckReport, Diagnostic, Program, TelosWasm } from "./runtime.ts";
+import type { CheckReport, LoadedInfo, Program, TelosWasm } from "./runtime.ts";
 import { watcher, type LoadedModules } from "./watch.ts";
 
 /** Where an import is written: the span in its importer's own source. */
@@ -179,15 +179,6 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   "then" in value &&
   typeof value.then === "function";
 
-/** What `graph_link` answers: the program's handle and its `load` fields. */
-interface LinkedInfo {
-  readonly program: number;
-  readonly effects: ReadonlyArray<string>;
-  readonly functions: ReadonlyArray<string>;
-  readonly diagnostics: ReadonlyArray<Diagnostic>;
-  readonly modules: ReadonlyArray<string>;
-}
-
 /**
  * A module graph being loaded in the instance: the low-level protocol for hosts
  * with their own scheduling (a bundler, a worker pool). Read `pending`, answer any
@@ -255,8 +246,8 @@ export class ModuleGraph {
    */
   link(): Program {
     const graph = this.#consume();
-    const linked = this.#telos.request<LinkedInfo>("graph_link", { graph });
-    const program = this.#telos.adopt(linked.program, linked);
+    const linked = this.#telos.request<LoadedInfo>("graph_link", { graph });
+    const program = this.#telos.adopt(linked);
     if (this.#answered !== undefined) watcher()?.loaded(program, modulesOf(this.#answered));
     return program;
   }
@@ -376,12 +367,6 @@ export async function driveAsync(
     failure ??= { error: abortError(controller.signal) };
     notify();
   };
-  if (outer !== undefined) {
-    if (outer.aborted) {
-      graph.dispose();
-      throw abortError(outer);
-    }
-  }
   const forward = (): void => {
     if (outer !== undefined) controller.abort(abortError(outer));
   };

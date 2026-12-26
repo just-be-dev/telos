@@ -2,7 +2,7 @@
 // ("telos-js/bind/effect"): the Effect flavour of "telos-js/bind". Options and
 // results are Effect's `Option` and `Result`; an entry's `Result` and an
 // operation's `Result` answer travel in the error channel; the contract check, a
-// call and a run are Effects with typed failures. See docs/telos-bind.md#effect-ts.
+// call and a run are Effects with typed failures. See docs/telos-bind.md#typescript-and-effect-ts.
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

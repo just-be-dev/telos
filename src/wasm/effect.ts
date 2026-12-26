@@ -128,6 +128,12 @@ export const layerDefault: Layer.Layer<TelosWasm, TelosWasmUnavailable> = Layer.
   }),
 );
 
+/** What `open` gives, freed when the scope closes. */
+const freed = <A extends { dispose(): void }, E>(
+  open: Effect.Effect<A, E>,
+): Effect.Effect<A, E, Scope.Scope> =>
+  Effect.acquireRelease(open, (a) => Effect.sync(() => a.dispose()));
+
 /**
  * Parse, check and build a script. The program is freed when the scope closes.
  * Fails with `TelosSyntaxError` for a syntax error or a checker rejection (its
@@ -136,13 +142,7 @@ export const layerDefault: Layer.Layer<TelosWasm, TelosWasmUnavailable> = Layer.
 export const load = (
   source: string,
 ): Effect.Effect<Program, TelosSyntaxError | TelosRuntimeError, TelosWasm | Scope.Scope> =>
-  Effect.gen(function* () {
-    const telos = yield* TelosWasm;
-    return yield* Effect.acquireRelease(
-      attemptLoad(() => telos.load(source)),
-      (program) => Effect.sync(() => program.dispose()),
-    );
-  });
+  Effect.flatMap(TelosWasm, (telos) => freed(attemptLoad(() => telos.load(source))));
 
 /**
  * Load a trusted checked artifact (`telos compile`, docs/artifacts.md) with no
@@ -155,13 +155,7 @@ export const load = (
 export const loadArtifact = (
   artifact: Uint8Array,
 ): Effect.Effect<Program, TelosRuntimeError | TelosHostError, TelosWasm | Scope.Scope> =>
-  Effect.gen(function* () {
-    const telos = yield* TelosWasm;
-    return yield* Effect.acquireRelease(
-      attemptExec(() => telos.loadArtifact(artifact)),
-      (program) => Effect.sync(() => program.dispose()),
-    );
-  });
+  Effect.flatMap(TelosWasm, (telos) => freed(attemptExec(() => telos.loadArtifact(artifact))));
 
 /**
  * A module loader whose answers are Effects (spec §11.5): `resolve` maps a
@@ -204,15 +198,9 @@ export const loadModules = <E = never, R = never>(
 ): Effect.Effect<Program, TelosSyntaxError | TelosRuntimeError | E, TelosWasm | Scope.Scope | R> =>
   Effect.gen(function* () {
     const telos = yield* TelosWasm;
-    const graph = yield* Effect.acquireRelease(
-      attemptLoad(() => telos.beginModules(entry, options)),
-      (g) => Effect.sync(() => g.dispose()),
-    );
+    const graph = yield* freed(attemptLoad(() => telos.beginModules(entry, options)));
     yield* driveModules(graph, loader, options.concurrency);
-    return yield* Effect.acquireRelease(
-      attemptLoad(() => graph.link()),
-      (program) => Effect.sync(() => program.dispose()),
-    );
+    return yield* freed(attemptLoad(() => graph.link()));
   });
 
 /** Answer `graph`'s requests with `loader` until none is pending. */

@@ -57,15 +57,13 @@ export interface Manifest {
   readonly sources: {
     /** SHA-256 over every input file's path and contents, in path order. */
     readonly digest: string;
-    readonly files: number;
   };
 }
 
 const sha256 = (data: Uint8Array | string): string =>
   createHash("sha256").update(data).digest("hex");
 
-/** The digest of the build's inputs, and how many files it covers. */
-export function sourceDigest(): { digest: string; files: number } {
+export function sourceDigest(): Manifest["sources"] {
   const files = [...new Set([...INPUTS, ...bloodFiles()])].sort();
   const hash = createHash("sha256");
   for (const file of files) {
@@ -73,12 +71,12 @@ export function sourceDigest(): { digest: string; files: number } {
     hash.update(`${file}\0${data.length}\0`);
     hash.update(data);
   }
-  return { digest: hash.digest("hex"), files: files.length };
+  return { digest: hash.digest("hex") };
 }
 
 /** The module's name on the wasm-main release: one for each state of the sources. */
-export const releaseName = (flavor: Flavor, digest: string = sourceDigest().digest): string =>
-  FILES[flavor].replace(".wasm", `.${digest.slice(0, 16)}.wasm`);
+export const releaseName = (flavor: Flavor): string =>
+  FILES[flavor].replace(".wasm", `.${sourceDigest().digest.slice(0, 16)}.wasm`);
 
 const REBUILD = "mise run wasm:artifact";
 

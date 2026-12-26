@@ -22,24 +22,17 @@
     --cm-type: #ff55ff;
   }
 }
-* {
-  box-sizing: border-box;
-}
 html,
 body {
   height: 100%;
-  margin: 0;
 }
 body {
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  color: var(--fg);
   font: 1rem/1.5 var(--mono);
 }
 code,
 pre,
-textarea,
 kbd {
   font-family: var(--mono);
 }
@@ -107,18 +100,11 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-  padding: 0.6rem 1.25rem;
   border-bottom: 1px solid var(--rule);
-}
-h1 {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 650;
 }
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
   align-items: center;
   font-size: 0.875rem;
   color: var(--muted);
@@ -151,7 +137,6 @@ h2 {
 }
 .list button {
   display: block;
-  width: 100%;
   text-align: left;
   border: 0;
   border-radius: 4px;
@@ -174,10 +159,6 @@ h2 {
 .note {
   margin: 0;
   font-size: 0.8rem;
-}
-#defs-empty {
-  margin: 0;
-  font-size: 0.85rem;
 }
 
 /* transcript: entries are separated by rules, not wrapped in cards */
@@ -202,7 +183,6 @@ h2 {
 }
 .prompt {
   color: var(--muted);
-  font-family: var(--mono);
   user-select: none;
 }
 .entry pre {
@@ -211,14 +191,6 @@ h2 {
   font-size: 0.9rem;
   white-space: pre-wrap;
   word-break: break-word;
-}
-/* Submitted code, colored by site/highlight.ts with the editor's palette. */
-pre.code-in {
-  --tok-keyword: var(--cm-keyword);
-  --tok-type: var(--cm-type);
-  --tok-number: var(--cm-number);
-  --tok-string: var(--cm-string);
-  --tok-operator: var(--cm-operator);
 }
 .reuse {
   align-self: flex-start;
@@ -267,16 +239,10 @@ pre.code-in {
 .out.error pre.excerpt b {
   color: var(--err);
 }
-.ask form {
-  display: flex;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
 .ask input {
   flex: 1;
-  min-width: 10rem;
+  min-width: 0;
   font: inherit;
-  font-family: var(--mono);
   padding: 0.3rem 0.5rem;
   background: var(--well);
   color: var(--fg);
@@ -284,7 +250,6 @@ pre.code-in {
   border-radius: 4px;
 }
 .ask .request {
-  font-family: var(--mono);
   font-weight: 600;
 }
 .ask .waiting,
@@ -299,13 +264,11 @@ pre.code-in {
 }
 .ask button.choose {
   font: inherit;
-  font-family: var(--mono);
   padding: 0;
   background: none;
   border: none;
   color: var(--fg);
   text-decoration: underline;
-  cursor: pointer;
 }
 .ask .err {
   color: var(--err);
@@ -319,34 +282,12 @@ pre.code-in {
 }
 
 /* editor */
-#editor-form {
-  border-top: 1px solid var(--rule);
-  padding: 0.6rem 1.25rem 0.75rem;
-}
 .editor-row {
   display: flex;
   gap: 0.6rem;
 }
 .editor-row .prompt {
   padding-top: 0.4rem;
-}
-textarea {
-  flex: 1;
-  resize: vertical;
-  min-height: 3.2rem;
-  max-height: 40vh;
-  font-size: 0.9rem;
-  line-height: 1.45;
-  background: var(--well);
-  color: var(--fg);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 0.4rem 0.6rem;
-  tab-size: 4;
-}
-textarea:focus-visible {
-  outline: 0;
-  border-color: var(--accent);
 }
 .editor-bar {
   display: flex;
@@ -371,31 +312,19 @@ kbd {
   line-height: 1.3;
 }
 
-#app {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
+#app,
 .app {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
-.app > main {
-  flex: 1;
-  min-height: 0;
-}
 .top {
   padding: 0 2ch;
 }
 .app .toolbar {
-  display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem 1ch;
   padding: 0.5rem 0;
-  align-items: center;
 }
 .link.current {
   background: var(--fg);
@@ -412,10 +341,6 @@ kbd {
   display: flex;
   gap: 1ch;
   margin-top: 0.5rem;
-}
-.answer-row input {
-  flex: 1;
-  min-width: 0;
 }
 @media (max-width: 760px) {
   main {

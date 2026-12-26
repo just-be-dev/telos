@@ -1,6 +1,6 @@
 // Where a journal is kept: records in a row, added only at the end.
 
-import { digest } from "./codec.ts";
+import { concat, digest } from "./codec.ts";
 import { JournalError } from "./error.ts";
 
 /**
@@ -69,21 +69,10 @@ export async function frameRecord(record: Uint8Array): Promise<Uint8Array> {
   const head = new TextEncoder().encode(
     `TJ1 ${record.length.toString(16)} ${await digest(record)}\n`,
   );
-  const out = new Uint8Array(head.length + record.length + 1);
-  out.set(head);
-  out.set(record, head.length);
-  out[out.length - 1] = 0x0a;
-  return out;
+  return concat([head, record, Uint8Array.of(0x0a)]);
 }
 
 /** `records` as a journal file that the `telos` command reads. */
 export async function writeJournalFile(records: ReadonlyArray<Uint8Array>): Promise<Uint8Array> {
-  const frames = await Promise.all(records.map(frameRecord));
-  const out = new Uint8Array(frames.reduce((n, f) => n + f.length, 0));
-  let at = 0;
-  for (const f of frames) {
-    out.set(f, at);
-    at += f.length;
-  }
-  return out;
+  return concat(await Promise.all(records.map(frameRecord)));
 }

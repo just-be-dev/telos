@@ -13,12 +13,11 @@
 //                               exits 0, or 3 for a VALUE starting with `Err(`)
 //   // expect-defect: CODE      the run ends in a defect whose diagnostic is [CODE]
 //
-// is one case. A file under test/std/reject must be rejected by the checker with every
-// code its `// expect-error: CODE "MESSAGE"` comments name. Their lines and messages are
-// checked by `telos test` in the Blood port, not here. Every other file, the lib/std modules
-// themselves included, must check as `verified` (not `incomplete`). The Wasm host must
-// load the same files, reject the same ones with the same codes, and produce the same
-// values and defects.
+// is one case. Every file, the lib/std modules themselves included, must check as
+// `verified` (not `incomplete`), and the Wasm host must load it and produce the same values
+// and defects. Only a file under test/std/reject must be rejected, with every code its
+// `// expect-error: CODE "MESSAGE"` comments name: the Wasm host is asked here, and the
+// native checker, with lines and messages, in blood/testing/expected_tests.blood.
 //
 // test/lang holds language-behaviour suites written with std/test: each file's `main`
 // runs its cases and is one `// expect: Ok("N passed, 0 failed, 0 skipped, N total")`
@@ -54,16 +53,11 @@ const telos = (args: ReadonlyArray<string>): Outcome => {
   return { status: r.status ?? -1, out: `${r.stdout}${r.stderr}`.trim() };
 };
 
-const files = (dir: string) => {
-  try {
-    return readdirSync(join(ROOT, dir))
-      .filter((f) => f.endsWith(".telos"))
-      .sort()
-      .map((f) => join(ROOT, dir, f));
-  } catch {
-    return [];
-  }
-};
+const files = (dir: string) =>
+  readdirSync(join(ROOT, dir))
+    .filter((f) => f.endsWith(".telos"))
+    .sort()
+    .map((f) => join(ROOT, dir, f));
 
 interface Case {
   readonly entry: string;
@@ -151,23 +145,19 @@ const testFile = (file: string, reject: boolean) =>
     const failures: string[] = [];
     let ran = 0;
     const text = readFileSync(file, "utf8");
-    const check = telos(["check", file]);
     if (reject) {
       const codes = [...text.matchAll(/^\s*\/\/ expect-error: (\S+)/gm)].map((m) => m[1] ?? "");
       ran++;
       if (codes.length === 0) failures.push(`${name}: no // expect-error: CODE comment`);
-      if (check.status !== 1)
-        failures.push(`${name}: expected rejection, got exit ${check.status}\n${check.out}`);
       const js = throughWasm(file, []).load;
       for (const code of codes) {
-        if (!check.out.includes(`[${code}]`))
-          failures.push(`${name}: expected [${code}]\n${check.out}`);
         if (js?.kind !== "error" || !js.codes.includes(code))
           failures.push(`${name}: Wasm: expected [${code}], got ${JSON.stringify(js)}`);
       }
       return { ran, failures };
     }
     ran++;
+    const check = telos(["check", file]);
     if (check.status !== 0 || !check.out.endsWith(": verified")) {
       failures.push(`${name}: does not check as verified\n${check.out}`);
       return { ran, failures };

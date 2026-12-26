@@ -9,7 +9,8 @@
 // loaded every step answers with that error: there is no other compiler.
 import type { CompiledModule } from "../src/compiled.ts";
 import { ReplEngine, type Definition, type Outcome } from "./engine.ts";
-import type { FromWorker, ToWorker } from "./protocol.ts";
+import type { ToWorker } from "./protocol.ts";
+import type { Reply } from "./schema.ts";
 
 /** Set by repl/build.ts: the module's file name (beside worker.js) and its SHA-256. */
 declare const TELOS_WASM_FILE: string;
@@ -47,7 +48,7 @@ const engine = loadEngine();
 // Definitions the page restored, so a failed load does not make the page forget them.
 let restored: ReadonlyArray<Definition> = [];
 
-const reply = (message: FromWorker): void => self.postMessage(message, {});
+const reply = (message: Reply): void => self.postMessage(message, {});
 
 const unavailable = (error: unknown): Outcome => ({
   type: "error",
@@ -63,9 +64,6 @@ async function handle(repl: ReplEngine, msg: ToWorker): Promise<void> {
   switch (msg.type) {
     case "restore":
       repl.restore(msg.defs);
-      return;
-    case "reset":
-      repl.reset();
       return;
     case "submit":
     case "answer":
@@ -96,12 +94,11 @@ let before: Promise<void> = Promise.resolve();
 self.addEventListener("message", (event) => {
   const msg: ToWorker = event.data;
   if (msg.type === "restore") restored = msg.defs;
-  if (msg.type === "reset") restored = [];
   const done = before.then(() =>
     engine.then(
       (repl) => handle(repl, msg),
       (error: unknown) => {
-        if (msg.type === "restore" || msg.type === "reset") return;
+        if (msg.type === "restore") return;
         reply({ id: msg.id, outcome: unavailable(error), defs: restored, pending: false });
       },
     ),

@@ -18,15 +18,14 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, cpus, loadavg, tmpdir } from "node:os";
+import { availableParallelism, cpus, loadavg } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { LOCK, alive, headers, ms, pct, statsOf, type Stats } from "./bench-stats.ts";
 import { TELOS } from "./telos-command.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const BENCH = join(ROOT, "blood/out/telos-bench");
-/** One benchmark at a time on this machine, in any checkout; bench-lua.ts takes it too. */
-const LOCK = join(tmpdir(), "telos-bench.lock");
 
 const USAGE = `usage: node scripts/bench-vm.ts [OPTIONS]
   --dir DIR         the workloads (bench/vm)
@@ -87,59 +86,22 @@ interface Workload {
   readonly name: string;
   readonly file: string;
   readonly kind: string;
-  readonly entry: string;
   readonly grants: ReadonlyArray<string>;
   readonly expect: string;
 }
 
 function workload(file: string): Workload {
-  const headers = new Map<string, Array<string>>();
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (!line.startsWith("//")) break;
-    const [, key, value] = /^\/\/\s*(\w+):\s*(.*)$/.exec(line) ?? [];
-    if (key !== undefined && value !== undefined) {
-      headers.set(key, [...(headers.get(key) ?? []), value.trim()]);
-    }
-  }
-  const expect = headers.get("expect")?.[0];
+  const found = headers(readFileSync(file, "utf8"), "//");
+  const expect = found.get("expect")?.[0];
   if (expect === undefined) stop(`${file} has no // expect: header`);
   return {
     name: basename(file, ".telos"),
     file,
-    kind: headers.get("kind")?.[0] ?? "stress",
-    entry: headers.get("entry")?.[0] ?? "main",
-    grants: headers.get("grant") ?? [],
+    kind: found.get("kind")?.[0] ?? "stress",
+    grants: found.get("grant") ?? [],
     expect,
   };
 }
-
-interface Stats {
-  readonly runs: number;
-  readonly median_ns: number;
-  readonly min_ns: number;
-  readonly max_ns: number;
-  /** Median absolute deviation from the median, as a fraction of it. */
-  readonly mad_fraction: number;
-}
-
-const middle = (sorted: ReadonlyArray<number>): number => {
-  const at = (i: number): number => sorted[i] ?? Number.NaN;
-  const n = sorted.length;
-  return n % 2 === 1 ? at((n - 1) / 2) : (at(n / 2 - 1) + at(n / 2)) / 2;
-};
-
-const statsOf = (samples: ReadonlyArray<number>): Stats => {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const median = middle(sorted);
-  const deviations = sorted.map((s) => Math.abs(s - median)).sort((a, b) => a - b);
-  return {
-    runs: sorted.length,
-    median_ns: median,
-    min_ns: sorted[0] ?? Number.NaN,
-    max_ns: sorted.at(-1) ?? Number.NaN,
-    mad_fraction: median === 0 ? 0 : middle(deviations) / median,
-  };
-};
 
 /** What telos-bench prints (`Report` in blood/cli/bench.blood). */
 interface Report {
@@ -203,7 +165,7 @@ function measure(w: Workload, artifacts: string): Measured {
     const sampling = [ms(warmup_s), ms(time_s), String(min_runs), String(max_runs)];
     // The first run, a warm-up run and the samples may each reach the limit.
     const patience = (limit * (min_runs + 3) + warmup_s + time_s) * 1000;
-    const report: Report = JSON.parse(output(BENCH, [artifact, w.entry, ...sampling], patience));
+    const report: Report = JSON.parse(output(BENCH, [artifact, "main", ...sampling], patience));
     if (report.result !== w.expect) {
       return failed(`expected ${w.expect} but got ${report.result}`);
     }
@@ -225,7 +187,7 @@ function measure(w: Workload, artifacts: string): Measured {
     if (!values.wasm) return measured;
     const job = {
       artifact,
-      entry: w.entry,
+      entry: "main",
       grants: w.grants,
       expect: w.expect,
       requests: report.requests,
@@ -255,15 +217,6 @@ const git = (...args: ReadonlyArray<string>): string => {
   }
 };
 
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "EPERM";
-  }
-};
-
 function lock(): void {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -283,9 +236,6 @@ function lock(): void {
 }
 
 // --- the table ----------------------------------------------------------------------
-
-const ms = (ns: number): string => (ns / 1e6).toFixed(3);
-const pct = (f: number): string => `${(100 * f).toFixed(1)}%`;
 
 interface Baseline {
   readonly commit: string;

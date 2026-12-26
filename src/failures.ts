@@ -5,7 +5,7 @@
 
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { TelosError, type TelosErrorKind } from "./errors.ts";
+import { TelosError } from "./errors.ts";
 
 const Location = Schema.Struct({ line: Schema.Int, col: Schema.Int });
 
@@ -17,7 +17,7 @@ const failureFields = {
   loc: Schema.optional(Location),
 };
 
-/** The source is not in the supported subset (lexer or parser). */
+/** The source was rejected before it ran: it does not parse, or the checker refused it (`load`). */
 export class TelosSyntaxError extends Schema.TaggedError<
   TelosSyntaxError,
   { readonly brand: unique symbol }
@@ -59,31 +59,10 @@ export function fromTelosError(error: TelosError): TelosFailure {
   }
 }
 
-const KIND_BY_TAG: Readonly<Record<TelosFailure["_tag"], TelosErrorKind>> = {
-  TelosSyntaxError: "syntax",
-  TelosRuntimeError: "runtime",
-  TelosHostError: "host",
-};
-
-/** Back to the plain JS error, for the Promise-based `Program#run`. */
-export const toTelosError = (failure: TelosFailure): TelosError =>
-  new TelosError(KIND_BY_TAG[failure._tag], failure.reason, failure.loc);
-
 // The `attempt` helpers run a synchronous core operation. A thrown
 // `TelosError` of an expected kind becomes a typed failure; anything else is
 // a bug in the interpreter and becomes a defect. They catch directly instead
 // of composing `Effect.catchTag`, because the run driver calls one per step.
-
-/** Any kind of failure: parsing, loading and executing. */
-export const attempt = <A>(f: () => A): Effect.Effect<A, TelosFailure> =>
-  Effect.suspend(() => {
-    try {
-      return Effect.succeed(f());
-    } catch (error) {
-      if (error instanceof TelosError) return Effect.fail(fromTelosError(error));
-      return Effect.die(error);
-    }
-  });
 
 /** Loading: the host contract is not involved yet. */
 export const attemptLoad = <A>(

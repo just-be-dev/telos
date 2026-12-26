@@ -29,17 +29,18 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { cpus, loadavg, tmpdir } from "node:os";
+import { cpus, loadavg } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { LOCK, alive, headers, median, ms, pct, statsOf, type Stats } from "./bench-stats.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const VM_DIR = join(ROOT, "bench/vm");
 const LUA_DIR = join(ROOT, "bench/lua");
 const HARNESS = join(LUA_DIR, "harness.lua");
 const BENCH_VM = join(ROOT, "scripts/bench-vm.ts");
-const LOCK = join(tmpdir(), "telos-bench.lock");
 
 class BenchError extends Schema.TaggedError<BenchError, { readonly brand: unique symbol }>()(
   "BenchLua.BenchError",
@@ -78,69 +79,52 @@ const USAGE = `usage: node scripts/bench-lua.ts [OPTIONS]
 
 const parseOptions = (args: ReadonlyArray<string>): Effect.Effect<Options, BenchError> =>
   Effect.gen(function* () {
-    const only: Array<string> = [];
-    let time = 3;
-    let warmup = 0.5;
-    let minRuns = 5;
-    let maxRuns = 200;
-    let json = join(ROOT, "target/bench/lua/latest.json");
-    let lua = "lua";
-    let check = false;
-    let wait = 600;
-    let rounds = 3;
-    for (let i = 0; i < args.length; i++) {
-      const flag = args[i];
-      if (flag === "--check") {
-        check = true;
-        continue;
-      }
-      if (flag === "-h" || flag === "--help") {
-        console.log(USAGE);
-        process.exit(0);
-      }
-      const value = args[++i];
-      if (value === undefined) return yield* fail(`${flag} needs a value\n${USAGE}`);
-      const number = () => {
-        const n = Number(value);
-        return Number.isFinite(n) && n >= 0
-          ? Effect.succeed(n)
-          : fail(`${flag}: not a number: ${value}`);
-      };
-      switch (flag) {
-        case "--only":
-          only.push(value);
-          break;
-        case "--time":
-          time = yield* number();
-          break;
-        case "--warmup":
-          warmup = yield* number();
-          break;
-        case "--min-runs":
-          minRuns = Math.floor(yield* number());
-          break;
-        case "--max-runs":
-          maxRuns = Math.floor(yield* number());
-          break;
-        case "--rounds":
-          rounds = Math.max(1, Math.floor(yield* number()));
-          break;
-        case "--wait":
-          wait = yield* number();
-          break;
-        case "--json":
-          json = resolve(value);
-          break;
-        case "--lua":
-          lua = value;
-          break;
-        default:
-          return yield* fail(`unknown option ${flag}\n${USAGE}`);
-      }
+    const { values } = yield* Effect.try({
+      try: () =>
+        parseArgs({
+          args: [...args],
+          options: {
+            only: { type: "string", multiple: true, default: [] },
+            time: { type: "string", default: "3" },
+            warmup: { type: "string", default: "0.5" },
+            "min-runs": { type: "string", default: "5" },
+            "max-runs": { type: "string", default: "200" },
+            json: { type: "string", default: join(ROOT, "target/bench/lua/latest.json") },
+            lua: { type: "string", default: "lua" },
+            rounds: { type: "string", default: "3" },
+            wait: { type: "string", default: "600" },
+            check: { type: "boolean", default: false },
+            help: { type: "boolean", short: "h", default: false },
+          },
+        }),
+      catch: (e) =>
+        new BenchError({ message: `${e instanceof Error ? e.message : String(e)}\n${USAGE}` }),
+    });
+    if (values.help) {
+      console.log(USAGE);
+      process.exit(0);
     }
-    if (maxRuns < minRuns || maxRuns < 1)
+    const number = (flag: "time" | "warmup" | "min-runs" | "max-runs" | "rounds" | "wait") => {
+      const n = Number(values[flag]);
+      return Number.isFinite(n) && n >= 0
+        ? Effect.succeed(n)
+        : fail(`--${flag}: not a number: ${values[flag]}`);
+    };
+    const options: Options = {
+      only: values.only,
+      time: yield* number("time"),
+      warmup: yield* number("warmup"),
+      minRuns: Math.floor(yield* number("min-runs")),
+      maxRuns: Math.floor(yield* number("max-runs")),
+      json: resolve(values.json),
+      lua: values.lua,
+      check: values.check,
+      wait: yield* number("wait"),
+      rounds: Math.max(1, Math.floor(yield* number("rounds"))),
+    };
+    if (options.maxRuns < options.minRuns || options.maxRuns < 1)
       return yield* fail("--max-runs must be at least --min-runs and 1");
-    return { only, time, warmup, minRuns, maxRuns, json, lua, check, wait, rounds };
+    return options;
   });
 
 // --- workloads --------------------------------------------------------------------
@@ -164,16 +148,6 @@ interface Workload {
   /** The Lua port, or why there is none. */
   readonly port: { readonly path: string; readonly match: Match } | { readonly missing: string };
 }
-
-const headers = (text: string, prefix: string): Map<string, Array<string>> => {
-  const out = new Map<string, Array<string>>();
-  for (const line of text.split("\n")) {
-    if (!line.startsWith(prefix)) break;
-    const m = /^(\w[\w-]*):\s*(.*)$/.exec(line.slice(prefix.length).trim());
-    if (m?.[1] !== undefined && m[2] !== undefined) out.set(m[1], [...(out.get(m[1]) ?? []), m[2]]);
-  }
-  return out;
-};
 
 const readWorkloads = (
   only: ReadonlyArray<string>,
@@ -215,36 +189,6 @@ const readWorkloads = (
     return out;
   });
 
-// --- statistics (the same definitions as bench-vm.ts) ---------------------------------
-
-interface Stats {
-  readonly runs: number;
-  readonly medianNs: number;
-  readonly minNs: number;
-  readonly maxNs: number;
-  /** Median absolute deviation from the median, as a fraction of the median. */
-  readonly mad: number;
-}
-
-const middle = (sorted: ReadonlyArray<number>): number => {
-  const n = sorted.length;
-  const at = (i: number) => sorted[i] ?? Number.NaN;
-  return n % 2 === 1 ? at((n - 1) / 2) : (at(n / 2 - 1) + at(n / 2)) / 2;
-};
-
-const statsOf = (samples: ReadonlyArray<number>): Stats => {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const median = middle(sorted);
-  const deviations = sorted.map((s) => Math.abs(s - median)).sort((a, b) => a - b);
-  return {
-    runs: sorted.length,
-    medianNs: median,
-    minNs: sorted[0] ?? Number.NaN,
-    maxNs: sorted[sorted.length - 1] ?? Number.NaN,
-    mad: median === 0 ? 0 : middle(deviations) / median,
-  };
-};
-
 const geomean = (xs: ReadonlyArray<number>) =>
   Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length);
 
@@ -282,14 +226,11 @@ const TelosRun = Schema.Struct({
     cpu: Schema.String,
     cores: Schema.Finite,
     os: Schema.String,
-    load_average: Schema.NullOr(Schema.Array(Schema.Finite)),
   }),
-  load_average_after: Schema.NullOr(Schema.Array(Schema.Finite)),
   workloads: Schema.Array(
     Schema.Struct({
       name: Schema.String,
       error: Schema.NullOr(Schema.String),
-      result: Schema.String,
       warmup_runs: Schema.Finite,
       cpu: Schema.NullOr(TelosStats),
     }),
@@ -317,15 +258,6 @@ const sleep = (ms: number) =>
 
 const errorCode = (e: unknown): string =>
   typeof e === "object" && e !== null && "code" in e ? String(e.code) : "";
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return errorCode(e) === "EPERM";
-  }
-};
 
 /** Create the lock file holding this process id: "taken", "exists", or why not. */
 const createLock = (): string => {
@@ -393,17 +325,8 @@ const telosSide = (o: Options, w: Workload, scratch: string) =>
       const m = doc.workloads.find((x) => x.name === w.name);
       if (m === undefined) return yield* fail(`bench-vm.ts did not run ${w.name}`);
       if (m.error !== null) return yield* fail(`Telos ${w.name}: ${m.error}`);
-      if (m.result !== w.expect)
-        return yield* fail(`Telos ${w.name}: expected ${w.expect} but got ${m.result}`);
       if (m.cpu === null) return yield* fail(`Telos ${w.name}: no CPU time on this platform`);
-      const stats: Stats = {
-        runs: m.cpu.runs,
-        medianNs: m.cpu.median_ns,
-        minNs: m.cpu.min_ns,
-        maxNs: m.cpu.max_ns,
-        mad: m.cpu.mad_fraction,
-      };
-      return { doc, stats, warmupRuns: m.warmup_runs };
+      return { doc, stats: m.cpu, warmupRuns: m.warmup_runs };
     }
   });
 
@@ -496,23 +419,17 @@ interface Row {
 }
 
 /** A side over all rounds: the median of its round medians and of its round MADs. */
-interface Side {
-  readonly medianNs: number;
-  readonly mad: number;
-  readonly runs: number;
-}
+type Side = Pick<Stats, "median_ns" | "mad_fraction" | "runs">;
 
 const side = (rounds: ReadonlyArray<Stats>): Side => ({
-  medianNs: middle([...rounds.map((s) => s.medianNs)].sort((a, b) => a - b)),
-  mad: middle([...rounds.map((s) => s.mad)].sort((a, b) => a - b)),
+  median_ns: median(rounds.map((s) => s.median_ns)),
+  mad_fraction: median(rounds.map((s) => s.mad_fraction)),
   runs: rounds.reduce((n, s) => n + s.runs, 0),
 });
 const telosOf = (r: Row) => side(r.rounds.map((x) => x.telos));
 const luaOf = (r: Row) => side(r.rounds.map((x) => x.lua));
 
-const ms = (ns: number) => (ns / 1e6).toFixed(3);
-const pct = (f: number) => `${(f * 100).toFixed(1)}%`;
-const ratioOf = (r: Row) => telosOf(r).medianNs / luaOf(r).medianNs;
+const ratioOf = (r: Row) => telosOf(r).median_ns / luaOf(r).median_ns;
 /**
  * The spread of the ratio: the lowest and highest ratio of a single round (each pairs
  * sides measured back to back); with one round, the ratio with each median moved by
@@ -520,14 +437,14 @@ const ratioOf = (r: Row) => telosOf(r).medianNs / luaOf(r).medianNs;
  */
 const ratioRange = (r: Row): [number, number] => {
   if (r.rounds.length > 1) {
-    const ratios = r.rounds.map((x) => x.telos.medianNs / x.lua.medianNs);
+    const ratios = r.rounds.map((x) => x.telos.median_ns / x.lua.median_ns);
     return [Math.min(...ratios), Math.max(...ratios)];
   }
   const t = telosOf(r);
   const l = luaOf(r);
   return [
-    (t.medianNs * (1 - t.mad)) / (l.medianNs * (1 + l.mad)),
-    (t.medianNs * (1 + t.mad)) / (l.medianNs * Math.max(1e-9, 1 - l.mad)),
+    (t.median_ns * (1 - t.mad_fraction)) / (l.median_ns * (1 + l.mad_fraction)),
+    (t.median_ns * (1 + t.mad_fraction)) / (l.median_ns * Math.max(1e-9, 1 - l.mad_fraction)),
   ];
 };
 const verdict = (ratio: number) =>
@@ -553,10 +470,10 @@ const table = (rows: ReadonlyArray<Row>) => {
     return [
       r.workload.name.padEnd(15),
       r.match.padEnd(7),
-      ms(t.medianNs).padStart(10),
-      pct(t.mad).padStart(7),
-      ms(l.medianNs).padStart(10),
-      pct(l.mad).padStart(7),
+      ms(t.median_ns).padStart(10),
+      pct(t.mad_fraction).padStart(7),
+      ms(l.median_ns).padStart(10),
+      pct(l.mad_fraction).padStart(7),
       `${t.runs}/${l.runs}`.padStart(9),
       `${ratioOf(r).toFixed(2)}×`.padStart(10),
       `${lo.toFixed(2)}–${hi.toFixed(2)}`.padStart(14),
@@ -648,7 +565,7 @@ const program = Effect.gen(function* () {
     console.log(`  ${match.padEnd(7)} ${MATCH_MEANING[match]}`);
 
   const doc = {
-    format: "telos-bench-lua/1",
+    format: "telos-bench-lua/2",
     lua: version,
     telos_commit: telosDoc.commit,
     dirty: telosDoc.dirty,

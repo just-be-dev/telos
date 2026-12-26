@@ -35,7 +35,7 @@ const prompt = (h: H, model: Model, request: typeof RequestSchema.Type) => {
   const submit = Message.Answer({ text: model.answer });
   const sending = model.outcome === null;
   const { choices, placeholder, help } = answerPrompt(request.expects);
-  return h.div.class("prompt-body").children(
+  return h.div.children(
     h.pre.children(`${request.effect}.${request.op}(${request.args.join(", ")})`),
     h.p.children(
       choices.length > 0 ? "Choose a value to resume." : `${help} Press Enter to resume.`,
@@ -122,46 +122,41 @@ export const workspace = (h: H, model: Model) => {
   const waiting = model.outcome?.type === "request" || model.answering !== null;
   return h.div.class("workbench").children(
     h.div.class("panes").children(
-      h.section
-        .class("source")
-        .attrs({ "aria-label": "Editable example" })
-        .children(
-          h.div
-            .class("tools")
-            .children(
-              h.strong.children("Editor"),
-              h.button.class("restore").on("click", Message.Restore()).children("Restore"),
-              running || waiting
-                ? h.button.class("stop").on("click", Message.Stop()).children("Stop")
-                : null,
-              !running
-                ? h.button
-                    .class("run")
-                    .attr("aria-label", "Run")
-                    .on("click", Message.Run())
-                    .children("Run")
-                : null,
+      h.section.attrs({ "aria-label": "Editable example" }).children(
+        h.div
+          .class("tools")
+          .children(
+            h.strong.children("Editor"),
+            h.button.class("restore").on("click", Message.Restore()).children("Restore"),
+            running || waiting ? h.button.on("click", Message.Stop()).children("Stop") : null,
+            !running
+              ? h.button
+                  .class("run")
+                  .attr("aria-label", "Run")
+                  .on("click", Message.Run())
+                  .children("Run")
+              : null,
+          ),
+        h.div
+          .class("editor")
+          .attr("data-tour", "true")
+          .onMount(
+            AttachEditor({ text: model.source, rev: model.rev, focus: 0 }).pipe(
+              Mount.map((event) => {
+                switch (event._tag) {
+                  case "Changed":
+                    return Message.Edit({ text: event.text });
+                  case "Run":
+                    return Message.Run();
+                  case "Stop":
+                    return Message.Stop();
+                  case "History":
+                    return Message.Ignore();
+                }
+              }),
             ),
-          h.div
-            .class("editor")
-            .attr("data-tour", "true")
-            .onMount(
-              AttachEditor({ text: model.source, rev: model.rev, focus: 0 }).pipe(
-                Mount.map((event) => {
-                  switch (event._tag) {
-                    case "Changed":
-                      return Message.Edit({ text: event.text });
-                    case "Run":
-                      return Message.Run();
-                    case "Stop":
-                      return Message.Stop();
-                    case "History":
-                      return Message.Ignore();
-                  }
-                }),
-              ),
-            ),
-        ),
+          ),
+      ),
       output(h, model),
     ),
     h.div

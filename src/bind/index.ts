@@ -1,7 +1,7 @@
 // Support for code `telos bind --target typescript` generates ("telos-js/bind"):
 // codecs between host values and runtime values, the contract check a binding
 // runs when it is bound to a program, and the driver its entries run on. See
-// docs/telos-bind.md#typescript.
+// docs/telos-bind.md#typescript-and-effect-ts.
 //
 // Effect-free, as the synchronous API is: "telos-js/bind/effect" adds the Effect
 // flavour on top. Generated code builds its codecs from the pieces here; a codec's
@@ -72,52 +72,31 @@ function describeJs(v: unknown): string {
   return `a JS ${typeof v}`;
 }
 
-export const int: Codec<bigint> = codec(
-  "Int",
-  (u, p) => {
-    if (typeof u !== "bigint") throw mismatch(p, "an Int (a BigInt)", u);
-    return u;
-  },
-  (v, p) => {
-    if (typeof v !== "bigint") throw mismatch(p, "an Int", v);
-    return v;
-  },
-);
+/** The codec of a type whose host values are the runtime's own: `is` tells one. */
+const same = <A extends Value>(
+  describe: string,
+  telos: string,
+  host: string,
+  is: (v: unknown) => v is A,
+): Codec<A> => {
+  const check =
+    (expected: string) =>
+    (v: unknown, p: string): A => {
+      if (!is(v)) throw mismatch(p, expected, v);
+      return v;
+    };
+  return codec(describe, check(host), check(telos));
+};
 
-export const float: Codec<number> = codec(
-  "Float",
-  (u, p) => {
-    if (typeof u !== "number") throw mismatch(p, "a Float (a number)", u);
-    return u;
-  },
-  (v, p) => {
-    if (typeof v !== "number") throw mismatch(p, "a Float", v);
-    return v;
-  },
-);
-
-export const string: Codec<string> = codec(
-  "String",
-  (u, p) => {
-    if (typeof u !== "string") throw mismatch(p, "a String", u);
-    return u;
-  },
-  (v, p) => {
-    if (typeof v !== "string") throw mismatch(p, "a String", v);
-    return v;
-  },
-);
-
-export const bool: Codec<boolean> = codec(
-  "Bool",
-  (u, p) => {
-    if (typeof u !== "boolean") throw mismatch(p, "a Bool (a boolean)", u);
-    return u;
-  },
-  (v, p) => {
-    if (typeof v !== "boolean") throw mismatch(p, "a Bool", v);
-    return v;
-  },
+export const int = same("Int", "an Int", "an Int (a BigInt)", (v) => typeof v === "bigint");
+export const float = same("Float", "a Float", "a Float (a number)", (v) => typeof v === "number");
+export const string = same("String", "a String", "a String", (v) => typeof v === "string");
+export const bool = same("Bool", "a Bool", "a Bool (a boolean)", (v) => typeof v === "boolean");
+export const range = same(
+  "Range",
+  "a Range",
+  "a Range (RangeValue)",
+  (v) => v instanceof RangeValue,
 );
 
 /** `()`: `undefined` on the host side (what a `void` function returns). */
@@ -156,18 +135,6 @@ export const never: Codec<never> = codec(
   },
 );
 
-export const range: Codec<RangeValue> = codec(
-  "Range",
-  (u, p) => {
-    if (!(u instanceof RangeValue)) throw mismatch(p, "a Range (RangeValue)", u);
-    return u;
-  },
-  (v, p) => {
-    if (!(v instanceof RangeValue)) throw mismatch(p, "a Range", v);
-    return v;
-  },
-);
-
 /**
  * A value of a type variable the binding does not fix (an entry's own type
  * parameters): passed as the runtime's value; the runtime checks it.
@@ -175,9 +142,6 @@ export const range: Codec<RangeValue> = codec(
 export const raw: Codec<Value> = codec(
   "any value",
   (u, p) => {
-    if (u === undefined || typeof u === "function" || typeof u === "symbol") {
-      throw mismatch(p, "a Telos value", u);
-    }
     if (typeof u === "object" || typeof u === "bigint" || typeof u === "boolean") return u;
     if (typeof u === "string" || typeof u === "number") return u;
     throw mismatch(p, "a Telos value", u);

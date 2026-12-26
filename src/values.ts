@@ -12,7 +12,7 @@ export const UNIT: Unit = Object.freeze({ toString: () => "()" });
 export class Tuple {
   readonly items: ReadonlyArray<Value>;
   constructor(items: ReadonlyArray<Value>) {
-    // Freezes the array it is given, as the JS prototype did.
+    // Freezes the array it is given.
     this.items = Object.freeze(items);
     Object.freeze(this);
   }
@@ -44,9 +44,6 @@ export const err = (error: Value): Variant => new Variant(RESULT_FAMILY, "Err", 
 /** An `error` value as the host builds it: `errorValue("IllegalMove", "blocked")`. */
 export const errorValue = (name: string, ...fields: Array<Value>): Variant =>
   new Variant(ERROR_FAMILY, name, fields);
-
-export const isResult = (v: Value): v is Variant =>
-  v instanceof Variant && v.family === RESULT_FAMILY;
 
 /**
  * Any other JS value. The union below covers every JS value, so a host function

@@ -73,9 +73,9 @@ what differs.
 | `fib`            | same     | |
 | `tail_rec`       | same     | Lua's `return f(x)` is a proper tail call, as in Telos |
 | `closures`       | same     | |
-| `lists`          | same     | std's algorithms: bottom-up stable merge sort with a `less` closure, two-pass partition, closure folds; tables grow natively |
+| `lists`          | same     | std's algorithms: bottom-up stable merge sort with a `less` closure, one-pass partition, closure folds; tables grow natively |
 | `checkout`       | ported   | the Catalog handler becomes a function; errors are `nil, err` returns |
-| `codec`          | ported   | std/codec's algorithms (field order, prepend, `take_field` scans and tails, tag tests) on tagged tables |
+| `codec`          | ported   | std/codec's algorithms (field order, prepend, `take_field`, tag tests) on tagged tables |
 | `effects_state`  | approx   | the handler drives a coroutine |
 | `effects_resume` | approx   | one coroutine per `given`; aborting abandons it |
 | `host_calls`     | approx   | the harness answers yields from a coroutine |

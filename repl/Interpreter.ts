@@ -9,11 +9,13 @@ import type { ToWorker } from "./protocol.ts";
 import { FromWorkerSchema, type Reply } from "./schema.ts";
 
 /** One request to the worker, without the id this service assigns. */
-export type Step =
-  | { readonly type: "submit"; readonly input: string }
-  | { readonly type: "answer"; readonly text: string }
-  | { readonly type: "choose"; readonly index: number }
-  | { readonly type: "cancel" };
+export const Step = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("submit"), input: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("answer"), text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("choose"), index: Schema.Finite }),
+  Schema.Struct({ type: Schema.Literal("cancel") }),
+]);
+export type Step = typeof Step.Type;
 
 export class StepTimedOut extends Schema.TaggedError<
   StepTimedOut,
@@ -31,16 +33,6 @@ export class WorkerCrashed extends Schema.TaggedError<
 
 export type StepFailure = StepTimedOut | WorkerCrashed;
 
-/** The slice of `Worker` this service uses, so tests can supply a fake. */
-export interface WorkerLike {
-  postMessage(message: ToWorker): void;
-  addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
-  addEventListener(type: "error", listener: (event: ErrorEvent) => void): void;
-  removeEventListener(type: "message", listener: (event: MessageEvent) => void): void;
-  removeEventListener(type: "error", listener: (event: ErrorEvent) => void): void;
-  terminate(): void;
-}
-
 export interface Interface {
   /** Run one step. Fails when it times out or the worker crashes; either way the worker is restarted. */
   readonly step: (step: Step, timeoutMs: number) => Effect.Effect<Reply, StepFailure>;
@@ -53,35 +45,33 @@ export class Interpreter extends Context.Service<Interpreter, Interface>()("telo
 const decodeReply = Schema.decodeUnknownOption(FromWorkerSchema);
 
 /** BOUNDARY: `spawn` creates the Worker; the real one loads worker.js next to the page. */
-export const layer = (spawn: () => WorkerLike): Layer.Layer<Interpreter> =>
+export const layer = (spawn: () => Worker): Layer.Layer<Interpreter> =>
   Layer.effect(
     Interpreter,
     Effect.gen(function* () {
-      let worker: WorkerLike | undefined;
       let defs: ReadonlyArray<Definition> = [];
       let nextId = 1;
 
-      const start = (): WorkerLike => {
+      const start = (): Worker => {
         const fresh = spawn();
-        fresh.postMessage({ type: "restore", defs });
-        worker = fresh;
+        fresh.postMessage({ type: "restore", defs } satisfies ToWorker);
         return fresh;
       };
+      let worker = start();
 
       const restart = (keep?: ReadonlyArray<Definition>): Effect.Effect<void> =>
         Effect.sync(() => {
-          worker?.terminate();
+          worker.terminate();
           if (keep !== undefined) defs = keep;
-          start();
+          worker = start();
         });
 
-      yield* Effect.addFinalizer(() => Effect.sync(() => worker?.terminate()));
-      yield* Effect.sync(start);
+      yield* Effect.addFinalizer(() => Effect.sync(() => worker.terminate()));
 
       const step = Effect.fn("Interpreter.step")(function* (request: Step, timeoutMs: number) {
         const id = nextId++;
         const run = Effect.callback<Reply, WorkerCrashed>((resume) => {
-          const target = worker ?? start();
+          const target = worker;
           const onMessage = (event: MessageEvent): void => {
             const reply = decodeReply(event.data);
             if (reply._tag === "None" || reply.value.id !== id) return;
@@ -99,7 +89,7 @@ export const layer = (spawn: () => WorkerLike): Layer.Layer<Interpreter> =>
           };
           target.addEventListener("message", onMessage);
           target.addEventListener("error", onError);
-          target.postMessage({ ...request, id });
+          target.postMessage({ ...request, id } satisfies ToWorker);
           return Effect.sync(cleanup);
         });
         const reply = yield* run.pipe(

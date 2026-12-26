@@ -2,17 +2,10 @@
 // same in words: it would read a drawing sign by sign.
 import type { Html } from "@effect/ui/html";
 import { pieces, spoken, type Drawing } from "./drawing.ts";
-
-interface Told {
-  readonly kind: string;
-  readonly message: string;
-  readonly line?: number;
-  readonly col?: number;
-  readonly inDefinition?: string;
-}
+import type { ReplError } from "./engine.ts";
 
 /** The error in words. */
-export const inWords = (error: Told, drawing: Drawing): ReadonlyArray<string> => {
+export const inWords = (error: ReplError, drawing: Drawing): ReadonlyArray<string> => {
   const { line, col = 1, inDefinition: owner = null } = error;
   return [
     `${error.kind} error: ${error.message}`,
@@ -21,7 +14,7 @@ export const inWords = (error: Told, drawing: Drawing): ReadonlyArray<string> =>
   ];
 };
 
-export const DrawingOut = <M>(h: Html.H<M>, error: Told, drawing: Drawing) => {
+export const DrawingOut = <M>(h: Html.H<M>, error: ReplError, drawing: Drawing) => {
   // Both are on the page, and the room there is shows one.
   const picture = (drawn: string, size: string) =>
     h.pre.class("drawing", size).children(

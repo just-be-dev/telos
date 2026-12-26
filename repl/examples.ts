@@ -325,7 +325,7 @@ fn safe(n: Int) -> Result<Int, Gone> {
   {
     id: "errors",
     title: "Errors",
-    blurb: "See syntax and runtime errors with positions.",
+    blurb: "See syntax, name and type errors with positions.",
     expectsErrors: true,
     steps: ["1 +", "undefined_name + 1", `"a" + "b"`],
   },
