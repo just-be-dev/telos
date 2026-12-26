@@ -280,6 +280,7 @@ fn add_unit(mut m: Machine, regs: u64, params: u64) -> u64 {
 fn add_word(mut m: Machine, w: u64, node: u64) {
     m.bc.push(w)
     m.bc_node.push(node.to_u32())
+    m.unit_ends[m.unit_ends.len() - 1] = m.bc.len().to_u32()
 }
 
 /// An empty machine but for the unit below, which waits for a call; its frame.

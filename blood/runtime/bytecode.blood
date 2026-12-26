@@ -213,6 +213,8 @@ pub struct RequestSite {
 }
 
 pub fn unit_entry(m: Machine, u: u64) -> u64 { m.units[2 * u] >> 32 }
+/// The instruction after unit `u`'s last.
+pub fn unit_end(m: Machine, u: u64) -> u64 { m.unit_ends[u].to_u64() }
 pub fn unit_regs(m: Machine, u: u64) -> u64 { m.units[2 * u] & 0xFFFF_FFFF }
 
 /// A fresh unit for the code record `fun` (0: none), compiled later.
@@ -220,6 +222,7 @@ pub fn new_unit(mut m: Machine, fun: u64) -> u64 {
     m.units.push(0)
     m.units.push(0)
     m.unit_fun.push(fun.to_u32())
+    m.unit_ends.push(0)
     m.unit_fun.len() - 1
 }
 
