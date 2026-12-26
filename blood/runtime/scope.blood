@@ -293,8 +293,7 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
             }
         }
         N_FIT => walk(m, mut n, m.code[a + 1].to_u64())
-        N_RECORD => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
-        N_JOIN => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
+        N_RECORD | N_JOIN => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 2 + 2 * i].to_u64()) }
         N_INDEX => for i in 0..2 { walk_as(m, mut n, m.code[a + i].to_u64(), USE_READ) }
         N_FIELD => walk_as(m, mut n, m.code[a].to_u64(), USE_READ)
         N_COALESCE => for i in 0..2 { walk(m, mut n, m.code[a + i].to_u64()) }

@@ -193,9 +193,6 @@ fn apply_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap 
     }
 }
 
-/// Something this port does not run yet: reported to the harness as `unsupported`.
-pub fn unported(mut m: Machine, what: str, site: u64) -> Trap { trap(mut m, "unported", "unported: $what", site) }
-
 /// Call `f` on item `next` of `list`, or complete. The `F_EACH` frame is on top.
 fn each(mut m: Machine, f: u64, list: u64, next: u64, out: u64) fails { Trap } {
     if next >= list_len(m, list) {

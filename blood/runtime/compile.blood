@@ -227,7 +227,6 @@ fn as_it_was(m: Machine, node: u64) -> u64 {
             inner = m.code[m.code[inner + 3 + m.code[inner + 3].to_u64()].to_u64() + 3].to_u64()
         } else { return inner }
     }
-    inner
 }
 
 /// Have no place to stop before `node`, which is only a part of an expression.
@@ -310,7 +309,8 @@ fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
     let env: Vec<Local> = []
     let first = regs(mut c, uses.len())
     for i in 0..uses.len() {
-        let .Some(l) = find_here(c, uses[i]) else { continue }
+        let .Some(f) = find(c, uses[i]) else { continue }
+        let l = f.l
         if l.known != HOLE {
             env.push(l)
             continue
@@ -417,16 +417,6 @@ fn bind_env(mut c: Compiler, env: Vec<Local>, used: Vec<u64>, from: u64, node: u
 struct Found {
     up: u64
     l: Local
-}
-
-fn find_here(c: Compiler, sym: u64) -> Option<Local> {
-    let u = c.units.len() - 1
-    let i = c.units[u].locals.len()
-    while i > 0 {
-        i -= 1
-        if c.units[u].locals[i].sym == sym { return .Some(c.units[u].locals[i]) }
-    }
-    .None
 }
 
 fn find(c: Compiler, sym: u64) -> Option<Found> {
@@ -1511,18 +1501,10 @@ fn loop_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
     let exits: Vec<u64> = []
     let next: u64 = 0
     if kind == LOOP_FOR { return for_expr(mut m, mut c, node, dst, result) }
-    if kind == LOOP_LOOP {
-        open_loop(mut c, result)
-        next = here(c)
-        effect(mut m, mut c, body)
-        let _ = continue_here(mut c)
-        add(mut c, I_JUMP, 0, 0, next, node)
-        return close_loop(mut m, mut c, exits, next, dst, node)
-    }
     let cond = m.code[node + 5].to_u64()
-    if may_assign(m, cond) {
+    if kind == LOOP_LOOP || may_assign(m, cond) {
         next = here(c)
-        branch_on(mut m, mut c, cond, false, node, mut exits)
+        if kind != LOOP_LOOP { branch_on(mut m, mut c, cond, false, node, mut exits) }
         open_loop(mut c, result)
         effect(mut m, mut c, body)
         let _ = continue_here(mut c)

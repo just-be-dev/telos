@@ -721,6 +721,16 @@ pub fn Program.hides(p: Program, name: str) -> bool {
     false
 }
 
+/// The declared family of a member row and its depth: `F#row2`.
+pub fn row_family(name: str) -> (str, u64) {
+    let at = name.find("#row") ?? name.len()
+    if at < name.len() {
+        let n = (try std.num.parse_u64(name[at + 4..name.len()].clone())).ok()
+        if n is .Some(i) { return (name[0..at].clone(), i) }
+    }
+    (name.clone(), 0)
+}
+
 pub fn Decl.name(d: Decl) -> Ident {
     match d {
         .Effect(x) => x.name.clone()

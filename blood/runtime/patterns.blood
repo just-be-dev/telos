@@ -75,7 +75,7 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
                 fail load_error("pattern", "$tag takes ${info.arity} argument(s) but the pattern gives ${args.len()}", p.span)
             }
             let ids = lower_patterns(mut m, lw, args)?
-            let family = sym(mut m, row_family(effect.name))
+            let family = sym(mut m, ast.row_family(effect.name).0)
             let o = sym(mut m, op.name)
             pattern_list(mut m, P_REQUEST, [family, o], ids)
         }
@@ -91,11 +91,7 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
     }
 }
 
-pub fn lower_patterns(mut m: Machine, lw: Lowerer, ps: Vec<ast.Pattern>) -> Vec<u64> fails { core.Diagnostic } {
-    let out: Vec<u64> = []
-    for p in ps { out.push(lower_pattern(mut m, lw, p)?) }
-    out
-}
+pub fn lower_patterns(mut m: Machine, lw: Lowerer, ps: Vec<ast.Pattern>) -> Vec<u64> fails { core.Diagnostic } { [lower_pattern(mut m, lw, p)? for p in ps] }
 
 fn pattern_record(mut m: Machine, op: u32, ws: Vec<u64>) -> u64 {
     let id = m.code.len()
@@ -109,15 +105,6 @@ fn pattern_list(mut m: Machine, op: u32, head: Vec<u64>, ids: Vec<u64>) -> u64 {
     operand(mut m, ids.len())
     operands(mut m, ids)
     id
-}
-
-/// `Name#rowN` without its row suffix (`ast::row_family`).
-pub fn row_family(name: str) -> str {
-    let i: u64 = std.text.rfind(name, "#row") ?? name.len()
-    if i == name.len() { return name.clone() }
-    let n: str = name[i + 4..name.len()].clone()
-    if (try std.num.parse_u64(n)).ok() is .None { return name.clone() }
-    name[0..i].clone()
 }
 
 /// Whether the pattern binds any name.
@@ -212,24 +199,16 @@ pub fn check_binders(ps: Vec<ast.Pattern>, at: core.Span) -> Vec<str> fails { co
 pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span, tail: u64) -> u64 {
     let pats: Vec<u64> = []
     for a in x.arms {
-        let failed = false
         try {
             pats.push(lower_pattern(mut m, lw, a.pattern)?)
             let _ = check_binders([a.pattern.clone()], a.span)?
-        } catch {
-            core.Diagnostic { phase, severity, code, message, span: at, .. } => {
-                reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span: at })
-                failed = true
-            }
-        }
-        if failed {
+        } catch { d => {
+            reject(mut lw, d.clone())
             let _ = lower_expr(mut m, mut lw, x.scrutinee)
             return emit_const(mut m, UNIT, span)
-        }
+        } }
     }
-    try { check_match(m, lw, x, span)? } catch {
-        core.Diagnostic { phase, severity, code, message, span: at, .. } => reject(mut lw, core.Diagnostic { phase, severity, code: code.clone(), message: message.clone(), span: at })
-    }
+    try { check_match(m, lw, x, span)? } catch { d => reject(mut lw, d.clone()) }
     let scrutinee = lower_expr(mut m, mut lw, x.scrutinee)
     let ids: Vec<u64> = []
     for i in 0..x.arms.len() {

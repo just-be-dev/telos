@@ -9,7 +9,7 @@ namespace rt
 /// is what joining gives when nobody can answer any more.
 fn task_delegate(mut m: Machine, target: u64, outcome: u64, abandoned: u64, site: u64) fails { Trap } {
     let scope = scope_named(mut m, target, "Delegate", site)?
-    let id = delegate_into(mut m, scope)?
+    let id = delegate_into(mut m, scope)
     m.sched.tasks[id].exit_value = abandoned
     m.sched.outcome = outcome
     m.sched.delegated.push(id)

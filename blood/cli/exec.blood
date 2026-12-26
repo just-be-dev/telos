@@ -93,7 +93,7 @@ fn unread(file: str, reason: str) -> telos.front.Stop { telos.front.refusal(file
 /// The program of `front` for a debugger.
 pub fn debuggable(front: telos.front.Front) -> Script needs { std.sys.Stdio } fails { telos.front.Stop } {
     let m = rt.Machine.new()
-    rt.debugged(mut m)
+    m.debug.on = true
     let program = telos.compile.from_front(mut m, front)?
     let .Checked(c) = front else { fail telos.front.Stop { text: "", status: telos.front.INTERNAL } }
     telos.front.err(telos.front.render(c))?

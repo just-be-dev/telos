@@ -119,9 +119,7 @@ fn load_effects(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
         let d = p.decls[i]
         if d is .Type(t) && t.body is .Alias(_) { aliases.insert(t.name.name.clone(), i) }
         if d is .Effect(e) {
-            let names: Vec<str> = []
-            for x in e.includes { names.push(x.name.name.clone()) }
-            direct.insert(e.name.name.clone(), move names)
+            direct.insert(e.name.name.clone(), [x.name.name.clone() for x in e.includes])
         }
     }
     for d in p.decls {
@@ -146,8 +144,7 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
         includes.push(next.clone())
         for x in direct.lookup(next) ?? [] { work.push(x.clone()) }
     }
-    let inc: Vec<u64> = []
-    for n in includes { inc.push(sym(mut m, n)) }
+    let inc = [sym(mut m, n) for n in includes]
     let ops: Vec<OpDef> = []
     for c in e.cases {
         request_ctor(mut m, mut lw, e.name.name, c.name.name, c.params.len())
@@ -155,6 +152,7 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
     }
     let name = sym(mut m, e.name.name)
     lw.effects.insert(name.to_u32(), m.effects.len().to_u32())
+    m.globals[name] = imm(IMM_EFFECT, m.effects.len())
     m.effects.push(EffectDef { name, params: e.type_params.clone(), ops: move ops, includes: move inc, host_only: false, prelude_wait: false })
 }
 
@@ -178,11 +176,6 @@ fn load_wait(mut m: Machine, mut lw: Lowerer) {
     m.globals[m.sym_wait] = imm(IMM_EFFECT, i)
 }
 
-fn declare_effect(mut m: Machine, lw: Lowerer, name: str) {
-    let s = sym(mut m, name)
-    if find_effect(lw, s) is .Some(e) { m.globals[s] = imm(IMM_EFFECT, e) }
-}
-
 pub fn find_op(m: Machine, effect: u64, name: u64) -> Option<u64> {
     for i in 0..m.effects[effect].ops.len() { if m.effects[effect].ops[i].name == name { return .Some(i) } }
     .None
@@ -190,11 +183,7 @@ pub fn find_op(m: Machine, effect: u64, name: u64) -> Option<u64> {
 
 // --- implementations -----------------------------------------------------------------------------
 
-fn param_syms(mut m: Machine, ps: Vec<ast.Param>) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for p in ps { out.push(sym(mut m, p.name.name)) }
-    out
-}
+fn param_syms(mut m: Machine, ps: Vec<ast.Param>) -> Vec<u64> { [sym(mut m, p.name.name) for p in ps] }
 
 /// The setup statements as a block whose final statement is `N_INSTALLED`: it runs with
 /// the scope the statements built.

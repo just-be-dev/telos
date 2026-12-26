@@ -40,7 +40,7 @@ fn act(mut t: std.Tape, mut s: Store, depth: u64) {
     if n == 3 { let _ = s.rigid("T") }
     if n == 4 { let _ = s.req() }
     if n == 5 { let _ = s.reqs.bounded(some, Origin { span: at, owner: "f" }, 0) }
-    if s.vars.is_empty() || s.rows.is_empty() || s.reqs.slots.is_empty() { return }
+    if s.vars.len() == 0 || s.rows.len() == 0 || s.reqs.slots.len() == 0 { return }
     let v: Ty = .Var(t.pick(s.vars.len()))
     let w: Ty = .Var(t.pick(s.vars.len()))
     let x = t.pick(s.rows.len())

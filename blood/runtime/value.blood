@@ -47,7 +47,6 @@ pub fn ctor(mut m: Machine, family: u32, tag: u64, arity: u64) -> u64 {
 
 pub fn text_value(mut m: Machine, s: str) -> u64 { str_new(mut m, s.clone()) }
 
-pub fn variant1(mut m: Machine, c: u64, v: u64) -> u64 { alloc1(mut m, O_VARIANT, c, v) }
 pub fn ok_value(mut m: Machine, v: u64) -> u64 { alloc1(mut m, O_VARIANT, C_OK, v) }
 pub fn err_value(mut m: Machine, v: u64) -> u64 { alloc1(mut m, O_VARIANT, C_ERR, v) }
 pub fn some_value(mut m: Machine, v: u64) -> u64 { alloc1(mut m, O_VARIANT, C_SOME, v) }
@@ -291,9 +290,7 @@ const HEX: str = "0123456789abcdef"
 /// constructor no program can write.
 pub fn source_name(name: str) -> str {
     let from: u64 = if name.starts_with("#") { 1 } else { 0 }
-    let to: u64 = name.find("@") ?? name.len()
-    let end: u64 = if to < from { name.len() } else { to }
-    name[from..end].clone()
+    name[from..name.find("@") ?? name.len()].clone()
 }
 
 /// `x` in the shortest digits that read back as it, with a fraction or exponent.

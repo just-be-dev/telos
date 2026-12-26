@@ -402,11 +402,9 @@ fn open_scope(mut m: Machine, masked: bool) -> u64 fails { Trap } {
     id
 }
 
-/// Fork a child into `scope` and append it to the ready queue; the current task keeps running.
+/// Fork a child into `scope`, an open one of the current task, and append it to the ready queue; the current task keeps running.
 fn fork_into(mut m: Machine, scope: u64, move fiber: Fiber) -> u64 fails { Trap } {
     let owner = current_task(mut m)?
-    if !m.sched.scopes[scope].open { fail misuse(mut m, "Unknown") }
-    if m.sched.scopes[scope].owner != owner { fail misuse(mut m, "NotScopeOwner") }
     let path = m.sched.tasks[owner].path.clone()
     path.push(m.sched.tasks[owner].forks)
     m.sched.tasks[owner].forks += 1
@@ -416,11 +414,8 @@ fn fork_into(mut m: Machine, scope: u64, move fiber: Fiber) -> u64 fails { Trap 
     id
 }
 
-/// Make a task without a body in `scope`. The scope doesn't wait for it: once no child is live, nobody can still join it.
-fn delegate_into(mut m: Machine, scope: u64) -> u64 fails { Trap } {
-    let owner = current_task(mut m)?
-    if !m.sched.scopes[scope].open { fail misuse(mut m, "Unknown") }
-    if m.sched.scopes[scope].owner != owner { fail misuse(mut m, "NotScopeOwner") }
+/// Make a task without a body in `scope`, an open one of the current task. The scope doesn't wait for it: once no child is live, nobody can still join it.
+fn delegate_into(mut m: Machine, scope: u64) -> u64 {
     let id = add_task(mut m, new_task([], scope, idle_fiber(), TS_DELEGATED))
     m.sched.tasks[id].resolver = true
     m.sched.scopes[scope].children.push(id)
@@ -446,9 +441,7 @@ fn close_scope(mut m: Machine, scope: u64, mut failures: Vec<u64>) -> bool fails
         if m.sched.tasks[c].state == TS_DELEGATED { m.sched.delegated.retain { d => d != c } }
         m.sched.tasks[c].state = TS_GONE
         m.sched.tasks[c].path = []
-        m.sched.tasks[c].exit = EX_NONE
         m.sched.tasks[c].exit_value = UNIT
-        m.sched.tasks[c].resume = wake_of(W_NONE)
         if !m.sched.tasks[c].resolver { free_task(mut m, c) }
     }
     let uses = m.sched.scopes[scope].uses

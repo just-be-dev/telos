@@ -44,11 +44,9 @@ pub struct Execution {
 
 /// The handle to the request of issue number `index`, for a host that keeps tokens as text. One that
 /// was never issued is refused where it is used, as any unknown token is.
-pub fn Execution.token(x: Execution, index: u64) -> Token { x.token_of(index) }
+pub fn Execution.token(x: Execution, index: u64) -> Token { Token { execution: x.id, index } }
 
-fn Execution.token_of(x: Execution, index: u64) -> Token { Token { execution: x.id, index } }
-
-fn Execution.show(x: Execution, w: Waiting) -> Outstanding { Outstanding { task: w.task.clone(), token: x.token_of(w.index), request: w.request.clone(), span: w.span } }
+fn Execution.show(x: Execution, w: Waiting) -> Outstanding { Outstanding { task: w.task.clone(), token: x.token(w.index), request: w.request.clone(), span: w.span } }
 
 /// Take up to `budget` steps (`std.u64.MAX`: no bound). An execution that waits on the host
 /// repeats its first request without running, unless another task can go on.
