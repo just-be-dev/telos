@@ -25,9 +25,9 @@ describe("examples/ecs", () => {
       cpSync(join(example, "ecs.telos"), join(folder, "ecs.telos"));
       const file = join(folder, "meadow.telos");
       const text = readFileSync(join(example, "meadow.telos"), "utf8");
-      const kept = "component(velocity) {";
+      const kept = "        <- component(velocity)\n";
       expect(text).toContain(kept);
-      writeFileSync(file, text.replace(kept, "{"));
+      writeFileSync(file, text.replace(kept, ""));
       const { status, stdout } = spawnSync(TELOS, ["check", file], { encoding: "utf8" });
       expect(status).toBe(1);
       expect(stdout).toContain("requires { Stage, Writes<Velocity>, Reads<Velocity> }");

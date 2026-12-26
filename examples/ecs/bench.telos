@@ -74,17 +74,11 @@ pub fn run(count: Int, frames: Int) -> Int {
     let falls: Kind<Falls> = Kind
     let light: Kind<Light> = Kind
     let age: Kind<Age> = Kind
-    world {
-        component(position) {
-            component(velocity) {
-                component(falls) {
-                    component(light) {
-                        component(age) {
-                            balls(count, frames)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    balls(count, frames)
+        <- component(position)
+        <- component(velocity)
+        <- component(falls)
+        <- component(light)
+        <- component(age)
+        <- world
 }

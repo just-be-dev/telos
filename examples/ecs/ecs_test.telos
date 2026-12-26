@@ -29,13 +29,11 @@ fn three<A, R>(
     let place: Kind<Place> = Kind
     let speed: Kind<Speed> = Kind
     let pull: Kind<Pull> = Kind
-    world {
-        component(place) {
-            component(speed) {
-                component(pull, body)
-            }
-        }
-    }
+    body()
+        <- component(place)
+        <- component(speed)
+        <- component(pull)
+        <- world
 }
 
 fn places() {
