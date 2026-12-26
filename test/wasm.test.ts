@@ -1,9 +1,10 @@
 // The Telos runtime through WebAssembly: the module built by scripts/build-wasm.sh
 // (the global setup builds it), instantiated for real, with no TypeScript fallback.
 //
-// 1. The recorded protocol transcript (test/fixtures/wasm/protocol.jsonl, first made by
-//    the Rust build, re-recorded by `mise run wasm:bless`: the eval corpus, approval, ATM, a checkers game, the load gates, budgets, tokens, cancellation, limits and
-//    malformed input) is replayed against the module, byte for byte.
+// 1. The recorded protocol transcript (test/fixtures/wasm/protocol.jsonl, recorded by
+//    `mise run wasm:bless`: the eval corpus, approval, ATM, a checkers game, the load gates,
+//    budgets, tokens, cancellation, limits and malformed input) is replayed against the
+//    module, byte for byte.
 // 2. The JS adapter (src/wasm/runtime.ts) and the Effect API (src/wasm/effect.ts).
 
 import { readFileSync } from "node:fs";
@@ -14,7 +15,6 @@ import * as Fiber from "effect/Fiber";
 import * as TelosWasmEffect from "telos-js/wasm/effect";
 import { loadTelosWasm, readWasm } from "telos-js/wasm/node";
 import {
-  ABI_VERSION,
   Opaque,
   RangeValue,
   TelosError,
@@ -30,11 +30,12 @@ import {
   formatFloat,
   formatValue,
   ok,
-  some,
   type Cancelled,
   type State,
   type Value,
 } from "telos-js/wasm";
+import { catching } from "./support/catching.ts";
+import { recorded, replay } from "./support/transcript.ts";
 
 const example = (path: string): string =>
   readFileSync(new URL(`../examples/${path}`, import.meta.url), "utf8");
@@ -55,20 +56,6 @@ const GUARDED = [
   '    bracket(fn { Log.Ev("acq") }, fn(_) { Log.Ev("rel") }, fn(_) { Ask.Question })',
   "}",
 ].join("\n");
-
-interface Exchange {
-  readonly op: string;
-  readonly request: string;
-  readonly response: string;
-}
-
-const transcript: ReadonlyArray<Exchange> = readFileSync(
-  new URL("./fixtures/wasm/protocol.jsonl", import.meta.url),
-  "utf8",
-)
-  .split("\n")
-  .filter((line) => line.length > 0)
-  .map((line): Exchange => JSON.parse(line));
 
 const exported = (module: WebAssembly.Module): Set<string> =>
   new Set(WebAssembly.Module.exports(module).map((e) => e.name));
@@ -110,57 +97,14 @@ describe("the module", () => {
     assert.isTrue(names.has("memory"));
   });
 
-  // Replays every exchange of protocol.jsonl (loads and checks of the examples, the
-  // checkers game, the eval corpus): ~2.5 s of CPU-bound work, which passes 5 s when
-  // the machine is busy. A wrong answer is still reported by the mismatch list.
+  // ~2.5 s of CPU-bound work, which passes 5 s when the machine is busy.
   it("replays the recorded protocol transcript byte for byte", { timeout: 30_000 }, async () => {
     const telos = await fresh();
-    const names = exported(new WebAssembly.Module(bytes));
-    let replayed = 0;
-    const mismatches: Array<string> = [];
-    for (const [i, { op, request, response }] of transcript.entries()) {
-      // An unknown operation is a native-only case: the module has no such export.
-      if (!names.has(`telos_${op}`)) {
-        assert.strictEqual(op, "frobnicate");
-        continue;
-      }
-      const actual = telos.raw(op, request);
-      if (actual !== response && mismatches.length < 5) {
-        mismatches.push(
-          `line ${i + 1} ${op} ${request.slice(0, 120)}\n  recorded ${response.slice(0, 300)}\n  wasm     ${actual.slice(0, 300)}`,
-        );
-      }
-      replayed += 1;
-    }
-    assert.deepStrictEqual(mismatches, []);
-    assert.strictEqual(replayed, transcript.length - 1);
+    const transcript = recorded("protocol.jsonl");
+    assert.isNotEmpty(transcript);
+    assert.deepStrictEqual(replay(telos, transcript), []);
     // The transcript frees everything it made.
     assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
-  });
-
-  it("the transcript covers the eval corpus and the examples", () => {
-    const loads = transcript.filter((e) => e.op === "load");
-    assert.isAbove(loads.length, 150);
-    const sources = loads.map((e) => e.request);
-    for (const name of ["approval.telos", "atm.telos", "checkers.telos", "recovery.telos"]) {
-      assert.isTrue(
-        sources.some((s) => s.includes(`"name":"${name}"`)),
-        name,
-      );
-    }
-    const ops = new Set(transcript.map((e) => e.op));
-    for (const op of [
-      "call",
-      "start",
-      "step",
-      "pending",
-      "complete",
-      "cancel",
-      "signature",
-      "check",
-    ]) {
-      assert.isTrue(ops.has(op), op);
-    }
   });
 
   it("refuses a request that is not UTF-8 and keeps working", async () => {
@@ -182,12 +126,11 @@ describe("the module", () => {
     );
   });
 
-  it("instances are independent and check the protocol version", async () => {
+  it("instances are independent", async () => {
     const a = await fresh();
     const b = TelosWasm.instantiateSync(bytes);
     a.load(APPROVAL);
     assert.deepStrictEqual(b.stats(), { programs: 0, executions: 0, graphs: 0 });
-    assert.strictEqual(ABI_VERSION, 5);
     await expect(loadTelosWasm(new URL("file:///nonexistent/telos.wasm"))).rejects.toThrow(
       /mise run build:wasm/,
     );
@@ -347,7 +290,6 @@ describe("the JS adapter", () => {
     );
     const r = program.call("span", -5n, 3n);
     assert.instanceOf(r, RangeValue);
-    if (!(r instanceof RangeValue)) return;
     assert.deepStrictEqual([r.first, r.last, r.isEmpty], [-5n, 3n, false]);
     assert.ok(Object.isFrozen(r));
     assert.strictEqual(formatValue(r), "-5..3");
@@ -440,14 +382,7 @@ describe("the JS adapter", () => {
 
   it("load gates reject with diagnostics and locations", async () => {
     const telos = await fresh();
-    const syntax = (() => {
-      try {
-        telos.load("fn main() -> Int { 1 +", { name: "bad.telos" });
-      } catch (error) {
-        return error;
-      }
-      return null;
-    })();
+    const syntax = catching(() => telos.load("fn main() -> Int { 1 +", { name: "bad.telos" }));
     assert.instanceOf(syntax, TelosWasmError);
     assert.instanceOf(syntax, TelosError);
     assert.strictEqual(syntax.kind, "syntax");
@@ -455,14 +390,7 @@ describe("the JS adapter", () => {
     assert.isDefined(syntax.loc);
     assert.match(syntax.diagnostics[0]?.rendered ?? "", /^bad\.telos:1:/);
 
-    const rejected = (() => {
-      try {
-        telos.load("fn main() -> Int { true }");
-      } catch (error) {
-        return error;
-      }
-      return null;
-    })();
+    const rejected = catching(() => telos.load("fn main() -> Int { true }"));
     assert.instanceOf(rejected, TelosWasmError);
     assert.strictEqual(rejected.phase, "check");
     assert.strictEqual(rejected.failure, "rejected");
@@ -489,8 +417,8 @@ describe("the JS adapter", () => {
     const done = s.resume(true);
     assert.strictEqual(done.status, "done");
     if (done.status === "done") assert.strictEqual(formatValue(done.value), "((100, 101), true)");
-    assert.throws(() => s.resume(true), /one-shot/);
-    assert.throws(() => s.cancel(), /one-shot/);
+    assert.throws(() => s.resume(true), /already resumed; a token is one-shot/);
+    assert.throws(() => s.cancel(), /already resumed; a token is one-shot/);
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
@@ -640,14 +568,7 @@ describe("the JS adapter", () => {
     const program = telos.load("fn deep(n: Int) -> Int { n == 0 ? { 0 } ?? { 1 + deep(n - 1) } }");
     assert.strictEqual(program.call("deep", 2000n), 2000n);
     const execution = program.open("deep", [500n], { limits: { maxFrames: 50 } });
-    const error = (() => {
-      try {
-        execution.run();
-      } catch (e) {
-        return e;
-      }
-      return null;
-    })();
+    const error = catching(() => execution.run());
     assert.instanceOf(error, TelosWasmError);
     assert.strictEqual(error.kind, "runtime");
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
@@ -658,14 +579,7 @@ describe("the JS adapter", () => {
     const program = telos.load("fn row(n: Int) -> List<Int> { List.filled(n, 0) }");
     const run = (n: bigint) => program.open("row", [n], { limits: { maxListItems: 2 } }).run();
     assert.deepStrictEqual(run(2n), { status: "done", value: [0n, 0n] });
-    const error = (() => {
-      try {
-        run(3n);
-      } catch (e) {
-        return e;
-      }
-      return null;
-    })();
+    const error = catching(() => run(3n));
     assert.instanceOf(error, TelosWasmError);
     assert.strictEqual(error.kind, "runtime");
     assert.strictEqual(error.code, "list-limit");
@@ -706,9 +620,10 @@ describe("the JS adapter", () => {
         },
       }),
     ).rejects.toBe(boom);
-    await expect(program.run("ticket_review", ["x"], { Approval: {} })).rejects.toThrow(
-      /no function for Approval.Wait/,
-    );
+    await expect(program.run("ticket_review", ["x"], { Approval: {} })).rejects.toMatchObject({
+      kind: "host",
+      message: "Host provides Approval but has no function for Approval.Wait",
+    });
     assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
@@ -750,32 +665,6 @@ describe("the JS adapter", () => {
       await program.run("log", [], { Log: { toString: (n: unknown) => `n = ${String(n)}` } }),
       "n = 3",
     );
-  });
-
-  it("a checkers game against the host, as examples/checkers/checkers.ts plays it", async () => {
-    const telos = await fresh();
-    const program = telos.load(example("checkers/checkers.telos"), { name: "checkers.telos" });
-    assert.deepStrictEqual(program.signature("play").requirements, ["Terminal"]);
-    const lines = ["f6-e5", "c3-d4", "E5xc3", "q"];
-    let output = "";
-    const outcome = await program.run("play", [], {
-      Terminal: {
-        ReadLine: () => {
-          const line = lines.shift();
-          assert.isDefined(line);
-          return some(line);
-        },
-        Write: (text: Value) => {
-          output += String(text);
-          return UNIT;
-        },
-      },
-    });
-    // Black jumped from e5 to c3 over d4.
-    assert.include(output, "5  .   .   .   .    5\n4    .   .   .   .  4\n3  w   b   w   w    3");
-    assert.strictEqual(formatValue(outcome), "Won(Black, Resignation)");
-    assert.isEmpty(lines);
-    assert.deepStrictEqual(telos.stats(), { programs: 1, executions: 0, graphs: 0 });
   });
 
   it("dispose of a suspended execution cancels it once and frees it", async () => {

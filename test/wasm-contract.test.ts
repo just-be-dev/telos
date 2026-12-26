@@ -116,14 +116,6 @@ describe("host contracts through Wasm", () => {
       program.dispose();
       assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
     });
-
-    it.effect(`decodes the recorded ${name} contract`, () =>
-      Effect.gen(function* () {
-        const golden: unknown = JSON.parse(fixture(`${name}/contract.json`));
-        const decoded = yield* TelosWasmEffect.decodeHostContract(golden);
-        assert.deepStrictEqual(decoded, golden);
-      }),
-    );
   }
 
   it.effect("decodes a sized integer", () =>

@@ -208,23 +208,24 @@ describe("tasks through the JS adapter", () => {
 
 describe("tasks through the Effect API", () => {
   const provide = Effect.provide(TelosWasmEffect.layer(bytes));
+  const runMain = <E, R>(source: string, handlers: TelosWasmEffect.Handlers<E, R>) =>
+    Effect.scoped(
+      Effect.flatMap(TelosWasmEffect.load(source), (program) =>
+        TelosWasmEffect.run(program, "main", [], handlers),
+      ),
+    );
 
   it.effect("handlers run in their own fibers; answers in any order", () =>
     Effect.gen(function* () {
       const bAnswered = yield* Deferred.make<void>();
-      const value = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const program = yield* TelosWasmEffect.load(SCHEDULING);
-          return yield* TelosWasmEffect.run(program, "main", [], {
-            Log: {
-              Ev: (label) =>
-                label === "a"
-                  ? Deferred.await(bAnswered).pipe(Effect.as(UNIT))
-                  : Deferred.succeed(bAnswered, undefined).pipe(Effect.as(UNIT)),
-            },
-          });
-        }),
-      );
+      const value = yield* runMain(SCHEDULING, {
+        Log: {
+          Ev: (label) =>
+            label === "a"
+              ? Deferred.await(bAnswered).pipe(Effect.as(UNIT))
+              : Deferred.succeed(bAnswered, undefined).pipe(Effect.as(UNIT)),
+        },
+      });
       assert.strictEqual(formatValue(value), "((), ())");
     }).pipe(provide),
   );
@@ -233,24 +234,19 @@ describe("tasks through the Effect API", () => {
     Effect.gen(function* () {
       const telos = yield* TelosWasmEffect.TelosWasm;
       let interrupted = false;
-      const value = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const program = yield* TelosWasmEffect.load(SELECT);
-          return yield* TelosWasmEffect.run(program, "main", [], {
-            Wait: {
-              Receive: () =>
-                Effect.never.pipe(
-                  Effect.onInterrupt(() =>
-                    Effect.sync(() => {
-                      interrupted = true;
-                    }),
-                  ),
-                ),
-              Sleep: () => Effect.succeed(UNIT),
-            },
-          });
-        }),
-      );
+      const value = yield* runMain(SELECT, {
+        Wait: {
+          Receive: () =>
+            Effect.never.pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  interrupted = true;
+                }),
+              ),
+            ),
+          Sleep: () => Effect.succeed(UNIT),
+        },
+      });
       assert.strictEqual(formatValue(value), "TimedOut");
       assert.isTrue(interrupted);
       assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
@@ -259,14 +255,7 @@ describe("tasks through the Effect API", () => {
 
   it.effect("a failing sibling withdraws the request in flight", () =>
     Effect.gen(function* () {
-      const value = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const program = yield* TelosWasmEffect.load(FAIL_FAST);
-          return yield* TelosWasmEffect.run(program, "main", [], {
-            Log: { Ev: () => Effect.never },
-          });
-        }),
-      );
+      const value = yield* runMain(FAIL_FAST, { Log: { Ev: () => Effect.never } });
       assert.strictEqual(formatValue(value), "Err(Boom)");
     }).pipe(provide),
   );
@@ -278,21 +267,16 @@ describe("tasks through the Effect API", () => {
         readonly _tag = "Denied";
       }
       const logged: Array<string> = [];
-      const exit = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const program = yield* TelosWasmEffect.load(CLEANUP);
-          return yield* Effect.exit(
-            TelosWasmEffect.run(program, "main", [], {
-              Log: {
-                Ev: (label) =>
-                  Effect.suspend(() => {
-                    logged.push(String(label));
-                    if (label === "root") return Effect.fail(new Denied());
-                    return label === "a" ? Effect.never : Effect.succeed(UNIT);
-                  }),
-              },
-            }),
-          );
+      const exit = yield* Effect.exit(
+        runMain(CLEANUP, {
+          Log: {
+            Ev: (label) =>
+              Effect.suspend(() => {
+                logged.push(String(label));
+                if (label === "root") return Effect.fail(new Denied());
+                return label === "a" ? Effect.never : Effect.succeed(UNIT);
+              }),
+          },
         }),
       );
       assert.isTrue(Exit.isFailure(exit));

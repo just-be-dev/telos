@@ -35,6 +35,7 @@ import * as Same from "./fixtures/bind/same-name/typescript/index.ts";
 import * as ShapesFx from "./fixtures/bind/shapes/effect-ts/index.ts";
 import * as Shapes from "./fixtures/bind/shapes/typescript/index.ts";
 import { TELOS } from "../scripts/telos-command.ts";
+import { catching } from "./support/catching.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const telos = await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]));
@@ -490,14 +491,7 @@ describe("stale bindings", () => {
       "    | Write(text: String) -> Unit\n",
       "    | Write(text: String) -> Unit\n    | Beep -> Unit\n",
     );
-    const e = (() => {
-      try {
-        Checkers.bind(program);
-      } catch (error) {
-        return error;
-      }
-      return undefined;
-    })();
+    const e = catching(() => Checkers.bind(program));
     assert.instanceOf(e, ContractMismatch);
     assert.instanceOf(e, TelosError);
     if (e instanceof ContractMismatch) {

@@ -2,10 +2,10 @@
 // the global setup builds it): trusted artifacts from `telos compile` run with no
 // parser or checker in the module (docs/artifacts.md).
 //
-// 1. The recorded artifact transcript (test/fixtures/wasm/artifact.jsonl, first made by the
-//    Rust build, re-recorded by `mise run wasm:bless`: approval, ATM, values and limits, grants, refused artifacts, the deepest artifact the decoder takes) is
-//    replayed against the runtime-only module byte for byte, and against the full
-//    module, which loads artifacts the same way.
+// 1. The recorded artifact transcript (test/fixtures/wasm/artifact.jsonl, recorded by
+//    `mise run wasm:bless`: approval, ATM, values and limits, grants, refused artifacts, the
+//    deepest artifact the decoder takes) is replayed against the runtime-only module byte
+//    for byte, and against the full module, which loads artifacts the same way.
 // 2. The JS adapter (`TelosWasm#loadArtifact`) and the Effect API (`loadArtifact`).
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -13,32 +13,17 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as TelosWasmEffect from "telos-js/wasm/effect";
 import { RUNTIME_WASM_PATH, readWasm } from "telos-js/wasm/node";
 import { TelosError, TelosWasm, TelosWasmError, formatValue } from "telos-js/wasm";
 import { TELOS } from "../scripts/telos-command.ts";
+import { recorded, replay } from "./support/transcript.ts";
 
 const runtimeBytes = readWasm(process.env["TELOS_RUNTIME_WASM"] ?? RUNTIME_WASM_PATH);
 const fullBytes = readWasm(process.env["TELOS_WASM"]);
 const runtime = (): Promise<TelosWasm> => TelosWasm.instantiate(runtimeBytes);
 
-interface Exchange {
-  readonly op: string;
-  readonly request: string;
-  readonly response: string;
-}
-
-const transcript: ReadonlyArray<Exchange> = readFileSync(
-  new URL("./fixtures/wasm/artifact.jsonl", import.meta.url),
-  "utf8",
-)
-  .split("\n")
-  .filter((line) => line.length > 0)
-  .map((line): Exchange => JSON.parse(line));
-
-const fromHex = (hex: string): Uint8Array =>
-  Uint8Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(2 * i, 2 * i + 2), 16));
+const transcript = recorded("artifact.jsonl");
 
 /** The artifact of an example, compiled by the CLI (as `telos compile` would). */
 const compiled = (example: string): Uint8Array => {
@@ -52,24 +37,6 @@ const compiled = (example: string): Uint8Array => {
 };
 
 const APPROVAL = compiled("approval.telos");
-
-/** Replay the transcript on `telos`; mismatches (at most 5) and the count replayed. */
-const replay = (telos: TelosWasm, skip: (e: Exchange) => boolean) => {
-  const mismatches: Array<string> = [];
-  let replayed = 0;
-  for (const [i, e] of transcript.entries()) {
-    if (skip(e)) continue;
-    const request = e.op === "load_artifact" ? fromHex(e.request) : e.request;
-    const actual = telos.raw(e.op, request);
-    if (actual !== e.response && mismatches.length < 5) {
-      mismatches.push(
-        `line ${i + 1} ${e.op} ${e.request.slice(0, 120)}\n  recorded ${e.response.slice(0, 300)}\n  wasm     ${actual.slice(0, 300)}`,
-      );
-    }
-    replayed += 1;
-  }
-  return { mismatches, replayed };
-};
 
 describe("the runtime-only module", () => {
   it("imports nothing and exports only the runtime's operations", () => {
@@ -99,10 +66,7 @@ describe("the runtime-only module", () => {
 
   it("replays the recorded artifact transcript byte for byte", async () => {
     const telos = await runtime();
-    // `contract` is the compile side's: the module has no such export.
-    const { mismatches, replayed } = replay(telos, (e) => e.op === "contract");
-    assert.deepStrictEqual(mismatches, []);
-    assert.strictEqual(replayed, transcript.length - 1);
+    assert.deepStrictEqual(replay(telos, transcript), []);
     assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
   });
 
@@ -140,9 +104,7 @@ describe("the full module loads artifacts too", () => {
   it("replays the artifact transcript as the runtime-only module does", async () => {
     const telos = await TelosWasm.instantiate(fullBytes);
     assert.isFalse(telos.runtimeOnly);
-    // `contract` answers in the full module (refused for an artifact's program).
-    const { mismatches } = replay(telos, (e) => e.op === "contract");
-    assert.deepStrictEqual(mismatches, []);
+    assert.deepStrictEqual(replay(telos, transcript), []);
   });
 
   it("an artifact answers as its source does", async () => {
@@ -239,7 +201,6 @@ describe("loadArtifact", () => {
       } catch (error) {
         assert.instanceOf(error, TelosWasmError);
         assert.instanceOf(error, TelosError);
-        if (!(error instanceof TelosWasmError)) return;
         assert.match(error.message, message);
         assert.strictEqual(error.code, "artifact");
         assert.strictEqual(error.failure, "artifact");
@@ -280,10 +241,6 @@ describe("the Effect API", () => {
 
   it.effect("a refused artifact is a TelosRuntimeError; a missing grant a TelosHostError", () =>
     Effect.gen(function* () {
-      const refused = yield* Effect.scoped(
-        TelosWasmEffect.loadArtifact(APPROVAL.subarray(0, 20)),
-      ).pipe(Effect.exit);
-      assert.isTrue(Exit.isFailure(refused));
       const tag = yield* Effect.scoped(TelosWasmEffect.loadArtifact(APPROVAL.subarray(0, 20))).pipe(
         Effect.as("loaded"),
         Effect.catchTag("TelosRuntimeError", (e) => Effect.succeed(`${e._tag}: ${e.reason}`)),
