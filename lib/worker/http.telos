@@ -1,0 +1,54 @@
+// Requests and responses, for a program that answers HTTP. See the README.md.
+
+// Names of headers are in lower case. `query` holds what is after the `?`, decoded and in order.
+pub type Request = {
+    method: String,
+    url: String,
+    path: String,
+    query: List<(String, String)>,
+    headers: List<(String, String)>,
+    body: String
+}
+
+pub type Response = { status: Int, headers: List<(String, String)>, body: String }
+
+pub fn text(body: String) -> Response {
+    typed("text/plain; charset=utf-8", body)
+}
+
+pub fn html(body: String) -> Response {
+    typed("text/html; charset=utf-8", body)
+}
+
+// `body` is JSON text already.
+pub fn json(body: String) -> Response {
+    typed("application/json", body)
+}
+
+fn typed(kind: String, body: String) -> Response {
+    { status: 200, headers: [("content-type", kind)], body }
+}
+
+pub fn redirect(location: String) -> Response {
+    { status: 303, headers: [("location", location)], body: "" }
+}
+
+// `http.text("No such page") |> http.status(404)`
+pub fn status(response: Response, status: Int) -> Response {
+    { ..response, status }
+}
+
+// One more header. A name can be there twice, as `set-cookie` often is.
+pub fn header(response: Response, name: String, value: String) -> Response {
+    { ..response, headers: [..response.headers, (name, value)] }
+}
+
+// The first value of `name`: `http.find(request.query, "page")`, `http.find(request.headers, "cookie")`.
+pub fn find(pairs: List<(String, String)>, name: String) -> String? {
+    for (key, value) in pairs {
+        key == name ? {
+            return Some(value)
+        }
+    }
+    None
+}

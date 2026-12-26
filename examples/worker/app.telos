@@ -1,0 +1,19 @@
+// A Worker: `fetch` answers each request. What it needs of its host is in its type.
+import http
+import http {Request, Response}
+
+effect Clock =
+    | Now -> String
+
+fn fetch(request: Request) -> Response requires Clock {
+    match request.path {
+        "/" => http.text("Hello from Telos. Try /hello?name=Ada")
+        "/hello" => hello(http.find(request.query, "name") ?? "you")
+        path => http.text("There is nothing at {path}") |> http.status(404)
+    }
+}
+
+fn hello(name: String) -> Response requires Clock {
+    let now = Clock.Now
+    http.text("Hello {name}, it's {now}")
+}
