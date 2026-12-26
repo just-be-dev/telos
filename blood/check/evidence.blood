@@ -583,8 +583,7 @@ fn Checker.closure_knows(c: Checker, env: SiteEnv, closure: u64, need: Inst) -> 
     for d in env.declared { known.push(d.clone()) }
     for e in c.closures[closure] { known.push(e.inst.clone()) }
     let k = c.keys_of(need.name, need.args.len())
-    for i in known { if i.name == need.name && i.args.len() == need.args.len() && c.store.same_first(i.args, need.args, k) { return true } }
-    false
+    known.any({ i => i.name == need.name && i.args.len() == need.args.len() && c.store.same_first(i.args, need.args, k) })
 }
 
 /// Allocate a slot only for a new key: two unsolved key variables are distinct until

@@ -230,8 +230,7 @@ pub fn Store.contains_var(s: Store, t: Ty) -> bool {
     match p {
         .Var(_) => true
         .Record(fields, _) => {
-            for f in fields { if s.contains_var(f.ty) { return true } }
-            false
+            fields.any({ f => s.contains_var(f.ty) })
         }
         .Tuple(_) | .Result(_, _) | .Packed(_) | .Option(_) | .List(_) | .Interface(_, _) | .Union(_, _) => {
             any_part(p) { i => s.contains_var(i) }
@@ -419,10 +418,7 @@ pub fn Store.owned_data(s: Store, t: Ty) -> bool {
     s.owned_in(t, mut seen)
 }
 
-fn Store.owned_all(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> bool {
-    for i in items { if !s.owned_in(i, mut seen) { return false } }
-    true
-}
+fn Store.owned_all(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> bool { items.all({ i => s.owned_in(i, mut seen) }) }
 
 fn Store.owned_in(s: Store, t: Ty, mut seen: Set<str>) -> bool {
     if s.made(t) is .Some(p) { return s.owned_in(p, mut seen) }

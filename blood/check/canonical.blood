@@ -168,8 +168,7 @@ fn Checker.fmt_instance(c: Checker, effect: str, args: Vec<Ty>) -> str {
 /// not count).
 fn Checker.any_flexible(c: Checker, items: Vec<Ty>) -> bool {
     let vars = c.store.collect_all(items)
-    for v in vars.items_view() { if c.store.rigid_of(.Var(v)).is_none() { return true } }
-    false
+    vars.items_view().any({ v => c.store.rigid_of(.Var(v)).is_none() })
 }
 
 /// Whether `t` is known: no inference variable and no unknown part.

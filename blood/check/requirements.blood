@@ -272,10 +272,7 @@ pub fn Reqs.effects(r: Reqs, q: u64) -> Vec<str> {
     out
 }
 
-fn violation_known(all: Vec<Violation>, v: Violation) -> bool {
-    for o in all { if o.same(v) { return true } }
-    false
-}
+fn violation_known(all: Vec<Violation>, v: Violation) -> bool { all.any({ o => o.same(v) }) }
 
 pub fn Reqs.violation_count(r: Reqs) -> u64 { r.violations.len() }
 

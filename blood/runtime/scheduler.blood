@@ -571,14 +571,10 @@ fn coordinate(mut m: Machine) -> Transition fails { Trap } {
 fn still_pending(m: Machine, t: Transition, key: u64) -> bool {
     if key == t.me { return t.own.kind == W_NONE }
     if !is_pending(m, key) { return false }
-    for s in t.settlements { if s.0 == key { return false } }
-    true
+    t.settlements.all({ s => s.0 != key })
 }
 
-fn has_pair(v: Vec<(u64, u64)>, a: u64, b: u64) -> bool {
-    for x in v { if x.0 == a && x.1 == b { return true } }
-    false
-}
+fn has_pair(v: Vec<(u64, u64)>, a: u64, b: u64) -> bool { v.any({ x => x.0 == a && x.1 == b }) }
 
 /// Offer a receive from mailbox `mb` as alternative `branch`.
 fn offer_receive(m: Machine, mut t: Transition, mb: u64, branch: u64) {

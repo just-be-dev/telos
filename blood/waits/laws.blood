@@ -115,7 +115,4 @@ fn Laws.held(mut l: Laws, release: Vec<Do>, body: Vec<Do>) -> Went {
 }
 
 /// Whether another leaf of the decision of ask `i` won.
-fn Laws.lost(l: Laws, i: u64) -> bool {
-    for x in l.asks { if l.answered.contains(x.n) && x.n < l.asks[i].n + 9 && l.asks[i].n < x.n + 9 { return true } }
-    false
-}
+fn Laws.lost(l: Laws, i: u64) -> bool { l.asks.any({ x => l.answered.contains(x.n) && x.n < l.asks[i].n + 9 && l.asks[i].n < x.n + 9 }) }

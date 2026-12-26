@@ -517,8 +517,7 @@ fn label_bound(decl: ast.Decl, label: str) -> bool {
         }
         .Impl(d) => {
             if d.kind != ast.ImplKind.Canonical { return false }
-            for t in d.effect_args { if has_label(t, label) { return true } }
-            false
+            d.effect_args.any({ t => has_label(t, label) })
         }
         _ => false
     }
@@ -1106,10 +1105,7 @@ struct StructuralHead {
     row: ast.RowPattern
 }
 
-fn declares(params: Vec<ast.Ident>, name: str) -> bool {
-    for x in params { if x.name == name { return true } }
-    false
-}
+fn declares(params: Vec<ast.Ident>, name: str) -> bool { params.any({ x => x.name == name }) }
 
 /// Only a canonical head can match a row; ordinary type syntax stays unambiguous.
 fn Parser.structural_head(mut p: Parser, params: Vec<ast.Ident>) -> StructuralHead fails { core.Diagnostic } {

@@ -76,12 +76,10 @@ fn has_name(p: Pat) -> bool {
         .Ends(before, name, after) => {
             if name != "" { return true }
             for q in before { if has_name(q) { return true } }
-            for q in after { if has_name(q) { return true } }
-            false
+            after.any({ q => has_name(q) })
         }
         .Case(_, parts) | .Items(parts) | .Or(parts) => {
-            for q in parts { if has_name(q) { return true } }
-            false
+            parts.any({ q => has_name(q) })
         }
         _ => false
     }

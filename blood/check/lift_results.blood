@@ -299,8 +299,7 @@ fn covers_case(covered: Vec<str>, m: MemberCase) -> bool {
         .No => false
         .Error => list_has(covered, "Err")
         .Failed(errors) => {
-            for e in errors { if !list_has(covered, e) { return false } }
-            true
+            errors.all({ e => list_has(covered, e) })
         }
     }
 }

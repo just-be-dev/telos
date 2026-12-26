@@ -272,10 +272,7 @@ pub fn clashes(lw: Lowerer, name: u64) -> bool {
 }
 
 /// Whether a constructor of this name has `arity` fields.
-pub fn has_arity(lw: Lowerer, name: u64, arity: u64) -> bool {
-    for c in lw.ctors { if c.name == name && c.info.arity == arity { return true } }
-    false
-}
+pub fn has_arity(lw: Lowerer, name: u64, arity: u64) -> bool { lw.ctors.any({ c => c.name == name && c.info.arity == arity }) }
 
 fn union_ctor(lw: Lowerer, owner: u64, name: u64) -> Option<CtorInfo> {
     if lw.unions.get_view(owner.to_u32()) is .Some(alts) {

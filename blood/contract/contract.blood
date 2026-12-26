@@ -342,10 +342,7 @@ fn not_host_input(t: check.TypeTerm, all: check.Interfaces, origins: Origins, mu
     }
 }
 
-fn any_unknown(items: Vec<check.TypeTerm>) -> bool {
-    for i in items { if has_unknown(i) { return true } }
-    false
-}
+fn any_unknown(items: Vec<check.TypeTerm>) -> bool { items.any({ i => has_unknown(i) }) }
 
 fn has_unknown(t: check.TypeTerm) -> bool {
     match t {

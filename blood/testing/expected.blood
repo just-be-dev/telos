@@ -25,10 +25,7 @@ struct Expected { line: u64, target: u64, code: str, text: Option<str>, well_for
 struct Found { target: Option<u64>, code: str, message: str, shown: str }
 
 /// Whether `text` holds such a comment.
-pub fn expects_errors(text: str) -> bool {
-    for line in std.text.split_views(text, "\n") { if is_mark(line) { return true } }
-    false
-}
+pub fn expects_errors(text: str) -> bool { std.text.split_views(text, "\n").any({ line => is_mark(line) }) }
 
 fn is_mark(line: str) -> bool { line.trim().starts_with(MARK) }
 
