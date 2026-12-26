@@ -1,5 +1,4 @@
-/// The formatter's own tests, from the Rust ones (telos-cli/src/format.rs), and properties of every
-/// result. Whole programs are recorded (tools/golden.py).
+/// The formatter's own tests, and properties of every result. Whole programs are recorded (tools/golden.py).
 namespace fmt
 
 fn src(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("fixture.telos", text.clone())? }
@@ -45,10 +44,7 @@ fn becomes(text: str, expected: str) fails { core.SourceTooLarge, core.Diagnosti
 }
 
 test "constructors after an operator" {
-    let cases = [
-        ("fn f(x:State){x==.Ready ? .Done ?? .Waiting(.Ready)}", "fn f(x: State) {\n    x == .Ready ? .Done ?? .Waiting(.Ready)\n}\n")
-    ]
-    for c in cases { becomes(c.0, c.1)? }
+    becomes("fn f(x:State){x==.Ready ? .Done ?? .Waiting(.Ready)}", "fn f(x: State) {\n    x == .Ready ? .Done ?? .Waiting(.Ready)\n}\n")?
 }
 
 test "a call with only a closure loses its parentheses" {
@@ -61,7 +57,7 @@ test "a call with only a closure loses its parentheses" {
 test "list spreads and patterns" {
     becomes("fn f(a:List<Int>,b:List<Int>){let z=[1,.. a,..b]\nmatch z{[]=>1\n[x,.. rest,y] ?> x > y=>2\n[ _ ,.. ]|[..]=>3}}", "fn f(a: List<Int>, b: List<Int>) {\n    let z = [1, ..a, ..b]\n    match z {\n        [] => 1\n        [x, ..rest, y] ?> x > y => 2\n        [_, ..] | [..] => 3\n    }\n}\n")?
     let keep = "fn f(xs) {\n    [\n        ..xs // all of them\n        ,\n        ..Range.by(1..3, 1)\n    ]\n}\n"
-    assert formatted(keep)?.contains("..xs // all of them")
+    becomes(keep, keep)?
 }
 
 test "a field whose value repeats its name is written once" {

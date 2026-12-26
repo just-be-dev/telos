@@ -45,7 +45,7 @@ fn Checked.line_of(c: Checked, code: str) -> Option<u64> {
 fn host(t: Ty, v: Val) -> embed.HostValue {
     match v {
         .Bool(b) => .Bool(b)
-        .Int(n) => .Int(ast.IntLiteral.from_digits(n < 0, show_int(n).strip_prefix("-") ?? show_int(n)) ?? ast.IntLiteral { negative: false, digits: "0" })
+        .Int(n) => .Int(ast.IntLiteral.parse(show_int(n)) ?? ast.IntLiteral { negative: false, digits: "0" })
         .Text(s) => .String(s.clone())
         .List(items) => {
             let item: Ty = if t is .List(of) { of[0].clone() } else { t.clone() }

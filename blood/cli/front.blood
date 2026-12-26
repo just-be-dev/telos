@@ -120,17 +120,7 @@ fn checked(move moved: modules.Linked, shown: Shown = .Explained) -> Front {
     // What was refused is not elaborated, and nothing runs it.
     if v.report.status == check.Status.Rejected { v.program = ast.Program { decls: [] } }
     let check.Loaded { program: tree, report } = v.into_loaded()
-    .Checked(Checked { shown, name: linked.sources.entry_name(), origins: origins_of(linked), program: move tree, report: move report, linked: move linked })
-}
-
-/// The declarations of a linked graph, as host contracts name them.
-fn origins_of(l: modules.Linked) -> contract.Origins {
-    let out: Vec<contract.Declaration> = []
-    for d in l.declarations {
-        let role: contract.Role = match d.role { .Entry => .Entry, .Import => .Import, .Builtin => .Builtin }
-        out.push(contract.Declaration { linked: d.linked.clone(), name: d.name.clone(), module: d.owner.clone(), role, visibility: d.visibility.clone() })
-    }
-    contract.Origins.linked(out, l.modules)
+    .Checked(Checked { shown, name: linked.sources.entry_name(), origins: contract.Origins.linked(linked.declarations, linked.modules), program: move tree, report: move report, linked: move linked })
 }
 
 /// Every diagnostic of `c`, explained, each from a line of its own.

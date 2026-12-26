@@ -1,5 +1,5 @@
-/// The compile side of the messages (port of telos-wasm/src/session/compile.rs): loading sources and
-/// module graphs through the checker, `check`, `outline`, the standard library and host contracts.
+/// The compile side of the messages: loading sources and module graphs through the checker, `check`, `outline`, the
+/// standard library and host contracts.
 /// Only the module with the compiler links this file.
 namespace wasm.compiler
 
@@ -148,15 +148,13 @@ fn report_json(status: str, move diagnostics: Vec<core.Diagnostic>, types: str, 
 /// The bundled standard library: its version, and the modules `import std/...` loads without asking
 /// the host.
 fn standard_library() -> str {
-    let out: str = "{\"version\":\"${modules.STD_VERSION}\",\"modules\":["
-    let paths = modules.std_paths()
-    for i in 0..paths.len() {
-        if i > 0 { out.push(",") }
-        out.push("{\"path\":\"${paths[i]}\",\"origin\":\"${paths[i]}.telos\",\"source\":")
-        rt.push_json(mut out, modules.std_source(paths[i]) ?? "")
-        out.push("}")
+    let out: str = "{\"version\":\"${modules.STD_VERSION}\",\"modules\":"
+    wasm.push_list(mut out, modules.std_paths()) { mut o, path =>
+        o.push("{\"path\":\"$path\",\"origin\":\"$path.telos\",\"source\":")
+        rt.push_json(mut o, modules.std_source(path) ?? "")
+        o.push("}")
     }
-    out.push("]}")
+    out.push("}")
     out
 }
 
@@ -310,19 +308,17 @@ fn pending_json(g: modules.ModuleGraph) -> str {
 /// Names the implementation declares for every program: not the entry module's.
 fn is_builtin(name: str) -> bool { name.contains("#") || (match name { "Wait" | "Iterate" | "Reverse" | "File" | "OpenFile" | "Reversed" => true, _ => false }) }
 
-fn entry_declaration(name: str, public: str) -> contract.Declaration { contract.Declaration { linked: public.clone(), name: name.clone(), module: "main", role: .Entry, visibility: .Public { span: core.Span {} } } }
+fn entry_declaration(name: str, public: str) -> modules.Declaration { modules.Declaration { linked: public.clone(), name: name.clone(), owner: "main", role: .Entry, visibility: .Public { span: core.Span {} } } }
 
 /// Where the declarations of a program come from: of one source, every one but the
 /// implementation's own is the entry module's and public. With `hidden` the checker's names find none of them.
 fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, hidden: bool) -> contract.Origins {
-    let out: Vec<contract.Declaration> = []
     if located is .Some(l) && l is .Linked(linked) {
-        for d in linked.declarations {
-            let role: contract.Role = match d.role { .Entry => .Entry, .Import => .Import, .Builtin => .Builtin }
-            out.push(contract.Declaration { linked: if hidden { "" } else { d.linked.clone() }, name: d.name.clone(), module: d.owner.clone(), role, visibility: d.visibility })
-        }
-        return contract.Origins.linked(out, linked.modules)
+        let declarations = linked.declarations.clone()
+        if hidden { for i in 0..declarations.len() { declarations[i].linked = "" } }
+        return contract.Origins.linked(declarations, linked.modules)
     }
+    let out: Vec<modules.Declaration> = []
     let names = report.signatures.keys()
     for n in report.interfaces.effects.keys_view() { names.push(n.clone()) }
     for n in report.interfaces.unions.keys_view() { names.push(n.clone()) }
@@ -345,36 +341,9 @@ fn host_contract(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
     let hidden = !every && entries.is_empty()
     let made = contract.contract(report, origins_of(s.located(sources), report, hidden), entries) catch { e => fail wasm.Failure { sources, ..wasm.host_failure("host-call", e.message()) } }
     let out: str = "{\"contract\":"
-    write_compact(mut out, made)
+    made.write_compact(mut out)
     out.push("}")
     out
-}
-
-fn write_compact(mut out: str, j: contract.Json) {
-    match j {
-        .Null => out.push("null")
-        .Bool(b) => out.push(if b { "true" } else { "false" })
-        .Uint(n) => out.push("$n")
-        .Str(s) => rt.push_json(mut out, s)
-        .Array(items) => {
-            out.push("[")
-            for i in 0..items.len() {
-                if i > 0 { out.push(",") }
-                write_compact(mut out, items[i])
-            }
-            out.push("]")
-        }
-        .Object(fields) => {
-            out.push("{")
-            for i in 0..fields.len() {
-                if i > 0 { out.push(",") }
-                rt.push_json(mut out, fields[i].key)
-                out.push(":")
-                write_compact(mut out, fields[i].value)
-            }
-            out.push("}")
-        }
-    }
 }
 
 // --- outline ---------------------------------------------------------------------------------------------

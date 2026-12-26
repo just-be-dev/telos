@@ -1,6 +1,6 @@
 # Porting crates/telos-syntax to Blood
 
-Blood 0.0.19, telos 58c2e1f. Everything below was run; commands assume the environment of the brief.
+Blood 0.0.19.
 
 ## What is ported
 
@@ -16,22 +16,7 @@ Blood 0.0.19, telos 58c2e1f. Everything below was run; commands assume the envir
 
 Nothing in the crate is left out. Not ported from the tests: `split_intervals` in tests/ranges.rs, which
 belongs to telos-ir. Rust tests that only assert the shape of trees are not repeated in Blood: their programs
-are inputs of the two parity scripts, which compare the whole tree.
-
-## Evidence
-
-    blood build telos.dump.main -o out/dump
-    python3 -I tools/parity_syntax.py --mutants 200000     # 402,885 sources, 0 mismatches
-    python3 -I tools/parity_tree.py --mutants 2000         # trees, layout, libraries: 0 mismatches
-    blood test syntax                                      # 23 tests
-
-- parity_syntax: 93 of the 96 message templates in parser.rs and lexer.rs were produced. The other three
-  ("Bad integer", "A module-level let accepts only ...", the 4 GiB one) cannot be reached by a small source.
-- parity_tree compares after dropping braces, parentheses, commas, spaces and enum prefixes, because `Debug`
-  and `Show` differ in form. It covers what `dump` omits (spans, visibility, imports, keys, bindings, layout
-  roles, `link`, `link_iterate`, `preserves`).
-- Both scripts were checked against broken versions: changing one column in the output, and six wrong lines in
-  the port, were reported as mismatches.
+are recorded, with the whole tree of each (`tools/golden.py`).
 
 ## Redesigns
 
@@ -47,13 +32,7 @@ are inputs of the two parity scripts, which compare the whole tree.
 
 ## Blood limits met, with what the compiler said
 
-1. **With `entry:` in the manifest, no other main that needs host services builds.** `entry: "r.one.main"` and
-
-       namespace r.two
-       pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("two\n")? }
-
-   `blood check` passes; `blood build r.two.main` says `[solve] unsupported generics (r:r.two.main)`. The message
-   does not hint at the cause. Workaround: leave `entry` out.
+1. **With `entry:` in the manifest, no other main that needs host services builds**: NOTES-artifact.md, 1.
 
 2. **An enum payload cannot be edited in place**, and `Box` has no mutable view.
 
@@ -82,30 +61,3 @@ are inputs of the two parity scripts, which compare the whole tree.
 
 Small things: a `str` constant passed to a `move` parameter needs `.clone()`; `assert` is a statement and needs braces
 in a match arm; `let _ =` is needed on every ignored result; there is no `if let` chain, so guards nest.
-
-## Speed, size, compile time
-
-`python3 -I tools/bench_syntax.py`, `python3 -I tools/compile_times.py`. Four cores shared with three other agents (load
-about 3), so differences under some 20% mean nothing. Input: the 742 accepted programs of the repository, repeated.
-
-| 29.8 MB, median of 7                   | Rust                             | Blood                       |
-| -------------------------------------- | -------------------------------- | --------------------------- |
-| parse and dump, NUL-separated programs | 1659 ms, 18.0 MB/s, 196 MB peak  | 1254 ms, 23.8 MB/s, 196 MB  |
-| the same as one source                 | 2582 ms, 11.5 MB/s, 1080 MB peak | 2329 ms, 12.8 MB/s, 1281 MB |
-| binary, stripped                       | 918 KB                           | 429 KB                      |
-
-- A later run (19.9 MB, 9 alternating runs): 1339 against 910 ms, and 1591 against 1595 ms.
-- Blood targets x86-64-v3 and the Rust binary baseline x86-64. Rust rebuilt with v3, fat LTO and one codegen unit was not
-  faster within the noise (1680 ms and 2972 ms).
-- Lexing alone, 19.9 MB: 332 ms Rust, 205 ms Blood. Lexing and parsing: 1106 and 955 ms. The token redesign helps Blood here.
-
-| Compile time, range of 3       | Blood      | cargo     |
-| ------------------------------ | ---------- | --------- |
-| check, cold                    | 1.9-2.5 s  | 1.3-1.8 s |
-| check, one-line change         | 0.04-0.3 s | 0.2-0.3 s |
-| debug build, cold              | 2.5-5.1 s  | 2.5-2.9 s |
-| debug build, one-line change   | 0.4-0.7 s  | 0.6 s     |
-| release build, cold            | 3.8-5.7 s  | 5.3-7.9 s |
-| release build, one-line change | 0.8-1.6 s  | 4.5-5.0 s |
-
-Cold means an empty project store and an empty per-user object cache, with Blood's shipped precompiled std.

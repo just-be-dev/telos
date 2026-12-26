@@ -1,5 +1,4 @@
-/// The graph and the linker over modules in memory, after the tests of telos-modules (tests/graph.rs,
-/// tests/link.rs).
+/// The graph and the linker over modules in memory.
 namespace modules
 
 struct Text { id: str, text: str }
@@ -204,13 +203,11 @@ test "answers arrive in any order, once each" {
     if linked is .Ok(l) { assert std.text.join(l.ids, " ") == "main a b" }
 }
 
-test "a denial and an incomplete graph are reported" {
+test "an incomplete graph is reported" {
     let g = ModuleGraph.new("main", Limits {})
     g.resolved(0, "main")?
     g.loaded(1, "main.telos", "import a")?
-    assert rejection(g.clone()) == "<program>: error[module-load-failed]: the module graph is incomplete: 1 requests unanswered"
-    g.denied(2, "no access")?
-    assert rejection(g) == "main.telos:1:8: error[module-denied]: cannot resolve module a: no access"
+    assert rejection(g) == "<program>: error[module-load-failed]: the module graph is incomplete: 1 requests unanswered"
 }
 
 fn rejection(g: ModuleGraph) -> str {
@@ -291,7 +288,6 @@ test "help reaches a name through the modules that re-export it" {
 }
 
 test "a member that a module lacks suggests a close one" {
-    assert with_lib("fn main() { lib.ff() }") == "main.telos:2:17: error[unknown-member]: module lib has no member ff"
     match linking([Text { id: "main", text: "import lib\nfn main() { lib.stmap() }\n" }, Text { id: "lib", text: "pub fn stamp() { 1 }\n" }]) {
         .Err(r) => { assert r.sources.explain(r.diagnostics[0]) == "main.telos:2:17: error[unknown-member]: module lib has no member stmap\n    help: did you mean `stamp`?" }
         .Ok(_) => { assert false }

@@ -1,4 +1,4 @@
-/// Patterns, parameters, requirements and types (part of the port of crates/telos-syntax/src/parser.rs).
+/// Patterns, parameters, requirements and types.
 namespace syntax
 
 // --- patterns -------------------------------------------------------------------
@@ -172,10 +172,7 @@ fn Parser.atom_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
 
 /// `start..end` after the pattern `start` (spec §2.3.7): both bounds integer literals.
 fn Parser.range_pattern(mut p: Parser, move first: ast.PatternKind) -> ast.PatternKind fails { core.Diagnostic } {
-    let start: ast.IntLiteral = ast.IntLiteral { negative: false, digits: "0" }
-    if first is .Lit(.Int(value)) { start = value.clone() } else {
-        fail p.error_here("A range pattern's bounds must be integer literals, as in 1..3 or -5..-1")
-    }
+    let .Lit(.Int(start)) = first else { fail p.error_here("A range pattern's bounds must be integer literals, as in 1..3 or -5..-1") }
     let _ = p.next_as(.Range)
     let negative = p.is_sym(.Minus)
     if negative { let _ = p.next_as(.Prefix) }
@@ -186,7 +183,7 @@ fn Parser.range_pattern(mut p: Parser, move first: ast.PatternKind) -> ast.Patte
     if negative { end = end.negated() }
     let _ = p.next()
     if p.is_sym(.DotDot) && !p.peek().newline_before { fail p.error_here("Range patterns do not chain") }
-    .Range { start: move start, end: move end }
+    .Range { start: start.clone(), end: move end }
 }
 
 pub fn Parser.int_value(p: Parser, token: Token) -> ast.IntLiteral { p.tokens.ints[token.value.to_u64()].clone() }
@@ -310,8 +307,7 @@ fn let_stmt(name: ast.Ident, mutable: bool, move init: ast.Expr, span: core.Span
 
 /// A label is inferred from a record input. Its spelling becomes a literal in each
 /// specialization, never a runtime argument or a dynamic lookup.
-/// The Rust `bind_label(generics, params, inputs, body)` is `label_input` for each input type, then
-/// `bind_label`. `label` is an index into `generics`.
+/// `label` is an index into `generics`.
 fn label_input(generics: Vec<ast.Ident>, t: ast.Type, mut label: Option<u64>) fails { core.Diagnostic } {
     if t.kind is .Record { fields, .. } {
         for f in fields {

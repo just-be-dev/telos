@@ -330,7 +330,7 @@ fn RowSite.constructor_function(x: RowSite, mut e: ast.Expr, mut errors: Vec<Lif
     if !labelled { return }
     let span = e.span
     let input = syntax.ident("#constructor_input", span)
-    let body = syntax.call(e.clone(), syntax.one_expr(syntax.var(input.name, span)), span, span)
+    let body = syntax.call(e.clone(), [syntax.var(input.name, span)], span, span)
     x.specialize(mut body, mut errors)
     if !(body.kind is .Block(_)) { return }
     let param = ast.Param { name: input, ty: .Some(payload_type(x.op(), x.family.effect)), span }

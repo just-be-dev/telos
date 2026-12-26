@@ -1,6 +1,5 @@
-/// Checked artifacts: a `CheckedProgram` as bytes (port of telos-ir/src/artifact.rs, format
-/// version 5; the layout is documented there and in docs/artifacts.md). The per-node codecs
-/// are in artifact_nodes.blood.
+/// Checked artifacts: a `CheckedProgram` as bytes (docs/artifacts.md). The per-node codecs are in
+/// artifact_nodes.blood.
 namespace ir
 
 pub const MAGIC: [u8; 8] = b"\x89TELOS\r\n"
@@ -10,8 +9,6 @@ pub const FORMAT_VERSION: u32 = 5
 
 /// The length of the header before the payload.
 pub const HEADER_LEN: u64 = 24
-
-pub const DEFAULT_MAX_DEPTH: u32 = 1024
 
 /// Bounds on what `decode_with` accepts.
 @derive(Copy, Eq)
@@ -24,15 +21,12 @@ pub struct Limits {
 
 @derive(Eq)
 pub enum EncodeError {
-    /// The program's completions were not decided by the checker.
-    Unchecked
     /// The payload does not fit the format's `u32` length.
     TooLarge(u64)
 }
 
 pub fn EncodeError.message(e: EncodeError) -> str {
     match e {
-        .Unchecked => "only a program the checker verified can be compiled to an artifact"
         .TooLarge(len) => "the artifact payload ($len bytes) is too large"
     }
 }
@@ -63,10 +57,9 @@ pub fn ArtifactError.message(e: ArtifactError) -> str {
 
 /// The artifact of `program`.
 pub fn encode(program: CheckedProgram) -> Vec<u8> fails { EncodeError } {
-    let .Checked(insertions) = program.completion else { fail EncodeError.Unchecked }
     let w = std.bytes.Bytes.new()
     program.program.put(mut w)
-    insertions.put(mut w)
+    program.completion.put(mut w)
     program.rows.functions.put(mut w)
     Codec.put(program.rows.evidence, mut w)
     program.rows.tails.put(mut w)
@@ -136,7 +129,7 @@ pub fn decode_payload(src: [u8], max_depth: u32) -> CheckedProgram fails { Artif
     if r.pos != src.len() { fail r.malformed("bytes after the checked program") }
     CheckedProgram {
         program: move program
-        completion: .Checked(move insertions)
+        completion: move insertions
         rows: Rows { functions: move functions, evidence: move evidence, tails: move tails }
         widths: move widths
         requirements: move requirements
@@ -145,8 +138,8 @@ pub fn decode_payload(src: [u8], max_depth: u32) -> CheckedProgram fails { Artif
 
 // --- the codec ---------------------------------------------------------------------
 
-/// Rust's `Reader` also holds the bytes. Here they travel beside it as `src`: Blood 0.0.20 refuses
-/// `Codec.get(mut r)` on a local that holds a slice (see NOTES-artifact.md).
+/// The bytes travel beside it as `src`: Blood 0.0.20 refuses `Codec.get(mut r)` on a local that holds a slice (see
+/// NOTES-artifact.md).
 @derive(Copy)
 pub struct Reader {
     pos: u64
@@ -227,7 +220,6 @@ impl Codec for u32 {
     }
 }
 
-/// A Rust `usize`.
 impl Codec for u64 {
     fn put(x: u64, mut w: std.bytes.Bytes) { put_uint(mut w, x) }
     fn get(src: [u8], mut r: Reader) -> u64 fails { ArtifactError } { r.uint(src)? }

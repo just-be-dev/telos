@@ -24,7 +24,7 @@ enum Shape { One, Entrypoints }
 fn compile(s: wasm.Session, r: wasm.Json, shape: Shape) -> str fails { wasm.Failure } {
     let i = s.program(r)?
     let entries = wasm.strings_field(r, "entries")? ?? []
-    let metered = if r.get("metered") is .Some(v) { if v is .Bool(b) { b } else { fail wasm.refused("metered must be a boolean") } } else { false }
+    let metered = wasm.flag_field(r, "metered")?
     let sources = s.programs.items[i].sources
     let .Some(program) = s.programs.items[i].checked else { fail wasm.host_failure("host-call", "This program was not kept to be compiled") }
     let text = try {

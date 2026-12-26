@@ -1,0 +1,144 @@
+/// One step into an expression, for the walks that change a tree. A `match` arm binds what an enum holds read-only, and a
+/// `Box` has no `mut` access, so a kind is moved out, changed, and built again.
+namespace syntax
+
+/// `b` with what `g` makes of its content.
+pub fn edited<T>(move b: Box<T>, g: (mut T) -> ()) -> Box<T> {
+    let held = move b
+    let x = held.take()
+    g(mut x)
+    held.set(move x)
+    held
+}
+
+fn maybe_boxed(move b: Option<Box<ast.Expr>>, f: (mut ast.Expr, bool) -> ()) -> Option<Box<ast.Expr>> {
+    match move b {
+        .Some(x) => .Some(boxed(move x, f))
+        .None => .None
+    }
+}
+
+fn boxed(move b: Box<ast.Expr>, f: (mut ast.Expr, bool) -> ()) -> Box<ast.Expr> { edited(move b) { e => f(mut e, false) } }
+
+fn walked(move e: ast.Expr, f: (mut ast.Expr, bool) -> ()) -> ast.Expr {
+    let x = move e
+    f(mut x, false)
+    x
+}
+
+fn walked_all(move items: Vec<ast.Expr>, f: (mut ast.Expr, bool) -> ()) -> Vec<ast.Expr> {
+    let xs = move items
+    for x in mut xs { f(mut x, false) }
+    xs
+}
+
+fn no_block() -> ast.Block { ast.Block { stmts: [], span: core.Span {} } }
+
+fn walked_block(move b: ast.Block, f: (mut ast.Expr, bool) -> ()) -> ast.Block {
+    let e = node(.Block(move b), core.Span {})
+    f(mut e, true)
+    if move e.kind is .Block(x) { move x } else { no_block() }
+}
+
+/// Do `g` to the block that `each_part` gives as `e`.
+pub fn in_block(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
+    e.kind = match move std.mem.replace(mut e.kind, .Unit) {
+        .Block(b) => {
+            let x = move b
+            g(mut x)
+            .Block(move x)
+        }
+        other => move other
+    }
+}
+
+fn walked_if(move b: Box<ast.If>, f: (mut ast.Expr, bool) -> ()) -> Box<ast.If> {
+    let held = move b
+    let i = held.take()
+    f(mut i.cond, false)
+    i.then = walked_block(std.mem.replace(mut i.then, no_block()), f)
+    if move std.mem.take(mut i.otherwise) is .Some(other) {
+        i.otherwise = .Some(match move other {
+            .Block(x) => .Block(walked_block(move x, f))
+            .If(x) => .If(walked_if(move x, f))
+        })
+    }
+    held.set(move i)
+    held
+}
+
+/// Whether there is no expression in `kind`, so that a walk can leave it where it is. Most are.
+pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue }
+
+/// `kind` after `f` took what is directly in it, in the order it is written: each expression, and each block as an expression,
+/// of which `f` is told. The kinds that bind names stay as they are: a walk has its own way with a lambda, `given`, `match`,
+/// a loop and an implementation.
+pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.ExprKind {
+    match move kind {
+        .Interp(parts) => {
+            let out: Vec<ast.InterpPart> = []
+            for p in move parts { out.push(match move p { .Text(t) => .Text(move t), .Expr(e) => .Expr(walked(move e, f)) }) }
+            .Interp(move out)
+        }
+        .List(items) => .List(walked_all(move items, f))
+        .Tuple(items) => .Tuple(walked_all(move items, f))
+        .Provision(items) => .Provision(walked_all(move items, f))
+        .Block(b) => .Block(walked_block(move b, f))
+        .Capture(b) => .Capture(walked_block(move b, f))
+        .If(i) => .If(walked_if(move i, f))
+        .Negate(x) => .Negate(boxed(move x, f))
+        .Spread(x) => .Spread(boxed(move x, f))
+        .Member { object, name } => .Member { object: boxed(move object, f), name: move name }
+        .Propagate { operand, bang } => .Propagate { operand: boxed(move operand, f), bang }
+        .Forward { operand, star } => .Forward { operand: boxed(move operand, f), star }
+        .Absent { operand, question } => .Absent { operand: boxed(move operand, f), question }
+        .OptionalMember { object, name, question } => .OptionalMember { object: boxed(move object, f), name: move name, question }
+        .Request(x, t) => .Request(boxed(move x, f), move t)
+        .Binary { op, op_span, left, right } => .Binary { op, op_span, left: boxed(move left, f), right: boxed(move right, f) }
+        .Index { object, index, open } => .Index { object: boxed(move object, f), index: boxed(move index, f), open }
+        .CausedBy { error, cause, keyword } => .CausedBy { error: boxed(move error, f), cause: boxed(move cause, f), keyword }
+        .Coalesce { value, fallback, op_span } => .Coalesce { value: boxed(move value, f), fallback: boxed(move fallback, f), op_span }
+        .Call { callee, args, open } => {
+            let target = boxed(move callee, f)
+            let out: Vec<ast.Arg> = []
+            for a in move args { out.push(match move a { .Expr(x) => .Expr(walked(move x, f)), .Hole(span) => .Hole(span) }) }
+            .Call { callee: move target, args: move out, open }
+        }
+        .Record(entries) => {
+            let out: Vec<ast.RecordEntry> = []
+            for x in move entries {
+                out.push(match move x {
+                    .Field { name, value } => .Field { name: move name, value: walked(move value, f) }
+                    .Spread(value) => .Spread(walked(move value, f))
+                })
+            }
+            .Record(move out)
+        }
+        .Break(v) => .Break(maybe_boxed(move v, f))
+        .Return(v) => .Return(maybe_boxed(move v, f))
+        other => move other
+    }
+}
+
+/// Read each expression directly in `kind`, in the order it is written, for the kinds without blocks, patterns or names of
+/// their own.
+pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
+    match kind {
+        .Tuple(items) | .Provision(items) | .List(items) => for x in items { f(x) }
+        .Interp(parts) => for part in parts { if part is .Expr(x) { f(x) } }
+        .Negate(x) | .Spread(x) | .Request(x, _) => f(x.view())
+        .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
+        .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => f(operand.view())
+        .Binary { left: a, right: b, .. } | .Index { object: a, index: b, .. } | .CausedBy { error: a, cause: b, .. } | .Coalesce { value: a, fallback: b, .. } => {
+            f(a.view())
+            f(b.view())
+        }
+        .Call { callee, args, .. } => {
+            f(callee.view())
+            for a in args { if a is .Expr(x) { f(x) } }
+        }
+        .Record(entries) => for entry in entries { match entry { .Field { value, .. } | .Spread(value) => f(value) } }
+        .Break(v) | .Return(v) => if v is .Some(x) { f(x.view()) }
+        _ => {}
+    }
+}

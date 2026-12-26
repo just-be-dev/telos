@@ -257,50 +257,8 @@ fn Lifter.walked(mut w: Lifter, move e: ast.Expr) -> ast.Expr {
     x
 }
 
-fn Lifter.boxed(mut w: Lifter, move b: Box<ast.Expr>) -> Box<ast.Expr> {
-    let held = move b
-    let e = held.take()
-    w.expr(mut e)
-    held.set(move e)
-    held
-}
-
-fn Lifter.optional(mut w: Lifter, move b: Option<Box<ast.Expr>>) -> Option<Box<ast.Expr>> {
-    match move b {
-        .Some(x) => .Some(w.boxed(move x))
-        .None => .None
-    }
-}
-
-fn Lifter.exprs(mut w: Lifter, move items: Vec<ast.Expr>) -> Vec<ast.Expr> {
-    let xs = move items
-    for x in mut xs { w.expr(mut x) }
-    xs
-}
-
-fn Lifter.block(mut w: Lifter, move b: ast.Block) -> ast.Block {
-    let x = move b
-    w.stmts(mut x.stmts)
-    x
-}
-
-fn Lifter.if_expr(mut w: Lifter, mut i: ast.If) {
-    w.expr(mut i.cond)
-    w.stmts(mut i.then.stmts)
-    i.otherwise = match move std.mem.take(mut i.otherwise) {
-        .None => .None
-        .Some(other) => match move other {
-            .Block(b) => .Some(.Block(w.block(move b)))
-            .If(boxed) => {
-                let held = move boxed
-                let inner = held.take()
-                w.if_expr(mut inner)
-                held.set(move inner)
-                .Some(.If(move held))
-            }
-        }
-    }
-}
+/// What stands directly in an expression, a block or not.
+fn Lifter.part(mut w: Lifter, mut e: ast.Expr, block: bool) { if block { syntax.in_block(mut e) { b => w.stmts(mut b.stmts) } } else { w.expr(mut e) } }
 
 fn Lifter.expr(mut w: Lifter, mut e: ast.Expr) { e.kind = w.kind(std.mem.replace(mut e.kind, .Unit), e.span) }
 
@@ -310,69 +268,20 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
             w.mention(name)
             .Var(move name)
         }
-        .Interp(parts) => {
-            let out: Vec<ast.InterpPart> = []
-            for part in move parts {
-                match move part {
-                    .Text(t) => out.push(.Text(move t))
-                    .Expr(x) => out.push(.Expr(w.walked(move x)))
-                }
-            }
-            .Interp(move out)
-        }
-        .List(items) => .List(w.exprs(move items))
-        .Tuple(items) => .Tuple(w.exprs(move items))
-        .Provision(items) => .Provision(w.exprs(move items))
-        .Block(b) => .Block(w.block(move b))
-        .Capture(b) => .Capture(w.block(move b))
-        .Lambda(boxed) => {
-            let held = move boxed
-            let l = held.take()
+        .Lambda(boxed) => .Lambda(syntax.edited(move boxed) { l =>
             let mark = w.scope.len()
             w.params(l.params)
             if std.mem.replace(mut w.opens_scope, false) { w.scope[mark].tasks = true }
             w.stmts(mut l.body.stmts)
             w.scope.truncate(mark)
-            held.set(move l)
-            .Lambda(move held)
-        }
-        .If(boxed) => {
-            let held = move boxed
-            let i = held.take()
-            w.if_expr(mut i)
-            held.set(move i)
-            .If(move held)
-        }
-        .Negate(x) => .Negate(w.boxed(move x))
-        .Spread(x) => .Spread(w.boxed(move x))
+        })
         .Member { object, name } => {
-            let of = w.boxed(move object)
+            let of = syntax.edited(move object) { x => w.expr(mut x) }
             if name.name == "Delegate" { if of.view().kind is .Var(n) && w.is_task_scope(n) { return syntax.delegate(n, span) } }
             .Member { object: move of, name: move name }
         }
-        .Propagate { operand, bang } => .Propagate { operand: w.boxed(move operand), bang }
-        .Forward { operand, star } => .Forward { operand: w.boxed(move operand), star }
-        .Absent { operand, question } => .Absent { operand: w.boxed(move operand), question }
-        .OptionalMember { object, name, question } => .OptionalMember { object: w.boxed(move object), name: move name, question }
-        .Request(x, t) => .Request(w.boxed(move x), move t)
-        .Binary { op, op_span, left, right } => {
-            let l = w.boxed(move left)
-            .Binary { op, op_span, left: move l, right: w.boxed(move right) }
-        }
-        .Index { object, index, open } => {
-            let o = w.boxed(move object)
-            .Index { object: move o, index: w.boxed(move index), open }
-        }
-        .Coalesce { value, fallback, op_span } => {
-            let v = w.boxed(move value)
-            .Coalesce { value: move v, fallback: w.boxed(move fallback), op_span }
-        }
-        .CausedBy { error, cause, keyword } => {
-            let x = w.boxed(move error)
-            .CausedBy { error: move x, cause: w.boxed(move cause), keyword }
-        }
         .Call { callee, args, open } => {
-            let target = w.boxed(move callee)
+            let target = syntax.edited(move callee) { x => w.expr(mut x) }
             w.opens_scope = syntax.names_scope(target.view(), args) && w.is_task_scope("Task")
             let out: Vec<ast.Arg> = []
             for a in move args {
@@ -383,21 +292,15 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
             }
             .Call { callee: move target, args: move out, open }
         }
-        .With(boxed) => {
-            let held = move boxed
-            let x = held.take()
+        .With(boxed) => .With(syntax.edited(move boxed) { x =>
             let live: Option<str> = if x.alias.is_some() { w.installs(x.implementation) } else { .None }
             w.expr(mut x.implementation)
             let mark = w.scope.len()
             if x.alias is .Some(a) { w.scope.push(LocalName { name: a.name.clone(), mutable: false, live }) }
             w.expr(mut x.body)
             w.scope.truncate(mark)
-            held.set(move x)
-            .With(move held)
-        }
-        .Match(boxed) => {
-            let held = move boxed
-            let m = held.take()
+        })
+        .Match(boxed) => .Match(syntax.edited(move boxed) { m =>
             w.expr(mut m.scrutinee)
             for arm in mut m.arms {
                 let mark = w.scope.len()
@@ -406,44 +309,18 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
                 w.expr(mut arm.body)
                 w.scope.truncate(mark)
             }
-            held.set(move m)
-            .Match(move held)
-        }
-        .Record(entries) => {
-            let out: Vec<ast.RecordEntry> = []
-            for entry in move entries {
-                match move entry {
-                    .Field { name, value } => out.push(.Field { name: move name, value: w.walked(move value) })
-                    .Spread(value) => out.push(.Spread(w.walked(move value)))
-                }
-            }
-            .Record(move out)
-        }
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
+        })
+        .Loop(boxed) => .Loop(syntax.edited(move boxed) { l =>
             let mark = w.scope.len()
             l.kind = w.loop_kind(std.mem.replace(mut l.kind, .Loop), span)
             w.stmts(mut l.body.stmts)
             w.scope.truncate(mark)
-            held.set(move l)
-            .Loop(move held)
-        }
-        .Break(v) => .Break(w.optional(move v))
-        .Return(v) => .Return(w.optional(move v))
+        })
         .Impl(boxed) => {
             let held = move boxed
             w.lift_impl(held.take(), span)
         }
-        .TypePath(t, member) => .TypePath(move t, move member)
-        .Int(x) => .Int(move x)
-        .Float(x) => .Float(move x)
-        .Str(x) => .Str(move x)
-        .Bool(x) => .Bool(x)
-        .Unit => .Unit
-        .Incoming { effect, slot } => .Incoming { effect: move effect, slot }
-        .Evidence(x) => .Evidence(move x)
-        .Continue => .Continue
+        other => syntax.each_part(move other) { x, block => w.part(mut x, block) }
     }
 }
 

@@ -1,22 +1,13 @@
 # Telos language server
 
 `telos-lsp` connects an editor to the parser, module linker and checker in `blood/`,
-the ones behind Blood's `telos check`. It reads full documents over standard input and writes LSP
+the ones behind `telos check`. It reads full documents over standard input and writes LSP
 messages to standard output. It never runs the program.
 
 ## Try it in Neovim
 
-Build it with Blood from the repository root and start Neovim 0.11 or newer with the example
-[configuration](../../editors/neovim/README.md), which has a debugger too.
-
-```sh
-mise run editor:lsp
-PATH="$PWD/blood/out:$PATH" nvim --cmd "luafile editors/neovim/telos.lua" examples/approval.telos
-```
-
-To keep the setup, put `telos-lsp` on your PATH and load the Lua file from
-`init.lua` with `dofile("/absolute/path/to/telos/editors/neovim/telos.lua")`.
-Other LSP clients can launch the same binary without arguments for `*.telos`.
+[editors/neovim](../../editors/neovim/README.md) says how to set it up: `mise run editor:lsp` builds the server, and
+`telos.lua` starts it. Other LSP clients can launch the same binary without arguments for `*.telos`.
 
 In a new `.telos` buffer, enter this program.
 

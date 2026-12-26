@@ -1,5 +1,4 @@
-/// Lossless token input for source tooling (port of crates/telos-syntax/src/layout.rs; the roles are
-/// in layout_role.blood).
+/// Lossless token input for source tooling (the roles are in layout_role.blood).
 namespace syntax
 
 /// An original source token (including comments), with its preceding trivia. Strings and
@@ -89,26 +88,14 @@ fn preserves_laid(original: core.Source, candidate: core.Source, move before: La
         text.push(original.text[start..original.text.len()])
         return preserves_text(original, move text, candidate)
     }
-    // Normalize only parser-designated empty argument lists. Reparse the shortened text so call
-    // anchors and all following offsets match before applying the ordinary full-tree and trivia checks.
-    if !same_roles && before.roles.contains(.ClosureParen) {
+    // Leave out empty argument lists, then the value of each field that repeats its name, as the parser designates them, and
+    // reparse, so call anchors and all following offsets match before applying the ordinary full-tree and trivia checks.
+    for role in [LayoutRole.ClosureParen, LayoutRole.FieldRepeat] {
+        if same_roles || !before.roles.contains(role) { continue }
         let text: str = ""
         let start: u64 = 0
         for i in 1..count {
-            if before.roles[i - 1] == LayoutRole.ClosureParen && before.roles[i] == LayoutRole.ClosureParen {
-                text.push(original.text[start..before.tokens.list[i - 1].span.start.to_u64()])
-                start = before.tokens.list[i].span.end.to_u64()
-            }
-        }
-        text.push(original.text[start..original.text.len()])
-        return preserves_text(original, move text, candidate)
-    }
-    // A field's value that repeats its name.
-    if !same_roles && before.roles.contains(.FieldRepeat) {
-        let text: str = ""
-        let start: u64 = 0
-        for i in 1..count {
-            if before.roles[i - 1] == LayoutRole.FieldRepeat && before.roles[i] == LayoutRole.FieldRepeat {
+            if before.roles[i - 1] == role && before.roles[i] == role {
                 text.push(original.text[start..before.tokens.list[i - 1].span.start.to_u64()])
                 start = before.tokens.list[i].span.end.to_u64()
             }

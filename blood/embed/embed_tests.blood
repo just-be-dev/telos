@@ -2,7 +2,7 @@
 namespace embed
 
 fn program(text: str) -> Program fails { LoadError } {
-    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0], utf16_len: 0 }
+    let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0] }
     let v = check.verify(syntax.parse(source) ?? ast.Program { decls: [] })
     if v.report.status != check.Status.Verified { fail LoadError.Artifact("not verified") }
     Program.from_checked(check.compile(v.elaborated(), v.report))?
@@ -376,8 +376,6 @@ test "an entry's contract, and what a host may grant" {
 test "a program that is no checked artifact does not load" {
     let raw = try Program.load(std.bytes.of_str("not an artifact"))
     assert raw is .Err(e) && e is .Artifact(_)
-    let inferred = try Program.from_checked(ir.CheckedProgram.new(ast.Program { decls: [] }, .Inferred))
-    assert inferred is .Err(e) && e is .Unchecked
 }
 
 test "deeply nested values cross without native recursion" {

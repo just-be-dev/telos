@@ -23,9 +23,9 @@ test "a label clause belongs to an effect parameter" {
 }
 
 test "only a complete choice of effect is not a comparison" {
-    assert shown("fn f(a) { A<Clock>() }\n") != shown("fn f(a) { a<Clock }\n")
+    assert shown("fn f(a) { A<Clock>() }\n").contains("type-path")
     for text in ["a < B", "a < b", "a < B && c > (d)", "a < B == (c)", "m.a < B"] {
-        assert shown("fn f(a) { $text }\n").contains("binary") || shown("fn f(a) { $text }\n").contains("<")
+        assert shown("fn f(a) { $text }\n").contains("binary <")
     }
     assert shown("fn f(m) { m.a<Clock>(1) }\n").contains("m.a")
 }

@@ -1,4 +1,4 @@
-/// Several sources in one span space, those of a module graph (port of telos-core/src/source_map.rs).
+/// Several sources in one span space, those of a module graph.
 ///
 /// Each source gets a base offset, and a span of the linked program is a span of the source whose
 /// range contains it, shifted by that base. The first source has base 0, so a one-source map renders
@@ -41,14 +41,9 @@ pub fn SourceMap.add(mut m: SourceMap, move source: Source) -> u32 fails { Sourc
 /// The source containing linked offset `offset` and the offset within it. An offset in the gap after
 /// a source belongs to that source (its end).
 pub fn SourceMap.locate(m: SourceMap, offset: u32) -> Option<Located> {
-    let lo: u64 = 0
-    let hi = m.files.len()
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2
-        if m.files[mid].base <= offset { lo = mid + 1 } else { hi = mid }
-    }
-    if lo == 0 { return .None }
-    let file = lo - 1
+    let count = std.slice.partition_point(m.files, { f => f.base <= offset })
+    if count == 0 { return .None }
+    let file = count - 1
     let within = offset - m.files[file].base
     let len = m.files[file].source.len()
     .Some(Located { file, offset: if within < len { within } else { len } })
@@ -88,25 +83,13 @@ pub fn details(rows: Vec<(str, str, str)>, help: Vec<Help>) -> str {
     let places: u64 = 0
     let texts: u64 = 0
     for r in rows {
-        places = std.num.max(places, width(r.0))
-        texts = std.num.max(texts, width(r.1))
+        places = std.num.max(places, std.text.char_count(r.0))
+        texts = std.num.max(texts, std.text.char_count(r.1))
     }
     for r in rows {
-        out.push("\n    ${r.0}${spaces(places - width(r.0))}  ${r.1}${spaces(texts - width(r.1))}  ${r.2}")
+        out.push("\n    ${r.0}${std.text.repeat(" ", places - std.text.char_count(r.0))}  ${r.1}${std.text.repeat(" ", texts - std.text.char_count(r.1))}  ${r.2}")
     }
     if !help.is_empty() { out.push("\n    help: ${help[0].message}") }
-    out
-}
-
-fn width(s: str) -> u64 {
-    let n: u64 = 0
-    for i in 0..s.len() { if s.is_char_boundary(i) { n += 1 } }
-    n
-}
-
-fn spaces(n: u64) -> str {
-    let out: str = ""
-    for _ in 0..n { out.push(" ") }
     out
 }
 

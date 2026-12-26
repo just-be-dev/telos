@@ -1,4 +1,4 @@
-/// Host values and diagnostics as JSON (port of telos-wasm/src/encode.rs).
+/// Host values and diagnostics as JSON.
 ///
 /// A value is an object tagged by `t`:
 ///
@@ -44,7 +44,7 @@ pub fn write_value(mut out: str, value: embed.HostValue) {
                 out.push("\"}")
             }
             .Range { first, last } => out.push("{\"t\":\"range\",\"first\":\"${first.show()}\",\"last\":\"${last.show()}\"}")
-            .Float(x) => out.push("{\"t\":\"float\",\"v\":\"${float_text(x)}\"}")
+            .Float(x) => out.push("{\"t\":\"float\",\"v\":\"${rt.show_float(x)}\"}")
             .String(s) => {
                 out.push("{\"t\":\"string\",\"v\":")
                 rt.push_json(mut out, s)
@@ -97,9 +97,6 @@ pub fn write_value(mut out: str, value: embed.HostValue) {
     }
 }
 
-/// A float as JavaScript's `Number` reads it back.
-fn float_text(x: f64) -> str { if x.is_infinite() { if x > 0.0 { "Infinity" } else { "-Infinity" } } else { rt.show_float(x) } }
-
 /// What is malformed about a request.
 pub struct Malformed { pub message: str }
 
@@ -121,8 +118,7 @@ fn text_part(j: Json, tag: str, name: str) -> str fails { Malformed } {
 
 fn int_part(j: Json, tag: str, name: str) -> ast.IntLiteral fails { Malformed } {
     let text = text_part(j, tag, name)?
-    let negative = text.starts_with("-")
-    ast.IntLiteral.from_digits(negative, if negative { text[1..text.len()] } else { text }) ?? { fail malformed("$name of ${if tag == "int" { "an" } else { "a" }} $tag value must be decimal digits, got ${quote(text)}") }
+    ast.IntLiteral.parse(text) ?? { fail malformed("$name of ${if tag == "int" { "an" } else { "a" }} $tag value must be decimal digits, got ${quote(text)}") }
 }
 
 /// The host value `j` encodes. The recursion is bounded by the reader's nesting limit.
@@ -314,21 +310,19 @@ pub fn write_diagnostic(mut out: str, d: core.Diagnostic, l: Option<view Located
     out.push("}")
 }
 
-pub fn write_diagnostics(mut out: str, ds: Vec<core.Diagnostic>, l: Option<view Located>) {
-    out.push("[")
-    for i in 0..ds.len() {
-        if i > 0 { out.push(",") }
-        write_diagnostic(mut out, ds[i], l)
-    }
-    out.push("]")
-}
+pub fn write_diagnostics(mut out: str, ds: Vec<core.Diagnostic>, l: Option<view Located>) { push_list(mut out, ds) { mut o, d => write_diagnostic(mut o, d, l) } }
 
 /// Append an array of strings.
-pub fn write_strings(mut out: str, items: Vec<str>) {
+pub fn write_strings(mut out: str, items: Vec<str>) { push_list(mut out, items) { mut o, x => rt.push_json(mut o, x) } }
+
+fn write_values(mut out: str, items: Vec<embed.HostValue>) { push_list(mut out, items) { mut o, x => write_value(mut o, x) } }
+
+/// Append an array, each item as `one` writes it.
+pub fn push_list<T>(mut out: str, items: Vec<T>, one: |mut str, T| -> ()) {
     out.push("[")
     for i in 0..items.len() {
         if i > 0 { out.push(",") }
-        rt.push_json(mut out, items[i])
+        one(mut out, items[i])
     }
     out.push("]")
 }

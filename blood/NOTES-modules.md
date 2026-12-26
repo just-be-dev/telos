@@ -1,6 +1,6 @@
 # Notes: porting telos-modules
 
-Blood 0.0.19 on Linux x86-64. Commands run in `blood/`.
+Blood 0.0.19 on Linux x86-64.
 
 | Blood                                                                              | Rust                                                                        |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -10,34 +10,9 @@ Blood 0.0.19 on Linux x86-64. Commands run in `blood/`.
 | modules/respell.blood                                                              | none: the capital names that `telos fmt` writes                             |
 | cli/load.blood                                                                     | input.rs and modules.rs of telos-cli, which is removed                      |
 | cli/check.blood                                                                    | its check.rs and `parse_check`                                              |
-| cli/link.blood (`telos.link.main`)                                                 | tools/reference/link-ref                                                    |
 
 `ModuleGraph` is the same resumable state machine, so a host may answer in any order; `load_graph` drives it
 from the service `modules.Host`, with the layers `Host.Files` (the CLI) and `Host.Memory`.
-
-Not ported: `load_graph_with_references`, the observer editors use.
-
-## Results
-
-    python3 tools/gen_std_sources.py --check                 # `blood test modules` fails too when it is stale
-    blood test modules                                       # 10 tests
-    (cd tools/reference/link-ref && cargo build --release --offline)
-    blood build telos.link.main -o out/link
-    python3 -I tools/parity_link.py                          # 526 files: 456 linked, 70 rejected, 0 differ
-    python3 -I tools/parity_link.py /tmp/extracted/*.telos   # 1,594 files, 0 differ
-    python3 -I tools/parity_link.py --mutations 3000 --seed S
-
-The linkers are compared before any checking: the linked program as an artifact, every declaration's linked
-name, module, role and visibility, its spelling seen from each source, or the rendered diagnostics. 27,000
-mutated module trees (nine seeds) gave no difference. 74 more trees come from telos-modules' own tests:
-
-    (cd tools/reference/link-hosts && LINK_HOSTS=/tmp/link-hosts cargo test --release --offline --no-fail-fast)
-    python3 -I tools/parity_link.py [--mutations 3000] /tmp/link-hosts/*
-
-(one test there fails: it looks for `examples/` relative to its crate). Two faults put into the port on
-purpose, a wrong spread rule and a missing `hidden` entry, were both reported.
-
-Linking the repository's 508 files ten times: Rust 1.6-2.5 s, Blood 1.2-1.5 s, 11 MB each.
 
 ## Known differences
 

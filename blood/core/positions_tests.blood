@@ -1,6 +1,5 @@
-/// Positions as the lexer of the TypeScript prototype reported them, frozen before it was removed
-/// (telos-core's tests/js_positions.rs), the names of phases and severities, and diagnostics of
-/// several sources (source_map.rs).
+/// Positions as the lexer of the TypeScript prototype reported them, frozen before it was removed,
+/// the names of phases and severities, and diagnostics of several sources.
 namespace core
 
 /// Each source with the byte offset, line and UTF-16 column of its tokens, end of input last.
@@ -18,7 +17,6 @@ test "positions are those of the TypeScript lexer" {
         for (offset, line, column) in tokens {
             let p = s.position(offset)
             assert (p.offset, p.line, p.utf16_column) == (offset, line, column)
-            assert s.offset_from_utf16(p.utf16_offset) == Option.Some(offset)
         }
     }
 }

@@ -1,5 +1,5 @@
 /// Host contracts: what a host needs to know to call a checked program, as a versioned JSON
-/// document (port of telos-contract/src/lib.rs; the format is docs/host-contract.md).
+/// document (docs/host-contract.md).
 namespace contract
 
 pub const CONTRACT: str = "telos.host-contract"
@@ -8,74 +8,57 @@ pub const VERSION: u64 = 1
 /// The implementation the document names, as `telos --version` does.
 const IMPLEMENTATION: str = "telos 0.0.0"
 
-fn std_version() -> str { modules.STD_VERSION.clone() }
-
 /// The module named for declarations the implementation provides rather than a module of the
 /// program.
 pub const BUILTIN_MODULE: str = "telos"
 
-/// What a module is to the program.
-@derive(Copy, Eq)
-pub enum Role { Entry, Import, Builtin }
+fn role_name(r: modules.Role) -> str { match r { .Entry => "entry", .Import => "import", .Builtin => "builtin" } }
 
-fn Role.name(r: Role) -> str { match r { .Entry => "entry", .Import => "import", .Builtin => "builtin" } }
-
-fn Role.rank(r: Role) -> u64 { match r { .Entry => 0, .Import => 1, .Builtin => 2 } }
+/// The entry first, the implementation's last.
+fn role_rank(r: modules.Role) -> u64 { match r { .Entry => 0, .Import => 1, .Builtin => 2 } }
 
 fn visibility_name(v: ast.Visibility) -> str { match v { .Private => "private", .Public { .. } => "public", .Opaque { .. } => "opaque" } }
 
-/// Where one declaration of the linked program comes from (Rust: `telos_modules::Declaration`).
-pub struct Declaration {
-    /// The name the checker knows it by.
-    pub linked: str
-    /// The name its module gives it.
-    pub name: str
-    pub module: str
-    pub role: Role
-    pub visibility: ast.Visibility
-}
-
 pub struct ModuleRole {
     pub id: str
-    pub role: Role
+    pub role: modules.Role
 }
 
 /// The origins of a program's declarations, by the name the checker knows them by.
 pub struct Origins {
     entry: str
     modules: Vec<ModuleRole>
-    by_name: Map<str, Declaration>
+    by_name: Map<str, modules.Declaration>
 }
 
 /// The origins of a linked module graph: every module's declarations and the modules' ids in
 /// dependency order, the entry last.
-pub fn Origins.linked(declarations: Vec<Declaration>, ids: Vec<str>) -> Origins {
-    let by_name: Map<str, Declaration> = Map.new()
+pub fn Origins.linked(declarations: Vec<modules.Declaration>, ids: Vec<str>) -> Origins {
+    let by_name: Map<str, modules.Declaration> = Map.new()
     for d in declarations { by_name.insert(d.linked.clone(), d.clone()) }
     let entry = ids[ids.len() - 1].clone()
-    let modules: Vec<ModuleRole> = []
+    let roles: Vec<ModuleRole> = []
     for id in ids {
-        if modules.any({ m => m.id == id }) { continue }
-        let builtin = declarations.any({ d => d.module == id && d.role == Role.Builtin })
-        modules.push(ModuleRole { id: id.clone(), role: if id == entry { .Entry } else if builtin { .Builtin } else { .Import } })
+        let builtin = declarations.any({ d => d.owner == id && d.role == modules.Role.Builtin })
+        roles.push(ModuleRole { id: id.clone(), role: if id == entry { .Entry } else if builtin { .Builtin } else { .Import } })
     }
-    Origins { entry, modules, by_name }
+    Origins { entry, modules: roles, by_name }
 }
 
 /// A name that is not listed is the implementation's, or the checker asks a library module for it that the program does not
 /// import (`Equal@std/equal`).
-fn Origins.of(o: Origins, name: str) -> Declaration {
+fn Origins.of(o: Origins, name: str) -> modules.Declaration {
     if o.by_name.lookup(name) is .Some(d) { return d }
     let own = name.clone()
-    let module: str = BUILTIN_MODULE.clone()
-    let role: Role = .Builtin
+    let owner: str = BUILTIN_MODULE.clone()
+    let role: modules.Role = .Builtin
     let i = name.find("@") ?? name.len()
     if i < name.len() {
         own = name[0..i].clone()
-        module = name[i + 1..name.len()].clone()
+        owner = name[i + 1..name.len()].clone()
         role = .Import
     }
-    Declaration { linked: name.clone(), name: own, module, role, visibility: .Public { span: core.Span {} } }
+    modules.Declaration { linked: name.clone(), name: own, owner, role, visibility: .Public { span: core.Span {} } }
 }
 
 pub enum ContractError {
@@ -106,11 +89,10 @@ pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) 
     let roles = origins.modules.clone()
     for name in r.effects {
         let o = origins.of(name)
-        if o.role == Role.Import && !roles.any({ m => m.id == o.module }) { roles.push(ModuleRole { id: o.module, role: .Import }) }
+        if o.role == modules.Role.Import && !roles.any({ m => m.id == o.owner }) { roles.push(ModuleRole { id: o.owner, role: .Import }) }
     }
-    roles.sort_by { a, b => a.role.rank().cmp(b.role.rank()) }
-    let modules: Vec<Json> = []
-    for m in roles { modules.push(.Object([field("id", .Str(m.id.clone())), field("role", .Str(m.role.name()))])) }
+    roles.sort_by { a, b => role_rank(a.role).cmp(role_rank(b.role)) }
+    let listed: Vec<Json> = [.Object([field("id", .Str(m.id.clone())), field("role", .Str(role_name(m.role)))]) for m in roles]
     let effects: Vec<JsonField> = []
     for n in r.effects { effects.push(field(n, effect_json(n, report.interfaces, origins))) }
     let types: Vec<JsonField> = []
@@ -120,9 +102,9 @@ pub fn contract(report: check.CheckReport, origins: Origins, entries: Vec<str>) 
     .Object([
         field("contract", .Str(CONTRACT.clone()))
         field("version", .Uint(VERSION))
-        field("compatibility", .Object([field("implementation", .Str(IMPLEMENTATION.clone())), field("std", .Str(std_version()))]))
+        field("compatibility", .Object([field("implementation", .Str(IMPLEMENTATION.clone())), field("std", .Str(modules.STD_VERSION.clone()))]))
         field("module", .Str(origins.entry.clone()))
-        field("modules", .Array(modules))
+        field("modules", .Array(listed))
         field("entries", .Array(shown))
         field("effects", .Object(effects))
         field("types", .Object(types))
@@ -142,7 +124,7 @@ fn selected_entries(report: check.CheckReport, origins: Origins, entries: Vec<st
 }
 
 fn is_entry(report: check.CheckReport, origins: Origins, name: str) -> bool {
-    if report.signatures.lookup(name) is .Some(s) { s.kind == check.DeclKind.Function && origins.of(name).role == Role.Entry } else { false }
+    if report.signatures.lookup(name) is .Some(s) { s.kind == check.DeclKind.Function && origins.of(name).role == modules.Role.Entry } else { false }
 }
 
 @derive(Copy, Eq)
@@ -256,14 +238,14 @@ fn Reach.close(mut r: Reach, all: check.Interfaces, origins: Origins) {
 /// An opaque type of another module: a host sees the type, not its constructors.
 fn hidden(name: str, origins: Origins) -> bool {
     let o = origins.of(name)
-    o.visibility is .Opaque { .. } && o.role != Role.Entry
+    o.visibility is .Opaque { .. } && o.role != modules.Role.Entry
 }
 
 fn opt_json(s: Option<str>) -> Json { if s is .Some(x) { .Str(x.clone()) } else { .Null } }
 
 fn origin_fields(name: str, origins: Origins) -> Vec<JsonField> {
     let o = origins.of(name)
-    [field("name", .Str(o.name.clone())), field("module", .Str(o.module.clone())), field("visibility", .Str(visibility_name(o.visibility)))]
+    [field("name", .Str(o.name.clone())), field("module", .Str(o.owner.clone())), field("visibility", .Str(visibility_name(o.visibility)))]
 }
 
 fn entry_json(name: str, s: check.Signature, all: check.Interfaces, origins: Origins) -> Json {

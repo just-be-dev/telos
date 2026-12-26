@@ -34,8 +34,7 @@ fn bad(text: str) -> BadCommand { BadCommand { message: "not a protocol value: $
 
 fn int_from(v: std.json.Value) -> ast.IntLiteral fails { BadCommand } {
     let .Some(text) = v.as_str() else { fail bad("int") }
-    let negative = text.starts_with("-")
-    ast.IntLiteral.from_digits(negative, if negative { text[1..text.len()] } else { text }) ?? { fail bad("int $text") }
+    ast.IntLiteral.parse(text) ?? { fail bad("int $text") }
 }
 
 fn values_from(v: std.json.Value) -> Vec<embed.HostValue> fails { BadCommand } {

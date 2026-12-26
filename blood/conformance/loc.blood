@@ -6,19 +6,12 @@
 /// characters. Only `\n` ends a line; `\r` and tab are one column each.
 namespace conformance
 
-/// How many characters `s` holds between two of its character boundaries.
-fn char_count(s: str, from: u64, to: u64) -> u64 {
-    let n: u64 = 0
-    for i in from..to { if s.byte(i) & 0xC0 != 0x80 { n += 1 } }
-    n
-}
-
 /// The fixture location of byte `offset`, clamped to the text and to a character boundary as
 /// `core.Source.position` does.
 pub fn loc_of(source: core.Source, offset: u32) -> Loc {
     let at = source.position(offset)
     let start = at.offset + 1 - at.utf8_column
-    Loc { line: at.line, col: char_count(source.text, start.to_u64(), at.offset.to_u64()).to_u32() + 1 }
+    Loc { line: at.line, col: std.text.char_count(source.text[start.to_u64()..at.offset.to_u64()]).to_u32() + 1 }
 }
 
 /// The fixture location where `span` starts.

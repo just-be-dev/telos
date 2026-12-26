@@ -1,16 +1,15 @@
-/// The unit tests of telos-ir's artifact.rs.
 namespace ir
 
 fn name_at(name: str, span: core.Span) -> ast.Ident { ast.Ident { name: name.clone(), span } }
 
 fn sample() -> CheckedProgram {
     let span = core.Span.new(0, 3)
-    let int = ast.IntLiteral.from_digits(true, "42") ?? ast.IntLiteral { negative: false, digits: "bad" }
+    let int = ast.IntLiteral.parse("-42") ?? ast.IntLiteral { negative: false, digits: "bad" }
     let body = ast.Block { stmts: [ast.Stmt { kind: .Expr(ast.Expr { kind: .Int(move int), span }), span }], span }
     let main = ast.FnDecl {
         name: name_at("main", span), type_params: [], params: [], ret: .None, reqs: .None, body: move body, span
     }
-    let p = CheckedProgram.new(ast.Program { decls: [.Fn(move main)] }, .Checked([Insertion { span, wrap: .Ok, target: .Value }]))
+    let p = CheckedProgram.new(ast.Program { decls: [.Fn(move main)] }, [Insertion { span, wrap: .Ok, target: .Value }])
     p.rows.functions.insert("main")
     p.rows.evidence.insert(core.Span.new(5, 9), .Inherited)
     p.rows.evidence.insert(span, .Known(.Some(.OkSome)))
@@ -35,11 +34,6 @@ test "round trips exactly" {
     assert main.len() == 1 && main[0] == "Log"
     assert back.requirements_of("other").is_empty()
     assert encode(back)? == bytes
-}
-
-test "unchecked programs have no artifact" {
-    let inferred = CheckedProgram.new(ast.Program { decls: [] }, .Inferred)
-    assert (try encode(inferred)).err() == Option.Some(EncodeError.Unchecked)
 }
 
 fn read_uint(bytes: [u8]) -> u64 fails { ArtifactError } {
@@ -73,7 +67,7 @@ test "payload damage is refused without trapping" {
             damaged[i] ^= flip
             assert outcome(damaged) == Option.Some(ArtifactError.Checksum)
             // Past the checksum, the decoder still validates every byte.
-            if (try decode_payload(damaged[HEADER_LEN..], DEFAULT_MAX_DEPTH)).is_err() { refused += 1 }
+            if (try decode_payload(damaged[HEADER_LEN..], Limits {}.max_depth)).is_err() { refused += 1 }
         }
     }
     assert refused > 0

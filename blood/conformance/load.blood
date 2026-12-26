@@ -135,7 +135,7 @@ fn failed(kind: FailureKind, message: str) -> Stopped { .Failed(Failure { kind, 
 fn refused(source: core.Source, e: embed.LoadError) -> Stopped {
     match e {
         .Runtime(d) => if is_missing(d) { .Pending(Pending { component: .Runtime, feature: "load: ${d.message}" }) } else { .Failed(failure_of(source, d)) }
-        .Artifact(_) | .Unchecked => failed(.Runtime, e.message())
+        .Artifact(_) => failed(.Runtime, e.message())
     }
 }
 

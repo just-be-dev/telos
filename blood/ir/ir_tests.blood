@@ -1,10 +1,6 @@
 namespace ast
 
-fn lit(text: str) -> IntLiteral {
-    if text.starts_with("-") { IntLiteral.from_digits(true, text[1..]) ?? IntLiteral { negative: false, digits: "bad" } } else {
-        IntLiteral.from_digits(false, text) ?? IntLiteral { negative: false, digits: "bad" }
-    }
-}
+fn lit(text: str) -> IntLiteral { IntLiteral.parse(text) ?? IntLiteral { negative: false, digits: "bad" } }
 
 test "integer literals step across zero and powers of ten" {
     let xs: Vec<str> = ["-1000", "-999", "-1", "0", "1", "9", "10", "99", "100", "9999999999999999999999"]

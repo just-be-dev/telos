@@ -46,10 +46,7 @@ pub fn IntText.new(text: str) -> IntText fails { InvalidInt } {
 pub fn IntText.from_i64(n: i64) -> IntText { IntText { text: "$n" } }
 pub fn IntText.from_literal(n: ast.IntLiteral) -> IntText { IntText { text: n.show() } }
 /// The exact integer; `-0` is 0.
-pub fn IntText.to_literal(n: IntText) -> ast.IntLiteral {
-    let negative = n.text.starts_with("-")
-    ast.IntLiteral.from_digits(negative, if negative { n.text[1..].clone() } else { n.text.clone() }) ?? ast.IntLiteral { negative: false, digits: "0" }
-}
+pub fn IntText.to_literal(n: IntText) -> ast.IntLiteral { ast.IntLiteral.parse(n.text) ?? ast.IntLiteral { negative: false, digits: "0" } }
 pub fn IntText.show(n: IntText) -> str { n.text.clone() }
 
 /// A finite IEEE 754 binary64 value, written in fixtures as decimal text (`"1.5"`, `"-0.0"`, `"3"`,

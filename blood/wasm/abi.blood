@@ -1,5 +1,5 @@
 /// The exports of the runtime-only module: plain functions over linear memory, JSON messages, no
-/// imports (port of telos-wasm/src/lib.rs; the protocol is docs/wasm-protocol.md).
+/// imports (docs/wasm-protocol.md).
 ///
 /// 1. `telos_input(len)` sizes the input buffer and gives its address; the host writes there.
 /// 2. `telos_<op>(len)` answers the first `len` bytes and gives the length of the response.
@@ -7,8 +7,8 @@
 ///
 /// Every response is `{"ok":...}` or `{"error":...}`. A trap leaves the instance unusable.
 ///
-/// `root` in runtime.blood and in full.blood names the exports of each module, so that the one
-/// without the compiler does not link it.
+/// `runtime` here, `full` in full.blood and `compiler` in javascript.blood name the exports of each module, so that
+/// one without the compiler does not link it.
 namespace wasm.abi
 
 /// The allocator of the module itself, for buffers whose address the host is told.

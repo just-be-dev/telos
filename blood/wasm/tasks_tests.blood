@@ -1,4 +1,4 @@
-/// Tasks and selective waiting over the messages (telos-wasm/tests/tasks.rs; spec §9, §9.5): several
+/// Tasks and selective waiting over the messages (spec §9, §9.5): several
 /// outstanding requests with task paths, answers in any order, withdrawals, and cleanup.
 namespace wasm.compiler
 
@@ -8,7 +8,7 @@ const UNIT: str = "{\"t\":\"unit\"}"
 fn running(source: str, effect: str) -> wasm.Session needs { std.r#test.Asserts } {
     let s = wasm.Session.new()
     play(mut s, """
-    > load {"source":${quoted(source)}}
+    > load {"source":${wasm.quote(source)}}
     > start {"program":1,"entry":"main","capabilities":["$effect"]}
     = {"ok":{"execution":1}}
     > step {"execution":1}
@@ -158,7 +158,7 @@ test "a failing sibling withdraws requests and runs cleanup" {
     // b's release then asks the host.
     let released = logged("1:1", "0.0", "b released")
     play(mut wasm.Session.new(), """
-    > load {"source":${quoted(FAIL_FAST)}}
+    > load {"source":${wasm.quote(FAIL_FAST)}}
     > start {"program":1,"entry":"main","capabilities":["Log"]}
     > step {"execution":1}
     . ok.status suspended

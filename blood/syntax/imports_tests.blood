@@ -1,11 +1,9 @@
 /// What follows `import`: where the path ends, the name it gives, and what is refused.
 namespace syntax
 
-fn src_of(text: str) -> core.Source fails { core.SourceTooLarge } { core.Source.new("test.telos", text.clone())? }
-
 /// The path of the import that `text` starts with, and what it binds; or the message that refuses it.
 fn imported(text: str) -> str fails { core.SourceTooLarge } {
-    let source = src_of(text)?
+    let source = src(text)?
     let parsed = try parse_module(source)
     match parsed {
         .Err(d) => d.render(source).replace("test.telos:", "")
@@ -85,7 +83,7 @@ test "the refusal suggests a name" {
         ("a/Shapes", "shapes"), ("a/2d", "d"), ("web/match", "match_module"), ("..", "other"), ("../..", "other"), ("é", "other")
     ]
     for c in cases {
-        let parsed = try parse_module(src_of("import ${c.0}")?)
+        let parsed = try parse_module(src("import ${c.0}")?)
         let .Err(d) = parsed else {
             assert false
             continue
@@ -126,16 +124,13 @@ test "what an import cannot be" {
 }
 
 test "import is a name like any other where no import can stand" {
-    let source = src_of("fn f(import: Int) {\n    let x = import\n    import + 1\n}\nfn pub_import(pub: Int) {\n    pub\n    import a/b\n}")?
-    let parsed = try parse_module(source)
-    // The last body is two values and a division: names that the checker does not know.
-    assert parsed is .Err(_)
-    let fine = try parse_module(src_of("fn f(import: Int) {\n    let x = import\n    import + 1\n}")?)
+    assert imported("fn f(import: Int) {\n    let x = import\n    import + 1\n}\nfn pub_import(pub: Int) {\n    pub\n    import a/b\n}")? == "7:12: error[syntax]: Expected a new line but found 'a'"
+    let fine = try parse_module(src("fn f(import: Int) {\n    let x = import\n    import + 1\n}")?)
     assert fine.is_ok()
 }
 
 test "the spans of an import" {
-    let source = src_of("pub import a.b/geo.telos // x\nimport \"c d\" as e")?
+    let source = src("pub import a.b/geo.telos // x\nimport \"c d\" as e")?
     let m = parse_module_with(source, ParseOptions { base: 100 })?
     assert m.imports[0].span == core.Span.new(100, 124)
     assert m.imports[0].place == core.Span.new(111, 124)

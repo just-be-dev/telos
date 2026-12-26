@@ -27,7 +27,6 @@ pub fn Program.load(bytes: [u8]) -> Program fails { LoadError } {
 }
 
 pub fn Program.from_checked(checked: ir.CheckedProgram) -> Program fails { LoadError } {
-    if !(checked.completion is .Checked(_)) { fail LoadError.Unchecked }
     let m = rt.Machine.new()
     rt.load(mut m, checked) catch { d => fail LoadError.Runtime(d.clone()) }
     Program.of_loaded(move m, checked)

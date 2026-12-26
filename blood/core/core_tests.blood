@@ -1,4 +1,3 @@
-/// The unit tests of telos-core's source.rs and diagnostic.rs.
 namespace core
 
 fn src(text: str) -> Source fails { SourceTooLarge } { Source.new("t.telos", text.clone())? }
@@ -17,13 +16,11 @@ test "ascii lines and columns" {
     check_pos(s, 2, 1, 3, 3, 2)
     check_pos(s, 3, 2, 1, 1, 3)
     check_pos(s, 5, 2, 3, 3, 5)
-    assert s.line_count() == 2
 }
 
 test "empty source and trailing newline" {
     check_pos(src("")?, 0, 1, 1, 1, 0)
     let s = src("a\n")?
-    assert s.line_count() == 2
     check_pos(s, 2, 2, 1, 1, 2)
 }
 
@@ -44,19 +41,6 @@ test "position is total" {
     let s = src("é")?
     assert s.position(1).offset == 0
     assert s.position(99).offset == 2
-}
-
-test "utf16 offsets round trip" {
-    let s = src("a😀\nb é")?
-    for i in 0..s.text.len() + 1 {
-        if s.text.is_char_boundary(i) {
-            let p = s.position(i.to_u32())
-            assert s.offset_from_utf16(p.utf16_offset) == Option.Some(p.offset)
-        }
-    }
-    assert s.offset_from_utf16(2).is_none()
-    assert s.offset_from_utf16(s.utf16_len + 1).is_none()
-    assert s.utf16_len == 7
 }
 
 test "spans" {

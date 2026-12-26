@@ -3,9 +3,7 @@
 /// in which functions that call each other are checked (telos-check's checker/mod.rs).
 namespace check
 
-fn literal(n: i64) -> ast.IntLiteral {
-    ast.IntLiteral.from_digits(n < 0, "$n".strip_prefix("-") ?? "$n") ?? ast.IntLiteral { negative: false, digits: "bad" }
-}
+fn literal(n: i64) -> ast.IntLiteral { ast.IntLiteral.parse("$n") ?? ast.IntLiteral { negative: false, digits: "bad" } }
 
 fn within(first: i64, last: i64) -> IntInterval { IntInterval { first: literal(first), last: literal(last) } }
 
