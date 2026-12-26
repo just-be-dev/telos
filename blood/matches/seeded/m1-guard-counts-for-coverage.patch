@@ -11,15 +11,3 @@ diff --git a/blood/check/coverage.blood b/blood/check/coverage.blood
      }
      let width: u64 = if rows.is_empty() { 0 } else { rows[0].len() }
      let missing: Option<Vec<str>> = .None
-diff --git a/blood/runtime/coverage.blood b/blood/runtime/coverage.blood
---- a/blood/runtime/coverage.blood
-+++ b/blood/runtime/coverage.blood
-@@ -558,7 +558,7 @@
-     for i in 0..rows.len() {
-         let row = normalize_all(ctors, widths, rows[i])
-         if (useful(ctors, covering, row, reach)?).is_none() { unreachable.push(i) }
--        if i >= guarded.len() || !guarded[i] { covering.push(row) }
-+        covering.push(row)
-     }
-     let width: u64 = if rows.is_empty() { 0 } else { rows[0].len() }
-     let missing: Option<Vec<str>> = .None

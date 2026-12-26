@@ -205,12 +205,7 @@ fn impl_def(mut m: Machine, mut lw: Lowerer, d: ast.ImplDecl) -> u64 fails { cor
     for c in d.clauses {
         let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
         let patterns = lower_patterns(mut m, lw, c.patterns)?
-        let names = check_binders(c.patterns, c.span)?
-        let resume: u64 = NO_SYM
-        if c.resume is .Some(k) {
-            if names.contains(k.name) { fail load_error("pattern", "${k.name} is bound twice in one pattern; use a different name", k.span) }
-            resume = sym(mut m, k.name)
-        }
+        let resume = if c.resume is .Some(k) { sym(mut m, k.name) } else { NO_SYM }
         let body = tail_expr(mut m, mut lw, c.body, T_VALUE)
         take_error(mut lw)?
         clauses.push(ClauseDef { op, patterns: move patterns, resume, body, state: 0, at: c.span })
@@ -220,8 +215,6 @@ fn impl_def(mut m: Machine, mut lw: Lowerer, d: ast.ImplDecl) -> u64 fails { cor
     let done_at = d.span
     if d.completion is .Some(c) {
         done_pattern = lower_pattern(mut m, lw, c.pattern)?
-        let _ = check_binders([c.pattern.clone()], c.span)?
-        check_irrefutable(m, lw, c.pattern, "impl ${d.name.name}")?
         done_body = lower_expr(mut m, mut lw, c.body)
         done_at = c.span
         take_error(mut lw)?
@@ -270,13 +263,8 @@ fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails
         let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
         let state = lower_pattern(mut m, lw, c.state)?
         let patterns = lower_patterns(mut m, lw, c.patterns)?
-        if has_states { check_state_pattern(mut m, states, c.state, d.name.name, c.span)? }
-        let all: Vec<ast.Pattern> = [c.state.clone()]
-        for p in c.patterns { all.push(p.clone()) }
-        let _ = check_binders(all, c.span)?
         clauses.push(ClauseDef { op, patterns: move patterns, resume: NO_SYM, body: 0, state, at: c.body.anchor() })
     }
-    check_transitions(m, lw, d, effect, clauses)?
     let setup = setup_block(mut m, mut lw, d.init, d.span, d.params.len() > 0)
     let initial = lower_expr(mut m, mut lw, d.initial)
     // The checker records a reply completion at the clause body itself: its value is one
@@ -292,19 +280,4 @@ fn machine_def(mut m: Machine, mut lw: Lowerer, d: ast.MachineDecl) -> u64 fails
         has_states, states: move states, family, initial, setup_unit: 0, units: [], done_unit: 0
     })
     m.defs.len() - 1
-}
-
-/// The top-level alternatives of a state pattern, under any alias, name states or are `_`.
-fn check_state_pattern(mut m: Machine, states: Vec<(u64, u64)>, p: ast.Pattern, machine: str, span: core.Span) fails { core.Diagnostic } {
-    match p.kind {
-        .Alias { pattern, .. } => check_state_pattern(mut m, states, pattern.view(), machine, span)?
-        .Or(alts) => { for a in alts { check_state_pattern(mut m, states, a, machine, span)? } }
-        .Wild | .Bind(_) => {}
-        .Ctor { name, .. } => {
-            let s = sym(mut m, name.name)
-            for x in states { if x.0 == s { return } }
-            fail load_error("pattern", "${name.name} is not a state of ${core.the_machine(machine)}", span)
-        }
-        _ => fail load_error("pattern", "${core.the_machine(machine)}: a state pattern names a state or is _", span)
-    }
 }

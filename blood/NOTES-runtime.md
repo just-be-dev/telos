@@ -98,15 +98,15 @@ interpreter still does.
   commits rather than a borrow of the scheduler.
 - Rust ends an installation when its owner is dropped; here each path that drops frames says so.
   A recursive (weak) reference counts as gone once its installation is inactive.
-- The usefulness search of patterns recurses once per column (the Rust uses an explicit stack).
-  It is the checker port's code, copied, as the two Rust crates also each have a copy.
+- The loader doesn't check patterns again: the checker has. An artifact made by hand can have a match that misses a case, and
+  then the run ends with a defect when the case comes.
 - Blood's std prints the shortest digits of a float with ties to even, Rust with ties up (repro 4);
   `show_float` corrects it.
 
 ## Known differences
 
 - differences/engine.md: how `?` and a failed child end a scope, and where `max_frames` or `max_scopes` stops a run.
-- Reading JSON input, printing opaque values in `Debug` form, lowering, and checking patterns recurse on the
+- Reading JSON input, printing opaque values in `Debug` form, and lowering recurse on the
   native stack with the nesting of the input. Evaluation, printing and equality do not.
 - A program is limited to 2^24 code words (refused loudly).
 

@@ -393,18 +393,12 @@ fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ast.Stmt, mut open: bool) -> u
     }
 }
 
-/// A pattern lowered and its binders checked; the wildcard when that is rejected.
+/// A pattern lowered; the wildcard when that is rejected.
 fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ast.Pattern) -> u64 {
-    try {
-        let id = lower_pattern(mut m, lw, p)?
-        check_binders([p.clone()], p.span)?
-        id
-    } catch {
-        d => {
-            reject(mut lw, d.clone())
-            m.wild
-        }
-    }
+    try { lower_pattern(mut m, lw, p)? } catch { d => {
+        reject(mut lw, d.clone())
+        m.wild
+    } }
 }
 
 /// Lower an expression in return position for `target` (§8.3.2): blocks and the arms of

@@ -126,89 +126,16 @@ pub fn binds_names(p: ast.Pattern) -> bool {
 
 fn any_binds(ps: Vec<ast.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
 
-// --- load-time checks ---------------------------------------------------------------------------
-
-/// The names one alternative of `p` binds, in order.
-fn binders(p: ast.Pattern, at: core.Span, mut out: Vec<str>) fails { core.Diagnostic } {
-    match p.kind {
-        .Wild | .Lit(_) | .Range { .. } => {}
-        .Bind(name) => out.push(name.name.clone())
-        .Alias { pattern, name, .. } => {
-            binders(pattern.view(), at, mut out)?
-            out.push(name.name.clone())
-        }
-        .Tuple(items) => all_binders(items, at, mut out)?
-        .Ctor { args, .. } => all_binders(args, at, mut out)?
-        .Request { args, .. } => all_binders(args, at, mut out)?
-        .Record { fields, rest } => {
-            for f in fields {
-                if f.pattern is .Some(q) { binders(q, at, mut out)? } else { out.push(f.name.name.clone()) }
-            }
-            if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
-        }
-        .List { before, rest, after } => {
-            all_binders(before, at, mut out)?
-            if rest is .Some(r) && r.name != "_" { out.push(r.name.clone()) }
-            all_binders(after, at, mut out)?
-        }
-        .Or(alts) => {
-            let first: str = ""
-            for i in 0..alts.len() {
-                let names: Vec<str> = []
-                binders(alts[i], at, mut names)?
-                reject_duplicates(names, at)?
-                let key = names_key(names)
-                if i == 0 {
-                    for n in names { out.push(n.clone()) }
-                    first = move key
-                } else if key != first {
-                    fail load_error("pattern", "The alternatives of a pattern must bind the same names: {$first} vs {$key}", p.span)
-                }
-            }
-        }
-    }
-}
-
-fn all_binders(ps: Vec<ast.Pattern>, at: core.Span, mut out: Vec<str>) fails { core.Diagnostic } {
-    for p in ps { binders(p, at, mut out)? }
-}
-
-fn names_key(names: Vec<str>) -> str {
-    let sorted = names.clone()
-    sorted.sort()
-    std.text.join(sorted, ", ")
-}
-
-fn reject_duplicates(names: Vec<str>, at: core.Span) fails { core.Diagnostic } {
-    for i in 0..names.len() {
-        for j in 0..i {
-            if names[i] == names[j] { fail load_error("pattern", "${names[i]} is bound twice in one pattern; use a different name", at) }
-        }
-    }
-}
-
-/// Check the patterns of one arm or clause taken as a whole; returns the bound names.
-pub fn check_binders(ps: Vec<ast.Pattern>, at: core.Span) -> Vec<str> fails { core.Diagnostic } {
-    let names: Vec<str> = []
-    all_binders(ps, at, mut names)?
-    reject_duplicates(names, at)?
-    names
-}
-
 /// Lower `match scrutinee { arms }`, the expression at `span`.
 pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span, tail: u64) -> u64 {
     let pats: Vec<u64> = []
     for a in x.arms {
-        try {
-            pats.push(lower_pattern(mut m, lw, a.pattern)?)
-            let _ = check_binders([a.pattern.clone()], a.span)?
-        } catch { d => {
+        try { pats.push(lower_pattern(mut m, lw, a.pattern)?) } catch { d => {
             reject(mut lw, d.clone())
             let _ = lower_expr(mut m, mut lw, x.scrutinee)
             return emit_const(mut m, UNIT, span)
         } }
     }
-    try { check_match(m, lw, x, span)? } catch { d => reject(mut lw, d.clone()) }
     let scrutinee = lower_expr(mut m, mut lw, x.scrutinee)
     let ids: Vec<u64> = []
     for i in 0..x.arms.len() {
