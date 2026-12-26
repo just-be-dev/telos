@@ -51,6 +51,14 @@ test "a match on errors inside a record, a case or a request handles each set" {
     assert told(store, "Effect<Store, Int>", asked) == "verified"
 }
 
+test "a match on a case with thousands of fields" {
+    let n: u64 = 20_000
+    let wide = "type Wide = | Wide(${std.text.join(["Int" for _ in 0..n], ", ")}) | Thin\n"
+    let any = std.text.join(["_" for _ in 1..n], ", ")
+    assert told(wide, "Wide", ["Wide($any, _) => 1", "Thin => 2"]) == "verified"
+    assert told(wide, "Wide", ["Wide($any, 5) => 1", "Thin => 2"]).starts_with(uncovered("Wide($any, _)"))
+}
+
 test "errors of two inferred sets in one match" {
     // Each set gets no error besides the ones the arms name, so the call that has another is refused.
     let f = "fn f(a, b) { match (a, b) {\n  (Ok(_), Ok(_)) => 0\n  (Err(Lost(_)), _) => 1\n  (_, Err(Slow)) => 2\n} }\n"

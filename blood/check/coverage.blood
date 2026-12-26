@@ -521,9 +521,24 @@ fn rebuild(h: Head, w: Vec<Norm>) -> Vec<Norm> {
 
 fn any_covers(heads: Vec<Head>, h: Head) -> bool { heads.any({ x => head_covers(x, h) }) }
 
+/// How many columns come before the first that `q` or one of `rows` tests.
+fn untested(rows: Vec<Vec<Norm>>, q: Vec<Norm>) -> u64 {
+    let i: u64 = 0
+    while i < q.len() && q[i] is .Wild && rows.all({ r => i < r.len() && r[i] is .Wild }) { i += 1 }
+    i
+}
+
 /// A value vector `q` matches but no row does (usefulness), or `.None`.
 fn useful(f: Families, rows: Vec<Vec<Norm>>, q: Vec<Norm>, mode: CoverMode) -> Option<Vec<Norm>> fails { Mixed } {
     if q.is_empty() { return if rows.is_empty() { .Some([]) } else { .None } }
+    let n = untested(rows, q)
+    if n > 0 {
+        // All of them at once, since a constructor can have thousands of fields that nothing tests.
+        let .Some(w) = useful(f, [r.slice(n, r.len()) for r in rows], q.slice(n, q.len()), mode)? else { return .None }
+        let out = wilds(n)
+        out.append_move(w)
+        return .Some(out)
+    }
     if q[0] is .Or(alts) {
         for a in alts {
             let one: Vec<Norm> = [a.clone()]
