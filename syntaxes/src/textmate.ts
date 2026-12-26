@@ -38,8 +38,6 @@ export interface Token {
 
 /** Engine state around one line. */
 export interface LineState {
-  /** Rule stack depth before the line: 1 means no region (string, head, ...) is open. */
-  readonly depthBefore: number;
   /** The engine gave up on the line (time limit). */
   readonly stoppedEarly: boolean;
 }
@@ -47,7 +45,7 @@ export interface LineState {
 export interface Tokenized {
   readonly tokens: ReadonlyArray<Token>;
   readonly lines: ReadonlyArray<LineState>;
-  /** Rule stack depth after the last line. */
+  /** Rule stack depth after the last line: 1 means no region (string, head, ...) is open. */
   readonly finalDepth: number;
 }
 
@@ -99,7 +97,7 @@ const tokenizeWith = (grammar: import("vscode-textmate").IGrammar, text: string)
     // The lexer treats \r as whitespace; drop it like an editor would.
     const lineText = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     const result = grammar.tokenizeLine(lineText, stack, LINE_TIME_LIMIT_MS);
-    lines.push({ depthBefore: stack.depth, stoppedEarly: result.stoppedEarly });
+    lines.push({ stoppedEarly: result.stoppedEarly });
     for (const token of result.tokens) {
       const end = Math.min(token.endIndex, lineText.length);
       if (end <= token.startIndex) continue;
@@ -127,10 +125,7 @@ export const layer: Layer.Layer<TextMate, GrammarLoadFailed> = Layer.effect(
   }),
 );
 
-/** The innermost scope that is not the root, or the root. */
-export const innermost = (token: Token): string => token.scopes.at(-1) ?? SCOPE;
-
-/** Render tokens as `line:col  text  scope scope...` rows, for debugging and snapshots. */
+/** Render tokens as `line:col  text  scope scope...` rows, for debugging. */
 export const render = (tokenized: Tokenized): string =>
   tokenized.tokens
     .filter((t) => t.text.trim() !== "")
