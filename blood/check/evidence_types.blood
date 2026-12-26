@@ -69,7 +69,8 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
 }
 
 fn Store.same_handlers(s: Store, x: HandlerTy, y: HandlerTy) -> bool {
-    if !same_handler(x, y) || !s.same_all(x.params, y.params) || !s.same_all(x.args, y.args) || !s.same_row(x.fails, y.fails) { return false }
+    let needs = !s.reqs.shares_layout(x.deps, y.deps) && !((s.reqs.layout(x.deps) ?? []).is_empty() && (s.reqs.layout(y.deps) ?? []).is_empty())
+    if needs || !same_handler(x, y) || !s.same_all(x.params, y.params) || !s.same_all(x.args, y.args) || !s.same_row(x.fails, y.fails) { return false }
     if x.answer is .Some(p) { if y.answer is .Some(q) { return s.same(p, q) } }
     x.answer.is_none() && y.answer.is_none()
 }

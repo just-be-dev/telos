@@ -83,3 +83,54 @@ test "what an implementation needs is kept where a key holds it" {
     // An implementation without a name can't say that it needs what its argument does.
     assert verdict("${text}impl Taker<Impl<Clock>> { Run(c) => Clock.Now given c }\nfn main() -> Int requires {} { Taker.Run(Loud) }\n").contains("main needs Taker")
 }
+
+const CELLS: str = "effect Place<S> = | Get -> S\neffect Clock = | Now -> Int\nimpl Cell<S>(first: S) for Place<S> { Get => first }\nimpl Counts for Clock requires Place<Int> { Now => Place<Int>.Get }\nimpl Lengths for Clock { Now => String.length(Place<String>.Get) }\nimpl Wall for Clock { Now => 3 }\nimpl Calls(f) for Clock { Now => f() }\nfn keep(f) { fn { f() } }\n"
+
+fn of_cells(body: str) -> str { verdict("$CELLS$body\n") }
+
+test "an implementation gets its instance of a generic effect where it is installed" {
+    assert routed("${CELLS}fn main() { ((Clock.Now given Counts) given Cell(\"a\")) given Cell(1) }\n") == "incoming Place#slot:Counts:0 as Place; incoming Place#slot:Lengths:0 as Place; with Place as Place#slot:Counts:0"
+    for x in ["fn main() -> Int requires {} { (Clock.Now given Counts) given Cell(1) }", "fn f() -> Int requires Place<String> { Clock.Now given Lengths }"
+        "fn main() -> Int requires {} { let c = Lengths\n (Clock.Now given c) given Cell(\"a\") }", "fn main() -> Int requires {} { ((Clock.Now given impl Clock { Now => Place<Int>.Get }) given Cell(\"a\")) given Cell(1) }"
+        // Its setup runs there too.
+        "impl Early for Clock requires Place<Int> { let n = Place<Int>.Get\n Now => n }\nfn main() -> Int requires {} { (Clock.Now given Early) given Cell(1) }"] {
+        assert (if of_cells(x).ends_with("; verified") { "" } else { "$x: ${of_cells(x)}" }) == ""
+    }
+}
+
+test "an implementation without its instance of a generic effect is refused" {
+    for (x, why) in [("fn main() -> Int requires {} { Clock.Now given Counts }", "main needs Place")
+        ("fn main() -> Int requires {} { (Clock.Now given Counts) given Cell(\"a\") }", "main needs Place")
+        ("fn f() -> Int requires Place<String> { Clock.Now given Counts }", "No declared key matches Place<Int>")
+        ("impl Wrong for Clock requires Place<Int> { Now => String.length(Place<String>.Get) }", "No declared key matches Place<String>")
+        ("impl Wrong for Clock { Now => { let _ = Place.Get\n 1 } }", "nobody who installs it can choose the evidence")
+        // Whoever installs it has to know what it needs.
+        ("fn run(c: Impl<Clock>) -> Int { Clock.Now given c }\nfn main() { run(Counts) given Cell(1) }", "found one that needs Place<Int> from where it is installed")
+        ("fn run() -> Impl<Clock> { Counts }", "found one that needs Place<Int> from where it is installed")
+        ("fn both(c) { [c, impl Clock { Now => Place<Int>.Get }] }\nfn run(c) { let _ = both(c)\n Clock.Now given c }\nfn main() { run(impl Clock { Now => String.length(Place<String>.Get) }) }", "found one that needs Place<String> from where it is installed")
+        ("effect Take<T> = | Run(c: T) -> Int\nimpl Runs for Take<Impl<Clock>> { Run(c) => Clock.Now given c }\nfn main() -> Int requires {} { (Take<Impl<Clock>>.Run(Counts) given Runs) given Cell(1) }", "found one that needs Place<Int> from where it is installed")
+        ("effect Take<T> = | Run(c: T) -> Int\nimpl Runs for Take<Impl<Clock>> { Run(c) => Clock.Now given c }\nfn main() -> Int requires {} { (Take.Run(Counts) given Runs) given Cell(1) }", "main needs Take")
+        ("impl Loops for Clock { Now => next(Place<Int>.Get) }\nfn next(n: Int) -> Int { (Clock.Now given Loops) given Cell(n) }", "Write its requires clause")] {
+        assert (if of_cells(x).contains(why) { "" } else { "$x: ${of_cells(x)}" }) == ""
+    }
+    assert of_cells("impl Loops for Clock requires Place<Int> { Now => next(Place<Int>.Get) }\nfn next(n: Int) -> Int { (Clock.Now given Loops) given Cell(n) }").ends_with("; verified")
+}
+
+test "a callback that outlives its call keeps its instance" {
+    for made in ["Clock.Now given Calls(fn { Place<Int>.Get })", "{ let g = keep(fn { Place<Int>.Get })\n g() }", "{ let c = Calls(keep(fn { Place<Int>.Get }))\n Clock.Now given c }"] {
+        assert of_cells("fn run() { $made }\nfn main() -> Int requires {} { run() given Cell(1) }").ends_with("; verified")
+        assert of_cells("fn run() { $made }\nfn main() -> Int requires {} { run() given Cell(\"a\") }").contains("main needs Place")
+    }
+    // Two of them, or one under another handler, can't be told apart.
+    assert of_cells("fn two(f, g) { fn { (f(), g()) } }\nfn main() { two(fn { Place<Int>.Get }, fn { Place<String>.Get }) }").contains("This function needs both Place<Int> and Place<String> for the functions that it is given")
+    assert of_cells("impl Two(f, g) for Clock { Now => f() + String.length(g()) }\nfn main() { Clock.Now given Two(fn { Place<Int>.Get }, fn { Place<String>.Get }) }").contains("This implementation needs both Place<Int> and Place<String>")
+    let under = "fn under(f) { fn { f() given Cell(2) } }\n"
+    assert of_cells("${under}fn main() { under(fn { Place<String>.Get }) }").contains("calls it under another handler or call of Place, which can't tell them apart")
+    // The nearer one answers, and nothing else is needed.
+    assert of_cells("${under}fn main() -> Int requires {} { under(fn { Place<Int>.Get })() }").ends_with("; verified")
+    assert of_cells("impl Under(f) for Clock { Now => f() given Cell(2) }\nfn main() -> Int requires {} { Clock.Now given Under(fn { Place<Int>.Get }) }").ends_with("; verified")
+    // In a task it still shares what answers it.
+    let forks = "impl Counted for Place<Int> { mut n = 0\n Get => { n = n + 1\n n } }\nfn forks(f) { fn { Task.scope(fn { let t = Task.Fork(fn { f() })\n t.Join }) } }\n"
+    assert of_cells("${forks}fn main() { forks(fn { Place<Int>.Get })() given Cell(1) }").ends_with("; verified")
+    assert of_cells("${forks}fn main() { forks(fn { Place<Int>.Get })() given Counted }").contains("Counted keeps `mut` state")
+}

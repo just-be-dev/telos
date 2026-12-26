@@ -1,0 +1,17 @@
+effect Place<S> =
+    | Get -> S
+
+effect Counter =
+    | Next -> Int
+
+impl Cell<S>(first: S) for Place<S> {
+    Get => first
+}
+
+impl Counting for Counter requires Place<Int> {
+    Next => Place<Int>.Get
+}
+
+fn main() -> Int requires {} {
+    (Counter.Next given Counting) given Cell("not a number")
+}

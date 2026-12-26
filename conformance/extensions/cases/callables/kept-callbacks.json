@@ -1,0 +1,74 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A callback that an implementation or a closure keeps gets the instance that it needs",
+  "source": "kept-callbacks.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.8"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "an implementation",
+      "mode": "call",
+      "entry": "by_an_implementation",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "a closure",
+      "mode": "call",
+      "entry": "by_a_closure",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "both",
+      "mode": "call",
+      "entry": "by_one_that_was_made",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "4"
+        }
+      }
+    },
+    {
+      "name": "the nearest with the same type arguments",
+      "mode": "call",
+      "entry": "under_a_nearer_one",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "from a task",
+      "mode": "call",
+      "entry": "from_a_task",
+      "args": [],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "1"
+          }
+        }
+      }
+    }
+  ]
+}

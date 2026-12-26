@@ -1,0 +1,167 @@
+/// Every nest of up to three installations around a body, out of 13 implementations that ask for `Place<Int>` and `Place<String>` in
+/// different ways. The oracle is the same program with two effects without parameters, `PlaceInt` and `PlaceText`: there a name says
+/// which implementation answers, so no key can be mixed up.
+namespace keys
+
+const SHARED: str = "effect A = Ask -> String
+fn cat(a: String, b: String) -> String { \"{a}{b}\" }
+fn n(x: Int) -> String { \"{x}\" }
+fn s(x: String) -> String { x }
+impl Nobody for A { Ask => \".\" }
+impl Calls(f) for A { Ask => cat(\"c\", f()) }
+fn keep(f) { fn { f() } }
+fn calls(f) { Calls(keep(f)) }
+fn asks() { cat(A.Ask, n(PlaceInt.Get)) }
+fn bounded() -> String requires { PlaceText, A, PlaceInt } { cat(cat(A.Ask, PlaceText.Get), n(PlaceInt.Get)) }
+impl Both for A requires { PlaceText, PlaceInt } { Ask => cat(PlaceText.Get, n(PlaceInt.Get)) }
+impl Longer for PlaceInt { Get => 100 + String.length(PlaceText.Get) }
+impl Held for PlaceText {
+    let first = PlaceInt.Get
+    Get => cat(\"h\", n(first))
+}
+impl Quoted(f) for PlaceText { Get => cat(\"q\", f()) }
+machine Door for A {
+    state = Int
+    initial PlaceInt.Get
+    x, Ask => (x + PlaceInt.Get, cat(\"d\", n(x)))
+}
+"
+
+/// What the two versions write in their own way: with a type parameter, or once for each type.
+const GENERIC: str = "effect Place<S> = Get -> S
+impl Cell<S>(x: S) for Place<S> { Get => x }
+impl Shown<S>(show: fn(S) -> String) for A requires Place<S> { Ask => cat(\"g\", show(Place<S>.Get)) }
+impl Again<S>(show: fn(S) -> String) for Place<S> requires Place<S> { Get => { let _ = show(Place<S>.Get)
+ Place<S>.Get } }
+"
+const PLAIN: str = "effect PlaceInt = Get -> Int
+effect PlaceText = Get -> String
+impl CellInt(x: Int) for PlaceInt { Get => x }
+impl CellText(x: String) for PlaceText { Get => x }
+impl ShownInt(show: fn(Int) -> String) for A requires PlaceInt { Ask => cat(\"g\", show(PlaceInt.Get)) }
+impl ShownText(show: fn(String) -> String) for A requires PlaceText { Ask => cat(\"g\", show(PlaceText.Get)) }
+impl AgainInt(show: fn(Int) -> String) for PlaceInt requires PlaceInt { Get => { let _ = show(PlaceInt.Get)
+ PlaceInt.Get } }
+impl AgainText(show: fn(String) -> String) for PlaceText requires PlaceText { Get => { let _ = show(PlaceText.Get)
+ PlaceText.Get } }
+"
+
+/// An implementation, for the installation number `at` from the outside.
+fn installed(k: u64, at: u64) -> str {
+    match k {
+        0 => "CellInt(${at + 1})"
+        1 => "CellText(\"t$at\")"
+        2 => "ShownInt(n)"
+        3 => "ShownText(s)"
+        4 => "Both"
+        5 => "Longer"
+        6 => "Held"
+        7 => "AgainInt(n)"
+        8 => "Quoted(fn { PlaceText.Get })"
+        9 => "Door"
+        10 => "Calls(fn { cat(n(PlaceInt.Get), A.Ask) })"
+        11 => "calls(fn { PlaceText.Get })"
+        _ => "impl A { Ask => cat(A.Ask, s(PlaceText.Get)) }"
+    }
+}
+const KINDS: u64 = 13
+
+fn body(k: u64) -> str {
+    match k {
+        0 => "cat(A.Ask, A.Ask)"
+        1 => "cat(n(PlaceInt.Get), PlaceText.Get)"
+        2 => "{ let g = keep(fn { cat(A.Ask, PlaceText.Get) })\n g() }"
+        3 => "asks()"
+        _ => "bounded()"
+    }
+}
+const BODIES: u64 = 5
+
+/// The function `name` with `kinds` around the body `k`, the outermost first, inside an implementation of everything.
+fn function(name: str, k: u64, kinds: Vec<u64>) -> str {
+    let out = body(k)
+    let at = kinds.len()
+    while at > 0 {
+        at -= 1
+        out = "($out) given ${installed(kinds[at], at + 1)}"
+    }
+    // Either type may be the nearer one.
+    let (first, second) = if kinds.len() > 0 && kinds[0] % 2 == 0 { ("CellInt(0)", "CellText(\"z\")") } else { ("CellText(\"z\")", "CellInt(0)") }
+    "fn $name() { ((($out) given $first) given $second) given Nobody }\n"
+}
+
+fn generic(text: str) -> str {
+    let out = text.clone()
+    for (from, to) in [("CellInt", "Cell"), ("CellText", "Cell"), ("ShownInt", "Shown"), ("ShownText", "Shown"), ("AgainInt", "Again"), ("PlaceInt", "Place<Int>"), ("PlaceText", "Place<String>")] { out = out.replace(from, to) }
+    out
+}
+
+/// A text ready to run, or why it is refused.
+fn loaded(text: str) -> Result<embed.Program, str> {
+    let source = core.Source.new("t", text.clone()) catch { _ => return .Err("too long") }
+    match move (try check.load(source)) {
+        .Err(e) => { for d in e.diagnostics { if !(d.severity is .Warning) { return .Err(d.render(source)) } } }
+        .Ok(l) => match move (try embed.Program.from_checked(check.compile(l.program, l.report))) {
+            .Ok(p) => return .Ok(move p)
+            .Err(e) => return .Err(e.message())
+        }
+    }
+    .Err("refused without an error")
+}
+
+fn answer(p: embed.Program, name: str) -> str {
+    let made = try p.start(name, [], [], embed.Limits {})
+    let .Ok(x) = made else { return "it can't start" }
+    match (try x.step(std.u64.MAX)) {
+        .Ok(.Done(v)) => v.display()
+        .Ok(_) => "it asks the host"
+        .Err(e) => e.message()
+    }
+}
+
+const TOGETHER: u64 = 60
+
+/// Every program whose outermost installation is `first`, or without one.
+fn nests(first: Option<u64>) -> Vec<Vec<u64>> {
+    let .Some(f) = first else { return [[]] }
+    let out: Vec<Vec<u64>> = [[f]]
+    for a in 0..KINDS {
+        out.push([f, a])
+        for b in 0..KINDS { out.push([f, a, b]) }
+    }
+    out
+}
+
+/// Runs all of them both ways. Returns how many there were, and the first that differs or is refused.
+fn compared(first: Option<u64>) -> (u64, str) {
+    let all: Vec<(u64, Vec<u64>)> = []
+    for x in nests(first) { for k in 0..BODIES { all.push((k, x.clone())) } }
+    let at: u64 = 0
+    while at < all.len() {
+        let end = std.num.min(at + TOGETHER, all.len())
+        let functions = [function("p$i", all[i].0, all[i].1) for i in at..end]
+        let text = std.text.join(functions, "")
+        let plain = match loaded("$PLAIN$SHARED$text") { .Ok(p) => p, .Err(e) => return (at, "without a parameter: $e") }
+        let one = match loaded("$GENERIC${generic(SHARED)}${generic(text)}") { .Ok(p) => p, .Err(e) => return (at, "refused: $e") }
+        for i in at..end {
+            let want = answer(plain, "p$i")
+            let got = answer(one, "p$i")
+            if got != want { return (i, "$got, not $want, for\n${generic(functions[i - at])}") }
+        }
+        at = end
+    }
+    (all.len(), "")
+}
+
+test "nothing but the body" { assert compared(.None) == (5, "") }
+/// The seeds 0 to 7 take the outermost installations between them.
+test "every nest of installations" (seed: u64) {
+    let tried: u64 = 0
+    let kinds = [k for k in 0..KINDS if k % 8 == seed % 8]
+    for k in kinds {
+        let (n, wrong) = compared(.Some(k))
+        assert wrong == ""
+        tried += n
+    }
+    assert tried == 915 * kinds.len()
+}

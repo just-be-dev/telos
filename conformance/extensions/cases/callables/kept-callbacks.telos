@@ -1,0 +1,66 @@
+effect Place<S> =
+    | Get -> S
+
+effect Counter =
+    | Next -> Int
+
+impl Cell<S>(first: S) for Place<S> {
+    Get => first
+}
+
+impl Calls(f) for Counter {
+    Next => f()
+}
+
+fn later(f) {
+    fn {
+        f()
+    }
+}
+
+fn with_both(f: fn() -> Int requires { Place<Int>, Place<String> }) -> Int requires {} {
+    (f() given Cell("nearer")) given Cell(4)
+}
+
+fn by_an_implementation() {
+    with_both(fn {
+        Counter.Next given Calls(fn { Place<Int>.Get })
+    })
+}
+
+fn by_a_closure() {
+    with_both(fn {
+        let get = later(fn { Place<Int>.Get })
+        get()
+    })
+}
+
+fn by_one_that_was_made() {
+    with_both(fn {
+        let calls = Calls(later(fn { Place<Int>.Get }))
+        Counter.Next given calls
+    })
+}
+
+fn nearer(f) {
+    fn {
+        (f(), f() given Cell(5))
+    }
+}
+
+// The nearest one with the same type arguments answers, wherever the function was made.
+fn under_a_nearer_one() -> (Int, Int) requires {} {
+    nearer(fn { Place<Int>.Get })() given Cell(1)
+}
+
+fn in_a_task(f) {
+    fn {
+        Task.scope(fn {
+            Task.Fork(f).Join
+        })
+    }
+}
+
+fn from_a_task() -> Result<Int, Never> requires {} {
+    in_a_task(fn { Place<Int>.Get })() given Cell(1)
+}

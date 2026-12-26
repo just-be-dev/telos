@@ -162,6 +162,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let ret: Ty = .Unknown
     let what = "this function"
     let req: Option<u64> = .None
+    let configures: Option<u64> = .None
     match f {
         .Never | .Unknown => { return f.clone() }
         .Var(_) => {
@@ -180,6 +181,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         }
         .Handler(b) => {
             let h = b.view()
+            configures = .Some(h.deps)
             params = h.params.clone()
             what = h.name.clone()
             ret = .Config(Box.new(HandlerTy { name: h.name.clone(), effect: h.effect.clone(), args: h.args.clone(), params: [], answer: h.answer.clone(), input: h.input.clone(), resumes: h.resumes, fails: h.fails, deps: h.deps }))
@@ -195,6 +197,10 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         c.point_called(before, callee, .None)
         return .Unknown
     }
+    // The functions that a parameter's own type says all about.
+    let known: Set<u64> = Set.new()
+    let keeps = holes == 0 && c.kept_candidates(given)
+    if keeps { for p in params { for q in c.store.fn_rows(p) { if !(c.store.reqs.layout(q) ?? []).is_empty() { let _ = known.insert(q) } } } }
     let rest: Vec<Ty> = []
     let diverges = false
     if hint is .Some(h) { c.widen_arguments(given, params, ret, h) }
@@ -218,6 +224,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     }
     for m in member_args { c.row_call(m.name, m.site, m.at, m.row) }
     if c.member_function(callee) is .Some(n) { if req is .Some(q) { c.row_call(n, callee.span, at, q) } }
+    if keeps { c.keeps_functions(params, given, known, configures, ret, req, mut stored, at) }
     if holes > 0 {
         // A partial application runs nothing until it is called; its requirements stay in
         // its row and its generic keys go with the value.
@@ -238,6 +245,74 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     if ambient is .Some(a) { c.require_at(a.name, a.args, at) }
     if diverges { return .Never }
     c.raise_if_error(ret, at, capture)
+}
+
+/// Whether one of the arguments holds a function whose generic requirements its type carries.
+fn Checker.kept_candidates(c: Checker, given: Vec<Option<ArgTy>>) -> bool {
+    for g in given { if g is .Some(a) { if c.store.holds_layout(a.ty) { return true } } }
+    false
+}
+
+fn Store.holds_layout(s: Store, t: Ty) -> bool {
+    if s.made(t) is .Some(p) { return s.holds_layout(p) }
+    match t {
+        .Var(v) => { if s.vars.at(v).bound is .Some(b) { s.holds_layout(b) } else { false } }
+        .Fn(_, ret, q) => s.reqs.has_layout(q) || s.holds_layout(ret.view())
+        .Handler(_) | .Config(_) | .Request(_, _) | .Packed(_) | .Interface(_, _) => false
+        _ => any_part(t) { i => s.holds_layout(i) }
+    }
+}
+
+/// The rows of `t`, if it is a function, and of the functions that it holds or gives.
+fn Store.fn_rows(s: Store, t: Ty) -> Vec<u64> {
+    let out: Vec<u64> = []
+    s.add_fn_rows(t, mut out)
+    out
+}
+
+fn Store.add_fn_rows(s: Store, t: Ty, mut out: Vec<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Fn(_, ret, q) => {
+            out.push(q)
+            s.add_fn_rows(ret.view(), mut out)
+        }
+        .Handler(_) | .Config(_) | .Request(_, _) | .Packed(_) | .Interface(_, _) => {}
+        _ => { for i in parts(p) { s.add_fn_rows(i, mut out) } }
+    }
+}
+
+/// The requirement rows of the implementations that a value of type `t` holds or gives.
+fn Store.handler_rows(s: Store, t: Ty, mut out: Vec<u64>) {
+    let p = s.prune(t)
+    match p { .Handler(h) | .Config(h) => out.push(h.view().deps), _ => { for i in parts(p) { s.handler_rows(i, mut out) } } }
+}
+
+/// Note which functions among the arguments, apart from those whose type says what they need (`known`), the call runs itself, and
+/// which ones the implementations and functions keep that it gives: `configures`, or those in the result.
+fn Checker.keeps_functions(mut c: Checker, params: Vec<Ty>, given: Vec<Option<ArgTy>>, known: Set<u64>, configures: Option<u64>, ret: Ty, req: Option<u64>, mut stored: Vec<StoredArg>, at: core.Span) {
+    let installers: Vec<u64> = []
+    let functions: Vec<u64> = []
+    if configures is .Some(q) { installers.push(q) } else {
+        c.store.handler_rows(ret, mut installers)
+        functions = c.store.fn_rows(ret)
+    }
+    let kept: Vec<KeptFn> = []
+    for i in 0..params.len() { if given[i] is .Some(g) {
+        let runs: Vec<u64> = []
+        for q in c.store.fn_rows(params[i]) {
+            if known.contains(q) || !c.store.reqs.has_layout(q) { continue }
+            for r in installers { if c.store.reqs.reaches(q, r) { kept.push(KeptFn { from: q, installer: true, deps: r, span: g.at }) } }
+            // The very function that was given asks as before.
+            for r in functions { if !c.store.reqs.shares_layout(q, r) && c.store.reqs.reaches(q, r) {
+                if !c.store.reqs.has_layout(r) { c.store.reqs.set_layout(r, []) }
+                kept.push(KeptFn { from: q, installer: false, deps: r, span: g.at })
+            } }
+            if req is .Some(r) { if c.store.reqs.reaches(q, r) { runs.push(q) } }
+        }
+        if !runs.is_empty() { stored.push(StoredArg { slots: runs.clone(), inputs: runs, span: g.at }) }
+    } }
+    if !kept.is_empty() { c.sites.push(.Configure { kept, span: at }) }
 }
 
 /// Decide the type parameters of a union by the wider union that the call is expected to give, where the arguments
@@ -271,6 +346,8 @@ fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: 
         return
     }
     c.store.reqs.edge_at(req, here, except, .Some(at))
+    let slots = SlotCount { next: Map.new() }
+    c.store.reqs.binds(req, here, [Inst { name: slot_name(without_slot(i.name), slots.take_next(without_slot(i.name))), args: i.args.clone() } for i in tracked])
     c.store.reqs.resolves(here, req, except, at)
     if direct { for i in tracked { c.require_at(i.name, i.args, at) } } else { c.sites.push(.Callbacks { values: callbacks.clone(), stored: stored.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() }) }
 }

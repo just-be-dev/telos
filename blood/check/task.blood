@@ -173,7 +173,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     match q {
         .Config(b) | .Handler(b) => {
             let h = b.view()
-            c.require_row(h.deps, .Some(config.span))
+            c.installs(h, at, config.span)
             c.install_fails(h, cat)
             if !h.params.is_empty() { c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", cat) }
             effect = .Some(h.effect.clone())
@@ -191,7 +191,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     // Its requests are the actor's, also those whose arguments say too little to tell: `Pile.Count` of a `Pile<B>`.
     if is_lambda(body) { if within is .Some(w) { if c.generic_effect(w.effect) { c.lambda_served = .Some(Inst { name: w.effect.clone(), args: w.args.clone() ?? [] }) } } }
     let done = c.task_callback(body, [], "The callback of actor", at, within)
-    c.leave_install(outer, inner, effect, .None, .None, cat)
+    c.leave_install(outer, inner, effect, if within is .Some(w) { w.args.clone() } else { .None }, .None, .None, cat)
     done.ret.clone()
 }
 

@@ -64,6 +64,16 @@ pub enum EvidenceLayer {
 pub struct CanonicalWrap {
     pub span: core.Span
     pub layers: Vec<EvidenceLayer>
+    /// Set for the evidence that a `given` or an `actor` supplies to the implementation it installs.
+    pub installs: Option<Kept> = .None
+}
+
+/// The effects whose default the layers of an installation change and its body must not see: the implementation's own
+/// clauses see those `inside` changed.
+@derive(Eq)
+pub struct Kept {
+    pub inside: Vec<str>
+    pub outside: Vec<str>
 }
 
 /// A concrete field selection for a canonical implementation or a direct call.

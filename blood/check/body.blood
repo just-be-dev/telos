@@ -152,12 +152,16 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     // resolved where it is checked, like a function's body.
     let kind: BodyKind = if d.kind == ast.ImplKind.Canonical { .Canonical } else { .Installer }
     let saved_env = c.enter_body(name, d.reqs, prereqs, kind, .None)
-    if infer_members { c.site_env.inferred_owner = .Some(name.clone()) }
+    if infer_members || kind == BodyKind.Installer && effects_of(d.reqs).is_none() { c.site_env.inferred_owner = .Some(name.clone()) }
+    // What a clause, the setup or the completion gets where it is installed is captured where that starts.
+    c.site_env.entry = .Some(d.span)
     c.setup(d.init, h.fails)
     if effect is .Some(e) { c.impl_clauses(d, h, e) }
     c.selected_effect = .None
-    c.site_env.entry = .None
-    if d.completion is .Some(k) { c.completion_clause(k, h, name) }
+    if d.completion is .Some(k) {
+        c.site_env.entry = .Some(k.body.span)
+        c.completion_clause(k, h, name)
+    }
     c.site_env = move saved_env
     c.pop_req_frame()
     c.scope = move saved
@@ -283,7 +287,9 @@ fn Checker.check_machine(mut c: Checker, d: ast.MachineDecl, sig: Ty) {
     let name = d.name.name.clone()
     let h = handler_of(sig)
     let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
-    let saved_env = c.enter_body(name, d.reqs, [], .Installer, .None)
+    c.enter_type_params(name)
+    let saved_env = c.enter_body(name, d.reqs, c.effect_args_here, .Installer, .Some(d.span))
+    if effects_of(d.reqs).is_none() { c.site_env.inferred_owner = .Some(name.clone()) }
     c.push_req_frame(h.deps)
     c.setup(d.init, h.fails)
     let state: Ty = .State(name.clone())
@@ -361,6 +367,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
         for q in clause.patterns { all.push(q.clone()) }
         if !c.check_binders(MACHINE, all, clause.span) { ok = false }
         if !ok { structural_ok = false }
+        c.site_env.entry = .Some(clause.body.span)
         let b = c.clause_boundary(op, place)
         b.returns = true
         b.expected = c.transition_context(op, state)

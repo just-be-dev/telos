@@ -418,6 +418,11 @@ struct Checker {
     /// The type parameters of the group being checked.
     generic: Set<u64>
     canonical_wraps: Vec<CanonicalWrap> = []
+    installs_decided: Vec<Installed> = []
+    /// The requirements of implementations that a call gave a function which they can't keep: that is reported.
+    kept_refused: Set<u64>
+    /// The implementations and machines, by index, whose own bodies name them.
+    self_users: Set<u64>
     projected: Vec<ProjectedBody> = []
     /// The effects that the nearest evidence answers at a place, besides what `canonical_wraps` has for it.
     open_sites: Set<str>
@@ -470,9 +475,9 @@ fn Checker.new() -> Checker {
         store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
         widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
         kind_params: Set.new(), error_kinds: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
-        canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
+        canonical_effects: Set.new(), self_users: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
-        unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), generic: Set.new()
+        unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), kept_refused: Set.new(), generic: Set.new()
         members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
     }
 }

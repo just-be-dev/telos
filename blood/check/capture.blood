@@ -212,6 +212,8 @@ struct CheckedTypes {
     plain_unions: Map<str, bool>
     /// The evidence chosen for the call, the loop or the text at each place, where that isn't what's nearest.
     routes: Map<core.Span, Vec<EvidenceLayer>>
+    /// What each installation supplies to the clauses of its implementation, by its anchor.
+    installs: Map<core.Span, Vec<EvidenceLayer>>
     /// The effects that what's nearest answers there, too (`open_site`).
     open_sites: Set<str>
 }
@@ -825,8 +827,11 @@ fn Analyzer.answers(a: Analyzer, to: Place) -> Answers {
     let found = false
     if to.instance is .Some(r) { if a.instance(r) is .Some(i) { out.installed.push(i); return out } }
     let slot = to.effect ?? ""
-    // The evidence was chosen for what this place requests, not for what a clause does then.
-    if a.hidden == 0 { for l in a.checked.routes.lookup(a.site) ?? [] { match l {
+    // The evidence was chosen for what this place requests, not for what a clause does then: that got its own where its
+    // implementation was installed.
+    let layers: Vec<EvidenceLayer> = []
+    if a.hidden == 0 { layers = a.checked.routes.lookup(a.site) ?? [] } else if of_installer(slot) { layers = a.checked.installs.lookup(a.withs[a.withs.len() - a.hidden].at) ?? [] }
+    for l in layers { match l {
         .Canonical(name) | .Bind { name, .. } => {
             let one = before(name, SPECIALIZED)
             if a.handlers.lookup(one) is .Some(e) && same_effect(e, slot) { out.names.push(move one); found = true }
@@ -840,7 +845,7 @@ fn Analyzer.answers(a: Analyzer, to: Place) -> Answers {
             for i in 0..a.withs.len() { if a.withs[i].at == at { out.installed.push(i) } }
         }
         _ => {}
-    } } }
+    } }
     if !found || a.hidden == 0 && a.checked.open_sites.contains(open_site(a.site, slot)) { if a.installation(slot) is .Some(i) { out.installed.push(i) } else { out.outside = .Some(slot.clone()) } }
     out
 }

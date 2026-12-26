@@ -1,0 +1,64 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A canonical implementation answers what an implementation needs, and nothing else",
+  "source": "keyed-needs-canonical.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§5.6.2", "§6.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "nothing else is installed",
+      "mode": "call",
+      "entry": "canonical",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "[int 5]"
+            },
+            {
+              "string": "int 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "what the caller installed",
+      "mode": "call",
+      "entry": "loud",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "[LOUD]"
+            },
+            {
+              "string": "LOUD"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an installation inside",
+      "mode": "call",
+      "entry": "inside",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "[int 5]"
+            },
+            {
+              "string": "LOUD"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

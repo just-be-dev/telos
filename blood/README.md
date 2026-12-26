@@ -30,7 +30,7 @@ isn't obvious, and names the tests.
 | `wasm/`, `tools/build-wasm.sh` | the module that `src/wasm/*.ts` runs, whole, without the compiler, or only the compiler (to JavaScript) |
 | `golden/`, `cli/run.blood`, `cli/source.blood` | what Telos says about some 6,000 programs, recorded, and the run protocol for their calls ([tools/RUN-PROTOCOL.md](tools/RUN-PROTOCOL.md)) |
 | `programs/`, `cli/programs_tests.blood` | programs with derived codecs for `Result` ([differences/results.md](differences/results.md)), one implementation for any effect ([differences/any-effect.md](differences/any-effect.md)) and more |
-| `matches/`, `tasks/`, `lifetimes/`, `errors/` | searches for bugs in `match`, in `Task.scope`, for things that outlive their scope and in error parameters, all part of `blood test`. [PROVEN.md](PROVEN.md) lists them and the others |
+| `matches/`, `tasks/`, `lifetimes/`, `errors/`, `keys/` | searches for bugs in `match`, in `Task.scope`, for things that outlive their scope, in error parameters and for the wrong instance of a generic effect, all part of `blood test`. [PROVEN.md](PROVEN.md) lists them and the others |
 
 Some commands and what checks them:
 

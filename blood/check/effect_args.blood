@@ -139,5 +139,6 @@ fn Checker.resolve_installer(mut c: Checker, args: Vec<ast.Type>, span: core.Spa
     let params: Vec<Ty> = []
     for i in 0..args.len() - 1 { params.push(c.resolve(args[i])) }
     let deps = c.store.req()
+    c.store.reqs.close_layout(deps)
     .Handler(Box.new(HandlerTy { name: "", effect: name.name.clone(), args: effect_args, params, answer: .None, input: .None, resumes: false, fails: c.store.row(errors, true), deps }))
 }

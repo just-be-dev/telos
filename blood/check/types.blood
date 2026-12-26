@@ -772,7 +772,26 @@ fn Store.relate_handlers(mut s: Store, x: HandlerTy, y: HandlerTy, mode: Mode, a
         failing.name = ""
         fail shape_error("expected ${s.format(e)}, found ${s.format(a)}$which setup can fail with ${s.format_row(failing.fails)}; ${s.format(.Handler(Box.new(move failing)))} says so (§6.1.8)")
     }
+    s.join_needs(x, y, a, e)?
     s.reqs.equate(x.deps, y.deps)
+}
+
+/// Two implementations with one type from now on: whoever installs either gives what both need. The slots of each have
+/// names of their own (`installer_slot`), so only what they need for the same one must be the same.
+fn Store.join_needs(mut s: Store, x: HandlerTy, y: HandlerTy, a: Ty, e: Ty) fails { Mismatch } {
+    if s.reqs.shares_layout(x.deps, y.deps) { return }
+    let all = s.reqs.layout(x.deps) ?? []
+    let more: Vec<Inst> = []
+    for n in s.reqs.layout(y.deps) ?? [] {
+        let known: Option<Vec<Ty>> = .None
+        for k in all { if k.name == n.name { known = .Some(k.args.clone()) } }
+        if known is .Some(args) { s.relate_all(args, n.args, .Unify, a, e)? } else { more.push(n.clone()) }
+    }
+    s.allows_needs(x.deps, more, a, e)?
+    s.allows_needs(y.deps, [n.clone() for n in all if !(s.reqs.layout(y.deps) ?? []).any({ k => k.name == n.name })], a, e)?
+    all.append_move(move more)
+    s.reqs.join_layouts(x.deps, y.deps)
+    if !all.is_empty() { s.reqs.set_layout(x.deps, move all) }
 }
 
 /// `t`, if it is an implementation that keeps the answer of what it handles, with the answer type of `other`, which has one.
@@ -791,6 +810,14 @@ fn answering_as(x: HandlerTy, y: HandlerTy) -> HandlerTy {
         out.resumes = y.resumes
     }
     out
+}
+
+/// Whether the implementations with the requirements `deps` may need `more`.
+fn Store.allows_needs(s: Store, deps: u64, more: Vec<Inst>, a: Ty, e: Ty) fails { Mismatch } {
+    if more.is_empty() || !s.reqs.is_closed(deps) { return }
+    let needed: Vec<str> = []
+    for n in more { let _ = names_add(mut needed, "${before(n.name, SLOT)}<${std.text.join(s.format_many(n.args), ", ")}>") }
+    fail shape_error("expected ${s.format(e)}, found one that needs ${std.text.join(needed, " and ")} from where it is installed, which this type can't say; install it here instead (spec §5.6.1)")
 }
 
 pub fn proper_suffix(src: str, dst: str) -> bool {
@@ -919,10 +946,14 @@ fn Store.copy_needs(mut s: Store, level: u32, mut m: Maps) {
     // Rows can refer to callable keys, including a row already copied. The map keeps
     // insertion order, so an index walks it while it grows.
     let at: u64 = 0
+    // The copies of rows that have the layout of another one.
+    let shared: Vec<(u64, u64)> = []
     while at < m.qmap.len() {
         let old = m.qmap.keys_view()[at]
         at += 1
         let copy = m.qmap.lookup(old) ?? old
+        let root = s.reqs.root(old)
+        if root != old && copy != old { shared.push((root, copy)) }
         if s.reqs.layout(old) is .Some(l) {
             let layout = l.clone()
             s.copy_insts(mut layout, level, mut m)
@@ -933,6 +964,17 @@ fn Store.copy_needs(mut s: Store, level: u32, mut m: Maps) {
             s.copy_contract(mut c, level, mut m)
             s.reqs.set_contract(copy, c)
         }
+        if copy != old { for i in 0..s.reqs.slots.at(copy).out.len() {
+            let bound = s.reqs.slots.at(copy).out[i].binds.clone() ?? []
+            if bound.is_empty() { continue }
+            s.copy_insts(mut bound, level, mut m)
+            s.reqs.slots.edit(copy) { mut r => r.out[i].binds = .Some(bound.clone()) }
+        } }
+    }
+    let first: Map<u64, u64> = Map.new()
+    for (root, copy) in shared {
+        let one = m.qmap.lookup(root) ?? first.lookup(root) ?? copy
+        if one == copy { first.insert(root, copy) } else { s.reqs.join_layouts(one, copy) }
     }
 }
 

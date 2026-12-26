@@ -1,0 +1,12 @@
+Found as: nest of installations
+diff --git a/blood/check/evidence.blood b/blood/check/evidence.blood
+--- a/blood/check/evidence.blood
++++ b/blood/check/evidence.blood
+@@ -1110,7 +1110,6 @@ fn Checker.needs_frames(c: Checker, plan: SitePlan, env: SiteEnv) -> bool {
+     for r in plan.requests {
+         if r.destination.is_some() { return true }
+         // What an implementation gets where it is installed has a slot of its own.
+-        if r.goal is .Incoming(i) && c.incoming_slot(env, r.effect, i) != r.effect { return true }
+         if r.goal is .Incoming(i) && i > 0 { return true }
+         if !seen.insert("${r.start} ${r.effect}") { return true }
+         if r.goal is .Layer(i) { if i < r.start || c.any_offers(plan.provides, r.start, i, r.effect) { return true } }

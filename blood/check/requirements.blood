@@ -39,6 +39,9 @@ struct Edge {
     to: u64
     except: Vec<str>
     fork: bool
+    /// The instances of generic effects that a function called on the other side gets here, by slot, of the effects in
+    /// `except`. None if that isn't known.
+    binds: Option<Vec<Inst>> = .None
 }
 
 /// What explains the names of rows: where requests and calls are written. Only `Reqs.path` reads it. It grows and is
@@ -126,6 +129,9 @@ struct ReqSlot {
     contract: Option<Contract>
     layout_parent: u64
     layout: Option<Vec<Inst>>
+    /// Of an implementation that somebody else gives, for a parameter or an installer type that the program writes: whoever
+    /// installs it has decided already what it can need, so the layout doesn't grow.
+    closed: bool = false
     names: Vec<str>
     bound: Option<Bound>
     out: Vec<Edge>
@@ -207,12 +213,25 @@ pub fn Reqs.join_layouts(mut r: Reqs, a: u64, b: u64) {
     let child = std.num.max(x, y)
     let other = r.slots.at(child).layout.clone()
     let empty = if r.slots.at(root).layout is .Some(l) { l.is_empty() } else { true }
+    let closed = r.slots.at(child).closed
     r.slots.edit(child) { mut s =>
         s.layout_parent = root
         s.layout = .None
     }
+    if closed { r.slots.edit(root) { mut s => s.closed = true } }
     if empty && other.is_some() { r.slots.edit_with(root, move other) { mut s, move l => s.layout = move l } }
 }
+
+/// Whether two rows have one layout.
+pub fn Reqs.shares_layout(r: Reqs, a: u64, b: u64) -> bool { r.root(a) == r.root(b) }
+
+/// From now on the layout of `q` can't grow.
+pub fn Reqs.close_layout(mut r: Reqs, q: u64) {
+    let root = r.root(q)
+    if !r.slots.at(root).closed { r.slots.edit(root) { mut s => s.closed = true } }
+}
+
+pub fn Reqs.is_closed(r: Reqs, q: u64) -> bool { r.slots.at(r.root(q)).closed }
 
 pub fn Reqs.contract(r: Reqs, q: u64) -> Option<Contract> { r.slots.at(q).contract.clone() }
 
@@ -336,6 +355,13 @@ pub fn Reqs.edge_at(mut r: Reqs, source: u64, to: u64, except: Vec<str>, at: Opt
     r.add(to, names)
 }
 
+/// What the last edge out of `source`, which goes to `to`, binds.
+pub fn Reqs.binds(mut r: Reqs, source: u64, to: u64, insts: Vec<Inst>) {
+    let last = r.slots.at(source).out.len()
+    if last == 0 || r.slots.at(source).out[last - 1].to != to { return }
+    r.slots.edit(source) { mut s => s.out[last - 1].binds = .Some(insts.clone()) }
+}
+
 /// Give the last edge between two rows its position, when relating two types made it.
 pub fn Reqs.place(mut r: Reqs, source: u64, to: u64, at: core.Span) {
     let i = r.slots.at(source).out.len()
@@ -370,6 +396,7 @@ pub fn Reqs.twin(mut r: Reqs, q: u64, level: u32) -> u64 {
     let bound = r.slots.at(q).bound.clone()
     let c = r.fresh(level)
     r.slots.edit_with(c, move bound) { mut s, move b => s.bound = move b }
+    if r.is_closed(q) { r.close_layout(c) }
     r.equate(q, c)
     c
 }
@@ -415,13 +442,14 @@ pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64,
     let bound = r.slots.at(q).bound.clone()
     let edges = r.slots.at(q).out.clone()
     let c = r.slots.len()
-    r.slots.push(ReqSlot { contract: .None, layout_parent: c, layout: .None, names, bound, out: [], copies: [], level: at })
+    let closed = r.is_closed(q)
+    r.slots.push(ReqSlot { contract: .None, layout_parent: c, layout: .None, closed, names, bound, out: [], copies: [], level: at })
     r.slots.edit(q) { mut s => s.copies.push(c) }
     r.trail.copies.push(Copied { row: c, of: q, edges: edges.len() })
     map.insert(q, c)
     for e in edges {
         let to = r.copy_row(e.to, level, at, mut map)
-        r.slots.edit(c) { mut s => s.out.push(Edge { to, except: e.except.clone(), fork: e.fork }) }
+        r.slots.edit(c) { mut s => s.out.push(Edge { to, except: e.except.clone(), fork: e.fork, binds: e.binds.clone() }) }
     }
     c
 }

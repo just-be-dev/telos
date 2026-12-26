@@ -644,16 +644,22 @@ signatures 3bf21c8e8884
 format e2f729736f79
 === blood/check/corners/body-prerequisites-of-same-effect.telos
 parse 16138b18eed0 3771bb7cfee5
-check: rejected
-:10:73: error[canonical]: This implementation needs Show from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)
+check: verified
   Named: Named('a) for Show
   impl Show#144: impl Show#144 for Show
   impl Show#40: impl Show#40 for Show
   impl Show#74: impl Show#74 for Show
   main: fn() -> String
   other: fn() -> String
-signatures e1a25b418f08
+signatures 0f41d8d0d161
 format f77b3e95370c
+artifact v5 2076 2133ef9ae8a9
+contract 185c6af06cac
+bindings 940d7f502e60 0b7f26b4b0fb 792cf26b3232
+> {"call":"main","args":[]}
+< {"string":"n"} \"n\"
+> {"call":"other","args":[]}
+< {"string":"n"} \"n\"
 === blood/check/corners/body-setup-fails.telos
 parse 249954cc501e 5f2bd0364d2a
 check: rejected
@@ -806,8 +812,7 @@ signatures ad7c5711d2ff
 format f6035092074b
 === blood/check/corners/canonical-cannot-capture-completion.telos
 parse 9ff703494247 c7dc7a55340a
-check: rejected
-:14:24: error[canonical]: Cannot capture incoming C here
+check: verified
   HostImpl: HostImpl for Host
   impl A#159: impl A#159 for A
   impl B#101: impl B#101 for B
@@ -815,10 +820,22 @@ check: rejected
   main: fn() -> Int
 signatures 550b2b7445c6
 format 0eefbde54d2d
+artifact v5 1802 9b6da33b6708
+contract 9ab8dec5106d
+bindings d85065df2608 f9b974d1dd8e d10c7989333f
+> {"call":"main","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"resume":{"int":"1"}}
+< {"int":"9"} 9
+> {"call":"main","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/canonical-cannot-capture.telos
 parse 799888dd3b8e 6b34096fea53
-check: rejected
-:13:15: error[canonical]: Cannot capture incoming C here
+check: verified
   HostImpl: HostImpl for Host
   impl A#159: impl A#159 for A
   impl B#101: impl B#101 for B
@@ -826,6 +843,19 @@ check: rejected
   main: fn() -> (Int, Int)
 signatures 929f35a4193b
 format c8471d7ec57d
+artifact v5 1774 202ef1df5ea8
+contract 510c20e4e18c
+bindings 15c17e134b11 e56e120ddc5e 38ac3e622cd6
+> {"call":"main","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"4"},{"int":"5"}]} (4, 5)
+> {"call":"main","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/canonical-closure-calls-group-installed.telos
 parse 616d0774381f e691d7c7a884
 check: verified
@@ -1005,12 +1035,22 @@ signatures 41caccc9744c
 format 9967853ee946
 === blood/check/corners/canonical-expression-requests.telos
 parse 3e534fee46d0 47dbfe40af55
-check: rejected
-:3:63: error[canonical]: This implementation requests Display<Int> from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)
+check: verified
   impl Log#113: impl Log#113 for Log
   main: fn() -> String
-signatures bd38553ee1f7
+signatures 0ac6f732d154
 format 1b0e8fecc9fb
+artifact v5 1029 fca37d66129d
+contract 782554815ee8
+bindings df6bf095383d 0128bba86e07 06622281b1d8
+> {"call":"main","args":[],"grant":["Display"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+> {"resume":{"string":""}}
+< {"string":""} \"\"
+> {"call":"main","args":[],"grant":["Display"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/canonical-installed-requirement-call.telos
 parse ba1a0820dc35 80738310a704
 check: rejected
@@ -1022,20 +1062,40 @@ signatures 61ee0440b09c
 format f7f626e47649
 === blood/check/corners/canonical-installer-needs-declared.telos
 parse 52d1e60fc755 eaac4e0e1181
-check: rejected
-:3:65: error[canonical]: This implementation needs Display from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)
+check: verified
   Logs: Logs for Log
   main: fn() -> String
-signatures 8eac0a54439a
+signatures 0062daa746b9
 format 985f4f81ac9d
+artifact v5 1035 fc87c98de624
+contract 1ffb2a341dfb
+bindings c70e9c8bbccd dc5904a65180 d13c4854da33
+> {"call":"main","args":[],"grant":["Display"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+> {"resume":{"string":""}}
+< {"string":""} \"\"
+> {"call":"main","args":[],"grant":["Display"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/canonical-installer-requests.telos
 parse 8ac48b0e9caa a730fabf72dd
-check: rejected
-:3:43: error[canonical]: This implementation requests Display<Int> from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)
+check: verified
   Logs: Logs for Log
   main: fn() -> String
-signatures 56dce6a214ba
+signatures f82ce4e47538
 format 87525dc6a10a
+artifact v5 989 740e6e03ec11
+contract 8158864991c0
+bindings c341907068e7 39d56674e81f 4a208f06d893
+> {"call":"main","args":[],"grant":["Display"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+> {"resume":{"string":""}}
+< {"string":""} \"\"
+> {"call":"main","args":[],"grant":["Display"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/canonical-label-arm-outside-bound.telos
 parse aefe69714a58 e36caa55e466
 check: rejected
@@ -1067,24 +1127,36 @@ signatures d99e253236af
 format eb459a94dc8b
 === blood/check/corners/canonical-nearer-installation-machine.telos
 parse 188c11ebea3f 4d5f3a44e9cc
-check: rejected
-:12:15: error[canonical]: A nearer installation of C would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)
-:13:19: error[canonical]: A nearer installation of C would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)
+check: verified
   DoorMachine: DoorMachine for Door
   impl A#133: impl A#133 for A
   impl B#100: impl B#100 for B
 signatures 1a5a8358ef97
 format 9fbc23f4a7d6
+artifact v5 674 eddcc7dc7541
+contract 5bb38dd70e90
 === blood/check/corners/canonical-nearer-installation.telos
 parse 9a048e14ab11 230d35fb5c6f
-check: rejected
-:11:15: error[canonical]: A nearer installation of C would answer this request instead of the evidence chosen for it, and this prototype cannot rebind that evidence here (spec §5.6.1)
+check: verified
   HostImpl: HostImpl for Host
   impl A#105: impl A#105 for A
   impl B#72: impl B#72 for B
   main: fn() -> (Int, Int)
 signatures 3a78e3b69ac6
 format abfaeb40e24d
+artifact v5 1248 1dc2ded3391c
+contract 5a6edc47beef
+bindings 4aa418d688f3 7e462fb4123b 4888a1fcdf8c
+> {"call":"main","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"resume":{"int":"1"}}
+< {"tuple":[{"int":"2"},{"int":"3"}]} (2, 3)
+> {"call":"main","args":[],"grant":["C"]}
+< {"suspended":{"args":[],"effect":"C","op":"c"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/canonical-overlap.telos
 parse 2e740f9ff673 4cfe438099d2
 check: rejected
@@ -8359,7 +8431,6 @@ format c51d6ec02281
 === blood/check/corners/uncovered-second-site-after-failure.telos
 parse 2ee53d33a722 12384fa43a17
 check: rejected
-:6:8: error[canonical]: This implementation requests Show<Int> from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)
 :9:51: error[canonical]: No declared key matches Show<Int> (spec §5.6.1)
   Logs: Logs for Log
   declared: fn() -> (String, String)
@@ -8405,7 +8476,6 @@ bindings 3237574743a1 f8b0c5610950 c97e05c81af6
 === blood/check/corners/uncovered-shown-output.telos
 parse 9d512212b428 11db1fa87b8f
 check: rejected
-:3:26: error[canonical]: This implementation requests It<Int, A> from where it is installed; this prototype routes the evidence of a generic effect only to functions and canonical implementations (spec §5.6.1)
 :9:36: error[ambiguous]: exports requires It<'a?, Int>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)
 :13:26: error[ambiguous]: repeats requires It<'a?, 'b?, 'b?>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)
   One: One('a) for Use

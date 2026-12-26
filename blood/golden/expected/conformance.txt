@@ -1409,6 +1409,31 @@ check: rejected
   main: fn() -> Int
 signatures 7e511a0d67b5
 format same
+=== conformance/extensions/cases/callables/kept-callbacks.telos
+parse eaa68bb3a5de ebb636273597
+check: verified
+  Calls: Calls(fn() -> Int) for Counter
+  Cell: Cell('a) for Place
+  by_a_closure: fn() -> Int
+  by_an_implementation: fn() -> Int
+  by_one_that_was_made: fn() -> Int
+  from_a_task: fn() -> Result<Int, Never>
+  in_a_task: fn(fn() -> 'a) -> fn() -> Result<'a, Never>
+  later: fn(fn() -> 'a) -> fn() -> 'a
+  nearer: fn(fn() -> 'a) -> fn() -> ('a, 'a)
+  under_a_nearer_one: fn() -> (Int, Int)
+  with_both: fn(fn() -> Int) -> Int
+signatures f9022b02db92
+format same
+artifact v5 2831 056067658eb9
+contract 900dab454004
+bindings f0586b560988 a58458a94c6b d7a1b3b1c1df
+> {"call":"by_a_closure","args":[]}
+< {"int":"4"} 4
+> {"call":"by_an_implementation","args":[]}
+< {"int":"4"} 4
+> {"call":"by_one_that_was_made","args":[]}
+< {"int":"4"} 4
 === conformance/extensions/cases/callables/trailing-closure-break.telos
 parse ad27cdc0c1b7 5dd3bdad0a15
 check: rejected
@@ -3727,6 +3752,124 @@ check: rejected
 :5:7: error[inclusion]: Interface inclusion is cyclic: A -> B -> A (spec §5.6.5)
 signatures 74400c9d6a42
 format same
+=== conformance/extensions/cases/implementations/keyed-needs-another-key.telos
+parse 1eb4de0ec442 2a5b3b8aa83b
+check: rejected
+:16:19: error[requirements]: main needs Place, which its signature doesn't list
+  Cell: Cell('a) for Place
+  Counting: Counting for Counter
+  main: fn() -> Int
+signatures 03f3a48d3289
+format same
+=== conformance/extensions/cases/implementations/keyed-needs-canonical.telos
+parse ba4c516e55f3 34026d820e0b
+check: verified
+  Labels: Labels('a) for Label
+  Loud: Loud for Name
+  both: fn() -> (String, String)
+  canonical: fn() -> (String, String)
+  impl Name#47: impl Name#47 for Name
+  impl Name#98: impl Name#98 for Name
+  inside: fn() -> (String, String)
+  labelled: fn() -> (String, String)
+  loud: fn() -> (String, String)
+signatures c53395d203c5
+format same
+artifact v5 2406 52a1351f1e8b
+contract bf3415191829
+bindings e6122220c5ae 39cff869481f c6d34bd63a14
+> {"call":"both","args":[],"grant":["Label","Name"]}
+< {"suspended":{"args":[],"effect":"Label","op":"Say"}}
+> {"resume":{"string":""}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Name","op":"Of"}}
+> {"resume":{"string":"a é\n"}}
+< {"tuple":[{"string":""},{"string":"a é\n"}]} (\"\", \"a é\\n\")
+> {"call":"both","args":[],"grant":["Label","Name"]}
+< {"suspended":{"args":[],"effect":"Label","op":"Say"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"canonical","args":[]}
+< {"tuple":[{"string":"[int 5]"},{"string":"int 1"}]} (\"[int 5]\", \"int 1\")
+> {"call":"inside","args":[]}
+< {"tuple":[{"string":"[int 5]"},{"string":"LOUD"}]} (\"[int 5]\", \"LOUD\")
+> {"call":"labelled","args":[],"grant":["Name"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Name","op":"Of"}}
+> {"resume":{"string":""}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Name","op":"Of"}}
+> {"resume":{"string":"a é\n"}}
+< {"tuple":[{"string":"[]"},{"string":"a é\n"}]} (\"[]\", \"a é\\n\")
+> {"call":"labelled","args":[],"grant":["Name"]}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Name","op":"Of"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"loud","args":[]}
+< {"tuple":[{"string":"[LOUD]"},{"string":"LOUD"}]} (\"[LOUD]\", \"LOUD\")
+=== conformance/extensions/cases/implementations/keyed-needs.telos
+parse b7ce4bab27ae 2a252cf01afd
+check: verified
+  At: At(fn('a, 'b) -> 'a) for Actor
+  Cell: Cell('a) for Place
+  Counting: Counting for Counter
+  Door: Door for Counter
+  Doubled: Doubled for Place
+  First: First for Place
+  Size: Size for Place
+  actors: fn() -> (Int, List<String>)
+  add: fn(Int, Int) -> Int
+  chained: fn() -> Int
+  from_a_function: fn() -> Int
+  impl Counter#1834: impl Counter#1834 for Counter
+  join: fn(List<String>, String) -> List<String>
+  machine_too: fn() -> (Int, Int)
+  made: fn() -> impl Counter#1834 for Counter
+  nearer: fn() -> (Int, String)
+  two_actors: fn() -> (Int, List<String>)
+  wrapped: fn() -> Int
+signatures 7852ba18a121
+format same
+artifact v5 6976 afd208f5c985
+contract 3d46f00d2d76
+bindings refused ce1a115f8a18 refused
+> {"call":"actors","args":[]}
+< {"tuple":[{"int":"7"},{"list":[{"string":"a"},{"string":"b"}]}]} (7, [\"a\", \"b\"])
+> {"call":"add","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"3"} 3
+> {"call":"add","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"add","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"13"} 13
+> {"call":"from_a_function","args":[]}
+< {"int":"7"} 7
+> {"call":"join","args":[{"list":[{"string":"ab"},{"string":""}]},{"string":""}]}
+< {"list":[{"string":"ab"},{"string":""},{"string":""}]} [\"ab\", \"\", \"\"]
+> {"call":"join","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"string":"a é\n"}]}
+< {"list":[{"string":""},{"string":"a é\n"},{"string":"a é\n"}]} [\"\", \"a é\\n\", \"a é\\n\"]
+> {"call":"join","args":[{"list":[]},{"string":"ab"}]}
+< {"list":[{"string":"ab"}]} [\"ab\"]
+> {"call":"machine_too","args":[]}
+< {"tuple":[{"int":"25"},{"int":"30"}]} (25, 30)
+> {"call":"made","args":[]}
+< {"opaque":"<impl Counter>"} <impl Counter>
+> {"call":"nearer","args":[]}
+< {"tuple":[{"int":"3"},{"string":"nearer"}]} (3, \"nearer\")
+> {"call":"two_actors","args":[],"grant":["Actor","Place"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Actor","op":"Send"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Actor","op":"Send"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Actor","op":"Send"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"b"}],"effect":"Actor","op":"Send"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+> {"resume":{"int":"5"}}
+< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+> {"call":"two_actors","args":[],"grant":["Actor","Place"]}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Actor","op":"Send"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"wrapped","args":[]}
+< {"int":"12"} 12
 === conformance/extensions/cases/implementations/projection-hides-operations.telos
 parse ef4628933d5b 9d45f59d15f4
 check: rejected
