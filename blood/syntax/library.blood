@@ -92,7 +92,7 @@ fn parse_fixed(name: str, text: str, base: u32) -> Vec<ast.Decl> {
 
 fn rename_impl(mut decl: ast.Decl, name: str) {
     if decl is .Impl(_) {
-        let taken = std.mem.replace(mut decl, .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }))
+        let taken = std.mem.replace(mut decl, nothing())
         if move taken is .Impl(d) {
             let renamed = move d
             renamed.name.name = name.clone()

@@ -66,8 +66,6 @@ fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ast.Stmt>) {
     }
 }
 
-fn Mentions.exprs(mut m: Mentions, items: Vec<ast.Expr>) { for i in items { m.expr(i) } }
-
 fn Mentions.if_(mut m: Mentions, i: ast.If) {
     m.expr(i.cond)
     m.stmts(i.then.stmts)
@@ -83,29 +81,12 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
     let depth = m.bound.len()
     match e.kind {
         .Var(name) => { if !list_has(m.bound, name) { let _ = names_add(mut m.out, name) } }
-        .Tuple(items) | .Provision(items) | .List(items) => m.exprs(items)
         .Block(b) | .Capture(b) => m.stmts(b.stmts)
         .Lambda(l) => {
             m.params(l.view().params)
             m.stmts(l.view().body.stmts)
         }
         .If(i) => m.if_(i.view())
-        .Negate(x) | .Spread(x) => m.expr(x.view())
-        .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => m.expr(operand.view())
-        .Binary { left, right, .. } => {
-            m.expr(left.view())
-            m.expr(right.view())
-        }
-        .Index { object, index, .. } => {
-            m.expr(object.view())
-            m.expr(index.view())
-        }
-        .Member { object, .. } | .OptionalMember { object, .. } => m.expr(object.view())
-        .Request(object, _) => m.expr(object.view())
-        .Call { callee, args, .. } => {
-            m.expr(callee.view())
-            for a in args { if a is .Expr(x) { m.expr(x) } }
-        }
         .With(w) => {
             m.expr(w.view().implementation)
             // `as alias` names the installation inside the handled body.
@@ -122,23 +103,6 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
                 m.bound.truncate(depth)
             }
         }
-        .CausedBy { error, cause, .. } => {
-            m.expr(error.view())
-            m.expr(cause.view())
-        }
-        .Record(entries) => {
-            for x in entries {
-                match x {
-                    .Field { value, .. } => m.expr(value)
-                    .Spread(v) => m.expr(v)
-                }
-            }
-        }
-        .Coalesce { value, fallback, .. } => {
-            m.expr(value.view())
-            m.expr(fallback.view())
-        }
-        .Interp(parts) => { for x in parts { if x is .Expr(v) { m.expr(v) } } }
         .Loop(l) => {
             match l.view().kind {
                 .Loop => {}
@@ -150,8 +114,7 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
             }
             m.stmts(l.view().body.stmts)
         }
-        .Break(value) | .Return(value) => { if value is .Some(v) { m.expr(v.view()) } }
-        _ => {}
+        _ => syntax.each_operand(e.kind) { x => m.expr(x) }
     }
     m.bound.truncate(depth)
 }

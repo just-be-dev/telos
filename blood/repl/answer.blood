@@ -224,7 +224,7 @@ fn is_whole(number: str) -> bool { !number.is_empty() && !number.contains(".") &
 fn Reader.name(r: Reader) -> str {
     let i = r.at
     if syntax.is_digit(r.peek()) { return "" }
-    while i < r.text.len() && is_word(r.text.byte(i)) { i += 1 }
+    while i < r.text.len() && syntax.is_word_byte(r.text.byte(i)) { i += 1 }
     r.text[r.at..i].clone()
 }
 

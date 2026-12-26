@@ -88,12 +88,9 @@ fn Renamer.free(mut r: Renamer, name: str, at: core.Span) {
         r.uses_prelude(name)
         return
     }
-    let owner: u64 = 0
-    if r.plain.get_view(name) is .Some(owners) {
-        if owners.contains(r.me) { return }
-        owner = owners[0]
-    } else { return }
-    r.report(UNKNOWN_NAME, "$name is not declared or imported in module ${r.id()} (it is declared in ${r.ids[owner]})", at)
+    let .Some(owners) = r.plain.lookup(name) else { return }
+    if owners.contains(r.me) { return }
+    r.report(UNKNOWN_NAME, "$name is not declared or imported in module ${r.id()} (it is declared in ${r.ids[owners[0]]})", at)
 }
 
 /// This module means the prelude's `name`.
@@ -188,8 +185,7 @@ fn Renamer.dotted(mut r: Renamer, name: ast.Ident) -> Option<Binding> {
 // --- declarations ---
 
 fn Renamer.decl(mut r: Renamer, mut d: ast.Decl) {
-    let empty: ast.Decl = .ErrorSet(ast.ErrorSetDecl { name: ast.Ident { name: "", span: core.Span {} }, members: [], grouped: false, span: core.Span {} })
-    d = match move std.mem.replace(mut d, move empty) {
+    d = match move std.mem.replace(mut d, syntax.nothing()) {
         .Fn(moved) => {
             let x = move moved
             r.rename_decl(mut x.name)
@@ -361,7 +357,6 @@ fn Renamer.params(mut r: Renamer, mut params: Vec<ast.Param>) {
 }
 
 fn Renamer.requirements(mut r: Renamer, mut reqs: Option<ast.Requires>) {
-    if reqs.is_none() { return }
     if move std.mem.take(mut reqs) is .Some(moved) {
         let q = move moved
         if move std.mem.take(mut q.effects) is .Some(taken) {
@@ -410,7 +405,6 @@ fn Renamer.typed(mut r: Renamer, move t: ast.Type) -> ast.Type {
 }
 
 fn Renamer.opt_ty(mut r: Renamer, mut t: Option<ast.Type>) {
-    if t.is_none() { return }
     if move std.mem.take(mut t) is .Some(x) { t = .Some(r.typed(move x)) }
 }
 

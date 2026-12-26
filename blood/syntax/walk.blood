@@ -119,3 +119,26 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         other => move other
     }
 }
+
+/// Read each expression directly in `kind`, in the order it is written, for the kinds without blocks, patterns or names of
+/// their own.
+pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
+    match kind {
+        .Tuple(items) | .Provision(items) | .List(items) => for x in items { f(x) }
+        .Interp(parts) => for part in parts { if part is .Expr(x) { f(x) } }
+        .Negate(x) | .Spread(x) | .Request(x, _) => f(x.view())
+        .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
+        .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => f(operand.view())
+        .Binary { left: a, right: b, .. } | .Index { object: a, index: b, .. } | .CausedBy { error: a, cause: b, .. } | .Coalesce { value: a, fallback: b, .. } => {
+            f(a.view())
+            f(b.view())
+        }
+        .Call { callee, args, .. } => {
+            f(callee.view())
+            for a in args { if a is .Expr(x) { f(x) } }
+        }
+        .Record(entries) => for entry in entries { match entry { .Field { value, .. } | .Spread(value) => f(value) } }
+        .Break(v) | .Return(v) => if v is .Some(x) { f(x.view()) }
+        _ => {}
+    }
+}

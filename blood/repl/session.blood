@@ -96,15 +96,13 @@ fn first_code(text: str) -> u64 {
 
 pub fn is_blank(input: str) -> bool { first_code(input) == input.len() }
 
-fn is_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' }
-
 /// The words and signs of the first line of code, enough to tell what it starts.
 fn opening(input: str) -> Vec<str> {
     let out: Vec<str> = []
     let i = first_code(input)
     while i < input.len() && input.byte(i) != '\n' && out.len() < 4 {
         let start = i
-        while i < input.len() && is_word(input.byte(i)) { i += 1 }
+        while i < input.len() && syntax.is_word_byte(input.byte(i)) { i += 1 }
         if i == start {
             i += 1
             while !input.is_char_boundary(i) { i += 1 }
@@ -122,9 +120,9 @@ pub fn is_definition(input: str) -> bool {
     let first = w[1].byte(0)
     match w[0] {
         "effect" | "error" | "type" => first >= 'A' && first <= 'Z'
-        "fn" => is_word(first) && !(first >= '0' && first <= '9')
-        "impl" => is_word(first) || first == '<'
-        "machine" | "import" | "pub" => is_word(first)
+        "fn" => syntax.is_word_byte(first) && !(first >= '0' && first <= '9')
+        "impl" => syntax.is_word_byte(first) || first == '<'
+        "machine" | "import" | "pub" => syntax.is_word_byte(first)
         // A named implementation: `let counter = impl ...`.
         "let" => w.len() == 4 && w[2] == "=" && w[3] == "impl"
         _ => false

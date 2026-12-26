@@ -243,7 +243,7 @@ fn meanings(source: core.Source, tree: ast.Module, modules: Vec<Known>) -> Vec<M
     let unresolved: Vec<core.Diagnostic> = []
     let linked = link_what_can(move outlines, core.SourceMap.new(), mut unresolved)
     let seeker = Seeker { text: source.text.clone(), marks: move marked, out: [] }
-    for i in linked.program.decls.len() - count..linked.program.decls.len() { seeker.decl(linked.program.decls[i]) }
+    seeker.last(move linked.program, count)
     let out: Vec<Meaning> = []
     for r in seeker.out {
         let at = r.linked.find("@") ?? 0
@@ -270,7 +270,7 @@ fn core.Span.of(s: core.Span, text: str) -> str { text[s.start.to_u64()..s.end.t
 /// The last name of the path at `span`.
 fn last_word(text: str, span: core.Span) -> core.Span {
     let start = span.end.to_u64()
-    while start > span.start.to_u64() && is_word_byte(text.byte(start - 1)) { start -= 1 }
+    while start > span.start.to_u64() && syntax.is_word_byte(text.byte(start - 1)) { start -= 1 }
     core.Span { start: start.to_u32(), end: span.end }
 }
 

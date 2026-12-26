@@ -79,13 +79,7 @@ pub struct Rejected {
 /// Render a diagnostic of the linked program (the checker's or the runtime's) in the module it points
 /// into, with linked names written as their modules spell them: `f` inside its own module, `util.f`
 /// (`short_name` of its id) elsewhere.
-pub fn Linked.render(l: Linked, d: core.Diagnostic) -> str {
-    let at: Option<u32> = if d.span is .Some(s) { .Some(s.start) } else { .None }
-    let shown = d.clone()
-    // What a host lacks is told by module: a plain name is one that the host may have.
-    shown.message = if d.phase is .Host && at.is_none() { modules.source_names(d.message, "", l.modules) } else { l.source_names(d.message, at) }
-    l.sources.render(shown)
-}
+pub fn Linked.render(l: Linked, d: core.Diagnostic) -> str { l.sources.render(l.for_reader(d)) }
 
 /// `render` with the places that led to the diagnostic and its help.
 pub fn Linked.explain(l: Linked, d: core.Diagnostic) -> str { l.sources.explain(l.for_reader(d)) }
@@ -885,54 +879,11 @@ fn type_path(object: ast.Expr, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {
     }
 }
 
-struct AliasFrame {
-    params: Vec<ast.Ident>
-    actual: Vec<ast.Type>
-}
-
-/// Every name `head<args>` goes through, following aliases (the names Rust's `ast::constructor_path`
-/// visits; its result is not needed here).
+/// Every name `head<args>` goes through, following aliases.
 fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {
-    let visited: Vec<str> = []
-    let name = head.clone()
-    let actual = args.clone()
-    let frames: Vec<AliasFrame> = []
-    let request = false
-    loop {
-        if frames.len() > 0 {
-            let top = frames.len() - 1
-            let index = frames[top].params.len()
-            for i in 0..frames[top].params.len() { if frames[top].params[i].name == name && index == frames[top].params.len() { index = i } }
-            if index < frames[top].params.len() {
-                if index >= frames[top].actual.len() { return visited }
-                let given = frames[top].actual[index].clone()
-                let .Name { name: n, args: a } = given.kind else { return visited }
-                name = n.name.clone()
-                actual = a.clone()
-                frames.truncate(top)
-                continue
-            }
-        }
-        visited.push(name.clone())
-        if request { return visited }
-        if name == "Effect" {
-            if actual.is_empty() { return visited }
-            let first = actual[0].clone()
-            let .Name { name: n, args: a } = first.kind else { return visited }
-            request = true
-            name = n.name.clone()
-            actual = a.clone()
-            continue
-        }
-        let .Some(d) = aliases.lookup(name) else { return visited }
-        if frames.len() >= aliases.len() || d.params.len() != actual.len() { return visited }
-        let .Alias(t) = d.body else { return visited }
-        let .Name { name: n, args: a } = t.kind else { return visited }
-        frames.push(AliasFrame { params: d.params.clone(), actual: actual.clone() })
-        name = n.name.clone()
-        actual = a.clone()
-    }
-    visited
+    let passed: Vec<str> = []
+    let _ = check.constructor_path(head, args, aliases, mut passed)
+    passed
 }
 
 /// What a structural implementation of another module may be specialized for, but only for requests of the module
@@ -940,10 +891,7 @@ fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) 
 /// With `opaque`, the opaque types of the imported modules instead.
 fn sealed_names(decls: Vec<ast.Decl>, declarations: Vec<Declaration>, by_linked: Map<str, u64>, sources: core.SourceMap, ids: Vec<str>, opaque: bool) -> Vec<ast.Sealed> {
     let homes: Map<str, core.Span> = Map.new()
-    for i in 0..std.num.min(ids.len(), sources.files.len()) {
-        let base = sources.files[i].base
-        homes.insert(ids[i].clone(), core.Span.new(base, base + sources.files[i].source.len()))
-    }
+    for i in 0..ids.len() { if text_of(sources, i) is .Some(home) { homes.insert(ids[i].clone(), home) } }
     let out: Vec<ast.Sealed> = []
     for d in decls {
         if !(d is .Type(_) | .Error(_) | .Effect(_)) { continue }
@@ -987,20 +935,11 @@ fn hide_representations(mut decl: ast.Decl, declarations: Vec<Declaration>, by_l
         }
     }
     if add.is_empty() { return }
-    let empty: ast.Decl = .ErrorSet(ast.ErrorSetDecl { name: ast.Ident { name: "", span: core.Span {} }, members: [], grouped: false, span: core.Span {} })
-    if move std.mem.replace(mut decl, move empty) is .Impl(taken) {
+    add.sort()
+    add.dedup()
+    if move std.mem.replace(mut decl, syntax.nothing()) is .Impl(taken) {
         let d = move taken
-        if move std.mem.take(mut d.row) is .Some(boxed) {
-            let held = move boxed
-            let row = held.take()
-            for h in row.hidden { add.push(h.clone()) }
-            add.sort()
-            let sorted: Vec<str> = []
-            for h in add { if sorted.is_empty() || sorted[sorted.len() - 1] != h { sorted.push(h.clone()) } }
-            row.hidden = move sorted
-            held.set(move row)
-            d.row = .Some(move held)
-        }
+        if move std.mem.take(mut d.row) is .Some(boxed) { d.row = .Some(syntax.edited(move boxed) { row => row.hidden = add.clone() }) }
         decl = .Impl(move d)
     }
 }

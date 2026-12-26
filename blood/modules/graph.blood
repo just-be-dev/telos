@@ -219,8 +219,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
     }
     let order = g.order(entry)
     // Lay the sources out in that order, the entry at base 0, and parse each where it lies.
-    let parsed: Vec<Option<Parsed>> = []
-    for _ in 0..g.nodes.len() { parsed.push(.None) }
+    let parsed = [Option<Parsed>.None for _ in g.nodes]
     for node in order {
         let next: Option<core.Source> = .None
         if g.nodes[node].state is .Loaded { source, .. } { next = .Some(source.clone()) }
@@ -267,8 +266,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
     g.reject_cycles(entry, parsed, mut rejected.diagnostics)
     if !rejected.diagnostics.is_empty() { fail rejected }
     // Imports refer to graph nodes; renumber them to positions in `list`.
-    let position: Vec<u64> = []
-    for _ in 0..g.nodes.len() { position.push(0) }
+    let position: Vec<u64> = [0 for _ in g.nodes]
     for i in 0..order.len() { position[order[i]] = i }
     let list: Vec<Parsed> = []
     for node in order {
@@ -458,8 +456,7 @@ fn ModuleGraph.accept(mut g: ModuleGraph, node: u64, move source: core.Source) {
 /// The loaded modules reachable from `entry`, depth first in import order, `entry` first: the order
 /// of the linked program's sources.
 fn ModuleGraph.order(g: ModuleGraph, entry: u64) -> Vec<u64> {
-    let seen: Vec<bool> = []
-    for _ in 0..g.nodes.len() { seen.push(false) }
+    let seen = [false for _ in g.nodes]
     let order: Vec<u64> = []
     let stack: Vec<u64> = [entry]
     while (try stack.pop()).ok() is .Some(node) {
@@ -488,8 +485,7 @@ struct Visit {
 
 /// Report each import that closes a cycle (spec §11.5: rejected in this revision).
 fn ModuleGraph.reject_cycles(g: ModuleGraph, entry: u64, parsed: Vec<Option<Parsed>>, mut out: Vec<core.Diagnostic>) {
-    let marks: Vec<Mark> = []
-    for _ in 0..g.nodes.len() { marks.push(.New) }
+    let marks = [Mark.New for _ in g.nodes]
     // An explicit stack of (node, next import index) for deep graphs.
     let path: Vec<Visit> = [Visit { node: entry, next: 0 }]
     marks[entry] = .Open
@@ -521,13 +517,8 @@ fn ModuleGraph.reject_cycles(g: ModuleGraph, entry: u64, parsed: Vec<Option<Pars
                 path.push(Visit { node: t, next: 0 })
             }
             .Open => {
-                let start: u64 = 0
-                for i in 0..path.len() {
-                    if path[i].node == t {
-                        start = i
-                        break
-                    }
-                }
+                let start = path.len() - 1
+                while path[start].node != t { start -= 1 }
                 let names: Vec<str> = []
                 for i in start..path.len() { names.push(g.nodes[path[i].node].id.clone()) }
                 names.push(g.nodes[t].id.clone())
@@ -553,7 +544,7 @@ pub struct Referenced {
 }
 
 /// `link`, and every name in the entry module that means a function, implementation, machine, effect
-/// or error: Rust's `load_graph_with_references`, whose observer also hears of the other modules.
+/// or error.
 ///
 /// The linker itself keeps no record. It gives the names of every module but the entry and
 /// `std/module` a suffix no source can spell, so linking the entry once more as an ordinary module
@@ -573,7 +564,7 @@ pub fn ModuleGraph.link_with_references(move graph: ModuleGraph) -> Referenced f
     let again = try link_modules(move outlines, core.SourceMap.new())
     for d in linked.declarations { if marks.contains("${d.name}@${d.owner}") { marks.insert("${d.name}@${d.owner}", d.linked.clone()) } }
     let seeker = Seeker { text: move text, marks: move marks, out: [] }
-    if again is .Ok(l) { for i in l.program.decls.len() - count..l.program.decls.len() { seeker.decl(l.program.decls[i]) } }
+    if move again is .Ok(l) { seeker.last(move l.program, count) }
     Referenced { linked: move linked, references: move seeker.out }
 }
 
@@ -632,14 +623,15 @@ fn Seeker.ident(mut s: Seeker, id: ast.Ident) { s.name(id.name, id.span) }
 
 /// A variable: the linker has replaced a path `q.f` with one, so the name is the path's last part.
 fn Seeker.variable(mut s: Seeker, name: str, span: core.Span) {
-    if !s.marks.contains(name) { return }
-    let start = span.end.to_u64()
-    while start > span.start.to_u64() && is_word_byte(s.text.byte(start - 1)) { start -= 1 }
-    s.name(name, core.Span { start: start.to_u32(), end: span.end })
+    if s.marks.contains(name) { s.name(name, last_word(s.text, span)) }
 }
 
-/// Identifiers are ASCII.
-fn is_word_byte(b: u8) -> bool { b == '_' || (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') }
+/// The last `count` declarations of `program`.
+fn Seeker.last(mut s: Seeker, move program: ast.Program, count: u64) {
+    let own = ast.Program { decls: [d.clone() for d in program.decls[program.decls.len() - count..]] }
+    for d in own.decls { s.decl(d) }
+    syntax.visit_all_patterns(mut own) { p => match p.kind { .Ctor { name, .. } | .Request { effect: name, .. } => s.ident(name), _ => {} } }
+}
 
 fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
     match d {
@@ -673,11 +665,7 @@ fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
             }
             s.stmts(x.init)
             s.expr(x.initial)
-            for c in x.clauses {
-                s.pattern(c.state)
-                for p in c.patterns { s.pattern(p) }
-                s.expr(c.body)
-            }
+            for c in x.clauses { s.expr(c.body) }
         }
     }
 }
@@ -700,14 +688,8 @@ fn Seeker.impl_decl(mut s: Seeker, d: ast.ImplDecl) {
     s.requirements(d.reqs)
     for spread in d.spreads { s.ident(spread) }
     s.stmts(d.init)
-    for c in d.clauses {
-        for p in c.patterns { s.pattern(p) }
-        s.expr(c.body)
-    }
-    if d.completion is .Some(c) {
-        s.pattern(c.pattern)
-        s.expr(c.body)
-    }
+    for c in d.clauses { s.expr(c.body) }
+    if d.completion is .Some(c) { s.expr(c.body) }
 }
 
 fn Seeker.params(mut s: Seeker, params: Vec<ast.Param>) { for p in params { s.opt_ty(p.ty) } }
@@ -729,8 +711,7 @@ fn Seeker.ty(mut s: Seeker, t: ast.Type) {
             s.types(args)
             s.ident(name)
         }
-        .Tuple(items) => s.types(items)
-        .Union(items) => s.types(items)
+        .Tuple(items) | .Union(items) => s.types(items)
         .Hole => {}
         .Record { fields, .. } => for f in fields { s.ty(f.ty) }
         .Fn { params, ret, reqs } => {
@@ -743,29 +724,6 @@ fn Seeker.ty(mut s: Seeker, t: ast.Type) {
     }
 }
 
-/// Rust's observer does not hear of the errors and effects patterns name.
-fn Seeker.pattern(mut s: Seeker, p: ast.Pattern) {
-    match p.kind {
-        .Wild | .Bind(_) | .Lit(_) | .Range { .. } => {}
-        .Tuple(items) => for x in items { s.pattern(x) }
-        .Or(items) => for x in items { s.pattern(x) }
-        .Ctor { name, args } => {
-            s.ident(name)
-            for x in args { s.pattern(x) }
-        }
-        .Request { effect, args, .. } => {
-            s.ident(effect)
-            for x in args { s.pattern(x) }
-        }
-        .Alias { pattern, .. } => s.pattern(pattern.view())
-        .Record { fields, .. } => for f in fields { if f.pattern is .Some(x) { s.pattern(x) } }
-        .List { before, after, .. } => {
-            for x in before { s.pattern(x) }
-            for x in after { s.pattern(x) }
-        }
-    }
-}
-
 fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
     for x in stmts {
         match x.kind {
@@ -775,10 +733,7 @@ fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
             }
             .Assign { value, .. } => s.expr(value)
             .Expr(e) => s.expr(e)
-            .LetPattern { pattern, init } => {
-                s.expr(init)
-                s.pattern(pattern)
-            }
+            .LetPattern { init, .. } => s.expr(init)
             .SetField { path, value, .. } => {
                 for selector in path { if selector is .Index { index, .. } { s.expr(index) } }
                 s.expr(value)
@@ -787,23 +742,12 @@ fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
     }
 }
 
-fn Seeker.exprs(mut s: Seeker, items: Vec<ast.Expr>) { for e in items { s.expr(e) } }
-
 fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
     match e.kind {
-        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Evidence(_) | .Continue => {}
         .Var(name) => s.variable(name, e.span)
         .TypePath(t, _) => s.ty(t.view())
         .Incoming { effect, .. } => s.ident(effect)
-        .Member { object, .. } => s.expr(object.view())
-        .OptionalMember { object, .. } => s.expr(object.view())
-        .Interp(parts) => for part in parts { if part is .Expr(x) { s.expr(x) } }
-        .List(items) => s.exprs(items)
-        .Spread(x) => s.expr(x.view())
-        .Tuple(items) => s.exprs(items)
-        .Provision(items) => s.exprs(items)
-        .Block(b) => s.stmts(b.stmts)
-        .Capture(b) => s.stmts(b.stmts)
+        .Block(b) | .Capture(b) => s.stmts(b.stmts)
         .Lambda(l) => {
             s.params(l.view().params)
             s.opt_ty(l.view().ret)
@@ -811,27 +755,6 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
             s.stmts(l.view().body.stmts)
         }
         .If(i) => s.conditional(i.view())
-        .Negate(x) => s.expr(x.view())
-        .Request(x, _) => s.expr(x.view())
-        .Propagate { operand, .. } => s.expr(operand.view())
-        .Forward { operand, .. } => s.expr(operand.view())
-        .Absent { operand, .. } => s.expr(operand.view())
-        .Binary { left, right, .. } => {
-            s.expr(left.view())
-            s.expr(right.view())
-        }
-        .CausedBy { error, cause, .. } => {
-            s.expr(error.view())
-            s.expr(cause.view())
-        }
-        .Call { callee, args, .. } => {
-            s.expr(callee.view())
-            for a in args { if a is .Expr(x) { s.expr(x) } }
-        }
-        .Index { object, index, .. } => {
-            s.expr(object.view())
-            s.expr(index.view())
-        }
         .With(w) => {
             s.expr(w.view().implementation)
             s.expr(w.view().body)
@@ -840,34 +763,19 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
         .Match(m) => {
             s.expr(m.view().scrutinee)
             for a in m.view().arms {
-                s.pattern(a.pattern)
                 if a.guard is .Some(g) { s.expr(g) }
                 s.expr(a.body)
             }
-        }
-        .Record(entries) => for entry in entries {
-            match entry {
-                .Field { value, .. } => s.expr(value)
-                .Spread(value) => s.expr(value)
-            }
-        }
-        .Coalesce { value, fallback, .. } => {
-            s.expr(value.view())
-            s.expr(fallback.view())
         }
         .Loop(l) => {
             match l.view().kind {
                 .Loop => {}
                 .While(c) => s.expr(c)
-                .For { binder, items, .. } => {
-                    s.expr(items)
-                    s.pattern(binder)
-                }
+                .For { items, .. } => s.expr(items)
             }
             s.stmts(l.view().body.stmts)
         }
-        .Break(v) => if v is .Some(x) { s.expr(x.view()) }
-        .Return(v) => if v is .Some(x) { s.expr(x.view()) }
+        _ => syntax.each_operand(e.kind) { x => s.expr(x) }
     }
 }
 
