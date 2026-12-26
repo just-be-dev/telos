@@ -24,19 +24,6 @@ fn pair(f, g, a, b) {
 
 Pass `display` in both callback positions. Each argument independently determines which body to call and which implementations to use. An automatic transformation could insert those arguments during lowering and leave the source signature unchanged.
 
-### Experiment
-
-The experiment was a program for the former Rust implementation (`crates/telos/examples/member_sharing.rs` at 3b878ff). It generates two-member tagged unions and uses every ordered pair. Each call displays an integer and a string. Every other diagonal switches the integer implementation through a scoped installation. The experiment checks both programs, compares their complete runtime output, and counts function declarations in each elaborated program.
-
-| Families | Ordered pairs | Original pair bodies | Shared pair bodies | Display bodies in either version |
-| -------: | ------------: | -------------------: | -----------------: | -------------------------------: |
-|        1 |             1 |                    1 |                  1 |                                1 |
-|        2 |             4 |                    4 |                  1 |                                2 |
-|        4 |            16 |                   16 |                  1 |                                4 |
-|        8 |            64 |                   64 |                  1 |                                8 |
-
-All outputs agreed. These counts measure the named bodies after elaboration. They exclude adapter closures and call-site expressions. Measuring total IR size, load time, allocations, and execution time is necessary before deciding when this transformation pays off. A program using a single family pair saves no bodies here.
-
 **Recommendation.** Start by sharing forwarding functions. Give them hidden callable parameters for the member operations they delegate. Share code across calls while selecting the scoped evidence independently at each invocation. Keep direct specialization when the extra indirect calls cost more than the saved code.
 
 ## Functions that inspect members

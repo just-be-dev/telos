@@ -37,9 +37,6 @@ checks every module and runs the tests in `test/std` and the examples in
 
 ## Conventions
 
-See the [consistency review](../../docs/stdlib-consistency.md) for examples and
-recommendations for new APIs.
-
 - **Subject first, callback last.** `items |> list.prepend(x)` puts `x` at
   the front. `items |> iterate.fold(0, add)` calls `add(accumulator, item)`.
   Constructors such as `list.filled(count, item)` follow the prelude.
@@ -567,6 +564,22 @@ visits every item.
 | `sort(numbers)` | `fn(List<Int>) -> List<Int>` | ascending |
 | `sort_by(items, less)` | `fn(List<T>, fn(T, T) -> Bool requires R) -> List<T> requires R` | stable merge sort, O(n log n) calls |
 | `partition(items, keep)` | `fn(List<T>, fn(T) -> Bool requires R) -> (List<T>, List<T>) requires R` | `keep` once per item, in order |
+
+**Index order and traversal order.** The prelude's `List.map` and `List.each` go by index, whatever
+`Iterate` is in force. `list.map`, `list.collect` and all of `iterate` go by traversal, and `iterate.last`
+visits every item. With an `Iterate` that goes through `xs = [1, 2, 3]` from the back:
+
+| Expression | Result | When `double` runs |
+| --- | --- | --- |
+| `List.map(xs, double)` | `[2, 4, 6]` | immediately, in index order |
+| `list.map(xs, double)` | `[6, 4, 2]` | immediately, in traversal order |
+| `iterate.map(xs, double)` | a view | on each traversal, with the handlers of that traversal |
+| `iterate.first(iterate.map(xs, double))` | `Some(6)` | once, for the item asked for |
+
+`pair.first(p)` reads a field, `iterate.first(source)` may find nothing and `list.get(xs, 0)` asks
+for a place, so they don't look alike on purpose. Nor do `int.min(a, b)` and `iterate.minimum(source)`,
+which has no answer when the source is empty, or `string.find(s, part)`, which gives a position, and
+`iterate.find(source, wanted)`, which gives the item.
 
 ### `std/pair`
 
@@ -1127,5 +1140,9 @@ handles them; `telos:app` grants none.
 ## Not here yet
 
 - Generic ordering and list helpers such as `contains`, `index_of` and `dedup`.
-  The latter can now use `Equal<T>`.
-- `Float` helpers, string slicing and a public number parser.
+  `contains` would be a consumer in `std/iterate` that uses `Equal<T>`.
+- `Float` helpers.
+- A public number parser. `std/cli` has its own. It becomes `int.parse` once a second module needs it
+  and its rules for spaces, signs and digits are decided.
+- Native shortcuts for traversals. One has to keep the scoped `Iterate`, the order of the callbacks and
+  where they stop.
