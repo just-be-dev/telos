@@ -514,8 +514,8 @@ bindings 035f0c84990e c68a01e59acc 755d8658bfb7
 parse 187ee77750da 48391c2d22f4
 check: rejected
 :5:32: error[canonical]: The callback of this actor requests another instance of Store than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
-:8:1: error[requirements]: in_a_scope requires Store outside its declared requirements
-:12:1: error[requirements]: in_a_task requires Store outside its declared requirements
+:9:13: error[requirements]: in_a_scope needs Store, which its signature doesn't list
+:13:13: error[requirements]: in_a_task needs Store, which its signature doesn't list
   Holder: Holder('a) for Store
   by_an_actor: fn() -> Int
   in_a_scope: fn() -> Int
@@ -573,9 +573,9 @@ bindings d9739a9f6d16 73f9429d0947 15f1756eff2f
 === blood/differences/checker/implementation-needs-an-effect.telos
 parse 084d90efa7a9 ceb6d71a5944
 check: rejected
-:18:1: error[requirements]: This implementation of Greet requires Log outside its declared requirements
-:24:1: error[requirements]: This implementation of Show requires Log outside its declared requirements
-:30:1: error[requirements]: This implementation of Show requires Read outside its declared requirements
+:20:9: error[requirements]: This implementation of Greet needs Log, which its signature doesn't list
+:26:9: error[requirements]: This implementation of Show needs Log, which its signature doesn't list
+:33:27: error[requirements]: This implementation of Show needs Read, which its signature doesn't list
   Quiet: Quiet for Log
   Zero: Zero for Read
   impl Greet#300: impl Greet#300 for Greet
@@ -1237,13 +1237,13 @@ check: rejected
 signatures 8772396fc921
 format cbf652935c47
 === blood/differences/checker/union-case-taken-for-prelude.telos
-parse 7356bc12ae70 7a6b04281e72
+parse 7356bc12ae70 3e22dd42006a
 check: verified
   first: fn() -> Result<Int, Odd>
   main: fn() -> Result<Int, Odd>
 signatures 3ea796ef243c
 format same
-artifact v5 826 817c38e35bf1
+artifact v5 824 bfd28e28559c
 contract 32560ed79909
 bindings 14894ac3b114 ff1a5d7cef16 87f0f448f875
 > {"call":"first","args":[]}
@@ -1257,26 +1257,8 @@ check: rejected
   parcel: fn(Parcel) -> Int
 signatures a47b454aa688
 format same
-=== blood/differences/checker/union-cases-sizes-differ.telos
-parse e31a6a0d0c54 bface33f4730
-check: verified
-  main: fn() -> Int
-  size: fn(Size) -> Int
-signatures b566c30252b2
-format same
-artifact v5 825 64c5ed6744bf
-contract 011d4b6c2cd8
-bindings 1f4244c5fed4 837599cb8bd6 c6e072a0cc78
-> {"call":"main","args":[]}
-< {"int":"2"} 2
-> {"call":"size","args":[{"variant":{"family":"Size","tag":"Small","fields":[]}}]}
-< {"int":"1"} 1
-> {"call":"size","args":[{"variant":{"family":"Size","tag":"Medium","fields":[]}}]}
-< {"int":"2"} 2
-> {"call":"size","args":[{"variant":{"family":"Size","tag":"Small","fields":[]}}]}
-< {"int":"1"} 1
 === blood/differences/checker/union-cases-with-one-name.telos
-parse cc355ec7d420 f7f0c2bee197
+parse cc355ec7d420 5699c74eef2f
 check: verified
   Scale: Scale for Scale
   main: fn() -> (Int, Int, Int, Int, Int)
@@ -1284,8 +1266,8 @@ check: verified
   size: fn(Size) -> Int
   weight: fn(Weight) -> Int
 signatures e61a97c4aae1
-format 17b047b18ec3
-artifact v5 2310 fd733509fcae
+format e4004755862c
+artifact v5 2310 af6cf768ae4a
 contract 387a53990e74
 bindings 1024b17b7c4b 5b4a9b877883 38bc32b6b073
 > {"call":"main","args":[]}
