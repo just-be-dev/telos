@@ -38,6 +38,8 @@ export interface CompileOptions {
 
 export interface CompiledFile {
   readonly code: string;
+  /** Its TypeScript types: the text of a `.d.ts` file. */
+  readonly types: string;
   /** Every file it was made from. */
   readonly files: ReadonlyArray<string>;
 }
@@ -53,19 +55,20 @@ export const compileFile = async (
   file: string,
   options: CompileOptions = {},
 ): Promise<CompiledFile> => {
-  const { code, sources } = await compile(file, options);
-  return { code, files: [...sources.keys()] };
+  const { code, types, sources } = await compile(file, options);
+  return { code, types, files: [...sources.keys()] };
 };
 
 const compile = async (
   file: string,
   options: CompileOptions,
-): Promise<{ readonly code: string; readonly sources: ReadonlyMap<string, string> }> => {
-  const { entries } = options;
-  const { value: code, sources } = await loadFile(file, options, (program) =>
-    program.compile(entries === undefined ? {} : { entries }),
-  );
-  return { code, sources };
+): Promise<Omit<CompiledFile, "files"> & { readonly sources: ReadonlyMap<string, string> }> => {
+  const selected = options.entries === undefined ? {} : { entries: options.entries };
+  const { value, sources } = await loadFile(file, options, (program) => ({
+    code: program.compile(selected),
+    types: program.declarations(selected),
+  }));
+  return { ...value, sources };
 };
 
 /** Checks the program in `file` as `compileFile` does, and gives what `use` makes of it. */
@@ -136,16 +139,11 @@ const write = async (
   file: string,
   options: CompileOptions,
 ): Promise<ReadonlyMap<string, string>> => {
-  const { code, sources } = await compile(file, options);
+  const { code, types, sources } = await compile(file, options);
   writeFileSync(`${file}.js`, code);
-  writeFileSync(`${file}.d.ts`, DECLARATION);
+  writeFileSync(`${file}.d.ts`, types);
   return sources;
 };
-
-const DECLARATION = `import type { CompiledProgram } from "telos-js/compiled";
-declare const program: CompiledProgram;
-export default program;
-`;
 
 /** Compiles `file`, say app.telos, to app.telos.js beside it, with its types in app.telos.d.ts. */
 export const buildWorker = async (file: string, options: BuildOptions = {}): Promise<void> => {

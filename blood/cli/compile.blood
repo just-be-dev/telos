@@ -86,8 +86,8 @@ fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } 
     if wrote is .Err(e) { fail e.clone() }
 }
 
-/// What FILE is compiled to: the warnings to print, and the artifact.
-struct Compiled { told: str, bytes: Vec<u8> }
+/// What FILE is compiled to: the warnings to print, the artifact, and with `js` the TypeScript declarations.
+struct Compiled { told: str, bytes: Vec<u8>, types: Option<str> = .None }
 
 fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, telos.front.Screen, std.sys.Clock, std.os.Libc } fails { telos.front.Stop } {
     if o.js && o.file != telos.load.STDIN && (try std.sys.Fs.read(o.file)).ok() is .Some(artifact) && artifact.len() >= 8 && artifact[0..8] == ir.MAGIC { return Compiled { told: "", bytes: from_artifact(o, artifact)? } }
@@ -104,7 +104,7 @@ fn compiled(o: Options) -> Compiled needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     let bytes = ir.encode(program) catch {
         e => fail telos.front.Stop { text: "${o.file}: error[internal]: ${e.message()}\n${o.file}: refused by the runtime\n", status: telos.front.INTERNAL }
     }
-    if o.js { return Compiled { told: telos.front.render(c), bytes: javascript(o, m, program, bytes, .Some(c.linked.sources.clone()))? } }
+    if o.js { return Compiled { told: telos.front.render(c), bytes: javascript(o, m, program, bytes, .Some(c.linked.sources.clone()))?, types: .Some(types_of(c)?) } }
     let told = telos.front.render(c)
     if slot is .Some(s) { s.keep(c.linked, told, bytes, !c.report.diagnostics.is_empty(), shown) }
     Compiled { told, bytes }
@@ -117,7 +117,29 @@ fn javascript(o: Options, m: rt.Machine, program: ir.CheckedProgram, artifact: [
     bytes.to_vec()
 }
 
-/// The same for the program of an artifact.
+/// The TypeScript declarations of the module for `c`.
+fn types_of(c: telos.front.Checked) -> str fails { telos.front.Stop } {
+    let host = contract.contract(c.report, c.origins, []) catch { e => fail telos.inspect.refusal(c.name, e) }
+    js.declarations(host) catch { bindgen.BadContract { message } => fail telos.front.refusal(c.name, "internal", message, telos.front.INTERNAL) }
+}
+
+/// Where TypeScript looks for the types of the module at `out`: `app.d.ts` for `app.js`. A module of another name has none.
+fn types_path(out: str) -> Option<str> {
+    for (js, ts) in [(".js", ".d.ts"), (".mjs", ".d.mts")] { if out.ends_with(js) { return .Some("${out[0..out.len() - js.len()]}$ts") } }
+    .None
+}
+
+/// Write the declarations to `path`, unless somebody else's are there.
+fn write_types(path: str, types: str) needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
+    let mark: [u8] = js.TYPES_MARK
+    if (try std.sys.Fs.read(path)).ok() is .Some(there) && !there.is_empty() && !(there.len() >= mark.len() && there[0..mark.len()] == mark) {
+        telos.front.err("$path: left as it is, because `telos compile` didn't write it; delete it to get the types of this program\n")?
+        return
+    }
+    write(path, types) catch { e => fail telos.front.refusal(path, "write", telos.load.io_reason(e), telos.front.IO) }
+}
+
+/// The JavaScript of an artifact's program. An artifact doesn't have the types that `types_of` needs.
 fn from_artifact(o: Options, artifact: [u8]) -> Vec<u8> fails { telos.front.Stop } {
     let program = ir.decode(artifact) catch { e => fail telos.front.refusal(o.file, "artifact", e.message(), telos.front.REJECTED) }
     let m = rt.Machine.new()
@@ -129,7 +151,7 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     let o = options(args)?
     // `-` is standard output here and standard input there.
     if o.out != telos.load.STDIN && o.file != telos.load.STDIN && same_file(o.file, o.out) { fail telos.front.usage("compile would overwrite FILE; name another --out") }
-    let Compiled { told, bytes } = compiled(o)?
+    let Compiled { told, bytes, types } = compiled(o)?
     if o.standalone { bytes = telos.bundle.executable(bytes, o.out)? }
     telos.front.err(told)?
     if o.out == telos.load.STDIN { telos.front.out(bytes)? } else {
@@ -137,6 +159,7 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
         if wrote is .Err(e) {
             fail telos.front.refusal(o.out, "write", telos.load.io_reason(e), telos.front.IO)
         }
+        if types is .Some(t) && types_path(o.out) is .Some(path) { write_types(path, t)? }
     }
     telos.front.OK
 }

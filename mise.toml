@@ -82,6 +82,7 @@ description = "What to run before a push: JS checks, Blood checks, strict confor
 run = [
   { task = "check:js" },
   { task = "check:blood" },
+  { task = "check:js-types" },
   { task = "conformance" },
   { task = "std:test" },
   { task = "format:telos:check" },
@@ -378,6 +379,11 @@ run = [
   "python3 -I tools/check_js.py",
   "python3 -I tools/check_size.py",
 ]
+
+[tasks."check:js-types"]
+description = "Check the TypeScript types of compiled programs against the recorded calls of blood/golden (blood/tools/check_js_types.py; NAME... chooses groups)"
+depends = ["deps", "build:telos"]
+run = "python3 -I blood/tools/check_js_types.py"
 
 [tasks."check:spec"]
 description = "Check spec/ navigation, links, fences and section order"

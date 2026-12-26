@@ -50,6 +50,8 @@ jobs:
         working-directory: blood
       - name: Every Telos example is formatted
         run: node scripts/format-examples.ts
+      - name: The TypeScript types of compiled programs
+        run: python3 -I blood/tools/check_js_types.py
       - name: Conformance from compiled artifacts
         run: |
           blood/out/telos-conformance --artifacts --strict --quiet
