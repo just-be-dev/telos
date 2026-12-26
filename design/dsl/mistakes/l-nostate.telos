@@ -1,0 +1,17 @@
+import machine {Machine, Run, or_stay}
+error BankError
+error NotAuthenticated
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<Int, BankError | NotAuthenticated>
+    | Logout -> Unit
+type State = Locked | Open(account: Int)
+impl<A> Machine<ATM, A, State> {
+    start => Locked
+    step(state, request) => match (state, request) {
+        (_, ATM.Authenticate(pin)) => (Open(7), Ok(()))
+        (Open(a), ATM.Withdraw(n)) => Ok(n)
+        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+        (_, ATM.Logout) => ()
+    }
+}

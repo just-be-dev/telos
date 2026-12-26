@@ -1,0 +1,7 @@
+actor Room(name: String) {
+    message = | Say(text: String) | History -> List<String>
+    state: { lines: List<String> } = { lines: [] }
+    Say(text) => { state.lines = [..self.History, text] }
+    History => state.lines
+}
+fn main() { Room("a").History given Room }

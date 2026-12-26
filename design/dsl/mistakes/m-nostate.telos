@@ -1,0 +1,14 @@
+error BankError
+error NotAuthenticated
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<Int, BankError | NotAuthenticated>
+    | Logout -> Unit
+machine Atm for ATM {
+    state = | Locked | Open(account: Int)
+    initial Locked
+    _, Authenticate(pin) => Open(7)
+    Open(a), Withdraw(n) => n
+    Locked, Withdraw(_) => NotAuthenticated
+    _, Logout => ()
+}

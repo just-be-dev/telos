@@ -1,0 +1,8 @@
+import actor {Actor, At, Desk, Kept, Letter, Reply, receive}
+import std/protocol {Protocol}
+effect Room = | History -> Int
+impl<A> Actor<Room, A, Int> {
+    start => 0
+    step(state, request) => match request { Room.History => (state, state) }
+}
+fn main() requires {} { Room.History }

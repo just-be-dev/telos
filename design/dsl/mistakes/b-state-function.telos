@@ -1,0 +1,13 @@
+import actor {Actor, At, Desk, Kept, Letter, Reply, receive}
+import std/protocol {Protocol}
+effect Room = | Say(text: String) | History -> List<String>
+type S = { lines: List<String>, show: fn(String) -> String }
+impl<A> Actor<Room, A, S> {
+    start => { lines: [], show: fn(x) { x } }
+    step(state, request) => match request {
+        Room.Say(text) => ({ ..state, lines: [..state.lines, text] }, ())
+        Room.History => (state, state.lines)
+    }
+}
+fn room(name: String) { At<Room>("Room", name) }
+fn room_object(letter: Letter) { receive(Protocol<Room>.request, letter) given Kept<Room> }
