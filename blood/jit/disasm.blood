@@ -123,8 +123,7 @@ pub fn disasm(m: Machine) -> str {
     let out: str = ""
     for u in 0..m.unit_fun.len() {
         let entry = unit_entry(m, u)
-        let end = m.bc.len()
-        for v in 0..m.unit_fun.len() { if unit_entry(m, v) > entry && unit_entry(m, v) < end { end = unit_entry(m, v) } }
+        let end = unit_end(m, u)
         let f = fun_of(m, u)
         let n = if f == 0 { NO_SYM } else { m.code[f + FN_NAME].to_u64() }
         let name: str = if n == NO_SYM { "-" } else { m.syms[n].clone() }

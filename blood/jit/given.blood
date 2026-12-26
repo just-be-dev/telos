@@ -326,7 +326,7 @@ fn Builder.given(mut b: Builder, m: Machine, a: u64, x: u64, u: u64) -> bool {
     let ready = b.new_label()
     let slow = b.new_label()
     let t = b.new_exit(Z_WITH, b.pc, b.u.entries.len())
-    if b.plain_def(m, x) is .Some(def) { b.install(m, x, u, def, node, sym_, t, frame, top, ctx, alias, ready) } else { b.bind_again(m, x, node, sym_, only, t, slow, frame, top, ctx, alias, ready) }
+    if b.plain_def(m, x) is .Some(def) { b.install(m, x, def, node, sym_, t, frame, top, ctx, alias, ready) } else { b.bind_again(m, x, node, sym_, only, t, slow, frame, top, ctx, alias, ready) }
     b.place(slow)
     b.put(Low { op: L_LEAVE, t })
     let on = b.new_label()
@@ -406,7 +406,7 @@ fn Builder.count_given(mut b: Builder, steps: u64, frames: u64, t: u32) {
 }
 
 /// `install`, the setup of `def` and `installed`.
-fn Builder.install(mut b: Builder, m: Machine, x: u64, u: u64, def: u64, node: u64, name: u64, t: u32, frame: u32, top: u32, ctx: u32, alias: u32, ready: u32) {
+fn Builder.install(mut b: Builder, m: Machine, x: u64, def: u64, node: u64, name: u64, t: u32, frame: u32, top: u32, ctx: u32, alias: u32, ready: u32) {
     let outer = b.state(S_CTX)
     let env = b.setup(m, def, x, outer, t)
     b.stand(frame, 6 + 6 + 3 + 7)

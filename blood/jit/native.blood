@@ -59,7 +59,6 @@ const NO_WAY: Way = Way { unit: 0, pc: 0, kind: 0, capture: false, need: 0, from
 pub struct Jit {
     /// Whether machine code may be made at all.
     pub on: bool
-    /// How often a unit is entered, or one of its loops goes round, before it is worth compiling.
     pub warm: u32
     /// The pages and how much of it is used; 0: not made yet.
     pages: u64
@@ -240,7 +239,7 @@ fn compile_native(mut m: Machine, u: u64) needs { Code } {
         m.jit.state[m.jit.cells_at + CELL_WORDS * m.jit.cells.len()] = RESUME_WORD
         m.jit.cells.push(c)
     }
-    if is_direct(m, u) && (!low.body || m.jit.called[u] != CALLED_NOT) { m.jit.state[S_TABLE + u] = m.jit.pages + made.start }
+    if is_direct(m, u) && (!low.body || m.jit.called[u] != CALLED_NOT) { m.jit.state[S_TABLE + u] = m.jit.pages + at_ }
     m.jit.count[u] = DONE
     recall(mut m)
     m.jit.units += 1

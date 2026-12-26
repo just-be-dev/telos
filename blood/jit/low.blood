@@ -3,13 +3,13 @@
 ///
 /// It names no machine. An instruction works on virtual registers, each a 64-bit word, and says
 /// what is checked and where a failed check leaves to. x64.blood and arm64.blood write it as
-/// machine code, and lowcheck.blood runs it, so that the two halves can be tested apart.
+/// machine code.
 namespace rt
 
 /// No register: the operand is the constant `k`.
 pub const NO_V: u32 = 0xFFFF_FFFF
 
-/// One instruction. `d` is written, `x`, `y` and `z` are read, `t` is a label, an exit or a call.
+/// One instruction. `d` is written, `x` and `y` are read, `t` is a label, an exit or a call.
 @derive(Copy)
 pub struct Low {
     pub op: u8
@@ -49,10 +49,10 @@ pub const L_REM: u8 = 18
 pub const L_DIV_K: u8 = 19
 pub const L_REM_K: u8 = 20
 pub const L_BOOL: u8 = 21  // d = the word of `x cond y` (or k)
-/// d = the word at x + k bytes, x a pointer word; the word there = y; and = the constant in z.
+/// d = the word at x + k bytes, x a pointer word; and stored: the word there = y.
 pub const L_LOAD: u8 = 22
 pub const L_STORE: u8 = 23
-/// d = the word at x + 8 y + k; and stored: the word there = z.
+/// d = the word at x + 8 y + k; and stored: the word there = d, which is read here.
 pub const L_LOAD_AT: u8 = 24
 pub const L_STORE_AT: u8 = 25
 /// d = a pointer word to k new words, and x >> 3 more, or leave by exit t if the heap is full.

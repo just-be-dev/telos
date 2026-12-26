@@ -74,11 +74,7 @@ pub fn difference(a: Machine, b: Machine) -> Option<str> {
                     if !c.live.contains(u) { c.live.insert(u, liveness(a, unit_entry(a, u), unit_end(a, u), regs)) }
                     let skip = if x == top { NO_REG } else { ins_a(a.bc[pc - 1]) }
                     // A unit that failed goes on nowhere.
-                    if x != top && effects_at(a, pc - 1).next.is_empty() {
-                        c.work.push((a.heap[i + 1], b.heap[j + 1], "$path below"))
-                        continue
-                    }
-                    if c.live.lookup(u) is .Some(l) {
+                    if (x == top || !effects_at(a, pc - 1).next.is_empty()) && c.live.lookup(u) is .Some(l) {
                         for r in 0..regs { if r != skip && l.has(pc, r) { c.work.push((a.heap[i + 3 + r], b.heap[j + 3 + r], "$path r$r@$pc")) } }
                     }
                     c.work.push((a.heap[i + 1], b.heap[j + 1], "$path below"))
