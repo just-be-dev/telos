@@ -25,6 +25,14 @@ test "a type parameter is declared twice once, whatever is derived for the type"
     assert explained("${show.replace("T, R", "T, T, R")}type Pair<X> = Pair(X)\n") == "t:2:12: error[duplicate-declaration]: This implementation of Show declares type parameter T twice\n"
 }
 
+fn builtin_at(at: str, name: str) -> str { "t:$at: error[duplicate-declaration]: $name is a built-in type; give the type parameter another name\n" }
+
+test "a type parameter has no name of a built-in type" {
+    assert explained("fn a<Int>(e: Int) -> Int { e }\nfn main() { a(\"s\") }\n") == builtin_at("1:6", "Int")
+    assert explained("type Pair<A, String> = Pair(A, String)\neffect Give<Float> = Next -> Float\nimpl Fixed<UInt8>(x: UInt8) for Give<UInt8> { Next => x }\n") == "${builtin_at("1:14", "String")}${builtin_at("2:13", "Float")}${builtin_at("3:12", "UInt8")}"
+    assert explained("effect Show<T> = show(x: T) -> String\nimpl<k, Bool, R> Show<{ [k](Bool), ..R }> { show(x) => \"\" }\ntype Box<X> = Box(X) | Two(X)\n") == builtin_at("2:9", "Bool")
+}
+
 test "a match shows the cases that it leaves out" {
     assert explained("type Shape =\n    | Circle(r: Int)\n    | Dot\nfn area(s: Shape) -> Int {\n    match s {\n        Circle(r) => r\n    }\n}\n") == """
 t:5:5: error[non-exhaustive]: This match does not cover Dot; add an arm for it or a catch-all _

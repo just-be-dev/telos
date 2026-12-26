@@ -131,6 +131,7 @@ module only").
 - A type that no program can declare, as `String`, is reported where the entry declares it, not where another module uses it.
   `Option` and `Result` are such types unless the declaration says what they are already, as `type Option<T> = Some(T) | None`.
   With such a declaration a module has the prelude's type, whichever module it is.
+- A type parameter can't be called as a built-in type either. `fn a<Int>(e: Int) -> Int { e }` was read as a function of the built-in `Int`.
 
 ## Requirements
 
