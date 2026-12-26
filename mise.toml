@@ -82,6 +82,7 @@ description = "What to run before a push: JS checks, Blood checks, strict confor
 run = [
   { task = "check:js" },
   { task = "check:blood" },
+  { task = "check:js-types" },
   { task = "conformance" },
   { task = "std:test" },
   { task = "format:telos:check" },
@@ -134,7 +135,7 @@ quiet = true
 run = "'{{config_root}}/blood/out/telos'"
 
 [tasks."telos:compile"]
-description = "Compile a Telos program to a checked artifact (docs/artifacts.md), or with --js to JavaScript (docs/compiled-js.md): `mise run telos:compile [--js] [--out PATH] FILE` (default: FILE with .telosc or .js)"
+description = "Compile a Telos program to a checked artifact (docs/artifacts.md), or with --js to JavaScript (docs/compiled-js.md): `mise run telos:compile [--js] [--out PATH] FILE` (default: FILE with .telosc or .telos.js)"
 depends = ["build:telos"]
 dir = "{{cwd}}"
 raw = true
@@ -171,6 +172,14 @@ dir = "{{cwd}}"
 raw = true
 quiet = true
 run = "'{{config_root}}/blood/out/telos' fmt"
+
+[tasks."telos:doc"]
+description = "Look up what the standard library, the language or a Telos file offers: `mise run telos:doc [FILE] [NAME... | -k TEXT]`"
+depends = ["build:telos"]
+dir = "{{cwd}}"
+raw = true
+quiet = true
+run = "'{{config_root}}/blood/out/telos' doc"
 
 [tasks."telos:inspect"]
 description = "Print a Telos program's host contract as JSON: `mise run telos:inspect [--entry NAME]... FILE`"
@@ -378,6 +387,11 @@ run = [
   "python3 -I tools/check_js.py",
   "python3 -I tools/check_size.py",
 ]
+
+[tasks."check:js-types"]
+description = "Check the TypeScript types of compiled programs against the recorded calls of blood/golden (blood/tools/check_js_types.py; NAME... chooses groups)"
+depends = ["deps", "build:telos"]
+run = "python3 -I blood/tools/check_js_types.py"
 
 [tasks."check:spec"]
 description = "Check spec/ navigation, links, fences and section order"

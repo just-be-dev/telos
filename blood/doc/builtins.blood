@@ -1,0 +1,360 @@
+/// What every program has without an import, in words. The checker and the runtime have no source for most of it, so it
+/// is written here, in the form that `telos doc` prints: a page is its own comment, then each entry with the comment above
+/// it. A test checks each signature against the checker, and runs the examples through it.
+namespace doc
+
+/// The pages, in the order of the overview: the name of each and its text.
+pub const BUILTINS: [(str, str); 14] = [
+    ("Option", OPTION), ("Result", RESULT), ("List", LIST), ("String", STRING), ("Range", RANGE), ("Int", INT), (FIXED, FIXED_WIDTH), ("Float", FLOAT)
+    ("Iterate", ITERATE), ("Effect", EFFECT), ("Task", TASK), ("Wait", WAIT), ("File", FILE), (FUNCTIONS, SCOPED)
+]
+
+/// The page of the functions that have no other name before theirs.
+pub const FUNCTIONS: str = "functions"
+
+/// The page of all types with a fixed width, which is written for this one.
+pub const FIXED: str = "Int8"
+
+const OPTION: str = r#"
+// A value that can be missing. `A?` is short for `Option<A>`. A plain value is taken where an `A?` is expected.
+// `o ?? other` is the value or `other`, and `o?` returns `None` from the function when there is no value.
+
+type Option<A> =
+    | Some(A)
+    | None
+"#
+
+const RESULT: str = r#"
+// A value or the error that came instead, like `Result<Int, NotFound | Denied>`. `r!` is the value, or returns the error from
+// the function. `match` tells the errors apart: `Err(NotFound(id)) => ...`.
+
+type Result<A, E> =
+    | Ok(A)
+    | Err(E)
+"#
+
+const LIST: str = r#"
+// Lists. `xs[i]` reads an item, and an index that isn't there ends the run. `[..xs, x]` is a new list with one more item.
+// std/list and std/iterate have more.
+
+// `count` times `item`. A negative count ends the run.
+List.filled<T>(count: Int, item: T) -> List<T>
+
+// The item at `index`, counted from 0, or `None`.
+List.get<T>(items: List<T>, index: Int) -> T?
+
+List.length<T>(items: List<T>) -> Int
+
+// Calls `visit` with each item, in order.
+List.each<T, R>(items: List<T>, visit: fn(T) -> () requires R) -> () requires R
+
+// `transform` of each item, in order.
+List.map<T, U, R>(items: List<T>, transform: fn(T) -> U requires R) -> List<U> requires R
+"#
+
+const STRING: str = r#"
+// Text. `"{x}"` puts a value in it. Positions and lengths count Unicode scalar values, from 0. std/string has more.
+
+String.length(text: String) -> Int
+
+// Where the first `part` in `text` starts, or `None`.
+String.find(text: String, part: String) -> Int?
+
+// From position `start` up to `end`, which is not included. Positions outside the text are taken as its ends.
+String.slice(text: String, start: Int, end: Int) -> String
+
+// The pieces between one separator and the next. An empty separator gives `[text]`.
+String.split(text: String, separator: String) -> List<String>
+
+// The parts with `separator` between each two.
+String.join(parts: List<String>, separator: String) -> String
+
+// The scalar values one by one, for a `for` loop: each is a `String`.
+String.scalars(text: String) -> Scalars
+"#
+
+const RANGE: str = r#"
+// `a..b` is every `Int` from `a` to `b`, both included, and nothing when `a > b`. `for i in 1..3` runs three times.
+
+// Every `step`th item, from the first. A step of 0 or less ends the run.
+Range.by(range: Range, step: Int) -> Stepped
+"#
+
+const INT: str = r#"
+// Whole numbers of any size. `/` cuts the fraction off. std/int has more.
+
+// The same number as an `Int`, of any integer type.
+//
+//     fn wide(n: UInt8) -> Int {
+//         Int.from(n)
+//     }
+Int.from(n) -> Int
+"#
+
+const FIXED_WIDTH: str = r#"
+// Whole numbers of a fixed width: Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32 and UInt64. All have the same
+// functions. A result of `+`, `-`, `*` or `/` that doesn't fit ends the run.
+
+// The least value.
+Int8.min_value: Int8
+
+// The greatest value.
+Int8.max_value: Int8
+
+// The same number with this type. Only for the types whose every value fits.
+Int8.from(n) -> Int8
+
+// The number with this type, or `None` when it doesn't fit. `n` has any integer type.
+Int8.checked_from(n) -> Int8?
+
+// The low bits of the number. `n` has any integer type.
+Int8.wrapping_from(n) -> Int8
+
+Int8.wrapping_add(a: Int8, b: Int8) -> Int8
+
+Int8.wrapping_sub(a: Int8, b: Int8) -> Int8
+
+Int8.wrapping_mul(a: Int8, b: Int8) -> Int8
+
+// `None` when the result doesn't fit.
+Int8.checked_add(a: Int8, b: Int8) -> Int8?
+
+// `None` when the result doesn't fit.
+Int8.checked_sub(a: Int8, b: Int8) -> Int8?
+
+// `None` when the result doesn't fit.
+Int8.checked_mul(a: Int8, b: Int8) -> Int8?
+
+// `None` when the result doesn't fit or `b` is 0.
+Int8.checked_div(a: Int8, b: Int8) -> Int8?
+
+Int8.bit_and(a: Int8, b: Int8) -> Int8
+
+Int8.bit_or(a: Int8, b: Int8) -> Int8
+
+Int8.bit_xor(a: Int8, b: Int8) -> Int8
+
+Int8.bit_not(a: Int8) -> Int8
+
+// The high bits are dropped. A `count` below 0, or as large as the width, ends the run.
+Int8.shift_left(a: Int8, count: Int) -> Int8
+
+// Signed types fill with the sign, the others with zeros.
+Int8.shift_right(a: Int8, count: Int) -> Int8
+"#
+
+const FLOAT: str = r#"
+// Numbers with a fraction, in 64 bits. One is always finite: a result that isn't ends the run. std/float has more.
+
+// The same number as a `Float`, or the closest there is. A number too large for any ends the run.
+Float.from(n: Int) -> Float
+
+// The greatest whole number that isn't above `x`.
+Float.floor(x: Float) -> Int
+
+// The square root. A negative `x` ends the run.
+Float.sqrt(x: Float) -> Float
+"#
+
+const ITERATE: str = r#"
+// What `for` asks of a value. Lists, ranges, the views of `Range.by` and `String.scalars`, and what std/iterate makes have it.
+// A type of your own has it with an `impl Iterate<Mine, Item, State>`. std/iterate has the functions.
+
+// `Start` gives the first state. `Next` gives an item and the state after it, or `None` at the end.
+effect Iterate<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+// The same from the end, for lists, ranges and `Range.by`.
+effect Reverse<Source -> Item, State> =
+    | Start(source: Source) -> State
+    | Next(source: Source, state: State) -> (Item, State)?
+
+// The items from the last to the first, for a `for` loop.
+reversed<S>(source: S) -> Reversed<S> requires Reverse<S>
+"#
+
+const EFFECT: str = r#"
+// `Effect<F>` is a request of the effect `F` that nobody has performed yet, such as `Effect<Bank>.Withdraw(100)`.
+// `Effect<F, A>` is one with an answer of type `A`.
+
+// Asks for `request` and gives its answer.
+//
+//     fn wait(request: Effect<Wait, String>) -> String requires Wait {
+//         Effect.perform(request)
+//     }
+Effect.perform<F, A>(request: Effect<F, A>) -> A requires F
+"#
+
+const TASK: str = r#"
+// Work that runs at the same time. A task belongs to a scope, which ends when all of its tasks have.
+
+// Runs `body`, in which `tasks.Fork` starts tasks, and waits for all of them. An `Err` of one cancels the others and is the
+// answer.
+//
+//     fn both(a: fn() -> Int, b: fn() -> Int) -> Int {
+//         Task.scope(fn(tasks) {
+//             let first = tasks.Fork(a)
+//             let second = tasks.Fork(b)
+//             first.Join + second.Join
+//         })!
+//     }
+Task.scope<A, E, R>(body: fn(tasks) -> A requires R) -> Result<A, E> requires R
+
+// Starts `body` as a task of the scope. `tasks.Fork` does the same in the scope that names it `tasks`.
+Task.Fork<A, R>(body: fn() -> A requires R) -> Task<A> requires R
+
+// Waits for the task and gives its answer. Written `task.Join`, without parentheses.
+Task.Join: A
+
+// A task without a body and the resolver that ends it. The resolver can go to another task, into a list or in a message.
+//
+//     fn later() -> Result<Int, Abandoned> {
+//         Task.scope(fn {
+//             let (answer, resolve) = Task.Delegate
+//             Task.Fork(fn {
+//                 let _ = resolve(5)
+//             })
+//             answer.Join!
+//         })!
+//     }
+Task.Delegate: (Task<Result<A, Abandoned>>, Resolver<A>)
+
+// Called with the answer of a delegated task. The first call decides. `resolve.Waiting` says whether anyone still waits.
+type Resolver<A> = fn(A) -> Result<Resolution, AlreadyResolved>
+
+// Whether the task took the answer or had no use for it any more.
+type Resolution =
+    | Delivered
+    | Cancelled
+
+// The resolver had been called before.
+error AlreadyResolved
+
+// Nobody can resolve the task any more.
+error Abandoned
+"#
+
+const WAIT: str = r#"
+// Time and messages, which the host provides. std/schedule and std/workflow are built on it.
+
+effect Wait =
+    | Sleep(seconds: Int) -> Unit
+    | Receive(source: String) -> String
+
+// Waits for the first of `requests` and forgets the others. `Effect.perform` starts it.
+//
+//     fn heard(source: String) -> Bool requires Wait {
+//         let message = Effect<Wait>.Map(Effect<Wait>.Receive(source), fn(text) {
+//             true
+//         })
+//         let late = Effect<Wait>.Map(Effect<Wait>.Sleep(seconds(5)), fn(done) {
+//             false
+//         })
+//         Effect.perform(Effect<Wait>.Choose([message, late]))
+//     }
+Effect<Wait>.Choose<A>(requests: List<Effect<Wait, A>>) -> Effect<Wait, A>
+
+// The request with `transform` of its answer.
+Effect<Wait>.Map<A, B>(request: Effect<Wait, A>, transform: fn(A) -> B) -> Effect<Wait, B>
+
+// A number of seconds, for `Wait.Sleep`.
+seconds(count: Int) -> Int
+"#
+
+const FILE: str = r#"
+// Files, which the host provides.
+
+// Opens the file, calls `use` with it and closes it, however `use` ends. The file can't leave `use`.
+//
+//     fn header(path: String) -> Result<String, FileError> requires File {
+//         File.open(path, fn(file) {
+//             file.ReadLine!
+//         })
+//     }
+File.open<A, E, R>(path: String, use: fn(OpenFile) -> Result<A, E> requires R) -> Result<A, E | FileError> requires { File, R }
+
+// What `use` can do with the file.
+effect OpenFile =
+    | ReadLine -> Result<String, FileError>
+    | ReadAll -> Result<String, FileError>
+    | Write(text: String) -> Unit
+
+error FileError {
+    FileNotFound(path: String)
+    PermissionDenied(path: String)
+}
+
+// What a host implements. A program uses `File.open`.
+effect File =
+    | Open(path: String) -> Result<Int, FileError>
+    | ReadLine(handle: Int) -> Result<String, FileError>
+    | ReadAll(handle: Int) -> Result<String, FileError>
+    | Write(handle: Int, text: String) -> Unit
+    | Close(handle: Int) -> Unit
+"#
+
+const SCOPED: str = r#"
+// Functions that decide when other code ends.
+
+// Calls `body` with a function that leaves it at once, from any depth, with the given answer.
+//
+//     fn first_negative(numbers: List<Int>) -> Int? {
+//         boundary(fn(exit) {
+//             List.each(numbers, fn(n) {
+//                 n < 0 ? {
+//                     exit(Some(n))
+//                 }
+//             })
+//             None
+//         })
+//     }
+boundary<A, R>(body: fn(fn(A) -> Never) -> A requires R) -> A requires R
+
+// Calls `use` with the answer of `acquire`, and `release` with it afterwards, however `use` ends. A cancel waits until a started
+// `acquire` is done. When `acquire` gives an `Err`, that is the answer and nothing else is called.
+//
+//     effect Pool =
+//         | Take -> Int
+//         | Return(connection: Int) -> ()
+//
+//     fn borrowed<A, R>(use: fn(Int) -> A requires R) -> A requires { Pool, R } {
+//         bracket(fn {
+//             Pool.Take
+//         }, fn(connection) {
+//             Pool.Return(connection)
+//         }, use)
+//     }
+bracket<T, A, R>(acquire: fn() -> T requires R, release: fn(T) -> () requires R, use: fn(T) -> A requires R) -> A requires R
+
+// Calls `body` with one `implementation` that all of its tasks share. It answers one request at a time and keeps its state
+// between them.
+//
+//     effect Counter =
+//         | Increment -> ()
+//         | Get -> Int
+//
+//     impl CountingFrom(initial: Int) for Counter {
+//         mut value = initial
+//         Increment => {
+//             value += 1
+//         }
+//         Get => value
+//     }
+//
+//     fn two() -> Int {
+//         actor(CountingFrom(0), fn {
+//             Task.scope(fn(tasks) {
+//                 tasks.Fork(fn {
+//                     Counter.Increment
+//                 })
+//                 tasks.Fork(fn {
+//                     Counter.Increment
+//                 })
+//                 ()
+//             })!
+//             Counter.Get
+//         })
+//     }
+actor<F, A, R>(implementation: Impl<F>, body: fn() -> A requires { F, R }) -> A requires R
+"#

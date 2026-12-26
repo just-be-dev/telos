@@ -1,0 +1,83 @@
+// A callback whose type is a parameter gives data, so an `Err` of a caller's is no failure of the scope or the child.
+
+error Late
+
+fn late(n: Int) -> Result<Int, Late> {
+    n > 0 ? { n } ?? { Late }
+}
+
+fn wrap<A>(use: fn() -> A) -> Result<A, Never> {
+    Task.scope(fn { use() })
+}
+
+fn direct<A>(use: fn() -> A) -> Result<A, Never> {
+    Task.scope(use)
+}
+
+fn inferred(use) {
+    Task.scope(use)
+}
+
+fn beside<A>(use: fn() -> A) -> Result<Int, Never> {
+    Task.scope(fn {
+        let _ = Task.Fork(use)
+        1
+    })
+}
+
+fn joined<A>(use: fn() -> A) -> Result<A, Never> {
+    Task.scope(fn(tasks) {
+        let a = tasks.Fork(fn { use() })
+        a.Join
+    })
+}
+
+// It can fail in a way of its own.
+fn after<A>(n: Int, use: fn() -> A) -> Result<A, Late> {
+    Task.scope(fn {
+        let _ = late(n)!
+        use()
+    })
+}
+
+// So can a child, whose type says so here.
+fn child<A>(use: fn() -> A) -> Result<A, Late> {
+    Task.scope(fn {
+        let _ = Task.Fork(fn { late(0) })
+        use()
+    })
+}
+
+fn in_scope(n: Int) {
+    wrap(fn { late(n) })
+}
+fn in_scope_directly(n: Int) {
+    direct(fn { late(n) })
+}
+fn in_scope_inferred(n: Int) {
+    inferred(fn { late(n) })
+}
+fn in_child(n: Int) {
+    beside(fn { late(n) })
+}
+fn in_joined_child(n: Int) {
+    joined(fn { late(n) })
+}
+fn after_a_failure(m: Int, n: Int) {
+    after(m, fn { late(n) })
+}
+fn with_a_failed_child(n: Int) {
+    child(fn { late(n) })
+}
+
+// Where the type is a result, an `Err` is a failure.
+fn written_out(n: Int) {
+    Task.scope(fn { late(n) })
+}
+
+fn covered(n: Int) {
+    match wrap(fn { late(n) }) {
+        Ok(Ok(m)) => m
+        Ok(Err(Late)) => 0
+    }
+}

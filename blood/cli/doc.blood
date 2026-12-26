@@ -1,0 +1,205 @@
+/// `telos doc [FILE] [NAME]... [-k TEXT]`: what the standard library, the language itself or a program offers, with the full type of
+/// each declaration and the comment above it. The output is Telos without the bodies.
+namespace telos.doc
+
+struct Options {
+    file: Option<str> = .None
+    names: Vec<str> = []
+    words: Option<str> = .None
+}
+
+fn options(args: [str]) -> Options fails { telos.front.Stop } {
+    let o = Options {}
+    let flags = true
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if flags && a == "--" { flags = false } else if flags && (a == "-k" || a.starts_with("-k=")) { o.words = .Some(telos.front.value(args, mut i, a, "-k needs a TEXT")?) } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for doc") } else if a.ends_with(".telos") || a == telos.load.STDIN {
+            if o.file.is_some() || !o.names.is_empty() { fail telos.front.usage("doc takes one FILE, before the NAMEs") }
+            o.file = .Some(a)
+        } else { o.names.push(a) }
+    }
+    if o.words.is_some() && !o.names.is_empty() { fail telos.front.usage("doc takes NAMEs or -k TEXT, not both") }
+    o
+}
+
+/// The pages of the modules `wanted` of the linked program `l`, with what the checker found out.
+fn pages_of(l: modules.Linked, report: check.CheckReport, wanted: Vec<str>) -> Vec<doc.Page> {
+    // Each declaration that has a signature, by its module and the name it has there.
+    let linked: Map<str, str> = Map.new()
+    for d in l.declarations { for n in [d.linked.clone(), core.the_machine(d.linked)] { if report.signatures.get_view(n).is_some() { linked.insert("${d.name}@${d.owner}", n.clone()) } } }
+    let out: Vec<doc.Page> = []
+    for i in 0..l.ids.len() {
+        let id = l.ids[i].clone()
+        if !wanted.is_empty() && !wanted.contains(id) { continue }
+        let source = l.sources.files[i].source
+        let m = syntax.parse_module(source) ?? { continue }
+        out.push(doc.page(id, source, m, { name =>
+            let key = linked.lookup("$name@$id") ?? name.clone()
+            if report.signatures.get_view(key) is .Some(s) { .Some(s.inferred.clone()) } else { .None }
+        }, { text => modules.source_names(imported(text, m), id, l.modules) }))
+    }
+    out
+}
+
+/// `text`, of the checker, with the names that `m` imports one by one as `m` has them: `Json` for `Json@std/json`.
+fn imported(text: str, m: ast.Module) -> str {
+    let out = text.clone()
+    for i in m.imports { if i.items is .Some(items) { for x in items {
+        let linked = "${x.name.name}@${i.path}"
+        let at: u64 = 0
+        while (try out.find_from(linked, at)) is .Ok(found) {
+            let end = found + linked.len()
+            at = end
+            // `Json@std/json` is no part of `Json@std/json/more`, nor of `MyJson@std/json`.
+            if end < out.len() && !(out.byte(end) is ' ' | ',' | '<' | '>' | ')' | '?') || found > 0 && !(out.byte(found - 1) is ' ' | '<' | '(') { continue }
+            let name = if x.alias is .Some(a) { a.name.clone() } else { x.name.name.clone() }
+            out = "${out[..found]}$name${out[end..]}"
+            at = found + name.len()
+        }
+    } } }
+    out
+}
+
+/// The standard modules as they are written, which takes no checker.
+fn written_library() -> Vec<doc.Page> {
+    let out: Vec<doc.Page> = []
+    for path in modules.std_paths() {
+        let source = core.Source.new(path.clone(), modules.std_text(path) ?? "") ?? { continue }
+        let m = syntax.parse_module(source) ?? { continue }
+        out.push(doc.page(path, source, m, { name => .None }, { text => text.clone() }))
+    }
+    out
+}
+
+/// `pages` with those that `hits` are on checked. All of them are the library's or built in, and have the same entries after it.
+fn checked_library(move pages: Vec<doc.Page>, hits: Vec<doc.Hit>) -> Vec<doc.Page> needs { std.sys.Fs } {
+    let wanted: Vec<str> = []
+    for h in hits { if pages[h.page].home == doc.Home.Module && !wanted.contains(pages[h.page].id) { wanted.push(pages[h.page].id.clone()) } }
+    if wanted.is_empty() { return pages }
+    let text = std.text.join(["import ${wanted[i]} as m$i\n" for i in 0..wanted.len()], "")
+    let files = watch.Files.new()
+    let telos.front.Front.Checked(c) = telos.front.load_text(telos.load.STDIN, move text, mut files, .Explained) else { return pages }
+    for p in move pages_of(c.linked, c.report, wanted) { for i in 0..pages.len() { if pages[i].id == p.id { pages[i] = p.clone() } } }
+    pages
+}
+
+/// The list of all pages.
+fn overview(pages: Vec<doc.Page>) -> str {
+    let out: str = "// Built in, without an import.\n"
+    for p in pages {
+        if p.home != doc.Home.Builtin || p.id.contains("Int") && p.id != "Int" { continue }
+        let names = [e.name.replace("${p.id}.", "") for e in p.entries]
+        out.push("${padded(p.id)}  ${std.text.join(names, ", ")}\n")
+    }
+    out.push("${padded("Int8 to UInt64")}  the integer types with a fixed width: Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64\n\n// The standard library.\n")
+    for p in pages { if p.home == doc.Home.Module { out.push("${padded(p.id)}  ${if p.about.is_empty() { std.text.join([e.name.clone() for e in p.entries if e.public], ", ") } else { doc.sentence(p.about, p.id) }}\n") } }
+    out.push("\n// More.\ntelos doc std/list        a module\ntelos doc list.map        a function, type or effect, and the types that it names\ntelos doc -k \"sort list\"  whatever has these words in its name, type or comment\ntelos doc app.telos       a file of yours, or with a NAME after it one thing in it\n")
+    out
+}
+
+fn padded(name: str) -> str {
+    let out = name.clone()
+    while out.len() < 14 { out.push(" ") }
+    out
+}
+
+/// Everything on page `i`: what it exports, or all of a program that exports nothing.
+fn whole(pages: Vec<doc.Page>, i: u64) -> Vec<doc.Hit> {
+    let p = pages[i]
+    let exports = p.entries.any({ e => e.public }) || !p.exports.is_empty()
+    [doc.Hit { page: i, entry: j } for j in 0..p.entries.len() if p.entries[j].public || !exports]
+}
+
+/// The hits with the names of their pages.
+fn listed(pages: Vec<doc.Page>, hits: Vec<doc.Hit>) -> str {
+    let out: str = ""
+    for h in hits {
+        let p = pages[h.page]
+        let header = p.entries[h.entry].header.lines()
+        out.push("${if p.home == doc.Home.Builtin { "" } else { "${p.id}: " }}${header[0]}${if header.len() > 1 { " ..." } else { "" }}\n")
+    }
+    out
+}
+
+/// The entries `hits` in full, page by page. One alone is followed by the types that it names.
+fn shown(pages: Vec<doc.Page>, hits: Vec<doc.Hit>) -> str {
+    let parts: Vec<str> = []
+    for i in 0..pages.len() {
+        let here = [h.entry for h in hits if h.page == i]
+        if here.is_empty() { continue }
+        let p = pages[i]
+        parts.push(p.opening(std.text.join([p.entries[j].name.clone() for j in here if !p.entries[j].name.starts_with("impl ")], ", ")))
+        for j in here { parts.push(p.entries[j].text()) }
+    }
+    if hits.len() == 1 { for h in doc.beside(pages, hits[0]) { parts.push(pages[h.page].entries[h.entry].text()) } }
+    std.text.join(parts, "\n")
+}
+
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
+    let o = options(args)?
+    let pages: Vec<doc.Page> = []
+    if o.file is .Some(file) {
+        match move telos.front.load(file, telos.front.Screen.shown(2)) {
+            .Refused { lines, .. } => fail telos.front.Stop { text: lines.clone(), status: telos.front.REJECTED }
+            .Checked(c) => {
+                // What a program with errors has can still be told, with less of its types.
+                if c.report.status == check.Status.Rejected { telos.front.err("telos: $file has errors, so types can be missing: run `telos check $file`\n")? }
+                pages = pages_of(c.linked, c.report, [])
+                pages[0].home = .Main
+                pages[0].id = c.name.clone()
+            }
+        }
+    } else { pages = written_library() }
+    let outside = pages.len()
+    pages.append_move(doc.builtins())
+    if o.words is .Some(words) {
+        let hits = [h for h in doc.about_words(pages, words) if o.file.is_none() || h.page < outside]
+        if hits.is_empty() { fail telos.front.Stop { text: "telos: nothing has `$words` in its name, type or comment\n", status: telos.front.REJECTED } }
+        if o.file.is_none() { pages = checked_library(move pages, hits) }
+        telos.front.out(listed(pages, hits))?
+        return telos.front.OK
+    }
+    if o.names.is_empty() {
+        if o.file.is_none() { telos.front.out(overview(pages))? } else { telos.front.out(pages[0].text([h.entry for h in whole(pages, 0)]))? }
+        return telos.front.OK
+    }
+    for n in 0..o.names.len() {
+        let name = o.names[n]
+        if n > 0 { telos.front.out("\n")? }
+        let page: Option<u64> = .None
+        let hits: Vec<doc.Hit> = []
+        // `Display` is the effect and `display` the module: the case of a letter counts when it tells two things apart.
+        for exact in [true, false] {
+            if page.is_some() || !hits.is_empty() { break }
+            page = named_page(pages, name, exact)
+            hits = if page is .Some(i) { whole(pages, i) } else { called(pages, name, o.file.is_some(), exact) }
+        }
+        if hits.is_empty() && page.is_none() { fail missing(pages, name) }
+        if o.file.is_none() { pages = checked_library(move pages, hits) }
+        telos.front.out(if page is .Some(i) { pages[i].text([h.entry for h in hits]) } else { shown(pages, hits) })?
+    }
+    telos.front.OK
+}
+
+fn named_page(pages: Vec<doc.Page>, name: str, exact: bool) -> Option<u64> {
+    for i in 0..pages.len() { if pages[i].is_named(name, exact) { return .Some(i) } }
+    .None
+}
+
+/// What the file itself calls `name`, or else whatever is called that and exported. `own`: there is a file.
+fn called(pages: Vec<doc.Page>, name: str, own: bool, exact: bool) -> Vec<doc.Hit> {
+    let hits = doc.called(pages, name, own, exact)
+    if own {
+        let here = [h for h in hits if h.page == 0]
+        if !here.is_empty() { return here }
+    }
+    [h for h in hits if pages[h.page].entries[h.entry].public]
+}
+
+fn missing(pages: Vec<doc.Page>, name: str) -> telos.front.Stop {
+    let near = ["`$n`" for n in doc.like(pages, name)]
+    let guess = if near.is_empty() { "" } else { ", did you mean ${std.text.join(near, " or ")}?" }
+    telos.front.Stop { text: "telos: nothing is called `$name`$guess\nRun `telos doc` for a list, or `telos doc -k $name` to look in types and comments.\n", status: telos.front.REJECTED }
+}

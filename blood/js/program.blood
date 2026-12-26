@@ -121,10 +121,13 @@ fn exports(entries: Vec<ast.FnDecl>) -> str {
     let out: str = "const $$program = new Program();\nexport default $$program;\nexport const UNIT = H.UNIT;\nexport { Tuple, Variant, RecordValue, RangeValue, Opaque, TelosFailure, display };\n"
     for i in 0..entries.len() {
         let name: str = entries[i].name.name.clone()
-        if plain_name(name) && !TAKEN.any({ t => t == name }) { out.push("const $$x$i = (...args) => $$program.call(${quoted(name)}, ...args);\nexport { $$x$i as $name };\n") }
+        if is_exported(name) { out.push("const $$x$i = (...args) => $$program.call(${quoted(name)}, ...args);\nexport { $$x$i as $name };\n") }
     }
     out
 }
+
+/// Whether the module exports the entry `name` by its name.
+fn is_exported(name: str) -> bool { plain_name(name) && !TAKEN.any({ t => t == name }) }
 
 /// The functions a host may call.
 fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ast.FnDecl> fails { core.Diagnostic } {
@@ -186,9 +189,9 @@ fn word(m: rt.Machine, mut c: Compiler, w: u64) -> Ex {
 fn builtin_ref(b: u64) -> str {
     let name: str = match b & 63 {
         rt.B_LIST_EACH => "each", rt.B_LIST_MAP => "map", rt.B_LIST_FILLED => "filled", rt.B_LIST_GET => "get", rt.B_LIST_LENGTH => "length"
-        rt.B_RANGE_BY => "by", rt.B_SCALARS => "scalars", rt.B_STR_LENGTH => "str_length", rt.B_STR_FIND => "str_find", rt.B_STR_SLICE => "str_slice", rt.B_STR_SPLIT => "str_split", rt.B_STR_JOIN => "str_join", rt.B_ITER_START => "iterate_start", rt.B_ITER_STEP => "iterate_step"
+        rt.B_RANGE_BY => "by", rt.B_SCALARS => "scalars", rt.B_STR_LENGTH => "str_length", rt.B_STR_FIND => "str_find", rt.B_STR_SLICE => "str_slice", rt.B_STR_SPLIT => "str_split", rt.B_STR_JOIN => "str_join", rt.B_FLOAT_FROM => "float_from", rt.B_FLOAT_FLOOR => "float_floor", rt.B_FLOAT_SQRT => "float_sqrt", rt.B_ITER_START => "iterate_start", rt.B_ITER_STEP => "iterate_step"
         rt.B_REV_START => "reverse_start", rt.B_REV_STEP => "reverse_step", rt.B_BOUNDARY => "boundary", rt.B_EFFECT_PERFORM => "effect_perform"
-        rt.B_PERFORM => "perform", rt.B_BRACKET => "bracket", rt.B_CAUSED_BY => "caused_by", rt.B_TASK_SCOPE => "scope", rt.B_TASK_FORK => "fork"
+        rt.B_PERFORM => "perform", rt.B_BRACKET => "bracket", rt.B_CAUSED_BY => "caused_by", rt.B_TASK_SCOPE => "scope", rt.B_TASK_FORK => "fork", rt.B_DATA_SCOPE => "data_scope", rt.B_DATA_FORK => "data_fork"
         rt.B_ACTOR => "actor", rt.B_TASK_DELEGATE => "delegate", rt.B_SECONDS => "seconds", _ => ""
     }
     if b & 63 != rt.B_FIXED { return "$$b.$name" }

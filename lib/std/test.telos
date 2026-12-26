@@ -31,9 +31,13 @@ pub effect Assert =
 pub effect Snapshot =
     | Compare(name: String, text: String) -> ()
 
+// A case. `test` makes one.
 pub type Test = { name: String, skip: Bool, body: fn() -> () requires { Assert, Snapshot } }
+
+// Cases that belong together. `suite` makes one.
 pub type Suite = { name: String, tests: List<Test> }
 
+// How a case ended.
 pub type Status = Passed | Failed | Skipped
 
 // The result of one case: its suite, its name, how it ended, how many assertions

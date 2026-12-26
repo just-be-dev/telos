@@ -508,6 +508,7 @@ const OPERATIONS = [
   "graph_drop",
   "compile",
   "entrypoints",
+  "declarations",
   "draw",
   "stats",
 ] as const;
@@ -522,6 +523,7 @@ const ADDED_OPERATIONS: ReadonlySet<Operation> = new Set([
   "load_artifact",
   "compile",
   "entrypoints",
+  "declarations",
   "draw",
 ]);
 
@@ -753,7 +755,7 @@ export class TelosWasm implements Engine {
         "host",
         op === "draw"
           ? "This telos-wasm module draws no errors; use the one that compiles to JavaScript (mise run build:wasm:compiler)"
-          : op === "compile" || op === "entrypoints"
+          : op === "compile" || op === "entrypoints" || op === "declarations"
             ? "This telos-wasm module runs programs and doesn't write them as JavaScript; use the one that does (mise run build:wasm:compiler) or `telos compile --js`"
             : RUN_OPERATIONS.has(op) && this.compilerOnly
               ? `This telos-wasm module only compiles: it has no ${op} operation; run what Program#compile gives, or use the full module (mise run build:wasm)`
@@ -1030,7 +1032,7 @@ export interface CompileOptions {
 
 /** A program in a module for each entry, as `Program#entrypoints` gives it. */
 export interface Entrypoints {
-  /** What more than one of them uses. Save it as `shared.js` beside the others, which import it by that name. */
+  /** What more than one of them uses. Save it as `shared.telos.js` beside the others, which import it by that name. */
   readonly shared: string;
   /** The rest of each entry, by its name. Importing it adds the entry to the program of `shared`. */
   readonly modules: Readonly<Record<string, string>>;
@@ -1117,6 +1119,17 @@ export class Program {
       program: this.#handle,
       ...options,
     }).module;
+  }
+
+  /**
+   * The TypeScript types of the module that `compile` gives for the same `entries`: the text of `app.telos.d.ts` beside
+   * `app.telos.js` (docs/compiled-js.md#types). A program from an artifact has none.
+   */
+  declarations({ entries }: Pick<CompileOptions, "entries"> = {}): string {
+    return this.#telos.request<{ types: string }>("declarations", {
+      program: this.#handle,
+      ...(entries === undefined ? {} : { entries }),
+    }).types;
   }
 
   /**

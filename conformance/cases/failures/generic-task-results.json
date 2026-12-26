@@ -1,0 +1,295 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A task's callback of an abstract type gives data",
+  "source": "generic-task-results.telos",
+  "tier": "normative",
+  "spec": ["§8.3.3", "§9.1"],
+  "note": "What a callback gives is a failure only where its type is a result in the definition that is checked. A caller that makes the parameter a result doesn't change that.",
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
+  "runs": [
+    {
+      "name": "a scope keeps an Err as data: the callback calls it",
+      "mode": "call",
+      "entry": "in_scope",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "err": {
+              "error": {
+                "name": "Late",
+                "fields": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "and an Ok: the callback calls it",
+      "mode": "call",
+      "entry": "in_scope",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "ok": {
+              "int": "1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a scope keeps an Err as data: the callback is it",
+      "mode": "call",
+      "entry": "in_scope_directly",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "err": {
+              "error": {
+                "name": "Late",
+                "fields": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "and an Ok: the callback is it",
+      "mode": "call",
+      "entry": "in_scope_directly",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "ok": {
+              "int": "1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a scope keeps an Err as data: its type is inferred",
+      "mode": "call",
+      "entry": "in_scope_inferred",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "err": {
+              "error": {
+                "name": "Late",
+                "fields": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "and an Ok: its type is inferred",
+      "mode": "call",
+      "entry": "in_scope_inferred",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "ok": {
+              "int": "1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a child that gives an Err as data hasn't failed",
+      "mode": "call",
+      "entry": "in_child",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "int": "1"
+          }
+        }
+      }
+    },
+    {
+      "name": "whoever joins it gets that Err",
+      "mode": "call",
+      "entry": "in_joined_child",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "err": {
+              "error": {
+                "name": "Late",
+                "fields": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the scope's own failure is one",
+      "mode": "call",
+      "entry": "after_a_failure",
+      "args": [
+        {
+          "int": "0"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Late",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "without it the Err is data",
+      "mode": "call",
+      "entry": "after_a_failure",
+      "args": [
+        {
+          "int": "1"
+        },
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "err": {
+              "error": {
+                "name": "Late",
+                "fields": []
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a child whose type is a result fails the scope",
+      "mode": "call",
+      "entry": "with_a_failed_child",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Late",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "so does a callback whose type is one",
+      "mode": "call",
+      "entry": "written_out",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Late",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a match that covers the type covers the value",
+      "mode": "call",
+      "entry": "covered",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "0"
+        }
+      }
+    },
+    {
+      "name": "also for an Ok",
+      "mode": "call",
+      "entry": "covered",
+      "args": [
+        {
+          "int": "2"
+        }
+      ],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    }
+  ]
+}

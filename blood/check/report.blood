@@ -91,6 +91,8 @@ pub struct Elaboration {
     pub operators: Map<core.Span, str>
     /// Where a `mut` variable is read.
     pub cell_reads: Set<core.Span>
+    /// Each `scope` of `Task.scope` and `Fork` whose callback gives data, also when that is an `Err`.
+    pub data_tasks: Set<core.Span>
     /// The standard modules that these need and the program doesn't have.
     pub modules: Vec<str>
     /// The interfaces that a body asks a larger one for, by where it starts.
@@ -104,7 +106,7 @@ pub struct Projection {
     pub provider: str
 }
 
-pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), modules: [], projections: Map.new() } }
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), data_tasks: Set.new(), modules: [], projections: Map.new() } }
 
 /// `declaration: type`, sorted by name.
 @derive(Eq)
@@ -157,6 +159,8 @@ pub struct Signature {
     pub type_vars: Vec<str>
     /// The instances of generic effects in the requirement row, in row order.
     pub instances: Vec<Instance>
+    /// What the written header leaves out.
+    pub inferred: Inferred
 }
 
 pub struct CheckReport {

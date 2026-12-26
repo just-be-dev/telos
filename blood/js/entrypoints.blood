@@ -3,7 +3,7 @@
 namespace js
 
 pub struct Entrypoints {
-    /// The runtime, what more than one entry uses, and the program that hosts have: the text of `./shared.js`.
+    /// The runtime, what more than one entry uses, and the program that hosts have: the text of `./shared.telos.js`.
     pub shared: str
     /// For each entry its name, and the module that has the rest of it. Importing that adds the entry to the program.
     pub modules: Vec<(str, str)>
@@ -38,7 +38,7 @@ pub fn compile_entrypoints(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> E
             if there && !imports.contains(w) { imports.push(w.clone()) }
         }
         for w in imports { if !given.contains(w) { given.push(w.clone()) } }
-        modules.push((own.entries[e].name.name.clone(), "import { ${std.text.join(imports, ", ")} } from \"./shared.js\";\n$body"))
+        modules.push((own.entries[e].name.name.clone(), "import { ${std.text.join(imports, ", ")} } from \"./shared.telos.js\";\n$body"))
     }
 
     let shared: str = runtime

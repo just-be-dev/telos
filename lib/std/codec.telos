@@ -1,5 +1,6 @@
 import std/json {Json, Null, Integer, Real, Boolean, Text, Array, Object}
 
+// The JSON isn't what the type needs.
 pub error DecodeError(reason: String)
 
 // A finite description of a wire value. Truncated marks an unexpanded
@@ -18,15 +19,19 @@ pub type Schema =
     | SUnion(List<(String, Schema)>)
     | Truncated
 
+// How a `T` is written as JSON and read back. Every type made of data has one. `schema` describes the JSON down to
+// `depth` levels.
 pub effect Codec<T> =
     | encode(value: T) -> Json
     | decode(value: Json) -> Result<T, DecodeError>
     | schema(depth: Int) -> Schema
 
+// `value` as JSON.
 pub fn encode<T>(value: T) -> Json requires codec: Codec<T> {
     codec.encode(value)
 }
 
+// The value that `value` stands for. The type that is expected decides what it must look like.
 pub fn decode<T>(value: Json) -> Result<T, DecodeError> requires codec: Codec<T> {
     codec.decode(value)
 }

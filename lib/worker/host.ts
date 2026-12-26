@@ -1,6 +1,6 @@
 // A Telos program as a Cloudflare Worker ("telos-js/worker"): its entry `fetch` answers requests.
 //
-//   import * as app from "./app.js"; // buildWorker (telos-js/worker/build) wrote it
+//   import * as app from "./app.telos.js"; // buildWorker (telos-js/worker/build) wrote it
 //   import { worker } from "telos-js/worker";
 //
 //   export default worker(app, (env) => ({ Visits: { Count: () => ... } }));

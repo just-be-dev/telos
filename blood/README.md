@@ -19,6 +19,7 @@ isn't obvious, and names the tests.
 | `cli/exec.blood`, `literal.blood`, `grants.blood` | `telos run`: literals, grants, requests answered on standard input |
 | `cli/compile.blood`, `js/` | `telos compile`, to an artifact or to JavaScript |
 | `contract/`, `cli/inspect.blood` | `telos inspect` |
+| `doc/`, `cli/doc.blood` | `telos doc`. What is built in is described in `doc/builtins.blood`, and `check/header.blood` fills in what a signature leaves out |
 | `bind/`, `cli/bind.blood` | `telos bind` |
 | `bound/` | what its Blood bindings run on, and those of the fixtures (`../docs/telos-bind.md`) |
 | `columns/` | Telos functions over whole columns, for a host in Blood with many things (`../docs/columns.md`) |
@@ -37,7 +38,7 @@ Some commands and what checks them:
 |---|---|---|
 | `telos check --watch FILE...`, `telos run --watch FILE` | checks a file, or runs it, again when it or a module it imports is saved (`watch/`, `cli/watch.blood`, `cli/exec_watch.blood`) | `tools/test_watch.py` |
 | `telos compile --standalone FILE` | writes a program as one executable file (`cli/bundle.blood`, `cli/standalone.blood`; `differences/compile.md`) | `tools/check_standalone.py` |
-| `telos compile --js FILE` | writes a program as a JavaScript module (`js/`, `../docs/compiled-js.md`) | `js/js_tests.blood`, `tools/check_js.py`, `tools/check_size.py` |
+| `telos compile --js FILE` | writes a program as a JavaScript module with its TypeScript types (`js/`, `../docs/compiled-js.md`) | `js/js_tests.blood`, `tools/check_js.py`, `tools/check_js_types.py`, `tools/check_size.py` |
 | `telos inspect --host NAME=EFFECT,... FILE` | says which hosts can run each entry (`cli/hosts.blood`; `differences/inspect.md`) | `cli/hosts_tests.blood` |
 | the cache of verified programs | `check`, `run`, `compile` and `test` answer from it while nothing they read has changed (`cli/cache.blood`; `../docs/cli.md`) | `cli/cache_tests.blood`, `tools/test_cache.py` |
 | `telos test [PATH...]` | runs a project's test files, with expected errors and snapshots (`testing/`, `cli/test.blood`; `../lib/std/README.md`) | `testing/` tests |
@@ -46,6 +47,7 @@ Some commands and what checks them:
 | `telos debug FILE` | goes through a run, forward and back (`debug/`, `cli/debug.blood`, `runtime/debug.blood`; `../docs/debugging.md`) | `cli/debug_tests.blood` |
 | `telos debug --replay RECORDING [FILE]` | the same for a run that another host recorded (`debug/recording.blood`; `../docs/devtools.md`) | `cli/replay_tests.blood`, `../test/devtools.test.ts` |
 | `telos debug --dap` | the same for an editor, over the Debug Adapter Protocol (`dap/`, `cli/adapter.blood`) | `cli/adapter_tests.blood` |
+| `telos doc [FILE] [NAME...]` | prints what a module, a name or a file offers, with whole types and comments (`doc/`, `cli/doc.blood`; `../docs/cli.md`) | `cli/doc_tests.blood` |
 | `telos repl` | evaluates expressions and keeps definitions, in the terminal (`repl/`, `cli/repl.blood`) | `tools/test_repl.py` |
 
 What the tests prove about all this, and what they only search, is in [PROVEN.md](PROVEN.md).

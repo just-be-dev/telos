@@ -3,8 +3,8 @@
 //   await buildIslands("site", { out: "site/public/islands", base: "/islands/" });
 //
 // Every site/islands/NAME.telos is an island, and its `main` is what the browser calls. They're checked and compiled as
-// one program, so what two of them use is there once. The page gets NAME.HASH.js for each island on it, and one file with
-// what they share, and site/islands.js tells the server where they are (`pages`, telos-js/ui).
+// one program, so what two of them use is there once. The page gets NAME.HASH.telos.js for each island on it, and one file with
+// what they share, and site/islands.telos.js tells the server where they are (`pages`, telos-js/ui).
 
 import { execFileSync } from "node:child_process";
 import {
@@ -40,8 +40,8 @@ export interface IslandsOptions extends Pick<CompileOptions, "modules" | "compil
 
 const EXTENSION = ".telos";
 const NAME = /^[a-z][A-Za-z0-9_]*$/;
-/** What `bundle` calls a file. */
-const BUILT = /^\w+\.[a-z0-9]{8}\.js$/;
+/** What `bundle` calls a file, or called it when that was NAME.HASH.js. */
+const BUILT = /^\w+\.[a-z0-9]{8}(\.telos)?\.js$/;
 const host = (file: string): string => fileURLToPath(new URL(file, import.meta.url));
 
 /** The islands of the site in `folder`. */
@@ -100,16 +100,16 @@ const build = async (
   try {
     const program = join(work, "program");
     mkdirSync(program);
-    writeFileSync(join(program, "shared.js"), compiled.shared);
+    writeFileSync(join(program, "shared.telos.js"), compiled.shared);
     for (const { name, params } of compiled.contract.entries) {
       const [props] = params;
       if (props === undefined) throw new Error(`islands/${name}${EXTENSION} has no props`);
       const { functions, expression } = decoderFor(props.type, compiled.contract.types);
-      writeFileSync(join(program, `${name}.js`), compiled.modules[name] ?? "");
+      writeFileSync(join(program, `${name}.telos.js`), compiled.modules[name] ?? "");
       writeFileSync(
         join(work, `${name}.js`),
-        `import * as m from "./program/shared.js";\n` +
-          `import "./program/${name}.js";\n` +
+        `import * as m from "./program/shared.telos.js";\n` +
+          `import "./program/${name}.telos.js";\n` +
           `import { wake } from ${JSON.stringify(host("wake.ts"))};\n${functions}` +
           `export default (root, missed) => wake(m, "${name}", ${expression}, root, missed);\n`,
       );
@@ -117,11 +117,11 @@ const build = async (
     cpSync(host("islands.ts"), join(work, `${START}.ts`));
     const manifest = bundle(work, names, options);
     writeFileSync(
-      join(folder, "islands.js"),
+      join(folder, "islands.telos.js"),
       `// buildIslands (telos-js/ui/build) wrote this.\nexport const manifest = ${JSON.stringify(manifest, null, 2)};\n`,
     );
     writeFileSync(
-      join(folder, "islands.d.ts"),
+      join(folder, "islands.telos.d.ts"),
       `import type { Manifest } from "telos-js/ui";\nexport declare const manifest: Manifest;\n`,
     );
     return { manifest, sources };
@@ -157,7 +157,10 @@ const bundle = (
   const metafile = join(work, "meta.json");
   const entries = [`${START}.ts`, ...names.map((name) => `${name}.js`)];
   const flags = ["--target=browser", "--format=esm", "--minify", "--splitting"];
-  const naming = ["--entry-naming=[name].[hash].[ext]", "--chunk-naming=shared.[hash].[ext]"];
+  const naming = [
+    "--entry-naming=[name].[hash].telos.[ext]",
+    "--chunk-naming=shared.[hash].telos.[ext]",
+  ];
   execFileSync(
     "bun",
     ["build", ...entries, ...flags, ...naming, `--outdir=${outdir}`, `--metafile=${metafile}`],

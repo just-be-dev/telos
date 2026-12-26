@@ -618,7 +618,7 @@ An overflow is a program error, like an index out of range (§5.3.1). It adds no
 | `T.checked_from(x)` | `T?`: `None` when the value does not fit |
 | `T.wrapping_from(x)` | The value of `T` with the low bits of `x` |
 
-`Int.from` accepts every integer type and is the only one of the three that `Int` provides. `Int64.from(n)` is rejected for an `n: Int`, which may be too large. A literal argument of a conversion is an `Int`: write `let b: UInt8 = 5` rather than `UInt8.from(5)`. Conversions between integers and `Float` remain open (§13).
+`Int.from` accepts every integer type and is the only one of the three that `Int` provides. `Int64.from(n)` is rejected for an `n: Int`, which may be too large. A literal argument of a conversion is an `Int`: write `let b: UInt8 = 5` rather than `UInt8.from(5)`. §2.3.13 has those between `Int` and `Float`.
 
 ```telos
 fn port(n: Int) -> UInt16? {
@@ -783,6 +783,26 @@ fn fields(line: String) -> List<(String, String)> {
     found // fields("name=Ada; theme=dark") is [("name", "Ada"), ("theme", "dark")]
 }
 ```
+
+#### 2.3.13 Functions of `Float`
+
+**Proposed.** Three prelude functions go between `Int` and `Float` and take a square root:
+
+```telos nofmt (signatures only)
+Float.from(n: Int) -> Float
+Float.floor(x: Float) -> Int
+Float.sqrt(x: Float) -> Float
+```
+
+Each has one right answer, so every target gives the same one to the last bit (§2.4). A sine or a logarithm is different: the mathematical libraries of two targets may round one in two ways. So the prelude has none, and a library writes them in Telos, on the operators and on these three.
+
+**From.** `Float.from(n)` is the `Float` nearest to `n`, and of two that are as near, the one whose last bit is 0. An `n` too large for any `Float` is the `float-overflow` defect at the call. Integers up to 2^53 stay as they are. A fixed-width integer goes through `Int`: `Float.from(Int.from(b))`.
+
+**Floor.** `Float.floor(x)` is the largest integer that is not above `x`, so `Float.floor(-1.5)` is `-2`. It is exact for every `Float`, because an `Int` has no largest value.
+
+**Square root.** `Float.sqrt(x)` is the `Float` nearest to the square root of `x`. A negative `x` is the `negative-root` defect at the call, for a `Float` is always a number.
+
+The functions are available while no binding or declaration named `Float` hides the prelude name, and each is an ordinary function value.
 
 ### 2.4 Deterministic execution
 

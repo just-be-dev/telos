@@ -535,6 +535,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.labels = c.labels.clone()
     elaboration.operators = std.mem.replace(mut c.operators, Map.new())
     elaboration.cell_reads = std.mem.replace(mut c.cell_reads, Set.new())
+    elaboration.data_tasks = std.mem.replace(mut c.data_tasks, Set.new())
     elaboration.projections = move projections
     elaboration.modules = std.mem.replace(mut c.wanted_modules, [])
     CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }

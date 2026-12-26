@@ -143,6 +143,7 @@ fn close_unit(mut m: Machine, mut c: Compiler, params: u64, captured: u64) {
     let u = c.units[i].unit
     m.units[2 * u] = (base << 32) | (if c.units[i].max == 0 { 1 } else { c.units[i].max })
     m.units[2 * u + 1] = (params << 32) | captured
+    m.unit_ends[u] = m.bc.len().to_u32()
     c.units.truncate(i)
 }
 

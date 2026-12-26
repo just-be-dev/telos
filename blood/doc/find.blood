@@ -1,0 +1,103 @@
+/// Finding a declaration by what a reader knows of it: its name, or words about it.
+namespace doc
+
+/// Entry `entry` of page `page`.
+@derive(Copy, Eq)
+pub struct Hit {
+    pub page: u64
+    pub entry: u64
+}
+
+/// What programs call the page: `list` for `std/list`.
+pub fn Page.short(p: Page) -> str { if p.home == Home.Module { modules.short_name(p.id) } else { p.id.clone() } }
+
+fn same(a: str, b: str, exact: bool) -> bool { if exact { a == b } else { std.text.eq_ignore_ascii_case(a, b) } }
+
+/// Whether `asked` is this page.
+pub fn Page.is_named(p: Page, asked: str, exact: bool) -> bool { same(p.id, asked, exact) || same(p.short(), asked, exact) }
+
+/// `name` without what stands before its last dot: `length` for `List.length`.
+fn last_piece(name: str) -> str { name[(if (try name.rfind(".")) is .Ok(at) { at + 1 } else { 0 })..].clone() }
+
+/// The names of `e` in `p`: its own, and with the page before it.
+fn names(p: Page, e: Entry) -> Vec<str> {
+    if p.home == Home.Builtin { return [e.name.clone(), last_piece(e.name)] }
+    [e.name.clone(), "${p.id}.${e.name}", "${p.short()}.${e.name}"]
+}
+
+/// The entries called `asked`: `map`, `list.map`, `std/list.map`, `List.map` or `Wait.Sleep`. Without one, those with an
+/// operation or a case of that name. `private`: also what the pages don't export.
+pub fn called(pages: Vec<Page>, asked: str, private: bool, exact: bool) -> Vec<Hit> {
+    for inside in [false, true] {
+        let out: Vec<Hit> = []
+        for i in 0..pages.len() {
+            let p = pages[i]
+            for j in 0..p.entries.len() {
+                let e = p.entries[j]
+                if !e.public && !private { continue }
+                let own = names(p, e)
+                let found = if inside { e.members.any({ m => same(m, asked, exact) || own.any({ n => same("$n.$m", asked, exact) }) }) } else { own.any({ n => same(n, asked, exact) }) }
+                if found { out.push(Hit { page: i, entry: j }) }
+            }
+        }
+        if !out.is_empty() { return out }
+    }
+    []
+}
+
+/// The entries that have every word of `words` in their name, header or comment. Those with one in the name come first.
+pub fn about_words(pages: Vec<Page>, words: str) -> Vec<Hit> {
+    let wanted = [lowercase(w) for w in std.text.split_whitespace(words)]
+    let first: Vec<Hit> = []
+    let rest: Vec<Hit> = []
+    for i in 0..pages.len() {
+        let p = pages[i]
+        for j in 0..p.entries.len() {
+            let e = p.entries[j]
+            if !e.public { continue }
+            let name = lowercase("${p.id}.${e.name}")
+            let all = lowercase("$name ${e.header} ${std.text.join(e.comment, " ")}")
+            if !wanted.all({ w => all.contains(w) }) { continue }
+            if wanted.any({ w => name.contains(w) }) { first.push(Hit { page: i, entry: j }) } else { rest.push(Hit { page: i, entry: j }) }
+        }
+    }
+    first.append_move(move rest)
+    first
+}
+
+/// The types, effects and errors that the header of `h` names, from its own page and those that it imports.
+pub fn beside(pages: Vec<Page>, h: Hit) -> Vec<Hit> {
+    let p = pages[h.page]
+    let out: Vec<Hit> = []
+    for word in mentioned(p.entries[h.entry].header) {
+        for i in 0..pages.len() {
+            if i != h.page && !p.imports.contains(pages[i].id) { continue }
+            for j in 0..pages[i].entries.len() {
+                let e = pages[i].entries[j]
+                let it = Hit { page: i, entry: j }
+                if e.name == word && it != h && !e.header.starts_with("fn ") && !out.contains(it) { out.push(it) }
+            }
+        }
+    }
+    out
+}
+
+/// Names like `asked`, for a reader who misspelled one.
+pub fn like(pages: Vec<Page>, asked: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for p in pages {
+        all.push(p.short())
+        for e in p.entries {
+            if !e.public { continue }
+            for n in [last_piece(e.name)] { if !all.contains(n) { all.push(n.clone()) } }
+            for m in e.members { if !all.contains(m) { all.push(m.clone()) } }
+        }
+    }
+    core.close_names(last_piece(asked), all)
+}
+
+/// `text` with the capital letters of ASCII in lower case.
+fn lowercase(text: str) -> str {
+    let bytes = [(if b >= 'A' && b <= 'Z' { b + 32 } else { b }) for b in std.bytes.of_str(text)]
+    std.text.from_utf8_lossy(bytes)
+}

@@ -104,13 +104,13 @@ describe("the module that compiles to JavaScript", () => {
     // Only `sorted` needs the library.
     assert.include(modules["sorted"], "function sort");
     assert.notInclude(shared, "function sort");
-    writeFileSync(join(folder, "shared.js"), shared);
+    writeFileSync(join(folder, "shared.telos.js"), shared);
     for (const [name, text] of Object.entries(modules))
-      writeFileSync(join(folder, `${name}.js`), text);
+      writeFileSync(join(folder, `${name}.telos.js`), text);
     writeFileSync(join(folder, "package.json"), `{ "type": "module" }`);
 
     const from = (name: string) =>
-      import(/* @vite-ignore */ pathToFileURL(join(folder, `${name}.js`)).href);
+      import(/* @vite-ignore */ pathToFileURL(join(folder, `${name}.telos.js`)).href);
     const whole = compiled(await from("shared"));
     assert.throws(() => whole.call("half", 5n), /half/);
     await from("half");

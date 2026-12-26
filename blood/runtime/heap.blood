@@ -218,7 +218,8 @@ fn mark_vec(mut v: Vec<u8>, n: u64) {
     let nbig = m.bigs.len()
     mark_vec(mut m.str_mark, nstr)
     mark_vec(mut m.big_mark, nbig)
-    m.val = move_word(mut m, m.val)
+    // While a unit runs, what the last call gave is in a register, or nobody needs it.
+    m.val = if m.mode == M_RUN { UNIT } else { move_word(mut m, m.val) }
     m.k = move_word(mut m, m.k)
     m.ctx = move_word(mut m, m.ctx)
     m.prompt = move_word(mut m, m.prompt)

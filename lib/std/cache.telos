@@ -4,6 +4,7 @@ import std/codec {Codec, encode}
 import std/json {Json, Object}
 import std/remote {described}
 
+// What keeps the answers, by the name and the arguments of the request. `seconds` is how long one may be used.
 pub effect Cache =
     | Lookup(operation: String, arguments: Json) -> Json?
     | Store(operation: String, arguments: Json, answer: Json, seconds: Int) -> ()

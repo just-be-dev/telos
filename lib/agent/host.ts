@@ -33,10 +33,19 @@ export type ModelMessage =
       readonly role: "assistant";
       readonly text: string;
       readonly calls: ReadonlyArray<ModelCall>;
+      /** What `generate` gave as `raw`. Send this if it's there, unchanged. */
+      readonly raw?: unknown;
     }
   /** The answer to a call, or why it was refused. */
   | { readonly role: "tool"; readonly id: string; readonly answer: unknown }
-  | { readonly role: "tool"; readonly id: string; readonly refused: string };
+  | { readonly role: "tool"; readonly id: string; readonly refused: string }
+  /** What changed since the first request: instructions to add, tools that are new or different, tools that are gone. */
+  | {
+      readonly role: "system";
+      readonly told: ReadonlyArray<string>;
+      readonly tools: ReadonlyArray<ModelTool>;
+      readonly gone: ReadonlyArray<string>;
+    };
 
 export interface ModelTool {
   readonly name: string;
@@ -47,6 +56,10 @@ export interface ModelTool {
 
 export type JsonSchema = Readonly<Record<string, unknown>>;
 
+/**
+ * From one request to the next only `messages` grows. Claude checks that before it takes its thinking
+ * back, and a cache needs it too. After a summary everything starts over.
+ */
 export interface ModelRequest {
   readonly instructions: string;
   readonly messages: ReadonlyArray<ModelMessage>;
@@ -57,20 +70,54 @@ export interface ModelRequest {
 export interface ModelReply {
   readonly text?: string;
   readonly calls?: ReadonlyArray<ModelCall>;
+  /** For people to read. */
+  readonly thinking?: string;
+  /** Any JSON value: the reply as the provider gave it. It comes back with every later request. */
+  readonly raw?: unknown;
+  readonly usage?: ModelUsage;
 }
+
+/** Tokens, and what they cost. `input` leaves out what was read from a cache or written to one. */
+export interface ModelUsage {
+  readonly input?: number;
+  readonly output?: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
+  readonly dollars?: number;
+}
+
+/** One time that an operation is sent. `Conversation` gives it to each handler, after the arguments. */
+export interface Sent {
+  /** The same one if it's sent again after a crash. */
+  readonly id: string;
+  /** From 1. */
+  readonly attempt: number;
+  /** Aborted when the answer isn't wanted any more. */
+  readonly signal: AbortSignal;
+  /** Shows a piece of the answer while it's being made. */
+  readonly write: (piece: string) => void;
+}
+
+/** For a program that runs without a `Conversation`. */
+const ALONE: Sent = {
+  id: "",
+  attempt: 1,
+  signal: new AbortController().signal,
+  write: () => undefined,
+};
 
 /**
  * Answers `Model` with `generate`. If it throws, or its reply isn't a `ModelReply`, the program
  * gets a `ModelFailed` with the reason.
  */
 export const modelHost = (
-  generate: (request: ModelRequest) => Promise<ModelReply> | ModelReply,
+  generate: (request: ModelRequest, sent: Sent) => Promise<ModelReply> | ModelReply,
 ): HostFunctions => ({
   [MODEL]: {
-    Generate: async (prompt: Value): Promise<Variant> => {
+    Generate: async (prompt: Value, sent?: unknown): Promise<Variant> => {
       const request = readPrompt(prompt);
       try {
-        return ok(writeReply(await generate(request), prompt));
+        return ok(writeReply(await generate(request, isSent(sent) ? sent : ALONE), prompt));
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return err(errorValue("ModelFailed@agent", reason));
@@ -78,6 +125,9 @@ export const modelHost = (
     },
   },
 });
+
+const isSent = (value: unknown): value is Sent =>
+  typeof value === "object" && value !== null && "signal" in value;
 
 // --- from Telos -------------------------------------------------------------------------
 
@@ -99,11 +149,13 @@ const json = (value: Value): unknown => JSON.parse(printJson(value));
 const readPrompt = (prompt: Value): ModelRequest => ({
   instructions: text(field(prompt, "instructions")),
   messages: items(field(prompt, "messages")).map(readMessage),
-  tools: items(field(prompt, "tools")).map((tool) => ({
-    name: text(field(tool, "name")),
-    arguments: jsonSchema(field(tool, "arguments")),
-    answer: jsonSchema(field(tool, "answer")),
-  })),
+  tools: items(field(prompt, "tools")).map(readTool),
+});
+
+const readTool = (tool: Value): ModelTool => ({
+  name: text(field(tool, "name")),
+  arguments: jsonSchema(field(tool, "arguments")),
+  answer: jsonSchema(field(tool, "answer")),
 });
 
 const readMessage = (message: Value): ModelMessage => {
@@ -115,7 +167,17 @@ const readMessage = (message: Value): ModelMessage => {
       tool: text(field(call, "tool")),
       arguments: json(field(call, "arguments")),
     }));
-    return { role: "assistant", text: text(field(fields[0], "text")), calls };
+    const raw = text(field(fields[0], "raw"));
+    const said = { role: "assistant", text: text(field(fields[0], "text")), calls } as const;
+    return raw === "" ? said : { ...said, raw: JSON.parse(raw) };
+  }
+  if (tag === "Told") {
+    return {
+      role: "system",
+      told: items(field(fields[0], "told")).map(text),
+      tools: items(field(fields[0], "tools")).map(readTool),
+      gone: items(field(fields[0], "gone")).map(text),
+    };
   }
   const answer = variant(fields[1]);
   const id = text(fields[0]);
@@ -175,12 +237,18 @@ export function jsonSchema(schema: Value): JsonSchema {
 // --- to Telos ---------------------------------------------------------------------------
 
 const writeReply = (reply: ModelReply, prompt: Value): RecordValue => {
-  const { text: said = "", calls = [] } = reply;
-  if (typeof said !== "string" || !Array.isArray(calls)) {
+  const { text: said = "", calls = [], thinking = "", raw, usage = {} } = reply;
+  if (typeof said !== "string" || typeof thinking !== "string" || !Array.isArray(calls)) {
     throw new TypeError("The model's reply needs a text or a list of calls");
   }
+  const later = items(field(prompt, "messages"))
+    .map(variant)
+    .flatMap(({ tag, fields }) => (tag === "Told" ? items(field(fields[0], "tools")) : []));
   const schemas = new Map(
-    items(field(prompt, "tools")).map((t) => [field(t, "name"), field(t, "arguments")]),
+    [...items(field(prompt, "tools")), ...later].map((t) => [
+      field(t, "name"),
+      field(t, "arguments"),
+    ]),
   );
   return new RecordValue({
     text: said,
@@ -193,6 +261,15 @@ const writeReply = (reply: ModelReply, prompt: Value): RecordValue => {
         tool,
         arguments: fit(parseJson(JSON.stringify(args)), schemas.get(tool)),
       });
+    }),
+    thinking,
+    raw: raw === undefined ? "" : JSON.stringify(raw),
+    usage: new RecordValue({
+      input: BigInt(usage.input ?? 0),
+      output: BigInt(usage.output ?? 0),
+      cache_read: BigInt(usage.cacheRead ?? 0),
+      cache_write: BigInt(usage.cacheWrite ?? 0),
+      dollars: usage.dollars ?? 0,
     }),
   });
 };

@@ -107,13 +107,13 @@ describe("the islands of a site", () => {
 
   it("are a file each, and one that they share", () => {
     expect(readdirSync(out).map((file) => file.replace(/\.\w{8}\./, "."))).toEqual([
-      "_start.js",
-      "one.js",
-      "shared.js",
-      "two.js",
+      "_start.telos.js",
+      "one.telos.js",
+      "shared.telos.js",
+      "two.telos.js",
     ]);
     const { start, islands } = manifest;
-    expect(start).toMatch(/^\/code\/_start\.\w{8}\.js$/);
+    expect(start).toMatch(/^\/code\/_start\.\w{8}\.telos\.js$/);
     expect(Object.keys(islands)).toEqual(["one", "two"]);
     const [one, two] = [text(islands["one"]?.src ?? ""), text(islands["two"]?.src ?? "")];
     expect(one).toContain("only the first");
@@ -123,7 +123,7 @@ describe("the islands of a site", () => {
     expect(shared).toEqual(islands["two"]?.needs);
     expect(shared).toHaveLength(1);
     expect(text(shared[0] ?? "")).not.toMatch(/only the (first|second)/);
-    expect(readFileSync(join(folder, "islands.js"), "utf8")).toContain(JSON.stringify(start));
+    expect(readFileSync(join(folder, "islands.telos.js"), "utf8")).toContain(JSON.stringify(start));
   });
 
   it("are in the page as the server draws them, with what they're started with", async () => {
@@ -168,6 +168,8 @@ describe("the islands of a site", () => {
   it("replace those of the last build, and nothing else in the folder", async () => {
     writeFileSync(join(out, "mine.js"), "");
     const before = readdirSync(out);
+    // What builds wrote before their files were .telos.js.
+    writeFileSync(join(out, "one.0a1b2c3d.js"), "");
     writeFileSync(join(folder, "words.telos"), WORDS.replace("the first", "the 1st"));
     await buildIslands(folder, { out, base: "/code/" });
     const after = readdirSync(out);

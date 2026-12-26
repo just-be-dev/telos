@@ -30,9 +30,9 @@ pub const F_BRACKET: u64 = 73   // [release, resource, wrap]
 pub const F_RELEASE: u64 = 74   // [wrap, next...]
 pub const F_UNWOUND: u64 = 75   // [next...]
 // tasks.blood, actors.blood, wait.blood
-pub const F_TASK_SCOPE: u64 = 76 // [scope, closing, next...]
+pub const F_TASK_SCOPE: u64 = 76 // [scope, closing, next...]; until it closes, whether the callback gives data is in place of `a`
 /// The bottom of a forked task's stack: its callback's value is its exit.
-pub const F_TASK_BASE: u64 = 77 // []
+pub const F_TASK_BASE: u64 = 77 // [whether the callback gives data]
 pub const F_TASK_START: u64 = 78 // [f]
 pub const F_ACTOR: u64 = 79     // [scope, owner, service, phase, four words]
 pub const F_ACTOR_START: u64 = 80 // [config, service]
@@ -120,6 +120,8 @@ pub struct Machine {
     pub units: Vec<u64>
     /// The function record of each unit, or 0.
     pub unit_fun: Vec<u32>
+    /// The instruction after each unit's last.
+    pub unit_ends: Vec<u32>
     pub regions: Vec<Region>
     /// In the order of their code.
     pub bodies: Vec<GivenBody>
@@ -190,7 +192,7 @@ pub fn Machine.new() -> Machine {
         heap: Vec.filled(65536, 0), hp: 1, gc_at: 131072
         mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
         t_kind: 0, t_val: 0, t_id: 0, t_to: 0, fuel: 0, grant: 0, tokens: 0, loans: 0
-        code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], regions: [], bodies: [], labels: [], requests: []
+        code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], unit_ends: [], regions: [], bodies: [], labels: [], requests: []
         consts: [], globals: [], ctors: [], ctor_info: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0
         args: [], work: [], rec: []

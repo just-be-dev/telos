@@ -20,6 +20,7 @@ telos check [--types] [--allow-incomplete] [--watch] FILE...
 telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
 telos compile [--standalone | --js [--metered]] [--out PATH] FILE
 telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
+telos doc [FILE] [NAME... | -k TEXT]
 telos fmt [--check | --write] FILE...
 telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
            [--force | --check] FILE
@@ -110,8 +111,10 @@ program that would not run is not compiled and gets the same status as `run`
 [docs/artifacts.md](artifacts.md). `--standalone` writes one executable file that runs
 the `main` of `FILE` with its command line instead; `main` takes a `List<String>`,
 returns the `Output` of `std/cli` and requires no effect. `--js` writes the program as a JavaScript
-module, which runs without Telos or WebAssembly, and takes an artifact too
-([docs/compiled-js.md](compiled-js.md)).
+module, which runs without Telos or WebAssembly: `app.telos.js` for `app.telos`, with its TypeScript types beside it in
+`app.telos.d.ts`. It takes an artifact too, but that has no types ([docs/compiled-js.md](compiled-js.md)).
+
+**`doc`** prints what there is and how to use it ([below](#looking-things-up)).
 
 **`inspect`** prints the program's host contract as JSON
 ([docs/host-contract.md](host-contract.md)); **`bind`** writes host bindings
@@ -174,6 +177,44 @@ effect: that has the type arguments the entry needs the effect with (`Store<Int>
 of them if it needs several, because a request doesn't say which. No value is a function. A value prints as the literal that reads back to it: Floats
 are written without an exponent (`100000000000000000000000.0`) and strings
 escape `\{`; a constructor is qualified only when its name alone is ambiguous.
+
+## Looking things up
+
+`telos doc` answers what the standard library, the language or a file of yours offers, without a look at the source. It prints
+Telos without the bodies: each declaration with its whole type and the comment above it.
+
+```text
+$ telos doc cache.Cached
+import std/cache {Cached}
+
+// Answers each request to F with the kept answer. Without one it asks the outer implementation
+// of F and keeps what it says for `seconds`. An `Err` is passed on and not kept.
+impl Cached<F>(seconds: Int) for F requires { Cache, F }
+
+// What keeps the answers, by the name and the arguments of the request. `seconds` is how long one may be used.
+effect Cache =
+    | Lookup(operation: String, arguments: Json) -> Json?
+    | Store(operation: String, arguments: Json, answer: Json, seconds: Int) -> ()
+```
+
+| Command                    | Prints                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `telos doc`                | what is built in, and every standard module with a line about it                               |
+| `telos doc std/list`       | a whole module. `list` alone will do                                                           |
+| `telos doc list.sort_by`   | one function, type, effect or implementation, then the types, effects and errors that it names |
+| `telos doc map`            | everything called `map`, by module                                                             |
+| `telos doc List.length`    | something built in. `List`, `Task` or `Wait` alone is all of it                                |
+| `telos doc Wait.Sleep`     | the effect with that operation, or the type with that case                                     |
+| `telos doc -k "sort list"` | a line for whatever has all of these words in its name, type or comment                        |
+| `telos doc app.telos`      | what a file exports, or all of it when it exports nothing                                      |
+| `telos doc app.telos NAME` | one thing in the file, private or not, or in a module that it imports                          |
+
+What an author left out of a signature is there as the checker has it: types, results and what a call `requires`. `E` then
+stands for the errors of an argument and `R` for what a callback requires. A signature that is written in full stays as it is.
+An alias stays the name that it is.
+
+The comment of a declaration is the `//` lines right above it. The one that a file starts with is about the module, if an empty
+line or an import follows. A name that isn't there gives status 1 and the names closest to it.
 
 ## Errors
 
@@ -331,19 +372,19 @@ turns this off ([blood/jit](../blood/jit/README.md)).
 
 ## Exit statuses
 
-| Status | Meaning                                                                                                                                                                                                                                                     |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0      | every file verified (`check`), a value returned (`run`), or formatting succeeded (`fmt`)                                                                                                                                                                    |
-| 1      | a file was rejected (syntax or type error) or could not be read, or is a damaged artifact or one of another format version; `bind --check`: stale bindings; `fmt --check`: needs formatting; `inspect --host`: an entry fits no host; `test`: a case failed |
-| 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses)                                                                                                                         |
-| 3      | `run`, `repl`: the entry returned `Err(...)` (printed on stdout)                                                                                                                                                                                            |
-| 4      | `run`, `repl`: a defect ended the run (§8), e.g. `error[frame-limit]`                                                                                                                                                                                       |
-| 5      | `run`: standard input ended while a host request was pending; the execution was cancelled                                                                                                                                                                   |
-| 64     | usage: unknown command or flag, a malformed `ARG`, no such entry, arguments that do not fit, a capability not granted or not declared (`error[host-call]`)                                                                                                  |
-| 69     | not supported yet: a construct the runtime does not implement; `bind`: an entry or type the target cannot bind                                                                                                                                              |
-| 70     | internal: the runtime refused a program the checker admitted                                                                                                                                                                                                |
-| 73     | `bind`: files in the way in `DIR`; nothing was written                                                                                                                                                                                                      |
-| 74     | output could not be written (`compile`: the artifact)                                                                                                                                                                                                       |
+| Status | Meaning                                                                                                                                                                                                                                                                          |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0      | every file verified (`check`), a value returned (`run`), or formatting succeeded (`fmt`)                                                                                                                                                                                         |
+| 1      | a file was rejected (syntax or type error) or could not be read, or is a damaged artifact or one of another format version; `bind --check`: stale bindings; `fmt --check`: needs formatting; `inspect --host`: an entry fits no host; `test`: a case failed; `doc`: no such name |
+| 2      | nothing rejected, but some part was not established: `check` without `--allow-incomplete`, and `run` always (it never runs guesses)                                                                                                                                              |
+| 3      | `run`, `repl`: the entry returned `Err(...)` (printed on stdout)                                                                                                                                                                                                                 |
+| 4      | `run`, `repl`: a defect ended the run (§8), e.g. `error[frame-limit]`                                                                                                                                                                                                            |
+| 5      | `run`: standard input ended while a host request was pending; the execution was cancelled                                                                                                                                                                                        |
+| 64     | usage: unknown command or flag, a malformed `ARG`, no such entry, arguments that do not fit, a capability not granted or not declared (`error[host-call]`)                                                                                                                       |
+| 69     | not supported yet: a construct the runtime does not implement; `bind`: an entry or type the target cannot bind                                                                                                                                                                   |
+| 70     | internal: the runtime refused a program the checker admitted                                                                                                                                                                                                                     |
+| 73     | `bind`: files in the way in `DIR`; nothing was written                                                                                                                                                                                                                           |
+| 74     | output could not be written (`compile`: the artifact)                                                                                                                                                                                                                            |
 
 0, 1, 2 and 64 are those of `telos-check`.
 

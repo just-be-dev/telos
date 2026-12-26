@@ -6,6 +6,7 @@ usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
        telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
        telos compile [--standalone | --js [--metered]] [--out PATH] FILE
        telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
+       telos doc [FILE] [NAME... | -k TEXT]
        telos fmt [--check | --write] FILE...
        telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
                   [--force | --check] FILE
@@ -57,8 +58,15 @@ compile
        takes a List<String>, returns the Output of std/cli and requires no effect.
        --js writes a JavaScript module instead (docs/compiled-js.md): the program
        itself as functions, with the little of the runtime that they need. PATH is
-       then by default FILE with the extension .js, and FILE may be an artifact.
+       then by default FILE with the extension .telos.js, and FILE may be an artifact.
+       From source it also writes the module's TypeScript types beside it (.d.ts).
        With --metered it counts steps, so that a host can bound each one.
+doc    Print what there is and how to use it: every declaration with its type, what it
+       requires and the comment above it, as Telos without the bodies. A NAME is a
+       module (std/list), something in it (list.sort_by, or sort_by for every module
+       that has one) or built in (List.length, Wait). -k finds what has all words
+       of TEXT in its name, type or comment. With FILE they are about FILE and what
+       it imports. Without anything it lists the modules.
 inspect
        Load FILE through the checker, as run does, and print its host contract as
        JSON (format telos.host-contract version 1, docs/host-contract.md): the
@@ -116,7 +124,7 @@ exit status:
    1  a FILE was rejected or could not be read (or is a damaged artifact, or one
       of another format version); bind --check: stale bindings; fmt --check: needs
       formatting; inspect --host: an entry fits no host; test: a case failed;
-      workflow: no such run, or a request that is not waited on
+      workflow: no such run, or a request that is not waited on; doc: no such name
    2  some part could not be checked (check without --allow-incomplete, run)
    3  run, repl: the entry returned Err(...)
    4  run, repl: a defect ended the run
