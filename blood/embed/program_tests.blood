@@ -447,6 +447,109 @@ test "calls within a recursion group route by the callees keys" {
         """) == "(\"int\", \"str\", \"int\", \"str\")"
 }
 
+const VIEWS: str = """
+effect View<T> = Show(value: T) -> String
+impl Vi for View<Int> { Show(n) => "i{n}" }
+impl Vj for View<Int> { Show(n) => "j{n}" }
+impl Vs for View<String> { Show(n) => "s{n}" }
+impl Vb for View<Bool> { Show(n) => "b{n}" }
+"""
+
+test "a call within a recursion group chooses evidence by its own type arguments" {
+    // The two list the instances of their type parameters in different orders.
+    assert run("""
+        $VIEWS
+        fn a<A, B>(x: A, y: B, n: Int) -> String requires { View<A>, View<B> } {
+            let l = View.Show(x)
+            let r = View.Show(y)
+            n == 0 ? { "{l}{r}" } ?? {
+                let m = b(y, x, n - 1)
+                let k = b(true, 5, 0) given { Vb, Vj }
+                "{l}{r}[{m}|{k}]"
+            }
+        }
+        fn b<P, Q>(x: P, y: Q, n: Int) -> String requires { View<Q>, View<P> } {
+            let q = View.Show(y)
+            let m = a(x, x, 0)
+            let t = a(x, y, n)
+            "<{q}{m}{t}>"
+        }
+        fn main() { (a(1, "x", 1), a(1, 2, 1)) given { Vi, Vs } }
+        """) == "(\"i1sx[<i1sxsxsxi1>|<j5btruebtruebtruej5>]\", \"i1i2[<i1i2i2i2i1>|<j5btruebtruebtruej5>]\")"
+    // The type grows with each round, so the implementation is another one each time.
+    assert run("""
+        effect View<T> = Show(value: T) -> String
+        impl View<Int> { Show(n) => "i{n}" }
+        impl<T> View<(T, T)> requires View<T> {
+            Show((x, y)) => {
+                let l = View.Show(x)
+                let r = View.Show(y)
+                "({l}{r})"
+            }
+        }
+        fn even<M>(x: M, n: Int) -> String requires View<M> { n == 0 ? { View.Show(x) } ?? { odd((x, x), n - 1) } }
+        fn odd<M>(x: M, n: Int) -> String requires View<M> {
+            let s = View.Show(x)
+            let t = even((x, x), n)
+            "{s}{t}"
+        }
+        fn main() { even(1, 1) }
+        """) == "\"(i1i1)((i1i1)(i1i1))\""
+}
+
+test "a callback within a recursion group brings evidence for its own type" {
+    let group = """
+        $VIEWS
+        effect Log = Say(s: String) -> String
+        impl Same for Log { Say(s) => s }
+        fn a<M, R>(x: M, n: Int, f: fn(M) -> String requires { View<M>, ..R }) -> String requires { View<M>, ..R } {
+            n == 0 ? { f(x) } ?? {
+                b(x, n - 1, fn(y) requires { View<M>, ..R } {
+                    let s = f(y)
+                    let t = View.Show(y)
+                    "{s}{t}"
+                })
+            }
+        }
+        fn b<M, R>(x: M, n: Int, f: fn(M) -> String requires { View<M>, ..R }) -> String requires { View<M>, ..R } {
+            let s = f(x)
+            let t = a(x, n, f)
+            "{s}|{t}"
+        }
+        fn logged() {
+            a(1, 1, fn(x) {
+                let s = Log.Say("log")
+                let t = View.Show(x)
+                "{s}{t}"
+            }) given Vi
+        }
+        """
+    assert run("$group\nfn main() { logged() given Same }") == "\"logi1i1|logi1i1\""
+    rejected("$group\nfn main() requires {} { logged() }", "main needs Log")
+}
+
+test "what a generic function of a recursion group requires of its own type is written" {
+    let a = "$VIEWS\nfn a<M>(x: M, n: Int) -> String { n == 0 ? { \"\" } ?? { b([x], n - 1) } }\n"
+    let needed = "it needs View<M>, which depends on the type arguments of this use"
+    // The one layout that the members share would show `x` as another type.
+    rejected("${a}fn b<M>(x: M, n: Int) -> String {\n let s = View.Show(x)\n a(x, n) }\n", needed)
+    // Also when the use is no whole call.
+    rejected("${a}fn b<M>(x: M, n: Int) -> String {\n let s = View.Show(x)\n let f = a(_, n)\n f(x) }\n", needed)
+    // Evidence that the caller of `a` chooses would decide the type of `y`.
+    rejected("""
+        effect Get<K -> V> = Get(k: K) -> V
+        fn a<M>(x: M, n: Int) -> M {
+            let _ = b([x], n - 1)
+            x
+        }
+        fn b<M>(x: M, n: Int) -> M {
+            let y: M = Get.Get(1)
+            let _ = a(x, n)
+            y
+        }
+        """, "it needs Get<Int, M>")
+}
+
 test "a callback may need a subset of its parameters instances" {
     assert run("""
         $INSTANCES

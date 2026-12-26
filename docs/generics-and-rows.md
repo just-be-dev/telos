@@ -33,6 +33,31 @@ fn show<T>(value: T) -> String requires Display<T> {
 - Installation matches by effect name; the installer type is `Impl<A, E>`
   (§6.1.8), whatever the implementation's name.
 
+### Mutually recursive generic functions
+
+```telos
+fn pairs<T>(items: List<T>, out: List<(T, T)>) -> List<(T, T)> {
+    match items {
+        [] => out
+        [first, ..rest] => second(rest, first, out)
+    }
+}
+
+fn second<T>(items: List<T>, first: T, out: List<(T, T)>) -> List<(T, T)> {
+    match items {
+        [] => out
+        [next, ..rest] => pairs(rest, [..out, (first, next)])
+    }
+}
+```
+
+Functions that call each other are checked together. When one writes its type parameters and the types of all its
+parameters and its result, each call from another one chooses type arguments of its own.
+
+- Without those annotations, calls within the group share one type, and a function that calls itself always keeps its own type
+  arguments.
+- What such a function requires can be inferred, unless it depends on a type parameter: write `requires View<T>` then.
+
 ### Effect parameters (§5.6.7)
 
 A function can require the effect named by the request it receives.

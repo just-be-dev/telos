@@ -427,6 +427,11 @@ struct Checker {
     /// `inferred_exports` it shares.
     group_alias: Map<str, str>
     group_calls: Vec<GroupCall> = []
+    /// The declaration being checked, and the members of its group that others use with type arguments of their own.
+    checking: str = ""
+    group_written: Set<str>
+    /// The uses of those whose requirements are inferred.
+    group_uses: Vec<GroupUse> = []
     /// The callee of the call being checked is an operation selection.
     op_callee: bool = false
     /// The callee of the call being checked is a name.
@@ -462,7 +467,7 @@ fn Checker.new() -> Checker {
         widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
         kind_params: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
-        traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
+        traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), generic: Set.new()
         members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), open_sites: Set.new()
     }
