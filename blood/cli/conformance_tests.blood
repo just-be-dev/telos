@@ -68,7 +68,7 @@ test "a strict run fails when nothing is selected" {
 
 test "bad arguments and malformed corpora exit 2, and every malformed case is named" {
     provide { std.sys.MemFs } {
-        for line in ["--frobnicate", "--cases", "--feature", "--positive --negative", "--json", "--spec --extensions", "--both"] {
+        for line in ["--frobnicate", "--cases", "--feature", "--positive --negative", "--json", "--spec --extensions"] {
             let e = telos(line)
             assert e.status == UNUSABLE && e.out == "" && !e.err.is_empty()
         }
@@ -208,7 +208,7 @@ fn find(all: Vec<Judged>, id: str, subject: conformance.Subject) -> Option<confo
 
 test "spec mode changes only what it declares" {
     provide { std.sys.Host, rt.Code.None } {
-        let before = judged(conformance.run_all(conformance.load(conformance.default_dir(), [])?, conformance.Settings {}))
+        let before = judged(conformance.run_all_with(conformance.load(conformance.default_dir(), [])?, conformance.Settings {}))
         let c = conformance.SpecCorpus.open(conformance.default_dir(), conformance.default_spec_dir())?
         let after = judged(judge(c, conformance.Settings {}))
         let declared = c.overridden([(j.id.clone(), j.subject.clone()) for j in after])

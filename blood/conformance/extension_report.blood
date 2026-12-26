@@ -2,7 +2,6 @@
 /// conformance/src/cli.rs).
 namespace conformance
 
-/// The `format` of the JSON report.
 pub const REPORT_FORMAT: str = "telos-conformance-extensions-report/1"
 
 /// A run of a selection of the extension corpus.
@@ -103,7 +102,7 @@ pub fn ExtensionRun.json(r: ExtensionRun, policy: Policy) -> str fails { std.jso
     f.put("cases", cases)
     f.put("pending_programs", programs)
     f.put("host_checks", r.checks)
-    std.json.format_pretty(json_text(f.finish()))?
+    std.json.format_pretty(f.finish().encode())?
 }
 
 struct CaseState { id: str, feature: str, state: HostState }

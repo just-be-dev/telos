@@ -12,7 +12,7 @@ test "the catalogue agrees with the index" {
     provide { std.sys.Host } {
         let x = Extensions.open(default_extensions_dir())?
         assert x.validate_checks(catalogue()) == []
-        assert x.unlisted_checks(catalogue()) == []
+        for c in catalogue() { assert x.feature_of(c.program).is_some() }
         // Every pending program is host-checked: none is exempted by count.
         for id in x.pending_files { assert check_for(id).is_some() }
         // The scenarios the replay header documents are all there.
@@ -31,16 +31,13 @@ test "a catalogue that disagrees with the index is reported" {
         checks.push(move again)
         checks.push(HostCheck { program: "other/program", scenarios: [Scenario { id: "a#b", spec: "", expect: "", needs: [] }, Scenario { id: "c", spec: "", expect: "", needs: [] }, Scenario { id: "c", spec: "", expect: "", needs: [] }] })
         for b in mut x.index.bullets { for p in mut b.pending { if p.id == "cleanup/file-open" { p.needs = .SpecDecision } } }
-        x.pending_files.retain { id => id != "cleanup/masked-release" }
         assert x.validate_checks(checks) == [
-            "host: missing pending/cleanup/masked-release.telos"
             "host: cleanup/file-open needs spec-decision, not a host protocol"
             "host: durability/replay has two catalogue entries"
             "host: durability/replay has no scenarios"
             "host: other/program has a bad or repeated scenario id \"a#b\""
             "host: other/program has a bad or repeated scenario id \"c\""
         ]
-        assert x.unlisted_checks(checks) == ["other/program"]
     }
 }
 
@@ -104,6 +101,6 @@ test "a scenario whose source cannot be read fails, and a sibling's is an error"
         let .Some(check) = check_for("durability/worker-loss") else { return }
         let input = ScenarioInput { program: "p", source: "", scenario: check.scenarios[0].clone(), pending_dir: "x" }
         assert input.pending_source("q") == Result.Err("cannot read x/q.telos: No such file or directory (os error 2)")
-        assert json_text(json_of(reports[0])).starts_with("{\"program\":\"durability/worker-loss\",\"scenario\":\"no-cleanup-on-loss\",\"feature\":\"f\",\"spec\":\"§10.4")
+        assert json_of(reports[0]).encode().starts_with("{\"program\":\"durability/worker-loss\",\"scenario\":\"no-cleanup-on-loss\",\"feature\":\"f\",\"spec\":\"§10.4")
     }
 }

@@ -23,18 +23,3 @@ pub fn loc_of(source: core.Source, offset: u32) -> Loc {
 
 /// The fixture location where `span` starts.
 pub fn loc_of_span(source: core.Source, span: core.Span) -> Loc { loc_of(source, span.start) }
-
-/// The byte offset of `loc`, or `.None` when the line does not exist or the column is past the end
-/// of the line (the column just past the last character is allowed).
-pub fn offset_of(source: core.Source, loc: Loc) -> Option<u32> {
-    if loc.line == 0 || loc.col == 0 || loc.line > source.line_count() { return .None }
-    let line = loc.line.to_u64()
-    let at = source.line_starts[line - 1].to_u64()
-    let end = if line < source.line_starts.len() { source.line_starts[line].to_u64() - 1 } else { source.text.len() }
-    for _ in 1..loc.col {
-        if at == end { return .None }
-        at += 1
-        while at < end && source.text.byte(at) & 0xC0 == 0x80 { at += 1 }
-    }
-    .Some(at.to_u32())
-}

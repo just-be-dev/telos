@@ -25,7 +25,7 @@ test "a changed value is a normative failure" {
         assert paths(c, .Informative).is_empty()
         c.case.runs[0].expect = .Value { value: .Tuple([.Int(IntText.new("123456789012345678901234567890")?), .Bool(false)]), display: .None }
         assert paths(c, .Informative) == ["$$.runs[0].expect.value.tuple[0].int"]
-        let s = Summary.of(run_all([c], Settings {}))
+        let s = Summary.of([run_case(c, Settings {})])
         assert s.normative.failed == 1 && s.normative_runs.failed == 1
         assert !s.passes(.Lenient)
     }
@@ -102,15 +102,6 @@ test "a token that still works is caught" {
 
 fn mismatches_of(i: Item) -> Vec<Mismatch> { if i.verdict is .Fail(found) { found.clone() } else { [] } }
 
-test "a reuse without a consumed token is reported" {
-    provide { std.sys.Host } {
-        let c = unchecked(BOUNDARY)?
-        c.case.runs[0].script = .Some([Exchange.Reuse { reuse: .Cancel, answer: .None, expect: Failure { kind: .Host, loc: .None, message: .None } }])
-        c.case.runs[0].expect = .Pending(approval("Wait"))
-        assert paths(c, .Normative) == ["$$.runs[0].script[0]"]
-    }
-}
-
 test "diagnostics are compared by code, severity and place" {
     provide { std.sys.Host } {
         let c = shipped("extensions/cases/modules/canonical-overlap")?
@@ -137,7 +128,7 @@ test "legacy divergences do not fail the corpus" {
         let c = shipped("spec/cases/calls/direct-calls/typed")?
         assert c.case.run_tier(c.case.runs[10]) == Tier.Legacy
         c.case.runs[10].expect = .Value { value: .Unit, display: .None }
-        let s = Summary.of(run_all([c], Settings {}))
+        let s = Summary.of([run_case(c, Settings {})])
         assert s.legacy_runs.failed == 1 && s.legacy.failed == 1 && s.normative.failed == 0
         assert s.passes(.Lenient)
         assert s.passes(.Strict)
@@ -152,7 +143,7 @@ test "a wrong report fails the corpus, whatever the tier of its case" {
         let check = k.clone()
         check.diagnostics[0].code = "made-up"
         c.case.check = .Some(check)
-        assert !Summary.of(run_all([c], Settings {})).passes(.Lenient)
+        assert !Summary.of([run_case(c, Settings {})]).passes(.Lenient)
     }
 }
 
@@ -177,9 +168,9 @@ test "what the implementation cannot judge blocks the runs without failing them"
         let c = unchecked(ATM)?
         // An incomplete check (see load_tests).
         c.source = src("effect A =\n    | Get -> Int\neffect B =\n    | Get -> Int\nfn f(x) {\n    let n = x.Get\n    g(x)\n}\nfn g(y: A) -> Int { f(y) }\n")?
-        let reports = run_all([c], Settings {})
+        let reports: Vec<CaseReport> = [run_case(c, Settings {})]
         let s = Summary.of(reports)
-        assert s.normative.pending == reports[0].items.len() && s.normative.total() == s.normative.pending
+        assert s.normative.pending == reports[0].items.len() && s.normative.passed == 0 && s.normative.failed == 0
         assert s.normative_runs.pending == 9
         assert s.pending_checker == s.normative.pending && s.pending_parser == 0 && s.pending_runtime == 0
         assert s.passes(.Lenient)

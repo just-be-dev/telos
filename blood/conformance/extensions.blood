@@ -118,42 +118,20 @@ pub struct UnknownFeature { pub feature: str, pub known: Vec<str> }
 
 pub fn UnknownFeature.message(e: UnknownFeature) -> str { "unknown feature ${e.feature} (known: ${std.text.join(e.known, ", ")})" }
 
-/// Decode the index's text (shape only; see `Extensions.validate`).
-pub fn Index.from_json(text: str) -> Index fails { BadJson } { decode<Index>(text)? }
-
 /// Read `dir/index.json` and list `dir/pending`.
 pub fn Extensions.open(dir: str) -> Extensions needs { std.sys.Fs } fails { CorpusError } {
     let text = read_text(std.path.join(dir, "index.json"))?
-    let decoded = try Index.from_json(text)
+    let decoded = try decode<Index>(text)
     match move decoded {
         .Err(e) => fail CorpusError.Extensions(["index.json: ${e.message()}"])
         .Ok(index) => {
             let pending = std.path.join(dir, "pending")
-            let pending_files: Vec<str> = if is_dir(pending) { telos_files(pending)? } else { [] }
+            let pending_files: Vec<str> = if testing.is_dir(pending) { files_below(pending, ".telos")? } else { [] }
             Extensions { dir: dir.clone(), index: move index, pending_files }
         }
     }
 }
 
-/// The path below `dir`, without `.telos`, of every `*.telos` file there, sorted.
-fn telos_files(dir: str) -> Vec<str> needs { std.sys.Fs } fails { CorpusError } {
-    let out: Vec<str> = []
-    // Directories still to read, by their path below `dir`.
-    let work: Vec<str> = [""]
-    while (try work.pop()).ok() is .Some(below) {
-        let at = std.path.join(dir, below)
-        let entries = std.sys.Fs.list(at) catch { std.sys.IoError { kind, path } => fail CorpusError.Io { path: at.clone(), reason: telos.load.io_reason(std.sys.IoError { kind, path: path.clone() }) } }
-        for e in entries {
-            let id = if below.is_empty() { e.name.clone() } else { "$below/${e.name}" }
-            // A symbolic link counts as what it leads to.
-            if e.kind is .Dir || !(e.kind is .File) && is_dir(std.path.join(dir, id)) { work.push(id) } else if e.name.ends_with(".telos") && e.name != ".telos" { out.push(id[..id.len() - 6].clone()) }
-        }
-    }
-    out.sort()
-    out
-}
-
-/// The case directory, `dir/cases`.
 pub fn Extensions.cases_dir(x: Extensions) -> str { std.path.join(x.dir, "cases") }
 
 /// Feature ids in index order.
@@ -236,7 +214,7 @@ pub fn Extensions.select(x: Extensions, features: Vec<str>, polarity: Polarity) 
     sel
 }
 
-// --- reading and writing the index -----------------------------------------------------
+// --- reading the index -----------------------------------------------------------------
 
 /// The value of a key that may be absent or `null`.
 pub fn given<T: FromJson>(v: std.json.Value, path: str, key: str) -> Option<T> fails { BadJson } {
@@ -291,49 +269,3 @@ impl FromJson for Need {
 }
 
 impl ToJson for Need { fn to_json(x: Need) -> std.json.Value { .Str { value: x.as_str() } } }
-
-impl ToJson for PendingProgram {
-    fn to_json(x: PendingProgram) -> std.json.Value {
-        let f = Fields.new()
-        f.put("id", x.id)
-        f.put("needs", x.needs)
-        f.put("gap", x.gap)
-        f.finish()
-    }
-}
-
-impl ToJson for Bullet {
-    fn to_json(x: Bullet) -> std.json.Value {
-        let f = Fields.new()
-        f.put("id", x.id)
-        f.put("readme", x.readme)
-        f.put_some("added", x.added)
-        f.put("spec", x.spec)
-        f.put("positive", x.positive)
-        f.put("negative", x.negative)
-        f.put("pending", x.pending)
-        f.finish()
-    }
-}
-
-impl ToJson for ReadmeRef {
-    fn to_json(x: ReadmeRef) -> std.json.Value {
-        let f = Fields.new()
-        f.put("rev", x.rev)
-        f.put("path", x.path)
-        f.put("section", x.section)
-        f.finish()
-    }
-}
-
-impl ToJson for Index {
-    fn to_json(x: Index) -> std.json.Value {
-        let f = Fields.new()
-        f.put("format", x.format)
-        f.put("readme", x.readme)
-        f.keys.push("provisional")
-        f.values.push(map_json(x.provisional))
-        f.put("bullets", x.bullets)
-        f.finish()
-    }
-}

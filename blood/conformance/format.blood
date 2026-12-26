@@ -94,7 +94,6 @@ fn is_float(s: str) -> bool {
     at == s.len()
 }
 
-/// `x`, when it is finite.
 pub fn FloatText.finite(x: f64) -> Option<FloatText> { if x.is_nan() || x.is_infinite() { .None } else { .Some(FloatText { value: x }) } }
 pub fn FloatText.get(x: FloatText) -> f64 { x.value }
 pub fn FloatText.show(x: FloatText) -> str { rt.show_float(x.value) }
@@ -441,7 +440,6 @@ pub fn parse_json(text: str) -> std.json.Value fails { BadJson } {
     }
 }
 
-/// Parse `text` and decode it.
 pub fn decode<T: FromJson>(text: str) -> T fails { BadJson } { FromJson.from_json_at(parse_json(text)?, "$")? }
 
 fn kind_name(v: std.json.Value) -> str {
@@ -779,9 +777,6 @@ pub trait ToJson { fn to_json(x: Self) -> std.json.Value; }
 /// `x` as JSON. A function, since a trait call on a borrowed payload looks for an impl on `view T`.
 pub fn json_of<T: ToJson>(x: T) -> std.json.Value { ToJson.to_json(x) }
 
-/// The text of a JSON value as `serde_json` writes it, compact.
-pub fn json_text(v: std.json.Value) -> str { v.encode() }
-
 /// An object under construction, keys in the order they are put.
 pub struct Fields { keys: buf<str>, values: buf<std.json.Value> }
 
@@ -801,11 +796,7 @@ pub fn Fields.finish(move f: Fields) -> std.json.Value {
 }
 
 /// `{ key: x }`.
-fn tagged<T: ToJson>(key: str, x: T) -> std.json.Value {
-    let f = Fields.new()
-    f.put(key, x)
-    f.finish()
-}
+fn tagged<T: ToJson>(key: str, x: T) -> std.json.Value { nested(key, ToJson.to_json(x)) }
 
 fn text_json(s: str) -> std.json.Value { .Str { value: s.clone() } }
 

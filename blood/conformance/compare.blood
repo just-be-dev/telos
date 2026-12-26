@@ -30,90 +30,53 @@ pub fn Mismatch.new(path: str, expected: str, observed: str) -> Mismatch { Misma
 
 pub fn Mismatch.message(m: Mismatch) -> str { "${m.path}: expected ${m.expected}, observed ${m.observed}" }
 
-/// Data with informative fields.
-pub trait Informative {
-    /// A copy without informative fields: without any when there is no `reference`, else without
-    /// the ones `reference` lacks.
-    fn restricted(x: Self, reference: Option<Self>) -> Self;
-}
-
-/// `field` if the reference's field is there too.
-fn kept<T: std.Clone>(field: Option<T>, reference: bool) -> Option<T> { if reference { field.clone() } else { .None } }
-
-impl Informative for Failure {
-    fn restricted(x: Failure, reference: Option<Failure>) -> Failure {
-        let keep = if reference is .Some(r) { r.message.is_some() } else { false }
-        Failure { kind: x.kind, loc: x.loc, message: kept(x.message, keep) }
-    }
-}
-
-impl Informative for Diagnostic {
-    fn restricted(x: Diagnostic, reference: Option<Diagnostic>) -> Diagnostic {
-        let keep = if reference is .Some(r) { r.message.is_some() } else { false }
-        Diagnostic { code: x.code.clone(), severity: x.severity, loc: x.loc, message: kept(x.message, keep) }
-    }
-}
-
-impl Informative for CheckExpect {
-    fn restricted(x: CheckExpect, reference: Option<CheckExpect>) -> CheckExpect {
-        let types = false
-        let known: Vec<Diagnostic> = []
-        if reference is .Some(r) {
-            types = r.types.is_some()
-            known = r.diagnostics.clone()
-        }
-        let diagnostics: Vec<Diagnostic> = []
-        for i in 0..x.diagnostics.len() { diagnostics.push(Informative.restricted(x.diagnostics[i], if i < known.len() { .Some(known[i].clone()) } else { .None })) }
-        CheckExpect { status: x.status, diagnostics, types: kept(x.types, types) }
-    }
-}
-
-impl Informative for Outcome {
-    fn restricted(x: Outcome, reference: Option<Outcome>) -> Outcome {
-        match x {
-            .Value { value, display } => {
-                let keep = if reference is .Some(.Value { display: d, .. }) { d.is_some() } else { false }
-                .Value { value: value.clone(), display: kept(display, keep) }
+/// `v` without the informative fields (`message`, `display`, `types`) that `reference` lacks.
+fn restricted(v: std.json.Value, reference: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out = std.buf.new<std.json.Value>()
+            for i in 0..items.len() {
+                let there: std.json.Value = if reference is .List { items: r } && i < r.len() { r[i].clone() } else { .Null }
+                out.push(restricted(items[i], there))
             }
-            .Failure(f) => .Failure(Informative.restricted(f, if reference is .Some(.Failure(r)) { .Some(r.clone()) } else { .None }))
-            .Cancelled | .Pending(_) => x.clone()
+            .List { items: out }
         }
-    }
-}
-
-impl Informative for LoadOutcome {
-    fn restricted(x: LoadOutcome, reference: Option<LoadOutcome>) -> LoadOutcome {
-        let .Failure(f) = x else { return .Ok }
-        .Failure(Informative.restricted(f, if reference is .Some(.Failure(r)) { .Some(r.clone()) } else { .None }))
-    }
-}
-
-impl Informative for Exchange {
-    fn restricted(x: Exchange, reference: Option<Exchange>) -> Exchange {
-        let .Reuse { reuse, answer, expect } = x else { return x.clone() }
-        let known: Option<Failure> = if reference is .Some(.Reuse { expect: r, .. }) { .Some(r.clone()) } else { .None }
-        .Reuse { reuse, answer: answer.clone(), expect: Informative.restricted(expect, known) }
+        .Object { keys, values } => {
+            let f = Fields.new()
+            for i in 0..keys.len() {
+                let informative = match keys[i] { "message" | "display" | "types" => true, _ => false }
+                if informative && reference.get_view(keys[i]).is_none() { continue }
+                f.keys.push(keys[i].clone())
+                f.values.push(if informative { values[i].clone() } else if reference.get_view(keys[i]) is .Some(there) { restricted(values[i], there) } else { restricted(values[i], .Null) })
+            }
+            f.finish()
+        }
+        _ => v.clone()
     }
 }
 
 /// Differences between `expected` and `observed` at `path`, with informative fields handled
 /// according to `strictness`. Empty when they agree.
-pub fn compare<T: Informative + ToJson + std.Clone>(path: str, expected: T, observed: T, strictness: Strictness) -> Vec<Mismatch> {
+pub fn compare<T: ToJson>(path: str, expected: T, observed: T, strictness: Strictness) -> Vec<Mismatch> {
+    let e = ToJson.to_json(expected)
+    let o = ToJson.to_json(observed)
     match strictness {
-        .Normative => compare_plain(path, Informative.restricted(expected, .None), Informative.restricted(observed, .None))
-        .Informative => compare_plain(path, expected, Informative.restricted(observed, .Some(expected.clone())))
+        .Normative => differences(path, restricted(e, .Null), restricted(o, .Null))
+        .Informative => differences(path, e, restricted(o, e))
     }
 }
 
 /// Differences between two pieces of fixture data, field by field.
-pub fn compare_plain<T: ToJson>(path: str, expected: T, observed: T) -> Vec<Mismatch> {
+pub fn compare_plain<T: ToJson>(path: str, expected: T, observed: T) -> Vec<Mismatch> { differences(path, ToJson.to_json(expected), ToJson.to_json(observed)) }
+
+fn differences(path: str, expected: std.json.Value, observed: std.json.Value) -> Vec<Mismatch> {
     let out: Vec<Mismatch> = []
-    diff(mut out, path, sorted(ToJson.to_json(expected)), sorted(ToJson.to_json(observed)))
+    diff(mut out, path, sorted(expected), sorted(observed))
     out
 }
 
 /// The JSON text of fixture data, for messages. Keys are sorted.
-pub fn show<T: ToJson>(x: T) -> str { json_text(sorted(ToJson.to_json(x))) }
+pub fn show<T: ToJson>(x: T) -> str { sorted(ToJson.to_json(x)).encode() }
 
 /// `v` with the keys of every object in order, as `serde_json::Value` keeps them.
 pub fn sorted(v: std.json.Value) -> std.json.Value {
@@ -141,7 +104,7 @@ fn diff(mut out: Vec<Mismatch>, path: str, expected: std.json.Value, observed: s
     if expected is .List { items: e } { if observed is .List { items: o } {
         for i in 0..std.num.max(e.len(), o.len()) {
             let at = "$path[$i]"
-            if i >= o.len() { out.push(Mismatch.new(at, json_text(e[i]), ABSENT)) } else if i >= e.len() { out.push(Mismatch.new(at, ABSENT, json_text(o[i]))) } else { diff(mut out, at, e[i], o[i]) }
+            if i >= o.len() { out.push(Mismatch.new(at, e[i].encode(), ABSENT)) } else if i >= e.len() { out.push(Mismatch.new(at, ABSENT, o[i].encode())) } else { diff(mut out, at, e[i], o[i]) }
         }
         return
     } }
@@ -150,14 +113,14 @@ fn diff(mut out: Vec<Mismatch>, path: str, expected: std.json.Value, observed: s
     if share_key(expected, observed) {
         if expected is .Object { keys, values } { for i in 0..keys.len() {
             let at = "$path.${keys[i]}"
-            if observed.get_view(keys[i]) is .Some(o) { diff(mut out, at, values[i], o) } else { out.push(Mismatch.new(at, json_text(values[i]), ABSENT)) }
+            if observed.get_view(keys[i]) is .Some(o) { diff(mut out, at, values[i], o) } else { out.push(Mismatch.new(at, values[i].encode(), ABSENT)) }
         } }
         if observed is .Object { keys, values } { for i in 0..keys.len() {
-            if expected.get_view(keys[i]).is_none() { out.push(Mismatch.new("$path.${keys[i]}", ABSENT, json_text(values[i]))) }
+            if expected.get_view(keys[i]).is_none() { out.push(Mismatch.new("$path.${keys[i]}", ABSENT, values[i].encode())) }
         } }
         return
     }
-    if expected != observed { out.push(Mismatch.new(path, json_text(expected), json_text(observed))) }
+    if expected != observed { out.push(Mismatch.new(path, expected.encode(), observed.encode())) }
 }
 
 const ABSENT: str = "(absent)"

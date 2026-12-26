@@ -29,7 +29,7 @@ test "the options say which corpus runs and by what it is judged" {
 
 test "bad arguments are refused with what is wrong" {
     for (line, message, usage) in [
-        ("--frobnicate --both", "unknown flag --frobnicate", true)
+        ("--frobnicate --strict", "unknown flag --frobnicate", true)
         ("-", "unknown flag -", true)
         ("--cases", "--cases needs a directory", false)
         ("--spec-dir --artifacts", "--spec-dir needs a directory", false)
@@ -38,7 +38,6 @@ test "bad arguments are refused with what is wrong" {
         ("--extensions --spec", "--spec applies to the core corpus only", true)
         ("--extensions --spec-dir s", "--spec-dir applies to the core corpus only", true)
         ("--json", "--json applies to the extension corpus only", true)
-        ("--spec --both", "--both is not supported: only spec mode exists here (--spec, the default)", true)
     ] { assert misuse(line) == (message.clone(), usage) }
     assert misuse("a -h --frobnicate").0.starts_with("usage: telos-conformance ")
 }

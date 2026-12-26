@@ -59,7 +59,7 @@ fn run_files(p: embed.Program, root: str, cancel: bool) -> FileRun needs { std.s
 
 fn expect_closed(open: Vec<i64>) fails { Unmet } { expect(open.is_empty(), "left open: ${std.text.join(["$h" for h in open], ", ")}")? }
 
-fn is_ok(p: embed.Progress) -> bool { p is .Done(v) && is_tagged(v, "Ok", .Result) }
+fn is_ok(p: embed.Progress) -> bool { p is .Done(.Variant { family, tag, .. }) && tag == "Ok" && family == .Result }
 
 /// Whether the run returned `Err(tag(path))`.
 fn is_file_error(p: embed.Progress, tag: str, path: str) -> bool { p is .Done(v) && same_value(v, embed.HostValue.err(embed.HostValue.error(tag, [embed.HostValue.string(path)]))) }

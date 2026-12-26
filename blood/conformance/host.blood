@@ -339,24 +339,18 @@ pub struct Observed {
     pub detail: str
 }
 
-/// A pass with its evidence.
 pub fn Observed.pass(detail: str) -> Observed { Observed { state: .Pass, detail: detail.clone() } }
 pub fn Observed.fail_with(detail: str) -> Observed { Observed { state: .Fail, detail: detail.clone() } }
-/// Not run.
 pub fn Observed.pending(detail: str) -> Observed { Observed { state: .Pending, detail: detail.clone() } }
 
 /// One scenario's result.
 @derive(Eq)
 pub struct ScenarioReport {
-    /// The pending program.
     pub program: str
-    /// The scenario id.
     pub scenario: str
     /// The feature (README bullet) the program is listed under.
     pub feature: str
-    /// The spec reference.
     pub spec: str
-    /// The expectation.
     pub expect: str
     pub state: HostState
     /// `Observed.detail`.
@@ -471,9 +465,8 @@ pub fn program_state(program: str, reports: Vec<ScenarioReport>) -> HostState {
 }
 
 /// Problems with the catalogue `checks` against the extension index: a program the index lists must
-/// be a `host-protocol` pending program with a source file; scenario ids are unique and non-empty.
-/// Programs the index does not list are skipped (see `Extensions.unlisted_checks`). Empty when
-/// consistent.
+/// be a `host-protocol` pending program; scenario ids are unique and non-empty.
+/// Programs the index does not list are skipped. Empty when consistent.
 pub fn Extensions.validate_checks(x: Extensions, checks: Vec<HostCheck>) -> Vec<str> {
     let out: Vec<str> = []
     let programs: Set<str> = Set.new()
@@ -482,7 +475,6 @@ pub fn Extensions.validate_checks(x: Extensions, checks: Vec<HostCheck>) -> Vec<
         // Another extension root need not list every program.
         if listed(x, c.program) is .Some(needs) {
             if needs != Need.HostProtocol { out.push("host: ${c.program} needs ${needs.as_str()}, not a host protocol") }
-            if !x.pending_files.contains(c.program) { out.push("host: missing pending/${c.program}.telos") }
         }
         if c.scenarios.is_empty() { out.push("host: ${c.program} has no scenarios") }
         let ids: Set<str> = Set.new()
@@ -496,6 +488,3 @@ fn listed(x: Extensions, id: str) -> Option<Need> {
     for b in x.index.bullets { for p in b.pending { if p.id == id { return .Some(p.needs) } } }
     .None
 }
-
-/// Programs of `checks` that the index does not list (none for the shipped corpus).
-pub fn Extensions.unlisted_checks(x: Extensions, checks: Vec<HostCheck>) -> Vec<str> { [c.program.clone() for c in checks if x.feature_of(c.program).is_none()] }

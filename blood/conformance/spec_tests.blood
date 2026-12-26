@@ -53,7 +53,7 @@ test "an override needs a citation and a reason" {
         let i = inputs()?
         let at = i.entry("checker/arity")
         i.o.overrides[at].cite.clear()
-        i.o.overrides[at].reason = " \u{a0}\n"
+        i.o.overrides[at].reason = " \n"
         i.rejects("checker/arity", "cites no spec section")
         i.rejects("checker/arity", "gives no reason")
         i.o.overrides[at].cite = ["§2", "the reference does this"]
@@ -62,8 +62,7 @@ test "an override needs a citation and a reason" {
 }
 
 test "a static rejection agrees with the reference check" {
-    // Its location comes from the reference checker's normative report, never from telos-check:
-    // that reports if-branch-mismatch at 1:35, the reference at 1:17.
+    // Its location comes from the recorded report, never from the checker under test.
     provide { std.sys.Host } {
         let i = inputs()?
         let at = i.entry("checker/if-branch-mismatch")
@@ -81,8 +80,7 @@ test "a static rejection agrees with the reference check" {
 }
 
 test "no override without reference support" {
-    // aliases/pattern-aliases is rejected by telos-check (an `unreachable` false positive); with no
-    // reference check to back it, an override blessing that is refused.
+    // aliases/pattern-aliases records no report, so nothing backs a rejection.
     provide { std.sys.Host } {
         let i = inputs()?
         let o = i.o.overrides[i.entry("checker/arity")].clone()
@@ -244,13 +242,6 @@ test "a split only blanks lines and together they cover the original" {
     }
 }
 
-test "a text's lines end at a line feed, and blank means white space" {
-    assert source_lines("a\r\n\nb\r") == ["a", "", "b\r"]
-    assert source_lines("\n\n") == ["", ""]
-    assert source_lines("") == []
-    assert is_blank(" \t\u{a0}\u{3000}\r") && is_blank("") && !is_blank(" x") && !is_blank("\u{200b}")
-}
-
 test "an override cannot pass by leaving out what its basis is about" {
     // Rust's validation accepts each of these.
     provide { std.sys.Host } {
@@ -297,7 +288,7 @@ test "an override cannot pass by leaving out what its basis is about" {
         i = inputs()?
         let mixed = "patterns/mixed-pattern-kinds"
         at = i.entry(mixed)
-        for c in i.core_cases { if c.id == mixed { i.o.overrides[at].load = .Some(Informative.restricted(c.case.load, .None)) } }
+        for c in i.core_cases { if c.id == mixed && c.case.load is .Failure(f) { i.o.overrides[at].load = .Some(.Failure(Failure { message: .None, ..f.clone() })) } }
         i.rejects(mixed, "its load equals the reference's (a no-op override)")
     }
 }

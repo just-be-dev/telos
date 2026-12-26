@@ -12,7 +12,6 @@ pub enum Suite {
     Extensions
 }
 
-/// Parsed command-line options.
 @derive(Eq)
 pub struct Options {
     pub suite: Suite = .Spec
@@ -96,7 +95,6 @@ pub fn Options.parse(given: Vec<str>) -> Options fails { BadArguments } {
             "--cases" => o.cases = .Some(value_after(args, mut i, "a directory")?)
             "--spec" => spec = true
             "--spec-dir" => o.spec_dir = .Some(value_after(args, mut i, "a directory")?)
-            "--both" => fail misused("--both is not supported: only spec mode exists here (--spec, the default)")
             "-h" | "--help" => fail BadArguments { message: USAGE_TEXT.trim() }
             _ => {
                 if a.starts_with("-") { fail misused("unknown flag $a") }

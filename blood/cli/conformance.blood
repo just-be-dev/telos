@@ -33,8 +33,6 @@ fn run(args: Vec<str>, native: u32 = 0) -> Ended needs { rt.Code, std.sys.Fs, co
     }
 }
 
-fn is_selected(filters: Vec<str>, id: str) -> bool { filters.is_empty() || filters.any { p => id.starts_with(p) } }
-
 struct Read { cases: Vec<conformance.LoadedCase>, errors: Vec<conformance.CorpusError> }
 
 /// Every case below `dir` whose id is selected, and all that cannot be read.
@@ -44,7 +42,7 @@ fn read_cases(dir: str, filters: Vec<str>) -> Read needs { std.sys.Fs } {
     match move listed {
         .Err(e) => out.errors.push(move e)
         .Ok(files) => { for f in files {
-            if !is_selected(filters, f.id) { continue }
+            if !conformance.is_selected(filters, f.id) { continue }
             let read = try conformance.read(dir, f)
             match move read { .Ok(c) => out.cases.push(move c), .Err(e) => out.errors.push(move e) }
         } }
@@ -113,7 +111,7 @@ fn extensions(o: conformance.Options) -> Ended needs { rt.Code, std.sys.Fs, conf
 /// Run what `o.filters` leave of `selection`. `cases`: all of them.
 fn run_extensions(o: conformance.Options, move x: conformance.Extensions, move cases: Vec<conformance.LoadedCase>, move selection: conformance.Selection) -> Ended needs { rt.Code, std.sys.Fs, conformance.HostChecks } {
     selection.pending.retain { p => o.filters.is_empty() || o.filters.any { f => conformance.filter_selects_program(f, p.1.id) } }
-    cases.retain { c => selection.cases.contains(c.id) && is_selected(o.filters, c.id) }
+    cases.retain { c => selection.cases.contains(c.id) && conformance.is_selected(o.filters, c.id) }
     let reports = conformance.run_all_with(cases, conformance.Settings { load_locations: .UnpinnedWhenNull, ..settings(o) })
     let summary = conformance.Summary.of(reports)
     let checks = conformance.run_checks(x, [(p.0.clone(), p.1.id.clone()) for p in selection.pending], o.filters)

@@ -115,15 +115,8 @@ pub fn Front.load(f: Front, source: core.Source, artifacts: bool) -> embed.Progr
 
 /// Only a verified program loads.
 fn admit(source: core.Source, report: check.CheckReport) fails { Stopped } {
-    let rejected = report.status == check.Status.Rejected
-    if !rejected && report.status != check.Status.Incomplete { return }
-    let wanted = if rejected { core.Severity.Error } else { core.Severity.Incomplete }
-    let first = report.diagnostics.find { d => d.severity == wanted }
-    if rejected {
-        if first is .Some(d) { fail Stopped.Failed(Failure { kind: .Runtime, loc: located(source, d.owner()), message: .Some(d.message.clone()) }) }
-        fail Stopped.Failed(Failure { kind: .Runtime, loc: .None, message: .Some("Type check failed with 0 error(s)") })
-    }
-    fail Stopped.Pending(Pending { component: .Checker, feature: if first is .Some(d) { "$CHECK_INCOMPLETE (${d.message})" } else { CHECK_INCOMPLETE } })
+    if report.diagnostics.find({ d => d.severity == core.Severity.Error }) is .Some(d) { fail Stopped.Failed(Failure { kind: .Runtime, loc: located(source, d.owner()), message: .Some(d.message.clone()) }) }
+    if report.diagnostics.find({ d => d.severity == core.Severity.Incomplete }) is .Some(d) { fail Stopped.Pending(Pending { component: .Checker, feature: "$CHECK_INCOMPLETE (${d.message})" }) }
 }
 
 fn through_artifact(checked: ir.CheckedProgram) -> embed.Program fails { Stopped } {

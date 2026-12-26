@@ -65,7 +65,6 @@ pub enum Basis {
 /// Every basis, in order.
 pub fn Basis.all() -> Vec<Basis> { [Basis.LoadTimeTyping, .Completion, .DiscardedResult, .Ambiguity, .InstallationFailure, .GenericCompletion, .StaticOwnership] }
 
-/// The kebab-case name.
 pub fn Basis.as_str(b: Basis) -> str {
     match b {
         .LoadTimeTyping => "load-time-typing"
@@ -112,7 +111,6 @@ pub enum Disposition {
 pub struct Override {
     /// A core case id or a split id.
     pub case: str
-    /// Why.
     pub basis: Basis
     /// Spec sections, each starting with `§`.
     pub cite: Vec<str>
@@ -168,7 +166,6 @@ fn status_of(diagnostics: Vec<Diagnostic>) -> CheckStatus {
     if incomplete { .Incomplete } else { .Verified }
 }
 
-/// The earliest of `at`.
 fn earliest(at: Vec<Loc>) -> Option<Loc> {
     let first: Option<Loc> = .None
     for l in at { if first is .Some(f) { if l < f { first = .Some(l) } } else { first = .Some(l) } }
@@ -235,10 +232,10 @@ fn Overrides.judge(o: Overrides, by_case: Map<str, u64>, x: Override, loaded: Lo
     let cited = !x.cite.is_empty()
     for c in x.cite { if !c.starts_with("§") { cited = false } }
     if !cited { bad.push("cites no spec section (each citation starts with §)") }
-    if is_blank(x.reason) { bad.push("gives no reason") }
+    if x.reason.trim().is_empty() { bad.push("gives no reason") }
     if x.load.is_none() && x.check.is_none() { bad.push("replaces neither load nor check") }
     // Messages are informative: a load that differs only there replaces nothing.
-    if x.load is .Some(l) { if Informative.restricted(l, .None) == Informative.restricted(case.load, .None) { bad.push("its load equals the reference's (a no-op override)") } }
+    if x.load is .Some(l) { if compare("$", l, case.load, .Normative).is_empty() { bad.push("its load equals the reference's (a no-op override)") } }
     if x.check is .Some(spec) { if case.check is .Some(reference) {
         if spec.status == reference.status && same_reports(spec.diagnostics, reference.diagnostics) { bad.push("its check equals the reference's (a no-op override)") }
     } else { bad.push("overrides a check the case does not record") } }
@@ -400,25 +397,6 @@ fn displaced_runs(x: Override, loaded: LoadedCase, splits: Vec<LoadedCase>, spli
     } else if displaced { bad.push("its spec load fails, so it must say where its runs go") }
 }
 
-/// The lines of `text` without `\n` or `\r\n`.
-fn source_lines(text: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let at: u64 = 0
-    while at < text.len() {
-        let end = std.text.find_from(text, "\n", at) ?? text.len()
-        let stop = if end < text.len() && end > at && text.byte(end - 1) == '\r' { end - 1 } else { end }
-        out.push(text[at..stop].clone())
-        at = end + 1
-    }
-    out
-}
-
-/// Whether `s` holds nothing but Unicode white space.
-fn is_blank(s: str) -> bool {
-    for c in s.chars() { if !std.text.is_whitespace(c) { return false } }
-    true
-}
-
 /// The splits `ids` of `original` lie below it, only blank out lines of it, cover it together, and
 /// hold every run and signature of it unchanged.
 fn check_split(original: LoadedCase, ids: Vec<str>, splits: Vec<LoadedCase>, split_at: Map<str, u64>, mut bad: Vec<str>) {
@@ -429,15 +407,15 @@ fn check_split(original: LoadedCase, ids: Vec<str>, splits: Vec<LoadedCase>, spl
             if id.starts_with(prefix) { parts.push(i) } else { bad.push("split $id is not below $prefix") }
         } else { bad.push("split $id does not exist") }
     }
-    let lines = source_lines(original.source.text)
+    let lines = original.source.text.lines()
     let covered = Vec.filled(lines.len(), false)
     for p in parts {
-        let part = source_lines(splits[p].source.text)
+        let part = splits[p].source.text.lines()
         for i in 0..part.len() {
-            if i < lines.len() && lines[i] == part[i] { covered[i] = true } else if !is_blank(part[i]) { bad.push("split ${splits[p].id} line ${i + 1} is not the original line (only blanking is allowed)") }
+            if i < lines.len() && lines[i] == part[i] { covered[i] = true } else if !part[i].trim().is_empty() { bad.push("split ${splits[p].id} line ${i + 1} is not the original line (only blanking is allowed)") }
         }
     }
-    for i in 0..lines.len() { if !covered[i] && !is_blank(lines[i]) { bad.push("line ${i + 1} is in no split") } }
+    for i in 0..lines.len() { if !covered[i] && !lines[i].trim().is_empty() { bad.push("line ${i + 1} is in no split") } }
     let case = original.case
     for i in 0..case.runs.len() {
         let kept = false
@@ -479,11 +457,8 @@ pub enum Displacement {
 pub struct Applied {
     /// The overrides' bases, in file order.
     pub bases: Vec<Basis>
-    /// Their citations.
     pub cite: Vec<str>
-    /// Whether the load expectation was replaced.
     pub load: bool
-    /// Whether the check expectation was replaced.
     pub check: bool
 }
 
@@ -560,11 +535,6 @@ pub fn SpecCorpus.select(move c: SpecCorpus, filters: Vec<str>) -> SpecCorpus {
     c.applied.retain { x => is_selected(filters, x.0) }
     c.displaced.retain { x => is_selected(filters, x.case) }
     c
-}
-
-fn is_selected(filters: Vec<str>, id: str) -> bool {
-    for p in filters { if id.starts_with(p) { return true } }
-    filters.is_empty()
 }
 
 /// For each item of a report, its case's id and what it checks: whether an override supplies its
@@ -646,39 +616,5 @@ impl FromJson for Overrides {
         let format: str = required(v, path, "format")?
         if format != OVERRIDES_FORMAT { fail BadJson { path: "$path.format", reason: "format ${std.json.encode(format)}, expected \"$OVERRIDES_FORMAT\"" } }
         Overrides { overrides: required(v, path, "overrides")? }
-    }
-}
-
-impl ToJson for Basis { fn to_json(x: Basis) -> std.json.Value { .Str { value: x.as_str() } } }
-
-impl ToJson for Disposition {
-    fn to_json(x: Disposition) -> std.json.Value {
-        let .Split(ids) = x else { return .Str { value: "rejected-at-load" } }
-        let f = Fields.new()
-        f.put("split", ids)
-        f.finish()
-    }
-}
-
-impl ToJson for Override {
-    fn to_json(x: Override) -> std.json.Value {
-        let f = Fields.new()
-        f.put("case", x.case)
-        f.put("basis", x.basis)
-        f.put("cite", x.cite)
-        f.put("reason", x.reason)
-        f.put_some("load", x.load)
-        f.put_some("check", x.check)
-        f.put_some("runs", x.runs)
-        f.finish()
-    }
-}
-
-impl ToJson for Overrides {
-    fn to_json(x: Overrides) -> std.json.Value {
-        let f = Fields.new()
-        f.put("format", OVERRIDES_FORMAT)
-        f.put("overrides", x.overrides)
-        f.finish()
     }
 }

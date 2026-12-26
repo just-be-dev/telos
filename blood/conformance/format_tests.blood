@@ -35,14 +35,14 @@ test "int text is canonical" {
 test "float and list values round trip" {
     let v: Value = decode(r#"{ "list": [{ "float": "0.25" }, { "list": [] }] }"#)?
     assert v == .List([.Float(FloatText.new("0.25")?), .List([])])
-    assert json_text(json_of(v)) == r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
+    assert json_of(v).encode() == r#"{"list":[{"float":"0.25"},{"list":[]}]}"#
 }
 
 test "range values are two decimal bounds" {
     let text = r#"{"range":{"first":"-5","last":"3"}}"#
     let v: Value = decode(text)?
     assert v == .Range { first: IntText.from_i64(-5), last: IntText.from_i64(3) }
-    assert json_text(json_of(v)) == text
+    assert json_of(v).encode() == text
     for bad in [
         r#"{"range":{"first":"1"}}"#
         r#"{"range":{"first":1,"last":"3"}}"#
@@ -57,7 +57,7 @@ fn refusal(text: str) -> str { if (try decode<Value>(text)) is .Err(e) { e.messa
 test "text is escaped as serde_json escapes it" {
     let v: Value = decode(r#"{"string":"\u00e9\ud83d\ude00\u0001\u007f\b\f\n\r\t\/\\\""}"#)?
     assert v == .String("é😀\u{1}\u{7f}\u{8}\u{c}\n\r\t/\\\"")
-    assert json_text(json_of(v)) == "{\"string\":\"é😀\\u0001\u{7f}\\b\\f\\n\\r\\t/\\\\\\\"\"}"
+    assert json_of(v).encode() == "{\"string\":\"é😀\\u0001\u{7f}\\b\\f\\n\\r\\t/\\\\\\\"\"}"
 }
 
 test "a file that is not JSON is refused with a position" {

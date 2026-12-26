@@ -56,7 +56,7 @@ fn place_of(path: str) -> str needs { std.sys.Fs } {
 pub struct TestFile { pub path: str, pub named: bool }
 
 /// Whether `path` leads to a directory, symbolic links followed.
-fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
     let real = try std.sys.Fs.resolve(path)
     let .Ok(at) = real else { return false }
     let found = try std.sys.Fs.stat(at)
