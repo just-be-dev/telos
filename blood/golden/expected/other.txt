@@ -1771,6 +1771,16 @@ bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 < {"bool":false} false
 > {"call":"parted","args":[{"list":[]}]}
 < {"tuple":[{"list":[]},{"list":[]}]} ([], [])
+> {"call":"read","args":[{"list":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}],"grant":["Halt"]}
+< {"suspended":{"args":[{"string":"the log: expected a single tagged property"}],"effect":"Halt","op":"Halt"}}
+> {"call":"read","args":[{"list":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}],"grant":["Halt"]}
+< {"suspended":{"args":[{"string":"the log: expected a single tagged property"}],"effect":"Halt","op":"Halt"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"read","args":[{"list":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}],"grant":["Halt"]}
+< {"suspended":{"args":[{"string":"the log: expected a single tagged property"}],"effect":"Halt","op":"Halt"}}
+> {"call":"read","args":[{"list":[]}],"grant":["Halt"]}
+< {"list":[]} []
 > {"call":"reply","args":[{"string":""},{"list":[]}]}
 < {"opaque":"{ calls: [], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_write: 0, dollars: 0.0, input: 0, output: 0 } }"} { calls: [], raw: \"\", text: \"\", thinki... 274 characters 0c0e16882c79
 > {"call":"standing","args":[{"list":[]}]}
@@ -1798,6 +1808,8 @@ bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 > {"call":"unanswered","args":[{"string":"a é\n"}]}
 < {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Unanswered"}}} Err(Unanswered(\"a é\\n\"))
 > {"call":"without","args":[{"list":[]},{"string":"ab"}]}
+< {"list":[]} []
+> {"call":"write","args":[{"list":[]}]}
 < {"list":[]} []
 > {"call":"written","args":[{"list":[]}]}
 < {"string":""} \"\"
@@ -1869,8 +1881,18 @@ bindings refused df2cb8bb5af2 refused
 < {"opaque":"{ calls: [{ arguments: Object([(\"question\", Text(\"\"))]), id: \"1\", tool: \"Research\" }], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_write: 0, ... 438 characters 1ac74487ca87
 > {"call":"asks_team","args":[{"string":"a é\n"}]}
 < {"opaque":"{ calls: [{ arguments: Object([(\"question\", Text(\"a é\\n\"))]), id: \"1\", tool: \"Research\" }], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_writ... 450 characters 242f7c7fae90
-> {"call":"edit","args":[{"int":"0"},{"list":[]}],"grant":["Files","Model@agent"]}
-< {"failed":{"code":"host","kind":"host","message":"Expected String for argument question of edit, got []","span":null}}
+> {"call":"edit","args":[{"int":"3"},{"string":""}],"grant":["Files","Model@agent"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You edit files.\", messages: [User(\"\")], tools: [{ answer: SUnion([(\"Err\", SUnion([(\"Missing\", SString)])), (\"Ok\", SString)]),... 397 characters e19ab6a1d036
+> {"resume":{"err":{"error":{"name":"ModelFailed@agent","fields":[{"string":""}]}}}}
+< {"err":{"error":{"fields":[{"string":""}],"name":"Unanswered@agent"}}} Err(Unanswered(\"\"))
+> {"call":"edit","args":[{"int":"3"},{"string":""}],"grant":["Files","Model@agent"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You edit files.\", messages: [User(\"\")], tools: [{ answer: SUnion([(\"Err\", SUnion([(\"Missing\", SString)])), (\"Ok\", SString)]),... 397 characters e19ab6a1d036
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"edit","args":[{"int":"0"},{"string":"a é\n"}],"grant":["Files","Model@agent"]}
+< {"err":{"error":{"fields":[{"string":"no answer after 0 turns"}],"name":"Unanswered@agent"}}} Err(Unanswered(\"no answer after 0 turns\"))
+> {"call":"edit","args":[{"int":"1"},{"string":"ab"}],"grant":["Files","Model@agent"]}
+< {"suspended":{"args":[{"opaque":"{ instructions: \"You edit files.\", messages: [User(\"ab\")], tools: [{ answer: SUnion([(\"Err\", SUnion([(\"Missing\", SString)])), (\"Ok\", SString)]... 399 characters 685e6c8efba5
 > {"call":"found","args":[{"string":"ab"}]}
 < {"variant":{"family":"Answer@agent","fields":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Ok"},{"variant":{"family":"Json@std/json","fields":[{"string":... 285 characters c80849722c32
 > {"call":"found","args":[{"string":""}]}
@@ -1891,6 +1913,8 @@ bindings refused df2cb8bb5af2 refused
 < {"suspended":{"args":[{"opaque":"{ instructions: \"You lead.\", messages: [User(\"a é\\n\")], tools: [{ answer: SString, arguments: SObject([(\"question\", SString)]), name: \"Research\" }] }"}],"effect":"Model@agent","op":"Generate"}}
 > {"call":"main","args":[]}
 < {"ok":{"string":"14 passed, 0 failed, 0 skipped, 14 total"}} Ok(\"14 passed, 0 failed, 0 skipped, 14 total\")
+> {"call":"never","args":[]}
+< "unit" ()
 > {"call":"reads","args":[{"string":"ab"}]}
 < {"opaque":"{ calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"ab\", tool: \"Read\" }], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_write: 0, do... 434 characters 307f450b8bf1
 > {"call":"reads","args":[{"string":""}]}
@@ -1921,6 +1945,8 @@ bindings refused df2cb8bb5af2 refused
 < {"opaque":"{ calls: [], raw: \"\", text: \"a é\\n\", thinking: \"\", usage: { cache_read: 0, cache_write: 0, dollars: 0.0, input: 0, output: 0 } }"} { calls: [], raw: \"\", text: \"a é\... 286 characters 9210bbc1629b
 > {"call":"tests","args":[]}
 < {"list":[{"opaque":"{ name: \"ask\", tests: [{ body: <closure>, name: \"calls tools until there is an answer\", skip: false }, { body: <closure>, name: \"answers every call of a reply, ... 2475 characters d31444a48917
+> {"call":"turn","args":[{"list":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]},{"list":[]}],"grant":["Model@agent"]}
+< {"opaque":"{ entries: [], next: Hold(\"the log: expected a single tagged property\"), whole: false }"} { entries: [], next: Hold(\"the log: expected a single tagged property\"), whole: false }
 > {"call":"uses","args":[{"string":"ab"},{"string":""},{"list":[]}]}
 < {"opaque":"{ calls: [{ arguments: Object([]), id: \"ab\", tool: \"\" }], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_write: 0, dollars: 0.0, input: 0, output: 0... 372 characters e149bca7a215
 > {"call":"uses","args":[{"string":""},{"string":"a é\n"},{"list":[{"tuple":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}]},{"tuple":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}]}]}
