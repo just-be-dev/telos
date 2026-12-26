@@ -1,7 +1,7 @@
 // Programs compiled to JavaScript ("telos-js/compiled"): what `telos compile --js` writes, as the
 // same `Program` that `load` gives, so that a host doesn't have to know which it runs.
 //
-//   import * as module from "./app.js"; // telos compile --js app.telos
+//   import * as module from "./app.telos.js"; // telos compile --js app.telos
 //   import { compiled } from "telos-js/compiled";
 //
 //   const program = compiled(module);

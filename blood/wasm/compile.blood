@@ -329,8 +329,15 @@ fn origins_of(located: Option<view wasm.Located>, report: check.CheckReport, hid
     contract.Origins.linked(out, ["main"])
 }
 
-/// The program's host contract: every function of the entry module, or those `entries` names.
 fn host_contract(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
+    let out: str = "{\"contract\":"
+    contract_of(s, r)?.write_compact(mut out)
+    out.push("}")
+    out
+}
+
+/// The program's host contract: every function of the entry module, or those `entries` names.
+pub fn contract_of(s: wasm.Session, r: wasm.Json) -> contract.Json fails { wasm.Failure } {
     let i = s.program(r)?
     let every = if r.get("entries") is .Some(e) { e is .Null } else { true }
     let entries: Vec<str> = if every { [] } else { wasm.strings_field(r, "entries")? ?? [] }
@@ -339,11 +346,7 @@ fn host_contract(s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } {
     // `contract` takes no entries for all of them, so a contract of none is asked for by a program
     // whose functions have no origin.
     let hidden = !every && entries.is_empty()
-    let made = contract.contract(report, origins_of(s.located(sources), report, hidden), entries) catch { e => fail wasm.Failure { sources, ..wasm.host_failure("host-call", e.message()) } }
-    let out: str = "{\"contract\":"
-    made.write_compact(mut out)
-    out.push("}")
-    out
+    contract.contract(report, origins_of(s.located(sources), report, hidden), entries) catch { e => fail wasm.Failure { sources, ..wasm.host_failure("host-call", e.message()) } }
 }
 
 // --- outline ---------------------------------------------------------------------------------------------

@@ -5,8 +5,8 @@ JavaScript function, with the part of the runtime that handlers and tasks need w
 nothing, and there's no WebAssembly in it.
 
 ```sh
-telos compile --js app.telos                 # writes app.js
-telos compile --js -o app.mjs app.telosc     # from an artifact
+telos compile --js app.telos                 # writes app.telos.js, and its types in app.telos.d.ts
+telos compile --js -o app.mjs app.telosc     # from an artifact, without types
 ```
 
 It goes through the same checker and the same load as `telos run`, and takes the same programs. A compiled program gives
@@ -17,14 +17,14 @@ the same answers, asks its host for the same operations in the same order, and f
 An entry that needs nothing of the host is an exported function:
 
 ```js
-import { area } from "./app.js";
+import { area } from "./app.telos.js";
 area(3n, 4n); // 12n
 ```
 
 The default export is the whole program:
 
 ```js
-import program, { Variant } from "./app.js";
+import program, { Variant } from "./app.telos.js";
 
 program.functions; // ["area", "main"]
 program.effects; // ["Ask", "Wait"]
@@ -49,6 +49,73 @@ against the types in the program, as in the runtime.
 A defect or a broken contract throws a `TelosFailure`, with a `kind`, a `code` and in `failure` the diagnostics. If it was
 compiled from source they name the file, the line and the column.
 
+## Types
+
+`app.telos.d.ts` says what the module gives and takes, for a TypeScript host. It imports nothing either, and it's
+written again with each compile:
+
+```ts
+import program, { RecordValue, UNIT, Variant, type Phase, type Store } from "./app.telos.js";
+
+const label = (phase: Phase): string => {
+  switch (phase.tag) {
+    case "Running":
+      return "running";
+    case "Paused": {
+      const [by, since] = phase.fields; // [by: Reason, since: string]
+      return `${by.tag} since ${since}`;
+    }
+  }
+};
+
+const store: Store = {
+  Save: (phase) => {
+    console.log(label(phase));
+    return UNIT;
+  },
+};
+const paused = new Variant("Phase", "Paused", [new Variant("Reason", "User"), "noon"]);
+await program.run("resume", [paused, new RecordValue({ held: false })], { Store: store }); // boolean
+```
+
+So a constructor that has another name now, a field too few or an effect without its handler is an error where the host
+is checked, and not in a run. The values are the ones that the module has, not converted:
+
+| Telos                                     | TypeScript                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Int`, `UInt8`, ...                       | `bigint`                                                                             |
+| `Float`, `String`, `Bool`                 | `number`, `string`, `boolean`                                                        |
+| `Unit`                                    | `Unit`, whose value is `UNIT`                                                        |
+| `(A, B)`                                  | `Tuple<readonly [A, B]>`, with `items`                                               |
+| `List<A>`                                 | `readonly A[]`                                                                       |
+| `{ x: Float }`                            | `RecordValue<{ x: number }>`, with `fields`                                          |
+| a union, an `error`                       | a union of `Variant<"Phase", "Paused", readonly [by: Reason]>`, to `switch` on `tag` |
+| `A?`, `Result<A, E>`                      | `Option<A>`, `Result<A, E>`, which are such unions                                   |
+| `Range`                                   | `RangeValue`                                                                         |
+| another module's opaque type              | a type of its name that a host can only give back                                    |
+| a function or a capability inside a value | `Opaque`, which has its text                                                         |
+| `effect Store`                            | `Store`: a function for each operation, which gives the answer or a promise of it    |
+
+Each type, error and effect that a host can come to is exported under its name. One that is taken, by a library's
+declaration or by `Tuple`, `Entries` and the others that the file has itself, gets its module's name in front or a number
+behind it. `Entries` has every function with its `args`, `result` and `handlers`, for a host that is generic over them.
+`program.run`, `call` and `start` go by it, and so does each `step()` of a run that the host drives.
+
+TypeScript can't say everything that the module checks:
+
+- **The range of `UInt8`** and the others. A `bigint` out of it is refused in the call.
+- **More fields than a record has.** TypeScript lets them pass, Telos doesn't.
+- **Which of two handlers.** An entry that needs both `Store<Int>` and `Store<String>` asks one handler, so that takes and
+  gives either.
+- **The class of a value.** An object that only looks like a `Variant` has its type. Make values with the classes that the module
+  exports.
+- **A type parameter in `Entries`** is `unknown`. The exported functions are generic.
+
+There are no types for a program from an artifact, which doesn't have what the checker knew, or for `--out -` and names
+that don't end in `.js` or `.mjs`. If there's an `app.telos.d.ts` that `telos compile` didn't write, it's left alone.
+
+In JavaScript, `program.declarations()` of `telos-js/wasm` gives the text, for the same `entries` as `program.compile()`.
+
 ## With `telos-js`
 
 `telos-js/compiled` wraps the module in the same `Program` that `load` gives, so a host doesn't have to know which it has.
@@ -56,7 +123,7 @@ It loads no WebAssembly.
 
 ```ts
 import * as Effect from "effect/Effect";
-import * as module from "./app.js";
+import * as module from "./app.telos.js";
 import { compiled } from "telos-js/compiled";
 import * as Telos from "telos-js/wasm/effect";
 
@@ -104,12 +171,12 @@ each its own module:
 const { shared, modules } = telos.load(source).entrypoints(["cart", "search"]);
 ```
 
-`modules.cart` has what only `cart` uses, and `shared` has the rest. Save `shared` as `shared.js`, which is what the others
+`modules.cart` has what only `cart` uses, and `shared` has the rest. Save `shared` as `shared.telos.js`, which is what the others
 import, and those beside it, under any name. Importing one adds its entry to the program:
 
 ```ts
-import * as module from "./shared.js";
-import "./search.js";
+import * as module from "./shared.telos.js";
+import "./search.telos.js";
 
 const program = compiled(module);
 program.functions; // ["search"]
@@ -131,7 +198,7 @@ another one runs the program again on the answers so far and goes on from there.
 take days.
 
 ```ts
-import * as module from "./booking.js"; // telos compile --js booking.telos
+import * as module from "./booking.telos.js"; // telos compile --js booking.telos
 import { durable, DurableRun } from "telos-js/journal";
 import { FolderStore } from "telos-js/journal/node";
 
@@ -277,6 +344,10 @@ event with the recording: answers, requests, messages and places. Then it does t
 types at its limits, for every construct on values of every type, right or wrong, for 400 made-up programs that grow
 lists other parts of the program hold too, and for 300 that calculate, with numbers at the ends of their types. A host can pass a value of the wrong type, and a compiled program has to refuse
 it where the runtime does.
+
+`blood/tools/check_js_types.py` holds the types to the same recordings. For every call it writes down as TypeScript what went in, what
+came out and what passed between the program and its host, about 9,000 values in all, and has the type checker look at that.
+`test/compiled-types.test.ts` checks and runs a host that uses the types, with mistakes that they have to find.
 
 `test/compiled.test.ts` runs the same program both ways through `telos-js`, with promises, Effect and a tracer.
 

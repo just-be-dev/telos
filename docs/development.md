@@ -34,7 +34,7 @@ as written.
 - **The `telos` command**: `telos`, `telos:run`, `telos:check`, `telos:fmt` and the other `telos:*`.
   See the [CLI guide](cli.md). `telos-check` is the JavaScript command.
 - **Examples**: `examples` checks them all and runs those that need no terminal. `example:*` and `checkers` run one.
-- **Tests**: `test:blood`, `test:js`, `std:test`, `check:js`, `check:blood`, `check:spec`, `test:seeded`.
+- **Tests**: `test:blood`, `test:js`, `std:test`, `check:js`, `check:blood`, `check:js-types`, `check:spec`, `test:seeded`.
 - **Conformance**: `conformance` and `conformance:*`. See the [conformance guide](../conformance/README.md).
 - **WebAssembly and benchmarks**: `build:wasm*`, `wasm:*`, `bench:*`.
 - **Site, REPL and UI**: `repl:build`, `build:site`, `site:*`, `ui:*`.

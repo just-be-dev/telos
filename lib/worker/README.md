@@ -67,9 +67,9 @@ export default worker(app, () => ({
 
 ## `telos-js/worker/build`
 
-- `buildWorker(file, options)` checks `app.telos` and writes `app.telos.js` beside it, with its types in `app.telos.d.ts`. Any bundler takes it
+- `buildWorker(file, options)` checks `app.telos` and writes `app.telos.js` beside it, with [its types](../../docs/compiled-js.md#types) in `app.telos.d.ts`. Any bundler takes it
   from there. With `watch: true` it does so again whenever one of the program's files is saved.
-- `compileFile(file, options)` gives the JavaScript as text, and the files it was made from.
+- `compileFile(file, options)` gives the JavaScript and its types as text, and the files it was made from.
 - `entries` names the functions that the host calls. What they don't use isn't in the module.
 - An import is a file under the program's folder, as for the `telos` command. After that come `http` and what `modules` has.
 - A program with an error throws, with the error as `telos check` shows it.

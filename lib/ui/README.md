@@ -204,12 +204,12 @@ Whoever gets the page can read it.
 ```ts
 import { buildIslands, uiModules } from "telos-js/ui/build";
 
-await buildIslands("site", { out: "site/public/islands" }); // also writes site/islands.js
+await buildIslands("site", { out: "site/public/islands" }); // also writes site/islands.telos.js
 ```
 
 ```ts
 import { pages } from "telos-js/ui";
-import { manifest } from "./islands.js";
+import { manifest } from "./islands.telos.js";
 
 const html = await program.run("home", [posts], pages(manifest));
 ```

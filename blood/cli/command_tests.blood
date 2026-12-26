@@ -203,11 +203,126 @@ test "compile --js writes a module, from a source or from its artifact" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
         put("a.telos", "fn area(w: Int, h: Int) { w * h }\n")?
         assert told(["compile", "--js", "a.telos"]) == "0 " && told(["compile", "a.telos"]) == "0 " && told(["compile", "--js", "-o", "b.js", "a.telosc"]) == "0 "
-        for file in ["a.js", "b.js"] { assert std.bytes.to_str(std.sys.Fs.read(file)?)?.contains(" as area };") }
+        for file in ["a.telos.js", "b.js"] { assert std.bytes.to_str(std.sys.Fs.read(file)?)?.contains(" as area };") }
         // One that was cut short.
         let whole = std.sys.Fs.read("a.telosc")?
         std.sys.Fs.write("c.telosc", whole[..60].to_vec())?
         assert told(["compile", "--js", "c.telosc"]) == "1 c.telosc: error[artifact]: the artifact is truncated\n"
+    }
+}
+
+/// The TypeScript types that `compile --js` writes for `files`, whose main one is `w/a.telos`, without what they have in common.
+fn types_of(files: Vec<(str, str)>) -> str needs { std.os.Libc } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        for f in files { let _ = try put(f.0, f.1) }
+        let said = told(["compile", "--js", "w/a.telos"])
+        if said != "0 " { return said }
+        let bytes = (try std.sys.Fs.read("w/a.telos.d.ts")).ok() ?? { return "no types" }
+        let text = (try std.bytes.to_str(bytes)).ok() ?? { return "not text" }
+        text[js.TYPES_MARK.len() + 1..text.find("/** A value of a union, an `Option`") ?? text.len()].trim().clone()
+    }
+}
+
+test "compile --js writes the types of a program's values" {
+    provide { std.os.Libc } {
+        let text = """
+type Rest = Idle | Error
+type Name = String
+type Point = { x: Float }
+type Phase = Resting(Rest) | Paused(by: Name, class: Int) | Running
+type Tree<T> = Node(l: Tree<T>, v: T) | Leaf
+error Gone(id: Int)
+effect Store<K, V> = Get(key: K) -> V? | Drop -> Unit
+fn delete(from: Phase, dry: Bool) -> Phase { from }
+fn all(tree: Tree<Point>) -> List<Result<(Int, String), Gone>> { [] }
+fn same(x) { x }
+fn call(f: fn(Int) -> Int) { f(1) }
+fn two() -> Unit requires { Store<Name, Int>, Store<Name, Bool> } { () }
+"""
+        let expected = """
+export type Name = string;
+
+export type Phase =
+  | Variant<"Phase", "Resting", readonly [Rest]>
+  | Variant<"Phase", "Paused", readonly [by: Name, class_: bigint]>
+  | Variant<"Phase", "Running", readonly []>;
+
+export type Point = RecordValue<{ x: number }>;
+
+export type Rest =
+  | Variant<"Rest", "Idle", readonly []>
+  | Variant<"Rest", "Error", readonly []>;
+
+export type Tree<T> =
+  | Variant<"Tree", "Node", readonly [l: Tree<T>, v: T]>
+  | Variant<"Tree", "Leaf", readonly []>;
+
+export type Gone = Variant<"error", "Gone", readonly [id: bigint]>;
+
+export type Store<K, V> = {
+  readonly Get: (key: K) => $$Answer<Option<V>>;
+  readonly Drop: () => $$Answer<Unit>;
+};
+
+/** What each function of the program takes and gives, and the handlers that it needs. */
+export interface Entries {
+  readonly all: {
+    readonly args: readonly [tree: Tree<Point>];
+    readonly result: readonly Result<Tuple<readonly [bigint, string]>, Gone>[];
+    readonly handlers: {};
+  };
+  readonly delete: {
+    readonly args: readonly [from: Phase, dry: boolean];
+    readonly result: Phase;
+    readonly handlers: {};
+  };
+  readonly same: {
+    readonly args: readonly [x: unknown];
+    readonly result: unknown;
+    readonly handlers: {};
+  };
+  readonly two: {
+    readonly args: readonly [];
+    readonly result: Unit;
+    readonly handlers: { readonly Store: Store<string, bigint | boolean> };
+  };
+}
+
+export function all(tree: Tree<Point>): readonly Result<Tuple<readonly [bigint, string]>, Gone>[];
+declare function $$delete(from: Phase, dry: boolean): Phase;
+export { $$delete as delete };
+export function same<A>(x: A): A;
+// Only Telos can call `call`: `fn(fn(Int) -> Int) -> Int`.
+"""
+        assert types_of([("w/a.telos", text)]) == expected.trim()
+    }
+}
+
+test "types with the name of another module's, or of a value's, have one of their own" {
+    provide { std.os.Libc } {
+        let files: Vec<(str, str)> = [("w/a.telos", "import audit\nimport audit {Entry}\neffect Log = Ev(e: Entry) -> Unit\ntype Tuple = | One\nfn main(t: Tuple) requires { Log, audit.Log } { () }\n"), ("w/audit.telos", "pub opaque type Entry = Entry(Int)\npub effect Log = Ev(text: String) -> Unit\n")]
+        let types = types_of(files)
+        assert types.contains("export type Tuple_2 = Variant<\"Tuple\", \"One\", readonly []>;")
+        assert types.contains("export interface Entry {\n  readonly [$$held]: readonly [\"Entry@audit\"];\n}")
+        assert types.contains("export type Log = {\n  readonly Ev: (e: Entry) => $$Answer<Unit>;\n};") && types.contains("export type AuditLog = {\n  readonly Ev: (text: string) => $$Answer<Unit>;\n};")
+        assert types.contains("handlers: { readonly Log: Log; readonly \"Log@audit\": AuditLog };")
+    }
+}
+
+test "types go beside a module, and never over a file that compile didn't write" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed, std.os.Libc } {
+        put("a.telos", "fn one() { 1 }\n")?
+        put("mine.d.ts", "export {};\n")?
+        assert told(["compile", "--js", "-o", "b.mjs", "a.telos"]) == "0 " && told(["compile", "a.telos"]) == "0 " && told(["compile", "--js", "-o", "c.js", "a.telosc"]) == "0 " && told(["compile", "--js", "-o", "module", "a.telos"]) == "0 "
+        assert told(["compile", "--js", "-o", "mine.js", "a.telos"]) == "0 mine.d.ts: left as it is, because `telos compile` didn't write it; delete it to get the types of this program\n"
+        assert std.bytes.to_str(std.sys.Fs.read("mine.d.ts")?)? == "export {};\n" && std.bytes.to_str(std.sys.Fs.read("mine.js")?)?.contains(" as one };")
+        // An artifact has no types.
+        for file in ["a.telos.d.ts", "c.d.ts", "module.d.ts"] { assert (try std.sys.Fs.read(file)) is .Err(_) }
+        assert std.bytes.to_str(std.sys.Fs.read("b.d.mts")?)?.contains("export function one(): bigint;")
+        // Its own it replaces.
+        put("a.telos", "fn two() { \"2\" }\n")?
+        assert told(["compile", "--js", "-o", "b.mjs", "a.telos"]) == "0 "
+        assert std.bytes.to_str(std.sys.Fs.read("b.d.mts")?)?.contains("export function two(): string;")
     }
 }
 

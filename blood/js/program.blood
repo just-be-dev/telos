@@ -121,10 +121,13 @@ fn exports(entries: Vec<ast.FnDecl>) -> str {
     let out: str = "const $$program = new Program();\nexport default $$program;\nexport const UNIT = H.UNIT;\nexport { Tuple, Variant, RecordValue, RangeValue, Opaque, TelosFailure, display };\n"
     for i in 0..entries.len() {
         let name: str = entries[i].name.name.clone()
-        if plain_name(name) && !TAKEN.any({ t => t == name }) { out.push("const $$x$i = (...args) => $$program.call(${quoted(name)}, ...args);\nexport { $$x$i as $name };\n") }
+        if is_exported(name) { out.push("const $$x$i = (...args) => $$program.call(${quoted(name)}, ...args);\nexport { $$x$i as $name };\n") }
     }
     out
 }
+
+/// Whether the module exports the entry `name` by its name.
+fn is_exported(name: str) -> bool { plain_name(name) && !TAKEN.any({ t => t == name }) }
 
 /// The functions a host may call.
 fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ast.FnDecl> fails { core.Diagnostic } {
