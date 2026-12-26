@@ -469,6 +469,8 @@ struct Tabulator {
     taken_types: Set<str>
     /// The names of the entry that never stay plain.
     moved: Set<str>
+    /// Whether this is a program. An outline has no entry, and every name of it gets its module's id.
+    runs: bool
     out: Vec<core.Diagnostic>
 }
 
@@ -526,7 +528,7 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
     if opaque && !(d.body is .Union(_)) {
         t.out.push(error(OPAQUE_TYPE, "${d.name.name} cannot be opaque: only a union type with constructors can be opaque in this implementation", d.name.span))
     }
-    let linked = t.linked(m, d.name.name)
+    let linked = if t.runs && restates(d, vis) { d.name.name.clone() } else { t.linked(m, d.name.name) }
     t.mark(d.name.name)
     if linked == d.name.name && !is_language_type(linked) { let _ = t.taken_types.insert(d.name.name.clone()) }
     t.add(d.name, Binding { ty: .Some(TypeDef { linked: linked.clone(), owner: t.me, opaque }) }, vis.is_public())
@@ -541,6 +543,16 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
             }
         }
     }
+}
+
+/// Whether `d` says what every program has as `Option` or `Result`, so that it is no type of its own in any module.
+fn restates(d: ast.TypeDecl, vis: ast.Visibility) -> bool { check.restates_builtin(d) && !is_opaque(vis) }
+
+fn leave_out_restated(mut tree: ast.Module) {
+    let kept = [i for i in 0..tree.program.decls.len() if !(tree.program.decls[i] is .Type(t) && restates(t, tree.visibility[i]))]
+    if kept.len() == tree.program.decls.len() { return }
+    tree.program.decls = [tree.program.decls[i].clone() for i in kept]
+    tree.visibility = [tree.visibility[i].clone() for i in kept]
 }
 
 /// The name of a machine among the linked ones, before its module's: its own, or `machine Name` beside the effect
@@ -693,7 +705,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     }
     let cases: Map<str, Vec<str>> = Map.new()
     for c in PRELUDE_VALUES { cases.insert(c.clone(), ["the prelude"]) }
-    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: move cases, taken: Set.new(), taken_types: Set.new(), moved: moved_always(mods), out: [] }
+    let t = Tabulator { me: 0, table: Names { scope: Map.new(), exports: Map.new() }, plain: Map.new(), cases: move cases, taken: Set.new(), taken_types: Set.new(), moved: moved_always(mods), runs: mods.any({ m => m.entry }), out: [] }
     for m in order {
         t.me = m
         for i in 0..mods[m].tree.program.decls.len() {
@@ -719,6 +731,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
             } else if i.name is .Some(name) { t.add(name.clone(), Binding { qualifier: .Some(target) }, public) }
         }
         names[m] = std.mem.replace(mut t.table, Names { scope: Map.new(), exports: Map.new() })
+        if t.runs && !mods[m].entry { leave_out_restated(mut mods[m].tree) }
     }
     let Tabulator { plain, cases: owners, taken, taken_types, moved, out, .. } = move t
     let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move owners, taken: move taken, taken_types: move taken_types, moved: move moved, meant: Set.new(), locals: [], frames: [], type_params: [], out: move out }
