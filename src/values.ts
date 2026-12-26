@@ -45,9 +45,6 @@ export const err = (error: Value): Variant => new Variant(RESULT_FAMILY, "Err", 
 export const errorValue = (name: string, ...fields: Array<Value>): Variant =>
   new Variant(ERROR_FAMILY, name, fields);
 
-export const isResult = (v: Value): v is Variant =>
-  v instanceof Variant && v.family === RESULT_FAMILY;
-
 /**
  * Any other JS value. The union below covers every JS value, so a host function
  * can return whatever it likes; the adapter rejects what Telos has no type for.

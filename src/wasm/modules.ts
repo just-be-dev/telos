@@ -376,12 +376,6 @@ export async function driveAsync(
     failure ??= { error: abortError(controller.signal) };
     notify();
   };
-  if (outer !== undefined) {
-    if (outer.aborted) {
-      graph.dispose();
-      throw abortError(outer);
-    }
-  }
   const forward = (): void => {
     if (outer !== undefined) controller.abort(abortError(outer));
   };
