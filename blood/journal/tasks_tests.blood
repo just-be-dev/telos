@@ -1,36 +1,11 @@
-/// Durable runs with tasks (§9, §10.1 to 10.4; port of telos-journal's tests/tasks.rs): several
-/// pending operations, answers in any order, batches and their winners, withdrawals, cancellation
-/// and worker loss.
+/// Durable runs with tasks (§9, §10.1 to 10.4): several pending operations, answers in any order, batches and their
+/// winners, withdrawals, cancellation and worker loss.
 namespace journal
 
-/// conformance/extensions/pending/concurrency/scheduling-order.telos, fail-fast.telos and
-/// selective-waiting.telos.
-const SCHEDULING: str = r#"effect Log =
-    | Ev(label: String) -> Unit
+/// The program NAME.telos of conformance/extensions/pending/concurrency.
+fn concurrency(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("../conformance/extensions/pending/concurrency/$name.telos")? }
 
-fn main() requires Log {
-    Task.scope(fn {
-        let a = Task.Fork(fn { Log.Ev("a") })
-        let b = Task.Fork(fn { Log.Ev("b") })
-        (a.Join, b.Join)
-    })!
-}
-"#
-
-const FAIL_FAST: str = r#"effect Log =
-    | Ev(label: String) -> Unit
-
-error Boom
-
-fn main() requires Log {
-    Task.scope(fn {
-        let b = Task.Fork(fn { Log.Ev("b") })
-        let a = Task.Fork(fn { Boom })
-        (a.Join!, b.Join)
-    })!
-}
-"#
-
+/// conformance/extensions/pending/concurrency/selective-waiting.telos.
 const SELECTIVE: str = r#"type Next =
     | Received(String)
     | TimedOut
@@ -160,7 +135,7 @@ test "operation IDs carry task paths and per-task sequences" {
         assert stands(r.status()) == "waiting t/0.0/0 Ask.Get(\"a1\")"
         let id = pending_at(r, "c")?.correlation.op
         assert id.show() == "t/0.1.0/0" && OpId.parse("t/0.1.0/0")? == id
-        assert id.task == TaskPath.root().child(1).child(0)
+        assert id.task == TaskPath.parse("0.1.0")?
         // The second request of task 0.0 is its operation 1.
         let _ = answered(mut r, "a1", int(1))?
         assert listed(r.pending()) == "0.1/0 b, 0.1.0/0 c, 0.0/1 a2"
@@ -234,7 +209,7 @@ test "late, duplicate, foreign and mismatched answers are stale" {
 }
 
 test "a failing sibling withdraws, and the withdrawal is journaled" {
-    let p = durable(FAIL_FAST)?
+    let p = durable(provide { std.sys.SystemFs } { concurrency("fail-fast")? })?
     provide { MemoryStore([]) } {
         let r = begun(p, "ff", log())?
         assert stands(r.status()) == "done Err(Boom)"
@@ -271,7 +246,7 @@ test "fail-fast cleanup is journaled and recovers" {
 }
 
 test "cancelling a run with tasks withdraws the other tasks" {
-    let p = durable(SCHEDULING)?
+    let p = durable(provide { std.sys.SystemFs } { concurrency("scheduling-order")? })?
     provide { MemoryStore([]) } {
         let r = begun(p, "c", log())?
         assert listed(r.pending()) == "0.0/0 a, 0.1/0 b"
@@ -282,7 +257,7 @@ test "cancelling a run with tasks withdraws the other tasks" {
 }
 
 test "a recovering worker can cancel a run with tasks" {
-    let p = durable(SCHEDULING)?
+    let p = durable(provide { std.sys.SystemFs } { concurrency("scheduling-order")? })?
     provide { MemoryStore([]) } {
         {
             let r = begun(p, "c", log())?
@@ -348,7 +323,7 @@ test "answers delivered together record the batch and its winner" {
         // The timer is listed first; the receive wins in the choice's list order.
         assert stands(r.answer_together([(timer.clone(), .Unit), (receive.clone(), string("hi"))])?) == "done Received(\"hi\")"
         assert listed(r.take_withdrawn()) == "0/1 Sleep" && kinds() == "HRRTWZ"
-        let .Together { answers, delivered } = Record.decode(records()[3])? else { return }
+        let .Together { answers, delivered } = Record.decode(records()[3])? else { assert false; return }
         assert answers.len() == 2 && answers[0].0 == timer.op && delivered.len() == 1 && delivered[0] == receive.op
         assert verified(p, waits()) == "done Received(\"hi\")"
     }
@@ -404,16 +379,15 @@ test "a program needing an unbound effect is refused before anything is journale
 }
 
 test "a changed fork order is refused as another program" {
-    let p = durable(SCHEDULING)?
+    let text = provide { std.sys.SystemFs } { concurrency("scheduling-order")? }
+    let p = durable(text)?
     provide { MemoryStore([]) } {
         let r = begun(p, "d", log())?
         let _ = answered(mut r, "a", .Unit)?
         let a: str = "        let a = Task.Fork(fn { Log.Ev(\"a\") })\n"
         let b: str = "        let b = Task.Fork(fn { Log.Ev(\"b\") })\n"
-        assert SCHEDULING.contains("$a$b")
-        let changed = durable(SCHEDULING.replace("$a$b", "$b$a"))?
+        assert text.contains("$a$b")
+        let changed = durable(text.replace("$a$b", "$b$a"))?
         assert recovered(changed, log()).starts_with("version: journal pins program source ")
     }
 }
-
-test "journals pin the task journal format" { assert FORMAT == "telos-journal/2" }

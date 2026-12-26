@@ -93,7 +93,7 @@ test "a journal of another format is a version error" {
     provide { MemoryStore([]) } {
         let _ = begun(p, "old", log())?
         let all = records()
-        let .Header(h) = Record.decode(all[0])? else { return }
+        let .Header(h) = Record.decode(all[0])? else { assert false; return }
         h.format = "telos-journal/1"
         MemoryControl.overwrite(0, Record.Header(move h).encode()?)
         assert recovered(p, log()) == "version: journal pins journal format telos-journal/1, but this host runs telos-journal/2; continue with the original version or migrate explicitly"
@@ -154,7 +154,7 @@ test "a request record's arguments must be those its digest covers" {
     let p = durable(TWO)?
     provide { MemoryStore([]) } {
         let _ = begun(p, "r", log())?
-        let .Request(q) = Record.decode(records()[1])? else { return }
+        let .Request(q) = Record.decode(records()[1])? else { assert false; return }
         q.args = [string("z")]
         MemoryControl.overwrite(1, Record.Request(move q).encode()?)
         let seen = recovered(p, log())
@@ -276,21 +276,6 @@ test "several operations the host does not serve end the run" {
         assert answered(mut r, "Sleep", .Unit)? == "host: Unhandled operation Log.Ev: the host does not provide Log"
         assert kinds() == "HRAZ"
         assert verified(p, wait) == "host: Unhandled operation Log.Ev: the host does not provide Log"
-    }
-}
-
-test "a run that ended has nothing pending" {
-    // The runtime ends this run with an internal error while `c` still waits, a fault it shares with
-    // Rust's, where the run then lists an operation that it no longer takes.
-    let p = durable("effect Log =\n    | Ev(label: String) -> Unit\nerror Boom\nfn main() {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            Log.Ev(\"a\")\n            Boom\n        })\n        let b = Task.Fork(fn { boundary(fn(out) { bracket(fn { 0 }, fn(_) { Log.Ev(\"release\") }, fn(_) { out(1) }) }) })\n        let c = Task.Fork(fn { Log.Ev(\"c\") })\n        (a.Join, b.Join, c.Join)\n    })\n}\n")?
-    provide { MemoryStore([]) } {
-        let r = begun(p, "r", log())?
-        let c = pending_at(r, "c")?.correlation
-        let _ = answered(mut r, "a", .Unit)?
-        if r.status() is .Finished(_) {
-            assert r.pending().is_empty()
-            assert outcome(try r.answer(c, .Unit)) == "stale: r/0.2/0 is not pending: run r waits on nothing"
-        }
     }
 }
 

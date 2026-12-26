@@ -23,9 +23,6 @@ A run either side wrote without these cases continues on the other.
 - **An empty batch.** `answer_together` with no answers commits an empty `Together` record in Rust, and on a run that has ended it fails
   as poisoned. Here it does nothing and gives the status. An empty batch in a journal Rust wrote replays. Test: "an empty batch does
   nothing, before and after the end".
-- **A run that ended has nothing pending.** When the runtime ends a run with an internal error while tasks wait, Rust's run keeps
-  listing their operations and refuses answers to them as poisoned. Here they are not pending, so an answer is stale. Test: "a run
-  that ended has nothing pending".
 - **Several operations in one step whose effects the host did not grant.** Rust refuses the first and hands the others to the
   journal, which fails with "has no durable binding", so the run can never end. In `embed` the first one ends the run and none is
   handed out; the outcome is committed. Such a run is possible because the checker's inferred row leaves out what a function under

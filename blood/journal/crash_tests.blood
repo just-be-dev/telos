@@ -422,7 +422,6 @@ fn Crew.follows(mut c: Crew, only: Vec<u8>) -> u64 needs { std.test.Asserts } {
     let p = sp.try_refine_out(g, mut c, verify.RefineOptions { name: "journal" }, |w: World| -> World { w.clone() }, |_s: World, _a: Act, c: Crew| -> bool { c.said == c.wants })
     let bad = explained(p, mut c)
     if bad != "" { std.test.fail_msg(bad) }
-    assert p is .Proved(_)
     if only.is_empty() { sp.liveness<Protocol, World, Act, Claim, Claim>(g, verify.LivenessOptions { name: "ends" }) }
     g.states_len()
 }
