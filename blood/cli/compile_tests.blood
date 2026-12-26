@@ -4,7 +4,7 @@
 namespace telos.compile
 
 /// The names of what `file` is built from, without the types, errors and effects.
-fn left_in(file: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { telos.front.Stop } {
+fn left_in(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { telos.front.Stop } {
     let m = rt.Machine.new()
     let names: Vec<str> = []
     for d in from_front(mut m, telos.front.load(file))?.program.decls {

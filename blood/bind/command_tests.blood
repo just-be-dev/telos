@@ -25,6 +25,5 @@ test "a bad command line says what is wrong" {
     assert refusal(["--force", "--check"]) == "--force and --check do not go together"
     assert refusal(["--force=1"]) == "unknown flag `--force=1` for bind"
     assert refusal(["a", "b"]) == "bind takes one FILE"
-    // Rust reads this as `--` (differences/bind.md).
     assert refusal(["--=x", "a"]) == "unknown flag `--=x` for bind"
 }

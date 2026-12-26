@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the modules that replace those of scripts/build-wasm.sh:
+# Builds the WebAssembly modules. scripts/build-wasm.sh calls this with the right Clang and copies what it makes:
 #   tools/build-wasm.sh full      out/telos.wasm: everything
 #   tools/build-wasm.sh runtime   out/telos-runtime.wasm: runs artifacts, without the parser or checker
 #   tools/build-wasm.sh compiler  out/telos-compiler.wasm: compiles to JavaScript, without the interpreter

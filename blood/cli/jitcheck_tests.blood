@@ -3,7 +3,7 @@ namespace telos.jitcheck
 
 /// What differs in the runs of the programs in `dir`: every function, in up to `most` slices of up to `slice` steps.
 /// `counts` gets what they came to, and how many units were made into machine code.
-fn differences(dir: str, slice: u64, most: u64, mut counts: Map<str, u64>) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, rt.Code } fails { std.sys.IoError } {
+fn differences(dir: str, slice: u64, most: u64, mut counts: Map<str, u64>) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio, rt.Code } fails { std.sys.IoError } {
     let out: Vec<str> = []
     for e in std.sys.Fs.list(dir)? {
         if !e.name.ends_with(".telos") { continue }
@@ -18,7 +18,7 @@ fn differences(dir: str, slice: u64, most: u64, mut counts: Map<str, u64>) -> Ve
 }
 
 /// `differences` where there is machine code. Elsewhere this only runs the interpreter twice.
-fn agrees(dir: str, slice: u64, most: u64) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, rt.Code } fails { std.sys.IoError } {
+fn agrees(dir: str, slice: u64, most: u64) -> str needs { std.sys.Fs, std.sys.Stdio, rt.Code } fails { std.sys.IoError } {
     let counts: Map<str, u64> = Map.new()
     let bad = differences(dir, slice, most, mut counts)?
     if (counts.lookup("done") ?? 0) == 0 { bad.push("nothing in $dir ran to its end") }
@@ -40,6 +40,13 @@ test "machine code does what the interpreter does, step by step, on the examples
 
 test "machine code does what the interpreter does, step by step, on programs with every effect" {
     provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert agrees("programs", 12, 60)? == "" } }
+}
+
+/// What differs between the two for the program `text`, run from `entry` or from every function without arguments: `run` is the
+/// slice, the most slices and the seed.
+fn apart(text: str, entry: str, run: Vec<u64>, mut counts: Map<str, u64>) -> str needs { rt.Code } fails { core.SourceTooLarge, check.LoadError } {
+    let l = check.load(core.Source.new("t", text.clone())?, .RequireVerified)?
+    std.text.join(check_program(check.compile(l.program, l.report), entry, run, mut counts), "\n")
 }
 
 /// Clauses that use their continuation other than by calling it last.
@@ -77,12 +84,8 @@ fn failed() -> Int {
 "
 
 test "machine code does what the interpreter does with a continuation that isn't called at once" (seed: u64) {
-    let source = core.Source.new("continuations", CONTINUATIONS.clone())?
-    let l = check.load(source, .RequireVerified)?
     let counts: Map<str, u64> = Map.new()
-    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
-        assert std.text.join(check_program(check.compile(l.program, l.report), "", [60, 20, seed], mut counts), "\n") == ""
-    } }
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert apart(CONTINUATIONS, "", [60, 20, seed], mut counts)? == "" } }
 }
 
 /// Where machine code did something else than the interpreter: two `error` values compared (reading one is what fails), a pattern
@@ -134,12 +137,8 @@ fn text() -> Int { texts(\"a\", \"a\") }
 "
 
 test "machine code does what the interpreter does with errors, wide records and texts" (seed: u64) {
-    let source = core.Source.new("apart", APART.clone())?
-    let l = check.load(source, .RequireVerified)?
     let counts: Map<str, u64> = Map.new()
-    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
-        assert std.text.join(check_program(check.compile(l.program, l.report), "", [7, 2000, seed], mut counts), "\n") == ""
-    } }
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert apart(APART, "", [7, 2000, seed], mut counts)? == "" } }
     assert (counts.lookup("done") ?? 0) >= 3
 }
 
@@ -173,12 +172,8 @@ fn main() -> Int {
 "
 
 test "machine code does what the interpreter does when the end of a given's body fails" (seed: u64) {
-    let source = core.Source.new("failing", FAILING.clone())?
-    let l = check.load(source, .RequireVerified)?
     let counts: Map<str, u64> = Map.new()
-    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
-        assert std.text.join(check_program(check.compile(l.program, l.report), "main", [100, 200, seed], mut counts), "\n") == ""
-    } }
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert apart(FAILING, "main", [100, 200, seed], mut counts)? == "" } }
 }
 
 test "what can't be compared is refused" {

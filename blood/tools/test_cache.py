@@ -73,27 +73,26 @@ def out_of(args):
     return found
 
 
-def same(name, args, stdin="", kept=True, where=None):
+def same(name, args, stdin="", kept=True):
     """Without the cache, filling it, and from it. With `kept`, the last must have been answered from it."""
     forget()
-    plain = telos([args[0], "--no-cache"] + args[1:], stdin, where=where), out_of(args)
+    plain = telos([args[0], "--no-cache"] + args[1:], stdin), out_of(args)
     expect(f"{name}: --no-cache keeps nothing", not os.path.exists(cache))
-    first = telos(args, stdin, where=where), out_of(args)
+    first = telos(args, stdin), out_of(args)
     before = entries()
-    second = telos(args, stdin, where=where), out_of(args)
+    second = telos(args, stdin), out_of(args)
     expect(f"{name}: filling the cache", first == plain, f"{first} {plain}")
     expect(f"{name}: from the cache", second == plain, f"{second} {plain}")
     expect(f"{name}: {'kept' if kept else 'not kept'}", len(before) == (1 if kept else 0) and entries() == before, f"{before} {entries()}")
     return plain
 
 
-def answered(name, args, wanted, hit=None):
-    """`args` give what they give without the cache; with `hit`, whether they were answered from it."""
+def answered(name, args, wanted, hit):
+    """`args` give what they give without the cache; `hit`: whether they were answered from it."""
     before = entries()
     got = telos(args)
     expect(name, got == telos([args[0], "--no-cache"] + args[1:]) and (wanted is None or got[1].decode() == wanted), str(got))
-    if hit is not None:
-        expect(f"{name}: {'answered' if hit else 'checked'}", (entries() == before) == hit)
+    expect(f"{name}: {'answered' if hit else 'checked'}", (entries() == before) == hit)
 
 
 # --- what each command prints ---------------------------------------------------------------------------------------------
@@ -279,8 +278,6 @@ expect("in XDG_CACHE_HOME", telos(RUN, env={"TELOS_CACHE": "", "XDG_CACHE_HOME":
 forget()
 expect("no home", telos(RUN, env={"TELOS_CACHE": "", "HOME": ""}) == good)
 expect("off", telos(RUN, env={"TELOS_CACHE": "off"}) == good and not os.path.exists(cache) and not os.path.exists(os.path.join(work, "off")))
-telos(RUN, env={"TELOS_AS_RUST": "1"})
-expect("not for the other form of the output", not os.path.exists(cache))
 
 # --- other builds, and other processes ------------------------------------------------------------------------------------
 

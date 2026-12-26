@@ -1,4 +1,4 @@
-/// A durable worker you can kill (port of telos-journal's examples/recover.rs): runs `order.telos` against a
+/// A durable worker you can kill: runs `order.telos` against a
 /// file journal and a pretend payment provider, so recovery can be tried by hand.
 ///
 ///     telos-recover DIR [--approve NAME] [--crash-in-charge] [--decline]
@@ -122,7 +122,7 @@ fn pay(mut live: journal.DurableRun, op: journal.PendingOperation, o: Options, p
     let result = charge(provider, key, op.args[1], o.decline)?
     if o.crash_in_charge {
         say("charged $key; crashing before the receipt is journaled")?
-        // The process ends here and no `defer` runs, as in Rust's `abort`.
+        // The process ends here and no `defer` runs.
         std.sys.Process.kill(std.sys.Process.pid().to_u64(), SIGABRT) catch { e => fail stopped("cannot abort: ${e.message()}") }
     }
     charge_answer(result)
@@ -181,12 +181,10 @@ fn shown(o: journal.Outcome) -> str {
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } {
-    let parsed = try options(std.os.args())
-    if parsed is .Err(e) {
-        std.sys.Stdio.eprintln(e.message)
+    let o = options(std.os.args()) catch { Stopped { message } => {
+        std.sys.Stdio.eprintln(message)
         return 64
-    }
-    let .Ok(o) = parsed else { return 64 }
+    } }
     // Or Blood's own handler reports the abort as a crash of the program, with a backtrace.
     if o.crash_in_charge { provide { std.sys.ProcSys } { let _ = std.sys.ProcSys.signal(SIGABRT, 0) } }
     let ended = try {

@@ -218,7 +218,7 @@ fn rejection(g: ModuleGraph) -> str {
     if linked is .Err(r) { r.sources.render(r.diagnostics[0]) } else { "" }
 }
 
-/// Rust leaves both bare, and its checker refuses the program (differences/checker.md).
+/// differences/checker.md, "Cases of two modules".
 test "a case of another module's union does not make a bare one ambiguous" {
     let lib = Text { id: "lib", text: "pub type Mode = | Off | On(Int)\npub fn off() { Off }" }
     let linked = expect_linked([Text { id: "main", text: "import lib\ntype Lamp = | Off(Int) | Lit\nfn main() { (Off(1), Lit, lib.off()) }" }, lib])
@@ -298,7 +298,6 @@ test "a member that a module lacks suggests a close one" {
     }
 }
 
-// Rust takes every `@` between two words for the sign of a linked name (differences/cli.md).
 test "only the names of the program's modules are respelled" {
     let ids: Vec<str> = ["main", "a/util", "std/json"]
     for t in [("f@a/util", "util.f"), ("f@main and g", "f and g"), ("impl Codec#1#structJson@std/json_12", "impl Codec#1#json_12.structJson"), ("got \"joe@example.com\"", "got \"joe@example.com\""), ("x@a/utile @a/util x@", "x@a/utile @a/util x@"), ("x@a/util/more, x@a/util.", "x@a/util/more, util.x.")] { assert source_names(t.0, "main", ids) == t.1 }

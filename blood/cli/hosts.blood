@@ -99,13 +99,13 @@ struct Answer {
 
 /// Place the entries of the verified program `c`. As for `telos bind`, a function no host can call is
 /// skipped with a note, and refused when `asked` names it.
-fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer fails { telos.front.Stop, contract.ContractError } {
+fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer fails { telos.front.Stop } {
     let resolved = resolve(contract.grantable(c.report), named)?
     let shown: Vec<contract.Placement> = []
     let err: str = ""
     for n in resolved.notes { err.push("${c.name}: note: $n\n") }
     let refused = false
-    for p in contract.placements(c.report, c.origins, asked, resolved.hosts)? {
+    for p in contract.placements(c.report, c.origins, asked, resolved.hosts) catch { e => fail telos.inspect.refusal(c.name, e) } {
         if p.unsupported.is_empty() {
             shown.push(p.clone())
             continue
@@ -123,11 +123,7 @@ fn answer(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> Answer 
 /// `telos inspect` with hosts, once the program is verified. The status is 1 when an entry fits no
 /// host, so that a check in CI can go by it.
 pub fn run(c: telos.front.Checked, asked: Vec<str>, named: Vec<Named>) -> u8 needs { std.sys.Stdio } fails { telos.front.Stop } {
-    let a = answer(c, asked, named) catch {
-        telos.front.Stop { text, status } => fail telos.front.Stop { text: text.clone(), status }
-        contract.ContractError.UnknownEntry(name) => fail telos.inspect.refusal(c.name, contract.ContractError.UnknownEntry(name.clone()))
-        contract.ContractError.NotVerified(s) => fail telos.inspect.refusal(c.name, contract.ContractError.NotVerified(s))
-    }
+    let a = answer(c, asked, named)?
     telos.front.err(a.err)?
     telos.front.out(a.out)?
     a.status

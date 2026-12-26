@@ -1,7 +1,4 @@
-"""Random concurrent programs that the checker accepts: gen-tasks.py OUTDIR COUNT SEED"""
-import random, subprocess, sys
-from pathlib import Path
-T = Path(__file__).resolve().parents[3] / "blood/out/telos"
+"""Random concurrent programs, most of which the checker accepts: `PRE`, and a `main` whose body is `G(random).e(depth, False, False)`."""
 PRE = '''effect Log =
     | Ev(label: String) -> Unit
 effect Ask =
@@ -63,17 +60,3 @@ class G:
             w = f'Effect<Wait>.Choose([{", ".join(opts)}])'
             if r.random() < 0.4: w = f'Effect<Wait>.Map({w}, fn(n) {{ n * 3 }})'
             return f'Effect.perform({w})'
-out, count, seed = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-out.mkdir(exist_ok=True)
-ok = tried = 0
-while ok < count and tried < count * 12:
-    tried += 1
-    g = G(random.Random(seed * 100000 + tried))
-    p = out / f"g{seed}-{tried}.telos"
-    p.write_text(PRE + "fn main() {\n" + g.e(g.r.randint(2, 4), False, False) + "\n}\n")
-    r = subprocess.run([T, "compile", "--out", str(p) + "c", p], capture_output=True, text=True)
-    if r.returncode or "Fork" not in p.read_text() and "actor" not in p.read_text() and "Wait" not in p.read_text():
-        if "-v" in sys.argv and r.returncode: print(r.stderr[:300] or r.stdout[:300])
-        p.unlink(); Path(str(p) + "c").unlink(missing_ok=True)
-    else: ok += 1
-print("made", ok, "of", tried)

@@ -396,9 +396,7 @@ fn Adapter.place(a: Adapter, span: Option<core.Span>) -> Vec<(str, str)> {
     let .Some(l) = l else { return [("line", "0"), ("column", "0")] }
     let file: view Listed = a.files[l.file]
     let known: str = if file.path is .Some(p) { p.clone() } else { file.name.clone() }
-    let slash: Option<u64> = try known.rfind("/")
-    let name: str = if slash is .Some(i) { known[i + 1..].clone() } else { known }
-    let source: Vec<(str, str)> = [("name", syntax.json_string(name))]
+    let source: Vec<(str, str)> = [("name", syntax.json_string(std.path.file_name(known) ?? known))]
     if file.path is .Some(p) { source.push(("path", syntax.json_string(p))) } else { source.push(("sourceReference", "${l.file + 1}")) }
     [("source", dap.object(source)), ("line", "${l.number + a.wishes.first_line - 1}"), ("column", "${l.column + a.wishes.first_column - 1}")]
 }

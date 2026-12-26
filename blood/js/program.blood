@@ -142,11 +142,7 @@ fn symbol(m: rt.Machine, name: str) -> u64 { if m.sym_ix.lookup(name) is .Some(i
 // --- constants ---------------------------------------------------------------------------------------------
 
 /// `s` as a JavaScript string.
-fn quoted(s: str) -> str {
-    let out: str = ""
-    rt.push_json(mut out, s)
-    out
-}
+fn quoted(s: str) -> str { syntax.json_string(s) }
 
 /// The constant word `w`.
 fn word(m: rt.Machine, mut c: Compiler, w: u64) -> Ex {

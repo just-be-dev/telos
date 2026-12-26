@@ -12,11 +12,7 @@ fn list(items: Vec<str>) -> str { "[${std.text.join(items, ", ")}]" }
 
 fn opt(s: Option<str>) -> str { if s is .Some(x) { "`$x`" } else { "-" } }
 
-fn terms(items: Vec<check.TypeTerm>) -> str {
-    let out: Vec<str> = []
-    for i in items { out.push(term(i)) }
-    std.text.join(out, ", ")
-}
+fn terms(items: Vec<check.TypeTerm>) -> str { std.text.join([term(i) for i in items], ", ") }
 
 fn opt_term(t: Option<check.TypeTerm>) -> str { if t is .Some(x) { term(x) } else { "-" } }
 
@@ -37,11 +33,8 @@ fn term(t: check.TypeTerm) -> str {
         .Result(ok, errors) => "Result(${term(ok.view())}, ${list(errors)})"
         .Error(errors) => "Error(${list(errors)})"
         .Record { fields, rest } => {
-            let shown: Vec<str> = []
-            for f in fields { shown.push("${f.name}: ${term(f.ty)}") }
-            let tail: str = "-"
-            if rest is .Some(r) { tail = term(r.view()) }
-            "Record(${std.text.join(shown, ", ")}; $tail)"
+            let tail = if rest is .Some(r) { term(r.view()) } else { "-" }
+            "Record(${std.text.join(["${f.name}: ${term(f.ty)}" for f in fields], ", ")}; $tail)"
         }
         .Union(name, args) => "Union($name; ${terms(args)})"
         .Var(v) => "Var($v)"
@@ -58,24 +51,16 @@ fn fields(mut out: str, indent: str, what: str, items: Vec<check.Field>) {
 
 fn row(r: check.MemberRow) -> str { "(${r.parameter}, ${r.packed}, ${list(r.instances)})" }
 
-fn rows(items: Vec<check.MemberRow>) -> str {
-    let out: Vec<str> = []
-    for r in items { out.push(row(r)) }
-    list(out)
-}
+fn rows(items: Vec<check.MemberRow>) -> str { list([row(r) for r in items]) }
 
 fn signature(mut out: str, name: str, s: check.Signature) {
     let kind = match s.kind { .Function => "Function", .Implementation => "Implementation", .Machine => "Machine" }
     out.push("$name: $kind ${s.ty}\n")
     out.push("  params ${list(s.params)} result ${opt(s.result)} effect ${opt(s.effect)}\n")
-    let declared: str = "-"
-    if s.declared is .Some(d) { declared = list(d) }
+    let declared = if s.declared is .Some(d) { list(d) } else { "-" }
     out.push("  requires ${list(s.requires_)} declared $declared\n")
-    let callbacks: Vec<str> = []
-    for i in s.callback_params { callbacks.push("$i") }
-    out.push("  callbacks ${list(callbacks)} vars ${list(s.type_vars)}\n")
-    let first: str = "-"
-    if s.member_row is .Some(r) { first = row(r) }
+    out.push("  callbacks ${list(["$i" for i in s.callback_params])} vars ${list(s.type_vars)}\n")
+    let first = if s.member_row is .Some(r) { row(r) } else { "-" }
     out.push("  row $first rows ${rows(s.member_rows)}\n")
     fields(mut out, "  ", "param", s.fields)
     out.push("  returns ${opt_term(s.result_type)} written ${opt(s.written_result)}\n")

@@ -1,14 +1,10 @@
-/// `telos-lsp`: the language server on standard input and output (port of telos-lsp/src/main.rs).
+/// `telos-lsp`: the language server on standard input and output.
 /// Only protocol messages go to standard output.
 namespace telos.lsp
 
 pub fn main() -> u8 needs { std.sys.Stdio } {
-    let served = try lsp.serve()
-    match served {
-        .Ok(status) => status
-        .Err(e) => {
-            std.sys.Stdio.eprintln("telos-lsp: ${e.reason}")
-            1
-        }
-    }
+    lsp.serve() catch { e => {
+        std.sys.Stdio.eprintln("telos-lsp: ${e.reason}")
+        1
+    } }
 }

@@ -100,6 +100,7 @@ Set `TELOS_BUILD_ID` to pin the runs to a build of your own. The worker reads it
     blood build telos.journal_store.main -o out/journal-store && python3 -I tools/test_journal_file.py
 
 The script opens tens of thousands of damaged files, and kills workers in the middle of an append.
+`differences/journal-*.md` say what the journal does with damage, lost power and odd values.
 
 ## Crashes and two workers, checked against a model
 

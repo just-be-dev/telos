@@ -1,10 +1,9 @@
 /// `telos compile [--standalone] [--no-cache] [--out PATH] FILE`: load a program through the checker and write its checked
-/// artifact (port of crates/telos-cli/src/compile.rs and telos's `Compiled`), or with `--standalone` one
-/// executable file that runs it (cli/bundle.blood).
+/// artifact, or with `--standalone` one executable file that runs it (cli/bundle.blood).
 namespace telos.compile
 
-/// The checked program of `c` once the runtime `m` loads it (Rust: `Program::from_parsed`). Only a
-/// verified report (warnings allowed) is admitted. All of it has been loaded, and what comes back is what its entries use.
+/// The checked program of `c` once the runtime `m` loads it. Only a verified report
+/// (warnings allowed) is admitted. All of it has been loaded, and what comes back is what its entries use.
 pub fn admit(mut m: rt.Machine, c: telos.front.Checked) -> ir.CheckedProgram fails { telos.front.Stop } {
     let name = c.name.clone()
     if c.report.status != check.Status.Verified {
@@ -57,29 +56,14 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
         let a = args[i].clone()
         i += 1
         if flags && a == "--" { flags = false } else if flags && a == "--standalone" { standalone = true } else if flags && a == "--js" { js = true } else if flags && a == "--metered" { metered = true } else if flags && a == "--no-cache" { no_cache = true } else if flags && (a == "--out" || a == "-o" || a.starts_with("--out=")) {
-            let path: str = ""
-            if a.starts_with("--out=") { path = a[6..a.len()].clone() } else if i < args.len() {
-                path = args[i].clone()
-                i += 1
-            }
-            if path.is_empty() { fail telos.front.usage("--out needs a PATH") }
-            out = .Some(path)
+            out = .Some(telos.front.value(args, mut i, a, "--out needs a PATH")?)
         } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for compile") } else if file.is_some() { fail telos.front.usage("compile takes one FILE") } else { file = .Some(a) }
     }
     let .Some(file) = file else { fail telos.front.usage("compile needs a FILE") }
     if file == telos.load.STDIN && out.is_none() { fail telos.front.usage("compile reads standard input only with --out") }
     if js && standalone { fail telos.front.usage("--js and --standalone don't go together") }
     if metered && !js { fail telos.front.usage("--metered goes with --js") }
-    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { beside(file, if standalone { "" } else if js { ".js" } else { ".telosc" }) }, standalone, js, metered, no_cache }
-}
-
-/// FILE with `extension` in place of its own (Rust: `Path::with_extension`).
-fn beside(file: str, extension: str) -> str {
-    let start: u64 = 0
-    for i in 0..file.len() { if file.byte(i) == '/' { start = i + 1 } }
-    let dot = file.len()
-    for i in start + 1..file.len() { if file.byte(i) == '.' { dot = i } }
-    "${file[0..dot]}$extension"
+    Options { file: file.clone(), out: if out is .Some(p) { p.clone() } else { std.path.with_extension(file, if standalone { "" } else if js { "js" } else { "telosc" }) ?? file.clone() }, standalone, js, metered, no_cache }
 }
 
 /// Whether both paths lead to one file, whatever links or spelling they take. A folder is none, and reading it says so.
@@ -149,7 +133,7 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     if o.standalone { bytes = telos.bundle.executable(bytes, o.out)? }
     telos.front.err(told)?
     if o.out == telos.load.STDIN { telos.front.out(bytes)? } else {
-        let wrote = if o.standalone { try telos.bundle.write(o.out, bytes) } else { try write(o.out, bytes) }
+        let wrote = if o.standalone { try telos.bundle.write(o.out, bytes, 0o755) } else { try write(o.out, bytes) }
         if wrote is .Err(e) {
             fail telos.front.refusal(o.out, "write", telos.load.io_reason(e), telos.front.IO)
         }

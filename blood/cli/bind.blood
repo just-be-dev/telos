@@ -1,6 +1,6 @@
 /// `telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]... [--force | --check] FILE` and
-/// `--list-targets`: host bindings for a program's entries, written into a directory the command manages (port of
-/// crates/telos-cli/src/bind.rs; docs/telos-bind.md). The program is loaded as `telos inspect` loads it.
+/// `--list-targets`: host bindings for a program's entries, written into a directory the command manages
+/// (docs/telos-bind.md). The program is loaded as `telos inspect` loads it.
 namespace telos.bind
 
 /// `--check`: the output directory does not hold what `bind` would write.
@@ -56,12 +56,7 @@ fn parse(args: [str]) -> Command fails { telos.front.Stop } {
                     "--option" => "KEY=VALUE"
                     _ => fail telos.front.usage("unknown flag `$arg` for bind")
                 }
-                let value: str = ""
-                if at < arg.len() { value = arg[at + 1..arg.len()].clone() } else if i < args.len() {
-                    value = args[i].clone()
-                    i += 1
-                }
-                if value.is_empty() { fail telos.front.usage("$flag needs $what") }
+                let value = telos.front.value(args, mut i, arg, "$flag needs $what")?
                 match flag {
                     "--target" => target = .Some(value)
                     "--out" => out = .Some(value)
@@ -83,17 +78,12 @@ fn parse(args: [str]) -> Command fails { telos.front.Stop } {
     .Bind(Request { target: target.clone(), out: out.clone(), entries, options, force, check, file: file.clone() })
 }
 
-fn pad(text: str) -> str {
-    let out = text.clone()
-    while out.len() < 12 { out.push(" ") }
-    out
-}
-
 fn targets_text() -> str {
     let out: str = ""
     for t in bindgen.targets() {
-        out.push("${pad(t.name())} ${t.description()}\n")
-        for o in t.options() { out.push("${pad("")}   --option ${o.name}=${o.value}  ${o.description}\n") }
+        std.text.push_pad_end(mut out, t.name(), 12, std.text.Char(32))
+        out.push(" ${t.description()}\n")
+        for o in t.options() { out.push("               --option ${o.name}=${o.value}  ${o.description}\n") }
     }
     out
 }
@@ -147,7 +137,7 @@ fn bindable(checked: telos.front.Checked, c: bindgen.Contract, target: bindgen.T
 }
 
 /// The bindings, and the plan for writing them.
-fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env } fails { telos.front.Stop } {
+fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
     let .Some(target) = bindgen.target_named(r.target) else {
         fail telos.front.Stop { text: "telos: unknown target `${r.target}` (available: ${bindgen.target_names()})\n", status: telos.front.USAGE }
     }
@@ -174,7 +164,7 @@ fn planned(r: Request) -> bindgen.Plan needs { std.sys.Fs, std.sys.Stdio, telos.
     }
 }
 
-fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env } fails { telos.front.Stop } {
+fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
     let p = planned(r)?
     if r.check {
         if p.is_current() { return "" }
@@ -219,7 +209,7 @@ fn bind(r: Request) -> str needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen
     shown
 }
 
-pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env } fails { telos.front.Stop } {
+pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
     match parse(args)? {
         .ListTargets => telos.front.out(targets_text())?
         .Bind(r) => telos.front.out(bind(r)?)?

@@ -1,4 +1,4 @@
-/// A one-shot release worker (port of telos-journal's examples/release.rs). Run once per incoming event or
+/// A one-shot release worker. Run once per incoming event or
 /// timer tick; the Telos program owns the release policy. journal/README.md has a walkthrough.
 ///
 ///     telos-release DIR start RUN ARTIFACT | poll | verify | ACTION CORRELATION  [--crash-after-publish]
@@ -7,45 +7,19 @@
 /// a timer service and DIR/registry for a remote registry, each a `FileStore` of one record.
 namespace telos.release
 
-/// Why a worker stopped, in the debug form Rust's `main` prints.
-struct Stopped { text: str }
+/// Why a worker stopped.
+struct Stopped { message: str }
 
-fn stopped(message: str) -> Stopped { Stopped { text: journal.debug(message) } }
-
-fn refused(e: journal.JournalError) -> Stopped {
-    let text = match e {
-        .Store(x) => return unstored(x)
-        .Codec(x) => "Codec(CodecError(${journal.debug(x.message)}))"
-        .Start(x) => "Start(${journal.debug(x.message())})"
-        .Version { field, recorded, current } => "Version { field: ${journal.debug(field)}, recorded: ${journal.debug(recorded)}, current: ${journal.debug(current)} }"
-        .Divergence { record, recorded, replayed } => "Divergence { record: $record, recorded: ${journal.debug(recorded)}, replayed: ${journal.debug(replayed)} }"
-        .NotDurable(m) => "NotDurable(${journal.debug(m)})"
-        .Stale(m) => "Stale(${journal.debug(m)})"
-        .Refused(x) => "Refused(${journal.debug(x.message())})"
-        .Journal(m) => "Journal(${journal.debug(m)})"
-        .Poisoned => "Poisoned"
-    }
-    Stopped { text: move text }
-}
-
-fn unstored(e: journal.StoreError) -> Stopped {
-    let text: str = match e {
-        .Conflict { expected, found } => "Conflict { expected: $expected, found: $found }"
-        .Busy(m) => "Busy(${journal.debug(m)})"
-        .Corrupt(m) => "Corrupt(${journal.debug(m)})"
-        .Io(m) => "Io(${journal.debug(m)})"
-    }
-    Stopped { text: "Store($text)" }
-}
+fn stopped(message: str) -> Stopped { Stopped { message: message.clone() } }
 
 fn say(line: str) needs { std.sys.Stdio } fails { Stopped } { std.sys.Stdio.write_out("$line\n") catch { e => fail stopped("cannot print: $e") } }
 
-fn open(path: str) -> journal.FileStore needs { std.sys.Fs } fails { Stopped } { journal.FileStore.open(path) catch { e => fail unstored(e) } }
-fn write(mut s: journal.FileStore, record: str) needs { std.sys.Fs } fails { Stopped } { s.append(0, std.bytes.of_str(record)) catch { e => fail unstored(e) } }
+fn open(path: str) -> journal.FileStore needs { std.sys.Fs } fails { Stopped } { journal.FileStore.open(path) catch { e => fail stopped(e.message()) } }
+fn write(mut s: journal.FileStore, record: str) needs { std.sys.Fs } fails { Stopped } { s.append(0, std.bytes.of_str(record)) catch { e => fail stopped(e.message()) } }
 fn exists(path: str) -> bool needs { std.sys.Fs } fails { Stopped } { std.sys.Fs.exists(path) catch { e => fail stopped("cannot look for $e") } }
 
-fn dispatch(mut run: journal.DurableRun, op: journal.PendingOperation) needs { journal.Store } fails { Stopped } { let _ = run.begin_dispatch(op.correlation) catch { e => fail refused(e) } }
-fn answer(mut run: journal.DurableRun, c: journal.Correlation, value: embed.HostValue) needs { journal.Store } fails { Stopped } { let _ = run.answer(c, value) catch { e => fail refused(e) } }
+fn dispatch(mut run: journal.DurableRun, op: journal.PendingOperation) needs { journal.Store } fails { Stopped } { let _ = run.begin_dispatch(op.correlation) catch { e => fail stopped(e.message()) } }
+fn answer(mut run: journal.DurableRun, c: journal.Correlation, value: embed.HostValue) needs { journal.Store } fails { Stopped } { let _ = run.answer(c, value) catch { e => fail stopped(e.message()) } }
 
 fn bindings() -> Vec<journal.Binding> { [journal.Binding.new("Scanner", "scanner-v1", .Wait), journal.Binding.new("Wait", "approval-v1", .Wait), journal.Binding.new("Registry", "registry-v1", .Command)] }
 
@@ -110,7 +84,7 @@ fn deliver(mut run: journal.DurableRun, action: str, c: journal.Correlation) nee
     } else if asked == "Wait.Receive" && (action == "approve" || action == "deny") {
         answer(mut run, c, embed.HostValue.string(action))?
     } else if (effect == "Scanner" || effect == "Wait") && action == "cancel" {
-        let _ = run.cancel(c) catch { e => fail refused(e) }
+        let _ = run.cancel(c) catch { e => fail stopped(e.message()) }
     } else { fail stopped("event does not match pending operation") }
 }
 
@@ -144,7 +118,7 @@ fn worker(p: journal.DurableProgram, dir: str, args: Vec<str>, crash: bool) -> j
     let ended = try { provide { journal.FileJournal(path) } { try on_journal(p, dir, event, crash) } }
     match move ended {
         .Ok(r) => match move r { .Ok(status) => move status, .Err(e) => fail move e }
-        .Err(e) => fail unstored(e)
+        .Err(e) => fail stopped(e.message())
     }
 }
 
@@ -157,7 +131,7 @@ fn opened(p: journal.DurableProgram, event: Event) -> journal.DurableRun needs {
 }
 
 fn on_journal(p: journal.DurableProgram, dir: str, event: Event, crash: bool) -> journal.Status needs { journal.Store, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { Stopped } {
-    let run = opened(p, event) catch { e => fail refused(e) }
+    let run = opened(p, event) catch { e => fail stopped(e.message()) }
     if !(event is .Verify) { tick(mut run, dir, event, crash)? }
     run.status()
 }
@@ -192,7 +166,6 @@ fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys
     let rest = args[1..args.len()].to_vec()
     let crash = !rest.is_empty() && rest[rest.len() - 1] == "--crash-after-publish"
     if crash { rest.truncate(rest.len() - 1) }
-    // Rust reads the variable at compile time, which Blood cannot.
     let p = program(std.sys.Env.var("TELOS_BUILD_ID") ?? "release-demo-v1") catch { _ => fail stopped("release.telos does not load") }
     match worker(p, args[0], rest, crash)? {
         .Waiting(_) => say("waiting")?
@@ -207,7 +180,7 @@ fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env } {
     let done = try run(std.os.args())
     let .Err(e) = done else { return 0 }
-    std.sys.Stdio.eprintln("Error: ${e.text}")
+    std.sys.Stdio.eprintln("Error: ${e.message}")
     1
 }
 

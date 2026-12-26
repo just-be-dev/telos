@@ -3197,7 +3197,7 @@ format same
 === test/std/reject/codec-function.telos
 parse 6596a7a9933e
 check: rejected
-:2:1: error[requirements]: main requires codec.Codec outside its declared requirements
+:4:5: error[requirements]: main needs codec.Codec, which its signature doesn't list
   impl Codec#1173: impl Codec#1173 for codec.Codec
   impl Codec#1342: impl Codec#1342 for codec.Codec
   impl Codec#1526: impl Codec#1526 for codec.Codec
@@ -3369,7 +3369,7 @@ format same
 === test/std/reject/operator-guard.telos
 parse 45d42dcc7081 009b9d4cc990
 check: rejected
-:4:20: error[requirements]: This guard requires display.Display outside its declared requirements
+:4:22: error[requirements]: This guard requires display.Display outside its declared requirements
   first: fn(List<'a>) -> Int
   main: fn() -> Int
 signatures 549028a274ed
@@ -3482,7 +3482,7 @@ format same
 === test/std/reject/operator-undeclared.telos
 parse 2445c2ee1be0 6d633496dd5e
 check: rejected
-:1:1: error[requirements]: same requires equal.Equal outside its declared requirements
+:3:7: error[requirements]: same needs equal.Equal, which its signature doesn't list
   main: fn() -> Bool
   same: fn('a, 'a) -> Bool
 signatures 311d6d13b728
@@ -3514,7 +3514,7 @@ format same
 === test/std/reject/protocol-authority.telos
 parse e2faec209672
 check: rejected
-:5:1: error[requirements]: bad requires Store outside its declared requirements
+:8:8: error[requirements]: bad needs Store, which its signature doesn't list
   bad: fn() -> Result<json.Json, codec.DecodeError>
   impl Codec#2526: impl Codec#2526 for codec.Codec
   impl Codec#2703: impl Codec#2703 for codec.Codec
@@ -3611,7 +3611,7 @@ format same
 === test/std/reject/protocol-live.telos
 parse 7cb1584663ee
 check: rejected
-:7:1: error[requirements]: main requires codec.Codec outside its declared requirements
+:9:5: error[requirements]: main needs codec.Codec, which its signature doesn't list
   catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
   impl Codec#2500: impl Codec#2500 for codec.Codec
   impl Codec#2677: impl Codec#2677 for codec.Codec
@@ -3756,7 +3756,7 @@ format same
 === test/std/reject/unhandled-map.telos
 parse d6067000b50e
 check: rejected
-:5:1: error[requirements]: main requires Counter outside its declared requirements
+:7:5: error[requirements]: main needs Counter, which its signature doesn't list
   list.append: fn(List<'a>, 'a) -> List<'a>
   list.collect: fn('a) -> List<'b>
   list.concat: fn(List<'a>, List<'a>) -> List<'a>
@@ -3796,7 +3796,7 @@ format same
 === test/std/reject/view-effectful-callback.telos
 parse 3302b14318fc
 check: rejected
-:8:1: error[requirements]: shifted requires Counter outside its declared requirements
+:11:13: error[requirements]: shifted needs Counter, which its signature doesn't list
   impl Iterate#3801: impl Iterate#3801 for Iterate
   impl Iterate#4452: impl Iterate#4452 for Iterate
   impl Iterate#5169: impl Iterate#5169 for Iterate
@@ -3810,7 +3810,7 @@ format same
 === test/std/reject/view-generic-row.telos
 parse 797a94e53d7f
 check: rejected
-:11:1: error[requirements]: main requires Read outside its declared requirements
+:13:5: error[requirements]: main needs Read, which its signature doesn't list
   impl Iterate#3860: impl Iterate#3860 for Iterate
   impl Iterate#4511: impl Iterate#4511 for Iterate
   impl Iterate#5228: impl Iterate#5228 for Iterate
@@ -3839,7 +3839,7 @@ format same
 === test/std/reject/view-wrong-key.telos
 parse 90c6e7355a33
 check: rejected
-:9:1: error[requirements]: main requires Read outside its declared requirements
+:14:5: error[requirements]: main needs Read, which its signature doesn't list
   FixedString: FixedString for Read
   impl Iterate#3779: impl Iterate#3779 for Iterate
   impl Iterate#4430: impl Iterate#4430 for Iterate

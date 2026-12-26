@@ -1,4 +1,4 @@
-/// `telos`, the native command (port of crates/telos-cli): `telos help` prints the interface (cli/usage.blood). Each
+/// `telos`, the native command: `telos help` prints the interface (cli/usage.blood). Each
 /// command is `telos.NAME.command`, which takes the arguments after its name and gives the exit status, or fails with
 /// what to print and the status. `run` is `telos.exec`: `telos.run` is the protocol runner of cli/run.blood.
 namespace telos
@@ -24,45 +24,11 @@ fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, te
     telos.front.OK
 }
 
-/// `arg` as Rust's `Debug` shows a string that is not UTF-8.
-fn quoted(arg: [u8]) -> str {
-    let out = std.text.Builder.new()
-    out.push_str("\"")
-    let i: u64 = 0
-    while i < arg.len() {
-        let width = (try std.bytes.utf8_step(arg, i)).ok() ?? 0
-        if width == 0 {
-            out.push_str("\\x")
-            out.push_hex(arg[i].to_u64(), 2, .Upper)
-            i += 1
-            continue
-        }
-        let c = (try std.bytes.to_str(arg[i..i + width])).ok() ?? ""
-        match c {
-            "\\" => out.push_str("\\\\")
-            "\"" => out.push_str("\\\"")
-            "\n" => out.push_str("\\n")
-            "\r" => out.push_str("\\r")
-            "\t" => out.push_str("\\t")
-            "'" => out.push_str("\\'")
-            "\0" => out.push_str("\\0")
-            _ => if arg[i] < ' ' || arg[i] == 0x7F {
-                out.push_str("\\u{")
-                out.push_hex(arg[i].to_u64(), 0, .Lower)
-                out.push_str("}")
-            } else { out.push_str(c) }
-        }
-        i += width
-    }
-    out.push_str("\"")
-    out.finish()
-}
-
 /// `command`, its failure printed.
 fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, rt.Code } {
     let done = try {
         let args: Vec<str> = []
-        for a in raw { args.push(std.bytes.to_str(a.view_of()) catch { std.Malformed { .. } => fail telos.front.usage("argument ${quoted(a.view_of())} is not valid UTF-8") }) }
+        for a in raw { args.push(std.bytes.to_str(a.view_of()) catch { std.Malformed { .. } => fail telos.front.usage("argument `${std.text.from_utf8_lossy(a.view_of())}` is not valid UTF-8") }) }
         provide { telos.front.Screen.Real } { command(args)? }
     }
     match done {
@@ -75,7 +41,7 @@ fn run(raw: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.s
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
-    // A closed pipe is a failed write with a message and a status, as in Rust, instead of the end of the process.
+    // A closed pipe is a failed write with a message and a status, instead of the end of the process.
     let guard = std.sys.ignore_sigpipe_scoped()?
     let status = provide { std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { run(std.os.args_bytes()) } }
     std.sys.SigpipeGuard.restore(move guard)

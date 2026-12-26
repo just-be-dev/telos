@@ -1,8 +1,8 @@
-# `telos compile`: what the port adds to Rust
+# `telos compile --standalone`
 
-Without `--standalone` the output is Rust's. The tests are in `cli/bundle_tests.blood` and `cli/macho_tests.blood`, and `tools/check_standalone.py` runs whole files.
+[docs/cli.md](../../docs/cli.md) has the rest of the command. The tests are in `cli/bundle_tests.blood` and `cli/macho_tests.blood`, and `tools/check_standalone.py` runs whole files.
 
-## `--standalone`: a program as one executable file
+## A program as one executable file
 
     $ telos compile --standalone -o calc examples/cli/calc.telos
     $ ./calc sum 1 2 3

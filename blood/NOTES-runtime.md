@@ -135,7 +135,7 @@ interpreter still does.
 
 ## Known differences
 
-- differences/engine.md: a bug of Rust's not copied, and where a low `max_frames` or `max_scopes` stops a run.
+- differences/engine.md: how `?` and a failed child end a scope, and where `max_frames` or `max_scopes` stops a run.
 - Reading JSON input, printing opaque values in `Debug` form, lowering, and checking patterns recurse on the
   native stack with the nesting of the input. Evaluation, printing and equality do not.
 - A program is limited to 2^24 code words (refused loudly).

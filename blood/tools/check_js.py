@@ -12,7 +12,7 @@ Three more groups are compared with out/golden, where that is built: `integers`,
 limits (one call in 11, or with --all each of them), `wrong`, every construct on values of every kind (tools/wrong_values.py),
 and `growing`, programs that grow lists held in more than one place (tools/growing_lists.py).
 """
-import argparse, collections, functools, json, os, re, subprocess, sys, tempfile, time
+import argparse, collections, json, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +80,6 @@ def main():
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_js_runtime.py"), "--check"], check=True)
     binary, began = os.path.abspath(a.binary), time.monotonic()
     count = collections.Counter()
-    shown = 0
     with tempfile.TemporaryDirectory() as tmp:
         folder = a.keep or os.path.join(tmp, "js")
         os.makedirs(folder, exist_ok=True)
@@ -112,8 +111,7 @@ def main():
             count["commands"] += len(commands)
             if got == events: continue
             count["different"] += 1
-            shown += 1
-            if shown > a.limit: continue
+            if count["different"] > a.limit: continue
             print(f"=== {name}")
             for c, want, have in zip(commands, events, got + ["nothing"] * len(events)):
                 if want != have:

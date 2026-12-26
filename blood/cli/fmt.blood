@@ -1,5 +1,4 @@
-/// `telos fmt [--check | --write] FILE...`: format sources (port of `telos fmt`,
-/// crates/telos-cli/src/{cli,format}.rs). FILE may be `-`, standard input, except with `--write`.
+/// `telos fmt [--check | --write] FILE...`: format sources. FILE may be `-`, standard input, except with `--write`.
 ///
 /// Without a flag it prints one formatted FILE. `--check` names the files that need formatting and exits 1.
 /// `--write` rewrites them, but only once every FILE has been read and formatted: a syntax error in a later file
@@ -89,16 +88,11 @@ fn run(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen }
     let changes: Vec<Change> = []
     let status = telos.front.OK
     for file in o.files {
-        let source: Option<core.Source> = .None
-        match (try read(file)) {
-            .Ok(s) => source = .Some(move s)
-            .Err(e) => {
-                telos.front.err("${shown.whole(telos.load.display_name(file), "read", e.reason)}\n")?
-                status = telos.front.REJECTED
-                continue
-            }
-        }
-        let .Some(original) = move source else { continue }
+        let original = read(file) catch { telos.load.Unread { reason } => {
+            telos.front.err("${shown.whole(telos.load.display_name(file), "read", reason)}\n")?
+            status = telos.front.REJECTED
+            continue
+        } }
         let done = try fmt.format(original, neighbours(file, original))
         match move done {
             .Ok(formatted) => {

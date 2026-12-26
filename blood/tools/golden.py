@@ -8,8 +8,8 @@
     python3 -I tools/golden.py --old BINARY          the whole difference to another build: for a digest that changed,
                                                      the text behind it
 
-Programs: every .telos file of the repository, and golden/programs/, which holds those of the Rust tests (captured from
-the parser while the tests ran), of their fixtures and of the docs. golden/expected/ has one file for each group:
+Programs: every .telos file of the repository, and golden/programs/, which holds those of earlier tests, of their fixtures
+and of the docs. golden/expected/ has one file for each group:
 
     === NAME                              a program
     parse [DIGEST] DIGEST                 the tree as telos.dump.main prints it (not for a module with imports); the tree with
@@ -35,8 +35,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLOOD = os.path.dirname(HERE)
 ROOT = os.path.dirname(BLOOD)
 GOLDEN = os.path.join(BLOOD, "golden")
-# One line for each diagnostic, as Rust prints it; the help below it is what tools/check_messages.py tries out.
-os.environ["TELOS_AS_RUST"] = "1"
 sys.path.insert(0, HERE)
 from integer_limits import limit_calls
 from mutate import mutate
@@ -69,17 +67,6 @@ def saved(path):
     return {n: {m: plain(ls) for m, ls in ms.items()} for n, ms in out.items()}
 
 
-def save(path, title, programs):
-    """The inverse of `saved`."""
-    odd = re.compile(r"^(=== |--- |%json )|[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff\ud800-\udfff]", re.M)
-    out = title + "\n"
-    for name, modules in programs.items():
-        for m, text in modules.items():
-            out += (f"=== {name}\n" if m == "main" else f"--- {m}\n") + ("%json " + json.dumps(text) if odd.search(text) else text + "\n") + "\n"
-    # The text's last line break is not part of it.
-    write(path, out.removesuffix("\n"))
-
-
 def group_of(path):
     """The group of a program of the repository."""
     top = path.removeprefix("lib/").split("/")[0]
@@ -92,7 +79,7 @@ def corpus(tmp):
     """{group: (directory, {name: path in it})}. Saved programs, and conformance cases with modules (group `modules`), are
     written out under `tmp`."""
     groups = collections.defaultdict(lambda: (ROOT, {}))
-    skip = {"target", "node_modules", "out", ".blood", "crates"}  # what the crates hold is saved
+    skip = {"target", "node_modules", "out", ".blood"}
     for d, dirs, files in os.walk(ROOT):
         dirs[:] = sorted(x for x in dirs if x not in skip and x != ".git")
         for f in sorted(files):
@@ -227,7 +214,8 @@ COMPATIBILITY = re.compile(r'^  "compatibility": .*\n', re.M)
 def described(said, path, text):
     """The recording's lines for the sections `said`, before any command."""
     out = []
-    own = lambda t: "".join(re.sub(r"^" + re.escape(path) + r"(?=:)", "", l) for l in t.splitlines(True))
+    # The places and the help below an error, which tools/check_messages.py tries out, are not recorded.
+    own = lambda t: "".join(re.sub(r"^" + re.escape(path) + r"(?=:)", "", l) for l in t.splitlines(True) if not l.startswith("    "))
     refused = "error[syntax]" in said.get("check", "") or "error[nesting-too-deep]" in said.get("check", "")
     parse, check, fmt = said.get("parse"), said.get("check"), said.get("format")
     if said.get("tree"): out.append(f"parse {digest(parse)} {digest(said['tree'])}" if parse.startswith("ok ") else f"parse {digest(said['tree'])}")
@@ -246,9 +234,9 @@ def described(said, path, text):
         a = said["artifact"]
         out.append(f"artifact v{int.from_bytes(a[8:12], 'little')} {len(a)} {digest(a)}")
     elif "refused" in said:
-        # Rust and the port print what `check` does, without the types.
-        same = "".join(l for l in (check or "").splitlines(True) if not l.startswith("  "))
-        if said["refused"] != same: out += ["refused", *own(said["refused"]).splitlines()]
+        # What `check` prints, without the types.
+        same = [l for l in own(check or "").splitlines() if not l.startswith("  ")]
+        if (why := own(said["refused"]).splitlines()) != same: out += ["refused", *why]
     if "contract" in said:
         c = said["contract"]
         out.append(f"contract {digest(COMPATIBILITY.sub('', c))}" if c.startswith("{") else f"contract {own(c).rstrip()}")

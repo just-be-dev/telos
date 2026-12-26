@@ -22,7 +22,6 @@ fn early(x) { let y = x!
  Ok(y + 1) }
 fn id(x) { x }
 fn add(a, b) { a + b }
-fn main() { 0 }
 """
 
 # What a function does with its parameter `x`.

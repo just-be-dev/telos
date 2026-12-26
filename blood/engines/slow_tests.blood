@@ -25,7 +25,7 @@ fn compare_runs(m: Machine, entry: str, mut done: u64, mut ran: Vec<bool>) -> st
 }
 
 /// Run every function without parameters of the programs in `dir` in both engines; what differs.
-fn compare_files(dir: str, mut done: u64, mut ran: Vec<bool>) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+fn compare_files(dir: str, mut done: u64, mut ran: Vec<bool>) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let bad: Vec<str> = []
     for e in std.sys.Fs.list(dir)? {
         if !e.name.ends_with(".telos") { continue }

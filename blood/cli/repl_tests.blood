@@ -19,7 +19,7 @@ test "values go to standard output, and the first failure ends the command with 
         assert e.status == 0 && e.out == "8 : Int\nInt\n" && e.err == ""
         let refused = ran(["-e", "nope", "-e", "1"], "")?
         assert refused.status == 1 && refused.out == "" && refused.err == "<input>:1:1: error[unknown-name]: Unknown name nope\n"
-        assert ran(["-e", "error E", "-e", "Err(E)"], "")?.status == ERR_VALUE
+        assert ran(["-e", "error E", "-e", "Err(E)"], "")?.status == telos.front.ERR_VALUE
         assert ran(["-e", "1 / 0"], "")?.status == 4
         assert ran(["--type", "nope"], "")?.status == 1
     }
@@ -41,7 +41,7 @@ test "an effect nothing handles is answered from standard input" {
         assert e.status == 0 && e.out == "? Ask.Age()\n42 : Int\n"
         assert e.err == "answer refused: Ask.Age expects an Int, like 42; got `old`\n"
         let ended = ran(ask, "")?
-        assert ended.status == CANCELLED && ended.err == "cancelled\n"
+        assert ended.status == telos.front.CANCELLED && ended.err == "cancelled\n"
     }
 }
 

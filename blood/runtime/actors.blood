@@ -110,7 +110,7 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
 }
 
 /// Install `config` on an actor's owner: setup, then the service loop (`activate`).
-fn install_actor(mut m: Machine, service: u64, config: u64) fails { Trap } {
+fn install_actor(mut m: Machine, service: u64, config: u64) {
     let def = config_def(m, config)
     push2(mut m, F_SETUP, 0, raw(service), raw(def))
     run_setup(mut m, def, config)

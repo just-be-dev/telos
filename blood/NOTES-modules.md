@@ -45,7 +45,7 @@ Linking the repository's 508 files ten times: Rust 1.6-2.5 s, Blood 1.2-1.5 s, 1
 - `source_names` splits a message at letters and digits. Blood's Unicode tables and Rust 1.97's disagree on a few
   dozen code points; that shows only when one touches a linked name in a message.
 - std reports EPERM and EACCES as one kind, so a read refused with EPERM is printed as "Permission denied (os error 13)".
-- Only the names of the program's modules are respelled in a message (`differences/cli.md`).
+- Only the names of the program's modules are respelled in a message.
 
 ## Blood limits met
 

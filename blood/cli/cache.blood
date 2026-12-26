@@ -43,10 +43,10 @@ fn Kind.name(k: Kind) -> str { match k { .Check => "check", .Types => "types", .
 /// A folder of entries, and what identifies this build.
 pub struct Cache { dir: str, build: str }
 
-/// The cache of this user, unless it is turned off: by `off`, for `--no-cache`, by TELOS_CACHE=off, or because the output is
-/// asked for in another form. `.None` also when there is no place for it that only this user can write to.
-pub fn open(off: bool) -> Option<Cache> needs { telos.front.Screen, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
-    if off || telos.front.Screen.shown(1) == telos.front.Shown.AsRust { return .None }
+/// The cache of this user, unless it is turned off: by `off`, for `--no-cache`, or by TELOS_CACHE=off. `.None` also when there
+/// is no place for it that only this user can write to.
+pub fn open(off: bool) -> Option<Cache> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    if off { return .None }
     let dir = folder()?
     let build = build_of(own_file()?)?
     if !own(dir) { return .None }
@@ -137,9 +137,7 @@ pub fn Cache.slot(c: Cache, kind: Kind, file: str, text: str) -> Slot needs { st
     for part in [c.build.clone(), kind.name(), host.name.clone(), std.sys.Fs.resolve(host.root) ?? ""] { put_text(mut h, part) }
     put_text(mut h, text)
     let key = h.finish()
-    let name = std.bytes.Bytes.with_capacity(64)
-    for b in key { name.push_hex(b.to_u64(), 2, .Lower) }
-    Slot { path: "${c.dir}/${name.to_str() ?? ""}", key, host: move host }
+    Slot { path: "${c.dir}/${std.enc.hex_32(key)}", key, host: move host }
 }
 
 /// A verified program that was kept.
@@ -160,23 +158,22 @@ pub struct Kept {
 pub fn Slot.find(s: Slot, shown: telos.front.Shown = .Explained) -> Option<Kept> needs { std.sys.Fs, std.sys.Clock } {
     let bytes = std.bytes.Bytes.new()
     let seen = read(s.path, mut bytes) ?? { return .None }
-    let r = Reader { at: HEADER }
-    let b: [u8] = bytes
-    if b.len() < HEADER || b[0..8] != std.bytes.of_str(MAGIC) || word(b, 8) != std.hash.xxh64(b[HEADER..], 0) || r.take(b, 32)? != s.key { return .None }
+    let r = std.bytes.Reader.new(bytes)
+    if r.take(8)? != std.bytes.of_str(MAGIC) || r.u64_le()? != std.hash.xxh64(r.view_of()[HEADER..], 0) || r.take(32)? != s.key { return .None }
     let texts: Map<str, str> = Map.new()
-    for _ in 0..r.number(b)? {
-        let id = r.text(b)?
-        let hash = r.take(b, 32)?
+    for _ in 0..r.u32_le()? {
+        let id = take_str(mut r)?
+        let hash = r.take(32)?
         let text = imported(s.host, id) ?? { return .None }
         if std.hash.blake3(text) != hash { return .None }
         texts.insert(move id, move text)
     }
-    let ids = r.texts(b)?
-    let modules = r.texts(b)?
-    let told = r.text(b)?
-    if r.number(b)? != 0 && shown != telos.front.Shown.Explained { return .None }
+    let ids = take_strs(mut r)?
+    let modules = take_strs(mut r)?
+    let told = take_str(mut r)?
+    if r.u32_le()? != 0 && shown != telos.front.Shown.Explained { return .None }
     if std.sys.Clock.wall().ns - seen.modified.ns > NOTE_NS { let _ = try std.sys.Fs.set_times(s.path, .Omit, .Now) }
-    .Some(Kept { told: move told, artifact: b[r.at..].to_vec(), host: s.host.clone(), ids: move ids, modules: move modules, texts: move texts })
+    .Some(Kept { told: move told, artifact: r.view_of()[r.pos()..].to_vec(), host: s.host.clone(), ids: move ids, modules: move modules, texts: move texts })
 }
 
 fn read(path: str, mut into: std.bytes.Bytes) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -216,10 +213,8 @@ pub fn Slot.keep(s: Slot, l: modules.Linked, told: str, artifact: [u8], warned: 
     w.push_u32_le(if warned { 1 } else { 0 })
     w.push_bytes(artifact)
     if w.len() > MAX_ENTRY { return }
-    let sum = std.bytes.Bytes.with_capacity(8)
-    sum.push_u64_le(std.hash.xxh64(w.view_of()[HEADER..], 0))
-    for i in 0..8 { w.set(8 + i, sum.byte(i)) }
-    let _ = try write(s.path, w)
+    w.put_u64_le(8, std.hash.xxh64(w.view_of()[HEADER..], 0))
+    let _ = try telos.bundle.write(s.path, w, 0o600)
     // One new file in 32 looks at them all.
     if s.key[0] < 8 { let _ = try trim(parent_of(s.path), MAX_FILES, MAX_BYTES) }
 }
@@ -232,24 +227,8 @@ fn put_str(mut w: std.bytes.Bytes, s: str) {
     w.push_str(s)
 }
 
-/// Whole or not at all, whoever else writes or reads it.
-fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let file = std.sys.AtomicFile.create(path, 0o600)?
-    let wrote = try file.write_all(bytes)
-    if wrote is .Err(e) {
-        file.abort()
-        fail std.sys.IoError { kind: e.kind, path: e.path.clone() }
-    }
-    file.commit()?
-}
-
 /// Whether `name` is an entry's, so that TELOS_CACHE may name a folder that holds other files too.
-fn is_entry(name: str) -> bool {
-    let n: [u8] = name
-    if n.len() != 64 { return false }
-    for b in n { if !(b >= 48 && b <= 57) && !(b >= 97 && b <= 102) { return false } }
-    true
-}
+fn is_entry(name: str) -> bool { name.len() == 64 && std.enc.is_lower_hex(name) }
 
 /// Remove the entries in `dir` that were used longest ago while there are more than `files`, or than `bytes` in them.
 fn trim(dir: str, files: u64, bytes: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -292,33 +271,14 @@ pub fn Origin.show(o: Origin, d: core.Diagnostic, shown: telos.front.Shown) -> s
 /// `text` with the names a reader of the entry writes.
 pub fn Origin.source_names(o: Origin, text: str) -> str { match o { .Linked(l) => l.source_names(text, .None), .Kept(k) => k.linked().source_names(text, .None) } }
 
-fn word(b: [u8], at: u64) -> u64 {
-    let n: u64 = 0
-    for i in 0..8 { n = n | (b[at + i].to_u64() << (8 * i)) }
-    n
+/// A string that `put_str` wrote; `.None` past the end.
+fn take_str(mut r: std.bytes.Reader) -> Option<str> {
+    let n = r.u32_le()?
+    (try std.bytes.to_str(r.take(n.to_u64())?)).ok()
 }
 
-/// Reads an entry, whose bytes travel beside it. `.None` past the end.
-struct Reader { at: u64 }
-
-fn Reader.take(mut r: Reader, b: [u8], n: u64) -> Option<[u8]> from { b } {
-    if n > b.len() - r.at { return .None }
-    r.at += n
-    .Some(b[r.at - n..r.at])
-}
-
-fn Reader.number(mut r: Reader, b: [u8]) -> Option<u64> {
-    let d = r.take(b, 4)?
-    .Some(d[0].to_u64() | (d[1].to_u64() << 8) | (d[2].to_u64() << 16) | (d[3].to_u64() << 24))
-}
-
-fn Reader.text(mut r: Reader, b: [u8]) -> Option<str> {
-    let n = r.number(b)?
-    (try std.bytes.to_str(r.take(b, n)?)).ok()
-}
-
-fn Reader.texts(mut r: Reader, b: [u8]) -> Option<Vec<str>> {
+fn take_strs(mut r: std.bytes.Reader) -> Option<Vec<str>> {
     let out: Vec<str> = []
-    for _ in 0..r.number(b)? { out.push(r.text(b)?) }
+    for _ in 0..r.u32_le()? { out.push(take_str(mut r)?) }
     .Some(out)
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Write modules/std_sources.blood: the standard modules as string constants.
 
-    python3 -I tools/gen_std_sources.py [--check]
+    python3 -I tools/gen_std_sources.py
 
 Run it after changing a file in lib/std/. The modules are every lib/std/*.telos, in path order, and the
-language's own `std/module`, whose text is in modules/std_lib.blood with the version. --check writes
-nothing and fails when the file is stale; `blood test modules` compares it with lib/std/ too.
+language's own `std/module`, whose text is in modules/std_lib.blood with the version. `blood test modules`
+fails when the file is stale.
 """
-import glob, os, sys
+import glob, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "blood/modules/std_sources.blood")
@@ -49,9 +49,5 @@ out = [
 for path in paths:
     if path in modules: out += ["", f"const {name(path)}: str = {raw(modules[path])}"]
 text = "\n".join(out) + "\n"
-if "--check" in sys.argv[1:]:
-    if not os.path.exists(OUT) or open(OUT, encoding="utf-8", newline="").read() != text:
-        sys.exit("modules/std_sources.blood is stale: run python3 -I tools/gen_std_sources.py")
-else:
-    with open(OUT, "w", encoding="utf-8", newline="") as f: f.write(text)
+with open(OUT, "w", encoding="utf-8", newline="") as f: f.write(text)
 print(f"{len(paths)} standard modules")

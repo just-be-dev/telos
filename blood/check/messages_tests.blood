@@ -113,16 +113,6 @@ test "an unknown name, field or operation suggests a close one" {
     assert explained("fn ab() { 1 }\nfn f() { x }\n") == "t:2:10: error[unknown-name]: Unknown name x\n"
 }
 
-test "Rust's words and place are kept for the comparison" {
-    let source = core.Source.new("t", "${EFFECTS}fn f() requires {} { Log.Write(\"a\") }\nfn g() { fn requires {} { Clock.Now } }\neffect Show<T> = | show(x: T) -> String\nimpl Show<Int> requires {} { show(x) => \"{Log.Write}\" }\n")?
-    let parsed = try syntax.parse(source)
-    if parsed is .Ok(program) {
-        let lines = [as_rust(d).render(source) for d in check(program).diagnostics]
-        assert lines[0] == "t:3:1: error[requirements]: f requires Log outside its declared requirements"
-        assert lines[1] == "t:4:10: error[requirements]: closure requires Clock outside its declared requirements"
-    }
-}
-
 test "the checker's own names are not for a reader" {
     for t in [
         ("impl impl Show#264 has no clause for Show.show", "This implementation of Show has no clause for Show.show")

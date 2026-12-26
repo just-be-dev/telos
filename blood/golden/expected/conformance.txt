@@ -465,7 +465,7 @@ bindings 78e0c1e97064 aab8aa620d03 3de74112b4f0
 === conformance/cases/effects/row-violation.telos
 parse b0ad5d5a0ec3 4bea81df0c40
 check: rejected
-:4:1: error[requirements]: bad requires Counter outside its declared requirements
+:4:31: error[requirements]: bad needs Counter, which its signature doesn't list
   bad: fn() -> Int
 signatures 0d4dd0b00dae
 format 43c7298c0913
@@ -2702,7 +2702,7 @@ format same
 === conformance/extensions/cases/generics/concrete-cannot-solve-generic.telos
 parse a1bd7f6abdee 4f4090c68edd
 check: rejected
-:8:1: error[requirements]: bad requires Display outside its declared requirements
+:9:5: error[requirements]: bad needs Display, which its signature doesn't list
   bad: fn('a) -> String
   impl Display#52: impl Display#52 for Display
 signatures bd486d9e2796
@@ -3113,7 +3113,7 @@ format same
 === conformance/extensions/cases/guards/impure-guard.telos
 parse a316ef8001f9 cd59371c6c00
 check: rejected
-:15:14: error[requirements]: This guard requires Counter outside its declared requirements
+:15:18: error[requirements]: This guard requires Counter outside its declared requirements
   CountingFrom: CountingFrom(Int) for Counter
   f: fn(Int) -> Int
 signatures f71c615de022
@@ -3256,7 +3256,7 @@ bindings 12ca120b6644 a843af731d99 5a6882f5dcc4
 === conformance/extensions/cases/implementations/self-forwarding.telos
 parse 6d547312ca88 a6ba36193f43
 check: rejected
-:22:1: error[requirements]: main requires Kv outside its declared requirements
+:23:24: error[requirements]: main needs Kv, which its signature doesn't list
   Memory: Memory for Kv
   Selfish: Selfish for Kv
   main: fn() -> Int
@@ -3745,7 +3745,7 @@ bindings 55c44af4cd25 c67f801c988c e9da3c1ed048
 === conformance/extensions/cases/iteration/consumer-no-implementation.telos
 parse eb3cc6d69d2a
 check: rejected
-:3:1: error[requirements]: sizes requires Iterate outside its declared requirements
+:4:5: error[requirements]: sizes needs Iterate, which its signature doesn't list
 :4:10: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   impl Iterate#3557: impl Iterate#3557 for Iterate
   impl Iterate#4208: impl Iterate#4208 for Iterate
@@ -3760,7 +3760,7 @@ format same
 === conformance/extensions/cases/iteration/consumer-row.telos
 parse dae4c9553c6d
 check: rejected
-:6:1: error[requirements]: noisy requires Log outside its declared requirements
+:7:5: error[requirements]: noisy needs Log, which its signature doesn't list
   impl Iterate#3668: impl Iterate#3668 for Iterate
   impl Iterate#4319: impl Iterate#4319 for Iterate
   impl Iterate#5036: impl Iterate#5036 for Iterate
@@ -4064,7 +4064,7 @@ bindings 81c008cbb59d 833f02ea8634 b8739820de48
 === conformance/extensions/cases/iteration/view-impure-callback.telos
 parse 201e5954aa38
 check: rejected
-:8:1: error[requirements]: noisy requires Log outside its declared requirements
+:11:9: error[requirements]: noisy needs Log, which its signature doesn't list
   impl Iterate#3884: impl Iterate#3884 for Iterate
   impl Iterate#4535: impl Iterate#4535 for Iterate
   impl Iterate#5252: impl Iterate#5252 for Iterate
@@ -4200,7 +4200,7 @@ bindings refused 31c9cdd14bb1 refused
 === conformance/extensions/cases/modules/missing-loader.telos
 parse 829cbd58f4df
 check: rejected
-:15:1: error[requirements]: main requires Module outside its declared requirements
+:16:5: error[requirements]: main needs Module, which its signature doesn't list
   apply: fn(String, String) -> Result<String, LoadError>
   main: fn() -> Result<String, LoadError>
 signatures 77224394fd47
@@ -5350,7 +5350,7 @@ bindings df0a2700376d 05364baf33eb a20b715d52ba
 === conformance/extensions/cases/rows/undeclared-requirement.telos
 parse cc50ac9142dc 069496aa7f16
 check: rejected
-:13:1: error[requirements]: sneaky requires Counter outside its declared requirements
+:14:11: error[requirements]: sneaky needs Counter, which its signature doesn't list
   CountingFrom: CountingFrom(Int) for Counter
   sneaky: fn(fn() -> Int) -> Int
 signatures 1cce92c017d7

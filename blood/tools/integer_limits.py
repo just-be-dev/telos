@@ -4,7 +4,6 @@ FIXED = ["Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64
 LIMITS = {t: (0, 2 ** int(t[4:]) - 1) if t[0] == "U" else (-2 ** (int(t[3:]) - 1), 2 ** (int(t[3:]) - 1) - 1) for t in FIXED}
 BINARY = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor"]
 CHECKED = ["checked_add", "checked_sub", "checked_mul", "checked_div"]
-FUNCTIONS = BINARY + CHECKED + ["bit_not", "shift_left", "shift_right", "checked_from", "wrapping_from", "from"]
 
 
 def limit_calls():

@@ -38,7 +38,6 @@ struct Mark {
 
 fn Mark.is_long(m: Mark) -> bool { m.first != m.last }
 
-/// The lines of one source that are shown.
 /// The places in one file, where `alone` says that the error has no other place in any.
 struct Section { file: u64, lines: Vec<u64>, marks: Vec<Mark>, alone: bool }
 
@@ -129,7 +128,7 @@ pub fn explain(sources: core.SourceMap, d: core.Diagnostic, look: Look) -> str {
         out.push("]\n")
     } else {
         for i in 0..sections.len() { drawing.section(sources, sections[i], i == 0, mut out) }
-        out.push("${spaces(drawing.digits + 2)}${signs.bottom}${repeated(signs.flat, 4)}\n")
+        out.push("${spaces(drawing.digits + 2)}${signs.bottom}${std.text.repeat(signs.flat, 4)}\n")
     }
 
     if !a.help.is_empty() {

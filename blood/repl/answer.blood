@@ -177,8 +177,6 @@ pub fn read_answer(text: str, expected: Option<Expected>, all: check.Interfaces,
 
 fn article(name: str) -> str { if name.starts_with("A") || name.starts_with("E") || name.starts_with("I") || name.starts_with("O") || name.starts_with("U") { "an $name" } else { "a $name" } }
 
-fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
-
 /// The byte at `i`, 0 behind the end.
 fn Reader.byte(r: Reader, i: u64) -> u8 { if i < r.text.len() { r.text.byte(i) } else { 0 } }
 
@@ -200,20 +198,20 @@ fn Reader.number(r: Reader) -> str {
     let i = r.at
     let digits: u64 = 0
     if r.byte(i) == '-' { i += 1 }
-    while is_digit(r.byte(i)) {
+    while syntax.is_digit(r.byte(i)) {
         i += 1
         digits += 1
     }
     if digits == 0 { return "" }
-    if r.byte(i) == '.' && is_digit(r.byte(i + 1)) {
+    if r.byte(i) == '.' && syntax.is_digit(r.byte(i + 1)) {
         i += 1
-        while is_digit(r.byte(i)) { i += 1 }
+        while syntax.is_digit(r.byte(i)) { i += 1 }
     }
     if r.byte(i) == 'e' || r.byte(i) == 'E' {
         let j = i + 1
         if r.byte(j) == '-' || r.byte(j) == '+' { j += 1 }
-        if is_digit(r.byte(j)) {
-            while is_digit(r.byte(j)) { j += 1 }
+        if syntax.is_digit(r.byte(j)) {
+            while syntax.is_digit(r.byte(j)) { j += 1 }
             i = j
         }
     }
@@ -225,7 +223,7 @@ fn is_whole(number: str) -> bool { !number.is_empty() && !number.contains(".") &
 /// The name at the reader's place, or blank.
 fn Reader.name(r: Reader) -> str {
     let i = r.at
-    if is_digit(r.peek()) { return "" }
+    if syntax.is_digit(r.peek()) { return "" }
     while i < r.text.len() && is_word(r.text.byte(i)) { i += 1 }
     r.text[r.at..i].clone()
 }

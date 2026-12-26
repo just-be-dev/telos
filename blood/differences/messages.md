@@ -1,4 +1,4 @@
-# What Blood's errors say beyond Rust's
+# What an error says
 
 An error that a requirement clause leaves something out points at the call that brings the effect in, shows the calls from
 there down to the request, and gives the clause to paste:
@@ -9,33 +9,31 @@ there down to the request, and gives the clause to paste:
         7:15  Clock.Now        asks for it
         help: write `requires { Log, Clock }`, or handle Clock inside report
 
-Rust says `report requires Clock outside its declared requirements`, at the declaration's first line. Unknown names, fields,
-operations and members of a module suggest a close one (`help: did you mean `stamp`?`).
+Unknown names, fields, operations and members of a module suggest a close one (`help: did you mean `stamp`?`).
 
-|                                                                                      | Rust                         | Blood                                                                                                                                                      |
-| ------------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `telos check`, `telos test`, `telos repl` and the other commands                     | One line for each diagnostic | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
-| Requirement error of a declaration, implementation, machine or closure with a clause | At the declaration           | At the first call; `core.Diagnostic.subject` keeps the declaration                                                                                         |
-| Requirement error of a guard                                                         | At the guard                 | At the first call in it, in Rust's words                                                                                                                   |
-| Requirement error of an argument or a callable type                                  | At the value                 | The same, with the places                                                                                                                                  |
-| The WebAssembly module's JSON                                                        |                              | Also `related` and `help`, with an edit; `rendered` is still the one line                                                                                  |
-| `telos-lsp`                                                                          |                              | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit`                                                  |
+|                                                                                      |                                                                                                                                                            |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `telos check`, `telos test`, `telos repl` and the other commands                     | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
+| Requirement error of a declaration, implementation, machine or closure with a clause | At the first call; `core.Diagnostic.subject` keeps the declaration                                                                                         |
+| Requirement error of a guard                                                         | At the first call in it                                                                                                                                    |
+| Requirement error of an argument or a callable type                                  | At the value, with the places                                                                                                                              |
+| The WebAssembly module's JSON                                                        | Also `related` and `help`, with an edit; `rendered` is the one line                                                                                        |
+| `telos-lsp`                                                                          | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit`                                                  |
 
 ## Names
 
 Desugaring makes declarations, types and bindings of its own, and their names have a `#`, as in `impl impl Show#264`, `Two#row1`,
-`#members:label:F:Pair`, `#row_arg0` and `#ok`. Rust prints them. Blood says what they stand for (`check/spoken.blood`), in every
-message of the checker, also with `TELOS_AS_RUST=1`:
+`#members:label:F:Pair`, `#row_arg0` and `#ok`. A message says what they stand for (`check/spoken.blood`):
 
-| Rust                                             | Blood                                                           |
-| ------------------------------------------------ | --------------------------------------------------------------- |
-| `impl impl Show#264 has no clause for Show.show` | `This implementation of Show has no clause for Show.show`       |
-| `found impl E#264(String) for E`                 | `found impl(String) for E`                                      |
-| `A is not a case of Two#row1`                    | `A is not a case of the rest of Two`                            |
-| `Argument 1 of #members:label:F:Pair`            | `Argument 1 of label`                                           |
-| `Pattern Count(#row_arg0) cannot match`          | `Pattern Count(_) cannot match`                                 |
-| `found #ok`                                      | `found 'ok`, and that this is what the `Ok` of a `Result` holds |
-| `` retains `#file_capability` ``                 | `retains the open file`                                         |
+| Made name               | Message                                                         |
+| ----------------------- | --------------------------------------------------------------- |
+| `impl impl Show#264`    | `This implementation of Show has no clause for Show.show`       |
+| `impl E#264(String)`    | `found impl(String) for E`                                      |
+| `Two#row1`              | `A is not a case of the rest of Two`                            |
+| `#members:label:F:Pair` | `Argument 1 of label`                                           |
+| `#row_arg0`             | `Pattern Count(_) cannot match`                                 |
+| `#ok`                   | `found 'ok`, and that this is what the `Ok` of a `Result` holds |
+| `#file_capability`      | `retains the open file`                                         |
 
 Copies of one body, made for the cases of a type, can fail at one place for one reason. What reads the same is said once, a finding about
 `'ok` only where no other copy has it, and an unknown name that a refused label pattern would have bound is left out.
@@ -75,15 +73,9 @@ An error that has to do with two places shows both (`check/places.blood`), as th
 | A second implementation for one type, a second use of a continuation                        | The first                                  |
 | A closing bracket of another kind, a new line in an open list, or the end of the text       | The bracket that is open                   |
 
-The error's own place and its first line are as before.
+## In the conformance cases
 
-## What still matches
-
-The conformance cases compare the place of a diagnostic. They get `Diagnostic.owner()`, the declaration, as before, and the
-order of diagnostics goes by it too.
-
-`TELOS_AS_RUST=1` makes the commands print one line for each diagnostic with a requirement error in Rust's words and place,
-rebuilt from what Blood prints. The scripts that compare with Rust or with a recording set it.
+They compare the place of a diagnostic, and get `Diagnostic.owner()`, the declaration. The order of diagnostics goes by it too.
 
 ## Tests
 

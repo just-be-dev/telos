@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-// Runs a program that `telos compile --js` made, as cli/run.blood runs an artifact: commands come on stdin and events
-// go to stdout, a JSON line each (tools/RUN-PROTOCOL.md, golden/session.blood).
-//   run-js.mjs MODULE.mjs
-//   run-js.mjs --batch FILE    the commands of many programs at once: FILE holds [{module, commands}], and the events of
-//                              each are a line of stdout. tools/check_js.py uses it.
+// Runs programs that `telos compile --js` made, for tools/check_js.py, as cli/run.blood runs an artifact:
+//   run-js.mjs --batch FILE
+// FILE holds [{module, commands}], and the events of each program are a line of stdout (tools/RUN-PROTOCOL.md,
+// golden/session.blood).
 import { readFileSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
 const shown = (x) =>
@@ -151,7 +149,6 @@ export function session(m) {
       }
     };
     if (c.begin !== undefined) {
-      if (c.scopes) return { unsupported: "a limit on scopes" };
       const limits = {};
       if (c.frames) limits.maxFrames = c.frames;
       if (c.items) limits.maxListItems = c.items;
@@ -192,20 +189,14 @@ export function session(m) {
   };
 }
 
-const load = async (path) => session(await import(pathToFileURL(path).href));
-if (process.argv[2] === "--batch") {
-  for (const { module, commands } of JSON.parse(readFileSync(process.argv[3], "utf8"))) {
-    let events;
-    try {
-      const answer = await load(module);
-      events = commands.map(answer);
-    } catch (e) {
-      events = [{ refused: String(e.stack ?? e) }];
-    }
-    process.stdout.write(`${JSON.stringify(events)}\n`);
+const [flag, file] = process.argv.slice(2);
+if (flag !== "--batch") throw new Error("usage: run-js.mjs --batch FILE");
+for (const { module, commands } of JSON.parse(readFileSync(file, "utf8"))) {
+  let events;
+  try {
+    events = commands.map(session(await import(pathToFileURL(module).href)));
+  } catch (e) {
+    events = [{ refused: String(e.stack ?? e) }];
   }
-} else if (process.argv[2] !== undefined) {
-  const answer = await load(process.argv[2]);
-  for await (const line of createInterface({ input: process.stdin }))
-    process.stdout.write(`${JSON.stringify(answer(line))}\n`);
+  process.stdout.write(`${JSON.stringify(events)}\n`);
 }

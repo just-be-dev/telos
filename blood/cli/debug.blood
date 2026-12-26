@@ -74,7 +74,7 @@ pub fn Debugger.new(move j: telos.exec.Job, move deliveries: Vec<debug.Delivery>
 // --- places -------------------------------------------------------------------------------------------------
 
 /// `fees.telos:8`, the line's text, and the column.
-struct Line { place: str, file: u64, number: u64, column: u64, text: str, name: str }
+struct Line { place: str, file: u64, number: u64, column: u64, text: str }
 
 fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
     let sources = sources_of(d.script)
@@ -82,7 +82,7 @@ fn Debugger.line(d: Debugger, span: core.Span) -> Option<Line> {
     let source: view core.Source = sources.files[at.file].source
     let p = source.position(at.offset)
     let number = p.line.to_u64()
-    .Some(Line { place: "${core.visible(source.name)}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: core.visible(line_text(source, number)), name: source.name.clone() })
+    .Some(Line { place: "${core.visible(source.name)}:$number:${p.utf16_column}", file: at.file, number, column: p.utf16_column.to_u64(), text: core.visible(line_text(source, number)) })
 }
 
 /// Line `n` of `s`, from 1.
@@ -567,7 +567,7 @@ pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front
 }
 
 /// `--replay RECORDING [FILE]`: the recorded run, of the program in FILE instead of the recorded one if that is given.
-fn replaying(args: [str]) -> Debugger needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Env, std.sys.Clock } fails { telos.front.Stop } {
+fn replaying(args: [str]) -> Debugger needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen, std.sys.Clock } fails { telos.front.Stop } {
     let rest = args[1..].to_vec()
     let path: str = (args[0].strip_prefix("--replay=") ?? "").clone()
     if args[0] == "--replay" && !rest.is_empty() { path = (try rest.remove(0)).ok() ?? "" }

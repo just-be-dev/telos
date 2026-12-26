@@ -1,12 +1,11 @@
-/// Everything the port says about a program, for tools/golden.py.
+/// Everything Telos says about a program, for tools/golden.py.
 ///
 /// Standard input has one line per request. `= PATH` reads the program at PATH and answers with sections, each a line
-/// `NAME LENGTH` and LENGTH bytes: `parse` (as telos.dump.main, but refusing imports), `tree`,
-/// `check` (as `telos check --types`), `signatures`
-/// (as golden/report.blood), `format` (as `telos fmt`),
-/// `artifact` (as `telos compile`) and `contract` (as `telos inspect`), the last two with what the command prints
-/// to standard error when it refuses, `bindings-TARGET` (the files of `telos bind`) and `end`. Any other line is a command of tools/RUN-PROTOCOL.md to the
-/// last program, run from its encoded artifact, and is answered with a section `event`.
+/// `NAME LENGTH` and LENGTH bytes: `parse` (as telos.dump.main, but refusing imports), `tree`, `check` (as `telos check
+/// --types`), `signatures` (as golden/report.blood), `format` (as `telos fmt`), `artifact` (as `telos compile`) and `contract`
+/// (as `telos inspect`), the last two with what the command prints to standard error when it refuses, `bindings-TARGET` (the
+/// files of `telos bind`) and `end`. Any other line is a command of tools/RUN-PROTOCOL.md to the last program, run from its
+/// encoded artifact, and is answered with a section `event`.
 namespace telos.golden
 
 fn section(name: str, bytes: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -86,18 +85,6 @@ fn contract_of(c: telos.front.Checked) -> str {
     }
 }
 
-/// The widest indentation of `text`. The TypeScript a target writes doubles with each level that tuples and records
-/// nest, as Rust's does, so a contract nested deep is not bound.
-fn depth(text: str) -> u64 {
-    let most: u64 = 0
-    for line in std.text.split(text, "\n") {
-        let n: u64 = 0
-        while n < line.len() && line.byte(n) == ' ' { n += 1 }
-        if n > most { most = n }
-    }
-    most
-}
-
 /// The files each target writes for the entries that have a host binding, or `refused`.
 fn bindings(c: telos.front.Checked) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let keep: Vec<str> = []
@@ -132,9 +119,8 @@ fn report(path: str) -> Option<telos.run.Session> needs { std.sys.Stdio, std.sys
             section("check", checked(c))?
             section("signatures", golden_report.text(c.report))?
             if c.report.status == check.Status.Verified {
-                let contract = contract_of(c)
-                section("contract", contract)?
-                if depth(contract) < 40 { bindings(c)? }
+                section("contract", contract_of(c))?
+                bindings(c)?
             }
         }
     }
@@ -143,7 +129,7 @@ fn report(path: str) -> Option<telos.run.Session> needs { std.sys.Stdio, std.sys
         .Err(r) => section("refused", r.text)?
         .Ok(bytes) => {
             section("artifact", bytes)?
-            match move (try telos.run.open_artifact(bytes)) {
+            match move (try telos.run.open(bytes)) {
                 .Ok(s) => session = .Some(move s)
                 .Err(r) => section("unloadable", r.message)?
             }

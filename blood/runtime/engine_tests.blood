@@ -64,7 +64,6 @@ test "a loan ends when the list is kept" {
 }
 
 test "leaving a given body ends its installation" {
-    // Rust's engine leaves the caller in the context of the body: blood/differences/engine.md.
     let text = "$COUNTER\nfn half(n: Int) -> Int? { n % 2 == 0 ? { Some(n / 2) } ?? { None } }\nfn opt(n: Int) -> Int? requires Counter {\n    let a = { let x = half(n)?\n x + Counter.Next } given CountingFrom(10)\n    Some(a + Counter.Next)\n}\nfn main() { (opt(4), opt(3), Counter.Next) given CountingFrom(100) }\n"
     assert(answer_of(text) == "(Some(114), None, 102)")
 }

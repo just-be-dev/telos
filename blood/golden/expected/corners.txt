@@ -90,7 +90,7 @@ format fafcfa57ca1d
 === blood/check/corners/actor-nothing-required.telos
 parse 07349e1ff414 3d9c026cea33
 check: rejected
-:9:1: error[requirements]: main requires Log outside its declared requirements
+:9:38: error[requirements]: main needs Log, which its signature doesn't list
   One: One for Counter
   main: fn() -> Int
 signatures d56420a50d41
@@ -547,7 +547,7 @@ format 610d4661e6e7
 === blood/check/corners/body-machine-requires.telos
 parse 29350033f22e e03e77ed2440
 check: rejected
-:3:1: error[requirements]: machine DoorMachine requires Log outside its declared requirements
+:7:9: error[requirements]: machine DoorMachine needs Log, which its signature doesn't list
   DoorMachine: DoorMachine for Door
   main: fn() -> ()
 signatures 92f9f0f8a1f8
@@ -1180,7 +1180,7 @@ check: rejected
 :5:1: error[canonical]: Resolving Show through this canonical implementation does not terminate in general: its prerequisite Show can lead back to Show but is not structurally smaller than the head (spec §5.6.3)
 :5:97: error[type-mismatch]: The fallback of ??: expected Int, found T
 :6:96: error[type-mismatch]: Argument 1 of operation first: expected S, found (S, A)
-:8:1: error[requirements]: main requires Show outside its declared requirements
+:8:65: error[requirements]: main needs Show, which its signature doesn't list
 :8:74: error[type-mismatch]: The canonical implementation for Iter<List<Int>> determines A = Int, but this request needs A = String: Iter determines A from its key, so no other implementation is tried (spec §5.6.6)
   impl Iter#430: impl Iter#430 for Iter
   impl Show#130: impl Show#130 for Show
@@ -1293,7 +1293,7 @@ format f8e4f333bb49
 === blood/check/corners/canonical-undeclared-prerequisite-other.telos
 parse 21606a30d305 02dbbf21adbf
 check: rejected
-:3:1: error[requirements]: This implementation of Display requires Read outside its declared requirements
+:3:49: error[requirements]: This implementation of Display needs Read, which its signature doesn't list
   impl Display#75: impl Display#75 for Display
 signatures b54dcfb7b824
 format d68ee28407dd
@@ -5191,7 +5191,7 @@ format 6557481b9306
 === blood/check/corners/expr-requirement-hints.telos
 parse c1edc07a2154 023e85d24f9c
 check: rejected
-:8:1: error[requirements]: maybe requires equal.Equal outside its declared requirements
+:8:48: error[requirements]: maybe needs equal.Equal, which its signature doesn't list
 :12:51: error[ambiguous]: Several keys of Pick match this request. Annotate the argument or result type to select one (spec §5.6.1)
 :12:52: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
 :13:15: error[unknown-name]: .Red needs a known constructor family. Qualify it with its type
@@ -5549,7 +5549,7 @@ bindings 7033ad8a7c10 861322bfa299 addf773571d6
 === blood/check/corners/label-implementation.telos
 parse fc11dbc02738 9c26d4b7e000
 check: rejected
-:17:1: error[requirements]: main requires Count outside its declared requirements
+:17:92: error[requirements]: main needs Count, which its signature doesn't list
 :18:51: error[type-mismatch]: The canonical implementation for Pick<{ a: Int }> determines T = Int, but this request needs T = String: Pick determines T from its key, so no other implementation is tried (spec §5.6.6)
   bound: fn({ a: Int, ..'a }) -> Int
   impl Count#239: impl Count#239 for Count
@@ -5607,7 +5607,7 @@ bindings a94f23b4e79f 9855d976dd9d 1849bd117db9
 === blood/check/corners/label-two-keys.telos
 parse 2ce81a3a6dd1 1611da72db82
 check: rejected
-:10:1: error[requirements]: other requires Zip outside its declared requirements
+:10:56: error[requirements]: other needs Zip, which its signature doesn't list
   impl Zip#44: impl Zip#44 for Zip
   main: fn() -> (Int, Int)
   other: fn() -> (Int, Int)
@@ -6475,10 +6475,10 @@ format 2532f0c8ab9d
 === blood/check/corners/rows-declared-bounds.telos
 parse 7308476ec593 0e54c4cb2bd5
 check: rejected
-:3:1: error[requirements]: a requires Net outside its declared requirements
-:5:1: error[requirements]: impl C requires Net outside its declared requirements
-:12:1: error[requirements]: h requires Log outside its declared requirements
-:13:13: error[requirements]: closure requires Net outside its declared requirements
+:3:23: error[requirements]: a needs Net, which its signature doesn't list
+:5:41: error[requirements]: impl C needs Net, which its signature doesn't list
+:14:5: error[requirements]: h needs Log, which its signature doesn't list
+:13:31: error[requirements]: This closure needs Net, which its signature doesn't list
   C: C for Log
   D: D for Log
   a: fn() -> ()
@@ -6539,7 +6539,7 @@ format 13b97bd32805
 === blood/check/corners/rows-given-in-pure.telos
 parse 5d921990a605 f5c8f17d69d4
 check: rejected
-:4:1: error[requirements]: main requires Net outside its declared requirements
+:4:53: error[requirements]: main needs Net, which its signature doesn't list
   LogImpl: LogImpl for Log
   main: fn() -> ()
 signatures ebb2e9db130a
@@ -6562,7 +6562,7 @@ format same
 parse b42bf79eb14b b0e8400f6ecf
 check: rejected
 :4:14: error[requirements]: This guard requires Log outside its declared requirements
-:5:14: error[requirements]: This guard requires Log outside its declared requirements
+:5:23: error[requirements]: This guard requires Log outside its declared requirements
   main: fn(Int) -> Int
 signatures 8be9a0f6560c
 format 4b429c52c8d2
@@ -6666,11 +6666,11 @@ bindings 718b2bc2274c 91a15126b82c 3b92541df387
 === blood/check/corners/rows-operations-perform.telos
 parse b0e2345d1689 ff9005988861
 check: rejected
-:7:1: error[requirements]: This implementation of Run requires Db outside its declared requirements
+:9:43: error[requirements]: This implementation of Run requires Db outside its declared requirements
 :7:60: error[requirements]: requires names F, which is not an effect
 :9:57: error[canonical]: No declared key matches Show<T> (spec §5.6.1)
 :9:57: error[canonical]: No declared key matches Run<F> (spec §5.6.1)
-:13:1: error[requirements]: main requires F outside its declared requirements
+:13:26: error[requirements]: main needs F, which its signature doesn't list
   impl Run#230: impl Run#230 for Run
   impl Run#264#structDb_0: impl Run#264#structDb_0 for Run
   impl Run#264#structDb_1: impl Run#264#structDb_1 for Run
@@ -6706,7 +6706,7 @@ bindings refused 6699ff084973 refused
 === blood/check/corners/rows-recursive-payload.telos
 parse 794fa3dad80c 16fdcb723f21
 check: rejected
-:15:1: error[requirements]: leaf requires Size outside its declared requirements
+:15:25: error[requirements]: leaf needs Size, which its signature doesn't list
 :16:56: error[type-mismatch]: Argument 1 of operation size: expected T, found Tree<T>
 :17:34: error[canonical]: Resolving Size for Grow does not terminate structurally: recursive type arguments grow (spec §5.6.3)
   generic: fn(Tree<'a>) -> Int
@@ -7080,8 +7080,8 @@ check: rejected
 :13:1: error[requirements]: callable type requires B outside its declared requirements
 :14:10: error[requirements]: callable type requires B outside its declared requirements
 :16:15: error[requirements]: Argument 1 of take requires B, outside the requirements its parameter's callable type declares
-:17:10: error[requirements]: closure requires B outside its declared requirements
-:18:11: error[requirements]: closure requires B outside its declared requirements
+:17:29: error[requirements]: This closure needs B, which its signature doesn't list
+:18:34: error[requirements]: This closure needs B, which its signature doesn't list
 :19:26: error[requirements]: requires names Missing, which is not an effect
 :19:41: error[unknown-type]: A takes 0 type argument(s), got 1
   a: fn(fn() -> Int) -> Int
@@ -8414,7 +8414,7 @@ format bcb031f50f00
 parse 901e75fc98f0 2d94e29695d2
 check: rejected
 :2:1: error[unknown-type]: Db takes 0 type argument(s), got 1
-:9:1: error[requirements]: closed requires Db outside its declared requirements
+:9:30: error[requirements]: closed needs Db, which its signature doesn't list
   HostImpl: HostImpl for Host
   closed: fn() -> Int
   even: fn(Int) -> Int
@@ -8426,8 +8426,8 @@ format d74af26d71a0
 === blood/check/corners/uncovered-request-keys.telos
 parse 3733ffb4d04c 7c6c2f9f2d6a
 check: rejected
-:7:1: error[requirements]: main requires Show outside its declared requirements
-:7:1: error[requirements]: main requires Pair outside its declared requirements
+:7:26: error[requirements]: main needs Show, which its signature doesn't list
+:7:53: error[requirements]: main needs Pair, which its signature doesn't list
   both: fn(Effect<Db, Int>, Effect<Db, String>) -> (String, String, String)
   impl Pair#170: impl Pair#170 for Pair
   impl Pair#245: impl Pair#245 for Pair

@@ -84,21 +84,6 @@ fn spoken_owner(owner: str) -> Option<str> {
     if parts.len() == 2 && parts[0].starts_with("impl impl ") { .Some("$UNNAMED${parts[0][10..parts[0].len()]}") } else { .None }
 }
 
-/// `d` as Rust's checker words and places it (differences/messages.md).
-pub fn as_rust(d: core.Diagnostic) -> core.Diagnostic {
-    let out = d.clone()
-    out.span = d.owner()
-    if d.code == REQUIREMENTS && d.message.ends_with(UNLISTED) {
-        let said: str = d.message[0..d.message.len() - UNLISTED.len()].clone()
-        let at = said.find(" needs ") ?? 0
-        let who: str = said[0..at].clone()
-        let owner = if who == "This closure" { "closure" } else { who }
-        let effect = said[at + 7..said.len()]
-        out.message = "$owner requires ${effect[0..effect.find("<") ?? effect.len()]} outside its declared requirements"
-    }
-    out
-}
-
 /// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).
 fn Checker.report_violations(mut c: Checker) {
     let found = c.store.reqs.take_violations()

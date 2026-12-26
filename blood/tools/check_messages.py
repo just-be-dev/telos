@@ -85,7 +85,9 @@ def name_case(run, file, text, m):
     for i, l in enumerate(out):
         if l.endswith(f"Unknown name {typo}"):
             advice = out[i + 1] if i + 1 < len(out) else ""
-            return ("found", None) if advice.startswith("    help: did you mean `") else ("wrong", f"{name} -> {typo}: {l} / {advice}")
+            meant = re.match(r"    help: did you mean `([^`]+)`", advice)
+            # Another name may be as near to the typo.
+            return ("found" if meant[1] == name else "another name", None) if meant else ("wrong", f"{name} -> {typo}: {l} / {advice}")
     return "another error", None
 
 

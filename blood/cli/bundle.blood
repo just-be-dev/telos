@@ -46,12 +46,12 @@ fn is_output(t: check.TypeTerm) -> bool {
 /// The executable for the artifact `bytes`, to be written to `out`.
 pub fn executable(bytes: [u8], out: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { telos.front.Stop } {
     let own = std.os.self_path() catch { e => fail telos.front.Stop { text: "telos: cannot find this command's own file: os error ${e.code}\n", status: telos.front.IO } }
-    let path = beside(own, RUNTIME)
+    let path = std.path.join(std.path.parent(own) ?? "", RUNTIME)
     let runtime = std.sys.Fs.read(path) catch { e => fail telos.front.refusal(path, "read", "${telos.load.io_reason(e)}; --standalone needs this file beside telos", telos.front.IO) }
     let program = telos.standalone.program(bytes)
     if !telos.macho.is_macho(runtime) { return joined(runtime, program) }
     // `codesign` takes the file's name too.
-    let name = if out == "-" { RUNTIME.clone() } else { file_name(out) }
+    let name = if out == "-" { RUNTIME.clone() } else { std.path.file_name(out) ?? out }
     telos.macho.join(runtime, program, name) catch { telos.macho.Unfit { why } => fail telos.front.refusal(path, "standalone", "a program cannot be put into this file: $why", telos.front.INTERNAL) }
 }
 
@@ -62,21 +62,9 @@ fn joined(runtime: [u8], program: [u8]) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
-/// Where the file's name starts in `path`.
-fn name_at(path: str) -> u64 {
-    let start: u64 = 0
-    for i in 0..path.len() { if path.byte(i) == '/' { start = i + 1 } }
-    start
-}
-
-fn file_name(path: str) -> str { path[name_at(path)..path.len()].clone() }
-
-/// The path of `name` in the folder of the file `path`.
-fn beside(path: str, name: str) -> str { "${path[0..name_at(path)]}$name" }
-
-/// Write `bytes` to `path` as a file that can be run. A program that is running from `path` keeps its own.
-pub fn write(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let file = std.sys.AtomicFile.create(path, 0o755)?
+/// Write `bytes` to `path`, whole or not at all, whoever else writes, reads or runs it.
+pub fn write(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, mode)?
     let wrote = try file.write_all(bytes)
     if wrote is .Err(e) {
         file.abort()

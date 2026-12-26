@@ -390,16 +390,8 @@ fn outline(r: wasm.Json) -> str fails { wasm.Failure } {
     }
 }
 
-/// Whether `d` is an error declared inside a grouped set (`error G { A B }`, §8.5), which is one
-/// declaration as written and lists its members itself.
-fn in_group(p: ast.Program, d: ast.Decl) -> bool {
-    if !(d is .Error(_)) { return false }
-    let at = d.span()
-    p.decls.any({ x => x is .ErrorSet(set) && set.grouped && set.span.start <= at.start && at.end <= set.span.end })
-}
-
 fn outline_json(p: ast.Program, source: core.Source) -> str {
-    let order: Vec<u64> = [i for i in 0..p.decls.len() if !in_group(p, p.decls[i])]
+    let order: Vec<u64> = [i for i in 0..p.decls.len() if !syntax.in_group(p, p.decls[i])]
     order.sort_by { a, b => p.decls[a].span().start.cmp(p.decls[b].span().start) }
     let out: str = "{\"decls\":["
     for k in 0..order.len() {
@@ -429,7 +421,7 @@ fn write_decl(mut out: str, p: ast.Program, d: ast.Decl, source: core.Source) {
     let start = source.position(span.start)
     let end = source.position(span.end)
     out.push("{\"kind\":\"$kind\",\"name\":")
-    rt.push_json(mut out, outline_name(d, source))
+    rt.push_json(mut out, syntax.outline_name(d, source))
     out.push(",\"span\":{\"start\":${span.start},\"end\":${span.end}},\"line\":${start.line},\"col\":${start.utf16_column},\"endLine\":${end.line},\"range\":{\"from\":${start.utf16_offset},\"to\":${end.utf16_offset}}")
     match d {
         .Fn(x) => write_names(mut out, x.type_params)
@@ -476,32 +468,4 @@ fn write_decl(mut out: str, p: ast.Program, d: ast.Decl, source: core.Source) {
         _ => {}
     }
     out.push("}")
-}
-
-/// A canonical implementation (spec §5.6) has no name: its made-up one depends on its offset. It is
-/// named by the effect and the arguments as written, `impl Show<List<T>>`, wherever it moves.
-fn outline_name(d: ast.Decl, source: core.Source) -> str {
-    if d is .Impl(x) && x.kind == ast.ImplKind.Canonical {
-        if x.effect_args.is_empty() { return "impl ${x.effect.name}" }
-        let args = [collapsed(source.slice(t.span) ?? "") for t in x.effect_args]
-        return "impl ${x.effect.name}<${std.text.join(args, ", ")}>"
-    }
-    core.written_name(d.name().name)
-}
-
-/// `text` with each run of whitespace as one space.
-fn collapsed(text: str) -> str {
-    let out: str = ""
-    let gap = false
-    let i: u64 = 0
-    while i < text.len() {
-        let c = std.text.decode_char(text, i)
-        i += c.len
-        if std.text.is_whitespace(c.c) { gap = !out.is_empty() } else {
-            if gap { out.push(" ") }
-            gap = false
-            std.text.push_char(mut out, c.c)
-        }
-    }
-    out
 }

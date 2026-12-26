@@ -249,7 +249,7 @@ bindings refused 5bb170cb92a9 refused
 === callable_soundness-5c4d81e7
 parse c051b5c47aca 13192e131c7d
 check: rejected
-:11:1: error[requirements]: main requires Read outside its declared requirements
+:13:25: error[requirements]: main needs Read, which its signature doesn't list
   Number: Number(Int) for Read
   Text: Text for Read
   main: fn() -> (Int, Int)
@@ -259,7 +259,7 @@ format b71e74570b54
 === callable_soundness-7ffdfd42
 parse f18ee93c926b 9feabfa8ce7d
 check: rejected
-:11:1: error[requirements]: main requires Read outside its declared requirements
+:13:25: error[requirements]: main needs Read, which its signature doesn't list
   Number: Number(Int) for Read
   Text: Text for Read
   main: fn() -> (Int, Int)
@@ -283,7 +283,7 @@ bindings refused 5af62c1e32c9 refused
 === callable_soundness-8bf1783a
 parse f941f6ae1114 a6c07633ea73
 check: rejected
-:11:1: error[requirements]: main requires Read outside its declared requirements
+:13:25: error[requirements]: main needs Read, which its signature doesn't list
   Number: Number(Int) for Read
   Text: Text for Read
   main: fn() -> (Int, Int)
@@ -376,7 +376,7 @@ bindings refused f365f6b86dbe refused
 === callable_soundness-c869906d
 parse 6b9d788a07d1 7619910af5c5
 check: rejected
-:11:1: error[requirements]: main requires Read outside its declared requirements
+:13:25: error[requirements]: main needs Read, which its signature doesn't list
   Number: Number(Int) for Read
   Text: Text for Read
   main: fn() -> (Int, Int)
@@ -819,7 +819,7 @@ format b0178b9bc91d
 === generics_rows-08357d8a
 parse 3b08a78334b4 c9f7745b1743
 check: rejected
-:17:1: error[requirements]: main requires Codec outside its declared requirements
+:17:25: error[requirements]: main needs Codec, which its signature doesn't list
   Custom: Custom for Codec
   Db: Db for Store
   encode: fn(Effect<'a>) -> String
@@ -1031,7 +1031,7 @@ bindings 868b94015f75 e90e7d73dd05 d391134e8e38
 === generics_rows-1dc3fbbf
 parse 52a0503f6102 238f9622dd07
 check: rejected
-:13:1: error[requirements]: main requires Store outside its declared requirements
+:15:6: error[requirements]: main needs Store, which its signature doesn't list
   Custom: Custom for Codec
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   encode: fn(Effect<'a>) -> String
@@ -1079,7 +1079,7 @@ bindings 5e7a443a7380 8955a9436471 ad52d3498fc8
 === generics_rows-20d1c8cb
 parse d50d5a8abc0f 062cccade4fe
 check: rejected
-:25:1: error[requirements]: main requires Workspace outside its declared requirements
+:25:25: error[requirements]: main needs Workspace, which its signature doesn't list
   Narrow: Narrow for Reader
   main: fn() -> String
   observe: fn(Effect<Workspace>) -> String
@@ -1255,7 +1255,7 @@ bindings b9792ec77500 21d5fff1241d ceda2f23a67a
 === generics_rows-325b558c
 parse 842249f131f9 df665cae1821
 check: rejected
-:16:1: error[requirements]: g requires Display outside its declared requirements
+:17:5: error[requirements]: g needs Display, which its signature doesn't list
   Strd: Strd for Display
   f: fn('a) -> String
   g: fn() -> String
@@ -1886,7 +1886,7 @@ format c5782f096b7e
 === generics_rows-79865ade
 parse 2d8e84fa5ac3 e861251378f7
 check: rejected
-:9:1: error[requirements]: main requires Workspace outside its declared requirements
+:9:25: error[requirements]: main needs Workspace, which its signature doesn't list
   execute: fn(Effect<'a, 'b>) -> 'b
   main: fn() -> String
 signatures 1a71394acc14
@@ -2210,7 +2210,7 @@ format 082fa23da91f
 === generics_rows-9e8e734c
 parse fe63f96cd0a5 451cdf09b0a2
 check: rejected
-:10:1: error[requirements]: main requires Combine outside its declared requirements
+:10:26: error[requirements]: main needs Combine, which its signature doesn't list
   cross: fn('a, 'b) -> String
   impl Combine#111: impl Combine#111 for Combine
   main: fn() -> (String, String)
@@ -2332,14 +2332,14 @@ format b54636610ac9
 === generics_rows-a7d48d9d
 parse 69a5b927da64 d5e7999e26e7
 check: rejected
-:3:1: error[requirements]: main requires Fetch outside its declared requirements
+:3:25: error[requirements]: main needs Fetch, which its signature doesn't list
   main: fn() -> String
 signatures fcdc6f2bd05f
 format 8f324dc16e60
 === generics_rows-a9bc6379
 parse 3d628b077517 f2ca73579a95
 check: rejected
-:5:1: error[requirements]: perform requires Store outside its declared requirements
+:8:21: error[requirements]: perform needs Store, which its signature doesn't list
   Db: Db for Store
   main: fn() -> (String, String)
   perform: fn(Effect<Store>) -> String
@@ -2664,7 +2664,7 @@ bindings c749f60b4a48 6f3df9d29849 c989cdd0bead
 === generics_rows-c9b27267
 parse a94e1567172e 21ff3f3685a0
 check: rejected
-:13:1: error[requirements]: main requires Show outside its declared requirements
+:14:6: error[requirements]: main needs Show, which its signature doesn't list
   Alt: Alt for Show
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn(fn('a) -> 'b, fn('c) -> 'd, 'a, 'c) -> ('b, 'd)
@@ -2779,7 +2779,7 @@ bindings c70018e9ac70 e9303dd14add 58b8e1f0b8d9
 === generics_rows-d37932c1
 parse 2a1bee07f7ff bbe336ca03db
 check: rejected
-:11:1: error[requirements]: main requires Read outside its declared requirements
+:13:5: error[requirements]: main needs Read, which its signature doesn't list
   Numbers: Numbers for Read
   Words: Words for Read
   impl Apply#202: impl Apply#202 for Apply
@@ -3146,7 +3146,7 @@ format 2b0b6e6c8b26
 === generics_rows-fd83f002
 parse d37217fc47a3 939722114e2f
 check: rejected
-:7:1: error[requirements]: main requires Read outside its declared requirements
+:7:25: error[requirements]: main needs Read, which its signature doesn't list
   Number: Number(Int) for Read
   Text: Text for Read
   main: fn() -> Int
@@ -3489,7 +3489,7 @@ bindings b106912587c4 cb312d1c5ab9 17786eacff12
 === src-f5008959
 parse 244d9bdc513f bb3702e4bde1
 check: rejected
-:3:1: error[requirements]: f requires Counter outside its declared requirements
+:3:22: error[requirements]: f needs Counter, which its signature doesn't list
   f: fn() -> Int
 signatures 8721a3bddc69
 format 9686c83e05d2
