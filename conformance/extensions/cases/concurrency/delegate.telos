@@ -159,6 +159,24 @@ fn let_go() {
     })
 }
 
+// Nor does one that goes on with a `match`.
+fn let_go_before_a_match() {
+    Task.scope(fn {
+        let (answer, resolve) = Task.Delegate
+        let (go, start) = Task.Delegate
+        let keeper = Task.Fork(fn {
+            let waiting = resolve.Waiting
+            match go.Join {
+                Ok(n) => (waiting, n)
+                Err(Abandoned) => (waiting, 0)
+            }
+        })
+        let first = answer.Join
+        let _ = start(7)
+        (first, keeper.Join)
+    })
+}
+
 // This one still reads it after its wait.
 fn still_read() {
     Task.scope(fn {

@@ -176,6 +176,52 @@ test "machine code does what the interpreter does when the end of a given's body
     provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } { assert apart(FAILING, "main", [100, 200, seed], mut counts)? == "" } }
 }
 
+/// A list that a register still has once nothing reads it: it grew in place or not, by when the heap was collected, so it
+/// counts for neither a loop with a `match` that takes every case, the setup of an implementation nor the body of a `given`.
+const GROWING: str = "
+type Kind = Even | Odd
+effect Items = Items -> List<Int>
+impl Kept(n: Int) for Items {
+    mut xs = [0]
+    for i in 1..n { xs = [..xs, i] }
+    Items => xs
+}
+fn next(kind: Kind) -> Kind { kind == Odd ? { Even } ?? { Odd } }
+fn matched() -> List<Int> {
+    mut xs = [0]
+    mut kind = Odd
+    for i in 1..40 {
+        match kind {
+            Even => { xs = [..xs, i] }
+            Odd => { xs = [..xs, -i] }
+        }
+        kind = next(kind)
+    }
+    xs
+}
+fn installed() -> List<Int> { ({ Items.Items } given Kept(40)) }
+fn left() -> List<Int> {
+    mut ys = [0]
+    for turn in 1..3 {
+        {
+            mut xs = Items.Items
+            for i in 1..40 { xs = [..xs, i] }
+            ys = xs
+            turn == 2 ? { break }
+        } given Kept(2)
+    }
+    ys
+}
+"
+
+test "machine code does what the interpreter does with lists that grow, in every register that is still read" (seed: u64) {
+    let counts: Map<str, u64> = Map.new()
+    provide { std.sys.Host, std.Unsafe } { provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+        for i in 0..20 { for f in ["matched", "installed", "left"] { assert apart(GROWING, f, [60, 200, 20 * seed + i], mut counts)? == "" } }
+    } }
+    assert (counts.lookup("done") ?? 0) >= 40
+}
+
 test "what can't be compared is refused" {
     provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Env.Test, rt.Code.None } {
         telos.put("a.telos", "fn main() { 1 }\n")?
