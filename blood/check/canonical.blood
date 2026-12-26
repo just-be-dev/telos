@@ -420,7 +420,7 @@ struct Decrease {
 
 fn graph_add(mut g: Map<str, Vec<str>>, from_: str, to: str) {
     let next = g.lookup(from_) ?? []
-    if !list_has(next, to) { next.push(to.clone()) }
+    if !next.contains(to) { next.push(to.clone()) }
     g.insert(from_.clone(), next)
 }
 

@@ -51,7 +51,7 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
         return c.invalid_request(at)
     }
     if !c.is_effect(effect) { return c.invalid_request(at) }
-    if c.is_prelude_wait(effect) && list_has(syntax.wait_combinators(), name) { return c.wait_combinator(name, args, at) }
+    if c.is_prelude_wait(effect) && syntax.wait_combinators().contains(name) { return c.wait_combinator(name, args, at) }
     let used = if explicit { c.effect_use(effect) } else { c.description_args(effect, at) }
     let op: Option<OpSig> = .None
     let keys: Vec<Ty> = []

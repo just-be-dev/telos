@@ -21,7 +21,7 @@ fn restates_builtin(t: ast.TypeDecl) -> bool {
     }
 }
 
-fn is_builtin_type(name: str) -> bool { list_has(["String", "Bool", "Unit", "Never", "Range", "Stepped", "Scalars"], name) || integer_type(name).is_some() }
+fn is_builtin_type(name: str) -> bool { name is "String" | "Bool" | "Unit" | "Never" | "Range" | "Stepped" | "Scalars" || integer_type(name).is_some() }
 
 // --- declarations -----------------------------------------------------------------
 
@@ -113,7 +113,7 @@ fn declared_cases(d: ast.TypeDecl) -> Vec<ast.Ident> {
 fn Checker.union_def(mut c: Checker, d: ast.TypeDecl, mut visiting: Vec<str>) -> bool {
     let name = d.name.name.clone()
     if c.store.unions.contains(name) { return true }
-    if list_has(visiting, name) {
+    if visiting.contains(name) {
         c.error(TYPE_DECLARATION, "Union $name expands to itself through spreads only (§2.3.5)", d.span)
         return false
     }
@@ -226,7 +226,7 @@ fn Checker.declare_ctors(mut c: Checker, p: ast.Program) {
 /// The declared unions with a constructor named `name`.
 fn Checker.owners_of(c: Checker, name: str) -> Vec<str> {
     let out: Vec<str> = []
-    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { if !list_has(out, owner) { out.push(owner.clone()) } } } }
+    for s in c.base { if s.name == name { if s.kind is .Union { owner, .. } { if !out.contains(owner) { out.push(owner.clone()) } } } }
     out
 }
 
@@ -243,7 +243,7 @@ fn Checker.resolve_declared(mut c: Checker, d: ast.TypeDecl, args: Vec<ast.Type>
     match d.body {
         .Union(_) => .Union(name, types)
         .Alias(body) => {
-            if list_has(c.expanding, name) {
+            if c.expanding.contains(name) {
                 c.error(TYPE_DECLARATION, "Type $name is defined in terms of itself (§2.3.5)", span)
                 return .Unknown
             }

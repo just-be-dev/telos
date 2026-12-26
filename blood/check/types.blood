@@ -191,7 +191,7 @@ fn row_text(names: Vec<str>) -> str { if names.is_empty() { "Never" } else { std
 
 /// Whether effect `outer` includes `inner`.
 pub fn Store.has_included(s: Store, outer: str, inner: str) -> bool {
-    if s.includes.get_view(outer) is .Some(all) { list_has(all, inner) } else { false }
+    if s.includes.get_view(outer) is .Some(all) { all.contains(inner) } else { false }
 }
 
 fn Store.new_var(mut s: Store, level: u32, move rigid: Option<str>) -> Ty {

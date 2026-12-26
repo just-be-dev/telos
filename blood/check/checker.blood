@@ -581,7 +581,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             .ErrorSet(d) => c.add_global(d.name, d.span, .ErrorSet, i)
             .Fn(d) => c.add_global(d.name, d.span, .Fn, i)
             .Impl(d) => {
-                for s in d.init { if s.kind is .Let { mutable, .. } && mutable && !list_has(c.stateful, d.name.name) { c.stateful.push(d.name.name.clone()) } }
+                for s in d.init { if s.kind is .Let { mutable, .. } && mutable && !c.stateful.contains(d.name.name) { c.stateful.push(d.name.name.clone()) } }
                 c.add_global(d.name, d.span, .Impl, i)
             }
             // Types live in their own namespace.
@@ -734,9 +734,9 @@ fn Checker.expand_error_set(mut c: Checker, p: ast.Program, index: u64, mut visi
             let is_error = kind == Option.Some(GlobalKind.Error)
             let is_set = kind == Option.Some(GlobalKind.ErrorSet)
             if is_error && !m.spread {
-                if !list_has(out, name) { out.push(name) }
+                if !out.contains(name) { out.push(name) }
             } else if is_set && m.spread {
-                if list_has(visiting, name) {
+                if visiting.contains(name) {
                     c.error(ERROR_TYPE_POSITION, "The error set $name expands itself", m.name.span)
                     continue
                 }

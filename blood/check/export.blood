@@ -105,7 +105,7 @@ fn Checker.member_reports(c: Checker, q: u64) -> Vec<MemberRow> {
             let instances: Vec<str> = []
             for i in f.reqs {
                 let shown = c.fmt_instance(i.name, i.args)
-                if !list_has(instances, shown) { instances.push(shown) }
+                if !instances.contains(shown) { instances.push(shown) }
             }
             out.push(MemberRow { parameter: f.index, packed: f.packed, instances })
         }

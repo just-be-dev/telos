@@ -118,7 +118,7 @@ fn selected_entries(report: check.CheckReport, origins: Origins, entries: Vec<st
     if entries.is_empty() { for n in report.signatures.keys_view() { if is_entry(report, origins, n) { selected.push(n.clone()) } } }
     for n in entries {
         if !is_entry(report, origins, n) { fail ContractError.UnknownEntry(n.clone()) }
-        if !check.list_has(selected, n) { selected.push(n.clone()) }
+        if !selected.contains(n) { selected.push(n.clone()) }
     }
     selected
 }

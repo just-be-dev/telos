@@ -344,7 +344,7 @@ fn Checker.machine_clauses(mut c: Checker, d: ast.MachineDecl, effect: EffectSig
                 match alt.kind {
                     // An unknown constructor was reported by the pattern check.
                     .Ctor { name: ctor, .. } => {
-                        if !list_has(states, ctor.name) && find_ctor(c.ctors, ctor.name).is_some() {
+                        if !states.contains(ctor.name) && find_ctor(c.ctors, ctor.name).is_some() {
                             c.error(MACHINE, "${ctor.name} is not a state of $place", clause.span)
                             ok = false
                         }

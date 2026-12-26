@@ -34,7 +34,7 @@ fn Checker.resolve_full(mut c: Checker, payload: ast.Type, rows: Vec<ast.Ident>,
 /// Remember a function declared `-> B ..R`.
 fn Checker.note_full_row(mut c: Checker, name: str, ret: Ty) { if ret is .Full(_, _) { c.full_rows.push(name.clone()) } }
 
-fn Checker.is_full_row(c: Checker, name: str) -> bool { list_has(c.full_rows, name) }
+fn Checker.is_full_row(c: Checker, name: str) -> bool { c.full_rows.contains(name) }
 
 /// `-> B ..R`: each tail is a payload; the runtime adds the layers of the call's evidence
 /// around it.

@@ -204,13 +204,13 @@ fn expand_member_rows(mut out: Lifted) {
 fn specialize_templates(mut out: Lifted, decls: Vec<ast.Decl>, templates: Vec<ast.ImplDecl>, mut generated: Vec<ast.Decl>) -> bool {
     for decl in decls {
         let id = decl.name()
-        if list_has(out.library, id.name) { continue }
+        if out.library.contains(id.name) { continue }
         let .Some(f) = Family.of(decl, decls) else { continue }
         let declared = false
         for t in templates {
             let .Some(boxed) = t.row else { continue }
             let row = boxed.view().to_owned()
-            if list_has(row.hidden, f.name.name) || f.effect != is_operation_row(t) { continue }
+            if row.hidden.contains(f.name.name) || f.effect != is_operation_row(t) { continue }
             if f.members.len() > 256 {
                 out.errors.push(LiftError { code: CANONICAL, message: "A structural row supports at most 256 members", at: t.span })
                 return false

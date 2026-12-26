@@ -30,7 +30,7 @@ struct ResultNeed {
 fn Family.of_failure(errors: Vec<str>, decls: Vec<ast.Decl>, span: core.Span) -> Option<Family> {
     let members: Vec<ast.OpCase> = []
     for d in decls {
-        if d is .Error(e) { if list_has(errors, e.name.name) {
+        if d is .Error(e) { if errors.contains(e.name.name) {
             let params: Vec<ast.OpParam> = []
             for f in e.fields { if f.ty is .Some(t) { params.push(ast.OpParam { name: .Some(f.name.clone()), ty: t.clone(), span: f.span }) } }
             members.push(ast.OpCase { name: e.name.clone(), params, answer: .None, span })
@@ -159,8 +159,8 @@ fn derive_results(mut out: Lifted, needs: Vec<ResultNeed>) -> bool {
             let row = boxed.view().to_owned()
             if t.effect.name != need.effect { continue }
             let seen = true
-            for e in need.errors { if list_has(row.hidden, e) { seen = false } }
-            for s in out.program.sealed { if list_has(need.foreign, s.name) && (t.span.start < s.home.start || t.span.start > s.home.end) { seen = false } }
+            for e in need.errors { if row.hidden.contains(e) { seen = false } }
+            for s in out.program.sealed { if need.foreign.contains(s.name) && (t.span.start < s.home.start || t.span.start > s.home.end) { seen = false } }
             let .Some(failure) = Family.of_failure(need.errors, out.program.decls, t.span) else { continue }
             if !seen { continue }
             for d in out.program.decls {
@@ -280,12 +280,12 @@ fn Checker.result_members(c: Checker, ok: Ty, row: u64) -> MemberFamily {
 
 /// Whether the arms before a label arm leave nothing of `m` for it.
 fn covers_case(covered: Vec<str>, m: MemberCase) -> bool {
-    if list_has(covered, m.name) { return true }
+    if covered.contains(m.name) { return true }
     match m.result {
         .No => false
-        .Error => list_has(covered, "Err")
+        .Error => covered.contains("Err")
         .Failed(errors) => {
-            errors.all({ e => list_has(covered, e) })
+            errors.all({ e => covered.contains(e) })
         }
     }
 }

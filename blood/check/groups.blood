@@ -79,7 +79,7 @@ fn Mentions.if_(mut m: Mentions, i: ast.If) {
 fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
     let depth = m.bound.len()
     match e.kind {
-        .Var(name) => { if !list_has(m.bound, name) { let _ = names_add(mut m.out, name) } }
+        .Var(name) => { if !m.bound.contains(name) { let _ = names_add(mut m.out, name) } }
         .Block(b) | .Capture(b) => m.stmts(b.stmts)
         .Lambda(l) => {
             m.params(l.view().params)
@@ -228,7 +228,7 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
         for n in named { if index.lookup(n) is .Some(i) { targets.push(i) } }
         if p.decls[g.index] is .Fn(d) {
             let unused: Vec<bool> = []
-            for q in d.params { unused.push(q.ty.is_none() && !list_has(named, q.name.name)) }
+            for q in d.params { unused.push(q.ty.is_none() && !named.contains(q.name.name)) }
             c.unused_params.insert(d.name.name.clone(), unused)
         }
         targets.sort()

@@ -50,7 +50,7 @@ pub struct TermField {
 /// Add the variables `t` mentions to `out`, in order of first appearance.
 pub fn TypeTerm.variables(t: TypeTerm, mut out: Vec<str>) {
     match t {
-        .Var(v) => { if !list_has(out, v) { out.push(v.clone()) } }
+        .Var(v) => { if !out.contains(v) { out.push(v.clone()) } }
         .Tuple(items) | .Union(_, items) => { for i in items { i.variables(mut out) } }
         .List(item) | .Option(item) | .Result(item, _) => item.view().variables(mut out)
         .Record { fields, rest } => {

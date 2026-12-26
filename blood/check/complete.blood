@@ -240,7 +240,7 @@ fn Checker.report_shared_installs(mut c: Checker) {
     for s in installs {
         let .Some(effect) = c.shared_effect(s) else { continue }
         let _ = c.forked_installs.insert(s.at)
-        if list_has(c.stateful, s.name) {
+        if c.stateful.contains(s.name) {
             c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform $effect and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
         }
     }

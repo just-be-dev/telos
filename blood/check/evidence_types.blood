@@ -203,7 +203,7 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
             let n = m.occ.lookup(v) ?? 0
             m.occ.insert(v, n + 1)
         }
-        .Union(name, args) if m.structural && m.path.len() < 64 && m.size < 4096 && !list_has(m.path, name) => {
+        .Union(name, args) if m.structural && m.path.len() < 64 && m.size < 4096 && !m.path.contains(name) => {
             m.path.push(name.clone())
             for a in s.alternatives(name, args) {
                 m.size += 1
@@ -215,7 +215,7 @@ fn Store.measure_in(s: Store, t: Ty, mut m: Measure) {
             s.measure_in(ok.view(), mut m)
             // The payloads of a derived implementation's errors are below it, as a union's are.
             let at = "Result ${std.text.join(s.row_names(row), " ")}"
-            if !m.results || m.path.len() >= 64 || m.size >= 4096 || list_has(m.path, at) { return }
+            if !m.results || m.path.len() >= 64 || m.size >= 4096 || m.path.contains(at) { return }
             m.path.push(at)
             for n in s.row_names(row) {
                 m.size += 1

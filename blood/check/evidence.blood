@@ -684,7 +684,7 @@ fn Checker.resolve_site(mut c: Checker, env: SiteEnv, span: core.Span, effect: s
         c.dynamic(env, effect, args, start, .Incoming(d.slot), mut plan, mut leftover)
         return
     }
-    if list_has(env.projected, effect) {
+    if env.projected.contains(effect) {
         c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover)
         return
     }

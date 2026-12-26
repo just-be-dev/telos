@@ -1170,7 +1170,7 @@ fn uses_one(arm: ast.MatchArm, names: Vec<str>) -> bool {
     let m = Mentions { out: [], bound: [] }
     if arm.guard is .Some(g) { m.expr(g) }
     m.expr(arm.body)
-    m.out.any({ n => list_has(names, n) })
+    m.out.any({ n => names.contains(n) })
 }
 
 /// The names `p` binds to the whole error in `Err`, unless an alias of error constructors

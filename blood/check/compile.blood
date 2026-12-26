@@ -85,7 +85,7 @@ fn error_type(errors: Vec<str>, span: core.Span) -> ast.Type {
 /// The effects a host grants to start a declaration, without repetitions.
 pub fn host_requirements(s: Signature) -> Vec<str> {
     let row: Vec<str> = []
-    for r in s.declared ?? s.requires_ { if !list_has(row, r) { row.push(r.clone()) } }
+    for r in s.declared ?? s.requires_ { if !row.contains(r) { row.push(r.clone()) } }
     row
 }
 

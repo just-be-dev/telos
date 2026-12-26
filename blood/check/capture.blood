@@ -599,7 +599,7 @@ fn Analyzer.bind_val(mut a: Analyzer, name: str, v: Val) { a.bind(name, .Value(v
 fn Analyzer.is_bound(a: Analyzer, name: str) -> bool { a.scopes.any({ e => e.name == name }) }
 
 /// Whether `callee` is the prelude's function `name`.
-fn Analyzer.names_function(a: Analyzer, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && !a.is_bound(n) && !list_has(a.fns, n) } else { false } }
+fn Analyzer.names_function(a: Analyzer, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && !a.is_bound(n) && !a.fns.contains(n) } else { false } }
 
 fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
     let i = a.scopes.len()
@@ -804,7 +804,7 @@ fn Analyzer.installation(a: Analyzer, effect: str) -> Option<u64> {
     let i = a.withs.len() - a.hidden
     while i > base {
         i -= 1
-        if a.withs[i].effect is .Some(e) { if e == effect || list_has(a.checked.store.includes.lookup(e) ?? [], effect) { return .Some(i) } }
+        if a.withs[i].effect is .Some(e) { if e == effect || (a.checked.store.includes.lookup(e) ?? []).contains(effect) { return .Some(i) } }
     }
     .None
 }
@@ -1893,7 +1893,7 @@ fn Analyzer.install(mut a: Analyzer, e: ast.Expr, config: Val, planned: Option<s
     }
     let effect = if entry.effect is .Some(x) { x.clone() } else { a.checked.handled(e) ?? "" }
     entry.layer = Layer { effect, needs: a.checked.needs_of(e), told: a.checked.forked.contains(e.anchor()) || a.checked.forked.contains(e.span) }
-    if entry.name != "" { entry.layer.name = entry.name.clone(); entry.layer.state = list_has(a.stateful, entry.name) }
+    if entry.name != "" { entry.layer.name = entry.name.clone(); entry.layer.state = a.stateful.contains(entry.name) }
     for p in config.puts { if p.name != "" && !entry.layer.state { entry.layer.name = p.name.clone(); entry.layer.state = p.state } }
     entry.layer.holds = [r.root for r in a.reach(config)]
     if entry.name == "" { for r in config.roots { if a.instance(r.root) is .Some(i) && r.path.is_empty() {
@@ -1920,8 +1920,8 @@ fn Analyzer.finished(mut a: Analyzer, v: Val, at: core.Span) {
 
 /// Whether each installation of the implementation `e` has `mut` state of its own (§9.2).
 fn Analyzer.is_stateful(a: Analyzer, e: ast.Expr) -> bool {
-    if list_has(a.stateful, handler_name(e)) { return true }
-    a.checked.implementations(e).any({ n => list_has(a.stateful, n) })
+    if a.stateful.contains(handler_name(e)) { return true }
+    a.checked.implementations(e).any({ n => a.stateful.contains(n) })
 }
 
 /// What `v` retains that only this task may use, described: a `mut` cell, a stateful instance or
@@ -1955,7 +1955,7 @@ fn Analyzer.operation_receiver(a: Analyzer, object: ast.Expr) -> bool {
         if a.scopes[i].held is .Value(v) { for r in v.roots { if (a.roots[r.root].kind == RootKind.Instance || a.roots[r.root].kind == RootKind.Incoming) && r.path.is_empty() { return true } } }
         return false
     }
-    list_has(a.effects, n)
+    a.effects.contains(n)
 }
 
 fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
@@ -1963,7 +1963,7 @@ fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
         // `c.Next`, `Counter.Next`: invoked when nullary, else a first-class operation
         // retaining its receiver (§6.1.3).
         let receiver = a.receiver(object)
-        if list_has(a.nullary_ops, name) { return a.answer(a.receivers(object, receiver), name) }
+        if a.nullary_ops.contains(name) { return a.answer(a.receivers(object, receiver), name) }
         if name == "Join" { if a.joined_child(receiver) is .Some(v) { return v.clone() } }
         let op = receiver.via("the operation `$name`")
         return a.operation_value(op, object, receiver, name, [n for n in 0..a.op_params.lookup(name) ?? 0])
@@ -1999,11 +1999,11 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
         if name.name == syntax.DELEGATE { return a.delegate(object) }
         if name.name == "Fork" { if a.is_task_scope(object) { return a.fork(object, args) } }
         if object.kind is .Var(n) { if !a.is_bound(n) {
-            if n == "Task" && !list_has(a.fns, "Task") && name.name == "scope" { return a.task_scope(callee, args, open) }
-            if n == "List" && !list_has(a.fns, "List") && !list_has(a.effects, "List") { return a.list_call(name.name, args, open) }
+            if n == "Task" && !a.fns.contains("Task") && name.name == "scope" { return a.task_scope(callee, args, open) }
+            if n == "List" && !a.fns.contains("List") && !a.effects.contains("List") { return a.list_call(name.name, args, open) }
             // Traversal views (§2.3.8) hold only their source's data.
             // Integer functions (§2.3.9) take and return plain integers.
-            if (n == "Range" || n == "String" || integer_type(n).is_some()) && !list_has(a.effects, n) {
+            if (n == "Range" || n == "String" || integer_type(n).is_some()) && !a.effects.contains(n) {
                 let _ = a.args(args)
                 return Val {}
             }
@@ -2352,7 +2352,7 @@ fn Analyzer.receivers(a: Analyzer, object: ast.Expr, receiver: Val) -> Vec<Place
     let known = false
     if object.kind is .Var(n) { if !a.is_bound(n) { name = n.clone(); known = true } }
     let asks = name == DISPLAY || name == DISPLAY_FIELDS || name == syntax.ITERATE || name == syntax.REVERSE
-    if asks || known && list_has(a.effects, name) { [Place { asks, effect: .Some(name), ..anywhere() }] } else { [anywhere()] }
+    if asks || known && a.effects.contains(name) { [Place { asks, effect: .Some(name), ..anywhere() }] } else { [anywhere()] }
 }
 
 /// What an answer to `op` does when it is called.

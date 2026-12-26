@@ -283,7 +283,7 @@ fn Families.new(impossible: Vec<str>) -> Families { Families { cases: Map.new(),
 /// The case `name` of `family`, which has `cases`.
 fn Families.head(mut f: Families, family: str, move cases: Vec<Head>, name: str, arity: u64) -> Head {
     if !f.cases.contains(family) {
-        cases.retain { h => !list_has(f.impossible, h.key) }
+        cases.retain { h => !f.impossible.contains(h.key) }
         f.cases.insert(family.clone(), move cases)
     }
     plain_head(family, name, arity)
@@ -429,7 +429,7 @@ fn signature(f: Families, family: str, mode: CoverMode, written: Vec<Head>) -> O
         }
     }
     if is_infinite(family) { return if mode.literals_complete { .Some(written.clone()) } else { .None } }
-    if list_has(mode.open, family) { return .None }
+    if mode.open.contains(family) { return .None }
     if family == ERROR_FAMILY { return if mode.reach { .None } else { .Some(written.clone()) } }
     .Some([h.clone() for h in f.cases.lookup(family) ?? [] if mode.reach || !h.empty])
 }
