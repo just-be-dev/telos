@@ -84,7 +84,6 @@ Each file starts with comments:
 
 ```telos
 // kind: stress            (stress or realistic)
-// entry: main             (the function to run; default main)
 // grant: Host             (an effect the host answers; repeatable)
 // expect: (5000, 2500, …) (the printed result the run must produce)
 ```
