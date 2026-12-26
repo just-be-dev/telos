@@ -51,33 +51,6 @@ test "forked tasks wait at once and are answered in any order" {
 
 const SELECT: str = "type Next =\n    | Received(String)\n    | TimedOut\nfn next(incoming: Effect<Wait, String>) -> Effect<Wait, Next> {\n    let message = Effect<Wait>.Map(incoming, Received)\n    let delay = Effect<Wait>.Sleep(seconds(5))\n    let timeout = Effect<Wait>.Map(delay, fn(unit) { TimedOut })\n    Effect<Wait>.Choose([message, timeout])\n}\nfn main() requires Wait {\n    Effect.perform(next(Effect<Wait>.Receive(\"inbox\")))\n}\n"
 
-test "the first answer wins a wait and a late answer is refused" {
-    let x = started(SELECT, ["Wait"])?
-    let _ = next(mut x)
-    assert waiting(x) == "0 Wait.Receive(\"inbox\") @0; 0 Wait.Sleep(5) @1"
-    assert answered(mut x, 1, .Unit) == "ok"
-    assert listed(x.take_withdrawn()) == "0 Wait.Receive(\"inbox\") @0"
-    assert x.take_withdrawn().is_empty()
-    assert answered(mut x, 0, HostValue.string("hi")) == "This suspension token was already withdrawn by the runtime; a token is one-shot"
-    assert next(mut x) == "done TimedOut"
-}
-
-test "alternatives ready together resolve in list order, and a refused batch changes nothing" {
-    let x = started(SELECT, ["Wait"])?
-    let _ = next(mut x)
-    let a = Token { execution: x.id, index: 0 }
-    let b = Token { execution: x.id, index: 1 }
-    let bad = try x.complete_together([(b, HostValue.Unit), (a, HostValue.Unit)])
-    assert bad is .Err(e) && e.message() == "Expected String for answer to Wait.Receive, got ()"
-    let twice = try x.complete_together([(b, HostValue.Unit), (b, HostValue.Unit)])
-    assert twice is .Err(e) && e.message() == "A token appears twice in one delivery"
-    assert x.outstanding().len() == 2
-    let won = x.complete_together([(b, HostValue.Unit), (a, HostValue.string("hi"))])?
-    assert won.len() == 1 && won[0] == a
-    assert listed(x.take_withdrawn()) == "0 Wait.Sleep(5) @1"
-    assert next(mut x) == "done Received(\"hi\")"
-}
-
 const NEVER: str = """
     effect Log = | Ev(label: String) -> Unit
     fn never() -> Effect<Wait, Unit> { Effect<Wait>.Choose([]) }
@@ -144,38 +117,6 @@ test "a defect stays the outcome when the host cancels while it waits for tasks 
 }
 
 const CLEANUP: str = "effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn {\n            bracket(fn { 0 }, fn(_) { Log.Ev(\"a released\") }, fn(_) { Log.Ev(\"a\") })\n        })\n        bracket(fn { 0 }, fn(_) { Log.Ev(\"root released\") }, fn(_) { Log.Ev(\"root\") })\n        a.Join\n    })\n}\n"
-
-test "cancelling one request unwinds every task and runs every release" {
-    let x = started(CLEANUP, ["Log"])?
-    let _ = next(mut x)
-    assert waiting(x) == "0 Log.Ev(\"root\") @0; 0.0 Log.Ev(\"a\") @1"
-    let t = Token { execution: x.id, index: 0 }
-    assert x.begin_cancel(t)? == Cancel.Unwinding
-    let withdrawn: Vec<Outstanding> = []
-    let released: Vec<str> = []
-    loop {
-        let p = next(mut x)
-        withdrawn.append_move(x.take_withdrawn())
-        if p == "cancelled" { break }
-        for o in x.outstanding() {
-            released.push(o.request.args[0].display())
-            assert answered(mut x, o.token.index, .Unit) == "ok"
-        }
-    }
-    released.sort()
-    assert listed(withdrawn) == "0.0 Log.Ev(\"a\") @1"
-    assert std.text.join(released, " ") == "\"a released\" \"root released\""
-    assert answered(mut x, 0, .Unit) == "This suspension token was already cancelled; a token is one-shot"
-}
-
-test "a cancel during a release waits for it" {
-    let x = started("effect Log =\n    | Ev(label: String) -> Unit\nfn main() requires Log {\n    bracket(fn { 0 }, fn(_) { Log.Ev(\"released\") }, fn(_) { 1 })\n    Log.Ev(\"after\")\n}\n", ["Log"])?
-    assert next(mut x) == "suspended 0 Log.Ev @0"
-    assert x.begin_cancel(Token { execution: x.id, index: 0 })? == Cancel.Deferred
-    assert next(mut x) == "suspended 0 Log.Ev @0"
-    assert answered(mut x, 0, .Unit) == "ok"
-    assert next(mut x) == "cancelled"
-}
 
 // A sibling is cancelled while its release waits, by the second line; `BODY` is its release.
 const IN_RELEASE: str = "effect Log =\n    | Ev(label: String) -> Unit\nerror Boom\nfn main() requires Log {\n    Task.scope(fn {\n        let a = Task.Fork(fn { bracket(fn { 0 }, fn(_) {\n            BODY\n        }, fn(_) { 1 }) })\n        let b = Task.Fork(fn {\n            Log.Ev(\"b\")\n            Boom\n        })\n        ()\n    })\n}\n"

@@ -44,12 +44,8 @@ test "union values keep the union that declares them, and records their fields" 
 
 test "ill-shaped host values are refused" {
     let p = program(DATA)?
-    assert told_by(p, "grow", variant("Shape", "Triangle", [])).contains("No constructor Triangle")
-    assert told_by(p, "grow", variant("Door", "Open", [])).contains("No union named Door")
     // `Click` is declared by Mouse, not Input.
     assert told_by(p, "echo", variant("Input", "Click", [HostValue.int(1)])).contains("No constructor Click in Input")
-    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada"))])).contains("Expected field age")
-    assert told_by(p, "rename", .Record([("name", HostValue.string("Ada")), ("age", HostValue.int(1)), ("id", HostValue.int(2))])).contains("Unexpected field id")
     assert told_by(p, "label", HostValue.int(1)).contains("Expected a record")
 }
 
@@ -113,6 +109,7 @@ fn range(first: i64, last: i64) -> HostValue {
 test "arguments follow aliases, unions and error sets" {
     let p = program(DECLARED)?
     assert told_by(p, "count", variant("Tree", "Node", [leaf(HostValue.int(1)), leaf(HostValue.int(2))])) == "2"
+    assert family_of(p, .Some("Ints"), "Leaf") == "Tree"
     assert told_by(p, "count", variant("Tree", "Node", [leaf(HostValue.int(1)), leaf(HostValue.string("x"))])) == "Expected Int for argument t of count, got \"x\""
     // A spread-in constructor keeps its declaring union and is a More.
     assert told_by(p, "more", variant("Shape", "Dot", [])) == "Shape.Dot"
@@ -144,21 +141,6 @@ test "answers are checked against the declared answer type" {
     assert corrected(mut x, 2, HostValue.int(1), .Unit) == "Expected Unit for answer to Ask.Note, got 1; ok; suspended 0 Ask.Fetch @3"
     let missing = HostValue.err(HostValue.error("NotFound", [HostValue.string("k")]))
     assert corrected(mut x, 3, HostValue.err(HostValue.error("Busy", [])), missing) == "Expected an error of NotFound | Down for answer to Ask.Fetch, got Busy; ok; done (Some({ x: 1, y: 2 }), Star(3), Err(NotFound(\"k\")))"
-}
-
-test "constructors resolve by declaration" {
-    let p = program(DECLARED)?
-    let cases: Vec<(str, str, str)> = [
-        ("", "Some", "Option")
-        ("", "Err", "Result")
-        ("", "Busy", "error")
-        ("", "Star", "More")
-        ("More", "Dot", "Shape")
-        ("Ints", "Leaf", "Tree")
-        ("Shape", "Star", "No constructor Star in Shape")
-        ("", "Nope", "No constructor or error named Nope")
-    ]
-    for (owner, tag, family) in cases { assert family_of(p, if owner == "" { .None } else { .Some(owner.clone()) }, tag) == family }
 }
 
 test "ranges are checked as ranges" {

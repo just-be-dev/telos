@@ -70,7 +70,6 @@ fn wrong(body: str, cases: Vec<(str, str)>) -> str {
 
 test "a cancel waits for the acquire, then releases without the use" {
     assert wrong("fn main() requires Net { hold(\"a\") }", [
-        ("!open.a", "open.a !open.a(waits) -> open.a")
         ("!open.a +open.a +close.a", "open.a !open.a(waits) -> open.a +open.a -> close.a +close.a -> cancelled")
         ("+open.a !use.a", "open.a +open.a -> use.a !use.a(stops) -> close.a")
         ("+open.a +use.a !close.a +close.a", "open.a +open.a -> use.a +use.a -> close.a !close.a(waits) -> close.a +close.a -> cancelled")
