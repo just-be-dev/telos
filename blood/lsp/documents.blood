@@ -88,7 +88,6 @@ pub fn Workspace.update(mut w: Workspace, method: str, params: std.json.Value) -
 }
 
 fn Workspace.open(mut w: Workspace, uri: str, document: std.json.Value) -> bool {
-    if !(document.get_view("languageId") is .Some(.Str { .. })) { return false }
     let .Some(.Str { value: text }) = document.get_view("text") else { return false }
     let .Some(version) = version_of(document) else { return false }
     let at: u64 = 0
@@ -108,7 +107,6 @@ fn Workspace.change(mut w: Workspace, uri: str, document: std.json.Value, params
     let last: Option<str> = .None
     for i in 0..items.len() {
         if !(items.get(i).get_view("range") is .None | .Some(.Null)) { return false }
-        if items.get(i).get_view("rangeLength") is .Some(n) { if !n.is_null() && uint32(n).is_none() { return false } }
         let .Some(.Str { value: text }) = items.get(i).get_view("text") else { return false }
         if i + 1 == items.len() { last = .Some(text.clone()) }
     }
