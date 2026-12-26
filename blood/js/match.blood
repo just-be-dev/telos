@@ -1,7 +1,7 @@
 /// Patterns: a test, and what the names of the pattern are once it holds.
 namespace js
 
-struct Bind { sym: u64, from: str }
+struct Bind { sym: u64, from: str, float: bool = false }
 
 /// `a && b`, where "" is always true.
 fn both(a: str, b: str) -> str { if a == "" { b.clone() } else if b == "" { a.clone() } else { "$a && $b" } }
@@ -37,7 +37,10 @@ fn pattern_test(m: rt.Machine, mut c: Compiler, p: u64, x: str, mut binds: Vec<B
             let n = m.code[p + 2].to_u64()
             let r = ctor_ref(m, mut c, a)
             if n == 0 { return "$x === $r.none" }
-            parts(m, mut c, p + 3, n, x, "$x.k === $r", mut binds)
+            let before = binds.len()
+            let tested = parts(m, mut c, p + 3, n, x, "$x.k === $r", mut binds)
+            for i in before..binds.len() { for j in 0..n { if binds[i].from == "$x._$j" && float_field(m, c, a, j) { binds[i].float = true } } }
+            tested
         }
         rt.P_TAG => {
             let n = m.code[p + 2].to_u64()
@@ -107,7 +110,7 @@ fn bind_all(m: rt.Machine, mut c: Compiler, binds: Vec<Bind>) {
     for b in binds {
         let v = declare(mut c, m.syms[b.sym])
         line(mut c, "$v = ${b.from};")
-        add_local(mut c, plain(b.sym, move v, true))
+        add_local(mut c, Local { float: b.float, ..plain(b.sym, move v, true) })
     }
 }
 
