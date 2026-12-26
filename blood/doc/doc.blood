@@ -1,0 +1,263 @@
+/// What a module offers, as text: each declaration as it is written, without its body, below the comment above it, and with
+/// the types and requirements that its author left to the checker.
+namespace doc
+
+/// One declaration.
+pub struct Entry {
+    pub name: str
+    /// The operations of an effect, the cases of a type and the errors of a group.
+    pub members: Vec<str>
+    /// The lines of the comment above it, slashes included.
+    pub comment: Vec<str>
+    /// The declaration without a body.
+    pub header: str
+    pub public: bool
+}
+
+/// Where a page is from.
+@derive(Copy, Eq)
+pub enum Home { Module, Main, Builtin }
+
+/// A module, or built-in functions that belong together.
+pub struct Page {
+    /// The module's id, or the name of a built-in type or effect.
+    pub id: str
+    /// The lines of the comment that the module starts with.
+    pub about: Vec<str>
+    /// The declarations that the module has from others and exports, as written.
+    pub exports: Vec<str>
+    pub entries: Vec<Entry>
+    /// The modules that it imports.
+    pub imports: Vec<str>
+    pub home: Home
+}
+
+// --- modules -------------------------------------------------------------------------
+
+/// The page of the module `id`, which parses. `inferred` is what the checker found out about a declaration, by its name, and
+/// `spoken` says a type of the checker as the module's readers know it.
+pub fn page(id: str, source: core.Source, m: ast.Module, inferred: str -> Option<check.Inferred>, spoken: str -> str) -> Page {
+    let entries: Vec<Entry> = []
+    for i in 0..m.program.decls.len() {
+        let d = m.program.decls[i]
+        // A group of errors has its members in it, and a machine its own effect.
+        if syntax.in_group(m.program, d) { continue }
+        let known = inferred(d.name().name) ?? check.Inferred.new()
+        entries.push(Entry { name: syntax.outline_name(d, source), members: members(d), comment: comment_above(source.text, start_of(m, i)), header: header(source, d, known, spoken, m.visibility[i] is .Opaque { .. }), public: m.visibility[i].is_public() })
+    }
+    Page { id: id.clone(), home: .Module, about: about(source.text), imports: [i.path.clone() for i in m.imports], exports: ["pub ${collapsed(source.slice(i.span) ?? "").replace("pub ", "")}" for i in m.imports if i.public.is_some()], entries }
+}
+
+/// Where declaration `i` starts, its `pub` included.
+fn start_of(m: ast.Module, i: u64) -> u32 {
+    let at = m.program.decls[i].span().start
+    match m.visibility[i] {
+        .Private => at
+        .Public { span } | .Opaque { span } => std.num.min(at, span.start)
+    }
+}
+
+fn members(d: ast.Decl) -> Vec<str> {
+    match d {
+        .Effect(e) => [c.name.name.clone() for c in e.cases]
+        .ErrorSet(s) => if s.grouped { [m.name.name.clone() for m in s.members if !m.spread] } else { [] }
+        .Machine(m) => if m.inline_effect is .Some(e) { [c.name.name.clone() for c in e.cases] } else { [] }
+        .Type(t) => {
+            let out: Vec<str> = []
+            if t.body is .Union(all) { for a in all { if a is .Ctor { name, .. } { out.push(name.name.clone()) } } }
+            out
+        }
+        _ => []
+    }
+}
+
+/// The lines of comment that end right above `at`.
+fn comment_above(text: str, at: u32) -> Vec<str> {
+    let lines: Vec<str> = []
+    // The start of the line of `at`, and then of each comment above it.
+    let below = line_start(text, at.to_u64())
+    while below > 0 {
+        let above = line_start(text, below - 1)
+        let line = text[above..below - 1].trim()
+        if !line.starts_with("//") { break }
+        lines.push(line.clone())
+        below = above
+    }
+    lines.reverse()
+    lines
+}
+
+fn line_start(text: str, at: u64) -> u64 {
+    let i = at
+    while i > 0 && text.byte(i - 1) != '\n' { i -= 1 }
+    i
+}
+
+/// The comment at the top of `text`. One right above a declaration is about that, and one above an import about the module.
+fn about(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.lines() {
+        let line = l.trim()
+        if line.starts_with("//") { out.push(line.clone()) } else if !out.is_empty() || !line.is_empty() {
+            return if line.is_empty() || line.starts_with("import ") || line.starts_with("pub import ") { out } else { [] }
+        }
+    }
+    out
+}
+
+/// `text` on one line, without comments.
+fn collapsed(text: str) -> str {
+    let words: Vec<str> = []
+    for line in text.lines() { if !line.trim().starts_with("//") { for w in std.text.split_whitespace(line) { words.push(w.clone()) } } }
+    std.text.join(words, " ")
+}
+
+// --- headers ---------------------------------------------------------------------------
+
+fn header(source: core.Source, d: ast.Decl, known: check.Inferred, spoken: str -> str, opaque: bool) -> str {
+    match d {
+        .Fn(f) => {
+            let types = [q.name.clone() for q in f.type_params]
+            for q in known.type_params { types.push(q.clone()) }
+            let params: Vec<str> = []
+            for i in 0..f.params.len() {
+                let written = collapsed(source.slice(f.params[i].span) ?? "")
+                let ty: Option<str> = if i < known.params.len() { known.params[i].clone() } else { .None }
+                params.push(if ty is .Some(t) { "$written: ${spoken(t)}" } else { written })
+            }
+            let out = "fn ${f.name.name}"
+            if !types.is_empty() { out.push("<${std.text.join(types, ", ")}>") }
+            out.push("(${std.text.join(params, ", ")})")
+            let result = if f.ret is .Some(t) { collapsed(source.slice(t.span) ?? "") } else if known.result is .Some(t) { spoken(t) } else { "" }
+            if !result.is_empty() && result != "()" { out.push(" -> $result") }
+            "$out${required(source, f.reqs, known, spoken)}"
+        }
+        .Impl(i) => installed(source, i.span, i.reqs, known, spoken)
+        .Machine(m) => installed(source, m.span, m.reqs, known, spoken)
+        .Type(t) if opaque => "opaque type ${t.name.name}${if t.params.is_empty() { "" } else { "<${std.text.join([q.name.clone() for q in t.params], ", ")}>" }}"
+        _ => source.slice(d.span()) ?? ""
+    }
+}
+
+/// The header of the implementation or machine at `span`.
+fn installed(source: core.Source, span: core.Span, reqs: Option<ast.Requires>, known: check.Inferred, spoken: str -> str) -> str {
+    // On one line, parameters have no space inside the parentheses and no comma after the last.
+    let written = collapsed(source.slice(core.Span.new(span.start, body(source, span, reqs))) ?? "").replace("( ", "(").replace(", )", ")")
+    if reqs is .Some(r) && r.effects.is_some() { written } else { "$written${required(source, .None, known, spoken)}" }
+}
+
+/// The `requires` clause: the written one, or what the checker found.
+fn required(source: core.Source, reqs: Option<ast.Requires>, known: check.Inferred, spoken: str -> str) -> str {
+    if reqs is .Some(r) && r.effects.is_some() { return " ${collapsed(source.slice(r.span) ?? "")}" }
+    match known.requires_.len() {
+        0 => ""
+        1 => " requires ${spoken(known.requires_[0])}"
+        _ => " requires { ${std.text.join([spoken(e) for e in known.requires_], ", ")} }"
+    }
+}
+
+/// Where the braces of the implementation or machine at `span` open: the first that its header doesn't have.
+fn body(source: core.Source, span: core.Span, reqs: Option<ast.Requires>) -> u32 {
+    let text: view str = source.text
+    let i = if reqs is .Some(r) && r.effects.is_some() { r.span.end } else { span.start }
+    let depth: u64 = 0
+    while i < span.end {
+        let c = text.byte(i.to_u64())
+        // Braces in type arguments and parameters are part of a type.
+        if c == '<' || c == '(' { depth += 1 } else if c == ')' || c == '>' && text.byte(i.to_u64() - 1) != '-' { depth -= std.num.min(depth, 1) } else if c == '{' && depth == 0 { return i }
+        i += 1
+    }
+    span.end
+}
+
+// --- built in --------------------------------------------------------------------------
+
+/// The page of the built-in `name`, whose text is `text` (doc/builtins.blood).
+fn built_in(name: str, text: str) -> Page {
+    let p = Page { id: name.clone(), about: [], exports: [], entries: [], imports: [], home: .Builtin }
+    for block in text.trim().split("\n\n") {
+        let comment: Vec<str> = []
+        let rest: Vec<str> = []
+        for line in block.lines() { if line.starts_with("//") { comment.push(line.clone()) } else { rest.push(line.clone()) } }
+        if rest.is_empty() { p.about = move comment } else { p.entries.push(Entry { name: named(rest[0]), members: [member(l) for l in rest[1..] if l.starts_with("    ")], comment: move comment, header: std.text.join(rest, "\n"), public: true }) }
+    }
+    p
+}
+
+/// The name that the header `line` gives.
+fn named(line: str) -> str {
+    let words = line.split(" ")
+    let at = if words[0] is "effect" | "type" | "error" { words[1].clone() } else { line.replace("Effect<Wait>", "Wait") }
+    let end: u64 = 0
+    while end < at.len() && (at.byte(end) == '.' || at.byte(end) == '_' || std.text.is_alphanumeric(std.text.decode_char(at, end).c)) { end += 1 }
+    at[..end].clone()
+}
+
+/// The name of an operation, a case or an error on a line of its own.
+fn member(line: str) -> str { named(line.trim().replace("| ", "")) }
+
+/// The pages of everything that needs no import. Each type with a fixed width has its own.
+pub fn builtins() -> Vec<Page> {
+    let out: Vec<Page> = []
+    for b in BUILTINS {
+        if b.0 != FIXED {
+            out.push(built_in(b.0, b.1))
+            continue
+        }
+        for t in ir.FixedInt.all() {
+            let p = built_in(t.name(), b.1.replace(FIXED, t.name()))
+            p.about = built_in(FIXED, b.1).about
+            out.push(move p)
+        }
+    }
+    out
+}
+
+// --- text ------------------------------------------------------------------------------
+
+/// The entry with its comment.
+pub fn Entry.text(e: Entry) -> str {
+    let out: str = ""
+    for l in e.comment { out.push("$l\n") }
+    "$out${e.header}\n"
+}
+
+/// The whole page: what a program writes to get it, then each entry.
+pub fn Page.text(p: Page, entries: Vec<u64>) -> str {
+    let parts: Vec<str> = [p.opening("")]
+    if !p.about.is_empty() { parts.push("${std.text.join(p.about, "\n")}\n") }
+    if !p.exports.is_empty() { parts.push("${std.text.join(p.exports, "\n")}\n") }
+    for i in entries { parts.push(p.entries[i].text()) }
+    std.text.join(parts, "\n")
+}
+
+/// How a program gets the page, or `items` of it.
+pub fn Page.opening(p: Page, items: str) -> str {
+    match p.home {
+        .Builtin => "// Built in, without an import.\n"
+        .Main => "// ${p.id}\n"
+        .Module => if items.is_empty() { "import ${p.id}\n" } else { "import ${p.id} {$items}\n" }
+    }
+}
+
+/// The first sentence of `comment`, on one line and without what only repeats `id`.
+pub fn sentence(comment: Vec<str>, id: str) -> str {
+    let text = std.text.join([(if l.starts_with("// ") { l[3..] } else { l[2..] }).clone() for l in comment], " ")
+    let end = text.find(". ") ?? text.len()
+    if end < text.len() { text = text[..end + 1].clone() }
+    if text.starts_with("$id: ") { text = text[id.len() + 2..].clone() }
+    text
+}
+
+/// The names in `text`, a header, in order: the types, effects and errors that it speaks of.
+pub fn mentioned(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let start = i
+        while i < text.len() && (text.byte(i) == '_' || std.text.is_alphanumeric(std.text.decode_char(text, i).c)) { i += 1 }
+        if i > start && !out.contains(text[start..i]) { out.push(text[start..i].clone()) }
+        if i == start { i += 1 }
+    }
+    out
+}

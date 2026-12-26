@@ -1,0 +1,222 @@
+/// `telos doc`.
+namespace telos
+
+/// What `telos doc ARGS` prints about `files`, which it must know.
+fn documented(files: Vec<(str, str)>, args: Vec<str>) -> str needs { std.os.Libc } {
+    let all: Vec<str> = ["doc"]
+    for a in args { all.push(a.clone()) }
+    let r = play(files, all, "")
+    assert r.status == 0 && r.err == ""
+    r.out
+}
+
+test "one name comes with its import, its whole type and the types in it" {
+    provide { std.os.Libc } {
+        let retry = documented([], ["schedule.retry"])
+        assert retry.starts_with("import std/schedule {retry}\n\n// Calls `body` until")
+        assert retry.contains("fn retry<A, E, R>(schedule: Schedule, body: fn() -> Result<A, E> requires R) -> Result<A, E> requires { Wait, R }\n")
+        assert retry.contains("\n\n// The number of the attempt that just ended, from 1, to the seconds to wait before the next\n// one, or `None` to stop.\ntype Schedule = fn(Int) -> Int?\n")
+        assert documented([], ["std/schedule.retry"]) == retry && documented([], ["retry"]) == retry
+        // A signature that is written in full stays as it is, on one line.
+        assert documented([], ["iterate.fold"]).contains("\nfn fold<S, T, A, R>(source: S, initial: A, step: fn(A, T) -> A requires R) -> A requires { Iterate<S, T>, R }\n")
+        assert documented([], ["iterate.take"]).contains("fn take<S>(source: S, count: Int) -> Taken<S> requires {}\n")
+        assert documented([], ["Taken"]).ends_with("\nopaque type Taken<S>\n")
+    }
+}
+
+test "a name without a module is in all that have it, and one in an effect or a type is that" {
+    provide { std.os.Libc } {
+        let map = documented([], ["map"])
+        for m in ["std/iterate", "std/list", "std/option", "std/result", "std/string", "std/task"] { assert map.contains("import $m {map}\n") }
+        assert map.contains("// Built in, without an import.\n\n// `transform` of each item, in order.\nList.map<T, U, R>(")
+        assert documented([], ["Wait.Sleep"]).contains("effect Wait =\n    | Sleep(seconds: Int) -> Unit\n")
+        assert documented([], ["cache.Cache.Lookup"]) == documented([], ["Lookup"])
+        assert documented([], ["Boolean"]).starts_with("import std/json {Json}\n")
+        // The case of a letter counts only when it tells two things apart.
+        assert documented([], ["list"]).starts_with("import std/list\n") && documented([], ["List"]).starts_with("// Built in")
+        assert documented([], ["Display"]).starts_with("import std/display {Display}\n") && documented([], ["display"]).starts_with("import std/display\n")
+        assert documented([], ["SORT_BY"]) == documented([], ["sort_by"])
+    }
+}
+
+test "a page, the list of pages and a search" {
+    provide { std.os.Libc } {
+        let list = documented([], ["std/list"])
+        assert list.starts_with("import std/list\n\n// std/list: building, reading and sorting lists.")
+        assert list.contains("\nfn sort_by<T, R>(") && !list.contains("smaller(")
+        let all = documented([], [])
+        for p in modules.std_paths() { assert all.contains("\n$p ") }
+        assert all.contains("\nList            filled, get, length, each, map\n")
+        // All of the words count, wherever they are, and a name with one of them comes first.
+        assert documented([], ["-k", "sort list"]).starts_with("std/list: ")
+        assert documented([], ["-k", "SEPARATOR split"]).contains("String.split(text: String, separator: String) -> List<String>\n")
+        let none = play([], ["doc", "-k", "xyzzy"], "")
+        assert none.status == 1 && none.err == "telos: nothing has `xyzzy` in its name, type or comment\n"
+    }
+}
+
+test "usage and what isn't there" {
+    provide { std.os.Libc } {
+        let wrong = play([], ["doc", "sort_bi"], "")
+        assert wrong.status == 1 && wrong.out == "" && wrong.err.starts_with("telos: nothing is called `sort_bi`, did you mean `sort_by`?\n")
+        assert play([], ["doc", "smaller"], "").status == 1
+        let cases: Vec<(Vec<str>, str)> = [(["doc", "-x"], "unknown flag `-x` for doc"), (["doc", "-k"], "-k needs a TEXT"), (["doc", "-k", "a", "b"], "doc takes NAMEs or -k TEXT, not both"), (["doc", "map", "a.telos"], "doc takes one FILE, before the NAMEs")]
+        for c in cases {
+            let r = play([], c.0, "")
+            assert r.status == 64 && r.err.starts_with("telos: ${c.1}\n")
+        }
+        assert play([], ["doc", "no.telos"], "").status == 1
+    }
+}
+
+const OWN_MODULE: str = """
+// What a shop does.
+
+import std/json {Json as Data}
+import stock {Stock}
+pub import stock {Gone}
+
+// Asks the shelf.
+// Twice.
+pub fn both(name, count: Int) {
+    (Stock.Left(name) + count, Stock.Left(name))
+}
+
+pub fn choose(r, other) {
+    match r {
+        Ok(x) => x
+        Err(_) => other()
+    }
+}
+
+pub fn first(rows: List<Result<Int, Gone>>, f) {
+    f(rows[0]!)!
+}
+
+pub fn wrapped<A>(x: A) {
+    [Some(x)]
+}
+
+pub fn kept(d: Data) {
+    d
+}
+
+pub type Row = Result<Int, Gone>
+
+// An alias stays what it is called.
+pub fn row(r: Row, x) {
+    r! + x
+}
+
+pub fn quiet() {
+    ()
+}
+
+pub impl Fixed(
+    left: Int,
+) for Stock {
+    Left(name) => left
+}
+
+fn hidden() {
+    1
+}
+"""
+
+const OWN_IMPORT: str = "pub error Gone(name: String)\n\npub effect Stock =\n    // How many are there.\n    | Left(name: String) -> Int\n"
+
+test "a file of one's own, with what its author left to the checker" {
+    provide { std.os.Libc } {
+        let files: Vec<(str, str)> = [("app/shop.telos", OWN_MODULE), ("app/stock.telos", OWN_IMPORT)]
+        let page = documented(files, ["app/shop.telos"])
+        assert page.starts_with("// app/shop.telos\n\n// What a shop does.\n\npub import stock {Gone}\n\n// Asks the shelf.\n// Twice.\nfn both(name: String, count: Int) -> (Int, Int) requires Stock\n")
+        assert page.contains("\nfn choose<A, E, R>(r: Result<A, E>, other: fn() -> A requires R) -> A requires R\n")
+        assert page.contains("\nfn first<A, E, R>(rows: List<Result<Int, Gone>>, f: fn(Int) -> Result<A, Gone | E> requires R) -> Result<A, Gone | E> requires R\n")
+        assert page.contains("\nfn wrapped<A>(x: A) -> List<A?>\n")
+        assert page.contains("\nfn kept(d: Data) -> Data\n")
+        assert page.contains("\nfn row(r: Row, x: Int) -> Result<Int, Gone>\n")
+        assert page.contains("\nfn quiet()\n")
+        assert page.contains("\nimpl Fixed(left: Int) for Stock\n")
+        assert !page.contains("hidden")
+        assert documented(files, ["app/shop.telos", "hidden"]) == "// app/shop.telos\n\nfn hidden() -> Int\n"
+        // What it imports is there too.
+        assert documented(files, ["app/shop.telos", "stock.Stock"]) == "import stock {Stock}\n\neffect Stock =\n    // How many are there.\n    | Left(name: String) -> Int\n"
+        assert documented(files, ["app/shop.telos", "-k", "shelf"]) == "app/shop.telos: fn both(name: String, count: Int) -> (Int, Int) requires Stock\n"
+        // A script exports nothing, so all of it is shown.
+        assert documented([("a.telos", "fn main() { 1 }\n")], ["a.telos"]) == "// a.telos\n\nfn main() -> Int\n"
+    }
+}
+
+test "a file with an error in it" {
+    provide { std.os.Libc } {
+        let r = play([("a.telos", "// Adds.\nfn add(a, b) { a + b + 1 }\nfn broken() { nope }\n")], ["doc", "a.telos"], "")
+        assert r.status == 0 && r.err == "telos: a.telos has errors, so types can be missing: run `telos check a.telos`\n"
+        assert r.out.contains("// Adds.\nfn add(a: Int, b: Int) -> Int\n") && r.out.contains("fn broken()")
+        assert play([("a.telos", "fn {")], ["doc", "a.telos"], "").err.contains("error[syntax]")
+    }
+}
+
+test "the standard library says what everything in it does" {
+    provide { std.os.Libc } {
+        for path in modules.std_paths() {
+            // std/module has its comment above its error.
+            if path == "std/module" { continue }
+            let entries = documented([], [path.clone()]).split("\n\n")
+            for e in entries[1..] {
+                if e.starts_with("import ") { continue }
+                assert e.starts_with("// ")
+                for line in e.lines() { if !line.trim().starts_with("//") { assert !line.contains("'a") && !line.contains("#") && !line.contains("@") && !line.contains("?unchecked") } }
+            }
+        }
+    }
+}
+
+// --- built in ----------------------------------------------------------------------------
+
+/// The signatures that no function of Telos can have, because the call needs its callback or its scope there. Their examples say it.
+const ONLY_CALLED: [str; 6] = ["Task.scope", "Task.Fork", "File.open", "bracket", "actor", "Effect.perform"]
+
+/// `NAME<A>(x: T) -> U` as a function with that type that calls it.
+fn calling(header: str) -> str fails { std.NotFound } {
+    let open = header.find("(")?
+    let generic = header.find_from("<", if header.starts_with("Effect<Wait>") { 12 } else { 0 }) ?? open
+    let name = header[..std.num.min(generic, open)]
+    let made = "fn made${header[name.len()..]} { () }"
+    let m = syntax.parse_module(core.Source.new("", made) ?? { fail std.NotFound {} }) ?? { fail std.NotFound {} }
+    let .Fn(f) = m.program.decls[0] else { fail std.NotFound {} }
+    "fn made${header[name.len()..]} { $name(${std.text.join([p.name.name.clone() for p in f.params], ", ")}) }\n"
+}
+
+test "what is built in has the types that the checker gives it" {
+    provide { std.os.Libc } {
+        let checked: u64 = 0
+        for p in doc.builtins() { for e in p.entries {
+            if e.header.contains("(n)") || e.header.starts_with("${e.name}: ") || !e.header.contains("(") || e.header.starts_with("effect ") || e.header.starts_with("type ") || e.header.starts_with("error ") || ONLY_CALLED.to_vec().contains(e.name) { continue }
+            let text = calling(e.header) ?? "nothing"
+            assert play([("a.telos", text)], ["check", "a.telos"], "").out == "a.telos: verified\n"
+            checked += 1
+        } }
+        assert checked > 100
+        for t in ir.FixedInt.all() {
+            let n = t.name()
+            let text = "fn made(small: $n, any: Int) -> ($n, $n, $n, $n?, $n) { ($n.min_value, $n.max_value, $n.from(small), $n.checked_from(any), $n.wrapping_from(any)) }\n"
+            assert play([("a.telos", text)], ["check", "a.telos"], "").out == "a.telos: verified\n"
+        }
+        assert documented([], ["Wait"]).contains(syntax.WAIT)
+    }
+}
+
+test "the examples of what is built in are right" {
+    provide { std.os.Libc } {
+        let examples: u64 = 0
+        for p in doc.builtins() { for e in p.entries {
+            let code: str = ""
+            for l in e.comment { if l.starts_with("//     ") { code.push("${l[7..]}\n") } else if l == "//" { code.push("\n") } }
+            if code.trim().is_empty() { continue }
+            assert play([("a.telos", code.clone())], ["check", "a.telos"], "").out == "a.telos: verified\n"
+            assert play([("a.telos", "${code.trim()}\n")], ["fmt", "--check", "a.telos"], "").status == 0
+            examples += 1
+        } }
+        assert examples >= 8
+    }
+}
