@@ -598,11 +598,8 @@ export class DurableRun {
     x?.abandon();
   }
 
-  #commit(record: JournalRecord): Promise<void> {
-    return this.#append(encodeRecord(record));
-  }
-
-  async #append(bytes: Uint8Array): Promise<void> {
+  async #commit(record: JournalRecord): Promise<void> {
+    const bytes = encodeRecord(record);
     if (this.#readOnly) throw new JournalError("journal", "a verifying replay reached new work");
     try {
       await this.#store.append(this.#committed, bytes);

@@ -4,7 +4,7 @@
 
 import { formatValue } from "../wasm/runtime.ts";
 import type { Value } from "../values.ts";
-import { digest, quoted, Reader, Writer } from "./codec.ts";
+import { bad, digest, quoted, Reader, Writer } from "./codec.ts";
 import { JournalError } from "./error.ts";
 
 /** The journal format read and written here. */
@@ -183,8 +183,6 @@ export function encodeRecord(r: JournalRecord): Uint8Array {
 }
 
 // --- reading ---------------------------------------------------------------------------
-
-const bad = (what: string): JournalError => new JournalError("codec", `journal codec: ${what}`);
 
 function readRun(r: Reader): string {
   const run = r.text();

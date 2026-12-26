@@ -611,6 +611,17 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
   return { memory, input: fn("telos_input"), output: fn("telos_output"), ops };
 }
 
+/** @internal What the module tells of a program it loaded. */
+export interface LoadedInfo {
+  /** Its handle. */
+  readonly program: number;
+  readonly effects: ReadonlyArray<string>;
+  readonly functions: ReadonlyArray<string>;
+  readonly diagnostics: ReadonlyArray<Diagnostic>;
+  /** Of a module graph. */
+  readonly modules?: ReadonlyArray<string>;
+}
+
 /** What `check` reports without loading: the checker's status and diagnostics. */
 export interface CheckReport {
   /** "verified", "incomplete" or "rejected". */
@@ -728,9 +739,7 @@ export class TelosWasm implements Engine {
 
   /** Send one request; the raw JSON response. Throws `TelosWasmTrap` if the module traps. */
   #send(op: Operation, request: unknown): string {
-    if (this.#trapped !== null) throw this.#trapped;
-    const text = JSON.stringify(request);
-    return this.raw(op, text);
+    return this.raw(op, JSON.stringify(request));
   }
 
   /**
@@ -836,12 +845,7 @@ export class TelosWasm implements Engine {
    * syntax error or a checker rejection) when a load gate refuses it.
    */
   load(source: string, options: { readonly name?: string } = {}): Program {
-    const loaded = this.request<{
-      program: number;
-      effects: ReadonlyArray<string>;
-      functions: ReadonlyArray<string>;
-      diagnostics: ReadonlyArray<Diagnostic>;
-    }>("load", { source, ...(options.name === undefined ? {} : { name: options.name }) });
+    const loaded = this.request<LoadedInfo>("load", { source, name: options.name });
     const program = new Program(this, loaded.program, loaded);
     watcher()?.loaded(program, {
       entry: "main",
@@ -861,22 +865,14 @@ export class TelosWasm implements Engine {
    * so load only artifacts from your own build.
    */
   loadArtifact(artifact: Uint8Array): Program {
-    const response: Response<{
-      program: number;
-      effects: ReadonlyArray<string>;
-      functions: ReadonlyArray<string>;
-      diagnostics: ReadonlyArray<Diagnostic>;
-    }> = JSON.parse(this.raw("load_artifact", artifact));
+    const response: Response<LoadedInfo> = JSON.parse(this.raw("load_artifact", artifact));
     if (response.error !== undefined) throw new TelosWasmError(response.error);
     return new Program(this, response.ok.program, response.ok);
   }
 
   /** Check `source` without loading it. Throws only for a malformed request. */
   check(source: string, options: { readonly name?: string } = {}): CheckReport {
-    return this.request("check", {
-      source,
-      ...(options.name === undefined ? {} : { name: options.name }),
-    });
+    return this.request("check", { source, name: options.name });
   }
 
   /**
@@ -898,7 +894,7 @@ export class TelosWasm implements Engine {
   outline(source: string, options: { readonly name?: string } = {}): ReadonlyArray<OutlineDecl> {
     const { decls } = this.request<{ decls: ReadonlyArray<OutlineDecl> }>("outline", {
       source,
-      ...(options.name === undefined ? {} : { name: options.name }),
+      name: options.name,
     });
     return decls;
   }
@@ -936,7 +932,7 @@ export class TelosWasm implements Engine {
   beginModules(entry: string, options: ModuleGraphOptions = {}): ModuleGraph {
     const begun = this.request<{ graph: number; pending: ReadonlyArray<ModuleRequest> }>(
       "graph_begin",
-      { entry, ...(options.maxModules === undefined ? {} : { maxModules: options.maxModules }) },
+      { entry, maxModules: options.maxModules },
     );
     return new ModuleGraph(this, begun.graph, begun.pending);
   }
@@ -971,16 +967,8 @@ export class TelosWasm implements Engine {
   }
 
   /** @internal A program the module loaded under handle `id`. */
-  adopt(
-    id: number,
-    info: {
-      effects: ReadonlyArray<string>;
-      functions: ReadonlyArray<string>;
-      diagnostics: ReadonlyArray<Diagnostic>;
-      modules?: ReadonlyArray<string>;
-    },
-  ): Program {
-    return new Program(this, id, info);
+  adopt(info: LoadedInfo): Program {
+    return new Program(this, info.program, info);
   }
 
   /** Current linear memory capacity in bytes, including free space in the allocator. */
@@ -1070,16 +1058,7 @@ export class Program {
   #tracer: Tracer | undefined;
 
   /** @internal */
-  constructor(
-    telos: Engine,
-    id: number,
-    info: {
-      effects: ReadonlyArray<string>;
-      functions: ReadonlyArray<string>;
-      diagnostics: ReadonlyArray<Diagnostic>;
-      modules?: ReadonlyArray<string>;
-    },
-  ) {
+  constructor(telos: Engine, id: number, info: Omit<LoadedInfo, "program">) {
     this.#telos = telos;
     this.#id = id;
     this.effects = Object.freeze([...info.effects]);
@@ -1841,8 +1820,7 @@ export class Execution {
       if (pending !== null) {
         try {
           this.beginCancel(pending.token, { failed: true });
-          let step = this.step();
-          while (step.status === "paused") step = this.step();
+          this.run();
         } catch {
           // A defect in cleanup ended the run (and freed it): nothing left to unwind.
         }

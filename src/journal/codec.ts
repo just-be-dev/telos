@@ -12,7 +12,18 @@ export const CODEC_VERSION = 1;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-const bad = (what: string): JournalError => new JournalError("codec", `journal codec: ${what}`);
+export const bad = (what: string): JournalError =>
+  new JournalError("codec", `journal codec: ${what}`);
+
+export const concat = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
 
 const ESCAPES: ReadonlyMap<string, string> = new Map([
   ['"', '\\"'],
@@ -120,13 +131,7 @@ export class Writer {
 
   bytes(): Uint8Array {
     this.#flush();
-    const out = new Uint8Array(this.#parts.reduce((n, p) => n + p.length, 0));
-    let at = 0;
-    for (const p of this.#parts) {
-      out.set(p, at);
-      at += p.length;
-    }
-    return out;
+    return concat(this.#parts);
   }
 
   #flush(): void {
