@@ -155,7 +155,7 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
 
 fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
     // A loop whose evidence is the standard implementation for its source runs the runtime's
-    // built-in traversal (iteration design D.9).
+    // built-in traversal.
     let traversal: Option<core.Span> = .None
     if e.kind is .Loop(l) { if l.view().kind is .For { traversal: requests, .. } { if requests is .Some(t) { traversal = .Some(t.view().anchor) } } }
     if traversal is .Some(at) {
@@ -222,7 +222,7 @@ fn drop_traversal(mut e: ast.Expr) {
 
 /// Whether a loop whose evidence is `layers` runs the runtime's built-in traversal: the standard
 /// implementation for a list, a range, a `Range.by` view or the scalars of a string, or the reversal
-/// of a range or a `Range.by` view (iteration design D.9). Its trace is the same as through the
+/// of a range or a `Range.by` view. Its trace is the same as through the
 /// evidence: none of these makes a request.
 fn builtin_traversal(layers: Vec<EvidenceLayer>) -> bool {
     if layers.len() == 1 { return if layers[0] is .Canonical(n) { n.starts_with(syntax.STANDARD_ITERATE) } else { false } }
