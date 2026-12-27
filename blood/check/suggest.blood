@@ -21,14 +21,35 @@ fn op_names(sig: EffectSig) -> Vec<str> { [o.name.clone() for o in sig.ops] }
 struct Clause {
     owner: core.Span
     reqs: ast.Requires
+    /// The row variables of the declaration.
+    takes: Vec<RowTaking> = []
     /// The effect of an implementation, as `written_effect` writes one.
     answers: str = ""
 }
 
-/// `q` with `more` after the effects it lists.
-fn write_requires(q: ast.Requires, more: Vec<str>) -> str {
+/// The requirements of functions that a declaration is given, in which `name` stands for all but the effects `listed`.
+struct RowTaking {
+    name: str
+    row: u64
+    listed: Vec<str>
+}
+
+/// The rows of the declaration whose parameters and result have just been resolved.
+fn Checker.rows_taking(c: Checker) -> Vec<RowTaking> {
+    let out: Vec<RowTaking> = []
+    for p in c.row_params {
+        out.push(RowTaking { name: p.name.clone(), row: p.row, listed: [] })
+        // `requires { Logger, R }` has a row of its own.
+        for e in c.store.reqs.slots.at(p.row).out { out.push(RowTaking { name: p.name.clone(), row: e.to, listed: c.store.reqs.raw(e.to) }) }
+    }
+    out
+}
+
+/// `q` with `more` after the effects it lists, and then the row variables `rows`.
+fn write_requires(q: ast.Requires, more: Vec<str>, rows: Vec<str>) -> str {
     let items = written_row(ast.Requires { spreads: [], ..q.clone() })
     for m in more { items.push(m.clone()) }
+    for n in rows { items.push(n.clone()) }
     for s in q.spreads { items.push("..${s.name}") }
     if items.is_empty() { "requires {}" } else { "requires { ${std.text.join(items, ", ")} }" }
 }
@@ -39,7 +60,9 @@ fn write_requires(q: ast.Requires, more: Vec<str>) -> str {
 struct Exceeded {
     origin: Origin
     /// What its clause has to list as well.
-    missing: Vec<str>
+    missing: Vec<str> = []
+    /// The row variables among that.
+    rows: Vec<str> = []
     /// Whether that is all, so that the clause can be pasted.
     complete: bool = true
 }
@@ -95,19 +118,25 @@ fn spoken_owner(owner: str) -> Option<str> {
 /// Whether another of `all` says of the same clause and effect which instance a function brought.
 fn Violation.retold(v: Violation, all: Vec<Violation>) -> bool { v.carried.is_none() && all.any({ o => o.carried.is_some() && o.effect == v.effect && o.origin == v.origin }) }
 
+/// An error about a clause that leaves something out. Its help waits for all that the clause leaves out: a later
+/// declaration can give this one a function that needs more.
+struct Unlisted {
+    /// Its number in `Checker.diags`.
+    error: u64
+    /// Where `Checker.exceeded` has its clause.
+    clause: u64
+    effect: str
+    /// The effect with its arguments, if they are known.
+    needed: str
+    /// The row variable that takes the effect, if one does.
+    row: Option<str>
+    /// Whether a function that somebody else gives needs it for a type that nothing decides.
+    open: bool
+}
+
 /// Report the bounds exceeded so far (§5: a declared row bounds the inferred one).
 fn Checker.report_violations(mut c: Checker) {
     let found = c.store.reqs.take_violations()
-    let exceeded: Vec<Exceeded> = []
-    for v in found {
-        if v.name.starts_with(CELL) { continue }
-        let at = exceeded.len()
-        for i in 0..exceeded.len() { if exceeded[i].origin == v.origin { at = i } }
-        if at == exceeded.len() { exceeded.push(Exceeded { origin: v.origin.clone(), missing: [] }) }
-        let written = c.written_effect(v)
-        if written.is_empty() && !v.retold(found) { exceeded[at].complete = false }
-        for e in written { if !exceeded[at].missing.contains(e) { exceeded[at].missing.push(e.clone()) } }
-    }
     for v in found {
         // A captured cell: report where the closure captures it (§5.2).
         if c.cell_sites.lookup(v.name) is .Some(site) { if site.captured is .Some(at) {
@@ -116,13 +145,41 @@ fn Checker.report_violations(mut c: Checker) {
             c.error(REQUIREMENTS, "This closure captures `${site.name}`, a `mut` declared outside it, so it cannot satisfy the declared requirements of $shown (§5.2)", at)
             continue
         } }
+        if v.name.starts_with(CELL) { continue }
+        let retold = v.retold(found)
+        let at = c.exceeded.len()
+        for i in 0..c.exceeded.len() { if c.exceeded[i].origin == v.origin { at = i } }
+        if at == c.exceeded.len() { c.exceeded.push(Exceeded { origin: v.origin.clone() }) }
+        let way = if v.carried is .Some(n) { n.way.clone() } else { c.store.reqs.path(v.row, v.name, |_| true) }
+        let row = c.taken_by(v, way.rows)
+        if row is .Some(n) {
+            if !c.exceeded[at].rows.contains(n) { c.exceeded[at].rows.push(n.clone()) }
+        } else {
+            let written = c.written_effect(v)
+            if written.is_empty() && !retold { c.exceeded[at].complete = false }
+            for e in written { if !c.exceeded[at].missing.contains(e) { c.exceeded[at].missing.push(e.clone()) } }
+        }
         // What a function brought is reported with its type arguments.
-        if v.retold(found) { continue }
-        for e in exceeded { if e.origin == v.origin { c.report_violation(v, e) } }
+        if !retold { c.report_violation(v, at, way.steps, row) }
     }
 }
 
-fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
+/// The row variable of the declaration that takes `v`'s effect: it came by a function which the declaration is given.
+fn Checker.taken_by(c: Checker, v: Violation, rows: Vec<u64>) -> Option<str> {
+    let of: Map<u64, u64> = Map.new()
+    for n in c.store.reqs.trail.copies { of.insert(n.row, n.of) }
+    for k in c.clauses { if k.owner == v.origin.span { for t in k.takes {
+        if v.carried.is_none() && names_has(t.listed, v.effect) { continue }
+        for q in rows {
+            let at = q
+            while at != t.row { if of.lookup(at) is .Some(n) { at = n } else { break } }
+            if at == t.row { return .Some(t.name.clone()) }
+        }
+    } } }
+    .None
+}
+
+fn Checker.report_violation(mut c: Checker, v: Violation, clause: u64, steps: Vec<Step>, row: Option<str>) {
     let owner = v.origin.owner.clone()
     let declared = v.origin.span
     if c.blame_default(v) { return }
@@ -130,7 +187,7 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
     // The body can ask for the effect itself and through a fork: one finding.
     if !c.seen.insert("requires ${declared.start} ${declared.end} $needed $owner") { return }
     let d = core.Diagnostic { phase: .Check, severity: .Error, code: REQUIREMENTS, message: "", span: .Some(declared) }
-    let a = core.Advice { related: c.places(if v.carried is .Some(n) { n.steps.clone() } else { c.store.reqs.path(v.row, v.name) }, needed) }
+    let a = core.Advice { related: c.places(steps, needed) }
     d.message = if owner.starts_with("Argument ") { "$owner requires $needed, outside the requirements its parameter's callable type declares" } else { "$owner requires $needed outside its declared requirements" }
     if bounds_body(owner) {
         if !a.related.is_empty() {
@@ -140,40 +197,67 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
                 d.span = .Some(first)
             }
         }
-        let .Some(who) = spoken_owner(owner) else {
-            d.advise(move a)
-            c.diags.push(move d)
-            return
-        }
-        for k in c.clauses { if k.owner == declared && a.help.is_empty() {
-            d.message = "$who needs $needed$UNLISTED"
-            if who.starts_with(UNNAMED) {
-                // One that requires its own effect of the type it was asked for would not end.
-                if all.missing.contains(k.answers) || !all.complete && who.ends_with(" ${v.effect}") { continue }
-                // Its own effect for another type.
-                for m in all.missing { if m.starts_with("${v.effect}<") && who.ends_with(" ${v.effect}") { d.message = "$who needs $m$UNLISTED" } }
-            }
-            if v.carried is .Some(n) && c.stays_open(n.inst) {
-                a.help.push(core.Help { message: "let a type parameter take what the callback needs: `requires R` in its type, and `R` in this clause too" })
-                continue
-            }
-            if !all.complete {
-                a.help.push(core.Help { message: "list ${v.effect} in the signature with the type it is used at${or_handle(v.effect, "it", if who == owner { owner } else { "it" })}" })
-                continue
-            }
-            let clause = write_requires(k.reqs, all.missing)
-            let at = k.reqs.span
-            let edit: Option<core.Edit> = if at.start < at.end { .Some(core.Edit { span: at, text: clause.clone() }) } else if at.end > 0 { .Some(core.Edit { span: at, text: " $clause" }) } else { .None }
-            a.help.push(core.Help { message: "write `$clause`${or_handle(v.effect, needed, if who == owner { owner } else { "it" })}", edit })
-        } }
+        if spoken_owner(owner).is_some() { c.unlisted.push(Unlisted { error: c.diags.len(), clause, effect: v.effect.clone(), needed, row: row.clone(), open: if v.carried is .Some(n) { c.stays_open(n.inst) } else { false } }) }
     }
-    // A copy of a body for one member of a type: the clause is the template's.
-    for o in c.diags { if o.message == d.message && o.span == d.span {
-        let known = o.advice().help
-        if !known.is_empty() { a.help = move known }
-    } }
     d.advise(move a)
     c.diags.push(move d)
+}
+
+/// Say what to write in the clauses that leave something out.
+fn Checker.help_clauses(mut c: Checker) {
+    let all = std.mem.replace(mut c.unlisted, [])
+    for u in all { if c.guessed(u) { c.exceeded[u.clause].complete = false } }
+    for u in all {
+        let d = c.diags[u.error].clone()
+        let a = d.advice()
+        c.help_clause(u, c.exceeded[u.clause].clone(), mut d, mut a)
+        // A copy of a body for one member of a type: the clause is the template's.
+        for i in 0..u.error { if c.diags[i].message == d.message && c.diags[i].span == d.span {
+            let known = c.diags[i].advice().help
+            if !known.is_empty() { a.help = move known }
+        } }
+        d.advise(move a)
+        c.diags[u.error] = move d
+    }
+}
+
+/// Whether the arguments of `u`'s effect are only the ones that an implementation of it takes for its own requests, and
+/// the request that got them doesn't fit.
+fn Checker.guessed(c: Checker, u: Unlisted) -> bool {
+    let e = c.exceeded[u.clause]
+    if !c.clauses.any({ k => k.owner == e.origin.span && k.answers.starts_with("${u.effect}<") && e.missing.contains(k.answers) }) { return false }
+    let places = c.diags[u.error].advice().related
+    if places.is_empty() { return false }
+    let at = places[places.len() - 1].span
+    c.diags.any({ d => d.code == TYPE_MISMATCH && (if d.span is .Some(s) { at.start <= c.members.restore(s).start && c.members.restore(s).end <= at.end } else { false }) })
+}
+
+fn Checker.help_clause(c: Checker, u: Unlisted, all: Exceeded, mut d: core.Diagnostic, mut a: core.Advice) {
+    let owner = all.origin.owner.clone()
+    let .Some(who) = spoken_owner(owner) else { return }
+    let inside = if who == owner { owner } else { "it" }
+    for k in c.clauses { if k.owner == all.origin.span && a.help.is_empty() {
+        d.message = "$who needs ${u.needed}$UNLISTED"
+        if who.starts_with(UNNAMED) {
+            // One that requires its own effect of the type it was asked for would not end.
+            if all.missing.contains(k.answers) || !all.complete && who.ends_with(" ${u.effect}") { continue }
+            // Its own effect for another type.
+            for m in all.missing { if m.starts_with("${u.effect}<") && who.ends_with(" ${u.effect}") { d.message = "$who needs $m$UNLISTED" } }
+        }
+        if u.open && u.row.is_none() {
+            a.help.push(core.Help { message: "let a type parameter take what the callback needs: `requires R` in its type, and `R` in this clause too" })
+            continue
+        }
+        if !all.complete {
+            a.help.push(core.Help { message: "list ${u.effect} in the signature with the type it is used at${or_handle(u.effect, "it", inside)}" })
+            continue
+        }
+        let clause = write_requires(k.reqs, all.missing, all.rows)
+        let at = k.reqs.span
+        let edit: Option<core.Edit> = if at.start < at.end { .Some(core.Edit { span: at, text: clause.clone() }) } else if at.end > 0 { .Some(core.Edit { span: at, text: " $clause" }) } else { .None }
+        // Nobody knows here what a row variable takes.
+        a.help.push(core.Help { message: "write `$clause`${if u.row.is_some() { "" } else { or_handle(u.effect, u.needed, inside) }}", edit })
+    } }
 }
 
 /// The other way to meet a requirement. Nothing but its type answers an `Equal`.

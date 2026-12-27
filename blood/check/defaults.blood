@@ -57,7 +57,7 @@ fn Checker.main_default(c: Checker, at: core.Span) -> Option<u64> {
 /// is right by itself, so the default is reported, once, with every place that does not allow what it needs.
 fn Checker.blame_default(mut c: Checker, v: Violation) -> bool {
     if c.main.is_none() || c.in_main(v.origin.span) { return false }
-    let path = c.store.reqs.path(v.row, v.name)
+    let path = c.store.reqs.path(v.row, v.name, |_| true).steps
     if path.is_empty() { return false }
     let at = path[path.len() - 1].at
     let .Some(i) = c.main_default(at) else { return false }

@@ -89,6 +89,8 @@ struct Site {
     inputs: Vec<u64> = []
     callee: u64 = 0
     needed: Option<core.Span> = .None
+    /// The row of that function.
+    function: u64 = 0
 }
 
 struct CallbackArg {
@@ -490,7 +492,7 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
             let slot = slots.take_next(n.name)
             let dest = "#callback${span.start}_${i}_${j}"
             mapping.push(SlotPair { incoming: dest.clone(), expected: slot_name(n.name, slot) })
-            group.push(Site { destination: .Some(dest), effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: [v.input], callee, needed: .Some(c.needed_at(v.value, j)) })
+            group.push(Site { destination: .Some(dest), effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: [v.input], callee, needed: .Some(c.needed_at(v.value, j)), function: v.row })
         }
         if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
     }
@@ -540,7 +542,10 @@ fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, values: Vec<Cal
                     for g in 0..group.len() { if group[g].effect == n.name && c.store.same_first(group[g].args, n.args, c.keys_of(n.name, n.args.len())) {
                         for q in a.inputs { group[g].inputs.push(q) }
                         group[g].callee = callee
-                        if group[g].needed.is_none() { group[g].needed = .Some(a.span) }
+                        if group[g].needed.is_none() {
+                            group[g].needed = .Some(a.span)
+                            group[g].function = q
+                        }
                         break
                     } }
                     continue
@@ -550,7 +555,7 @@ fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, values: Vec<Cal
             }
             taken.insert(slot.clone(), n.clone())
             let destination: Option<str> = if j == 0 { .None } else { .Some(slot) }
-            group.push(Site { destination, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: a.inputs.clone(), callee, needed: .Some(a.span) })
+            group.push(Site { destination, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: a.inputs.clone(), callee, needed: .Some(a.span), function: q })
         }
     } }
     let answers: Vec<Inst> = []
@@ -608,7 +613,7 @@ fn Checker.decide_kept(mut c: Checker, kept: Vec<KeptFn>, span: core.Span) {
                 let _ = c.kept_refused.insert(k.deps)
                 return
             }
-            if outside.called || outside.forked { c.carried.push(Carried { inputs: [k.from], to: k.deps, inst: n.clone(), at: k.span, installer: k.installer }) }
+            if outside.called || outside.forked { c.carried.push(Carried { inputs: [k.from], to: k.deps, inst: n.clone(), at: k.span, function: k.from, installer: k.installer }) }
             // A clause that leaves it out is reported with the way to it (carried.blood).
             if c.store.reqs.leaves_out(k.deps, n.name) && (outside.called || outside.forked) { continue }
             // Tasks that it's called in share the state of what answers there.
@@ -780,10 +785,10 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
         for q in std.mem.replace(mut plan.forwarded, []) {
             let typed: Vec<str> = []
             for i in c.store.reqs.layout(q) ?? [] { let _ = names_add(mut typed, i.name) }
-            c.store.reqs.edge(q, site.row, typed)
+            c.store.reqs.edge_at(q, site.row, typed, .Some(span))
             for i in site.inputs { c.store.reqs.edge(q, i, typed) }
         }
-        if site.needed is .Some(at) { for l in leftover { if c.generic_effect(l.effect) { c.carried.push(Carried { inputs: site.inputs.clone(), to: site.callee, caller: .Some(site.row), inst: Inst { name: l.effect.clone(), args: l.args.clone() }, at }) } } }
+        if site.needed is .Some(at) { for l in leftover { if c.generic_effect(l.effect) { c.carried.push(Carried { inputs: site.inputs.clone(), to: site.callee, caller: .Some(site.row), inst: Inst { name: l.effect.clone(), args: l.args.clone() }, at, function: site.function }) } } }
         for l in leftover { c.store.reqs.ask(l.row ?? site.row, l.effect, span, .Some(Inst { name: l.effect.clone(), args: l.args.clone() })) }
     }
     if plan.failed { return }

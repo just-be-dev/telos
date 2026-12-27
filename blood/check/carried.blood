@@ -12,8 +12,9 @@ struct Carried {
     /// The row of the body with the call. What it does with the function by other calls is for those.
     caller: Option<u64> = .None
     inst: Inst
-    /// Where the function needs it.
+    /// Where the function needs it, and the row of the function.
     at: core.Span
+    function: u64
     /// Whether `to` is of an implementation. Its layout has the needs of the functions that it keeps too.
     installer: bool = false
     /// The only clauses that count, if it can go elsewhere too.
@@ -67,7 +68,7 @@ fn Reqs.bounds_past(r: Reqs, source: u64) -> Vec<u64> {
 /// Now that the group is decided, note the clauses that leave out what a function given to them needs.
 fn Checker.check_carried(mut c: Checker) {
     for u in std.mem.replace(mut c.unanswered, []) { for n in c.store.reqs.layout(u.row) ?? [] {
-        c.carried.push(Carried { inputs: [u.row], to: u.to, inst: Inst { name: before(n.name, SLOT), args: n.args.clone() }, at: u.at, under: .Some(u.under.clone()) })
+        c.carried.push(Carried { inputs: [u.row], to: u.to, inst: Inst { name: before(n.name, SLOT), args: n.args.clone() }, at: u.at, function: u.row, under: .Some(u.under.clone()) })
     } }
     for n in std.mem.replace(mut c.carried, []) { for q in n.inputs { c.carry(n, q) } }
 }
@@ -82,10 +83,11 @@ fn Checker.carry(mut c: Checker, n: Carried, input: u64) {
         if !seen.insert(q) { continue }
         if c.store.reqs.slots.at(q).bound.clone() is .Some(b) {
             if (n.under ?? [q]).contains(q) && !c.lists(q, b, n) {
-                let steps = c.store.reqs.steps_along(work, i - 1)
-                let asked = c.store.reqs.trail.asked.any({ a => a.at == n.at }) && !c.store.reqs.trail.resolved.any({ r => r.at == n.at })
-                steps.push(Step { at: n.at, kind: if asked { .Request } else { .Call } })
-                c.store.reqs.violations.push(Violation { origin: b.origin.clone(), effect: n.inst.name.clone(), name: n.inst.name.clone(), row: q, carried: .Some(CarriedInst { inst: n.inst.clone(), steps }) })
+                let way = c.store.reqs.route_along(work, i - 1)
+                let inside = c.store.reqs.path(n.function, n.inst.name, { i => c.same_instance(i, n.inst) || c.stays_open(i) }).steps
+                if inside.is_empty() || inside[0].at != n.at { way.steps.push(Step { at: n.at, kind: .Call }) }
+                for s in inside { way.steps.push(s.clone()) }
+                c.store.reqs.violations.push(Violation { origin: b.origin.clone(), effect: n.inst.name.clone(), name: n.inst.name.clone(), row: q, carried: .Some(CarriedInst { inst: n.inst.clone(), way }) })
                 continue
             }
         }
@@ -100,15 +102,20 @@ fn Checker.carry(mut c: Checker, n: Carried, input: u64) {
     }
 }
 
-/// The calls on the way to `work[last]`, from the outermost body in.
-fn Reqs.steps_along(r: Reqs, work: Vec<Passed>, last: u64) -> Vec<Step> {
+/// The way to `work[last]`, from the outermost body in.
+fn Reqs.route_along(r: Reqs, work: Vec<Passed>, last: u64) -> Route {
     let places = r.places()
-    let out: Vec<Step> = []
+    let out = Route {}
     let i = last
     while i > 0 {
         let p = work[i].clone()
-        if places[work[p.before].row][p.index] is .Some(at) { out.push(Step { at, kind: .Call }) }
+        let from = work[p.before].row
+        out.rows.push(p.row)
+        let at = places[from][p.index]
+        for c in r.trail.resolved { if at.is_none() && c.row == p.row && c.callee == from { at = .Some(c.at) } }
+        if at is .Some(span) { out.steps.push(Step { at: span, kind: .Call }) }
         i = p.before
     }
+    out.rows.push(work[0].row)
     out
 }

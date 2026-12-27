@@ -49,8 +49,12 @@ effect. Another module, one of `std/` included, is named before the position.
 ## What the help is
 
 - The clause lists all that is missing from it, the generic effects at the types they are asked with, in the names the module
-  at hand has for them. It is left out when it cannot be written: the type is not decided in the body, or the effect is
-  private to another module. An implementation without a name gets none for its own effect.
+  at hand has for them. It is left out when it cannot be written: the type is not decided in the body, the effect is
+  private to another module, or an implementation's request of its own effect was taken for its own type and doesn't fit. An implementation without a name gets none for its own effect.
+- What comes by a function that the declaration is given goes to the row variable in that parameter's type, not to the effects
+  that today's callers need: `fn run<R>(work: fn() -> Int requires R) -> Int requires {}` gets `requires { R }`.
+- The help is written when the whole program is checked, since a later declaration can give a function that needs more. Each
+  error about one clause gives the same clause.
 - What names a module that is not imported yet says so, `(import std/equal first)`, and comes after what needs no import.
 - A close name differs in at most a third of its letters. One that the module does not import is not suggested.
 
