@@ -11,7 +11,8 @@ that are provisional. The scheduler is `blood/runtime/scheduler.blood`; how it i
 - **Fork.** `Task.Fork` gives the child the eligible part of the parent's handler context. Handler
   lifetimes and shareability are checked before this (§9, §9.2), not by the scheduler. A task forks only
   into a scope that it opened itself, so the checker refuses one that captures its parent's scope, also by
-  a closure that calls `Task.Fork`.
+  a closure that calls `Task.Fork`. It also refuses a child that asks an implementation of its parent whose clauses all
+  take their continuation (`Op, k => ...`), since that is the parent's. Install it inside the child.
 - **Continuations.** A clause can have a child task resume its continuation. The scopes, actors and resources that were
   open at the request are the child's from then on (§6.4.2, §7): it closes them, and a cancellation of it gets to
   them. Before that they belong to the task that runs the clause. The child can't leave what only its parent has open, so

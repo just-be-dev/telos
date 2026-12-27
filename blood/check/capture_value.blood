@@ -65,7 +65,7 @@ struct Layer {
     needs: Vec<str> = []
     /// Whether an actor serves it (§9.4).
     actor: bool = false
-    /// The implementation, "" when it isn't known, whether it keeps `mut` state, and the roots that it retains.
+    /// The implementation, "" when it isn't known, whether only its own task can use it (`Analyzer.stateful`), and the roots that it retains.
     name: str = ""
     state: bool = false
     holds: Vec<u64> = []
@@ -108,7 +108,7 @@ struct Place {
     /// A call performs `effect`. With `forked` the task itself performs it, or calls `callback`. Otherwise the tasks of
     /// `callback` are meant.
     runs: bool = false
-    /// It is an implementation of this name. `state`: it keeps `mut` state.
+    /// It is an implementation of this name. `state`: only its own task can use it.
     name: str = ""
     state: bool = false
     /// Forked tasks use the implementation that is put here (§9.2).

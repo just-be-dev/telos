@@ -118,6 +118,7 @@ These are expected outcomes. Cases involving proposed rules are provisional.
 | Leave a `given` by an `exit`, `return`, `?` or `break` when a clause of its implementation has a child resume the continuation | Reject the cross-fiber transfer. Accept a target inside the `given`. |
 | Discard a continuation whose release makes a request that a child resumes | Release once, then go on with the discard. The clause that forked the child doesn't continue. |
 | Fork inside a shorter-lived database installation as in §9 | Reject the capture. |
+| Request an operation in a forked child when each clause of its parent's implementation takes the continuation | Reject the fork. Accept an installation inside the child. |
 | Pass an effect owning a one-shot continuation to a retry combinator | Reject the potentially repeated use. |
 | Evaluate `(Counter.Next * 2)` with the three installers of §7 | Obtain `20`, `21` and `7` respectively. |
 | Rename `resume` to `k` consistently in `AddOne` | Preserve the result. A local function named `resume` in an ordinary clause has no special meaning. |

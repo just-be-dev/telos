@@ -46,7 +46,7 @@ test "what a cancel cannot finish is a host failure" {
 
 test "a construct the runtime does not have is pending" {
     provide { rt.Code.None } {
-        let c = case_with("effect Ask =\n    | Get -> Int\nimpl Twice for Ask {\n    Get, resume => { resume(1) }\n}\nfn main() {\n    Task.scope(fn(tasks) {\n        let a = tasks.Fork(fn { Ask.Get })\n        a.Join\n    })! given Twice\n}\n")?
+        let c = case_with("effect Ask =\n    | Get -> Int\n    | Count -> Int\nimpl Twice for Ask {\n    Get, resume => { resume(1) }\n    Count => 0\n}\nfn main() {\n    Task.scope(fn(tasks) {\n        let a = tasks.Fork(fn { Ask.Get })\n        a.Join\n    })! given Twice\n}\n")?
         let loaded = try check_case(c).load(c.source, false)
         let .Ok(p) = loaded else { return std.test.fail_msg(load_result(c, false)) }
         let r = try call(p, c.source, "main", [])

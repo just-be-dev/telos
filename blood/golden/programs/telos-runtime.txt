@@ -4257,8 +4257,10 @@ fn main() {
 
 effect Ask =
     | Get(label: String) -> Int
+    | Count -> Int
 impl Resuming for Ask {
     Get(_), resume => resume(1)
+    Count => 0
 }
 
 fn kid() {

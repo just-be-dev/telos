@@ -232,8 +232,8 @@ fn Checker.shared_effect(c: Checker, s: SharedInstall, performed: PerformedRows)
     .None
 }
 
-/// Report each `given` of an implementation with `mut` state whose body forks tasks
-/// that perform its effect (§9.2).
+/// Report each `given` of an implementation that only its own task can use whose body forks tasks
+/// that perform its effect (§9, §9.2).
 fn Checker.report_shared_installs(mut c: Checker) {
     let installs = std.mem.replace(mut c.shared_installs, [])
     let performed = c.performed()
@@ -259,7 +259,9 @@ fn Checker.report_shared_installs(mut c: Checker) {
             continue
         }
         let _ = c.forked_installs.insert(s.at)
-        if c.stateful.contains(s.name) {
+        if c.resuming.contains(s.name) {
+            c.error(CAPTURE, "${s.name} resumes explicitly, so it can't answer the tasks forked inside this `given`, which perform $effect; install it inside each child (§7, §9)", s.at)
+        } else if c.stateful.contains(s.name) {
             c.error(CAPTURE, "${s.name} keeps `mut` state, but tasks forked inside this `given` perform $effect and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)", s.at)
         }
     }

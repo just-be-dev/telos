@@ -1,0 +1,51 @@
+effect Ask =
+    | Name -> Int
+    | Age -> Int
+effect Log =
+    | Put -> Int
+
+impl Takes for Ask {
+    Name, k => k(1) + 1
+    Age, _ => 0
+}
+impl Partly for Ask {
+    Name => 1
+    Age, k => k(2) + 1
+}
+impl Asking for Log {
+    Put => Ask.Name
+}
+
+fn child(work) {
+    Task.scope(fn { Task.Fork(work).Join })!
+}
+
+fn direct() -> Int {
+    child(fn { Ask.Name }) given Takes
+}
+
+fn named() -> Int {
+    child(fn { ask.Age }) given Takes as ask
+}
+
+fn through_a_clause() -> Int {
+    child(fn { Log.Put }) given { Takes, Asking }
+}
+
+fn without_a_name() -> Int {
+    child(fn { Ask.Name }) given impl Ask {
+        Name, k => k(1)
+        Age, k => k(2)
+    }
+}
+
+// Accepted: the child has its own, asks nothing, or asks a clause that just answers.
+fn own() -> Int {
+    child(fn { Ask.Name given Takes })
+}
+fn parent_only() -> Int {
+    child(fn { 1 }) + Ask.Name given Takes
+}
+fn one_that_answers() -> Int {
+    child(fn { Ask.Name }) given Partly
+}

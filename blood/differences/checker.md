@@ -188,6 +188,14 @@ as a normal result"), §6.4.2 ("error paths").
   interface that the effect includes, or a clause that itself uses the implementation. A `Machine` of `std/machine` has such state too, and
   `given x as c` with a binding `x` is no way around it.
 
+### Implementations that resume explicitly, and forked tasks
+
+`task-uses-explicit-clauses`. Spec §9 ("it cannot resume through its parent's control target. ... Otherwise reject the fork").
+
+- When each clause of an implementation takes its continuation or drops it, no task but the one that installs it can use it. The rules are those
+  for one with a `mut`. With a clause among them that just answers, it's accepted, since a child may ask only that one. The run stops with
+  `unsupported` when it asks another.
+
 ### Cells shared with forked tasks
 
 `task-shares-cell`. Spec §9.2 ("A handler that captures an ordinary mutable variable inherits this restriction"), §9.4.2 ("A captured parent `mut` is
@@ -328,3 +336,5 @@ field borrows a resource").
 
 - An implementation that a handler answers with, as in `work() given Pool.Get`, may have state, which its type `Impl<Counter>` does not say. Forked tasks may
   share it (§9.2). Nothing at the call tells what the handler gives.
+- A clause of an actor's implementation can ask an implementation around the actor that resumes explicitly (§9). The run stops with
+  `unsupported` then.
