@@ -102,7 +102,7 @@ describe("telos-js/agent", () => {
     ]);
     const answer = await program.run("ask", ["How is it?"], { ...model, Weather });
     assert.strictEqual(formatValue(answer), 'Ok("Warm.")');
-    // A whole number is a Float where the tool says so.
+    // JavaScript writes 40.0 as 40.
     assert.deepStrictEqual(asked, ["At(40.0, -73.5) 2 Some(Celsius)", "number 30"]);
     assert.deepStrictEqual(requests[0]?.messages, [{ role: "user", text: "How is it?" }]);
     assert.strictEqual(requests[1]?.instructions, "You know the weather.");
@@ -124,6 +124,33 @@ describe("telos-js/agent", () => {
       { role: "tool", id: "2", answer: null },
       { role: "tool", id: "3", refused: "missing field days" },
     ]);
+  });
+
+  it("takes a whole number for a Float however deep it is", async () => {
+    const shop = load(`
+import agent
+import std/protocol {Protocol}
+
+type Basket = Price(Float) | Inside(List<Basket>)
+effect Shop = Order(basket: Basket) -> ()
+
+pub fn ask(question: String) {
+    agent.ask({ instructions: "You shop.", turns: 2 }, Protocol<Shop>.request, question)
+}
+`);
+    // Deeper than the tool's schema goes, and past 2^53.
+    let basket: unknown = { Inside: [{ Price: 20 }, { Price: 1e20 }] };
+    for (let i = 0; i < 9; i++) basket = { Inside: [basket] };
+    const calls = [{ id: "1", tool: "Order", arguments: { basket } }];
+    const { requests: _, ...model } = script([{ calls }, { text: "Done." }]);
+    const orders: Array<string> = [];
+    const Order = (ordered: Value) => {
+      orders.push(formatValue(ordered));
+      return UNIT;
+    };
+    await shop.run("ask", ["Buy"], { ...model, Shop: { Order } });
+    const [order = ""] = orders;
+    assert.include(order, "Inside([Price(20.0), Price(1e20)])");
   });
 
   it("describes the tools as JSON Schema", async () => {
