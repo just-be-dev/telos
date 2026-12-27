@@ -2,18 +2,15 @@
 [Index](README.md) · Previous: [12.1–12.3 Durability, determinism, cross-target](12b-acceptance-durability-determinism-targets.md) · Next: [12.7–12.9 Implementation resolution, optionality, completion modes](12d-acceptance-resolution-and-completion.md)
 <!-- spec-nav:end -->
 
-### 12.4 Continuation IR and handler control examples
+### 12.4 Handler control examples
 
 | Scenario | Expected outcome |
 | --- | --- |
-| Visit a loop continuation repeatedly | Accept matching block arguments. No affine handle is consumed by the back edge itself. |
-| Store a static destination in an ordinary record | Reject. A label is not a value. |
 | Evaluate `Counter.Next + Counter.Next` with `AddOne` of §7 | Reinstall the handler after each resume. Two distinct captures yield `22` after both clauses add one. |
 | Discard a continuation that owns an open resource | Run its cleanup once before the discard destination, even when cleanup suspends. |
 | Merge a consumed path and a live path, then resume unconditionally | Reject the use after a possible move. |
-| Lower `let r = (require_user(id))` using split result edges | Both branches preserve the original first-class result. |
+| Resume the clause's continuation in a loop that can run its body again | Reject. The second pass would resume it twice. |
 | Forward a failure across a resource scope | Cleanup precedes the caller's error destination. |
-| Inline a locally handled operation and erase its public row | Retain any still-required capture and suspension metadata. |
 | Use an integer body, a string answer and a completion clause that formats the integer | The resumed clause receives a string once. Its own answer bypasses normal completion. |
 
 ### 12.5 Handler environments and evidence passing

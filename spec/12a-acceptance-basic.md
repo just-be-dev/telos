@@ -51,7 +51,7 @@ These are expected outcomes. Cases involving proposed rules are provisional.
 | Evaluate `xs = [..xs, 3]` after `let before = xs` | `before` has the old items. |
 | Evaluate `xs = [..xs, bad()!]` where `bad` fails | `xs` has the old items. |
 | Read a parent variable via a promoted closure in a child | Reject the fiber-local capture. |
-| Run the snapshot and atomic examples in §9.2 | Obtain `20` and `2` respectively on success. |
+| Run the snapshot example in §9.2 | Obtain `20` on success. |
 | Check `require_user` against `-> Result<User, _> requires _` | Infer `NotFound` and `Unavailable` as alternatives and require `Users`. |
 | Check the same body against `-> User requires _` | Reject unhandled expected failures. |
 | Check the same body against `-> Result<User, _>` | Reject the missing `Users` requirement. |

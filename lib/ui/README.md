@@ -296,7 +296,7 @@ fresh listener numbers, so queued events from *any* earlier frame are ignored,
 even for an unchanged child. Lifetimes are explicit. There is no automatic
 reconciliation of component instances by key. The only command is synchronous
 `Focus`. A future asynchronous command or subscription would need its own
-task scope and cancellation followed by a join (§11.2).
+task scope and cancellation followed by a join (§9).
 
 ## The host boundary
 
