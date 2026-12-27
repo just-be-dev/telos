@@ -447,16 +447,8 @@ export const run = <E = never, R = never>(
     },
   );
 
-const startOptions = (options: StartOptions | ReadonlyArray<string>): StartOptions =>
-  isCapabilityList(options) ? { capabilities: options } : options;
-
-const isCapabilityList = (
-  options: StartOptions | ReadonlyArray<string>,
-): options is ReadonlyArray<string> => Array.isArray(options);
-
 /**
- * Lower-level driver: start with `options` (capabilities, limits; a bare list of
- * capabilities is accepted too) and answer every
+ * Lower-level driver: start with `options` (capabilities, limits) and answer every
  * host request with one function. Every outstanding request is answered in its
  * own fiber as soon as it is issued; answers that complete together are delivered
  * in one scheduler check (`completeTogether`, §9.5.2), and a request the runtime
@@ -473,7 +465,7 @@ export const runWith = <E, R>(
   program: Program,
   name: string,
   args: ReadonlyArray<unknown>,
-  options: StartOptions | ReadonlyArray<string>,
+  options: StartOptions,
   answer: Answer<E, R>,
 ): Effect.Effect<Value, TelosRuntimeError | TelosHostError | E, R> =>
   traced(name, (spans) =>
@@ -481,7 +473,7 @@ export const runWith = <E, R>(
       Effect.gen(function* () {
         const execution = yield* attemptExec(() =>
           program.open(name, args, {
-            ...startOptions(options),
+            ...options,
             ...(spans === undefined ? {} : { tracer: spans.tracer }),
           }),
         );

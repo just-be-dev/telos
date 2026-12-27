@@ -85,11 +85,16 @@ fn flow() -> Int requires Ask {
     Effect.gen(function* () {
       const program = yield* Telos.load(APPROVAL);
       const requests: Array<string> = [];
-      const answer = yield* Telos.runWith(program, "ticket_review", ["go"], ["Approval"], (r) =>
-        Effect.sync(() => {
-          requests.push(`${r.effect}.${r.op}(${r.args.map(formatValue).join(", ")})`);
-          return false;
-        }),
+      const answer = yield* Telos.runWith(
+        program,
+        "ticket_review",
+        ["go"],
+        { capabilities: ["Approval"] },
+        (r) =>
+          Effect.sync(() => {
+            requests.push(`${r.effect}.${r.op}(${r.args.map(formatValue).join(", ")})`);
+            return false;
+          }),
       );
       assert.strictEqual(formatValue(answer), "((100, 101), false)");
       assert.deepStrictEqual(requests, ['Approval.Wait("go")']);
