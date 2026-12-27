@@ -1,0 +1,18 @@
+// `held` was checked without knowing what the function in a `Held` needs, so it can't ask for it past the other setting.
+effect Setting<T> = Get -> T
+
+impl Fixed<T>(value: T) for Setting<T> {
+    Get => value
+}
+
+type Held = Held(f: fn() -> Int)
+
+fn held(h: Held) -> Int {
+    match h {
+        Held(f) => f()
+    }
+}
+
+fn main() {
+    (held(Held(fn { Setting<Int>.Get })) given Fixed("near")) given Fixed(3)
+}

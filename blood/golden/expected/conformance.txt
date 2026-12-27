@@ -1418,6 +1418,40 @@ check: rejected
   main: fn() -> Int
 signatures 7e511a0d67b5
 format same
+=== conformance/extensions/cases/callables/callback-another-nearer.telos
+parse 5d13b8c0fbab 2b9dc3a20e50
+check: rejected
+:17:16: error[canonical]: This function needs Setting<Int>, but it can be called where another Setting is nearer, by code that can't tell them apart. Write what it needs in the type of the parameter or the field that takes it (spec §5.6.1)
+  Fixed: Fixed('a) for Setting
+  held: fn(Held) -> Int
+  main: fn() -> Int
+signatures a1284736a72c
+format same
+=== conformance/extensions/cases/callables/callback-own-instance.telos
+parse 27702e0144de a3c54940a6f1
+check: verified
+  Fixed: Fixed('a) for Setting
+  hand: fn(fn(fn() -> Int) -> Int) -> Int
+  handed: fn() -> Int
+  held: fn(Held) -> Int
+  in_data: fn() -> Int
+  local: fn() -> Int
+  partial: fn() -> Int
+  plus: fn(Int, fn() -> Int) -> Int
+  run: fn(fn() -> Int) -> Int
+signatures 5af30ab35d02
+format same
+artifact v7 2531 8c632dbc94a6
+contract 9e4306a1a1c7
+bindings 2efafbf62832 de0a941c6d23 1e3ee16304b5
+> {"call":"handed","args":[]}
+< {"int":"3"} 3
+> {"call":"in_data","args":[]}
+< {"int":"3"} 3
+> {"call":"local","args":[]}
+< {"int":"6"} 6
+> {"call":"partial","args":[]}
+< {"int":"4"} 4
 === conformance/extensions/cases/callables/generic-function-escapes.telos
 parse 841ec27a9bd6 ee8617d672fc
 check: rejected

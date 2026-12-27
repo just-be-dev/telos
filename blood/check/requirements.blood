@@ -50,6 +50,9 @@ struct Edge {
     /// The instances of generic effects that a function called on the other side gets here, by slot, of the effects in
     /// `except`. None if that isn't known.
     binds: Option<Vec<Inst>> = .None
+    /// For a use of a function value, or a call that gets some: what is known to be needed of generic effects, by slot, when that is
+    /// chosen there.
+    known: Option<Vec<Inst>> = .None
 }
 
 /// What explains the names of rows: where requests and calls are written. Only `Reqs.path` reads it. It grows and is
@@ -372,6 +375,18 @@ pub fn Reqs.binds(mut r: Reqs, source: u64, to: u64, insts: Vec<Inst>) {
     r.slots.edit(source) { mut s => s.out[last - 1].binds = .Some(insts.clone()) }
 }
 
+/// The uses of the function with the row `source`, which leave `generic` to those who use it, have been given `insts` by slot.
+pub fn Reqs.given_known(mut r: Reqs, source: u64, generic: Vec<str>, insts: Vec<Inst>) {
+    for i in 0..r.slots.at(source).out.len() { if r.slots.at(source).out[i].except == generic && r.slots.at(source).out[i].known.is_none() {
+        r.slots.edit(source) { mut s => s.out[i].known = .Some(insts.clone()) }
+    } }
+}
+
+/// The call in `to` of the function with the row `source` answers `insts` in there, by slot.
+pub fn Reqs.call_known(mut r: Reqs, source: u64, to: u64, insts: Vec<Inst>) {
+    for i in 0..r.slots.at(source).out.len() { if r.slots.at(source).out[i].to == to { r.slots.edit(source) { mut s => s.out[i].known = .Some(insts.clone()) } } }
+}
+
 /// Give the last edge between two rows its position, when relating two types made it.
 pub fn Reqs.place(mut r: Reqs, source: u64, to: u64, at: core.Span) {
     let i = r.slots.at(source).out.len()
@@ -459,7 +474,7 @@ pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64,
     map.insert(q, c)
     for e in edges {
         let to = r.copy_row(e.to, level, at, mut map)
-        r.slots.edit(c) { mut s => s.out.push(Edge { to, except: e.except.clone(), fork: e.fork, binds: e.binds.clone() }) }
+        r.slots.edit(c) { mut s => s.out.push(Edge { to, except: e.except.clone(), fork: e.fork, binds: e.binds.clone(), known: e.known.clone() }) }
     }
     c
 }
