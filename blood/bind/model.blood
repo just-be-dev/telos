@@ -120,6 +120,13 @@ pub struct ErrorDecl {
     pub fields: Vec<Field>
 }
 
+/// The errors that a type names. An `open` set also has whatever errors its callers choose.
+@derive(Eq)
+pub struct ErrorSet {
+    pub names: Vec<str>
+    pub open: bool
+}
+
 /// A checked type. Declarations are named by their keys in the contract.
 @derive(Eq)
 pub enum Type {
@@ -135,9 +142,9 @@ pub enum Type {
     Tuple(Vec<Type>)
     List(Box<Type>)
     Option(Box<Type>)
-    Result { ok: Box<Type>, errors: Vec<str> }
+    Result { ok: Box<Type>, errors: ErrorSet }
     /// A reified error value.
-    Error(Vec<str>)
+    Error(ErrorSet)
     /// `rest` is the row variable of an open record.
     Record { fields: Vec<RecordField>, rest: Option<Box<Type>> }
     /// A union applied to arguments.
@@ -328,8 +335,8 @@ fn read_type(j: contract.Json) -> Type fails { BadContract } {
         "tuple" => .Tuple(read_types(j, "items")?)
         "list" => .List(boxed(j, "item")?)
         "option" => .Option(boxed(j, "item")?)
-        "result" => .Result { ok: boxed(j, "ok")?, errors: strings(j, "errors")? }
-        "error" => .Error(strings(j, "errors")?)
+        "result" => .Result { ok: boxed(j, "ok")?, errors: read_errors(j)? }
+        "error" => .Error(read_errors(j)?)
         "record" => {
             let fields: Vec<RecordField> = []
             for f in array(j, "fields")?.view_of() { fields.push(RecordField { name: string(f, "name")?, ty: read_type(get(f, "type")?)? }) }
@@ -347,6 +354,11 @@ fn read_type(j: contract.Json) -> Type fails { BadContract } {
         _ => fail malformed("unknown kind of type `$kind`")
     }
 }
+
+fn read_errors(j: contract.Json) -> ErrorSet fails { BadContract } { ErrorSet { names: strings(j, "errors")?, open: lookup(j, "open") is .Some(.Bool(true)) } }
+
+/// The errors of the set that the bindings have a type for. An open one can have any that the contract holds.
+fn Contract.known(c: Contract, e: ErrorSet) -> Vec<str> { if e.open { [d.key.clone() for d in c.errors] } else { e.names.clone() } }
 
 // --- references ----------------------------------------------------------------------------------------
 
@@ -373,9 +385,9 @@ fn Contract.resolve_type(c: Contract, t: Type, at: str) fails { BadContract } {
         .List(i) | .Option(i) => c.resolve_type(i.view(), at)?
         .Result { ok, errors } => {
             c.resolve_type(ok.view(), at)?
-            for e in errors { c.resolve(.Error, e, at)? }
+            for e in errors.names { c.resolve(.Error, e, at)? }
         }
-        .Error(errors) => { for e in errors { c.resolve(.Error, e, at)? } }
+        .Error(errors) => { for e in errors.names { c.resolve(.Error, e, at)? } }
         .Record { fields, rest } => {
             for f in fields { c.resolve_type(f.ty, at)? }
             if rest is .Some(r) { c.resolve_type(r.view(), at)? }
@@ -426,6 +438,14 @@ fn Contract.validate(c: Contract) fails { BadContract } {
 
 // --- printing ------------------------------------------------------------------------------------------
 
+fn ErrorSet.empty(e: ErrorSet) -> bool { e.names.is_empty() && !e.open }
+
+fn ErrorSet.text(e: ErrorSet) -> str {
+    let all = e.names.clone()
+    if e.open { all.push("_") }
+    std.text.join(all, " | ")
+}
+
 fn push_types(mut out: str, items: Vec<Type>) {
     for i in 0..items.len() {
         if i > 0 { out.push(", ") }
@@ -468,10 +488,10 @@ fn Type.push_to(t: Type, mut out: str) {
         .Result { ok, errors } => {
             out.push("Result<")
             ok.view().push_to(mut out)
-            if !errors.is_empty() { out.push(", ${std.text.join(errors, " | ")}") }
+            if !errors.empty() { out.push(", ${errors.text()}") }
             out.push(">")
         }
-        .Error(errors) => out.push("Error<${std.text.join(errors, " | ")}>")
+        .Error(errors) => out.push("Error<${errors.text()}>")
         .Record { fields, rest } => {
             out.push("{ ")
             for i in 0..fields.len() {

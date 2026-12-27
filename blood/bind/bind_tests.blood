@@ -99,6 +99,18 @@ test "a type and an error or effect of one name have two host names" {
     assert error.contains("f(): $$t.Result<Foo, Foo_2>;") && error.contains("$$t.result(Foo$$, $$t.errors<Foo_2>(Foo_2$$))")
 }
 
+test "an open error set takes the errors that the bindings know and any other" {
+    let failing = entry("f", "\"result\":{\"kind\":\"result\",\"ok\":{\"kind\":\"int\"},\"errors\":[],\"open\":true}")
+    let alone = document(failing, "", "", "")
+    assert module_text(.TypeScript, alone).contains("f(): $$t.Result<bigint, $$t.Variant>;")
+    assert module_text(.Blood, alone).contains("-> i64 needs { rt.Code } fails { bound.AnyError, embed.CallError }")
+    assert module_text(.Outline, alone).contains("### `f() -> Result<Int, _>`")
+    let known = document(failing, "", "", "\"Foo\":{\"name\":\"Foo\",\"module\":\"m\",\"fields\":[]}")
+    assert module_text(.TypeScript, known).contains("$$t.anyError<Foo | $$t.Variant>(Foo$$)")
+    assert module_text(.EffectTs, known).contains("$$Effect.Effect<bigint, Foo | $$t.Variant | $$t.TelosRuntimeError | $$t.TelosHostError>;")
+    assert module_text(.Blood, known).contains("fails { Foo, bound.AnyError, embed.CallError }")
+}
+
 test "a fixed-width integer is a bigint whose range the runtime checks" {
     let text = document(entry("f", "\"result\":{\"kind\":\"list\",\"item\":{\"kind\":\"fixed_int\",\"name\":\"UInt8\"}}"), "", "", "")
     assert module_text(.TypeScript, text).contains("f: () => $$t.list($$t.int).decode(")

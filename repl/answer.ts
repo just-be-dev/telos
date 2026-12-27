@@ -19,7 +19,7 @@
 // with one concession to plain language: a bare word that names no constructor is a
 // String (`test`), as are `42` an Int and `false` a Bool.
 
-import type { ContractType, ContractTypeDecl } from "../src/wasm/contract.ts";
+import type { ContractErrors, ContractType, ContractTypeDecl } from "../src/wasm/contract.ts";
 import {
   RangeValue,
   RecordValue,
@@ -92,6 +92,9 @@ const unaliased = (
   return unaliased(decl.target, types, new Set([...seen, type.ref]));
 };
 
+const showErrors = (set: ContractErrors): string =>
+  [...set.errors, ...(set.open ? ["_"] : [])].join(" | ") || "Never";
+
 /** A type as Telos writes it. */
 export function showType(type: ContractType): string {
   switch (type.kind) {
@@ -122,9 +125,9 @@ export function showType(type: ContractType): string {
     case "option":
       return `Option<${showType(type.item)}>`;
     case "result":
-      return `Result<${showType(type.ok)}, ${type.errors.join(" | ") || "_"}>`;
+      return `Result<${showType(type.ok)}, ${showErrors(type)}>`;
     case "error":
-      return type.errors.join(" | ");
+      return showErrors(type);
     case "record":
       return `{ ${[
         ...type.fields.map((f) => `${f.name}: ${showType(f.type)}`),

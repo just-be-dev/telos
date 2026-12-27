@@ -10,14 +10,21 @@
 
 import * as Schema from "effect/Schema";
 
+/** The errors that a type names, by their keys in `HostContract.errors`. */
+export interface ContractErrors {
+  readonly errors: ReadonlyArray<string>;
+  /** Callers choose what else is in the set: it can have any error. */
+  readonly open?: true | undefined;
+}
+
 /** A checked type. Declared unions are `named` by their key in `HostContract.types`. */
 export type ContractType =
   | { readonly kind: "int" | "float" | "string" | "bool" | "unit" | "never" | "range" | "unknown" }
   | { readonly kind: "fixed_int" | "view"; readonly name: string }
   | { readonly kind: "tuple"; readonly items: ReadonlyArray<ContractType> }
   | { readonly kind: "list" | "option"; readonly item: ContractType }
-  | { readonly kind: "result"; readonly ok: ContractType; readonly errors: ReadonlyArray<string> }
-  | { readonly kind: "error"; readonly errors: ReadonlyArray<string> }
+  | ({ readonly kind: "result"; readonly ok: ContractType } & ContractErrors)
+  | ({ readonly kind: "error" } & ContractErrors)
   | {
       readonly kind: "record";
       readonly fields: ReadonlyArray<{ readonly name: string; readonly type: ContractType }>;
@@ -42,6 +49,7 @@ export type ContractType =
 
 const Type: Schema.Codec<ContractType> = Schema.suspend(() => ContractType);
 const Names = Schema.Array(Schema.String);
+const Errors = { errors: Names, open: Schema.optional(Schema.Literal(true)) };
 
 export const ContractType: Schema.Codec<ContractType> = Schema.Union([
   Schema.Struct({
@@ -50,8 +58,8 @@ export const ContractType: Schema.Codec<ContractType> = Schema.Union([
   Schema.Struct({ kind: Schema.Literals(["fixed_int", "view"]), name: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("tuple"), items: Schema.Array(Type) }),
   Schema.Struct({ kind: Schema.Literals(["list", "option"]), item: Type }),
-  Schema.Struct({ kind: Schema.Literal("result"), ok: Type, errors: Names }),
-  Schema.Struct({ kind: Schema.Literal("error"), errors: Names }),
+  Schema.Struct({ kind: Schema.Literal("result"), ok: Type, ...Errors }),
+  Schema.Struct({ kind: Schema.Literal("error"), ...Errors }),
   Schema.Struct({
     kind: Schema.Literal("record"),
     fields: Schema.Array(Schema.Struct({ name: Schema.String, type: Type })),

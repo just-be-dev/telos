@@ -159,7 +159,8 @@ fn BloodGen.push_error(mut g: BloodGen, mut out: str, e: ErrorDecl) fails { Gene
 
 /// Several errors as one value.
 fn BloodGen.push_set(mut g: BloodGen, mut out: str, k: u64) {
-    let errors = g.sets[k].0.clone()
+    let set = g.sets[k].0.clone()
+    let errors = set.names.clone()
     let name = g.sets[k].1.clone()
     let hosts = [g.errors.lookup(e) ?? e.clone() for e in errors]
     let first = g.constructors.len()
@@ -170,10 +171,22 @@ fn BloodGen.push_set(mut g: BloodGen, mut out: str, k: u64) {
         g.constructors.push(("", errors[i].clone(), g.arity(errors[i])))
         cases.push("    ${hosts[i]}(${hosts[i]})\n")
         to.push("            .${hosts[i]}(e) => ${hosts[i]}.to_word(e, mut m)?\n")
-        from.push("            ${if i + 1 == errors.len() { "_" } else { "$i" }} => .${hosts[i]}(${hosts[i]}.from_word(mut m, w)?)\n")
+        from.push("            ${if i + 1 == errors.len() && !set.open { "_" } else { "$i" }} => .${hosts[i]}(${hosts[i]}.from_word(mut m, w)?)\n")
     }
-    out.push("/// One of the errors `${comment(std.text.join(errors, " | "))}`.\n${g.derives([.Error(errors.clone())], false)}pub enum $name {\n$cases}\n\n")
-    push_value(mut g.plumbing, [], name, "        match v {\n$to        }\n", "        match m.constructor(w, $first, ${errors.len()}, ${blood_string(std.text.join(errors, " | "))})? {\n$from        }\n")
+    let shown = std.text.join(errors, " | ")
+    let what = if set.open { "Any error" } else { "One of the errors `${comment(shown)}`" }
+    let which = "m.constructor(w, $first, ${errors.len()}, ${blood_string(shown)})?"
+    if set.open {
+        let scope = Scope.new()
+        scope.reserve(hosts)
+        let other = scope.claim("Other")
+        cases.push("    /// An error that has no type here.\n    $other(bound.AnyError)\n")
+        to.push("            .$other(e) => bound.AnyError.to_word(e, mut m)?\n")
+        from.push("            _ => .$other(bound.AnyError.from_word(mut m, w)?)\n")
+        which = "m.known(w, $first, ${errors.len()}) ?? ${errors.len()}"
+    }
+    out.push("/// $what.\n${g.derives([.Error(move set)], false)}pub enum $name {\n$cases}\n\n")
+    push_value(mut g.plumbing, [], name, "        match v {\n$to        }\n", "        match $which {\n$from        }\n")
 }
 
 fn BloodGen.arity(g: BloodGen, error: str) -> u64 {

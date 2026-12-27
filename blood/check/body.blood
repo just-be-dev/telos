@@ -22,6 +22,7 @@ fn Checker.fn_boundary(mut c: Checker, name: str, declared: Option<Ty>) -> Bound
 fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     let .Fn(params, ret, req) = sig else { return }
     let name = d.name.name.clone()
+    let around = std.mem.replace(mut c.store.given, params.clone())
     c.begin_rows(name, params, req)
     c.enter_type_params(name)
     let written = c.effect_args_here.clone()
@@ -63,6 +64,7 @@ fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
     c.site_env = move saved_env
     c.type_params = []
     c.effect_args_here = []
+    c.store.given = move around
 }
 
 /// Whether a function is the step of a `Machine`: it takes a state and a request, and gives a state and the answer.
@@ -141,6 +143,7 @@ fn Checker.clause_boundary(mut c: Checker, op: OpSig, owner: str) -> Boundary {
 fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     let name = d.name.name.clone()
     let h = handler_of(sig)
+    let around = std.mem.replace(mut c.store.given, h.params.clone())
     c.enter_type_params(name)
     let saved = std.mem.replace(mut c.scope, handler_scope(d.params, h))
     c.push_req_frame(h.deps)
@@ -179,6 +182,7 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     c.scope = move saved
     c.type_params = []
     c.effect_args_here = []
+    c.store.given = move around
 }
 
 /// A structural step over constructors or operations, whose prerequisites are inferred.

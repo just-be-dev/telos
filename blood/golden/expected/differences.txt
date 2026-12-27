@@ -186,18 +186,18 @@ parse 247ccb135117 b098db7316f0
 check: verified
   a: fn() -> Result<Int, A>
   b: fn() -> Result<Int, B>
-  branch: fn(Result<Int, A>, Bool) -> Int
+  branch: fn(Result<Int, A | 'a>, Bool) -> Int
   c: fn() -> Result<Int, C>
   closure: fn() -> Int
-  kept: fn(Result<Int, A>, Bool) -> Result<Int, A>
+  kept: fn(Result<Int, A | 'a>, Bool) -> Result<Int, A | 'a>
   main: fn() -> (List<Int>, Int, Int, Result<Int, A | C>, Int, Int)
-  rest: fn(Result<Int, A | B>, Bool, Bool) -> Int
+  rest: fn(Result<Int, A | B | 'a>, Bool, Bool) -> Int
   rounds: fn() -> Int
-signatures c26e2043ce16
+signatures 617f4d8f5d81
 format same
 artifact v7 2775 a716b8def9b0
-contract ef28f9fb037b
-bindings 35ce72a059a9 e9030f6dc7b9 8fc69dde9987
+contract 7c22e825ba71
+bindings adb8d1d5dee2 b80c743b997f 4a55450b75e2
 > {"call":"a","args":[]}
 < {"err":{"error":{"fields":[],"name":"A"}}} Err(A)
 > {"call":"b","args":[]}
@@ -440,7 +440,7 @@ check: verified
   slot.slide: fn(slot.Used, Effect<slot.Door, 'a>) -> (slot.Used, 'a)
   slot.swing: fn(slot.Slot, Effect<slot.Door, 'a>) -> (slot.Slot, 'a)
   twice: fn() -> (Int, Int)
-signatures 02e55f15ae45
+signatures 7d620406cb55
 format same
 artifact v7 6305 8c3b0d2f2c9f
 contract 7dd869defa63
@@ -610,7 +610,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   tick: fn(Int, Effect<Counter, 'a>) -> (Int, 'a)
   use: fn() -> Int
-signatures 836de5dd2fc1
+signatures e36b1ee0aded
 format same
 artifact v7 3747 27f2dffc12eb
 contract a0159d0ea268
@@ -1046,7 +1046,7 @@ check: verified
   impl Codec#64061#codec_8.structSchema: impl Codec#64061#codec_8.structSchema for codec.Codec
   and 150 more 3ccd9af1da49
   and 188 imported 483c0dc7abdf
-signatures a55988c926b8
+signatures becdcc22b13b
 format same
 artifact v7 20256 671a7e06de24
 contract 81d53969b132
@@ -1167,7 +1167,7 @@ check: rejected
   owned_by_an_actor: fn() -> Int
   steps: fn(Int, Effect<Counter, 'a>) -> (Int, 'a)
   through_a_clause: fn() -> Int
-signatures ea9b2d5de844
+signatures 31d38966efcf
 format 5ef77c157adf
 === blood/differences/checker/task-shares-through-a-function.telos
 parse 5714909347d2 0052ad758c15
@@ -1275,7 +1275,7 @@ check: verified
   scale: fn(Weighed, Effect<Scale, 'a>) -> (Weighed, 'a)
   size: fn(Size) -> Int
   weight: fn(Weight) -> Int
-signatures c3d8e5e88b06
+signatures 16350f132af7
 format same
 artifact v7 3365 db4401853f91
 contract 42f2331394a1
@@ -1548,7 +1548,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   slide: fn(Used, Effect<Door, 'a>) -> (Used, 'a)
   swing: fn(Slot, Effect<Door, 'a>) -> (Slot, 'a)
-signatures de490eb9591e
+signatures 18604da57cf9
 format same
 artifact v7 3457 8c54bde45288
 contract f6187d27fdff

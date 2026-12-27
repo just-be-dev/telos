@@ -3,8 +3,8 @@ Recorded by tools/golden.py, which explains the format. Do not edit: --record wr
 parse 71f5ca59ad57 cf1ed916c40e
 check: rejected
 :4:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
-  f: fn(Result<Int, Never>) -> Result<Int, Never>
-signatures c8c2cffe9550
+  f: fn(Result<Int, 'a>) -> Result<Int, 'a>
+signatures 445119a84e03
 format same
 === conformance/cases/aliases/as-is-not-an-expression-operator.telos
 check: rejected
@@ -26,8 +26,8 @@ check: rejected
 :3:9: error[pattern]: The alternatives of a pattern must bind the same names: {} vs {e}
 :3:32: error[unknown-name]: Unknown name e
 :4:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
-  f: fn(Result<'a, Never>) -> Int
-signatures f5a8079912f6
+  f: fn(Result<'a, 'b>) -> Int
+signatures e15fd0a88116
 format same
 === conformance/cases/aliases/pattern-aliases.telos
 parse 2f8469fe3fa8 6d2a6ce81ead
@@ -36,21 +36,21 @@ check: verified
   StoreImpl: StoreImpl for Store
   aliases_bind_whole_and_parts: fn() -> ((Result<Int, NotFound>, Int), (Result<Int, NotFound>, Int), (Result<Int, NotFound | Unavailable>, Int))
   clause_argument_alias: fn() -> (Int, (Int, String))
-  each_alternative: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  each_alternative: fn(Result<Int, NotFound | 'a>) -> Result<Int, NotFound | 'a>
   installation_aliases: fn() -> ((Int, Int, Int), (Int, Int, Int), Int)
   migrate: fn(Counter, Counter) -> (Int, Int, Int)
   or_patterns: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, (Result<Int, Never>, String), (Result<Int, Never>, String), Int)
-  payload: fn(Result<Int, Never>) -> Int
+  payload: fn(Result<Int, 'a>) -> Int
   same_value: fn(('a, 'b)) -> ('a, 'b, 'b)
   shadowing: fn() -> (Result<Int, Never>, Int)
-  small: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
-  whole: fn(Result<Int, NotFound>) -> (Result<Int, NotFound>, Int)
+  small: fn(Result<Int, 'a>) -> (Result<Int, 'a>, String)
+  whole: fn(Result<Int, NotFound | 'a>) -> (Result<Int, NotFound | 'a>, Int)
   wildcard_and_name_aliases: fn() -> (Int, Int, Int)
-signatures 4d9842f9e39e
+signatures 097dd3fda3e4
 format e18182380d49
 artifact v7 3493 10c9e695cb60
-contract e0fade57584f
-bindings eb576ca63f15 668255f8efa2 288c18c3637a
+contract 24014234fa2d
+bindings 7b2ea1838001 6fd7b868f7c9 98951b850be2
 > {"call":"aliases_bind_whole_and_parts","args":[]}
 < {"tuple":[{"tuple":[{"ok":{"int":"1"}},{"int":"1"}]},{"tuple":[{"err":{"error":{"fields":[{"int":"9"}],"name":"NotFound"}}},{"int":"9"}]},{"tuple":[{"err":{"error":{"fields":[{"string":... 298 characters 7a90908d06a9
 > {"call":"or_patterns","args":[]}
@@ -894,7 +894,7 @@ check: rejected
   callback_boundary: fn() -> (Result<Never, Missing>, Int)
   capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
   check: fn(Int) -> Result<Int, Odd>
-  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  classify: fn(Result<Int, NotFound | 'a>) -> Result<Int, NotFound | 'a>
   err_of_string: fn() -> Result<'a, Never>
   find: fn(Int) -> Result<Int, Unavailable>
   forward: fn(Bool) -> Result<Int, NotFound>
@@ -903,12 +903,12 @@ check: rejected
   nested: fn() -> Result<'a, Unavailable>
   nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
   propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
-  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+  raise: fn(Result<'a, 'b>) -> Result<'a, 'b>
   recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
   require: fn(Int) -> Result<Int, NotFound | Unavailable>
   stop: fn() -> Result<Int, NotFound>
   twice: fn(Int) -> Result<Int, Odd>
-signatures 23954f4e59b5
+signatures d0e54b99165c
 format a6a1d69e9f42
 === conformance/cases/failures/intrinsic-errors/typed.telos
 parse 551a3193e8fa f5e8c698e9a1
@@ -917,7 +917,7 @@ check: verified
   callback_boundary: fn() -> (Result<Never, Missing>, Int)
   capture_and_raise: fn() -> (Result<Int, NotFound>, Result<'a, Unavailable>, Result<Int, NotFound>, Result<Int, NotFound>, Result<'b, NotFound>)
   check: fn(Int) -> Result<Int, Odd>
-  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  classify: fn(Result<Int, NotFound | 'a>) -> Result<Int, NotFound | 'a>
   find: fn(Int) -> Result<Int, Unavailable>
   forward: fn(Bool) -> Result<Int, NotFound>
   inside_match: fn() -> (Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>, Result<Int, NotFound | Unavailable>)
@@ -925,16 +925,16 @@ check: verified
   nested: fn() -> Result<'a, Unavailable>
   nested_arms: fn() -> (Result<Int, NotFound>, Result<Int, NotFound>, Result<Int, NotFound | Unavailable>)
   propagation: fn() -> (Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Result<Int, Odd>, Bool)
-  raise: fn(Result<'a, Never>) -> Result<'a, Never>
+  raise: fn(Result<'a, 'b>) -> Result<'a, 'b>
   recapture: fn(Result<Int, Missing>) -> (Result<Int, Missing>, Int)
   require: fn(Int) -> Result<Int, NotFound | Unavailable>
   stop: fn() -> Result<Int, NotFound>
   twice: fn(Int) -> Result<Int, Odd>
-signatures 11c082cc1623
+signatures 04b2bf4cf960
 format 8dec7ced6ee4
 artifact v7 3145 c063fa4d3eaf
-contract 0224a8a1e6b1
-bindings 14492dd28dd4 2309b9a2560d dbdb2dd34d74
+contract ac1bc0b45e01
+bindings 2c5959433d77 7f6adedd2582 c6f72d9e9383
 > {"call":"propagation","args":[]}
 < {"tuple":[{"ok":{"int":"4"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"ok":{"int":"12"}},{"err":{"error":{"fields":[{"int":"3"}],"name":"Odd"}}},{"bool":true}]} (Ok(4), Err(Odd(3)), Ok(12), Err(Odd(3)), true)
 > {"call":"capture_and_raise","args":[]}
@@ -975,7 +975,7 @@ check: verified
   session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
   withdraw_while_locked: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, Result<(Int, Int), BankError | NotAuthenticated>, Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-signatures 084519e0a687
+signatures abe1ab983012
 format c6a9b48dc87d
 artifact v7 8049 27938eafae42
 contract 3f21f9fc109a
@@ -1096,7 +1096,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-complete.telos
 parse 5fc998207110
@@ -1105,7 +1105,7 @@ check: verified
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 artifact v7 2840 35b9077a06ec
 contract 46ad8e1454e1
@@ -1120,7 +1120,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-step-fails.telos
 parse 46e3ad991337
@@ -1130,7 +1130,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-uncovered-state.telos
 parse a14a57e978d2
@@ -1140,7 +1140,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-unreachable-arm.telos
 parse b50c0f623916
@@ -1150,7 +1150,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-wrong-answer.telos
 parse 030532de760a
@@ -1160,7 +1160,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-wrong-next-state.telos
 parse 1d0b950dfbd9
@@ -1170,7 +1170,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> Result<(), Nope>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures c69ad55ab573
+signatures 534bee4088a4
 format same
 === conformance/cases/machines/instances.telos
 parse 8b4fcf337d0e
@@ -1188,7 +1188,7 @@ check: verified
   shared: fn() -> (Int, Int, Int)
   stepping: fn(Int, Effect<Steps, 'a>) -> (Int, 'a)
   three: fn() -> (Int, Int, Int)
-signatures 52a9da2dc270
+signatures adbea927bee6
 format same
 artifact v7 5445 9b0a248e8811
 contract fadd7c94a5f3
@@ -1254,7 +1254,7 @@ check: verified
   machine: fn(Int) -> Int
   names: fn() -> (Int, Int)
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures 612dca3df9b7
+signatures 3721f6bcb18d
 format same
 artifact v7 1998 4f17fd34085d
 contract e17e13d84542
@@ -1278,7 +1278,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   other: fn() -> Int
   own: fn() -> Int
-signatures 09efc86b30fc
+signatures aa5c70ae6325
 format same
 artifact v7 2421 f4bd90468cf5
 contract df1da0ec8610
@@ -1302,7 +1302,7 @@ check: verified
   tally: fn((Int, Int), Effect<Tally, 'a>) -> ((Int, Int), 'a)
   turned: fn() -> (Int, (Int, Int))
   units: fn() -> (Result<(), Full>, Result<(), Full>, Bool, Bool, Int, (Int, Int))
-signatures caf03a74e4a7
+signatures da3ad96d47b3
 format same
 artifact v7 6571 659e75dc5e52
 contract 4daa8e7a21d5
@@ -1324,7 +1324,7 @@ check: verified
   beside_unit: fn(((), 'a)) -> 'a
   both: fn((Bool, Bool)) -> Int
   greet: fn(String) -> Int
-  host_result: fn(Result<Int, Never>) -> Int
+  host_result: fn(Result<Int, 'a>) -> Int
   label: fn(Int) -> String
   literals: fn() -> (String, String, String, Int, Int, String, Int, Int, Int)
   lookup: fn(Int) -> Result<String, NotFound | Unavailable>
@@ -1334,11 +1334,11 @@ check: verified
   unit: fn() -> String
   unit_patterns: fn() -> (String, Int, Int, ())
   whole_unit: fn() -> ()
-signatures 9ef9fa66d07c
+signatures 1710bf276388
 format 6b1a86065cb1
 artifact v7 3167 22de44a2bc16
-contract e22917371cbf
-bindings 4505c123e982 4b75075e416e 16521ec4ef07
+contract ae46568d9aca
+bindings 36d3817173e0 92db22e84bfd 860f6046f35e
 > {"call":"literals","args":[]}
 < {"tuple":[{"string":"zero"},{"string":"positive"},{"string":"negative"},{"int":"1"},{"int":"0"},{"string":"unit"},{"int":"2"},{"int":"1"},{"int":"0"}]} (\"zero\", \"positive\", \"negative\", 1, 0, \"unit\", 2, 1, 0)
 > {"call":"results","args":[]}
@@ -1355,8 +1355,8 @@ bindings 4505c123e982 4b75075e416e 16521ec4ef07
 parse 76e3af00bb5d 2f1a8b534871
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover Err(_); add an arm for it or a catch-all _
-  f: fn(Result<'a, Never>) -> 'a
-signatures d95e5ac5c46d
+  f: fn(Result<'a, 'b>) -> 'a
+signatures eed3469d57c4
 format same
 === conformance/cases/patterns/missing-int-catch-all.telos
 parse baad4dca52f5 bfc81718d06a
@@ -1369,8 +1369,8 @@ format same
 parse 8af0b60955aa 2efcfec1db47
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover Ok(false); add an arm for it or a catch-all _
-  f: fn(Result<Bool, Never>) -> Int
-signatures 8721b2697b89
+  f: fn(Result<Bool, 'a>) -> Int
+signatures 8849368e9431
 format same
 === conformance/cases/patterns/missing-tuple-component.telos
 parse f259f5bc2197 0c87985e4ea6
@@ -1382,9 +1382,9 @@ format same
 === conformance/cases/patterns/mixed-pattern-kinds.telos
 parse b2ad23c69363 f6f3295f28ac
 check: rejected
-:4:9: error[pattern]: Pattern 0 cannot match: expected Int, found Result<'a, Never>
-  f: fn(Result<'a, Never>) -> Int
-signatures cc733ae0706c
+:4:9: error[pattern]: Pattern 0 cannot match: expected Int, found Result<'a, 'b>
+  f: fn(Result<'a, 'b>) -> Int
+signatures 2bcea79c8976
 format same
 === conformance/cases/patterns/same-line-arms.telos
 check: rejected
@@ -1407,8 +1407,8 @@ format same
 parse 31df9a3f174a 1a1e2ebedbbe
 check: rejected
 :4:9: error[unreachable]: This match arm Ok(v) as all is unreachable; earlier arms match first
-  f: fn(Result<'a, Never>) -> Int
-signatures f5a8079912f6
+  f: fn(Result<'a, 'b>) -> Int
+signatures e15fd0a88116
 format same
 === conformance/extensions/cases/callables/argument-mismatch.telos
 parse b827daf1efdd 2c9155ebb0ac
@@ -3304,7 +3304,7 @@ check: rejected
   patient: fn(Int) -> Result<Int, Slow>
   read: fn(Int) -> Result<Int, Gone | Slow>
   unless_slow: fn(Result<'a, Slow | E>, 'a) -> Result<'a, E>
-signatures e15dba1fa68b
+signatures 638d644ce700
 format same
 === conformance/extensions/cases/errors/error-parameters.telos
 parse 434c4deb6608 770fbe8e24bb
@@ -3314,11 +3314,11 @@ check: verified
   read: fn(Int) -> Result<Int, Gone | Slow>
   twice: fn(fn() -> Result<'a, E>) -> Result<('a, 'a), E>
   unless_slow: fn(Result<'a, Slow | E>, 'a) -> Result<'a, E>
-signatures a73bd8b2c5c4
+signatures fb39e5f2ff2e
 format same
 artifact v7 1629 cb9027b04808
-contract bd951bdb6f11
-bindings 5d1b733e9c52 dfded617ef32 2659d9306c7e
+contract 47503330b125
+bindings dfa29c4b525c fa13c92c3890 dfb27855f22d
 > {"call":"both","args":[{"int":"3"}]}
 < {"ok":{"tuple":[{"int":"3"},{"int":"3"}]}} Ok((3, 3))
 > {"call":"both","args":[{"int":"0"}]}
@@ -4012,7 +4012,7 @@ check: verified
   two_actors: fn() -> (Int, List<String>)
   wrapped: fn() -> Int
   and 2 imported 6f792d247383
-signatures 114f0ef14e24
+signatures 3f9293118c8f
 format same
 artifact v7 7862 5b99433b7630
 contract a9d5403cb29e
@@ -5361,7 +5361,7 @@ check: verified
   stored: fn(Effect<Store, 'a>) -> Int
   switch_off: fn() -> machine.Machine<Toggle> for Toggle
   toggle: fn(Switch, Effect<Toggle, 'a>) -> (Switch, 'a)
-signatures 9289584b1f9b
+signatures 8ae2a4a5c6ed
 format same
 artifact v7 3101 0fde28b45479
 contract db52069c5da7

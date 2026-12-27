@@ -16,10 +16,9 @@ pub struct Inferred {
 
 pub fn Inferred.new() -> Inferred { Inferred { type_params: [], params: [], result: .None, requires_: [] } }
 
-/// The names that one header gives to its type variables, open error sets and requirement rows.
+/// The names that one header gives to its type variables, error sets that callers add to and requirement rows.
 struct HeaderNames {
-    types: Map<u64, str>
-    errors: Map<u64, str>
+    vars: VarNames
     rows: Map<u64, str>
     /// The written type parameters, then those that were added.
     taken: Vec<str>
@@ -48,7 +47,7 @@ fn Store.match_written(s: Store, written: ast.Type, t: Ty, params: Vec<ast.Ident
     match written.kind {
         .Name { name, args } => {
             if args.is_empty() && params.any({ q => q.name == name.name }) {
-                if p is .Var(v) { if !n.types.contains(v) { n.types.insert(v, name.name.clone()) } }
+                if p is .Var(v) { if !n.vars.types.contains(v) { n.vars.types.insert(v, name.name.clone()) } }
                 return
             }
             let inside = parts(p)
@@ -67,32 +66,16 @@ fn Store.match_written(s: Store, written: ast.Type, t: Ty, params: Vec<ast.Ident
     }
 }
 
-/// Name the error sets and callback rows of a parameter's type `t` that a caller decides.
-fn Store.name_open(s: Store, t: Ty, mut n: HeaderNames, own: Option<u64>) {
+/// Name the callback rows of a parameter's type `t` that a caller decides and that flow into `own`.
+fn Store.name_rows(s: Store, t: Ty, mut n: HeaderNames, own: u64) {
     let p = s.prune(t)
-    match p {
-        .Result(_, row) | .Error(row) => {
-            let root = s.find_row(row)
-            if !s.row_fixed(root) && !n.errors.contains(root) {
-                let name = n.fresh("EFGH")
-                n.errors.insert(root, move name)
-            }
-        }
-        _ => {}
-    }
-    if p is .Fn(_, _, q) && own is .Some(all) {
-        if !s.reqs.bounded_row(q) && s.reqs.reaches(q, all) && !n.rows.contains(q) {
+    if p is .Fn(_, _, q) {
+        if !s.reqs.bounded_row(q) && s.reqs.reaches(q, own) && !n.rows.contains(q) {
             let name = n.fresh("RSTU")
             n.rows.insert(q, move name)
         }
     }
-    for i in parts(p) { s.name_open(i, mut n, own) }
-}
-
-fn Store.header_errors(s: Store, row: u64, n: HeaderNames) -> str {
-    let names = s.row_names(row)
-    if n.errors.lookup(s.find_row(row)) is .Some(open) { names.push(open.clone()) }
-    row_text(names)
+    for i in parts(p) { s.name_rows(i, mut n, own) }
 }
 
 /// The effects of the row `q` and the callback rows that flow into it.
@@ -111,9 +94,9 @@ fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
     let p = s.prune(t)
     match p {
         .Var(v) if s.vars.at(v).rigid.is_none() => {
-            if n.types.lookup(v) is .Some(name) { return name.clone() }
+            if n.vars.types.lookup(v) is .Some(name) { return name.clone() }
             let name = n.fresh("ABCDGHIJKLMNOPQVWXYZ")
-            n.types.insert(v, name.clone())
+            n.vars.types.insert(v, name.clone())
             name
         }
         .Tuple(items) => "(${s.header_types(items, mut n)})"
@@ -124,7 +107,7 @@ fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
         }
         .Result(ok, row) => {
             let payload = s.header_type(ok.view(), mut n)
-            "Result<$payload, ${s.header_errors(row, n)}>"
+            "Result<$payload, ${s.write_row(row, mut n.vars)}>"
         }
         .Packed(f) => "Effect<${s.header_type(f.view(), mut n)}>"
         .Interface(name, args) | .Union(name, args) => {
@@ -145,7 +128,7 @@ fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
         .Generic(ns, of) => "${s.generic_head(ns)}${s.header_type(of.view(), mut n)[2..]}"
         _ => {
             let out: str = ""
-            s.write(p, mut n.types, mut out)
+            s.write(p, mut n.vars, mut out)
             out
         }
     }
@@ -188,12 +171,16 @@ fn Checker.inferred(c: Checker, d: ast.Decl, ty: Ty, requires_: Vec<str>, instan
     let whole = answer.is_none() && (!bare || requires_.is_empty())
     for i in 0..count { if written[i].ty.is_none() { whole = false } }
     if whole { return out }
-    let n = HeaderNames { types: Map.new(), errors: Map.new(), rows: Map.new(), taken: [q.name.clone() for q in type_params], added: [] }
+    let n = HeaderNames { vars: VarNames.new(), rows: Map.new(), taken: [q.name.clone() for q in type_params], added: [] }
     // A generic function type can't use a name that the header has.
     for t in types { c.store.binder_names(t, mut n.taken) }
     for i in 0..count { if written[i].ty is .Some(w) { c.store.match_written(w, types[i], type_params, mut n) } }
-    for i in 0..count { if written[i].ty.is_none() { c.store.name_open(types[i], mut n, own) } }
-    if bare { for i in instances { for a in i.args { c.store.name_open(a, mut n, .None) } } }
+    c.store.open_rows(ty, false, mut n.vars.open)
+    for row in n.vars.open.clone() {
+        let name = n.fresh("EFGH")
+        n.vars.errors.insert(row, move name)
+    }
+    if own is .Some(q) { for i in 0..count { if written[i].ty.is_none() { c.store.name_rows(types[i], mut n, q) } } }
     for i in 0..count { out.params.push(if written[i].ty.is_none() { .Some(c.store.header_type(types[i], mut n)) } else { .None }) }
     if answer is .Some(t) { out.result = .Some(c.store.header_type(t, mut n)) }
     if bare {

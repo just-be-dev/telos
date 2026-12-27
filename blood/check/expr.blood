@@ -693,6 +693,8 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
         }
     } }
     for t in params { if c.store.is_var(t) { c.open_params.push(t.clone()) } }
+    let around = c.store.given.clone()
+    for t in params { c.store.given.push(t.clone()) }
     // The type arguments it writes are the keys of its requests of those effects; the
     // enclosing declaration's apply to the others.
     let mark = c.effect_args_here.len()
@@ -736,6 +738,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     c.pop_req_frame()
     c.site_env = move saved_env
     c.effect_args_here = move outer_args
+    c.store.given = move around
     c.scope.depth -= 1
     c.scope.leave()
     c.value_needs = .Some(ValueNeeds { needs: .Closure(closure), span })

@@ -199,6 +199,10 @@ fn or_slow<A, E>(body: fn() -> Result<A, E>, late: Bool) -> Result<A, Slow | E> 
 - `==` and text on a `Result<A, E>` ask the caller for `Equal` and `Display`, as they do
   for a type parameter.
 - `telos check --types` prints the name of the parameter: `Result<'a, Slow | E>`.
+- Without an annotation, an error set that callers add errors to has a variable like an inferred type does.
+  `fn f(r) { r! + 1 }` is `fn(Result<Int, 'a>) -> Result<Int, 'a>`, and `Slow | 'a` is `Slow` and whatever else a
+  caller has. `telos doc` writes the same header with a parameter, `<E>(r: Result<Int, E>)`. `Never` is a set that
+  nobody adds to.
 - The parameters of types, effects and implementations can't stand for errors yet.
 
 ### Full computation rows and `*` (§5.8.2)

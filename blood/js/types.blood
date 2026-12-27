@@ -207,7 +207,11 @@ fn TypeWriter.alias_of(g: TypeWriter, t: bindgen.Type) -> Option<str> {
 /// Whether no host has a value of type `t`.
 fn needs_telos(t: bindgen.Type) -> bool { t is .Fn { .. } | .Capability(_) | .View(_) | .Internal(_) }
 
-fn TypeWriter.any_of(g: TypeWriter, errors: Vec<str>) -> str { if errors.is_empty() { "never" } else { std.text.join([g.error(k) for k in errors], " | ") } }
+fn TypeWriter.any_of(g: TypeWriter, errors: bindgen.ErrorSet) -> str {
+    let all = [g.error(k) for k in errors.names]
+    if errors.open { all.push("Variant<\"error\">") }
+    if all.is_empty() { "never" } else { std.text.join(all, " | ") }
+}
 
 fn type_args(args: Vec<str>) -> str { if args.is_empty() { "" } else { "<${std.text.join(args, ", ")}>" } }
 

@@ -154,6 +154,17 @@ pub fn Caller.outcome(mut c: Caller, errors: [u64]) -> u64 fails { embed.CallErr
     }
     fail embed.host("result ${mismatch(c.memory, w, "a Result of the bound errors").message()}")
 }
+
+/// `outcome` where the error can be another one: that is one more than there are `errors`.
+pub fn Caller.any_outcome(mut c: Caller, errors: [u64]) -> u64 fails { embed.CallError } {
+    let m = c.memory.machine
+    if rt.ctor_of(m, m.val) == rt.C_ERR {
+        let e = rt.ctor_of(m, rt.at(m, m.val, 0))
+        if !errors.any({ k => c.memory.constructors[k] == e }) { return errors.len() + 1 }
+    }
+    c.outcome(errors)?
+}
+
 pub fn Caller.payload<T: Value>(mut c: Caller) -> T fails { embed.CallError } {
     let w = rt.at(c.memory.machine, c.memory.machine.val, 0)
     T.from_word(mut c.memory, w) catch { e => fail embed.host("result ${e.message()}") }

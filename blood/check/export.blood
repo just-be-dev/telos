@@ -3,25 +3,28 @@ namespace check
 
 // --- types as data --------------------------------------------------------------------
 
-fn Store.terms(s: Store, items: Vec<Ty>, mut names: Map<u64, str>) -> Vec<TypeTerm> {
+fn Store.terms(s: Store, items: Vec<Ty>, mut names: VarNames) -> Vec<TypeTerm> {
     let out: Vec<TypeTerm> = []
     for i in items { out.push(s.term(i, mut names)) }
     out
 }
 
-fn Store.internal(s: Store, kind: str, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
+fn Store.internal(s: Store, kind: str, t: Ty, mut names: VarNames) -> TypeTerm {
     let text: str = ""
     s.write(t, mut names, mut text)
     .Internal { kind: kind.clone(), text }
 }
 
-/// The errors that a host can use for `r`. For an error parameter it has none to choose, as for an inferred set that
-/// callers decide.
-fn Store.host_errors(s: Store, r: u64) -> Vec<str> { [n.clone() for n in s.row_names(r) if !is_error_param(n)] }
+fn Store.error_set(s: Store, r: u64, mut names: VarNames) -> ErrorSet {
+    let own = [n.clone() for n in s.row_names(r) if !is_error_param(n)]
+    // Its variables count for the names of those after it.
+    let _ = s.write_row(r, mut names)
+    ErrorSet { names: own, open: s.row_generic(r) || names.open.any({ o => s.row_gives(o, r) }) }
+}
 
 /// The type as data, its variables named as `Store.write` names them; `names` is shared
 /// across the types of one signature.
-pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
+pub fn Store.term(s: Store, t: Ty, mut names: VarNames) -> TypeTerm {
     let p = s.prune(t)
     match p {
         .Int => .Int
@@ -38,9 +41,9 @@ pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
         .Option(i) => .Option(Box.new(s.term(i.view(), mut names)))
         .Result(ok, r) => {
             let payload = s.term(ok.view(), mut names)
-            .Result(Box.new(payload), s.host_errors(r))
+            .Result(Box.new(payload), s.error_set(r, mut names))
         }
-        .Error(r) => .Error(s.host_errors(r))
+        .Error(r) => .Error(s.error_set(r, mut names))
         .Record(_, _) => {
             let .Some(v) = s.record_view(p) else { return .Unknown }
             let fields: Vec<TermField> = []
@@ -120,14 +123,15 @@ fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
         _ => { out.kind = .Implementation }
     }
     let written = decl_params_of(d)
-    let names: Map<u64, str> = Map.new()
+    let names = c.store.names_in([ty.clone()])
     let row: Option<u64> = .None
     let pruned = c.store.prune(ty)
     if pruned is .Fn(params, ret, q) {
         row = .Some(q)
         let all = params.clone()
         all.push(ret.view().to_owned())
-        let shown = c.store.format_many(all)
+        let texts = c.store.names_in([ty.clone()])
+        let shown = [c.store.text_of(t, mut texts) for t in all]
         out.result = (try shown.pop()).ok()
         out.params = shown
         for i in 0..params.len() {
@@ -144,7 +148,8 @@ fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     if pruned is .Handler(b) {
         let h = b.view()
         row = .Some(h.deps)
-        out.params = c.store.format_many(h.params)
+        let texts = c.store.names_in([ty.clone()])
+        out.params = [c.store.text_of(t, mut texts) for t in h.params]
         out.effect = .Some(h.effect.clone())
         for i in 0..std.num.min(h.params.len(), written.len()) { out.fields.push(param_field(written[i], c.store.term(h.params[i], mut names))) }
     }
@@ -179,13 +184,13 @@ struct OpTypes {
 
 fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> EffectInterface {
     let name = sig.name.clone()
-    let names: Map<u64, str> = Map.new()
+    let names = VarNames.new()
     let type_params = sig.param_names.clone()
     let types = [OpTypes { params: o.params.clone(), answer: o.answer.clone() } for o in sig.ops]
     if sig.generic is .Some(scheme) { if c.store.prune(scheme.ty) is .Tuple(all) {
         // (type arguments, op 1 parameters, op 1 answer, op 2 parameters, ...)
         if !all.is_empty() && all[0] is .Tuple(args) {
-            for i in 0..std.num.min(args.len(), type_params.len()) { if c.store.prune(args[i]) is .Var(v) { names.insert(v, type_params[i].clone()) } }
+            for i in 0..std.num.min(args.len(), type_params.len()) { if c.store.prune(args[i]) is .Var(v) { names.types.insert(v, type_params[i].clone()) } }
         }
         types = []
         let at: u64 = 1
@@ -226,10 +231,10 @@ fn Checker.written_ctor(c: Checker, owner: str, ctor: str) -> Option<Vec<ast.OpP
 }
 
 fn Checker.export_union(c: Checker, name: str, def: UnionDef) -> UnionInterface {
-    let names: Map<u64, str> = Map.new()
+    let names = VarNames.new()
     let type_params: Vec<str> = []
     if c.types.lookup(name) is .Some(d) { type_params = ident_names(d.params) }
-    for i in 0..std.num.min(def.params.len(), type_params.len()) { names.insert(def.params[i], type_params[i].clone()) }
+    for i in 0..std.num.min(def.params.len(), type_params.len()) { names.types.insert(def.params[i], type_params[i].clone()) }
     let alternatives: Vec<AlternativeInterface> = []
     for alt in def.alts {
         let written = c.written_ctor(alt.owner, alt.name) ?? []
@@ -263,7 +268,7 @@ fn Checker.export_interfaces(mut c: Checker, p: ast.Program) -> Interfaces {
         }
         if g.kind == GlobalKind.Error {
             let .Some(d) = error_decl(p, g.index) else { continue }
-            let names: Map<u64, str> = Map.new()
+            let names = VarNames.new()
             let types = c.store.error_fields(name)
             let fields: Vec<Field> = []
             for i in 0..std.num.min(d.fields.len(), types.len()) { fields.push(param_field(d.fields[i], c.store.term(types[i], mut names))) }
@@ -283,7 +288,7 @@ fn Checker.export_interfaces(mut c: Checker, p: ast.Program) -> Interfaces {
         let ty = c.resolve_at(d.span, body)
         let _ = try c.expanding.pop()
         c.decl_params = move saved
-        let names: Map<u64, str> = Map.new()
+        let names = VarNames.new()
         out.aliases.insert(name.clone(), AliasInterface { type_params: ident_names(d.params), target: c.store.term(ty, mut names), written: written_type(body) })
     }
     out

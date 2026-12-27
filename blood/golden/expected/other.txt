@@ -45,7 +45,7 @@ check: verified
   main: fn() -> (Int, Int, Int, String)
   money: fn(Int) -> String
   and 91 imported cca305f73318
-signatures f899cf4f01c7
+signatures 2d2450bb753c
 format same
 artifact v7 11188 5e88bbbe3207
 contract 5742337a59cd
@@ -1044,7 +1044,7 @@ bindings 63bfc5000090 069f2b8e201d c8a3bb373ce5
 parse 076aa6a024bf ba1e835d23c3
 check: verified
   Fixed: Fixed(Int) for Clock
-  From: From(fn() -> Result<Int, Never>) for Clock
+  From: From(fn() -> Result<Int, 'a>) for Clock
   Twice: Twice for Clock
   Wall: Wall(Int) for Clock
   boot: fn(Int) -> Result<Int, Broken>
@@ -1052,12 +1052,12 @@ check: verified
   test_given_a_function: fn() -> (Result<Int, Broken>, Result<Int, Broken>)
   test_keeps_the_answer: fn() -> (Int, String)
   test_setup: fn() -> (Result<Int, Broken>, Result<Int, Broken>, Result<Int, Broken>)
-  through: fn(fn() -> Result<Int, Never>) -> Result<Int, Never>
+  through: fn(fn() -> Result<Int, 'a>) -> Result<Int, 'a>
   twice: fn(Impl<Clock>) -> (Int, String)
-signatures 8cba546faa21
+signatures d6c0abcdafdb
 format same
 artifact v7 2115 56df183aa713
-contract 4856e440ae2e
+contract ff5fb3ce7ace
 bindings 5898a660f629 f8227e632ee5 4254b2f4ac14
 > {"call":"boot","args":[{"int":"3"}]}
 < {"ok":{"int":"3"}} Ok(3)
@@ -1864,7 +1864,7 @@ check: verified
   impl Codec#46854#json_2.structJson: impl Codec#46854#json_2.structJson for codec.Codec
   and 244 more 209c23db7a10
   and 127 imported 2d4af9f1e38a
-signatures 12a084374572
+signatures 10f834ac2217
 format same
 artifact v7 675460 021b1c7daf6f
 contract b1254231244f
@@ -2839,7 +2839,7 @@ and 5 more 16bd25543a50
   tolerant: fn('a) -> Never
   twice: fn(fn() -> Result<'a, E>) -> Result<('a, 'a), E>
   typed_rows: fn() -> Int
-signatures 6f72ffb90b3f
+signatures 10ed41aa100f
 format 08a694585f7e
 === tree-sitter-telos/test/fixtures/everything.telos
 parse 5453f2aea298 0bc66c3844e1
@@ -2919,9 +2919,9 @@ check: rejected
 :12:7: error[unknown-type]: Unknown type Receipt
 :15:1: error[unknown-type]: Unknown type Account
 :19:69: error[requirements]: requires names Bank, which is not an effect
-:21:59: error[type-mismatch]: Argument 2 of machine.or_stay: expected Result<(Atm, 'a), Never>, found (Atm, ()) (expected fn() -> Result<(Atm, 'a), Never>, found fn() -> (Atm, ()))
+:21:59: error[type-mismatch]: Argument 2 of machine.or_stay: expected Result<(Atm, 'a), 'b>, found (Atm, ()) (expected fn() -> Result<(Atm, 'a), 'b>, found fn() -> (Atm, ()))
 :22:27: error[unknown-name]: Unknown name Bank
-:25:74: error[type-mismatch]: Argument 2 of machine.or_stay: expected Result<(Atm, 'a), Never>, found (Atm, ?unchecked) (expected fn() -> Result<(Atm, 'a), Never>, found fn() -> (Atm, ?unchecked))
+:25:74: error[type-mismatch]: Argument 2 of machine.or_stay: expected Result<(Atm, 'a), 'b>, found (Atm, ?unchecked) (expected fn() -> Result<(Atm, 'a), 'b>, found fn() -> (Atm, ?unchecked))
 :26:27: error[unknown-name]: Unknown name Bank
 :42:58: error[unknown-name]: Unknown name bank
 :42:62: error[handler]: A provision entry must be a configured implementation or live reference, got ?unchecked
@@ -2933,7 +2933,7 @@ check: rejected
 :52:74: error[requirements]: requires names Board, which is not an effect
 :52:81: error[requirements]: requires names Rules, which is not an effect
 :54:9: error[pattern]: The alternatives of a pattern must bind the same names: {player} vs {player, playing}
-:55:50: error[type-mismatch]: Argument 2 of machine.or_stay: expected Result<(Turn, 'a), Never>, found (Turn, ()) (expected fn() -> Result<(Turn, 'a), Never>, found fn() -> (Turn, ()))
+:55:50: error[type-mismatch]: Argument 2 of machine.or_stay: expected Result<(Turn, 'a), 'b>, found (Turn, ()) (expected fn() -> Result<(Turn, 'a), 'b>, found fn() -> (Turn, ()))
 :56:17: error[unknown-name]: Unknown name check_move
 :56:28: error[unknown-name]: Unknown name playing
 :57:23: error[unknown-name]: Unknown name apply_move
@@ -2956,7 +2956,7 @@ and 16 more 2ad80c716fca
   session: fn() -> Result<Never, BankError | NotAuthenticated>
   shared: fn() -> ()
   and 2 imported c4d8783c6946
-signatures e4aabd7b085d
+signatures adeabef71df8
 format 13fc8718d6fc
 === tree-sitter-telos/test/fixtures/ranges.telos
 parse f2be550d965a 30a15dcd86e3

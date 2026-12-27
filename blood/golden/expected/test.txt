@@ -1,6 +1,6 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === test/fixtures/bind/crossing/crossing.telos
-parse 75d8d73d2e3c
+parse d4b61fb64714
 check: verified
   big: fn(Int) -> Int
   both: fn(Int, Int) -> Result<(Float, Float), Never>
@@ -13,6 +13,8 @@ check: verified
   mirror: fn(Tree<Int>) -> Tree<Int>
   move: fn(Move, { enum: Int, namespace: Bool }) -> Move
   older: fn({ of: 'a, oldest: Tree<'a> }) -> Tree<'a>
+  passed: fn(Result<Int, E>) -> Result<Int, E>
+  passed_all: fn(List<Result<Int, E>>) -> List<Result<Int, E>>
   quit: fn(Int) -> Int
   reversed_path: fn(List<{ x: Float, y: Float }>) -> List<{ x: Float, y: Float }>
   same: fn('a) -> 'a
@@ -26,11 +28,11 @@ check: verified
   tie: fn(Knot) -> Knot
   topped: fn({ of: { x: Float, y: Float }, oldest: Tree<{ x: Float, y: Float }> }) -> Tree<{ x: Float, y: Float }>
   and 2 imported 022b0ca1b881
-signatures 4070dc55c5cc
+signatures 7da6803517c9
 format same
-artifact v7 6937 e5dede918183
-contract e173e57f61eb
-bindings afb7494fce43 eccba3d48864 4a75bf66543a
+artifact v7 7270 8c8eb4e298a2
+contract 8465e06e0edb
+bindings 308fc9dd2a13 6ec2bc9f50ae c784f21ddeca
 > {"call":"big","args":[{"int":"3"}]}
 < {"int":"9"} 9
 > {"call":"big","args":[{"int":"0"}]}
@@ -216,7 +218,7 @@ bindings 355c55a068d1 ab068b45a1ef 34fb6f986e09
 > {"call":"stock","args":[{"int":"1"}]}
 < {"variant":{"family":"Shelf","fields":[{"int":"1"},{"list":[{"string":"a"},{"string":"b"}]}],"tag":"Shelf"}} Shelf(1, [\"a\", \"b\"])
 === test/fixtures/bind/shapes/shapes.telos
-parse 47448a66a88b 778a8747aaf3
+parse dd80cf084954 eb5ff7e0d669
 check: verified
   ask: fn(String) -> Result<Int, Invalid>
   check: fn(Int, Bool) -> Result<Int, Invalid | TooBig>
@@ -224,12 +226,14 @@ check: verified
   guarded: fn() -> Int
   origin: fn() -> { class: String, x: Float, y: Float }
   pair: fn(Int, String) -> (Int, String)
+  passed: fn(Result<Int, E>) -> Result<Int, E>
+  settled: fn(Result<Int, TooBig | 'a>) -> Int
   tick: fn() -> Int
-signatures e233bc2873e9
+signatures 856fc4587c07
 format same
-artifact v7 2633 46ecabff9194
-contract e22183269d1e
-bindings 2138438c8fa1 05e873af523f 34335b86df57
+artifact v7 2986 a77d0458023d
+contract 100a6ca631ad
+bindings b26d0a915325 ee240f6b8517 4ab5cb49b07c
 > {"call":"ask","args":[{"string":"ab"}],"grant":["Ask"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Ask","op":"Question"}}
 > {"resume":{"err":{"error":{"name":"Invalid","fields":[]}}}}
@@ -511,7 +515,7 @@ check: verified
   impl Equal#20673#structBox_0: impl Equal#20673#structBox_0 for equal.Equal
   and 22 more 9510561b9c96
   and 32 imported dbf089f38d22
-signatures d490ecc6be88
+signatures f8807e2f3df4
 format same
 artifact v7 35211 5dbd3f6989b2
 contract cb16105c692c
@@ -587,7 +591,7 @@ check: verified
   impl Equal#22829: impl Equal#22829 for equal.Equal
   and 42 more a16d64690bbd
   and 30 imported c73561c08f97
-signatures 55f6afdf60dd
+signatures a5392f83fbc9
 format same
 artifact v7 36904 eeaf651a6ecd
 contract fc3281d2333f
@@ -882,7 +886,7 @@ check: verified
   impl Equal#19710#test_2.structStatus: impl Equal#19710#test_2.structStatus for equal.Equal
   and 19 more e337756a62bf
   and 30 imported c73561c08f97
-signatures 6ff35f8bdeee
+signatures 552b53828945
 format same
 artifact v7 24040 be9d34c7560b
 contract 8ef4844a1eb5
@@ -996,7 +1000,7 @@ check: verified
   impl Display#28088: impl Display#28088 for display.Display
   and 51 more c48139f3f69c
   and 43 imported 79ef7a992c93
-signatures f7ea1da7262b
+signatures 356e4e88d4d7
 format same
 artifact v7 44272 d42592c44b4a
 contract aeeaf747e9ab
@@ -1105,11 +1109,11 @@ check: verified
   FixedStore: FixedStore for Store
   Grading: Grading for Grade
   alias_and_payload: fn(Result<Int, NotFound>) -> (Result<Int, NotFound>, Int)
-  alias_each_alternative: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
-  alias_or_pattern: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
-  alias_payload: fn(Result<Int, Never>) -> Int
+  alias_each_alternative: fn(Result<Int, NotFound | 'a>) -> Result<Int, NotFound | 'a>
+  alias_or_pattern: fn(Result<Int, 'a>) -> (Result<Int, 'a>, String)
+  alias_payload: fn(Result<Int, 'a>) -> Int
   both: fn((Bool, Bool)) -> Int
-  classify: fn(Result<Int, NotFound>) -> Result<Int, NotFound>
+  classify: fn(Result<Int, NotFound | 'a>) -> Result<Int, NotFound | 'a>
   find: fn(Int) -> Result<Int, Unavailable>
   forward: fn(Bool) -> Result<Int, NotFound>
   guarded: fn(Int) -> Int
@@ -1150,13 +1154,13 @@ check: verified
   impl Equal#25458: impl Equal#25458 for equal.Equal
   impl Equal#25654: impl Equal#25654 for equal.Equal
   impl Equal#25902: impl Equal#25902 for equal.Equal
-  and 32 more 64d9618d8e35
+  and 32 more b49a3c274536
   and 32 imported 48de596acc5d
-signatures f72db7887c4f
+signatures c461cd461dd2
 format same
 artifact v7 33452 0aacfec0fce2
-contract 5a5318537008
-bindings refused 5b4241308ecb refused
+contract 0424deb0452e
+bindings refused 775e8cdcac66 refused
 > {"call":"alias_each_alternative","args":[{"ok":{"int":"3"}}]}
 < {"err":{"error":{"fields":[{"int":"0"}],"name":"NotFound"}}} Err(NotFound(0))
 > {"call":"alias_each_alternative","args":[{"err":{"error":{"name":"NotFound","fields":[{"int":"0"}]}}}]}
@@ -1304,7 +1308,7 @@ check: verified
   impl Equal#19023: impl Equal#19023 for equal.Equal
   and 25 more b64ef2461897
   and 30 imported c73561c08f97
-signatures 54207a79cf59
+signatures 799a43cfc828
 format same
 artifact v7 20404 a70faa69f922
 contract b9b9d5004e67
@@ -1450,7 +1454,7 @@ check: verified
   impl Display#85424: impl Display#85424 for display.Display
   and 59 more b098784965ff
   and 182 imported 29343b9b1fce
-signatures afddfafdb46e
+signatures aa74f447c912
 format same
 artifact v7 117757 fb2809c967b2
 contract 5c8e20461fcc
@@ -1607,7 +1611,7 @@ check: verified
   test_mixed: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>)
   test_propagation: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int, Negative>, Result<Int, Negative>)
   and 22 imported 38a1f0913388
-signatures fe4adac503d8
+signatures 7d68c0051d75
 format same
 artifact v7 5371 e5f47a78191f
 contract 6dd71ccb540e
@@ -1879,7 +1883,7 @@ check: verified
   test_renamed: fn() -> (Int, Int?)
   test_same_names: fn() -> (Int?, Result<Int, Missing>, Int, Int)
   and 72 imported 69cfc6ad9832
-signatures 625950353dc9
+signatures 488301474230
 format same
 artifact v7 7851 91f29a929328
 contract af27d49c6695
@@ -2140,7 +2144,7 @@ check: verified
   impl Display#78607: impl Display#78607 for display.Display
   and 66 more b164729bf14c
   and 210 imported 0f95219c6b1b
-signatures 82781b20ef80
+signatures f8088adce04d
 format same
 artifact v7 89097 bde6fec0f4c9
 contract 74a653211698
@@ -2204,7 +2208,7 @@ check: verified
   impl Display#16029: impl Display#16029 for display.Display
   and 128 more 524daf0fc856
   and 147 imported c3a1f5a23d0b
-signatures 3d655e3ac29e
+signatures 3e480fb02326
 format same
 artifact v7 147019 16b4f5f355f4
 contract 3f053019a21c
@@ -2326,7 +2330,7 @@ check: verified
   impl Equal#67483#property_0.structSearch: impl Equal#67483#property_0.structSearch for equal.Equal
   and 36 more 4d72a05a3a75
   and 147 imported b1ba7c77b695
-signatures 2ee94d388c51
+signatures 44db4b5dc3cd
 format same
 artifact v7 81027 2622556d2396
 contract aeed02fb3f7d
@@ -2502,7 +2506,7 @@ check: verified
   impl Equal#26336: impl Equal#26336 for equal.Equal
   and 49 more ef84d31d18ea
   and 39 imported 77df00b29530
-signatures f2832decbb09
+signatures 5c998fdcf481
 format same
 artifact v7 44938 b69fb052ba13
 contract 80aca175e99b
@@ -2878,7 +2882,7 @@ check: verified
   impl Equal#64214: impl Equal#64214 for equal.Equal
   and 46 more 5a9b774099ee
   and 127 imported ca4708940e2a
-signatures e1f5e8282743
+signatures e1cd085a6166
 format same
 artifact v7 56398 cf6f74bc3764
 contract 4b74b44c6b57
@@ -3149,7 +3153,7 @@ check: verified
   test_values: fn() -> (List<Int>, List<Int>, List<Int>)
   total: fn(List<Int>) -> Result<Int, Negative>
   and 21 imported 317b0d135f7a
-signatures c55b08cbbb0e
+signatures 6ff5252848cb
 format same
 artifact v7 9271 450d1f687222
 contract 6a849e4b4804
@@ -3226,7 +3230,7 @@ check: verified
   test_waits: fn() -> (List<Int?>, List<Int?>)
   waits: fn(fn(Int) -> Int?) -> List<Int?>
   and 20 imported f49a56bdffc8
-signatures ad7088eccc11
+signatures 5dadbe504266
 format same
 artifact v7 8636 ce0ec0783f59
 contract dadd2ba009ec
@@ -3377,7 +3381,7 @@ check: verified
   impl Equal#25931: impl Equal#25931 for equal.Equal
   and 22 more d9ba7d270d5d
   and 30 imported c73561c08f97
-signatures e354d4820bf2
+signatures 84a1e55eddcd
 format same
 artifact v7 54066 9be6ef1cd67a
 contract 8ee4de1c0581
@@ -3449,7 +3453,7 @@ check: verified
   test_only_what_was_done: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
   test_undo_fails: fn() -> (Result<Int, Declined | SoldOut>, List<String>)
   trip: fn() -> Result<Int, Declined | SoldOut>
-signatures 1d770b9ff5d6
+signatures 05edfb7f8a84
 format same
 artifact v7 3604 e79ce906aea3
 contract b8ed0a9567fa

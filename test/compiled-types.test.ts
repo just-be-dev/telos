@@ -43,6 +43,10 @@ fn first(points: List<Point>) -> Point? {
     }
 }
 
+fn passed<E>(r: Result<Int, E>) -> Result<Int, E> {
+    r
+}
+
 fn pair(a: Bool) {
     (a, "b")
 }
@@ -63,7 +67,7 @@ fn pause(id: Int, by: String) -> Bool requires Store {
 `;
 
 const HOST = `import program, {
-  RecordValue, TelosFailure, UNIT, Variant, find, first, pair, sum,
+  RecordValue, TelosFailure, UNIT, Variant, find, first, pair, passed, sum,
   type Entries, type Phase, type Store, type Tree,
 } from "./app.telos.js";
 import * as app from "./app.telos.js";
@@ -84,6 +88,8 @@ if (none.tag === "Err") {
   const [id] = gone.fields;
   seen.push(gone.tag, id + 1n);
 }
+const gone = passed(new Variant("Result", "Err", [new Variant("error", "Gone", [7n])]));
+if (gone.tag === "Err") seen.push(gone.fields[0].tag);
 const got = first([new RecordValue({ x: 5, y: 6 })]);
 if (got.tag === "Some") seen.push(got.fields[0].fields.y);
 const [yes, text] = pair(true).items;
@@ -190,7 +196,22 @@ it("types a host, which does what they say", async () => {
   expect(checked.status).toBe(0);
 
   const { seen } = await import(/* @vite-ignore */ pathToFileURL(file("host.ts")).href);
-  expect(seen).toEqual([5n, 2, 2, "Gone", 1n, 6, 1, "me4", true, 0n, "not paused", "host", 6]);
+  expect(seen).toEqual([
+    5n,
+    2,
+    2,
+    "Gone",
+    1n,
+    "Gone",
+    6,
+    1,
+    "me4",
+    true,
+    0n,
+    "not paused",
+    "host",
+    7,
+  ]);
 
   // The module for JavaScript hosts writes the same.
   const compiler = TelosWasm.instantiateSync(COMPILER);

@@ -21,10 +21,9 @@ pub enum TypeTerm {
     Tuple(Vec<TypeTerm>)
     List(Box<TypeTerm>)
     Option(Box<TypeTerm>)
-    /// The payload and the error names, sorted.
-    Result(Box<TypeTerm>, Vec<str>)
+    Result(Box<TypeTerm>, ErrorSet)
     /// A reified error value of one of these errors.
-    Error(Vec<str>)
+    Error(ErrorSet)
     /// Fields sorted by name, and the remainder `..r` of an open record.
     Record { fields: Vec<TermField>, rest: Option<Box<TypeTerm>> }
     /// A declared tagged union applied to arguments.
@@ -40,6 +39,14 @@ pub enum TypeTerm {
     Internal { kind: str, text: str }
     /// Not established by the checker.
     Unknown
+}
+
+@derive(Eq)
+pub struct ErrorSet {
+    /// Sorted.
+    pub names: Vec<str>
+    /// Callers choose what else is in it: a variable stands for that in the type's text.
+    pub open: bool
 }
 
 @derive(Eq)

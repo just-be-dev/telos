@@ -61,3 +61,18 @@ pub fn guarded() -> Int requires { Log, Ask } {
         }
     })
 }
+
+// The bindings have no type for it: no entry names it.
+error Hidden(why: String)
+
+pub fn settled(r) {
+    match r {
+        Ok(n) => n + 0
+        Err(TooBig(_, got)) => got
+        Err(_) => 0
+    }
+}
+
+pub fn passed<E>(r: Result<Int, E>) -> Result<Int, E> {
+    r
+}

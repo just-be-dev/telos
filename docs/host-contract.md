@@ -108,8 +108,8 @@ A type is an object with a `kind`:
 | `tuple`                                                    | `items`                           | `(A, B)`                                                                |
 | `list`                                                     | `item`                            | `List<T>`                                                               |
 | `option`                                                   | `item`                            | `T?`                                                                    |
-| `result`                                                   | `ok`, `errors` (keys of `errors`) | `Result<T, E1 \| E2>`                                                   |
-| `error`                                                    | `errors`                          | a reified error value                                                   |
+| `result`                                                   | `ok`, `errors` (keys of `errors`) | `Result<T, E1 \| E2>`, `open` or not (below)                            |
+| `error`                                                    | `errors`                          | a reified error value, `open` or not (below)                            |
 | `record`                                                   | `fields` (sorted by name), `rest` | `{ a: Int, ..r }`; `rest` is `null` when closed                         |
 | `named`                                                    | `ref` (key of `types`), `args`    | a tagged union applied to arguments                                     |
 | `var`                                                      | `name`                            | a type variable                                                         |
@@ -127,6 +127,13 @@ Type variables: a declaration's written parameters keep their names (`K`, `V`); 
 inferred variable is `'a`, `'b`, ... in order of appearance, named consistently
 across one entry's `params`, `result` and `instances` and matching its `type`
 string.
+
+Open error sets: `"open": true` beside `errors` says that callers choose what else is in
+the set, as for the argument of `fn next(r) { r! + 1 }` or a type parameter `E` in
+`Result<Int, E>`. A host can pass any error of the program there, and has
+to expect any in a result. `errors` then holds the ones that the type names. A closed set
+has no `open`, so `"errors": []` alone is `Never`. The variable of an open set is in
+the entry's `type` string (`Result<Int, 'a>`) and not in its `type_params`.
 
 ### Entry
 
