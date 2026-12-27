@@ -317,7 +317,7 @@ effect Users = Name(id: Int) -> String
 fn both() -> (String, String) requires Users {
     {
         (Users.Name(1), Users.Name(1))
-    } given { Cached<Users>(60), Memory }
+    } given { Cached<Users>("users", 60), Memory }
 }
 ```
 
@@ -325,9 +325,9 @@ fn both() -> (String, String) requires Users {
 
 | Name | Type | Notes |
 | --- | --- | --- |
-| `Cached<F>(seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
+| `Cached<F>(name, seconds)` | an implementation of `F` that requires `{ Cache, F }` | asks the outer `F` only for what isn't kept |
 | `Memory` | an implementation of `Cache` | keeps everything until the handled code ends, and ignores `seconds` |
-| `Cache.Lookup(operation, arguments)` | `fn(String, Json) -> Json?` | `None` when nothing is kept, or it is too old |
+| `Cache.Lookup(operation, arguments)` | `fn(String, Json) -> Json?` | `operation` is `users.Name`, with the name that `Cached` got. `None` when nothing is kept, or it is too old |
 | `Cache.Store(operation, arguments, answer, seconds)` | `fn(String, Json, Json, Int) -> ()` | |
 
 - **Use it for questions.** Every operation of `F` is kept, so an effect that also has `Delete` or `Charge` needs those in an effect of
@@ -335,9 +335,10 @@ fn both() -> (String, String) requires Users {
 - **An `Err` isn't kept.** The next request asks again. `None` is kept like any other answer.
 - **A kept answer that no longer decodes** counts as missing, for example after the answer type changed.
 - **A host decides what is too old.** It answers `Lookup` with `None` once the `seconds` are up. When one store serves
-  several effects or users, it should keep them apart itself: a request doesn't name its effect.
-- **Two effects with an operation of the same name** need a `Memory` each, or one gets the other's answers. Write
-  `{ .. } given { Cached<Prices>(60), Memory }`, and around that `given { Cached<Stock>(60), Memory }`.
+  several users, it should keep them apart itself: a request doesn't name its user.
+- **Effects that share a store** need a name each, as in `given { Cached<Prices>("prices", 60), Cached<Stock>("stock", 60), Memory }`.
+  With the same name they get each other's answers.
+- **When the store outlives the run**, keep the name the same from run to run. After another name every question is asked again.
 - **Tasks.** Two tasks that ask at the same time both do the work. `Memory` has state, so tasks share it with
   `actor(Memory, fn { .. })` in place of `given Memory`.
 

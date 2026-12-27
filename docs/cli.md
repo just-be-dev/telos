@@ -188,10 +188,12 @@ $ telos doc cache.Cached
 import std/cache {Cached}
 
 // Answers each request to F with the kept answer. Without one it asks the outer implementation
-// of F and keeps what it says for `seconds`. An `Err` is passed on and not kept.
-impl Cached<F>(seconds: Int) for F requires { Cache, F }
+// of F and keeps what it says for `seconds`. An `Err` is passed on and not kept. Effects that share
+// a store need a `name` each.
+impl Cached<F>(name: String, seconds: Int) for F requires { Cache, F }
 
-// What keeps the answers, by the name and the arguments of the request. `seconds` is how long one may be used.
+// What keeps the answers, by the operation and the arguments of the request. `operation` starts with the name that
+// `Cached` was given, as in `prices.Of`. `seconds` is how long an answer may be used.
 effect Cache =
     | Lookup(operation: String, arguments: Json) -> Json?
     | Store(operation: String, arguments: Json, answer: Json, seconds: Int) -> ()
