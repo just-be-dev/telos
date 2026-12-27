@@ -58,16 +58,20 @@ pub struct Function {
 }
 
 /// The types of a function's arguments, in order: what isn't a row.
-pub fn Function.arguments(f: Function) -> Vec<Kind> {
+pub fn Function.arguments(f: Function) -> Vec<Kind> { arguments_in(f.params) }
+
+fn arguments_in(params: Vec<Param>) -> Vec<Kind> {
     let out: Vec<Kind> = []
-    for p in f.params { if p.takes is .Argument(k) { out.push(k) } }
+    for p in params { if p.takes is .Argument(k) { out.push(k) } }
     out
 }
 
 /// The shapes whose rows it takes.
-pub fn Function.takes(f: Function) -> Vec<str> {
+pub fn Function.takes(f: Function) -> Vec<str> { shapes_in(f.params) }
+
+fn shapes_in(params: Vec<Param>) -> Vec<str> {
     let out: Vec<str> = []
-    for p in f.params { match p.takes { .Row(shape) | .Records { shape, .. } => out.push(shape.clone()), .Argument(_) => {} } }
+    for p in params { match p.takes { .Row(shape) | .Records { shape, .. } => out.push(shape.clone()), .Argument(_) => {} } }
     out
 }
 
@@ -81,6 +85,8 @@ pub struct Script {
     pub functions: Vec<Function>
     /// The other functions of the script's own file, each with why it can't run on rows.
     pub others: Vec<Other>
+    /// Those of `others` that `Script.read` can call for one row.
+    pub readers: Vec<Reader> = []
     /// What its functions can ask for, by the place of its number in a `Request`.
     pub operations: Vec<Operation>
     machine: rt.Machine
@@ -131,6 +137,7 @@ fn made(move program: bound.Program) -> Script {
     let operations = operations_of(linked.program)
     let functions: Vec<Function> = []
     let others: Vec<Other> = []
+    let readers: Vec<Reader> = []
     for i in 0..linked.program.decls.len() {
         let .Fn(f) = linked.program.decls[i] else { continue }
         if !embed.is_entry(f) { continue }
@@ -139,10 +146,13 @@ fn made(move program: bound.Program) -> Script {
         let ran = try function_of(p, linked.program, shapes, operations, f, public)
         match move ran {
             .Ok(x) => functions.push(move x)
-            .Err(No { why }) => others.push(Other { name: f.name.name.clone(), public, why: why.clone() })
+            .Err(No { why }) => {
+                if reader_of(p, shapes, f, public) is .Some(x) { readers.push(move x) }
+                others.push(Other { name: f.name.name.clone(), public, why: why.clone() })
+            }
         }
     }
-    Script { shapes: move shapes, functions: move functions, others: move others, operations: move operations, machine: move machine, linked: move linked, layouts: move layouts }
+    Script { shapes: move shapes, functions: move functions, others: move others, readers: move readers, operations: move operations, machine: move machine, linked: move linked, layouts: move layouts }
 }
 
 pub fn Script.function(s: Script, name: str) -> Option<u64> { s.functions.find_index({ f => f.name == name }) }
@@ -155,11 +165,8 @@ pub fn Script.use_native(mut s: Script) { rt.use_native(mut s.machine) }
 pub struct No { why: str }
 fn no(why: str) -> No { No { why: why.clone() } }
 
-/// `f` as rows see it: from `written`, which has the names of its types.
-fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, operations: Vec<Operation>, f: ast.FnDecl, public: bool) -> Function fails { No } {
-    if !f.type_params.is_empty() { fail no("it has type parameters") }
-    let asks = p.requirements_of(f.name.name)
-    for e in asks { if !operations.any({ o => o.effect == e }) { fail no("it needs ${e}${unanswerable(written, e)}") } }
+/// What `f` takes, if each is a row's or an argument.
+fn params_of(shapes: Vec<Shape>, f: ast.FnDecl) -> Vec<Param> fails { No } {
     let params: Vec<Param> = []
     let seen: Vec<str> = []
     for q in f.params {
@@ -179,6 +186,15 @@ fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, o
         seen.push(name.clone())
         params.push(Param { name: q.name.name.clone(), takes: .Row(move name) })
     }
+    params
+}
+
+/// `f` as rows see it: from `written`, which has the names of its types.
+fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, operations: Vec<Operation>, f: ast.FnDecl, public: bool) -> Function fails { No } {
+    if !f.type_params.is_empty() { fail no("it has type parameters") }
+    let asks = p.requirements_of(f.name.name)
+    for e in asks { if !operations.any({ o => o.effect == e }) { fail no("it needs ${e}${unanswerable(written, e)}") } }
+    let params = params_of(shapes, f)?
     let .Some(ret) = f.ret else { fail no("its result type isn't written") }
     let gives: Vec<str> = []
     if gives_nothing(ret) {} else if ret.kind is .Tuple(ts) { for t in ts { gives.push(shape_named(shapes, t) catch { No { why } => fail no("its result has $why") }) } } else { gives.push(shape_named(shapes, ret) catch { No { why } => fail no("its result is $why") }) }

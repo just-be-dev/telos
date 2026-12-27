@@ -1,0 +1,219 @@
+/// What a table holds after the script changes, any number of times, compared with rows that a model keeps for itself.
+namespace columns
+
+const HEALTH: str = "type Position = { x: Float }
+type Health = { hp: Float, poison: Float }
+fn new_health() -> Health { { hp: 100.0, poison: 1.0 } }
+pub fn stay(p: Position, h: Health) -> Health { h }
+"
+
+fn rows(s: Script) -> Table {
+    let t = counted(s, ["Position", "Health"], 3)
+    t.push_from(t.clone(), 0)
+    t.drop_row(0)
+    t
+}
+
+fn told(mut t: Table, mut was: Script, mut now: Script) -> Vec<str> needs { rt.Code } { [c.message() for c in t.adopt(mut was, mut now)] }
+
+fn held(t: Table, shape: str, field: str) -> Vec<Value> { if t.find(shape, field) is .Some(i) { [t.columns[i].get(row) for row in 0..t.len] } else { [] } }
+
+test "a field goes, and comes back with its values" {
+    let old = script(HEALTH)
+    let new = script(HEALTH.replace(", poison: Float", "").replace(", poison: 1.0", ""))
+    let t = rows(old)
+    provide { rt.Code.None } {
+        let before = t.clone()
+        assert told(mut t, mut old, mut new) == ["Health.poison is gone, and its values are kept in case it comes back"]
+        assert t.shapes() == ["Position", "Health"] && held(t, "Health", "poison").is_empty() && t.len == 3
+        // Rows move meanwhile. A new one gets what the old script says, and one from a table where it waits, too, brings its value.
+        t.push_from(new.table(["Position", "Health"]).with_row(), 0)
+        t.push_from(t.clone(), 0)
+        t.drop_row(1)
+        assert told(mut t, mut new, mut old) == ["Health.poison is back, with the values that it had"]
+        let p = held(before, "Health", "poison")
+        assert held(t, "Health", "poison") == [p[0], p[0], p[2], .Float(1.0)]
+    }
+}
+
+/// With a row of zeros.
+fn Table.with_row(t: Table) -> Table {
+    let out = t.clone()
+    for c in mut out.columns { c.push(match c.kind { .Float => .Float(0.0), .Int => .Int(0), .Bool => .Bool(false) }) }
+    out.len += 1
+    out
+}
+
+test "a new field starts with what the script says" {
+    let old = script(HEALTH)
+    let text = HEALTH.replace("poison: Float", "poison: Float, armor: Float, seen: Bool, at: { n: Int }").replace("poison: 1.0", "poison: 1.0, armor: 0.25, seen: true, at: { n: 3 }")
+    let new = script(text)
+    let t = rows(old)
+    provide { rt.Code.None } {
+        let u = t.clone()
+        assert t.adopt(mut old, mut new)[0] == Change.New { shape: "Health", field: "armor", start: .Float(0.25), from: "new_health" }
+        assert held(t, "Health", "seen") == [Value.Bool(true); 3][..].to_vec() && held(t, "Health", "at.n") == [Value.Int(3); 3][..].to_vec()
+        let silent = script(text.replace("fn new_health()", "fn new_health(x: Float)"))
+        let said = told(mut u, mut old, mut silent)
+        assert said[0] == "Health.armor is new: 0.0 everywhere, as no function without parameters gives a Health" && held(u, "Health", "at.n") == [Value.Int(0); 3][..].to_vec()
+        let broken = script(text.replace("armor: 0.25", "armor: 1.0 / 0.0"))
+        let u = rows(old)
+        let said = told(mut u, mut old, mut broken)
+        assert said[0].starts_with("new_health can't say what Health.armor starts with: game.telos:3:") && said[1] == "Health.armor is new: 0.0 everywhere, as no function without parameters gives a Health"
+    }
+}
+
+test "a shape goes and comes back" {
+    let old = script(HEALTH)
+    let new = script("type Position = { x: Float }\npub fn stay(p: Position) -> Position { p }")
+    let t = rows(old)
+    provide { rt.Code.None } {
+        let before = held(t, "Health", "hp")
+        assert told(mut t, mut old, mut new) == ["Health is gone, and its values are kept in case it comes back"] && t.shapes() == ["Position"]
+        // Nothing more to say of it.
+        let again = script("type Position = { x: Float }")
+        assert told(mut t, mut new, mut again).is_empty()
+        assert told(mut t, mut again, mut old) == ["Health.hp is back, with the values that it had", "Health.poison is back, with the values that it had"]
+        assert held(t, "Health", "hp") == before
+    }
+}
+
+test "a field of another type" {
+    let text = "type S = { n: Int }\nfn new_s() -> S { { n: 4 } }"
+    let ints = script(text)
+    let floats = script(text.replace("Int", "Float").replace("4", "0.5"))
+    let bools = script(text.replace("Int", "Bool").replace("4", "true"))
+    let t = counted(ints, ["S"], 3)
+    provide { rt.Code.None } {
+        // Numbers stay numbers, and an undo has the integers.
+        assert told(mut t, mut ints, mut floats).is_empty() && held(t, "S", "n") == [Value.Float(0.0), .Float(1.0), .Float(2.0)]
+        t.columns[0].set(1, .Float(1.5))
+        // A truth value is stored like a Float, and isn't one.
+        assert told(mut t, mut floats, mut bools) == ["S.n was Float and is Bool now, so it starts over: true everywhere, from new_s. Its values are kept in case it's Float again"]
+        t.drop_row(0)
+        assert told(mut t, mut bools, mut ints) == ["S.n is back, with the values that it had"] && held(t, "S", "n") == [Value.Int(2), .Int(1)]
+        assert told(mut t, mut ints, mut floats).len() == 1 && held(t, "S", "n") == [Value.Float(2.0), .Float(1.5)]
+        assert t.shelf.len() == 2
+        // One that waits as an Int does for a Float as well.
+        let none = script("type S = { m: Int }")
+        let u = counted(ints, ["S"], 2)
+        let _ = u.adopt(mut ints, mut none)
+        assert told(mut u, mut none, mut floats) == ["S.n is back, with the values that it had", "S.m is gone, and its values are kept in case it comes back"] && held(u, "S", "n") == [Value.Float(0.0), .Float(1.0)]
+    }
+}
+
+test "a system runs on what was adopted" {
+    let old = script("type A = { n: Int, m: Int }\npub fn f(a: A) -> A { { ..a, n: a.n + 1 } }")
+    let new = script("type A = { n: Float }\npub fn f(a: A) -> A { { n: a.n + 0.5 } }")
+    let t = counted(old, ["A"], 600)
+    provide { rt.Code.None } {
+        old.run(0, mut t, [])?
+        let _ = t.adopt(mut old, mut new)
+        new.run(0, mut t, [])?
+        assert held(t, "A", "n")[599] == Value.Float(600.5)
+        let _ = t.adopt(mut new, mut old)
+        old.run(0, mut t, [])?
+        assert held(t, "A", "n")[599] == Value.Int(601) && held(t, "A", "m")[599] == .Int(600)
+    }
+}
+
+// --- drawn versions ---------------------------------------------------------------------------------------
+
+/// What the model knows of a field of one kind: a value for each row, and what a new row gets while it waits.
+struct Kept { shape: str, field: str, kind: Kind, values: Vec<Value>, start: Value, used: bool }
+
+struct Version { text: str, fields: Vec<(str, str, Value)> }
+
+/// Shapes with some of four fields, and functions that may say what they start with.
+fn version(mut r: std.rand.Rng) -> Version {
+    let v = Version { text: "", fields: [] }
+    for shape in ["A", "B"] {
+        if r.below(6) == 0 { continue }
+        let says = r.below(4) > 0
+        let types: Vec<str> = []
+        let values: Vec<str> = []
+        for field in ["w", "x", "y", "z"] {
+            if r.below(3) == 0 && !(field == "z" && types.is_empty()) { continue }
+            let start: Value = match r.below(3) { 0 => .Float(r.range_i64(-9, 9).to_f64() / 2.0), 1 => .Int(r.range_i64(-9, 9)), _ => .Bool(r.below(2) == 0) }
+            types.push("$field: ${start.kind().name()}")
+            values.push("$field: ${start.show()}")
+            v.fields.push((shape.clone(), field.clone(), if says { start } else { zero(start.kind()) }))
+        }
+        v.text.push("type $shape = { ${std.text.join(types, ", ")} }\nfn new_$shape(${if says { "" } else { "n: Int" }}) -> $shape { { ${std.text.join(values, ", ")} } }\n")
+    }
+    v
+}
+
+fn zero(k: Kind) -> Value { match k { .Float => .Float(0.0), .Int => .Int(0), .Bool => .Bool(false) } }
+
+fn known(model: Vec<Kept>, shape: str, field: str, kind: Kind) -> Option<u64> { model.find_index({ k => k.shape == shape && k.field == field && k.kind == kind }) }
+
+/// What the page says that a change of the script does to a table that began with these shapes.
+fn follow(mut model: Vec<Kept>, now: Version, shapes: Vec<str>, len: u64) {
+    for k in mut model { k.used = false }
+    for f in now.fields {
+        if !shapes.contains(f.0) { continue }
+        let kind = f.2.kind()
+        let i = known(model, f.0, f.1, kind) ?? {
+            let values: Vec<Value> = Vec.filled(len, f.2)
+            if kind is .Float && known(model, f.0, f.1, .Int) is .Some(j) { values = [if v is .Int(n) { Value.Float(n.to_f64()) } else { v } for v in model[j].values] }
+            model.push(Kept { shape: f.0.clone(), field: f.1.clone(), kind, values: move values, start: f.2, used: true })
+            model.len() - 1
+        }
+        model[i].used = true
+        // The last version that had it says what new rows get while it waits.
+        model[i].start = f.2
+    }
+}
+
+test "drawn versions" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let backs: u64 = 0
+    for _ in 0..12 {
+        let v = version(mut r)
+        while v.fields.is_empty() { v = version(mut r) }
+        let s = script(v.text)
+        let t = s.table(["A", "B"])
+        let model: Vec<Kept> = []
+        let shapes = t.shapes()
+        follow(mut model, v, shapes, 0)
+        for _ in 0..12 {
+            for _ in 0..r.below(8) {
+                if t.len > 0 && r.below(3) == 0 {
+                    let row = r.below(t.len)
+                    t.drop_row(row)
+                    for k in mut model {
+                        k.values[row] = k.values[k.values.len() - 1]
+                        k.values.truncate(k.values.len() - 1)
+                    }
+                    continue
+                }
+                let one = s.table(["A", "B"])
+                for c in mut one.columns { c.push(match c.kind { .Float => .Float(r.range_f64(-5.0, 5.0)), .Int => .Int(r.range_i64(-99, 99)), .Bool => .Bool(r.below(2) == 0) }) }
+                one.len = 1
+                if r.below(2) == 0 { t.push_from(one, 0) } else { t.append(one) }
+                for k in mut model { k.values.push(if one.find(k.shape, k.field) is .Some(c) && one.columns[c].kind == k.kind { one.columns[c].get(0) } else { k.start }) }
+            }
+            let next = version(mut r)
+            let now = script(next.text)
+            for c in (provide { rt.Code.None } { t.adopt(mut s, mut now) }) { if c is .Back { .. } { backs += 1 } }
+            follow(mut model, next, shapes, t.len)
+            s = move now
+            let used: u64 = 0
+            for k in model {
+                let columns: Vec<Value> = if k.used {
+                    used += 1
+                    held(t, k.shape, k.field)
+                } else { let i = waiting(t.shelf, k.shape, k.field, k.kind) ?? t.shelf.len()
+                    if i == t.shelf.len() { [] } else { [t.shelf[i].column.get(row) for row in 0..t.shelf[i].column.len()] } }
+                if columns != k.values {
+                    dbg("${k.shape}.${k.field} ${k.kind.name()} in\n${next.text}has ${std.text.join([x.show() for x in columns], " ")}\nnot ${std.text.join([x.show() for x in k.values], " ")}")
+                    assert false
+                }
+            }
+            assert used == t.columns.len() && t.shelf.len() == model.len() - used
+            assert t.columns.all({ c => c.len() == t.len })
+        }
+    }
+    assert backs > 50
+}

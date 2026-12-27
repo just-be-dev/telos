@@ -14,7 +14,13 @@ pub struct Column {
     next_ints: Vec<i64> = []
 }
 
-pub struct Table { pub len: u64 = 0, pub columns: Vec<Column> = [] }
+/// A host that adds or drops rows goes through the functions here, which also do so for the columns that wait (adopt.blood).
+pub struct Table {
+    pub len: u64 = 0
+    pub columns: Vec<Column> = []
+    /// Of the fields that the script once had. One of each kind for a field at most, and none that is in `columns`.
+    shelf: Vec<Shelved> = []
+}
 
 /// `len` rows of `value`.
 pub fn Column.filled(shape: str, field: str, value: Value, len: u64) -> Column {
@@ -41,6 +47,8 @@ pub fn Column.set(mut c: Column, row: u64, v: Value) {
 
 /// Add a value. The host keeps the columns of a table equally long, and its `len` with them.
 pub fn Column.push(mut c: Column, v: Value) { match v { .Float(x) => c.floats.push(x), .Int(n) => c.ints.push(n), .Bool(b) => c.floats.push(if b { 1.0 } else { 0.0 }) } }
+
+fn Column.len(c: Column) -> u64 { if c.kind is .Int { c.ints.len() } else { c.floats.len() } }
 
 /// Take the value of `row` out. The last one takes its place.
 pub fn Column.drop_row(mut c: Column, row: u64) {
@@ -75,6 +83,7 @@ pub fn Table.has(t: Table, shape: str) -> bool { t.columns.any({ c => c.shape ==
 /// Add the row `row` of `from`, which has these columns too, in any order.
 pub fn Table.push_from(mut t: Table, from: Table, row: u64) {
     for c in mut t.columns { if from.find(c.shape, c.field) is .Some(i) { c.push(from.columns[i].get(row)) } }
+    for s in mut t.shelf { s.column.push(s.value(from, row)) }
     t.len += 1
 }
 
@@ -85,11 +94,13 @@ pub fn Table.append(mut t: Table, from: Table) {
         if i == from.columns.len() { continue }
         if c.kind is .Int { for n in from.columns[i].ints { c.ints.push(n) } } else { for x in from.columns[i].floats { c.floats.push(x) } }
     }
+    for s in mut t.shelf { for row in 0..from.len { s.column.push(s.value(from, row)) } }
     t.len += from.len
 }
 
 /// Take a row out. The last one takes its place.
 pub fn Table.drop_row(mut t: Table, row: u64) {
     for c in mut t.columns { c.drop_row(row) }
+    for s in mut t.shelf { if row < s.column.len() { s.column.drop_row(row) } }
     t.len -= 1
 }

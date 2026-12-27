@@ -1,0 +1,64 @@
+/// Calling a function for one row, for what it says.
+namespace columns
+
+const SAYING: str = "type Spot = { x: Float, y: Float }
+type Health = { hp: Int, sick: Bool, at: Spot }
+effect Log = Note(s: String) -> ()
+
+pub fn about(h: Health, name: Bool, k: Int) -> String {
+    let hp = 100 / (h.hp - k)
+    h.sick ? \"sick, {hp} at {h.at.y}\" ?? \"well\"
+}
+
+fn both(the: { h: Health, s: Spot }) -> (Spot, List<Int>) {
+    (the.s, [the.h.hp, the.h.hp])
+}
+
+pub fn title(n: Int) -> String { \"day {n}\" }
+pub fn never(h: Health) -> Int { while true { }
+1 }
+pub fn many(h: Health) -> List<Int> { List.filled(h.hp * 100, 0) }
+pub fn turn(h: Health) -> Spot { h.at }
+pub fn loud(h: Health) -> String requires Log { Log.Note(\"a\")
+\"b\" }
+pub fn any<T>(h: Health, x: T) -> T { x }
+pub fn twice(a: Spot, b: Spot) -> Int { 1 }
+"
+
+test "what a script says of a row" {
+    let s = script(SAYING)
+    assert ["${r.name} ${r.public} ${r.gives}" for r in s.readers] == ["about true String", "both false (Spot, List<Int>)", "title true String", "never true Int", "many true List<Int>"]
+    // They don't run on rows.
+    assert s.others.len() == 8 && s.functions.len() == 1
+    let about = s.reader("about") ?? 9
+    assert s.readers[about].takes() == ["Health"] && s.readers[about].arguments() == [Kind.Bool, .Int]
+    let t = counted(s, ["Health", "both.the"], 5)
+    provide { rt.Code.None } {
+        assert s.read(about, t, 1, [.Bool(true), .Int(0)])?.display() == "\"sick, 100 at 4.0\"" && s.read(about, t, 2, [.Bool(true), .Int(0)])?.display() == "\"well\""
+        assert s.read(s.reader("both") ?? 9, t, 2, [])?.display() == "({ x: 10.0, y: 11.0 }, [6, 6])"
+        assert s.read(s.reader("title") ?? 9, Table {}, 0, [.Int(3)])? is .String(x) && x == "day 3"
+    }
+}
+
+test "a row that a script can't say anything of" {
+    let s = script(SAYING)
+    let t = counted(s, ["Health"], 5)
+    provide { rt.Code.None } {
+        let why = failure(mut s, "about", t, 3, [.Bool(true), .Int(3)])
+        assert why.starts_with("about, row 3: game.telos:6:") && why.contains("Division by zero")
+        assert failure(mut s, "about", t, 5, [.Bool(true), .Int(0)]) == "about, row 5: the table has 5 rows"
+        assert failure(mut s, "about", t, 0, [.Int(0)]) == "about, row 0: it takes 2 arguments, not 1"
+        assert failure(mut s, "about", Table { len: 1 }, 0, [.Bool(true), .Int(0)]) == "about, row 0: the table has no column Health.hp"
+        assert failure(mut s, "never", t, 0, []) == "never, row 0: it went on for more than 1000000 steps"
+        s.limit_memory(100000)
+        assert failure(mut s, "many", t, 4, []) == ""
+        // The second is small enough for the run, and too large for the host.
+        for hp in [1000i64, 20] {
+            t.columns[0].set(4, .Int(hp))
+            assert failure(mut s, "many", t, 4, []).contains("Out of memory: the run needs more than its limit of 100000 bytes")
+        }
+        assert failure(mut s, "about", t, 3, [.Bool(true), .Int(0)]) == ""
+    }
+}
+
+fn failure(mut s: Script, name: str, t: Table, row: u64, arguments: [Value]) -> str needs { rt.Code } { match (try s.read(s.reader(name) ?? 9, t, row, arguments)) { .Ok(_) => "", .Err(e) => e.message() } }
