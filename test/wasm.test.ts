@@ -711,7 +711,7 @@ describe("the JS adapter", () => {
         "pub fn log() -> String requires Log { Log.toString(3) }",
       ].join("\n"),
     );
-    const { answerWithFunctions, run, runWith } = TelosWasmEffect;
+    const { run } = TelosWasmEffect;
     const ask = {
       n: 41n,
       Get() {
@@ -725,17 +725,12 @@ describe("the JS adapter", () => {
       },
     };
     assert.strictEqual(await program.run("get", [], { Ask: ask }), 42n);
-    const asked = Effect.all([
-      run(program, "get", [], { Ask: effects }),
-      runWith(program, "get", [], ["Ask"], answerWithFunctions({ Ask: ask })),
-    ]);
-    assert.deepStrictEqual(await Effect.runPromise(asked), [42n, 42n]);
+    const asked = run(program, "get", [], { Ask: effects });
+    assert.strictEqual(await Effect.runPromise(asked), 42n);
 
     const missing = /Host provides Log but has no function for Log.toString/;
     await expect(program.run("log", [], { Log: {} })).rejects.toThrow(missing);
     await expect(Effect.runPromise(run(program, "log", [], { Log: {} }))).rejects.toThrow(missing);
-    const none = runWith(program, "log", [], ["Log"], answerWithFunctions({ Log: {} }));
-    await expect(Effect.runPromise(none)).rejects.toThrow(missing);
     assert.strictEqual(
       await program.run("log", [], { Log: { toString: (n: unknown) => `n = ${String(n)}` } }),
       "n = 3",
@@ -897,7 +892,7 @@ describe("the Effect API", () => {
     }).pipe(provide),
   );
 
-  it.effect("runWith and answerWithFunctions drive plain JS handlers", () =>
+  it.effect("runWith answers with what a plain JS promise gives", () =>
     Effect.gen(function* () {
       const answer = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -907,7 +902,7 @@ describe("the Effect API", () => {
             "ticket_review",
             ["y"],
             { capabilities: ["Approval"] },
-            TelosWasmEffect.answerWithFunctions({ Approval: { Wait: async () => false } }),
+            () => Effect.tryPromise(async () => false),
           );
         }),
       );

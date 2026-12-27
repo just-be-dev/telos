@@ -31,7 +31,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 import {
-  HostFunctionFailed,
   TelosHostError,
   attemptExec,
   attemptLoad,
@@ -67,12 +66,7 @@ import { HostContract } from "./contract.ts";
 import type { TraceOptions, TracedEnd, TracedSpan, Tracer as TelosTracer } from "./trace.ts";
 import { defaultTelosModule } from "./shared.ts";
 
-export {
-  HostFunctionFailed,
-  TelosRuntimeError,
-  TelosSyntaxError,
-  type TelosFailure,
-} from "../failures.ts";
+export { TelosRuntimeError, TelosSyntaxError, type TelosFailure } from "../failures.ts";
 export { TelosHostError };
 export type { HostRequest, Program, Signature, StartOptions, Value };
 export {
@@ -615,24 +609,3 @@ const cleanUp = <E, R>(
     Effect.ensuring(Scope.close(answering.scope, Exit.void)),
     Effect.ensuring(Effect.sync(() => execution.dispose())),
   );
-
-/** Answer requests with plain JS functions (sync or async), as `Program#run` does. */
-export const answerWithFunctions =
-  (
-    handlers: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
-  ): Answer<TelosHostError | HostFunctionFailed, never> =>
-  ({ effect, op, args }) => {
-    const table = handlers[effect];
-    const fn = handlerOf(table, op);
-    if (typeof fn !== "function") {
-      const reason = `Host provides ${effect} but has no function for ${effect}.${op}`;
-      return Effect.fail(new TelosHostError({ message: reason, reason }));
-    }
-    return Effect.tryPromise({
-      try: async (): Promise<unknown> => {
-        const result: unknown = await Reflect.apply(fn, table, args);
-        return result;
-      },
-      catch: (thrown) => new HostFunctionFailed({ thrown }),
-    });
-  };

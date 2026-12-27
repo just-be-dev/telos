@@ -37,12 +37,6 @@ export class TelosHostError extends Schema.TaggedError<
 
 export type TelosFailure = TelosSyntaxError | TelosRuntimeError | TelosHostError;
 
-/** A JS host function passed to `Program#run` threw or rejected; `thrown` is what it threw. */
-export class HostFunctionFailed extends Schema.TaggedError<
-  HostFunctionFailed,
-  { readonly brand: unique symbol }
->()("HostFunctionFailed", { thrown: Schema.Unknown }) {}
-
 export function fromTelosError(error: TelosError): TelosFailure {
   const fields = {
     message: error.message,
