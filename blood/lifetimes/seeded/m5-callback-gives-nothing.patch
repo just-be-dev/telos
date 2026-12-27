@@ -1,11 +1,11 @@
 Found as: unsound: 
 --- a/blood/check/capture.blood
 +++ b/blood/check/capture.blood
-@@ -1927,7 +1927,6 @@
+@@ -2208,7 +2208,6 @@
          given.push(a.argument(k.params[i], v))
-         if a.param_results.lookup(k.params[i]) is .Some(res) { given.push(a.argument(res, a.invoked(v))) }
+         if a.param_results.lookup(k.params[i]) is .Some(res) { given.push(a.argument(res, a.outcome(v))) }
      } } }
--    for g in k.gives { if g.index < vals.len() { if vals[g.index] is .Some(f) { a.feed(f, substitute(mut a.calls, g.val, given), at, who) } } }
+-    for g in k.gives { if g.index < vals.len() { if vals[g.index] is .Some(f) { a.gets(f, g, given, at, who) } } }
      for to in placed(k.forks, given) { a.fork_uses(to, at) }
      // Whoever gets to keep an argument may call it while this lasts.
      for i in 0..std.num.min(k.params.len(), vals.len()) { if vals[i] is .Some(x) {

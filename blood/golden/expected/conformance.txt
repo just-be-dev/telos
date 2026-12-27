@@ -1834,6 +1834,34 @@ check: rejected
   bad: fn() -> Int
 signatures db303835ed5d
 format same
+=== conformance/extensions/cases/concurrency/exit-from-resumed-body.telos
+parse c0f702fea3f7 1907669f794c
+check: rejected
+:28:17: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`
+:39:17: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (through a closure capturing `exit`) (§7.1, §9); open the `boundary` inside the `given`
+:50:47: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (through a closure capturing `exit`) (§7.1, §9); open the `boundary` inside the `given`
+:56:37: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`
+:62:9: error[capture]: `InChild` can have a child task run this, and that task can't leave the function around the `given` with `return` (§7.1, §9); end the block with a value and return outside it
+:67:27: error[capture]: `InChild` can have a child task run this, and that task can't leave the function around the `given` with `?` (§7.1, §9); end the block with a value and return outside it
+:76:13: error[capture]: `InChild` can have a child task run this, and that task can't leave the loop around the `given` with `break` (§7.1, §9); put the loop inside the `given`
+:84:23: error[capture]: `InChild` can have a child task run this, and that task can't fork outside the `given`, into the scope `tasks` (§7.1, §9); open a `Task.scope` inside the `given`
+  Here: Here for Quiz
+  InChild: InChild for Quiz
+  Stops: Stops(fn(Int) -> 'a) for Clock
+  absent: fn(Int?) -> Int?
+  after: fn() -> Int
+  answered: fn(fn() -> 'a) -> 'a
+  broken_off: fn() -> Int
+  by_a_clause: fn() -> Int
+  chosen: fn() -> (Int, Int)
+  direct: fn() -> Int
+  forked: fn() -> Int
+  inside: fn() -> Int
+  installed: fn(Impl<Quiz>, fn() -> 'a) -> 'a
+  passed_on: fn() -> Int
+  returned: fn() -> Int
+signatures 64f23aea8d8a
+format same
 === conformance/extensions/cases/concurrency/handle-escapes-scope.telos
 parse 0637fa7267b9 1876f14358b0
 check: rejected
@@ -1894,10 +1922,11 @@ bindings d073550dc16c b0da5465e2cc beb47001c37e
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/concurrency/resume-across-scopes.telos
-parse 5a025bbcf131 f1b383553cbc
+parse 656e38764d94 43e0688bf9e8
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
+  Aborted: Aborted for Counter
   AfterFailure: AfterFailure for Quiz
   Dropped: Dropped for Quiz
   FromZero: FromZero for Counter
@@ -1909,10 +1938,13 @@ check: verified
   actor_in_scope: fn() -> Int
   asked_beside_a_child: fn() -> Int
   asked_in_actor: fn() -> Int
+  asked_in_release: fn(fn(Int) -> 'a) -> 'a
   asked_in_scope: fn() -> Int
   dropped_actor: fn() -> Int
+  dropped_release: fn() -> Int
   dropped_scope: fn() -> Int
   failed_beside: fn() -> Int
+  failed_beside_release: fn() -> Int
   fork_after: fn() -> Int
   fork_from_child: fn() -> Int
   fork_into_resumed: fn() -> Int
@@ -1923,11 +1955,11 @@ check: verified
   scope_in_child: fn() -> Int
   scope_in_scope: fn() -> Int
   wrong: fn() -> Result<Int, Wrong>
-signatures 3b928378096d
+signatures 393f984eb37d
 format same
-artifact v7 6429 ccbccd5c9a0a
-contract b523605e78d8
-bindings c1f9fe91f1f8 2685d48ef896 0151554f17bb
+artifact v7 7563 bb0d610ced60
+contract 0dda50d05e31
+bindings 932fb04deb0a 8eb717a0fe42 8a23a96d059d
 > {"call":"actor_in_child","args":[]}
 < {"int":"22"} 22
 > {"call":"actor_in_scope","args":[]}
@@ -1980,6 +2012,10 @@ bindings c1f9fe91f1f8 2685d48ef896 0151554f17bb
 < {"int":"200"} 200
 > {"call":"fork_into_resumed","args":[]}
 < {"int":"200"} 200
+> {"call":"dropped_release","args":[]}
+< {"int":"9"} 9
+> {"call":"failed_beside_release","args":[]}
+< {"int":"100"} 100
 > {"call":"held_by_a_clause","args":[]}
 < {"int":"12"} 12
 > {"call":"join_beside_held_failure","args":[]}

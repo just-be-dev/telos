@@ -1509,13 +1509,18 @@ function leave() {
     //#if kind TASK_BASE
     if (f.kind === TASK_BASE) {
       pop();
-      if (t === TR_CANCEL) return endTask(EX_CANCELLED, $U);
+      const task = M.sched.current;
+      if (t === TR_CANCEL && task.cancel !== CN_NONE) return endTask(EX_CANCELLED, $U);
       if (t === TR_DEFECT) {
         // A defect ends its task, then fails the whole run.
-        const task = M.sched.current;
         if (M.trace !== null) traceLeft(task.span);
         task.span = 0;
         failTasks(M.t_id);
+        return endTask(EX_CANCELLED, $U);
+      }
+      if (t === TR_DISCARD || t === TR_SCOPE || t === TR_CANCEL) {
+        // A release in a continuation that this task resumed is over, and led out of that: whoever opened the scope goes on.
+        task.scope.leaves = going();
         return endTask(EX_CANCELLED, $U);
       }
       throw trap(
@@ -3360,6 +3365,7 @@ function takeCancellation(task) {
 /**
  * A scope of tasks that the current one owns. `masked`: an acquire or a release opened it, and as long as that runs,
  * cancelling the owner leaves its children alone. `actor`: its child is an actor's owner, which is left alone too.
+ * `leaves`: a child ended with this control transfer, to somewhere outside the scope.
  */
 function openScope(actor) {
   const owner = currentTask();
@@ -3369,6 +3375,7 @@ function openScope(actor) {
     live: 0,
     closing: null,
     failures: [],
+    leaves: null,
     open: true,
     masked: masks(M.k),
     actor,
@@ -3436,10 +3443,9 @@ function exitCurrent(exit, value) {
       closing = scope.closing;
       scope.closing = null;
     }
-    if (exit === EX_FAILURE) {
-      scope.failures.push(value);
+    if (exit === EX_FAILURE) scope.failures.push(value);
+    if (exit === EX_FAILURE || scope.leaves !== null)
       for (const c of scope.children) requestCancel(c);
-    }
     if (closing !== null) settleWait(closing, { kind: W_SETTLED });
   }
   flush();
@@ -3810,7 +3816,7 @@ function joined(w, site) {
   // Its sibling failed, which cancelled it. The owner of the scope leaves the callback with that failure.
   let failed = null;
   for (let f = findScope(M.k); f !== null; f = findScope(f.b))
-    if (f.scope.failures.length > 0) failed = f.scope;
+    if (f.scope.failures.length > 0 || f.scope.leaves !== null) failed = f.scope;
   if (failed !== null) return transfer(TR_SCOPE, $U, failed);
   // The host gave up on that task, and both belong to an acquire (§9.7): this one can't go on either.
   if (!within(M.k, RELEASE)) {
@@ -3911,6 +3917,14 @@ function closeTasks(scope, next) {
   if (failures === null) {
     push({ kind: TASK_SCOPE, scope, data: false, closing: true, next });
     return parkRegisters(task);
+  }
+  // Only a cancellation or a defect overtakes where a child's transfer leads.
+  if (
+    scope.leaves !== null &&
+    !(next.kind === NX_TRANSFER && (next.a === TR_CANCEL || next.a === TR_DEFECT))
+  ) {
+    M.causes.push(...failures);
+    return proceed(scope.leaves);
   }
   // The first failure of a child is the scope's result; the others are secondary causes.
   const result = next.kind === NX_VALUE && !failed && failures.length > 0;

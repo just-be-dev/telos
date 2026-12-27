@@ -351,6 +351,8 @@ struct Checker {
     opaque: Map<str, core.Span>
     /// The implementations of installations that forked tasks use.
     forked_installs: Set<core.Span>
+    /// The row of the body of each `given` of an implementation, by the place of that (`body_key`).
+    install_bodies: Map<u64, u64>
     /// The installations of a generic effect that forked tasks perform for other type arguments only.
     spared_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
@@ -507,7 +509,7 @@ fn Checker.new() -> Checker {
         canonical_effects: Set.new(), self_users: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), kept_refused: Set.new(), generic: Set.new()
-        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), spared_installs: Set.new(), open_sites: Set.new()
+        members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), install_bodies: Map.new(), spared_installs: Set.new(), open_sites: Set.new()
     }
 }
 

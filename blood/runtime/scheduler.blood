@@ -109,6 +109,8 @@ struct TaskScope {
     closing: u64
     /// The children's errors in exit order.
     failures: Vec<u64>
+    /// A child ended with this control transfer, its kind and `t_id`, to somewhere outside the scope.
+    leaves: Option<(u64, u64)> = .None
     open: bool
     /// An acquire or a release of its owner opened it. As long as that runs, a cancellation of the owner leaves the children alone.
     masked: bool
@@ -503,8 +505,8 @@ fn exit_current(mut m: Machine, exit: u64, value: u64) fails { Trap } {
             closing = m.sched.scopes[scope].closing
             m.sched.scopes[scope].closing = 0
         }
-        if exit == EX_FAILURE {
-            m.sched.scopes[scope].failures.push(value)
+        if exit == EX_FAILURE { m.sched.scopes[scope].failures.push(value) }
+        if exit == EX_FAILURE || m.sched.scopes[scope].leaves.is_some() {
             for i in 0..m.sched.scopes[scope].children.len() { request_cancel(mut m, m.sched.scopes[scope].children[i], false) }
         }
         if closing != 0 { let _ = settle(mut m, closing, wake_of(W_SETTLED)) }

@@ -77,6 +77,10 @@ Each `boundary` handles only its own exit. Invoking an outer exit unwinds throug
 
 Targets are fiber-local. A callback that can transfer to an enclosing target must run on its owning fiber during the target's lifetime. Reject storage beyond that lifetime and transfer to a child fiber. Suspension and later resumption of the same live fiber are valid. A callback may run repeatedly before it exits. Each transfer abandons its own continuation.
 
+A clause may hand its continuation to a child fiber, which then runs the rest of the handled body. A target inside the body goes along. A target outside the installation stays with the parent. When a clause of the installed implementation can hand on its continuation, reject every transfer from the body, or from a clause that serves it, to a target outside the installation. That goes for an `exit`, `return`, `?`, `break` and `continue`, and for a fork into a scope outside. An error is no such transfer: it fails the child.
+
+A child may also finish cleanup that its parent began, when a release makes a request and the clause hands the rest of that release to the child. Run the release once. If a discard, a cancellation or the failure of another child began it, then end the child and its siblings, abandon the clause that forked it, and go on with that in the parent.
+
 ### 7.2 Shared propagation semantics
 
 **Core.** Both postfix operators evaluate the operand once, inspect one outer tag and yield its payload on success. The other branch has type `Never` and performs a typed, non-resumable transfer. Check both the operand and the destination even if the transfer appears unlikely. Neither operator adds a capability to the ambient effect row. Evaluating the operand still contributes its own requirements.

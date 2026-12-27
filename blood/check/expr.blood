@@ -1084,6 +1084,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     let sites = c.sites.len()
     let body = c.expr(w.body)
     // What the body asks for is asked by nobody when the implementation doesn't come to be.
+    if installed.is_some() { c.install_bodies.insert(body_key(at), inner) }
     if q is .Never { c.forget_requests(outer, sites) } else { c.leave_install(outer, inner, effect, written, installed, deps, at) }
     if effect.is_some() { let _ = try c.site_env.withs.pop() }
     c.scope.leave()

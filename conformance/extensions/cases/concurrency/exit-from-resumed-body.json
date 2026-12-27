@@ -1,0 +1,91 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A child that resumes the body of a `given` can't leave through its parent's targets",
+  "source": "exit-from-resumed-body.telos",
+  "tier": "normative",
+  "spec": ["§7.1", "§9", "12a"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 28,
+          "col": 17
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 39,
+          "col": 17
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (through a closure capturing `exit`) (§7.1, §9); open the `boundary` inside the `given`"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 50,
+          "col": 47
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (through a closure capturing `exit`) (§7.1, §9); open the `boundary` inside the `given`"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 56,
+          "col": 37
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 62,
+          "col": 9
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the function around the `given` with `return` (§7.1, §9); end the block with a value and return outside it"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 67,
+          "col": 27
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the function around the `given` with `?` (§7.1, §9); end the block with a value and return outside it"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 76,
+          "col": 13
+        },
+        "message": "`InChild` can have a child task run this, and that task can't leave the loop around the `given` with `break` (§7.1, §9); put the loop inside the `given`"
+      },
+      {
+        "code": "capture",
+        "severity": "error",
+        "loc": {
+          "line": 84,
+          "col": 23
+        },
+        "message": "`InChild` can have a child task run this, and that task can't fork outside the `given`, into the scope `tasks` (§7.1, §9); open a `Task.scope` inside the `given`"
+      }
+    ]
+  },
+  "runs": []
+}

@@ -1,7 +1,8 @@
 // §7, §9: a continuation takes along the task scopes and actors that were open
 // at the request. A clause that resumes inside a scope of its own puts them
 // inside that one, a child that resumes takes them over (§6.4.2), and a clause
-// that drops the continuation ends them.
+// that drops the continuation ends them. So it is with a release that a child
+// finishes: where that leads then goes on in the task whose clause forked it.
 effect Quiz =
     | Next -> Int
 
@@ -76,6 +77,10 @@ impl AfterFailure for Quiz {
 
 impl Dropped for Quiz {
     Next, k => 5
+}
+
+impl Aborted for Counter {
+    Up, _ => 9
 }
 
 fn wrong() -> Result<Int, Wrong> {
@@ -188,6 +193,37 @@ fn named() -> Int requires Quiz {
     })
     match r {
         Ok(n) => n
+        Err(_) => -1
+    }
+}
+
+fn asked_in_release(use) {
+    bracket(fn { 3 }, fn(_) {
+        let _ = Quiz.Next
+        ()
+    }, use)
+}
+
+fn dropped_release() -> Int {
+    { asked_in_release(fn(n) { n + Counter.Up }) given InChild } given Aborted
+}
+
+fn failed_beside_release() -> Int {
+    let r = Task.scope(fn {
+        let (never, _) = Task.Delegate
+        let waits = Task.Fork(fn { never.Join })
+        Task.Fork(fn { wrong()! })
+        let n = {
+            asked_in_release(fn(_) {
+                let _ = waits.Join
+                1
+            })
+        } given InChild
+        n + 1000
+    })
+    match r {
+        Ok(n) => n
+        Err(Wrong) => 100
         Err(_) => -1
     }
 }

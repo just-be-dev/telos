@@ -195,6 +195,10 @@ fn handed() -> Vec<Vec<Do>> {
         out.push([.Given([hold([.Log(0), s.clone()], [.Log(0)], [.Ask(0)])]), .Log(0)])
         out.push([.Given([hold([.Log(0)], [.Log(0), s.clone()], [.Ask(0)])]), .Log(0)])
         out.push([.Given([hold([.Ask(0)], [.Ask(0)], [s.clone(), .Pass(0)])]), .Log(0)])
+        // A release that a child finishes, after a use that ends, or that a failure beside it or a cancellation ends.
+        out.push([.Given([hold([.Log(0)], [.Pass(0), .Log(0)], [s.clone()]), .Log(0)]), .Log(0)])
+        out.push([scoped([[.Ask(0), .Fail(2)], x.clone()], [.Given([hold([.Log(0)], [.Pass(0), .Log(0)], [.Look(1), .Ask(0)]), .Log(0)])]), .Log(0)])
+        out.push([scoped([[.Ask(0), .Fail(2)], x.clone()], [.Given([hold([.Log(0)], [.Pass(0)], [hold([.Log(0)], [.Pass(0)], [.Look(1)])])]), .Ask(0)]), .Log(0)])
         // Before the first scope of the run.
         out.push([.Given([hold([.Pass(0), .Ask(0)], x, [.Ask(0)])]), .Log(0)])
         out.push([.Given([hold([.Pass(0)], x, [.Ask(0)])]), .Log(0)])
@@ -242,7 +246,7 @@ fn Draw.steps(mut d: Draw, mut t: std.Tape, deep: u64, forks: u64, leaves: bool,
                 out.push(if leaves && t.bool() { Do.Leave } else { Do.Fail(t.pick(4)) })
                 return out
             }
-            5 | 6 => out.push(hold(d.steps(mut t, deep - 1, 0, leaves, passes), d.steps(mut t, deep - 1, 0, leaves, false), d.steps(mut t, deep - 1, forks, leaves, passes)))
+            5 | 6 => out.push(hold(d.steps(mut t, deep - 1, 0, leaves, passes), d.steps(mut t, deep - 1, 0, leaves, passes), d.steps(mut t, deep - 1, forks, leaves, passes)))
             7 => out.push(.Serve(d.steps(mut t, deep - 1, 0, false, passes)))
             10 => out.push(.Given(d.steps(mut t, deep - 1, forks, false, true)))
             _ => {
