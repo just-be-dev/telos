@@ -290,6 +290,51 @@ bindings b26d0a915325 ee240f6b8517 4ab5cb49b07c
 < {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== test/fixtures/bind/two-types/two_types.telos
+parse 6e79b39c2576 7e7bcc4c112d
+check: verified
+  either: fn(Result<Int, E>) -> Result<Int, Unset | E>
+  recall: fn('a, 'b) -> ('a, 'b, Result<Int, Unset>)
+  rename: fn(String) -> (String, Int)
+signatures b024f23f6e01
+format same
+artifact v7 2754 ed439e80ed68
+contract b0376f70268b
+bindings refused c5c082381c43 f718b3d3153e
+> {"call":"rename","args":[{"string":"ab"}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"name"}],"effect":"Settings","op":"Read","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"string":"version"},{"int":"2"}],"effect":"Settings","op":"Write","types":["Int"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"name"},{"string":"ab"}],"effect":"Settings","op":"Write","types":["String"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"rename","args":[{"string":"ab"}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"rename","args":[{"string":""}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"name"}],"effect":"Settings","op":"Read","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"string":"version"},{"int":"2"}],"effect":"Settings","op":"Write","types":["Int"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"name"},{"string":""}],"effect":"Settings","op":"Write","types":["String"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"rename","args":[{"string":"a é\n"}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"name"}],"effect":"Settings","op":"Read","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"string":"version"},{"int":"2"}],"effect":"Settings","op":"Write","types":["Int"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"name"},{"string":"a é\n"}],"effect":"Settings","op":"Write","types":["String"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
 === test/fixtures/contract/inventory/ledger.telos
 parse aa7766b2f82b 78d42a6e3651
 check: verified
@@ -317,7 +362,7 @@ check: verified
   twice: fn(fn(Int) -> Int, Int) -> Int
 signatures 0aef154d5f86
 format same
-artifact v7 2642 1a721f48796e
+artifact v7 2652 14d8f2128736
 contract 8388a8ad50ee
 bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"account","args":[{"string":"ab"}]}
@@ -337,7 +382,7 @@ bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["String","Int"]}}
 > {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"cancel":true}
@@ -345,11 +390,11 @@ bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"restock","args":[{"string":""},{"int":"1"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get","types":["String","Int"]}}
 > {"call":"restock","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get","types":["String","Int"]}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
 > {"begin":"restock","args":[{"string":"b"},{"int":"1"}],"grant":["Store","Log"]}
@@ -396,19 +441,19 @@ artifact v7 720 02b4b585f3b4
 contract 88904452edc7
 bindings 7b5a24ba0e58 cb3a4e4153a3 096b36f24981
 > {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write","types":["String"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"audit","args":[{"string":""}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"audit","args":[{"string":"a é\n"}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 === test/fixtures/contract/same-name/main.telos
@@ -425,7 +470,7 @@ bindings 5dcf7fe2055b d9562de99061 18b815463dcd
 > {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Log@audit","op":"Write"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log@audit","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
@@ -435,13 +480,13 @@ bindings 5dcf7fe2055b d9562de99061 18b815463dcd
 > {"call":"both","args":[{"string":""}],"grant":["Log","Log@audit"]}
 < {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":""}],"effect":"Log@audit","op":"Write"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Log@audit","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"both","args":[{"string":"a é\n"}],"grant":["Log","Log@audit"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log@audit","op":"Write"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log@audit","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"local","args":[{"string":"ab"}],"grant":["Log"]}
@@ -1054,21 +1099,21 @@ bindings refused d7f0a4f1647d refused
 > {"call":"partial","args":[]}
 < {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"0"},{"int":"2"}]}]} ((0, 1), (0, 2))
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"resume":{"tuple":[{"string":""},{"string":"a é\n"}]}}
-< {"suspended":{"args":[{"string":""},{"string":"a é\n"}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"string":""},{"string":"a é\n"}],"effect":"Codec","op":"decode","types":["Change"]}}
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Renamed","fields":[{"string":""}]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[{"string":""}],"tag":"Renamed"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[{"string":""}],"tag":"Renamed"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"resume":{"tuple":[{"string":"a é\n"},{"string":"ab"}]}}
-< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"}],"effect":"Codec","op":"decode","types":["Change"]}}
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"resume":{"tuple":[{"string":"ab"},{"string":""}]}}
-< {"suspended":{"args":[{"string":"ab"},{"string":""}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"string":"ab"},{"string":""}],"effect":"Codec","op":"decode","types":["Change"]}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"sample","args":[],"grant":["Counter"]}
@@ -1938,11 +1983,11 @@ artifact v7 12944 210bacda1428
 contract fbc076ae1018
 bindings refused 3c26544ba3eb refused
 > {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send","types":["JobMsg"]}}
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
 > {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send","types":["JobMsg"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"test_a_caller_that_left","args":[]}
@@ -2048,7 +2093,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 47511ab0e7d1
 format same
-artifact v7 34149 0350fca640f6
+artifact v7 34139 858c79adb33d
 contract ab20c0da43d4
 bindings 4459fefb6ccf 589aa8976c93 32c4c9158ca0
 > {"call":"deferred","args":[]}
@@ -3008,35 +3053,35 @@ bindings refused 1d4974c25b6d refused
 > {"call":"answer","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Store"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
 > {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Store"]}}
 > {"resume":{"list":[]}}
 < {"list":[]} []
 > {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Store"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"flip","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 280 characters e78a2ceb5ca9
+< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 299 characters 990afdb59d3e
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
 > {"call":"flip","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 280 characters e78a2ceb5ca9
+< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 299 characters 990afdb59d3e
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"parse","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
 > {"call":"parse","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"parse","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected Effect<Store> for answer to Protocol@std/protocol.request, got ()","span":null}}
 > {"call":"parse","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected Effect<Store> for answer to Protocol@std/protocol.request, got ()","span":null}}
 > {"call":"test_catalog","args":[]}
@@ -3050,11 +3095,11 @@ bindings refused 1d4974c25b6d refused
 > {"call":"test_reject_before_dispatch","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation write"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"missing field key"}],"name":"DecodeErr... 694 characters 12a648d378dd
 > {"call":"toggle_catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Toggle"]}}
 > {"resume":{"list":[]}}
 < {"list":[]} []
 > {"call":"toggle_catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Toggle"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === test/std/recursive.telos

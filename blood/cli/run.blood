@@ -137,7 +137,9 @@ fn drive(mut s: Session, move x: embed.Execution) -> str needs { rt.Code } {
         .Ok(p) => match p {
             .Done(v) => event = done(v)
             .Suspended(o) => {
-                event = "{\"suspended\":{\"effect\":${quoted(o.request.effect)},\"op\":${quoted(o.request.op)},\"args\":"
+                event = "{\"suspended\":{\"effect\":${quoted(o.request.effect)},\"op\":${quoted(o.request.op)},"
+                if !o.request.types.is_empty() { event.push("\"types\":[${std.text.join([quoted(t) for t in o.request.types], ",")}],") }
+                event.push("\"args\":")
                 push_items(mut event, o.request.args)
                 event.push("}}")
             }

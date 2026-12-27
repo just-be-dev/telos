@@ -95,6 +95,8 @@ export const Failure = Schema.Struct({
 
 export const Request = Schema.Struct({
   effect: Schema.String,
+  /** The type arguments of a generic effect. */
+  types: Schema.optionalKey(Schema.Array(Schema.String)),
   op: Schema.String,
   args: Schema.Array(Value),
 }).annotate({ identifier: "Request" });

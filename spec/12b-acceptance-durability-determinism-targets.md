@@ -40,6 +40,7 @@ Run the same artifact and inputs with ample memory, once collecting at every saf
 | Embed the native runtime in a host with no Wasm engine installed | Load and run a script, suspend on a host effect and resume successfully. |
 | Execute the same program in the reference interpreter and a directly compiled Wasm module | Match the logical trace under identical host inputs. |
 | Capture a one-shot continuation inside a function with no outstanding effects | Resume once, preserve handler state and reject a second resumption. |
+| Ask the host for `Store<Int>` and `Store<String>` in one entry | Tell the host which instance asks. Refuse an answer of the other one's type. |
 | Park on a host request, return from Wasm and complete later | Continue at the saved point without repeating the request. |
 | Collect while an object is reachable only through a live Wasm local | Preserve the object across the allocation safe point. |
 | Cancel a parked child while a resource scope is active | Drain the child and release the resource once. |

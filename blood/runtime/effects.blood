@@ -13,6 +13,8 @@ pub struct EffectDef {
     pub includes: Vec<u64>
     /// A host receiver captured by `Incoming`: its requests bypass every installation.
     pub host_only: bool
+    /// Which of the instances of it that the entry needs such a receiver asks, by their order in its row.
+    pub instance: u64
     /// The prelude `Wait` (§9.5): its `Choose` and `Map` are built in.
     pub prelude_wait: bool
 }
@@ -123,7 +125,7 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ast.Progra
     let name = sym(mut m, e.name.name)
     lw.effects.insert(name.to_u32(), m.effects.len().to_u32())
     m.globals[name] = imm(IMM_EFFECT, m.effects.len())
-    m.effects.push(EffectDef { name, params: e.type_params.clone(), ops: move ops, includes: move inc, host_only: false, prelude_wait: false })
+    m.effects.push(EffectDef { name, params: e.type_params.clone(), ops: move ops, includes: move inc, host_only: false, instance: 0, prelude_wait: false })
 }
 
 fn named_type(name: str) -> Option<ast.Type> {
@@ -142,7 +144,7 @@ fn load_wait(mut m: Machine, mut lw: Lowerer) {
     for op in ops { request_ctor(mut m, mut lw, "Wait", m.syms[op.name].clone(), op.arity) }
     let i = m.effects.len()
     lw.effects.insert(m.sym_wait.to_u32(), i.to_u32())
-    m.effects.push(EffectDef { name: m.sym_wait, params: [], ops: move ops, includes: [], host_only: false, prelude_wait: true })
+    m.effects.push(EffectDef { name: m.sym_wait, params: [], ops: move ops, includes: [], host_only: false, instance: 0, prelude_wait: true })
     m.globals[m.sym_wait] = imm(IMM_EFFECT, i)
 }
 

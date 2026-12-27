@@ -138,7 +138,10 @@ describe("REPL engine", () => {
     );
     expect((await repl.submit("let xs = Ask<Door>.Numbers\nsort(xs)")).type).toBe("request");
     expect(text(repl.answer("[3, 1, 2]"))).toBe("[1, 2, 3]");
-    expect((await repl.submit("Ask<Door>.Any")).type).toBe("request");
+    expect(await repl.submit("Ask<Door>.Any")).toMatchObject({
+      type: "request",
+      effect: "Ask<Door>",
+    });
     expect(text(repl.answer("Ajar(2)"))).toBe("Ajar(2)");
   });
 

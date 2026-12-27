@@ -162,7 +162,9 @@ After the script, the run's `expect` is checked. An `Outcome` is one of:
 - `{ "cancelled": true }`;
 - `{ "pending": Request }`: the script ended while the execution still waits.
 
-`Request` is `{ "effect", "op", "args": [Value] }`.
+`Request` is `{ "effect", "types"?: [String], "op", "args": [Value] }`. `types` are the
+type arguments of a generic effect, spelled as in a [host contract](../docs/host-contract.md).
+Leave it out for an effect without type parameters.
 
 ### Values
 

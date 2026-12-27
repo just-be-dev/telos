@@ -18,8 +18,8 @@ struct Waiting {
 pub struct Execution {
     priv machine: rt.Machine
     priv types: rt.Types
-    /// The generic effects the entry needs, with their type arguments.
-    priv instances: Vec<ast.Type>
+    /// The instances of generic effects that the entry needs, in the order of its row.
+    priv instances: Vec<Instance>
     /// Tells this execution's tokens from another's.
     priv id: u64
     priv granted: Vec<str>
@@ -112,7 +112,7 @@ fn Execution.sync(mut x: Execution, over: bool) -> Option<core.Diagnostic> {
         for r in rt.take_issued(mut x.machine) {
             // The run is over then, and nobody hears of the rest.
             if !may_leave(mut x.machine, r.args) { break }
-            let request = Request { effect: x.machine.effect_name(r.effect).to_owned(), op: x.machine.op_name(r.effect, r.op).to_owned(), args: [value_of(x.machine, a) for a in r.args] }
+            let request = Request { effect: x.machine.effect_name(r.effect).to_owned(), types: x.types_of(r.effect), op: x.machine.op_name(r.effect, r.op).to_owned(), args: [value_of(x.machine, a) for a in r.args] }
             if !x.granted.contains(request.effect) {
                 let d = host_diagnostic("Unhandled operation ${request.effect}.${request.op}: the host does not provide ${request.effect}")
                 if !over { rt.refuse_request(mut x.machine, r.id, d.clone()) }
@@ -195,6 +195,21 @@ fn Execution.find(x: Execution, token: Token) -> u64 fails { CallError } {
     fail host("This suspension token was already $how; a token is one-shot")
 }
 
+/// Which of `instances` a request that reached the host as `effect` is for.
+fn Execution.instance(x: Execution, effect: u64) -> Option<u64> {
+    let left = x.machine.effects[effect].instance
+    let name = x.machine.effect_name(effect)
+    for i in 0..x.instances.len() {
+        if x.instances[i].effect != name { continue }
+        if left == 0 { return .Some(i) }
+        left -= 1
+    }
+    .None
+}
+
+/// Its type arguments, as the host is told them.
+fn Execution.types_of(x: Execution, effect: u64) -> Vec<str> { if x.instance(effect) is .Some(i) { x.instances[i].types.clone() } else { [] } }
+
 /// Convert `answer` to the request at `i` and check it against the operation's declared type.
 fn Execution.check_answer(mut x: Execution, i: u64, answer: HostValue) -> u64 fails { CallError } {
     let effect = x.pending[i].request.effect.clone()
@@ -204,18 +219,10 @@ fn Execution.check_answer(mut x: Execution, i: u64, answer: HostValue) -> u64 fa
     // The declarations are followed for the program's effects; the prelude `Wait` gets the runtime's
     // own check.
     let deep = x.types.effects.contains(effect)
-    // A request does not say which it is for, if the entry needs the effect for several types.
-    let given = [args.clone() for t in x.instances if t.kind is .Name { name, args } && name.name == effect]
-    if given.is_empty() { given.push([]) }
-    let refused: Option<str> = .None
-    for args in given {
-        let at: Option<ast.Type> = if ty is .Some(t) { .Some(rt.substitute(t, x.machine.effects[x.pending[i].effect].params, args)) } else { .None }
-        match (try rt.conforms(x.machine, x.types, at, v, what, deep)) {
-            .Ok(_) => return v
-            .Err(e) => if refused.is_none() { refused = .Some(e.message.clone()) }
-        }
-    }
-    fail host(refused ?? "")
+    let args = if x.instance(x.pending[i].effect) is .Some(n) { x.instances[n].args.clone() } else { [] }
+    let at: Option<ast.Type> = if ty is .Some(t) { .Some(rt.substitute(t, x.machine.effects[x.pending[i].effect].params, args)) } else { .None }
+    rt.conforms(x.machine, x.types, at, v, what, deep) catch { rt.Refused { message } => fail host(message) }
+    v
 }
 
 fn Execution.drop_pending(mut x: Execution, index: u64) { x.pending.retain { w => w.index != index } }

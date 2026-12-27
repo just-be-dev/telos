@@ -477,7 +477,7 @@ check: verified
   wrapped: fn(Int) -> Result<Int?, Bad>
 signatures 608c724aeac6
 format 1184c6930dcd
-artifact v7 15591 ee7ea8c97757
+artifact v7 15589 b73713fe1333
 contract 890289930856
 bindings refused aa62ef2743f4 refused
 > {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
@@ -1301,11 +1301,11 @@ bindings refused 1fa1fc086099 refused
 > {"call":"again","args":[{"ok":{"ok":{"int":"1"}}}]}
 < {"ok":{"ok":{"ok":{"int":"1"}}}} Ok(Ok(Ok(1)))
 > {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Posts"]}}
 > {"resume":{"list":[]}}
 < {"list":[]} []
 > {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Posts"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"deep_again","args":[{"ok":{"int":"3"}}]}
@@ -1375,19 +1375,19 @@ bindings refused 1fa1fc086099 refused
 > {"call":"read","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
 < {"err":{"error":{"fields":[{"string":"expected a single tagged property"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"expected a single tagged property\"))
 > {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol","Posts"]}
-< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request","types":["Posts"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
 > {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol","Posts"]}
-< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request","types":["Posts"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Protocol@std/protocol","Posts"]}
-< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request","types":["Posts"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected Effect<Posts> for answer to Protocol@std/protocol.request, got ()","span":null}}
 > {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Protocol@std/protocol","Posts"]}
-< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request","types":["Posts"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected Effect<Posts> for answer to Protocol@std/protocol.request, got ()","span":null}}
 > {"call":"shown","args":[{"int":"3"}]}
@@ -1740,13 +1740,13 @@ bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 > {"call":"kept","args":[{"string":""}],"grant":["Log","Halt","Codec@std/codec"]}
 < {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Kept"}}
 > {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"tuple":[{"int":"1"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}]}]}}}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"ok":"unit"}}
 < "unit" ()
 > {"call":"kept","args":[{"string":"a é\n"}],"grant":["Log","Halt","Codec@std/codec"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Kept"}}
 > {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"tuple":[{"int":"12"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}]}]}}}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"string":""}],"tag":"Text"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"string":""}],"tag":"Text"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"suspended":{"args":[{"string":"the state of a é\n: "}],"effect":"Halt","op":"Halt"}}
 > {"call":"last_kept","args":[{"list":[]},{"string":"ab"}]}
@@ -1918,19 +1918,19 @@ bindings refused df2cb8bb5af2 refused
 > {"call":"reads","args":[{"string":"a é\n"}]}
 < {"opaque":"{ calls: [{ arguments: Object([(\"path\", Text(\"notes\"))]), id: \"a é\\n\", tool: \"Read\" }], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_write: 0... 442 characters 1ccfdbab54a3
 > {"call":"say","args":[{"string":"ab"}],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"ab"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"ab"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send","types":["Said"]}}
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
 > {"call":"say","args":[{"string":"ab"}],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"ab"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"ab"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send","types":["Said"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"say","args":[{"string":""}],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":""},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":""},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send","types":["Said"]}}
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
 > {"call":"say","args":[{"string":"a é\n"}],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"a é\n"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"Said","fields":[{"string":"a é\n"},{"opaque":"<fn resolve>"}],"tag":"Said"}}],"effect":"Mail@std/inbox","op":"Send","types":["Said"]}}
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
 > {"call":"says","args":[{"string":"ab"}]}
@@ -2530,149 +2530,149 @@ artifact v7 26339 1a122f261b27
 contract c996743ec406
 bindings refused 33f2516a6be9 refused
 > {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-ab\", value: \"\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"aria","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"aria","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"aria-a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"aria-a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"attr","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"ab\", value: \"\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"attr","args":[{"string":""},{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"attr","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"a é\\n\", value: \"ab\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"checked","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"checked","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"checked","args":[{"bool":false}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Checked"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"checked","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Checked"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"child","args":[{"list":[]},{"string":"ab"}]}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"class","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"ab\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"class","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"class","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"class\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"disabled","args":[{"bool":false}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":false}],"tag":"Disabled"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"disabled","args":[{"bool":true}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"bool":true}],"tag":"Disabled"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"id","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"ab\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"id","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"id","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute"}}
+< {"suspended":{"args":[{"opaque":"{ name: \"id\", value: \"a é\\n\" }"}],"effect":"View","op":"Attribute","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"key","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"View","op":"Keyed","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"key","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"string":""}],"effect":"View","op":"Keyed"}}
+< {"suspended":{"args":[{"string":""}],"effect":"View","op":"Keyed","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"key","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"View","op":"Keyed"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"View","op":"Keyed","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"text","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"ab"}],"tag":"Text"}}],"effect":"View","op":"Child","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"text","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":""}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":""}],"tag":"Text"}}],"effect":"View","op":"Child","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"text","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"a é\n"}],"tag":"Text"}}],"effect":"View","op":"Child"}}
+< {"suspended":{"args":[{"variant":{"family":"Node","fields":[{"string":"a é\n"}],"tag":"Text"}}],"effect":"View","op":"Child","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"value","args":[{"string":"ab"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"ab"}],"tag":"Value"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"value","args":[{"string":""}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":""}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":""}],"tag":"Value"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"value","args":[{"string":"a é\n"}],"grant":["View"]}
-< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"a é\n"}],"tag":"Value"}}],"effect":"View","op":"Property"}}
+< {"suspended":{"args":[{"variant":{"family":"Prop","fields":[{"string":"a é\n"}],"tag":"Value"}}],"effect":"View","op":"Property","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 === lib/ui/telos/tasks/composer.telos

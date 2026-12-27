@@ -590,7 +590,7 @@ bindings 9d82ac0d6836 8711d0fa01f1 ff0b08286fcd
 > {"call":"even","args":[{"int":"3"}],"grant":["Display"]}
 < {"string":"odd"} \"odd\"
 > {"call":"even","args":[{"int":"0"}],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"0"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"resume":{"string":"a é\n"}}
 < {"string":"a é\n"} \"a é\\n\"
 > {"call":"even","args":[{"int":"1"}],"grant":["Display"]}
@@ -602,7 +602,7 @@ bindings 9d82ac0d6836 8711d0fa01f1 ff0b08286fcd
 > {"call":"odd","args":[{"int":"0"}],"grant":["Display"]}
 < {"string":"odd"} \"odd\"
 > {"call":"odd","args":[{"int":"1"}],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"0"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"resume":{"string":"ab"}}
 < {"string":"ab"} \"ab\"
 === blood/check/corners/canonical-closure-calls-group.telos
@@ -763,11 +763,11 @@ artifact v7 1029 e3e71e3f8302
 contract 782554815ee8
 bindings df6bf095383d 0128bba86e07 06622281b1d8
 > {"call":"main","args":[],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"resume":{"string":""}}
 < {"string":""} \"\"
 > {"call":"main","args":[],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/canonical-installed-requirement-call.telos
@@ -790,11 +790,11 @@ artifact v7 1035 9944dff6597f
 contract 1ffb2a341dfb
 bindings c70e9c8bbccd dc5904a65180 d13c4854da33
 > {"call":"main","args":[],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"resume":{"string":""}}
 < {"string":""} \"\"
 > {"call":"main","args":[],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/canonical-installer-requests.telos
@@ -808,11 +808,11 @@ artifact v7 989 e110a441f8ed
 contract 8158864991c0
 bindings c341907068e7 39d56674e81f 4a208f06d893
 > {"call":"main","args":[],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"resume":{"string":""}}
 < {"string":""} \"\"
 > {"call":"main","args":[],"grant":["Display"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Display","op":"Show","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/canonical-label-arm-outside-bound.telos
@@ -958,27 +958,27 @@ check: verified
   main: fn() -> (Int, String, String, Int)
 signatures 2427f140252d
 format 532e3df87e4a
-artifact v7 1957 0745b117bf21
+artifact v7 1955 5ec4dd6e5cd0
 contract eee5e1f327be
 bindings a5dfb3811509 845831366a86 3a26fbe2586d
 > {"call":"inferred","args":[{"int":"3"}],"grant":["Log","Show"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"resume":{"string":""}}
 < {"suspended":{"args":[{"int":"3"}],"effect":"Log","op":"log"}}
 > {"resume":{"int":"1"}}
 < {"tuple":[{"string":""},{"int":"1"}]} (\"\", 1)
 > {"call":"inferred","args":[{"int":"3"}],"grant":["Log","Show"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"inferred","args":[{"int":"0"}],"grant":["Log","Show"]}
-< {"suspended":{"args":[{"int":"0"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"resume":{"string":"a é\n"}}
 < {"suspended":{"args":[{"int":"0"}],"effect":"Log","op":"log"}}
 > {"resume":{"int":"12"}}
 < {"tuple":[{"string":"a é\n"},{"int":"12"}]} (\"a é\\n\", 12)
 > {"call":"inferred","args":[{"int":"1"}],"grant":["Log","Show"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"resume":{"string":"ab"}}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Log","op":"log"}}
 > {"resume":{"int":"3"}}
@@ -986,11 +986,11 @@ bindings a5dfb3811509 845831366a86 3a26fbe2586d
 > {"call":"main","args":[],"grant":["Log","Show"]}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Log","op":"log"}}
 > {"resume":{"int":"0"}}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"resume":{"string":"a é\n"}}
 < {"suspended":{"args":[{"int":"2"}],"effect":"Log","op":"log"}}
 > {"resume":{"int":"12"}}
-< {"suspended":{"args":[{"int":"12"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"12"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"resume":{"string":""}}
 < {"tuple":[{"int":"0"},{"string":"a é\n"},{"string":""},{"int":"1"}]} (0, \"a é\\n\", \"\", 1)
 > {"call":"main","args":[],"grant":["Log","Show"]}
@@ -4481,11 +4481,11 @@ bindings refused 0359e3843b8f refused
 > {"call":"a","args":[]}
 < {"string":""} \"\"
 > {"call":"b","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"string":"x"},{"int":"1"}],"effect":"Show","op":"Show"}}
+< {"suspended":{"args":[{"string":"x"},{"int":"1"}],"effect":"Show","op":"Show","types":["String"]}}
 > {"resume":{"string":""}}
 < {"string":""} \"\"
 > {"call":"b","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"string":"x"},{"int":"1"}],"effect":"Show","op":"Show"}}
+< {"suspended":{"args":[{"string":"x"},{"int":"1"}],"effect":"Show","op":"Show","types":["String"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"c","args":[]}
@@ -5214,7 +5214,7 @@ check: verified
   use: fn() -> (Int, Int)
 signatures fd1bca83b637
 format 9dc99e637a2e
-artifact v7 3376 c1415e26d56f
+artifact v7 3376 fd0ed012e3ba
 contract ada443c331dd
 bindings refused 02f074b660e7 refused
 > {"call":"empty","args":[]}
@@ -6339,7 +6339,7 @@ bindings 718b2bc2274c 91a15126b82c 3b92541df387
 > {"resume":{"int":"0"}}
 < {"suspended":{"args":[],"effect":"Db","op":"clear"}}
 > {"resume":"unit"}
-< {"suspended":{"args":["unit"],"effect":"Show","op":"show"}}
+< {"suspended":{"args":["unit"],"effect":"Show","op":"show","types":["()"]}}
 > {"resume":{"string":"ab"}}
 < {"tuple":[{"string":"int"},{"string":"ab"}]} (\"int\", \"ab\")
 > {"call":"main","args":[],"grant":["Db","Show"]}
@@ -8011,13 +8011,13 @@ artifact v7 1060 a111cea5dd47
 contract d4927489a236
 bindings refused b7f5d79e7479 refused
 > {"call":"main","args":[],"grant":["More"]}
-< {"suspended":{"args":[{"opaque":"<request Db.get()>"}],"effect":"More","op":"named"}}
+< {"suspended":{"args":[{"opaque":"<request Db.get()>"}],"effect":"More","op":"named","types":["Db"]}}
 > {"resume":{"string":""}}
-< {"suspended":{"args":[{"int":"1"}],"effect":"More","op":"more"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"More","op":"more","types":["Db"]}}
 > {"resume":{"int":"1"}}
 < {"tuple":[{"string":""},{"int":"1"}]} (\"\", 1)
 > {"call":"main","args":[],"grant":["More"]}
-< {"suspended":{"args":[{"opaque":"<request Db.get()>"}],"effect":"More","op":"named"}}
+< {"suspended":{"args":[{"opaque":"<request Db.get()>"}],"effect":"More","op":"named","types":["Db"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/uncovered-kinds-includes.telos
@@ -8077,15 +8077,15 @@ artifact v7 1349 408a202ffb2d
 contract 4b2de85d422e
 bindings refused 2f86f2451c91 refused
 > {"call":"effects","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"opaque":"<effect Db>"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"opaque":"<effect Db>"}],"effect":"Show","op":"show","types":["Db"]}}
 > {"resume":{"string":""}}
-< {"suspended":{"args":[{"opaque":"<effect Db>"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"opaque":"<effect Db>"}],"effect":"Show","op":"show","types":["Db"]}}
 > {"resume":{"string":"a é\n"}}
-< {"suspended":{"args":[{"opaque":"<effect Log>"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"opaque":"<effect Log>"}],"effect":"Show","op":"show","types":["Log"]}}
 > {"resume":{"string":"ab"}}
 < {"tuple":[{"string":""},{"string":"a é\n"},{"string":"ab"}]} (\"\", \"a é\\n\", \"ab\")
 > {"call":"effects","args":[],"grant":["Show"]}
-< {"suspended":{"args":[{"opaque":"<effect Db>"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"opaque":"<effect Db>"}],"effect":"Show","op":"show","types":["Db"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/uncovered-live-reference-plain.telos
@@ -8120,7 +8120,7 @@ check: verified
   open_: fn({ x: Int, ..'a }, { x: Int }) -> (String, String)
 signatures 65137c463ef1
 format 6e3eba42a175
-artifact v7 1245 aaffb981a61f
+artifact v7 1253 401a00e68e81
 contract 1bf1295db80a
 bindings refused 112dcfe04447 refused
 === blood/check/corners/uncovered-parameter-bound-early.telos
@@ -8252,7 +8252,7 @@ bindings 3237574743a1 f8b0c5610950 c97e05c81af6
 > {"call":"main","args":[{"int":"0"}],"grant":["Show"]}
 < {"string":"s"} \"s\"
 > {"call":"main","args":[{"int":"1"}],"grant":["Show"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Show","op":"show","types":["Int"]}}
 > {"resume":{"string":"ab"}}
 < {"string":"ab"} \"ab\"
 === blood/check/corners/uncovered-shown-output.telos

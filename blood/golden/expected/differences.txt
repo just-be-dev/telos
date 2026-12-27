@@ -35,55 +35,55 @@ artifact v7 4933 8b37866b8418
 contract 0d8420b146aa
 bindings refused bdc667329a17 refused
 > {"call":"go","args":[{"int":"3"}],"grant":["Store"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put","types":["Int"]}}
 > {"resume":"unit"}
 < {"string":"gone"} \"gone\"
 > {"call":"go","args":[{"int":"3"}],"grant":["Store"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"go","args":[{"int":"0"}],"grant":["Store"]}
-< {"suspended":{"args":[{"int":"0"}],"effect":"Store","op":"Put"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Store","op":"Put","types":["Int"]}}
 > {"resume":"unit"}
 < {"string":"gone"} \"gone\"
 > {"call":"go","args":[{"int":"1"}],"grant":["Store"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Store","op":"Put"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Store","op":"Put","types":["Int"]}}
 > {"resume":"unit"}
 < {"string":"gone"} \"gone\"
 > {"call":"main","args":[]}
 < {"tuple":[{"list":[{"list":[{"int":"1"}]},{"list":[{"int":"1"}]}]},{"tuple":[{"int":"2"},{"int":"2"},{"string":"b"},{"int":"5"},{"tuple":[{"string":"n"},{"int":"6"}]}]},{"ok":{"int":"3"... 297 characters 9c57295c0887
 > {"call":"store_and_get","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Store"]}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["List<Int>"]}}
 > {"resume":"unit"}
 < {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"resume":"unit"}
 < {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"call":"store_and_get","args":[{"list":[{"int":"3"},{"int":"0"}]}],"grant":["Store"]}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["List<Int>"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"store_and_get","args":[{"list":[{"int":"0"},{"int":"1"}]}],"grant":["Store"]}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["List<Int>"]}}
 > {"resume":"unit"}
 < {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"resume":"unit"}
 < {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"call":"store_and_get","args":[{"list":[]}],"grant":["Store"]}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["List<Int>"]}}
 > {"resume":"unit"}
 < {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"resume":"unit"}
 < {"failed":{"code":"host","kind":"host","message":"Expected a List for answer to Store.Get, got ()","span":null}}
 > {"call":"swaps","args":[],"grant":["Swapping"]}
-< {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run"}}
+< {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run","types":["Int","String"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"int":"1"},{"string":"x"}],"effect":"Swapping","op":"Both"}}
+< {"suspended":{"args":[{"int":"1"},{"string":"x"}],"effect":"Swapping","op":"Both","types":["Int","String"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"y"}],"effect":"Swapping","op":"Other"}}
+< {"suspended":{"args":[{"string":"y"}],"effect":"Swapping","op":"Other","types":["Int","String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"swaps","args":[],"grant":["Swapping"]}
-< {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run"}}
+< {"suspended":{"args":[{"opaque":"<fn go>"}],"effect":"Swapping","op":"Run","types":["Int","String"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/callback-results-that-get-away.telos
@@ -540,13 +540,13 @@ bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"text"},{"int":"5"},{"int":"1"}]} (\"text\", 5, 1)
 > {"call":"swapped","args":[],"grant":["Store"]}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["_"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["_"]}}
 > {"resume":"unit"}
 < {"tuple":["unit","unit"]} ((), ())
 > {"call":"swapped","args":[],"grant":["Store"]}
-< {"suspended":{"args":[],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Store","op":"Get","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/implementation-assigns-outside.telos
@@ -1410,19 +1410,19 @@ bindings 9b820f0ca8cc e71bf39272e7 69e74f71c1d2
 > {"call":"half","args":[{"int":"1"}]}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"length","args":[{"string":"ab"}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load","types":["String"]}}
 > {"resume":{"err":{"error":{"name":"LoadError","fields":[{"string":""},{"string":"a é\n"}]}}}}
 < {"err":{"error":{"fields":[{"string":""},{"string":"a é\n"}],"name":"LoadError"}}} Err(LoadError(\"\", \"a é\\n\"))
 > {"call":"length","args":[{"string":"ab"}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load","types":["String"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"length","args":[{"string":""}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load","types":["String"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected String for answer to Module.Load, got ()","span":null}}
 > {"call":"length","args":[{"string":"a é\n"}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load","types":["String"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected String for answer to Module.Load, got ()","span":null}}
 > {"call":"loops","args":[{"list":[{"int":"3"},{"int":"0"}]}]}

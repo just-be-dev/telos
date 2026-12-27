@@ -75,7 +75,12 @@ pub struct Signature { pub params: Vec<str>, pub requirements: Vec<str> }
 @derive(Eq, Copy)
 pub struct Token { pub execution: u64, pub index: u64 }
 
-pub struct Request { pub effect: str, pub op: str, pub args: Vec<HostValue> }
+/// `types` are the type arguments of a generic effect (`["Int"]` for `Store<Int>`), so that a host can tell the instances of
+/// one effect apart. `_` stands for a type that only the caller of a generic entry knows.
+pub struct Request { pub effect: str, pub types: Vec<str>, pub op: str, pub args: Vec<HostValue> }
+
+/// `effect` with its type arguments, as in `Store<Int>`.
+pub fn applied(effect: str, types: Vec<str>) -> str { if types.is_empty() { effect.clone() } else { "$effect<${std.text.join(types, ", ")}>" } }
 
 /// A request waiting on the host, and the path of the task that made it (`0`, `0.1`).
 /// `span` is the operation's in a traced run (trace.blood), else 0.

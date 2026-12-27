@@ -97,3 +97,9 @@ test "a grant's spelling selects one declared effect, and none implicitly" {
     for s in ["Tick@local", "Ask@main", "io.Nope", "main.Ask", "counters.Tick", "Nope", "x/util.Log", ""] { assert told(declared, s) == "Capability $s is not an effect declared by the script" }
     assert spell("Ask") == "Ask" && spell("Tick@counters/local") == "counters/local.Tick"
 }
+
+test "a request is asked with the types of its instance, each by its module" {
+    let types: Vec<str> = ["List<Sku@shop/stock>", "{ n: Int, of: Thing@things? }"]
+    assert operation(embed.Request { effect: "Store@shop/db", types, op: "Get", args: [] }) == "shop/db.Store<List<shop/stock.Sku>, { n: Int, of: things.Thing? }>.Get"
+    assert operation(embed.Request { effect: "Log", types: [], op: "Ev", args: [] }) == "Log.Ev"
+}

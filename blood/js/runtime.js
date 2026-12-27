@@ -1094,7 +1094,9 @@ const internal = (message) => trap("internal", `Internal error: ${message}`, -1)
 let M = null;
 
 class Run {
-  constructor(limits) {
+  constructor(limits, instances) {
+    /** The instances of generic effects that the entry needs, in the order of its row: `{ effect, args, types }`. */
+    this.instances = instances;
     this.max_frames = limits.maxFrames ?? 2097152;
     this.max_items = limits.maxListItems ?? 16777216;
     this.mode = STOPPED;
@@ -2178,18 +2180,26 @@ function released(f, v) {
 
 /** An effect: `ops` are `{ name, n, fallible, unit, wrap, answer }`, and `includes` the names of other effects. */
 class Effect {
-  constructor(name, ops, includes, hostOnly, wait) {
+  constructor(name, ops, includes, hostOnly, wait, instance) {
     this.name = name;
     this.ops = ops;
     this.includes = includes;
     this.hostOnly = hostOnly;
     this.wait = wait;
+    /** Which of the instances of it that the entry needs this asks the host for, by their order in its row. */
+    this.instance = instance;
   }
 }
-const $effect = (name, ops, includes, hostOnly) => new Effect(name, ops, includes, hostOnly, false);
+const $effect = (name, ops, includes, hostOnly, instance = 0) =>
+  new Effect(name, ops, includes, hostOnly, false, instance);
 /** The prelude's `Wait`. */
 const $waitEffect = (name, ops, includes, hostOnly) =>
-  new Effect(name, ops, includes, hostOnly, true);
+  new Effect(name, ops, includes, hostOnly, true, 0);
+/** The one of an entry's `instances` that its host is asked for as `effect`; undefined if that has no type parameters. */
+const instanceOf = (instances, effect) =>
+  instances.length === 0
+    ? undefined
+    : instances.filter((x) => x.effect === effect.name)[effect.instance];
 const opNamed = (effect, name) => effect.ops.findIndex((o) => o.name === name);
 
 /** An `impl`: `clauses` holds the code for each operation. */
@@ -4163,6 +4173,7 @@ function traceOp(effect, op, args, def, actor) {
   const t = M.trace;
   const span = ++t.numbered;
   if (t.skip.has(effect.name)) return 0;
+  const at = def === null ? instanceOf(M.instances, effect) : undefined;
   const by = def === null ? "host" : actor ? `actor ${def.name}` : theImpl(def.name);
   t.events.push({
     start: span,
@@ -4171,6 +4182,7 @@ function traceOp(effect, op, args, def, actor) {
     effect: effect.name,
     op: effect.ops[op].name,
     by,
+    ...(at === undefined ? {} : { types: [...at.types] }),
     ...(t.values ? { args } : {}),
   });
   return span;
@@ -4734,7 +4746,7 @@ function begin(name, args, limits, trace) {
     );
   if (args.length !== e.params.length)
     throw refuse(`${name} expects ${e.params.length} argument(s), got ${args.length}`);
-  const run = new Run(limits);
+  const run = new Run(limits, e.instances ?? []);
   const values = admitted(() =>
     args.map((a, i) => {
       const v = inward(a);
@@ -4771,12 +4783,11 @@ function inRun(run, f) {
 
 /** One run of an entry, which the host drives with `step`, answering each request once (embed/execution.blood). */
 class Live {
-  constructor(id, run, granted, instances) {
+  constructor(id, run, granted) {
     this.id = id;
     this.run = run;
     this.granted = granted;
-    /** The generic effects the entry needs, with their type arguments. */
-    this.instances = instances;
+    this.instances = run.instances;
     /** The requests that wait on the host, in issue order. */
     this.waiting = [];
     this.issued = 0;
@@ -4850,6 +4861,8 @@ class Live {
   shown(w) {
     const { effect, op, args } = w;
     const request = { effect: effect.name, op: effect.ops[op].name, args: args.map(outward) };
+    const at = instanceOf(this.instances, effect);
+    if (at !== undefined) request.types = [...at.types];
     return {
       token: `${this.id}:${w.index}`,
       task: w.task,
@@ -4966,24 +4979,12 @@ class Live {
     return admitted(() => {
       const v = inward(answer);
       const what = `answer to ${w.effect.name}.${op.name}`;
-      const deep = P.declared.includes(w.effect.name);
-      if (op.params === undefined) {
-        conforms(op.answer, v, what, deep);
-        return v;
-      }
-      // A request does not say which it is for, if the entry needs the effect for several types.
-      const given = this.instances.filter((x) => x[0] === w.effect.name).map((x) => x.slice(1));
-      if (given.length === 0) given.push([]);
-      let refused;
-      for (const args of given) {
-        try {
-          conforms(substitute(op.answer, op.params, args), v, what, deep);
-          return v;
-        } catch (e) {
-          refused ??= e;
-        }
-      }
-      throw refused;
+      const answers =
+        op.params === undefined
+          ? op.answer
+          : substitute(op.answer, op.params, instanceOf(this.instances, w.effect)?.args ?? []);
+      conforms(answers, v, what, P.declared.includes(w.effect.name));
+      return v;
     });
   }
   complete(token, answer) {
@@ -5170,7 +5171,7 @@ class Program {
     if (entryNamed(name).needs.length > 0)
       throw refuse(`${name} requires host capabilities; use start() or run() to execute it`);
     const run = begin(name, args, {}, undefined);
-    const live = new Live(0, run, [], []);
+    const live = new Live(0, run, []);
     const s = live.step();
     if (s.status === "done") return s.value;
     throw refuse(
@@ -5188,7 +5189,7 @@ class Program {
     const missing = P.entries[name].needs.filter((x) => !capabilities.includes(x));
     if (missing.length > 0)
       throw refuse(`${name} requires ${missing.join(", ")}, which the host does not provide`);
-    const live = new Live(++this.#last, run, capabilities, P.entries[name].instances ?? []);
+    const live = new Live(++this.#last, run, capabilities);
     this.#live.set(live.id, live);
     return live.id;
   }

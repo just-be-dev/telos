@@ -136,8 +136,9 @@ the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f296
         (completions, row decisions and widths are kept whole)
 ```
 
-The elaborated tree has an inferred `requires` clause written out where a generic effect is in it,
-so that a host's answers can be checked against the effect's type arguments.
+The elaborated tree has the `requires` clause of a function written out where a generic effect is in
+it: an inferred one too, each instance once, and without aliases. So a host is told the type
+arguments, and its answers can be checked against them.
 
 The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blood`.
 

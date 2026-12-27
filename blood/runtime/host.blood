@@ -347,25 +347,38 @@ pub fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> 
 
 fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> { [substitute(t, params, args) for t in ts] }
 
-fn show_types(ts: Vec<ast.Type>, sep: str) -> str { std.text.join([show_type(t) for t in ts], sep) }
+fn show_types(ts: Vec<ast.Type>, sep: str, contract: bool) -> str { std.text.join([spell_type(t, contract) for t in ts], sep) }
 
 /// A type as written: `List<Int>`, `(Int, String)`, `{ x: Int, ..R }`.
-pub fn show_type(ty: ast.Type) -> str {
+pub fn show_type(ty: ast.Type) -> str { spell_type(ty, false) }
+
+/// A type as a host contract spells it (docs/host-contract.md): `Int?`, `()`.
+pub fn contract_type(ty: ast.Type) -> str { spell_type(ty, true) }
+
+fn spell_type(ty: ast.Type, contract: bool) -> str {
     match ty.kind {
         .Hole => "_"
-        .Name { name, args } => if args.is_empty() { name.name.clone() } else { "${name.name}<${show_types(args, ", ")}>" }
-        .Tuple(items) => "(${show_types(items, ", ")})"
-        .Union(items) => show_types(items, " | ")
+        .Name { name, args } => {
+            if contract {
+                if name.name == "Unit" { return "()" }
+                if name.name == "Option" { return "${show_types(args, "", true)}?" }
+                // An error set that is empty is left out.
+                if name.name == "Result" && args.len() == 2 && args[1].kind is .Name { name: e, .. } && e.name == "Never" { return "Result<${spell_type(args[0], true)}>" }
+            }
+            if args.is_empty() { name.name.clone() } else { "${name.name}<${show_types(args, ", ", contract)}>" }
+        }
+        .Tuple(items) => "(${show_types(items, ", ", contract)})"
+        .Union(items) => show_types(items, " | ", contract)
         .Record { fields, rest } => {
-            let parts = ["${f.name.name}: ${show_type(f.ty)}" for f in fields]
-            if rest is .Some(r) { parts.push("..${r.name}") }
+            let parts = ["${f.name.name}: ${spell_type(f.ty, contract)}" for f in fields]
+            if rest is .Some(r) { parts.push(if contract { ".._" } else { "..${r.name}" }) }
             "{ ${std.text.join(parts, ", ")} }"
         }
         .Spread(name) => "..${name.name}"
-        .Generic { params, of } => "fn<${std.text.join([q.name.clone() for q in params], ", ")}>${show_type(of.view())[2..]}"
-        .Fn { params, ret, .. } => if ret is .Some(r) { "fn(${show_types(params, ", ")}) -> ${show_type(r.view())}" } else { "fn(${show_types(params, ", ")})" }
+        .Generic { params, of } => "fn<${std.text.join([q.name.clone() for q in params], ", ")}>${spell_type(of.view(), contract)[2..]}"
+        .Fn { params, ret, .. } => if ret is .Some(r) { "fn(${show_types(params, ", ", contract)}) -> ${spell_type(r.view(), contract)}" } else { "fn(${show_types(params, ", ", contract)})" }
         .Full { payload, rows } => {
-            let out = show_type(payload.view())
+            let out = spell_type(payload.view(), contract)
             for r in rows { out.push(" ..${r.name}") }
             out
         }

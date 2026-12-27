@@ -6,7 +6,7 @@ namespace check
 /// completions (§8.3.2), row decisions (§5.8.1), fixed widths (§2.3.9) and requirement rows.
 pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
     let out = ir.CheckedProgram.new(program.clone(), report.elaboration.insertions.clone())
-    for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if inferred_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
+    for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if plain_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
     out.rows = ir_rows(report.elaboration)
     out.widths = report.elaboration.widths.clone()
     out.requirements = requirement_rows(report)
@@ -24,10 +24,19 @@ fn requirement_rows(report: CheckReport) -> Map<str, Vec<str>> {
     out
 }
 
-/// The inferred row of `f` as a clause, if a generic effect is in it: a host's answers are checked against its type
-/// arguments.
-fn inferred_row(f: ast.FnDecl, s: Signature) -> Option<ast.Requires> {
-    if s.declared.is_some() || s.instances.is_empty() { return .None }
+/// The row of `f` as a clause, if a generic effect is in it: each instance once, in the order of their slots, and no alias in
+/// the type arguments. A host is told these, and its answers are checked against them. `.None`: a written row says just that.
+fn plain_row(f: ast.FnDecl, s: Signature) -> Option<ast.Requires> {
+    if s.instances.is_empty() { return .None }
+    if s.declared.is_some() && f.reqs is .Some(r) {
+        // No host starts a function of an imported module.
+        if f.name.name.contains("@") { return .None }
+        let any: Map<str, ast.Type> = Map.new()
+        for p in f.type_params { any.insert(p.name.clone(), ast.Type { kind: .Hole, span: p.span }) }
+        let written = [std.text.join([written_type(substitute_type(t, any)) for t in a], ", ") for a in r.args if !a.is_empty()]
+        let plain = [std.text.join([written_type(term_type(t, f.span)) for t in i.args], ", ") for i in s.instances]
+        if written == plain { return .None }
+    }
     let names: Vec<ast.Ident> = []
     let args: Vec<Vec<ast.Type>> = []
     for i in s.instances {
@@ -79,11 +88,12 @@ fn term_types(ts: Vec<TypeTerm>, span: core.Span) -> Vec<ast.Type> { [term_type(
 
 fn type_name(name: str, args: Vec<ast.Type>, span: core.Span) -> ast.TypeKind { .Name { name: ast.Ident { name: name.clone(), span }, args: args.clone() } }
 
-/// The error set `errors`. An open one has any error.
+/// The error set `errors`. An open one has any error, which `_` stands for.
 fn error_type(errors: ErrorSet, span: core.Span) -> ast.Type {
-    if errors.open { return ast.Type { kind: .Hole, span } }
-    if errors.names.is_empty() { return ast.Type { kind: type_name("Never", [], span), span } }
-    ast.Type { kind: .Union([ast.Type { kind: type_name(e, [], span), span } for e in errors.names]), span }
+    let all = [ast.Type { kind: type_name(e, [], span), span } for e in errors.names]
+    if errors.open { all.push(ast.Type { kind: .Hole, span }) }
+    if all.is_empty() { return ast.Type { kind: type_name("Never", [], span), span } }
+    ast.Type { kind: .Union(all), span }
 }
 
 /// The effects a host grants to start a declaration, without repetitions.

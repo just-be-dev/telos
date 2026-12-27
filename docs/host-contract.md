@@ -159,7 +159,12 @@ the entry's `type` string (`Result<Int, 'a>`) and not in its `type_params`.
   or the inferred row sorted (`row: "inferred"`). A type parameter in a written row
   (`requires R`) is not listed: it stands for the effects of callbacks.
 - `instances`: the type arguments of each generic effect in the row
-  (`requires Store<Sku, Int>`, or exported by inference).
+  (`requires Store<Sku, Int>`, or exported by inference). An entry can need one effect at several
+  types. A request then says which instance asks: its `types` are the arguments as `type` spells
+  types, `["String", "Int"]` here, and the answer is checked against that instance. A type
+  parameter of the entry is `_`, because only the caller knows it, and the answer can be anything
+  there. So are the errors that callers add to an open set: `Result<Int, Missing | _>`. A request of an effect without type parameters has no `types`. A host grants the effect,
+  so a grant covers all its instances.
 - `callback_params`: parameter indexes whose callbacks' requirements become the
   call's (the row is polymorphic in them).
 - `start`: `call` for an entry with no requirements (`Program#call`), else `start`.

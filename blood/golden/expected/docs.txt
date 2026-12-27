@@ -420,7 +420,7 @@ check: verified
   execute: fn(Effect<'a, 'b>) -> 'b
 signatures 6d2f5747f75a
 format same
-artifact v7 1086 ad3a8f04c282
+artifact v7 1106 e8fba12d56fc
 contract 9712b2105e1c
 bindings refused 1ada690f49b9 refused
 > {"call":"agent","args":[],"grant":["Model","F"]}
@@ -564,23 +564,23 @@ check: verified
   apply: fn(String, String) -> Result<String, LoadError>
 signatures ba07bea870f7
 format 43467b61b693
-artifact v7 1104 8f41db486e4a
+artifact v7 1168 f461f30d228b
 contract 5db28d78f221
 bindings refused 9a562d76cf5c refused
 > {"call":"apply","args":[{"string":"ab"},{"string":""}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load","types":["{ name: String, transform: fn(String) -> String }"]}}
 > {"resume":{"err":{"error":{"name":"LoadError","fields":[{"string":""},{"string":"a é\n"}]}}}}
 < {"err":{"error":{"fields":[{"string":""},{"string":"a é\n"}],"name":"LoadError"}}} Err(LoadError(\"\", \"a é\\n\"))
 > {"call":"apply","args":[{"string":"ab"},{"string":""}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Module","op":"Load","types":["{ name: String, transform: fn(String) -> String }"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"apply","args":[{"string":""},{"string":"a é\n"}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Module","op":"Load","types":["{ name: String, transform: fn(String) -> String }"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected a record for answer to Module.Load, got ()","span":null}}
 > {"call":"apply","args":[{"string":"a é\n"},{"string":"ab"}],"grant":["Module"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Module","op":"Load","types":["{ name: String, transform: fn(String) -> String }"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected a record for answer to Module.Load, got ()","span":null}}
 === 12c-acceptance-lowering-and-capture-b01b0bdc
@@ -907,19 +907,19 @@ artifact v7 2497 11ab509c7423
 contract 7b2c2da80e4e
 bindings 519236aea3d1 0ec33e59fda5 0dba2b839c22
 > {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"add","args":[{"int":"3"}],"grant":["Build"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Build","op":"Add","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"add","args":[{"int":"0"}],"grant":["Build"]}
-< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add"}}
+< {"suspended":{"args":[{"int":"0"}],"effect":"Build","op":"Add","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"add","args":[{"int":"1"}],"grant":["Build"]}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Build","op":"Add","types":["_"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"main","args":[]}
@@ -1290,7 +1290,7 @@ check: verified
   fold: fn('a, 'b, fn('b, 'c) -> 'b) -> 'b
 signatures 088b61776ba2
 format same
-artifact v7 1685 224b1d1a78f5
+artifact v7 1666 7733f3649585
 contract b198565b2901
 bindings f4db2494ac24 4798bd910080 f265402d2b1b
 === iteration-design-c993f7dd

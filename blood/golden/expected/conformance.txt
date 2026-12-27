@@ -1886,11 +1886,11 @@ bindings d073550dc16c b0da5465e2cc beb47001c37e
 > {"call":"inside_another","args":[]}
 < {"ok":{"string":"b"}} Ok(\"b\")
 > {"call":"name_from_a_task","args":[],"grant":["Place"]}
-< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Place","op":"Get","types":["String"]}}
 > {"resume":{"string":"s"}}
 < {"ok":{"string":"s"}} Ok(\"s\")
 > {"call":"name_from_a_task","args":[],"grant":["Place"]}
-< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Place","op":"Get","types":["String"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/concurrency/resume-across-scopes.telos
@@ -3258,7 +3258,7 @@ check: verified
   requests: fn() -> List<Effect<Workspace>>
 signatures f9d0ef0c4276
 format same
-artifact v7 2224 9a2389c7c67f
+artifact v7 2238 d8b437d086b6
 contract d085c10cd464
 bindings refused 7c87fe74f892 refused
 > {"call":"main","args":[]}
@@ -3509,7 +3509,7 @@ check: verified
   sum: fn('a) -> Int
 signatures 24cca65a54f5
 format same
-artifact v7 6084 cbb3d5f9be3e
+artifact v7 6096 ac955e30e390
 contract 6ea16e256f04
 bindings refused d1d1686ffc80 8d48ad753e98
 > {"call":"all","args":[]}
@@ -3548,7 +3548,7 @@ check: verified
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
 signatures 2f8b9e0a1629
 format same
-artifact v7 3051 77bfb6f6063e
+artifact v7 3094 0bf412febc6e
 contract 01a529dd08d7
 bindings refused 19db8dbf15f4 refused
 > {"call":"composed","args":[]}
@@ -3606,7 +3606,7 @@ signatures 8c2a38e46f18
 format same
 artifact v7 3351 be7d66fd75a5
 contract 75f3e38b77e0
-bindings refused 0ed8d546640c 5b52d3ede41d
+bindings refused 0ed8d546640c bc92f6476979
 > {"call":"pairs","args":[]}
 < {"tuple":[{"tuple":[{"string":"int"},{"string":"str"}]},{"tuple":[{"string":"str"},{"string":"int"}]},{"tuple":[{"string":"int"},{"string":"int"}]}]} ((\"int\", \"str\"), (\"str\", \"int\"), (\"int\", \"int\"))
 > {"call":"recursion","args":[]}
@@ -3719,7 +3719,7 @@ signatures 52b62180059c
 format same
 artifact v7 2177 c1d4a7fec095
 contract c241072c3fd3
-bindings refused 2f905bc28548 b535687df602
+bindings refused 2f905bc28548 604a41c30e53
 > {"call":"selected","args":[]}
 < {"tuple":[{"string":"int"},{"string":"string"},{"string":"yes"},{"string":"number"},{"string":"local"},{"string":"number"}]} (\"int\", \"string\", \"yes\", \"number\", \"local\", \"number\")
 > {"call":"determined","args":[]}
@@ -3731,6 +3731,95 @@ check: rejected
   bad: fn(Int?) -> Int
 signatures a80e8eba1cd1
 format 8346f139ec85
+=== conformance/extensions/cases/generics/request-types.telos
+parse f0db304d18c4 f5793528f4c4
+check: verified
+  count_first: fn() -> (String, Int)
+  listed: fn(String) -> List<'a?>
+  load: fn(String) -> 'a
+  name_first: fn(String) -> (String, Int)
+  sizes: fn() -> List<Int?>
+signatures 9408849af4fe
+format same
+artifact v7 1999 3b6f60837ef9
+contract 13d410014361
+bindings refused 0331f60dfe8c 1413f2edeccf
+> {"call":"count_first","args":[],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"box"}],"effect":"Store","op":"Put","types":["String"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Store","op":"Get","types":["Int"]}}
+> {"resume":{"int":"2"}}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Store","op":"Get","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Store","op":"Put","types":["Int"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"2"}]} (\"s\", 2)
+> {"call":"count_first","args":[],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"box"}],"effect":"Store","op":"Put","types":["String"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"listed","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["List<_?>"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"listed","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["List<_?>"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"listed","args":[{"string":""}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get","types":["List<_?>"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"listed","args":[{"string":"a é\n"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get","types":["List<_?>"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"load","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["_"]}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"load","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["_"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"load","args":[{"string":""}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get","types":["_"]}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"load","args":[{"string":"a é\n"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get","types":["_"]}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"name_first","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"name_first","args":[{"string":"ab"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["Int"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"name_first","args":[{"string":""}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"name_first","args":[{"string":"a é\n"}],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"sizes","args":[],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"sizes"}],"effect":"Store","op":"Get","types":["List<Int?>"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"sizes","args":[],"grant":["Store"]}
+< {"suspended":{"args":[{"string":"sizes"}],"effect":"Store","op":"Get","types":["List<Int?>"]}}
+> {"cancel":true}
+< {"cancelled":true}
 === conformance/extensions/cases/generics/rigid-parameter.telos
 parse 968e9c5b7804 41f1de9764c2
 check: rejected
@@ -3966,7 +4055,7 @@ bindings e6122220c5ae 39cff869481f c6d34bd63a14
 > {"call":"both","args":[],"grant":["Label","Name"]}
 < {"suspended":{"args":[],"effect":"Label","op":"Say"}}
 > {"resume":{"string":""}}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Name","op":"Of"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Name","op":"Of","types":["Int"]}}
 > {"resume":{"string":"a é\n"}}
 < {"tuple":[{"string":""},{"string":"a é\n"}]} (\"\", \"a é\\n\")
 > {"call":"both","args":[],"grant":["Label","Name"]}
@@ -3978,13 +4067,13 @@ bindings e6122220c5ae 39cff869481f c6d34bd63a14
 > {"call":"inside","args":[]}
 < {"tuple":[{"string":"[int 5]"},{"string":"LOUD"}]} (\"[int 5]\", \"LOUD\")
 > {"call":"labelled","args":[],"grant":["Name"]}
-< {"suspended":{"args":[{"int":"5"}],"effect":"Name","op":"Of"}}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Name","op":"Of","types":["Int"]}}
 > {"resume":{"string":""}}
-< {"suspended":{"args":[{"int":"1"}],"effect":"Name","op":"Of"}}
+< {"suspended":{"args":[{"int":"1"}],"effect":"Name","op":"Of","types":["Int"]}}
 > {"resume":{"string":"a é\n"}}
 < {"tuple":[{"string":"[]"},{"string":"a é\n"}]} (\"[]\", \"a é\\n\")
 > {"call":"labelled","args":[],"grant":["Name"]}
-< {"suspended":{"args":[{"int":"5"}],"effect":"Name","op":"Of"}}
+< {"suspended":{"args":[{"int":"5"}],"effect":"Name","op":"Of","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"loud","args":[]}
@@ -4040,19 +4129,19 @@ bindings refused bff2a77edcf4 refused
 > {"call":"nearer","args":[]}
 < {"tuple":[{"int":"3"},{"string":"nearer"}]} (3, \"nearer\")
 > {"call":"two_actors","args":[],"grant":["Actor","Place"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Actor","op":"Send"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Actor","op":"Send","types":["Int"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"a"}],"effect":"Actor","op":"Send"}}
+< {"suspended":{"args":[{"string":"a"}],"effect":"Actor","op":"Send","types":["String"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"int":"4"}],"effect":"Actor","op":"Send"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Actor","op":"Send","types":["Int"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"b"}],"effect":"Actor","op":"Send"}}
+< {"suspended":{"args":[{"string":"b"}],"effect":"Actor","op":"Send","types":["String"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Place","op":"Get","types":["Int"]}}
 > {"resume":{"int":"5"}}
-< {"suspended":{"args":[],"effect":"Place","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Place","op":"Get","types":["List<String>"]}}
 > {"call":"two_actors","args":[],"grant":["Actor","Place"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Actor","op":"Send"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Actor","op":"Send","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"wrapped","args":[]}
@@ -4614,7 +4703,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures a6bf88d29ffc
 format same
-artifact v7 11797 415c6ee6174e
+artifact v7 11799 3ef15aa4c752
 contract e97163c3ce0e
 bindings f7b72a8eba89 cdd6c07c4349 33a537c7d023
 > {"call":"counts","args":[]}
@@ -4762,7 +4851,7 @@ check: verified
   scoped: fn() -> (Int, Int, Int)
 signatures 993b359c6aae
 format same
-artifact v7 2328 d43cd3743918
+artifact v7 2341 60506c4de079
 contract 5793b9063e4f
 bindings 413904c11bbd 9125264d9522 e708bc518b28
 > {"call":"scoped","args":[]}
@@ -4852,7 +4941,7 @@ check: verified
   views: fn(List<Int>) -> (Int, Int)
 signatures d7affc6b7aea
 format same
-artifact v7 9878 7b16763a3aaf
+artifact v7 9880 f73b891e834a
 contract dc74095fb4a9
 bindings 81c008cbb59d 833f02ea8634 b8739820de48
 > {"call":"first_small","args":[{"int":"3"}]}
@@ -5008,7 +5097,7 @@ check: verified
   check: fn() -> Result<String, LoadError>
 signatures dd6a73ef1640
 format same
-artifact v7 1532 05c33fd979a8
+artifact v7 1608 8093a2caf6f1
 contract aaf8e5db8b0e
 bindings refused 31c9cdd14bb1 refused
 > {"call":"check","args":[]}
@@ -6236,11 +6325,11 @@ bindings f7fd7de340c5 ee82d2dd1d49 65ebc51292f9
 > {"call":"named","args":[]}
 < {"tuple":[{"string":"n"},{"int":"4"}]} (\"n\", 4)
 > {"call":"setting","args":[],"grant":["Setting"]}
-< {"suspended":{"args":[],"effect":"Setting","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Setting","op":"Get","types":["Int"]}}
 > {"resume":{"int":"1"}}
 < {"int":"1"} 1
 > {"call":"setting","args":[],"grant":["Setting"]}
-< {"suspended":{"args":[],"effect":"Setting","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Setting","op":"Get","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/rows/other-keys-required.telos
@@ -6269,17 +6358,17 @@ signatures 34b8083357b4
 format same
 artifact v7 4889 3455a532ca75
 contract 42d2ee9cd2f1
-bindings refused e7bf759725e0 91d6754cc193
+bindings refused e7bf759725e0 d6e27c399610
 > {"call":"either_order","args":[]}
 < {"tuple":[{"tuple":[{"int":"1"},{"string":"a"}]},{"tuple":[{"int":"2"},{"string":"b"}]}]} ((1, \"a\"), (2, \"b\"))
 > {"call":"named","args":[],"grant":["Reads"]}
-< {"suspended":{"args":[],"effect":"Reads","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Reads","op":"Get","types":["Int"]}}
 > {"resume":{"int":"1"}}
-< {"suspended":{"args":[],"effect":"Reads","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Reads","op":"Get","types":["String"]}}
 > {"resume":{"int":"2"}}
-< {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
+< {"failed":{"code":"host","kind":"host","message":"Expected String for answer to Reads.Get, got 2","span":null}}
 > {"call":"named","args":[],"grant":["Reads"]}
-< {"suspended":{"args":[],"effect":"Reads","op":"Get"}}
+< {"suspended":{"args":[],"effect":"Reads","op":"Get","types":["Int"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"nearest","args":[]}

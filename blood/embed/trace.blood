@@ -25,8 +25,8 @@ pub struct SpanStart {
 }
 
 pub enum Traced {
-    /// `by` is what answers it: `host`, `impl name` or `actor name`.
-    Operation { effect: str, op: str, by: str }
+    /// `by` is what answers it: `host`, `impl name` or `actor name`. `types` are those of the request, if the host does.
+    Operation { effect: str, types: Vec<str>, op: str, by: str }
     /// A forked task, or an actor's owner by the actor's name.
     Task { actor: Option<str> }
 }
@@ -72,13 +72,14 @@ fn Execution.sync_events(mut x: Execution) -> bool {
     let events = std.mem.take(mut x.machine.trace.events)
     for e in mut events {
         if !fits { e.count = 0 }
-        x.events.push(event_of(x.machine, e))
+        x.events.push(x.event_of(e))
     }
     x.machine.trace.words.clear()
     true
 }
 
-fn event_of(m: rt.Machine, e: rt.TraceEvent) -> TraceEvent {
+fn Execution.event_of(x: Execution, e: rt.TraceEvent) -> TraceEvent {
+    let m = x.machine
     let values: Vec<HostValue> = [value_of(m, m.trace.words[e.first + i]) for i in 0..e.count]
     if e.kind == rt.TE_END {
         let error: Option<str> = if e.error == "" { .None } else { .Some(e.error.clone()) }
@@ -92,7 +93,8 @@ fn event_of(m: rt.Machine, e: rt.TraceEvent) -> TraceEvent {
         let name = m.syms[m.defs[e.by - 1].name].clone()
         if e.actor { "actor $name" } else { core.the_impl(name) }
     }
-    let what = Traced.Operation { effect: m.effect_name(e.effect).to_owned(), op: m.op_name(e.effect, e.op).to_owned(), by: move by }
+    let types = if e.by == rt.BY_HOST { x.types_of(e.effect) } else { [] }
+    let what = Traced.Operation { effect: m.effect_name(e.effect).to_owned(), types: move types, op: m.op_name(e.effect, e.op).to_owned(), by: move by }
     .Start(SpanStart { span: e.span, parent: e.parent, task: e.task.clone(), what: move what, args: if m.trace.values { .Some(move values) } else { .None } })
 }
 

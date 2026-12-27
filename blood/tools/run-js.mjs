@@ -84,7 +84,7 @@ export function session(m) {
     if (s.status === "cancelled") return { cancelled: true };
     pending = s.token;
     return {
-      suspended: { effect: s.request.effect, op: s.request.op, args: s.request.args.map(out) },
+      suspended: { ...s.request, args: s.request.args.map(out) },
     };
   };
   const step = () => event(program.execution(id).step());

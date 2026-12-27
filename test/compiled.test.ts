@@ -209,6 +209,17 @@ impl Shelves(count: Int) for Shelf {
     }
 }
 
+effect Setting<T> = Get(name: String) -> T
+
+fn settings<A, B>(a: String, b: String) -> (A, B) requires { Setting<A>, Setting<B> } {
+    let second = Setting<B>.Get(b)
+    (Setting<A>.Get(a), second)
+}
+
+fn configured() -> (Int, String) requires { Setting<String>, Setting<Int> } {
+    settings("size", "name")
+}
+
 fn restock(count: Int, times: Int) {
     {
         for i in 1..times {
@@ -329,6 +340,27 @@ describe("a compiled program", () => {
       assert.strictEqual(formatValue(await p.run("main", [], reads(-1n))), 'Err(Closed("milk"))');
       assert.strictEqual(await p.run("both", [], reads(4n)), 34n);
     }
+  });
+
+  it("says at which types an effect is asked, and takes no answer of another", () => {
+    same((p) => {
+      const execution = p.open("configured", [], { capabilities: ["Setting"] });
+      const asked: Array<unknown> = [];
+      let step = execution.run();
+      while (step.status === "suspended") {
+        const { token, request } = step;
+        asked.push(request);
+        const int = request.types?.[0] === "Int";
+        assert.throws(() => execution.complete(token, int ? "x" : 1n), /answer to Setting\.Get/);
+        execution.complete(token, int ? 7n : "ada");
+        step = execution.run();
+      }
+      assert.deepStrictEqual(asked, [
+        { effect: "Setting", types: ["String"], op: "Get", args: ["name"] },
+        { effect: "Setting", types: ["Int"], op: "Get", args: ["size"] },
+      ]);
+      return step;
+    });
   });
 
   it("tells an operation from one whose name has an r more", async () => {

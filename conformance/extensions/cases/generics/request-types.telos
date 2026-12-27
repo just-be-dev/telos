@@ -1,0 +1,32 @@
+// The host is told the type arguments of the instance that asks it, whatever the request goes through.
+type Sku = String
+
+effect Store<T> =
+    | Get(key: String) -> T
+    | Put(value: T)
+
+fn load<T>(key: String) -> T requires Store<T> {
+    Store<T>.Get(key)
+}
+
+fn name_first(key: String) -> (Sku, Int) requires { Store<Sku>, Store<Int> } {
+    let count: Int = load(key)
+    let name: Sku = load(key)
+    (name, count)
+}
+
+// Its row has the two the other way round, and writes one of them twice.
+fn count_first() -> (Sku, Int) requires { Store<Int>, Store<String>, Store<Sku> } {
+    Store<Sku>.Put("box")
+    let found = name_first("a")
+    Store<Int>.Put(3)
+    found
+}
+
+fn listed<T>(key: String) -> List<T?> requires Store<List<T?>> {
+    load(key)
+}
+
+fn sizes() -> List<Int?> {
+    listed("sizes")
+}

@@ -112,14 +112,43 @@ fn lower_with(mut m: Machine, mut lw: Lowerer, w: ast.With, span: core.Span, tar
     id
 }
 
+/// The name of an instance of `effect` in a function that needs several, by its place among them.
+fn slot_sym(mut m: Machine, effect: str, slot: u64) -> u64 { sym(mut m, if slot == 0 { effect.clone() } else { "$effect#slot$slot" }) }
+
+/// What asks the host for that instance of the effect `e`.
+fn host_receiver(mut m: Machine, e: u64, slot: u64) -> u64 {
+    let copy = EffectDef { name: m.effects[e].name, params: m.effects[e].params.clone(), ops: m.effects[e].ops.clone(), includes: m.effects[e].includes.clone(), host_only: true, instance: slot, prelude_wait: m.effects[e].prelude_wait }
+    m.effects.push(move copy)
+    m.effects.len() - 1
+}
+
 /// Capture a host route explicitly so it bypasses inner defaults.
 fn lower_incoming(mut m: Machine, lw: Lowerer, effect: str, slot: u64, span: core.Span) -> u64 {
     let s = sym(mut m, effect)
     let .Some(e) = find_effect(lw, s) else { return emit_const(mut m, UNIT, span) }
-    let named: u64 = if slot == 0 { s } else { sym(mut m, "$effect#slot$slot") }
-    let copy = EffectDef { name: s, params: m.effects[e].params.clone(), ops: m.effects[e].ops.clone(), includes: m.effects[e].includes.clone(), host_only: true, prelude_wait: m.effects[e].prelude_wait }
-    m.effects.push(move copy)
-    emit2(mut m, N_INCOMING, span, m.effects.len() - 1, named)
+    let named = slot_sym(mut m, effect, slot)
+    let at_ = if lw.receivers.get_cloned(named.to_u32()) is .Some(r) { r.to_u64() } else { host_receiver(mut m, e, slot) }
+    emit2(mut m, N_INCOMING, span, at_, named)
+}
+
+/// Capture what answers `name`, an effect or one of its slots. If that is the host, it hears which of several instances asks.
+fn lower_evidence(mut m: Machine, lw: Lowerer, name: str, span: core.Span) -> u64 {
+    let s = sym(mut m, name)
+    if lw.receivers.get_cloned(s.to_u32()) is .Some(r) { emit2(mut m, N_INCOMING, span, r.to_u64(), s) } else { emit1(mut m, N_EVIDENCE, span, s) }
+}
+
+/// Make the receivers of the effects that a function of `p` needs several instances of.
+fn load_receivers(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
+    for d in p.decls { if d is .Fn(f) && f.reqs is .Some(r) && r.effects is .Some(names) { for i in 0..names.len() {
+        let slot: u64 = 0
+        for x in names[0..i] { if x.name == names[i].name { slot += 1 } }
+        if slot == 0 { continue }
+        let .Some(e) = find_effect(lw, sym(mut m, names[i].name)) else { continue }
+        for k in [0u64, slot] {
+            let named = slot_sym(mut m, names[i].name, k).to_u32()
+            if !lw.receivers.contains(named) { lw.receivers.insert(named, host_receiver(mut m, e, k).to_u32()) }
+        }
+    } } }
 }
 
 /// Lower `Effect<F>.Op(args)` or `Effect<F>.Op` (spec §5.9) to a call of the described

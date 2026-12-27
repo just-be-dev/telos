@@ -62,6 +62,14 @@ fn pair() -> Int requires Prices {
     })!
 }
 
+effect Setting<T> = Get(name: String) -> T
+
+fn settings() -> (Int, String) requires { Setting<String>, Setting<Int> } {
+    let size: Int = Setting<Int>.Get("size")
+    let name: String = Setting<String>.Get("name")
+    (size, name)
+}
+
 fn row() -> Int requires Prices {
     let n = Prices.Of("n")
     let many = List.length(List.filled(n, 0))
@@ -167,6 +175,28 @@ describe.each(PROGRAMS)("a durable program %s", (_, program) => {
     assert.strictEqual(
       outcome((await DurableRun.verify(program(), kept, { bindings })).status),
       done,
+    );
+  });
+
+  it("says at which types an effect is asked, also to the next worker", async () => {
+    const store = new MemoryStore();
+    const settings = { bindings: { Setting: { version: "v1", class: "observation" } } } as const;
+    const first = await DurableRun.start(program(), store, {
+      run: "order-2",
+      entry: "settings",
+      args: [],
+      ...settings,
+    });
+    assert.deepStrictEqual(first.pending[0]?.types, ["Int"]);
+    await first.answer(oldest(first), 3n);
+    await first.release();
+    const next = await DurableRun.recover(program(), store, settings);
+    assert.deepStrictEqual(next.pending[0]?.types, ["String"]);
+    assert.notInclude(text(store.records()).join(), "String");
+    await next.answer(oldest(next), "ada");
+    assert.strictEqual(
+      outcome(next.status),
+      '{"status":"finished","outcome":"done","value":{"items":["3","ada"]}}',
     );
   });
 

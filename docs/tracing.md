@@ -126,11 +126,13 @@ Any language that runs the [Wasm module](wasm-protocol.md) can do this, and the 
 
    ```json
    {"start": 3, "parent": 1, "task": "0", "effect": "Store", "op": "Read", "by": "host", "args": [...]}
+   {"start": 6, "parent": 0, "task": "0", "effect": "Setting", "types": ["Int"], "op": "Get", "by": "host"}
    {"start": 4, "parent": 0, "task": "0.1"}
    {"start": 5, "parent": 0, "task": "0.2", "actor": "counting"}
    {"end": 3, "outcome": "error", "error": "NotFound", "value": ...}
    ```
 
+   `types` are the type arguments of a generic effect that the host answers, as in the request.
    `by` is `host`, or `impl` or `actor` and a name. `actor` marks the task that
    serves one. `args` and `value` are there only with `values`. Put a span whose parent has
    ended (the first exception above) under the run.

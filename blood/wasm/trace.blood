@@ -29,8 +29,9 @@ fn push_events(mut out: str, events: Vec<embed.TraceEvent>) {
 fn write_start(mut out: str, s: embed.SpanStart) {
     out.push("{\"start\":${s.span},\"parent\":${s.parent},\"task\":\"${s.task}\"")
     match s.what {
-        .Operation { effect, op, by } => {
+        .Operation { effect, types, op, by } => {
             push_text(mut out, "effect", effect)
+            push_types(mut out, types)
             push_text(mut out, "op", op)
             push_text(mut out, "by", by)
         }

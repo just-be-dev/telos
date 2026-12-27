@@ -40,7 +40,8 @@ granted. Tasks ask at the same time, and a handler that throws cancels the run, 
 handlers. The handlers that an acquire waits on finish first, and what they give is released.
 
 `start`, `execution(id).step()`, `complete`, `cancel` and the rest are there for a host that wants to drive a run itself.
-They're the operations of [the WebAssembly protocol](wasm-protocol.md) with JavaScript values in place of JSON.
+They're the operations of [the WebAssembly protocol](wasm-protocol.md) with JavaScript values in place of JSON. When an
+entry needs one effect at several types, one handler answers for all of them, and a request says in `types` which it is.
 
 Values are what `telos-js` uses: an `Int` is a `bigint`, a `Float` a `number`, a `List` an array, and the module exports
 `UNIT`, `Tuple`, `Variant`, `RecordValue`, `RangeValue` and `Opaque` for the rest. What a host passes in is checked

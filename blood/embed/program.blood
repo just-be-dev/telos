@@ -2,7 +2,10 @@
 namespace embed
 
 /// A function the host may call.
-struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str>, instances: Vec<ast.Type> }
+struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str>, instances: Vec<Instance> }
+
+/// A generic effect that an entry needs, with its type arguments, also as a host is told them.
+pub struct Instance { pub effect: str, pub args: Vec<ast.Type>, pub types: Vec<str> }
 
 /// A loaded program. Executions do not borrow it.
 pub struct Program {
@@ -69,13 +72,15 @@ pub fn params_of(f: ast.FnDecl) -> Vec<ast.Param> {
     out
 }
 
-/// The generic effects that `f` needs with their type arguments, such as `Store<Int>`.
-pub fn instances_of(f: ast.FnDecl) -> Vec<ast.Type> {
-    let out: Vec<ast.Type> = []
+/// The instances of generic effects that `f` needs, in the order of its row.
+pub fn instances_of(f: ast.FnDecl) -> Vec<Instance> {
+    let out: Vec<Instance> = []
     let .Some(r) = f.reqs else { return out }
     let names = r.effects ?? []
     for i in 0..names.len() {
-        if i < r.args.len() && !r.args[i].is_empty() { out.push(rt.substitute(ast.Type { kind: .Name { name: names[i].clone(), args: r.args[i].clone() }, span: r.span }, f.type_params, [])) }
+        if i >= r.args.len() || r.args[i].is_empty() { continue }
+        let args = [rt.substitute(a, f.type_params, []) for a in r.args[i]]
+        out.push(Instance { effect: names[i].name.clone(), types: [rt.contract_type(a) for a in args], args: move args })
     }
     out
 }

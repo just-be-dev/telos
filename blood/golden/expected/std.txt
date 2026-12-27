@@ -69,13 +69,13 @@ bindings e0b183718738 2e9c0b65b68c 7fbc9fefebe6
 > {"call":"kept","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Cache","Codec@std/codec"]}
 < {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Cache","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}}}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"ok":"unit"}}
 < {"variant":{"family":"Option","fields":["unit"],"tag":"Some"}} Some(())
 > {"call":"kept","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Cache","Codec@std/codec"]}
 < {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Cache","op":"Lookup"}}
 > {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}]}}}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 === lib/std/cli.telos
@@ -296,19 +296,19 @@ artifact v7 4816 743daba822a7
 contract f5aea92e2005
 bindings ca1103ffdb25 cd2239fa8f2d 62bf43335a74
 > {"call":"decode","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec","op":"decode","types":["_"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError"}}} Err(DecodeError(\"\"))
 > {"call":"decode","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec","op":"decode","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"decode","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Codec","op":"decode","types":["_"]}}
 > {"resume":{"ok":"unit"}}
 < {"ok":"unit"} Ok(())
 > {"call":"decode","args":[{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec","op":"decode","types":["_"]}}
 > {"resume":{"ok":"unit"}}
 < {"ok":"unit"} Ok(())
 > {"call":"empty_record","args":[]}
@@ -542,11 +542,11 @@ artifact v7 4004 956b699852a6
 contract 3a5ae960d2a1
 bindings refused 0931f429c83b refused
 > {"call":"receive","args":[],"grant":["Mail"]}
-< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive"}}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive","types":["_"]}}
 > {"resume":"unit"}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"receive","args":[],"grant":["Mail"]}
-< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive"}}
+< {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Mail","op":"Receive","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === lib/std/int.telos
@@ -671,7 +671,7 @@ check: verified
   zip: fn('a, 'b) -> Zipped<'a, 'b>
 signatures 18dd4dc1489e
 format same
-artifact v7 6468 9d27a0c96374
+artifact v7 6415 84c1f248418f
 contract 05c20fcefda1
 bindings refused 5c9a06bc0332 742fa7840209
 === lib/std/json.telos
@@ -699,7 +699,7 @@ check: verified
   sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
 signatures cb6a70105e82
 format same
-artifact v7 4321 3a9e71f70f5c
+artifact v7 4303 9a778b08ccf9
 contract a4271c4dcf64
 bindings ed6987ecce05 240160fe4640 d34bfbc282f5
 > {"call":"flatten","args":[{"list":[]}]}
@@ -1022,17 +1022,17 @@ artifact v7 4960 672244be1cc1
 contract 01607fa45a0b
 bindings bbb1d71eb091 de4011240cfa 4b3acc86d36c
 > {"call":"receive","args":[{"ok":{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}}],"grant":["Codec@std/codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":"unexpected answer: "}],"name":"Unreachable"}}} Err(Unreachable(\"unexpected answer: \"))
 > {"call":"receive","args":[{"ok":{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}}],"grant":["Codec@std/codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[],"tag":"Null"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"receive","args":[{"err":{"error":{"name":"Unreachable","fields":[{"string":""}]}}}],"grant":["Codec@std/codec"]}
 < {"err":{"error":{"fields":[{"string":""}],"name":"Unreachable"}}} Err(Unreachable(\"\"))
 > {"call":"receive","args":[{"ok":{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}}],"grant":["Codec@std/codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec@std/codec","op":"decode"}}
+< {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"ok":"unit"}}
 < {"ok":"unit"} Ok(())
 === lib/std/result.telos
@@ -1048,7 +1048,7 @@ check: verified
   values: fn('a) -> List<'b>
 signatures ae12b4e25a06
 format same
-artifact v7 2728 7b2d9099a0ca
+artifact v7 2718 4ce580c42f63
 contract a2da7f7fc21e
 bindings 1e7930e7a394 79b299f624ad 99037ce7f387
 === lib/std/schedule.telos

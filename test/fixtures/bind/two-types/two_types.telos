@@ -1,0 +1,28 @@
+// One entry needs the same effect at two types.
+effect Settings<T> =
+    | Read(name: String) -> T
+    | Write(name: String, value: T)
+
+pub fn rename(name: String) -> (String, Int) requires { Settings<String>, Settings<Int> } {
+    let version: Int = Settings<Int>.Read("version")
+    let was: String = Settings<String>.Read("name")
+    Settings<Int>.Write("version", version + 1)
+    Settings<String>.Write("name", name)
+    (was, version)
+}
+
+error Unset
+
+pub fn recall<A, B>(a: A, b: B) -> (A, B, Result<Int, Unset>) requires { Settings<A>, Settings<B>, Settings<Result<Int, Unset>> } {
+    Settings<A>.Write("a", a)
+    let level = Settings<Result<Int, Unset>>.Read("level")
+    (Settings<A>.Read("a"), Settings<B>.Read("b"), level)
+}
+
+pub fn either<E>(or: Result<Int, E>) -> Result<Int, Unset | E> requires { Settings<Result<Int, Unset | E>>, Settings<Int> } {
+    let level = Settings<Result<Int, Unset | E>>.Read("level")
+    match level {
+        Ok(n) => Ok(n + Settings<Int>.Read("version"))
+        Err(_) => level
+    }
+}

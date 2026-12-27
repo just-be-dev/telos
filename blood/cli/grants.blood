@@ -25,6 +25,23 @@ fn written(linked: str) -> str { if parts(linked) is .Some(p) { p.0.clone() } el
 /// `linked` as a grant spells it: `Ask`, or `counters/local.Ask`.
 pub fn spell(linked: str) -> str { if parts(linked) is .Some(p) { "${p.1}.${p.0}" } else { linked.clone() } }
 
+/// An effect with its type arguments, each name of them as `spell` gives it.
+pub fn spell_applied(effect: str, types: Vec<str>) -> str {
+    let linked = embed.applied(effect, types)
+    let out: str = ""
+    let from_: u64 = 0
+    for at in 0..linked.len() + 1 {
+        if at < linked.len() {
+            let c = linked.byte(at)
+            if c != '<' && c != '>' && c != '(' && c != ')' && c != ',' && c != ' ' && c != ':' && c != '?' { continue }
+        }
+        out.push(spell(linked[from_..at].clone()))
+        if at < linked.len() { out.push(linked[at..at + 1]) }
+        from_ = at + 1
+    }
+    out
+}
+
 /// Whether `module`, a path, its last segment or the name it gives, means the module `id`.
 fn names_module(module: str, id: str) -> bool { id == module || !module.contains("/") && (id.ends_with("/$module") || modules.short_name(id) == module) }
 

@@ -93,6 +93,8 @@ export interface PendingOperation {
   /** What an answer has to name: the `id` and the digest of the exact input. */
   readonly correlation: string;
   readonly effect: string;
+  /** Its type arguments, if it has any. The journal doesn't hold them: a replay of the program gives them again. */
+  readonly types?: ReadonlyArray<string>;
   readonly op: string;
   readonly args: ReadonlyArray<Value>;
   readonly binding: Binding;
@@ -776,7 +778,7 @@ export class DurableRun {
   }
 
   async #journalRequest(h: History, o: Outstanding): Promise<void> {
-    const { effect, op: operation, args } = o.request;
+    const { effect, types, op: operation, args } = o.request;
     this.#issued = indexOf(o.token) + 1;
     const seq = this.#seqs.get(o.task) ?? 0;
     this.#seqs.set(o.task, seq + 1);
@@ -807,6 +809,7 @@ export class DurableRun {
       id,
       correlation: `${id}@${input}`,
       effect,
+      ...(types === undefined ? {} : { types }),
       op: operation,
       args,
       binding: Object.freeze({ version, class: kind }),

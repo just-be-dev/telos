@@ -314,6 +314,8 @@ type $$Request<Handlers> = {
   [Effect in keyof Handlers]: {
     [Op in keyof Handlers[Effect]]: {
       readonly effect: Effect;
+      /** The type arguments of an effect that has some: `["Int"]` for `Store<Int>`. */
+      readonly types?: readonly string[];
       readonly op: Op;
       readonly args: Handlers[Effect][Op] extends (...args: infer Args) => unknown ? readonly [...Args] : never;
     };
