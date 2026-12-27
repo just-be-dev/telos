@@ -119,6 +119,9 @@ struct Place {
     /// gives it back as its answer.
     asks: bool = false
     answer: bool = false
+    /// The code that calls what is put here runs under an implementation that has a child task resume it (§7.1): the number of that in
+    /// `Analyzer.resumers`, from 1. With `effect` or `callback` that code performs it.
+    resumed: u64 = 0
     op: str = ""
     arg: u64 = 0
 }
@@ -131,10 +134,12 @@ struct Keep {
     at: Place
 }
 
-/// `val` is given to the callback that is argument `index`.
+/// `val` is given to the callback that is argument `index`. `around`: that argument is an implementation, and code that uses `val` runs
+/// under it.
 struct Give {
     index: u64
     val: Val
+    around: bool = false
 }
 
 /// Whether it tells what tasks there are, or what one would do.
@@ -348,7 +353,7 @@ fn write_place_key(p: Place, mut names: KeyRoots, mut out: str) {
         if q is .Some(r) { names.write(r, mut out) }
         note(mut out, " ")
     }
-    note(mut out, "${p.effect ?? ""}.${p.op}.${p.arg} ${p.name}")
+    note(mut out, "${p.effect ?? ""}.${p.op}.${p.arg} ${p.name} ${p.resumed}")
     for l in p.under {
         note(mut out, " under ${l.effect} ${l.name} ")
         write_flags([l.state, l.actor, l.told, l.spared, l.short, l.inside], mut out)
@@ -373,7 +378,7 @@ fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: st
         write_place_key(k.at, mut names, mut out)
     }
     for g in calls[i].gives {
-        note(mut out, "${g.index} gets ")
+        note(mut out, "${g.index} ${if g.around { "is around" } else { "gets" }} ")
         write_key(calls, g.val, mut names, mut out)
     }
     for p in calls[i].forks { write_place_key(p, mut names, mut out) }
@@ -502,6 +507,8 @@ fn held_by(mut l: Layer, map: Vec<Argument>) {
 /// What the task `x` of a callback is when `w` calls the callback.
 fn called_in(x: Place, w: Place) -> Option<Place> {
     let out = x.clone()
+    // What the callback forks is no part of the code that a child resumes.
+    if w.resumed != 0 { if x.forked && x.resumed == 0 { return .None }; out.resumed = w.resumed }
     if x.runs && !x.forked {
         // The callback performs this. That is in a task only when one calls it, and then it may have its own installation.
         if !w.runs { return .None }
@@ -550,7 +557,7 @@ fn substitute(mut calls: Vec<Callable>, v: Val, map: Vec<Argument>) -> Val {
     if v.call is .Some(i) {
         let k = calls[i].clone()
         k.ret = substitute(mut calls, k.ret, map)
-        k.gives = [Give { index: g.index, val: substitute(mut calls, g.val, map) } for g in k.gives]
+        k.gives = [Give { val: substitute(mut calls, g.val, map), ..g.clone() } for g in k.gives]
         k.forks = placed(k.forks, map)
         let keeps: Vec<Keep> = []
         for q in k.keeps { for at in placed([q.at.clone()], map) { keeps.push(Keep { at: at.clone(), ..q.clone() }) } }

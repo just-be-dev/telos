@@ -1,0 +1,101 @@
+// §7.1: a clause that hands its continuation to a child has that task run the
+// rest of the body. The child can't leave through a target of its parent: an
+// exit, a function or a loop from outside the `given`.
+effect Quiz =
+    | Next -> Int
+
+effect Clock =
+    | Now -> Int
+
+impl Here for Quiz {
+    Next => 1
+}
+
+impl InChild for Quiz {
+    Next, k => Task.scope(fn { Task.Fork(fn { k(10) }).Join })!
+}
+
+impl Stops(stop) for Clock {
+    Now => {
+        stop(5)
+        0
+    }
+}
+
+fn direct() -> Int {
+    boundary(fn(exit) {
+        {
+            exit(Quiz.Next)
+        } given InChild
+    })
+}
+
+fn answered(work) {
+    work() given InChild
+}
+
+fn passed_on() -> Int {
+    boundary(fn(exit) {
+        answered(fn { exit(Quiz.Next) })
+    })
+}
+
+fn installed(quiz: Impl<Quiz>, work) {
+    work() given quiz
+}
+
+// Only the second one can end up in a child.
+fn chosen() -> (Int, Int) {
+    let first = boundary(fn(exit) { installed(Here, fn { exit(Quiz.Next) }) })
+    let second = boundary(fn(exit) { installed(InChild, fn { exit(Quiz.Next) }) })
+    (first, second)
+}
+
+fn by_a_clause() -> Int {
+    boundary(fn(exit) {
+        { { Quiz.Next + Clock.Now } given InChild } given Stops(exit)
+    })
+}
+
+fn returned() -> Int {
+    {
+        return Quiz.Next
+    } given InChild
+}
+
+fn absent(x: Int?) -> Int? {
+    let n = { Quiz.Next + x? } given InChild
+    Some(n)
+}
+
+fn broken_off() -> Int {
+    mut n = 0
+    loop {
+        {
+            n = n + Quiz.Next
+            break
+        } given InChild
+    }
+    n
+}
+
+fn forked() -> Int {
+    let r = Task.scope(fn(tasks) {
+        { Quiz.Next + tasks.Fork(fn { 1 }).Join } given InChild
+    })
+    match r {
+        Ok(n) => n
+        Err(_) => 0
+    }
+}
+
+// Accepted: these stay inside, or leave once the body is over.
+fn inside() -> Int {
+    boundary(fn(exit) { exit(Quiz.Next) }) given InChild
+}
+
+fn after() -> Int {
+    boundary(fn(exit) {
+        exit({ Quiz.Next } given InChild)
+    })
+}

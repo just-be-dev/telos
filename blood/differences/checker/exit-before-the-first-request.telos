@@ -1,0 +1,25 @@
+effect Ask =
+    | It -> Int
+
+impl InChild for Ask {
+    It, k => Task.scope(fn { Task.Fork(fn { k(1) }).Join })!
+}
+
+fn early(ready: Bool) -> Int {
+    boundary(fn(exit) {
+        {
+            ready ? { exit(0) }
+            Ask.It
+        } given InChild
+    })
+}
+
+// Accepted: the exit is outside the `given`.
+fn instead(ready: Bool) -> Int {
+    ready ? { return 0 }
+    Ask.It given InChild
+}
+
+fn main() {
+    (early(true), instead(false))
+}

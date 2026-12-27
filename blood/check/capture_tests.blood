@@ -194,3 +194,22 @@ test "a request goes to the implementation that its types choose" {
     assert escapes("$body$keep") == "2"
     assert escapes("$body${keep.replace("Store.Put(f)", "()")}") == ""
 }
+
+test "a child that resumes a body can't leave it by what its parent has open" {
+    let more = "}\neffect Ask = | It -> Int\nimpl InChild for Ask { It, k => Task.scope(fn { Task.Fork(fn { k(1) }).Join })! }\nimpl Outer for Ask { It, k => { { Ask.It\n k(1) } given InChild } }\nimpl Both(stop) for Ask { It, k => { stop(3)\n Task.scope(fn { Task.Fork(fn { k(1) }).Join })! } }\nimpl Stops(stop) for Counter { Next => { stop(5)\n 0 } }\nfn under(f) { f() given InChild }\nfn with(ask: Impl<Ask>, f) { f() given ask }\nfn both(ask: Impl<Ask>) { Ask.It + Counter.Next given ask }\nfn from_loop(ask: Impl<Ask>) { loop { { Ask.It\n break } given ask } }\nfn next() { Ask.It + Counter.Next }\nfn last() {"
+    let itself = more.replace("Task.scope(fn { Task.Fork(fn { k(1) }).Join })!", "k(1)")
+    let leaving = ["{ exit(Ask.It) } given InChild", "under(fn { exit(Ask.It) })", "with(InChild, fn { exit(Ask.It) })", "{ next() given InChild } given Stops(exit)"
+        "both(InChild) given Stops(exit)", "{ List.each([Ask.It], fn(n) { exit(n) })\n 1 } given InChild", "{ exit(Ask.It) } given Outer", "{ [exit][0](Ask.It) } given InChild", "Ask.It given Both(exit)", "{ next() given { InChild } } given Stops(exit)"]
+    for body in leaving {
+        assert escapes("boundary(fn(exit) { $body })\n$more") == "1"
+        assert escapes("boundary(fn(exit) { $body })\n$itself") == ""
+    }
+    for body in ["from_loop(InChild)", "{ { Ask.It\n return () } given InChild }", "for n in [1] { { Ask.It\n continue } given InChild }", "Task.scope(fn(tasks) { { Ask.It + tasks.Fork(fn { 1 }).Join } given InChild })!"] {
+        assert escapes("$body\n$more") == if body.contains("\n") { "2" } else { "1" }
+        assert escapes("$body\n$itself") == ""
+    }
+    for body in ["boundary(fn(exit) { exit(Ask.It) }) given InChild", "boundary(fn(exit) { exit({ Ask.It } given InChild) })", "{ for n in [1, 2] { n > Ask.It ? { break } } } given InChild"
+        "boundary(fn(exit) { { boundary(fn(inner) { inner(Ask.It) }) given InChild } + 1 })", "{ List.map([1], fn(n) { n > Ask.It ? { return 1 }\n n }) } given InChild"] {
+        assert escapes("$body\n$more") == ""
+    }
+}

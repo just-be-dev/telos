@@ -162,6 +162,14 @@ it twice or using it after transfer is invalid."
 - An exit is valid only inside its callback, also when that isn't written in the call: a function by its name, one in a variable or a
   list, `boundary` itself by another name, or a callback that a function hands on to `boundary`.
 
+### Leaving what a child resumed
+
+`exit-before-the-first-request`. Spec §7.1: "When a clause of the installed implementation can hand on its continuation, reject every transfer
+from the body ... to a target outside the installation".
+
+- The checker doesn't look at the order. An `exit` that comes before the first request, which the parent still runs, is refused too. A function
+  that installs its parameter is fine by itself, and the call that gives it such an implementation decides.
+
 ### Errors raised in the middle of a function
 
 `error-raised-with-cell`. Spec §8.1 (evaluating an error raises it; payloads are "subject to the same lifetime, sharing and ownership checks

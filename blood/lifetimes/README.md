@@ -47,9 +47,9 @@ The spec lets it refuse what it can't establish (§6.3). `may_refuse` says when 
 
 ## Not covered
 
-- A continuation given to a task. The checker accepts a child that resumes its parent's continuation once, and it runs. What is open in
-  it is the child's from then on ([the search for bugs in scopes](../scopes/README.md) tries that). §9 says that a child
-  "cannot resume through its parent's control target", which may mean that this should be refused.
+- A continuation given to a task. A child may resume its parent's continuation once. What is open in it is the child's from then on
+  ([the search for bugs in scopes](../scopes/README.md) tries that), and nothing in it may leave through what the parent has open (§7.1).
+  `check/capture_tests.blood` and the conformance case `exit-from-resumed-body` try that for a few programs, not for all ways.
 - A copy of a continuation that is never used, such as `(k, k)`. §7 calls the copy invalid. The checker reports a second use.
 - `File` is the only resource there is. A host value that borrows something has no type yet.
 - Three steps and more, two scoped things in one program, provision lists, effects that include others, modules and rebinding (`given c as d`).

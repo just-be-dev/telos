@@ -115,6 +115,7 @@ These are expected outcomes. Cases involving proposed rules are provisional.
 | Target an outer loop with `continue` or `break` inside a file callback | Reject the transfer across the function boundary. |
 | Invoke an enclosing boundary exit through `retry` and a resource manager | Release once and skip further attempts. |
 | Invoke a parent boundary exit in a forked child | Reject the cross-fiber transfer. |
+| Leave a `given` by an `exit`, `return`, `?` or `break` when a clause of its implementation has a child resume the continuation | Reject the cross-fiber transfer. Accept a target inside the `given`. |
 | Discard a continuation whose release makes a request that a child resumes | Release once, then go on with the discard. The clause that forked the child doesn't continue. |
 | Fork inside a shorter-lived database installation as in §9 | Reject the capture. |
 | Pass an effect owning a one-shot continuation to a retry combinator | Reject the potentially repeated use. |

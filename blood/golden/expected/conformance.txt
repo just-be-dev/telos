@@ -1834,6 +1834,34 @@ check: rejected
   bad: fn() -> Int
 signatures db303835ed5d
 format same
+=== conformance/extensions/cases/concurrency/exit-from-resumed-body.telos
+parse c0f702fea3f7 1907669f794c
+check: rejected
+:28:17: error[capture]: `InChild` can have a child task run this, and that task can't leave through the exit `exit`, whose `boundary` is outside the `given` (§7.1, §9); open the `boundary` inside the `given`
+:39:17: error[capture]: `InChild` can have a child task run this, and that task can't leave through the exit `exit` (through a closure capturing `exit`), whose `boundary` is outside the `given` (§7.1, §9); open the `boundary` inside the `given`
+:50:47: error[capture]: `InChild` can have a child task run this, and that task can't leave through the exit `exit` (through a closure capturing `exit`), whose `boundary` is outside the `given` (§7.1, §9); open the `boundary` inside the `given`
+:56:37: error[capture]: `InChild` can have a child task run this, and that task can't leave through the exit `exit`, whose `boundary` is outside the `given` (§7.1, §9); open the `boundary` inside the `given`
+:62:9: error[capture]: `InChild` can have a child task run this, and that task can't leave the function around the `given` with `return` (§7.1, §9); end the block with a value and return outside it
+:67:27: error[capture]: `InChild` can have a child task run this, and that task can't leave the function around the `given` with `?` (§7.1, §9); end the block with a value and return outside it
+:76:13: error[capture]: `InChild` can have a child task run this, and that task can't `break` the loop around the `given` (§7.1, §9); put the loop inside the `given`
+:84:23: error[capture]: `InChild` can have a child task run this, and that task can't fork into the scope `tasks`, which is outside the `given` (§7.1, §9); open a `Task.scope` inside the `given`
+  Here: Here for Quiz
+  InChild: InChild for Quiz
+  Stops: Stops(fn(Int) -> 'a) for Clock
+  absent: fn(Int?) -> Int?
+  after: fn() -> Int
+  answered: fn(fn() -> 'a) -> 'a
+  broken_off: fn() -> Int
+  by_a_clause: fn() -> Int
+  chosen: fn() -> (Int, Int)
+  direct: fn() -> Int
+  forked: fn() -> Int
+  inside: fn() -> Int
+  installed: fn(Impl<Quiz>, fn() -> 'a) -> 'a
+  passed_on: fn() -> Int
+  returned: fn() -> Int
+signatures 6852256d5be9
+format same
 === conformance/extensions/cases/concurrency/handle-escapes-scope.telos
 parse 0637fa7267b9 1876f14358b0
 check: rejected
