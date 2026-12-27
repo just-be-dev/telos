@@ -1184,7 +1184,7 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
     if std.mem.replace(mut c.one_answer, outer) is .Some(effect) { c.one_answers.push(OneAnswer { at: span, effect: effect.clone() }) }
     if open && c.has_member([result.clone()]) { c.error(PATTERN, "A hidden member type cannot escape a label match", span) }
     if !open && patterns_ok && !m.arms.is_empty() {
-        let r = try c.exhaustiveness(CoverageInput { rows, guarded, columns, span, known, literals_complete: false, impossible: m.impossible_operations.clone() })
+        let r = try c.exhaustiveness(CoverageInput { rows, guarded, columns, span, known, impossible: m.impossible_operations.clone() })
         match r {
             .Err(e) => c.error(PATTERN, e.reason.clone(), span)
             .Ok(r) => {
@@ -1239,7 +1239,7 @@ fn Checker.narrow_errors(mut c: Checker, arm: ast.MatchArm, earlier: Vec<Vec<ast
         let rows = [c.normalize_all(e, columns, mut f) for e in earlier]
         rows.push(c.normalize_all([probe], columns, mut f))
         let covered = false
-        if (try analyze(rows, guarded, f, false, f.rows)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
+        if (try analyze(rows, guarded, f, f.rows)).ok() is .Some(r) { covered = r.unreachable.contains(earlier.len()) }
         if !covered { rest.push(name.clone()) }
     }
     if rest.len() == raised.len() { return }

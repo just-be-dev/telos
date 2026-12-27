@@ -112,12 +112,6 @@ fn index() -> Int { [1, 2][7] }
 fn asks() -> Int requires Log { Log.Ev("a") + 1 }
 fn lost(k: String) -> Result<Int, Lost> { Err(Lost(k)) }
 """)
-write("warns.telos", """effect Ask = | Get(n: Int) -> Int
-impl X for Ask {
-    Get(1) => 2
-}
-fn main() -> Int { 1 }
-""")
 write("rejected.telos", "import lib/a {f}\nfn main() -> String { f() }\n")
 write("syntax.telos", "fn main( {\n")
 write("missing.telos", "import lib/none {f}\nfn main() -> Int { f() }\n")
@@ -137,10 +131,6 @@ write("t/near.telos", "pub fn one() -> Int { 1 }\npub fn zero() -> Int { 0 }\n")
 
 same("check", ["check", "main.telos"])
 same("types", ["check", "--types", "main.telos"])
-warned = same("warnings of check", ["check", "warns.telos"])
-expect("there are warnings", b"warning[" in warned[0][1], str(warned))
-warned = same("warnings of run", ["run", "warns.telos"])
-expect("run warns too", b"warning[" in warned[0][2] and warned[0][1] == b"1\n", str(warned))
 same("run", ["run", "main.telos"])
 same("another entry", ["run", "--entry", "long", "main.telos"])
 defect = same("a defect in an import", ["run", "--entry", "defect", "main.telos", "0"])
@@ -157,7 +147,6 @@ same("check of standard input", ["check", "-"], "import lib/a {f}\nfn main() -> 
 same("the library in one import", ["run", "whole.telos"])
 same("a program with the name of the library", ["run", "std.telos"], kept=False)
 same("compile", ["compile", "--out", "o.telosc", "main.telos"])
-same("compile with warnings", ["compile", "--out", "o.telosc", "warns.telos"])
 same("compile to standard output", ["compile", "-o", "-", "main.telos"])
 same("compile of standard input", ["compile", "--out", "o.telosc", "-"], "fn main() { 1 }\n")
 same("test", ["test", "t"])
@@ -175,7 +164,7 @@ answered("compile uses what run kept", ["compile", "-o", "-", "main.telos"], Non
 answered("so does another entry", ["run", "--entry", "long", "main.telos"], "2\n", hit=True)
 answered("check has its own", ["check", "main.telos"], "main.telos: verified\n", hit=False)
 answered("--types has its own", ["check", "--types", "main.telos"], None, hit=False)
-answered("two files, one of them kept", ["check", "warns.telos", "main.telos"], None, hit=False)
+answered("two files, one of them kept", ["check", "whole.telos", "main.telos"], None, hit=False)
 answered("another spelling of the file", ["check", "./main.telos"], "./main.telos: verified\n", hit=False)
 
 # --- what changes ---------------------------------------------------------------------------------------------------------

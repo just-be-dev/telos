@@ -349,7 +349,7 @@ parse 2dc6b2073c81 dcaba57575cf
 check: rejected
 :3:1: error[non-exhaustive]: impl Gaps does not handle Draw.Put(Dot, false)
 :9:5: error[unreachable]: impl Shadow: this clause is unreachable; earlier clauses match first
-:12:1: warning[non-exhaustive]: impl Literals does not handle Draw.Put(Line(_), _); literal patterns leave values to fail at dispatch
+:12:1: error[non-exhaustive]: impl Literals does not handle Draw.Put(Line(_), _)
   Gaps: Gaps for Draw
   Literals: Literals for Draw
   Shadow: Shadow for Draw
@@ -2735,12 +2735,12 @@ check: rejected
 :40:19: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
 :42:23: error[non-exhaustive]: This match does not cover (_, _); add an arm for it or a catch-all _
 :44:5: error[unreachable]: This match arm (3..5, 3..5) is unreachable; earlier arms match first
-:47:1: warning[non-exhaustive]: impl One does not handle E.Op(_); literal patterns leave values to fail at dispatch
-:47:1: warning[non-exhaustive]: impl One does not handle E.St(_, _); literal patterns leave values to fail at dispatch
-:47:1: warning[non-exhaustive]: impl One does not handle E.Pr((_, _)); literal patterns leave values to fail at dispatch
+:47:1: error[non-exhaustive]: impl One does not handle E.Op(_)
+:47:1: error[non-exhaustive]: impl One does not handle E.St(_, _)
+:47:1: error[non-exhaustive]: impl One does not handle E.Pr((_, _))
 :48:5: error[unreachable]: impl One: this clause is unreachable; earlier clauses match first
 :54:1: error[non-exhaustive]: impl Two does not handle E.St(_, _)
-:54:1: warning[non-exhaustive]: impl Two does not handle E.Pr((_, _)); literal patterns leave values to fail at dispatch
+:54:1: error[non-exhaustive]: impl Two does not handle E.Pr((_, _))
 :58:5: error[unreachable]: impl Two: this clause is unreachable; earlier clauses match first
   One: One for E
   Two: Two for E

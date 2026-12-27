@@ -186,3 +186,11 @@ test "copies of one body say a thing once" {
     assert whole.contains("expected Int, found Result<(), Gone>\n") && !whole.contains("#") && !whole.contains("'ok")
     assert explained("${head}fn f(r: Result<Int, Never>) { Size.size(r) }\n").contains("expected Int, found 'ok ('ok is what")
 }
+
+test "an implementation that leaves values out is told which clause takes the rest" {
+    let ask = "effect Ask = | Get(n: Int) -> Int | Put(n: Int, s: String) -> Int\n"
+    assert explained("${ask}impl X for Ask {\n Get(_) => 1\n Put(1, _) => 1\n}\n") == "t:2:1: error[non-exhaustive]: impl X does not handle Ask.Put(_, _)\n    help: add a clause for the rest: `Put(_, _) => …`\n"
+    let on = explained("${ask}impl X(b: Ask) for Ask {\n ..b\n Get(1) => 1\n Put(1, _) => 1\n}\n")
+    assert on.contains("help: add a clause for the rest: `Get(x) => b.Get(x)`") && on.contains("help: add a clause for the rest: `Put(x1, x2) => b.Put(x1, x2)`")
+    assert explained("${ask}impl X(x: Ask) for Ask {\n ..x\n Get(1) => 1\n}\n").contains("`Get(y) => x.Get(y)`")
+}

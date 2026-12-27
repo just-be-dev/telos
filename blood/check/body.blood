@@ -259,7 +259,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             c.error(HANDLER, "impl $name has no clause for ${effect.name}.${op.name}", d.span)
             c.point(before, .Operation(effect.name.clone(), op.name.clone()))
         }
-        if ok && !rows.is_empty() { c.impl_coverage(rows, op.params, spans, "impl $name", "${effect.name}.${op.name}", d.span) }
+        if ok && !rows.is_empty() { c.impl_coverage(d, effect.name, op, move rows, spans) }
     }
 }
 
@@ -267,28 +267,34 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
 fn Checker.irrefutable(mut c: Checker, pattern: ast.Pattern, ty: Ty, place: str) {
     let columns: Vec<Ty> = [ty.clone()]
     let known = c.known_rows(columns)
-    let r = try c.exhaustiveness(CoverageInput { rows: [[pattern.clone()]], guarded: [], columns, span: pattern.span, known, literals_complete: false })
+    let r = try c.exhaustiveness(CoverageInput { rows: [[pattern.clone()]], guarded: [], columns, span: pattern.span, known })
     match r {
         .Ok(r) => { if r.missing is .Some(missing) { c.error(PATTERN, "$place must be irrefutable, but ${format_pattern(pattern)} does not match ${std.text.join(missing, ", ")}", pattern.span) } }
         .Err(e) => c.error(PATTERN, e.reason.clone(), pattern.span)
     }
 }
 
-/// Usefulness and exhaustiveness of one operation's clauses (§2.3.4). `Int` and `String`
-/// literals that leave values uncovered are a warning: they fail at dispatch.
-fn Checker.impl_coverage(mut c: Checker, rows: Vec<Vec<ast.Pattern>>, columns: Vec<Ty>, spans: Vec<core.Span>, place: str, request: str, span: core.Span) {
-    let known = c.known_rows(columns)
-    let q = CoverageInput { rows: rows.clone(), guarded: [], columns: columns.clone(), span, known, literals_complete: false }
-    let r = try c.exhaustiveness(q)
-    if r is .Err(e) { c.error(PATTERN, e.reason.clone(), span) }
-    let .Ok(strict) = r else { return }
-    if !strict.unreachable.is_empty() { c.error(UNREACHABLE, "$place: this clause is unreachable; earlier clauses match first", spans[strict.unreachable[0]]) }
-    let .Some(missing) = strict.missing else { return }
+/// Usefulness and exhaustiveness of the clauses of one operation (§2.3.4).
+fn Checker.impl_coverage(mut c: Checker, d: ast.ImplDecl, effect: str, op: OpSig, move rows: Vec<Vec<ast.Pattern>>, spans: Vec<core.Span>) {
+    let known = c.known_rows(op.params)
+    let r = try c.exhaustiveness(CoverageInput { rows, guarded: [], columns: op.params.clone(), span: d.span, known })
+    if r is .Err(e) { c.error(PATTERN, e.reason.clone(), d.span) }
+    let .Ok(found) = r else { return }
+    if !found.unreachable.is_empty() { c.error(UNREACHABLE, "impl ${d.name.name}: this clause is unreachable; earlier clauses match first", spans[found.unreachable[0]]) }
+    let .Some(missing) = found.missing else { return }
     let args = if missing.is_empty() { "" } else { "(${std.text.join(missing, ", ")})" }
-    q.literals_complete = true
-    let lenient = try c.exhaustiveness(q)
-    let still = if lenient is .Ok(l) { l.missing.is_some() } else { false }
-    if still { c.error(NON_EXHAUSTIVE, "$place does not handle $request$args", span) } else {
-        c.report(NON_EXHAUSTIVE, .Warning, "$place does not handle $request$args; literal patterns leave values to fail at dispatch", span)
+    c.report(NON_EXHAUSTIVE, .Error, "impl ${d.name.name} does not handle $effect.${op.name}$args", d.span, [core.Help { message: "add a clause for the rest: `${rest_clause(d, op)}`" }])
+}
+
+/// A clause of `d` that takes every request of `op`. It passes them on when `d` has a parameter that can answer them.
+fn rest_clause(d: ast.ImplDecl, op: OpSig) -> str {
+    let n = op.params.len()
+    for q in d.params {
+        let .Some(t) = q.ty else { continue }
+        if !(t.kind is .Name { name, .. } && name.name == d.effect.name) { continue }
+        let x = if q.name.name.starts_with("x") { "y" } else { "x" }
+        let args = std.text.join([if n == 1 { x.clone() } else { "$x${i + 1}" } for i in 0..n], ", ")
+        return "${op.name}($args) => ${q.name.name}.${op.name}($args)"
     }
+    "${op.name}(${std.text.join(["_" for _ in 0..n], ", ")}) => …"
 }

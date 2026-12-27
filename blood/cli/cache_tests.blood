@@ -41,6 +41,17 @@ test "an entry answers its own question only" {
     }
 }
 
+test "warnings are kept as a pipe gets them" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Clock.Fixed } {
+        kept()?
+        let s = at_home("two").slot(.Check, "app/main.telos", MAIN)
+        s.keep(linked("app/main.telos")?, "told", [], true, .Drawn(draw.Look {}))
+        assert s.find().is_none()
+        s.keep(linked("app/main.telos")?, "told", [], true)
+        assert s.find().is_some() && s.find(.Drawn(draw.Look {})).is_none()
+    }
+}
+
 test "an entry counts while its imports are what they were" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, std.sys.Clock.Fixed } {
         kept()?

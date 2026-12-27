@@ -203,18 +203,14 @@ describe("REPL engine", () => {
 
   it("attributes runtime errors inside earlier definitions to them", async () => {
     const repl = newEngine();
-    // No clause of `Ones` matches Get(2) at run time.
-    await repl.submit(
-      "effect Only =\n  | Get(n: Int) -> Int\nimpl Ones for Only {\n  Get(1) => 1\n}",
-    );
-    await repl.submit("fn boom() {\n    Only.Get(2) given Ones\n}");
-    const e = errorOf(await repl.submit("boom()"));
+    await repl.submit("fn boom(n) {\n    n + n / 0\n}");
+    const e = errorOf(await repl.submit("boom(1)"));
     expect(e).toMatchObject({
       kind: "runtime",
-      message: "No clause of impl Ones matched <op Only.Get(2)>",
+      message: "Division by zero in /",
       inDefinition: "boom",
       line: 2,
-      col: 13,
+      col: 11,
     });
   });
 

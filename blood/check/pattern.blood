@@ -286,7 +286,6 @@ struct CoverageInput {
     columns: Vec<Ty>
     span: core.Span
     known: Vec<KnownRow>
-    literals_complete: bool
     /// Operations left out of coverage (§5.9.1).
     impossible: Vec<str> = []
 }
@@ -300,17 +299,17 @@ fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fa
     let f = Families.new(q.impossible)
     let rows = [c.normalize_all(r, q.columns, mut f) for r in q.rows]
     if f.loose { c.incomplete("These patterns name errors where the error set is not known; whether every error is handled is not checked", q.span) }
-    let closed = analyze(rows, q.guarded, f, q.literals_complete, [])?
+    let closed = analyze(rows, q.guarded, f, [])?
     let inferred = [r for r in f.rows if !c.store.row_fixed(r)]
     if inferred.is_empty() { return closed }
-    let open = analyze(rows, q.guarded, f, q.literals_complete, inferred)?
+    let open = analyze(rows, q.guarded, f, inferred)?
     if closed.missing.is_none() && open.missing.is_some() {
         // Exhaustive only over the errors written or already known: no other error may reach
         // this match.
         let free: Vec<u64> = []
         for r in inferred {
             free.push(r)
-            if analyze(rows, q.guarded, f, q.literals_complete, free)?.missing.is_some() {
+            if analyze(rows, q.guarded, f, free)?.missing.is_some() {
                 c.store.fix_row(r)
                 let _ = try free.pop()
             }
@@ -326,7 +325,7 @@ fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fa
             for k in q.known { if k.known && c.store.find_row(k.row) == r { known = true } }
             if !known || unsettled.is_some() { continue }
             let others = [o for o in inferred if o != r]
-            if analyze(rows, q.guarded, f, q.literals_complete, others)?.unreachable.contains(i) { unsettled = .Some(Unsettled { index: i, row: r, names: c.store.row_names(r) }) }
+            if analyze(rows, q.guarded, f, others)?.unreachable.contains(i) { unsettled = .Some(Unsettled { index: i, row: r, names: c.store.row_names(r) }) }
         }
     }
     CoverageResult { unreachable: open.unreachable.clone(), missing: closed.missing.clone(), unsettled }
