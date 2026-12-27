@@ -290,23 +290,21 @@ describe("the JS adapter", () => {
     );
     const r = program.call("span", -5n, 3n);
     assert.instanceOf(r, RangeValue);
-    assert.deepStrictEqual([r.first, r.last, r.isEmpty], [-5n, 3n, false]);
+    assert.deepStrictEqual([r.first, r.last], [-5n, 3n]);
     assert.ok(Object.isFrozen(r));
     assert.strictEqual(formatValue(r), "-5..3");
     assert.strictEqual(String(r), "-5..3");
-    assert.ok(r.includes(-5n) && r.includes(3n) && !r.includes(4n));
     // Exact past 64 bits, and empty ranges keep their bounds.
     const big = 2n ** 100n;
     const huge = program.call("id", new RangeValue(-big, big));
     assert.ok(huge instanceof RangeValue && huge.first === -big && huge.last === big);
     const empty = program.call("span", 3n, 1n);
-    assert.ok(empty instanceof RangeValue && empty.isEmpty);
+    assert.instanceOf(empty, RangeValue);
     assert.strictEqual(formatValue(empty), "3..1");
     assert.strictEqual(program.call("total", new RangeValue(1n, 100n)), 5050n);
     assert.strictEqual(program.call("total", new RangeValue(1n, 0n)), 0n);
     assert.strictEqual(program.call("same", new RangeValue(1n, 0n), new RangeValue(2n, 0n)), false);
     assert.strictEqual(program.call("same", r, new RangeValue(-5n, 3n)), true);
-    assert.ok(r.equals(new RangeValue(-5n, 3n)) && !r.equals(new RangeValue(-5n, 4n)));
     assert.strictEqual(
       formatValue(program.call("id", [new RangeValue(0n, 0n), new Tuple([r, 1n])])),
       "[0..0, (-5..3, 1)]",
@@ -334,7 +332,8 @@ describe("the JS adapter", () => {
     const r = new RangeValue(-5n, 3n);
     assert.deepStrictEqual(encodeValue(r), { t: "range", first: "-5", last: "3" });
     const back = decodeValue({ t: "range", first: "-5", last: "3" });
-    assert.ok(back instanceof RangeValue && back.equals(r));
+    assert.instanceOf(back, RangeValue);
+    assert.deepStrictEqual(back, r);
     const big = "-123456789012345678901234567890";
     const wide = decodeValue({ t: "range", first: big, last: "0" });
     assert.ok(wide instanceof RangeValue && wide.first === BigInt(big));

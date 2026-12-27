@@ -119,18 +119,6 @@ export class RangeValue {
     this.last = last;
     Object.freeze(this);
   }
-  /** Whether no integer lies in the range (`first > last`). */
-  get isEmpty(): boolean {
-    return this.first > this.last;
-  }
-  /** Whether `n` lies in the range, as a range pattern matches it. */
-  includes(n: bigint): boolean {
-    return this.first <= n && n <= this.last;
-  }
-  /** Whether `other` is a range with the same bounds (Telos `==`). */
-  equals(other: unknown): boolean {
-    return other instanceof RangeValue && other.first === this.first && other.last === this.last;
-  }
   /** As Telos writes it: `-5..3`. */
   toString(): string {
     return `${this.first}..${this.last}`;
