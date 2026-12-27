@@ -35,6 +35,9 @@ pub enum Ty {
     View(ViewTy)
     Error(u64)
     Fn(Vec<Ty>, Box<Ty>, u64)
+    /// A function type for every type that its variables stand for. They are `binder`s: nothing ever binds one, and whoever
+    /// uses the function has variables of its own in their place (`open`, `skolem`).
+    Generic(Vec<u64>, Box<Ty>)
     State(str)
     Effect(str)
     Live(str)
@@ -87,6 +90,10 @@ struct VarSlot {
     bound: Option<Ty>
     level: u32
     rigid: Option<str>
+    /// The parameter of a `Generic` type.
+    binder: bool = false
+    /// Stands for one in a function that is checked for all of them.
+    skolem: bool = false
 }
 
 struct RowSlot {
@@ -236,6 +243,9 @@ pub fn Store.fresh(mut s: Store) -> Ty {
     s.new_var(level, .None)
 }
 
+/// The type parameter `name` of a `Generic` type.
+fn Store.binder(mut s: Store, name: str) -> Ty { .Var(s.vars.push(VarSlot { bound: .None, level: 0, rigid: .Some(name.clone()), binder: true })) }
+
 pub fn Store.member_binder(mut s: Store, name: str) -> Ty { s.new_var(0, .Some(name.clone())) }
 
 /// A rigid variable for the written type parameter `name`.
@@ -345,6 +355,7 @@ fn Store.note_outputs(mut s: Store, t: Ty, gives: bool) {
             for q in params { s.note_outputs(q, !gives) }
             s.note_outputs(ret.view(), gives)
         }
+        .Generic(_, of) => s.note_outputs(of.view(), gives)
         .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => { for i in parts(p) { s.note_outputs(i, gives) } }
         _ => {}
     }
@@ -555,6 +566,7 @@ fn any_part(t: Ty, f: Ty -> bool fails E) -> bool fails E {
             if v.input is .Some(a) { return f(a)? }
         }
         .Request(a, b) | .Full(a, b) => return f(a.view())? || f(b.view())?
+        .Generic(_, of) => return f(of.view())?
         _ => {}
     }
     false
@@ -588,8 +600,18 @@ fn Store.occurs_adjust_in(mut s: Store, v: u64, p: Ty) fails { Mismatch } {
     }
 }
 
+/// `t` for a variable of `level`. A type parameter that a generic function type has inside it can't leave it, but what the
+/// branch of a match knows it to be can: `Shape.Name => name`, where `name` is from outside.
+fn Store.outside(s: Store, t: Ty, level: u32) -> Ty {
+    let known: Map<u64, Ty> = Map.new()
+    for q in s.equations { if s.vars.at(q.id).level > level { known.insert(q.id, q.ty.clone()) } }
+    if known.is_empty() { return t.clone() }
+    let rows: Map<u64, u64> = Map.new()
+    s.prune(s.subst(t, known, rows))
+}
+
 fn Store.bind_var(mut s: Store, v: u64, t: Ty) fails { Mismatch } {
-    let p = s.prune(t)
+    let p = s.outside(s.prune(t), s.vars.at(v).level)
     if p is .Var(w) && w == v { return }
     s.occurs_adjust(v, p)?
     s.vars.edit_with(v, move p) { mut x, move ty => x.bound = .Some(move ty) }
@@ -632,6 +654,11 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
     if e is .Var(y) && re.is_none() {
         s.bind_var(y, a)?
         return
+    }
+    if e is .Generic(ns, wanted) { return s.relate_generic(a, ns, wanted.view(), mode, a, e)? }
+    if a is .Generic(ns, of) && flowing && !(e is .Var(_)) {
+        let one = s.open(ns, of.view())
+        return s.relate(one, e, mode)?
     }
     // A rigid parameter equals only itself, or what a local equation makes it.
     if ra is .Some(x) { if s.equation(x) is .Some(t) {
@@ -740,6 +767,58 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
         }
         _ => fail s.mismatch(a, e)
     }
+}
+
+/// `of`, whose own type parameters are `ns`, with variables of this use in their place.
+fn Store.open(mut s: Store, ns: Vec<u64>, of: Ty) -> Ty {
+    let own: Map<u64, Ty> = Map.new()
+    for n in ns { own.insert(n, s.fresh()) }
+    let same: Map<u64, u64> = Map.new()
+    s.subst(of, own, same)
+}
+
+/// Type parameters like `ns` that a function for all of them has to work with, one level further in.
+fn Store.skolems(mut s: Store, ns: Vec<u64>) -> Map<u64, Ty> {
+    let own: Map<u64, Ty> = Map.new()
+    for n in ns {
+        let level = s.level
+        let name = s.vars.at(n).rigid.clone()
+        own.insert(n, .Var(s.vars.push(VarSlot { bound: .None, level, rigid: name, skolem: true })))
+    }
+    own
+}
+
+/// A type parameter of a generic function type among `vars`, for errors.
+fn Store.skolem_in(s: Store, vars: Set<u64>) -> Option<str> {
+    for v in vars.items_view() { if s.vars.at(v).skolem { return s.vars.at(v).rigid.clone() } }
+    .None
+}
+
+/// The one of `own` that something outside depends on now, so that the function is not for all of them.
+fn Store.escaped(s: Store, own: Map<u64, Ty>, level: u32) -> Option<str> {
+    for t in own.values_view() { if t is .Var(v) && s.vars.at(v).level <= level { return s.vars.at(v).rigid.clone() } }
+    .None
+}
+
+/// Let `actual` be used as a function for all types that `ns` stand for in `wanted`.
+fn Store.relate_generic(mut s: Store, actual: Ty, ns: Vec<u64>, wanted: Ty, mode: Mode, a: Ty, e: Ty) fails { Mismatch } {
+    let outer = s.level
+    s.level += 1
+    let own = s.skolems(ns)
+    let same: Map<u64, u64> = Map.new()
+    let inner = s.subst(wanted, own, same)
+    let given = actual.clone()
+    if actual is .Generic(ms, of) {
+        if mode == Mode.Unify && ms.len() == ns.len() {
+            let theirs: Map<u64, Ty> = Map.new()
+            for i in 0..ms.len() { if own.lookup(ns[i]) is .Some(t) { theirs.insert(ms[i], t.clone()) } }
+            given = s.subst(of.view(), theirs, same)
+        } else { given = s.open(ms, of.view()) }
+    }
+    let r = try s.relate_in(given, inner, mode, a, e)
+    s.level = outer
+    if r is .Err(m) { fail m.clone() }
+    if s.escaped(own, outer) is .Some(name) { fail shape_error("this function is for one $name, and ${s.format(e)} has to work for every $name") }
 }
 
 fn Store.relate_all(mut s: Store, xs: Vec<Ty>, ys: Vec<Ty>, mode: Mode, a: Ty, e: Ty) fails { Mismatch } {
@@ -1147,6 +1226,7 @@ fn Store.copy_pruned(mut s: Store, p: Ty, level: u32, mut m: Maps) -> Ty {
             let at = s.level
             .Fn(move ps, move r, s.reqs.copy_row(req, level, at, mut m.qmap))
         }
+        .Generic(ns, of) => .Generic(ns.clone(), s.copy_box(of, level, mut m))
         .Handler(h) => .Handler(Box.new(s.copy_handler(h.view(), level, mut m)))
         .Config(h) => .Config(Box.new(s.copy_handler(h.view(), level, mut m)))
         .Request(a, b) => {

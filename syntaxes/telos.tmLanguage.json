@@ -453,13 +453,20 @@
       ]
     },
     "lambda": {
-      "comment": "fn(a, b) { ... } and the function type fn(Int) -> Int; fn { ... } is a plain keyword.",
+      "comment": "fn(a, b) { ... } and the function types fn(Int) -> Int and fn<A>(A) -> A; fn { ... } is a plain keyword.",
       "patterns": [
         {
-          "begin": "\\b(fn)\\s*(?=\\()",
+          "begin": "\\b(fn)(<[^<>()]*>)?\\s*(?=\\()",
           "beginCaptures": {
             "1": {
               "name": "storage.type.function.telos"
+            },
+            "2": {
+              "patterns": [
+                {
+                  "include": "#type-arguments"
+                }
+              ]
             }
           },
           "end": "(?<=\\))|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",

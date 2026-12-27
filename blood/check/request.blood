@@ -172,6 +172,7 @@ fn Checker.refine_answer(mut c: Checker, p: ast.Pattern, answer: Ty, found: Ty) 
         let assumed = try c.store.assume_index(v, found)
         return c.check(PATTERN, p.span, "Pattern ${format_pattern(p)} can never match", assumed)
     }
+    if p.kind is .Request { effect, .. } { c.one_answer = .Some(effect.name.clone()) }
     if c.store.is_var(answer) { return true }
     // A fixed answer: the case is possible when some instantiation of the type parameters in
     // scope gives the operation that answer, and the arm is checked under those equations.

@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A function that needs another instance for each type is refused",
+  "source": "generic-function-needs-each.telos",
+  "tier": "normative",
+  "spec": ["§5.10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "requirements",
+        "severity": "error",
+        "loc": {
+          "line": 12,
+          "col": 10
+        },
+        "message": "text needs Show<A>, a different one for each type, which fn<A>(A) -> String can't ask for"
+      }
+    ]
+  },
+  "runs": []
+}

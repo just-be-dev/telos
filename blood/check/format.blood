@@ -95,7 +95,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             out.push(">")
         }
         .Option(i) => {
-            let function = s.prune(i.view()) is .Fn(_, _, _)
+            let function = s.callable(i.view()) is .Fn(_, _, _)
             if function { out.push("(") }
             s.write(i.view(), mut names, mut out)
             out.push(if function { ")?" } else { "?" })
@@ -118,6 +118,12 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             s.write_list(params, mut names, mut out)
             out.push(") -> ")
             s.write(ret.view(), mut names, mut out)
+        }
+        .Generic(ns, of) => {
+            out.push(s.generic_head(ns))
+            let inner: str = ""
+            s.write(of.view(), mut names, mut inner)
+            out.push(inner[2..])
         }
         .State(machine) => {
             out.push("state of ")
@@ -236,7 +242,7 @@ pub fn Store.contains_var(s: Store, t: Ty) -> bool {
 pub fn Store.free_vars(s: Store, t: Ty, mut out: Set<u64>) {
     if s.made(t) is .Some(p) { return s.free_vars(p, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.free_vars(b, mut out) }
-    if t is .Var(v) { let _ = out.insert(v) }
+    if t is .Var(v) && !s.vars.at(v).binder { let _ = out.insert(v) }
     let _ = any_part(t) { i =>
         s.free_vars(i, mut out)
         false
@@ -306,7 +312,7 @@ fn Store.incomparable_in(s: Store, t: Ty, mut seen: Set<str>) -> Option<Ty> {
     if s.made(t) is .Some(p) { return s.incomparable_in(p, mut seen) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.incomparable_in(b, mut seen) }
     match t {
-        .Fn(_, _, _) | .View(_) | .Handler(_) | .Config(_) | .Effect(_) | .Live(_) | .Packed(_) | .Request(_, _) | .Full(_, _) => .Some(t.clone())
+        .Fn(_, _, _) | .Generic(_, _) | .View(_) | .Handler(_) | .Config(_) | .Effect(_) | .Live(_) | .Packed(_) | .Request(_, _) | .Full(_, _) => .Some(t.clone())
         .Tuple(items) => s.incomparable_any(items, mut seen)
         .Result(ok, row) => {
             if s.incomparable_in(ok.view(), mut seen) is .Some(bad) { return .Some(bad.clone()) }
@@ -412,3 +418,6 @@ fn Store.compared_rows(s: Store, t: Ty, mut seen: Set<str>, mut out: Vec<u64>) {
         _ => {}
     }
 }
+
+/// How a generic function type starts: `fn<A>`.
+fn Store.generic_head(s: Store, ns: Vec<u64>) -> str { "fn<${std.text.join([s.vars.at(n).rigid.clone() ?? "_" for n in ns], ", ")}>" }

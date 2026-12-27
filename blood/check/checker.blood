@@ -251,6 +251,12 @@ struct LoopCtx {
     ty: Ty
 }
 
+/// A match on the requests to `effect` in a function that has no type parameter for their answers.
+struct OneAnswer {
+    at: core.Span
+    effect: str
+}
+
 /// A `mut` cell, for diagnostics about closures capturing it (§5.2).
 struct CellSite {
     name: str
@@ -341,6 +347,10 @@ struct Checker {
     spared_installs: Set<core.Span>
     cell_sites: Map<str, CellSite>
     type_site: Option<core.Span> = .None
+    /// The effect whose requests the current match has arms for, when their answers all need one type.
+    one_answer: Option<str> = .None
+    /// The matches like that.
+    one_answers: Vec<OneAnswer> = []
     tail_sites: Vec<TailSite> = []
     types: Map<str, ast.TypeDecl>
     decl_params: Vec<NamedTy> = []
@@ -348,6 +358,10 @@ struct Checker {
     loops: Vec<LoopCtx> = []
     context: Option<Ty> = .None
     lambda_hint: Option<Ty> = .None
+    /// The closure checked next has the result type that `lambda_hint` says.
+    lambda_declares: bool = false
+    /// The expression checked next keeps a generic function type that it has: a `let` binds it for every use.
+    keeps_generic: bool = false
     /// The instance of a generic effect that the call around the next closure answers inside it, as `actor` does.
     lambda_served: Option<Inst> = .None
     /// The `Task.scope` callbacks around the expression being checked, innermost last: the

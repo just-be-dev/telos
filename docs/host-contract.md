@@ -113,7 +113,7 @@ A type is an object with a `kind`:
 | `record`                                                   | `fields` (sorted by name), `rest` | `{ a: Int, ..r }`; `rest` is `null` when closed                                    |
 | `named`                                                    | `ref` (key of `types`), `args`    | a tagged union applied to arguments                                                |
 | `var`                                                      | `name`                            | a type variable                                                                    |
-| `function`                                                 | `params`, `result`, `requires`    | a function value                                                                   |
+| `function`                                                 | `params`, `result`, `requires`    | a function value; with `type_params` for a generic one, `fn<A>(A) -> A`            |
 | `capability`                                               | `effect`                          | an effect used as a value                                                          |
 | `view`                                                     | `name`                            | `Stepped` or `Scalars`                                                             |
 | `internal`                                                 | `of`, `text`                      | a handler, configuration, machine state, request description or row: no host value |

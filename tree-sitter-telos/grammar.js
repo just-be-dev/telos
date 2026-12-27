@@ -637,9 +637,10 @@ module.exports = grammar({
 
     optional_type: ($) => seq($._type, '?'),
 
-    // fn(Int) -> Result<A, E> requires R
+    // fn(Int) -> Result<A, E> requires R     fn<A>(Effect<F, A>) -> A (spec 5.10)
     function_type: ($) => prec.right(seq(
       'fn',
+      optional(field('type_parameters', $.type_parameters)),
       '(',
       commaSep(choice($.parameter, $._type)),
       optional(','),

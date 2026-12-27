@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A function for one type is no function for every type",
+  "source": "generic-function-one-type.telos",
+  "tier": "normative",
+  "spec": ["§5.10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 10,
+          "col": 10
+        },
+        "message": "next: expected A, found Int (expected fn(A) -> A, found fn(Int) -> Int)"
+      }
+    ]
+  },
+  "runs": []
+}

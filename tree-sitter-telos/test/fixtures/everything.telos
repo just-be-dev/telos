@@ -89,3 +89,9 @@ fn tuples() -> ((Int, Int), Unit) {
     let grouped = (pair)
     (pair, unit)
 }
+
+type Tool = { run: fn<A, B>(List<A>, fn(A) -> B) -> List<B> requires {}, name: String }
+
+fn with_both(f: fn<A>(A) -> A) -> (Int, String) {
+    (f(1), f("x"))
+}

@@ -1,0 +1,97 @@
+effect Shape = Name -> String | Sides -> Int
+type Tool = Tool(run: fn<A>(List<A>) -> List<A>)
+type Same = fn<A>(A) -> A
+
+fn both(answer: fn<A>(Effect<Shape, A>) -> A) {
+    (answer(Effect<Shape>.Name), answer(Effect<Shape>.Sides))
+}
+
+fn square<A>(request: Effect<Shape, A>) -> A {
+    match request {
+        Shape.Name => "square"
+        Shape.Sides => 4
+    }
+}
+
+fn twice(f: Same) {
+    (f(1), f("x"))
+}
+
+fn id<T>(x: T) -> T {
+    x
+}
+
+fn same(n: Int) -> Same {
+    n > 0 ? id ?? fn(x) { x }
+}
+
+fn answers_each_request() {
+    both(square)
+}
+
+fn takes_a_closure(name) {
+    both(fn(request) {
+        match request {
+            Shape.Name => name
+            Shape.Sides => 3
+        }
+    })
+}
+
+fn a_captured_answer() {
+    takes_a_closure("triangle")
+}
+
+fn in_a_union() {
+    let tool = Tool(fn(xs) { [..xs, ..xs] })
+    match tool {
+        Tool(run) => (run([1, 2]), run(["a", "b"]))
+    }
+}
+
+fn in_a_record() {
+    let own: { f: fn<A>(A) -> A, n: Int } = { f: id, n: 2 }
+    ((own.f)(own.n), (own.f)("r"))
+}
+
+fn in_a_list() {
+    let all: List<Same> = [id, fn(x) { x }]
+    all |> List.map(twice)
+}
+
+fn from_a_call() {
+    let f = same(1)
+    let g = f
+    (twice(f), g(true))
+}
+
+fn maybe(f: Same?) {
+    match f {
+        Some(g) => twice(g)
+        None => (0, "none")
+    }
+}
+
+fn in_an_option() {
+    (maybe(Some(id)), maybe(None))
+}
+
+fn assigned() {
+    mut f: Same = id
+    let before = twice(f)
+    f = fn(x) { x }
+    (before, f(1.5))
+}
+
+fn counting(f: Same) {
+    f(f(1))
+}
+
+fn with_a_cell() {
+    mut calls = 0
+    let _ = counting(fn(x) {
+        calls = calls + 1
+        x
+    })
+    calls
+}

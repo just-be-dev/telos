@@ -546,6 +546,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     // it runs on ill-typed programs too.
     let found = c.diags.clone()
     c.show_points(p, mut found)
+    c.ask_for_answer_types(mut found)
     let routes: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
     let installs: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
     for w in c.canonical_wraps { if w.installs.is_some() { installs.insert(w.span, w.layers.clone()) } else if !(w.layers[0] is .Adapter { .. }) { routes.insert(w.span, w.layers.clone()) } }

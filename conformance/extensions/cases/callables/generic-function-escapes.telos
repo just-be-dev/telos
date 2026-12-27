@@ -1,0 +1,11 @@
+fn both(f: fn<A>(A) -> A) {
+    (f(1), f("x"))
+}
+
+fn main() {
+    mut kept = None
+    both(fn(x) {
+        kept = Some(x)
+        x
+    })
+}

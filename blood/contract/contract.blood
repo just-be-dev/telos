@@ -202,7 +202,7 @@ fn Reach.term(mut r: Reach, t: check.TypeTerm) {
             for f in fields { r.term(f.ty) }
             if rest is .Some(x) { r.term(x.view()) }
         }
-        .Fn { params, result, requires_ } => {
+        .Fn { params, result, requires_, .. } => {
             r.terms(params)
             r.term(result.view())
             for e in requires_ { r.add(.Effect, e) }
@@ -389,7 +389,11 @@ fn term_json(t: check.TypeTerm) -> Json {
         }
         .Union(name, args) => of_kind("named", [field("ref", .Str(name.clone())), field("args", terms_json(args))])
         .Var(v) => of_kind("var", [field("name", .Str(v.clone()))])
-        .Fn { params, result, requires_ } => of_kind("function", [field("params", terms_json(params)), field("result", term_json(result.view())), field("requires", json_strings(requires_))])
+        .Fn { type_params, params, result, requires_ } => {
+            let shown: Vec<JsonField> = [field("params", terms_json(params)), field("result", term_json(result.view())), field("requires", json_strings(requires_))]
+            if !type_params.is_empty() { shown.push(field("type_params", json_strings(type_params))) }
+            of_kind("function", shown)
+        }
         .Capability(e) => of_kind("capability", [field("effect", .Str(e.clone()))])
         .Internal { kind, text } => of_kind("internal", [field("of", .Str(kind.clone())), field("text", .Str(text.clone()))])
         .Unknown => of_kind("unknown", [])

@@ -68,7 +68,7 @@ pub fn show_type(t: check.TypeTerm) -> str {
             if parts.is_empty() { "{}" } else { "{ ${std.text.join(parts, ", ")} }" }
         }
         .Union(name, args) => if args.is_empty() { name.clone() } else { "$name<${show_types(args)}>" }
-        .Fn { params, result, .. } => "(${show_types(params)}) -> ${show_type(result.view())}"
+        .Fn { type_params, params, result, .. } => "${check.angled(type_params)}(${show_types(params)}) -> ${show_type(result.view())}"
         .Internal { text, .. } => text.clone()
     }
 }

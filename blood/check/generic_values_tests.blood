@@ -1,0 +1,59 @@
+/// Function types with type parameters of their own, `fn<A>(A) -> A` (design/machine).
+namespace check
+
+const BOTH: str = "fn both(f: fn<A>(A) -> A) -> (Int, String) { (f(1), f(\"x\")) }\nfn id<T>(x: T) -> T { x }\n"
+
+fn complaints(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in verdict("$BOTH$text").split("; ") { if part.contains("error[") { out.push(part[(part.find("]: ") ?? 0) + 3..part.len()].clone()) } }
+    out
+}
+
+test "a function for every type is accepted, and is used at several" {
+    assert complaints("fn main() { (both(id), both(fn(x) { x })) }\n") == []
+    assert complaints("fn main() {\n    let f: fn<B>(B) -> B = id\n    (both(f), f(1), f(\"x\"))\n}\n") == []
+    assert complaints("type Tool = Tool(run: fn<A>(List<A>) -> List<A>)\nfn use(t: Tool) {\n    match t {\n        Tool(run) => (run([1]), run([\"a\"]))\n    }\n}\nfn main() { use(Tool(fn(xs) { xs })) }\n") == []
+    assert complaints("fn pick(n: Int) -> fn<A>(A) -> A { id }\nfn main() {\n    let f = pick(1)\n    (f(1), f(\"x\"))\n}\n") == []
+}
+
+test "a function for one type is refused" {
+    assert complaints("fn one(x: Int) -> Int { x }\nfn main() { both(one) }\n") == ["one: expected A, found Int (expected fn(A) -> A, found fn(Int) -> Int)"]
+    // Calling a function that gives one makes it for one type.
+    assert complaints("fn make<T>() -> fn(T) -> T { fn(x) { x } }\nfn main() { both(make()) }\n").len() == 1
+}
+
+test "a type parameter does not get out through a cell" {
+    assert complaints("fn main() {\n    mut kept = None\n    both(fn(x) {\n        kept = Some(x)\n        x\n    })\n}\n") == ["This function is for one A, and fn<A>(A) -> A has to work for every A"]
+}
+
+test "what it needs can't differ by type" {
+    let show = "effect Show<T> = Text(x: T) -> String\nfn text<T>(x: T) -> T requires Show<T> {\n    let _ = Show.Text(x)\n    x\n}\n"
+    assert complaints("${show}fn main() { both(text) }\n") == ["text needs Show<A>, a different one for each type, which fn<A>(A) -> A can't ask for"]
+}
+
+test "each branch of a match knows its own answer" {
+    let head = "effect Two =\n    | Number -> Int\n    | Word -> String\nfn answer(f: fn<A>(Effect<Two, A>) -> A) { (f(Effect<Two>.Number), f(Effect<Two>.Word)) }\n"
+    assert complaints("${head}fn main() {\n    answer(fn(request) {\n        match request {\n            Two.Number => 1\n            Two.Word => \"x\"\n        }\n    })\n}\n") == []
+    assert complaints("${head}fn main() {\n    answer(fn(request) {\n        match request {\n            Two.Number => \"x\"\n            Two.Word => \"x\"\n        }\n    })\n}\n").len() == 1
+}
+
+test "a function that needs something for each type is refused where it asks" {
+    assert complaints("fn main() { both(fn(x) { x == x ? x ?? x }) }\n") == ["This function has to work for every A, so it can't need Equal@std/equal<A>, which is a different one for each (spec §5.10)"]
+}
+
+test "an expected type goes through what is around a function" {
+    let use = "fn maybe(f: (fn<A>(A) -> A)?) { match f { Some(g) => (g(1), g(\"x\"))\n    None => (0, \"\") } }\n"
+    assert complaints("${use}fn main() { (maybe(Some(id)), maybe(Some(fn(x) { x })), maybe(None)) }\n") == []
+    // `Some` is put around it, as around any answer.
+    assert complaints("${use}fn some() -> (fn<A>(A) -> A)? { id }\nfn main() { maybe(some()) }\n") == []
+    assert complaints("fn main() {\n    let p: (fn<A>(A) -> A, Int) = (id, 1)\n    let (f, n) = p\n    (f(n), f(\"x\"))\n}\n") == []
+}
+
+test "a request matched without a type parameter says what to write" {
+    let head = "effect Two =\n    | Number -> Int\n    | Word -> String\n"
+    let arms = "{\n    match request {\n        Two.Number => 1\n        Two.Word => \"x\"\n    }\n}\n"
+    let help = "help: each operation of Two has an answer type of its own: give the function a type parameter `A`, and the request the type `Effect<Two, A>`"
+    assert explained("${head}fn f(request) $arms").contains(help)
+    assert explained("${head}fn f(request: Effect<Two, Int>) -> Int $arms").contains(help)
+    assert !explained("${head}fn f<A>(request: Effect<Two, A>) -> A $arms").contains("help")
+}

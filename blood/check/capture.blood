@@ -242,7 +242,7 @@ fn CheckedTypes.plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
 /// Whether `e` is a function whose results are plain data.
 fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
-    for i in types.view_of() { match t.store.prune(i) {
+    for i in types.view_of() { match t.store.callable(i) {
         .Fn(_, out, _) => { if !plain_type(t.store, out.view(), mut t.plain_unions) { return false } }
         _ => { return false }
     } }
@@ -252,7 +252,7 @@ fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
 /// Whether `e` is a function whose results are owned data.
 fn CheckedTypes.returns_owned(t: CheckedTypes, e: ast.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
-    for i in types.view_of() { match t.store.prune(i) {
+    for i in types.view_of() { match t.store.callable(i) {
         .Fn(_, out, _) => { if !t.store.owned_data(out.view()) { return false } }
         _ => { return false }
     } }
@@ -336,7 +336,7 @@ fn CheckedTypes.needs_of(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
 /// What calling `e` performs, and what the tasks that it forks into scopes of its own perform.
 fn CheckedTypes.tasks(t: CheckedTypes, e: ast.Expr) -> Vec<Place> {
     let out: Vec<Place> = []
-    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.prune(i) is .Fn(_, _, q) {
+    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.callable(i) is .Fn(_, _, q) {
         for n in t.store.reqs.raw(q) { if n.starts_with(FORKED) { place_add(mut out, Place { forked: true, effect: .Some(effect_of(n)), ..anywhere() }) } }
         for n in t.store.reqs.effects(q) { place_add(mut out, Place { runs: true, effect: .Some(n.clone()), ..anywhere() }) }
     } } }
@@ -346,7 +346,7 @@ fn CheckedTypes.tasks(t: CheckedTypes, e: ast.Expr) -> Vec<Place> {
 /// The effects that calling `e` performs.
 fn CheckedTypes.performs(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
     let out: Vec<str> = []
-    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.prune(i) is .Fn(_, _, q) { for n in t.store.reqs.effects(q) { out.push(n.clone()) } } } }
+    if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.callable(i) is .Fn(_, _, q) { for n in t.store.reqs.effects(q) { out.push(n.clone()) } } } }
     out
 }
 
@@ -1202,7 +1202,7 @@ fn Analyzer.left_val(mut a: Analyzer, v: Val, known: Vec<u64>) -> Val {
 /// data, a contract saying invocations retain nothing.
 fn Analyzer.param_val(mut a: Analyzer, p: ast.Param, r: u64) -> Val {
     let v = Val.root(r)
-    if p.ty is .Some(t) { if t.kind is .Fn { params, ret, .. } {
+    if p.ty is .Some(w) { if function_type(w).kind is .Fn { params, ret, .. } {
         let plain = if ret is .Some(x) { a.plain(x.view(), 0) } else { true }
         if plain {
             let multi: Vec<u64> = []
@@ -2422,3 +2422,6 @@ fn Analyzer.plain(a: Analyzer, t: ast.Type, depth: u64) -> bool {
         _ => false
     }
 }
+
+/// The function type that a generic one makes, and any other type as it is.
+fn function_type(t: ast.Type) -> ast.Type { if t.kind is .Generic { of, .. } { of.view().to_owned() } else { t.clone() } }

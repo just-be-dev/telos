@@ -161,7 +161,7 @@ fn conform_step(m: Machine, t: Types, c: Check, what: str, deep: bool, mut work:
     match ty.kind {
         .Hole => {}
         // No host value is a function, and the others stand only in an error set or a function's result.
-        .Fn { .. } | .Union(_) | .Spread(_) | .Full { .. } => fail refuse(m, show_type(ty), what, v)
+        .Fn { .. } | .Generic { .. } | .Union(_) | .Spread(_) | .Full { .. } => fail refuse(m, show_type(ty), what, v)
         .Tuple(items) => {
             if items.is_empty() {
                 if v != UNIT { fail refuse(m, "Unit", what, v) }
@@ -363,6 +363,7 @@ pub fn show_type(ty: ast.Type) -> str {
             "{ ${std.text.join(parts, ", ")} }"
         }
         .Spread(name) => "..${name.name}"
+        .Generic { params, of } => "fn<${std.text.join([q.name.clone() for q in params], ", ")}>${show_type(of.view())[2..]}"
         .Fn { params, ret, .. } => if ret is .Some(r) { "fn(${show_types(params, ", ")}) -> ${show_type(r.view())}" } else { "fn(${show_types(params, ", ")})" }
         .Full { payload, rows } => {
             let out = show_type(payload.view())

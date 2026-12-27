@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [4. Scoped calls](04-scoped-calls.md) · Next: [5. Effect declarations and requirements (5.6–5.9)](05b-generic-effects-and-rows.md)
+[Index](README.md) · Previous: [4. Scoped calls](04-scoped-calls.md) · Next: [5. Effect declarations and requirements (5.6–5.10)](05b-generic-effects-and-rows.md)
 <!-- spec-nav:end -->
 
 ## 5. Effect declarations and requirements
@@ -403,5 +403,5 @@ Replay eligibility follows from deterministic reconstruction and the host's oper
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [4. Scoped calls](04-scoped-calls.md) · Next: [5. Effect declarations and requirements (5.6–5.9)](05b-generic-effects-and-rows.md)
+[Index](README.md) · Previous: [4. Scoped calls](04-scoped-calls.md) · Next: [5. Effect declarations and requirements (5.6–5.10)](05b-generic-effects-and-rows.md)
 <!-- spec-nav:end -->

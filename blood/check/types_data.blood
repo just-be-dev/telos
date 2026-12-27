@@ -121,6 +121,8 @@ fn Store.subst(s: Store, t: Ty, map: Map<u64, Ty>, rows: Map<u64, u64>) -> Ty {
             .Record(move out, move tail)
         }
         .Packed(i) => .Packed(s.subst_box(i, map, rows))
+        .Generic(ns, of) => .Generic(ns.clone(), s.subst_box(of, map, rows))
+        .Full(a, b) => .Full(s.subst_box(a, map, rows), s.subst_box(b, map, rows))
         .Request(a, b) => .Request(s.subst_box(a, map, rows), s.subst_box(b, map, rows))
         .Interface(n, args) => .Interface(n.clone(), s.subst_all(args, map, rows))
         .Union(n, args) => .Union(n.clone(), s.subst_all(args, map, rows))

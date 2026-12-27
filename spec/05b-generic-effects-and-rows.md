@@ -716,6 +716,39 @@ let requests: List<Effect<Workspace>> = [
    implementation. Matching an included operation keeps the enclosing
    interface requirement, even when a narrower implementation is in scope.
 
+### 5.10 Generic function types
+
+**Core.** The type `fn<A, ...>(...) -> ...` is a function for every choice of its own type parameters. Whoever calls it chooses them at each call. A parameter of such a type can answer with an `Int` at one call and a `String` at the next. It can be written wherever a type can: a parameter, a result, a field, a `let`, a type argument.
+
+```telos
+effect Shape = Name -> String | Sides -> Int
+
+fn both(answer: fn<A>(Effect<Shape, A>) -> A) {
+    (answer(Effect<Shape>.Name), answer(Effect<Shape>.Sides))
+}
+
+fn square<A>(request: Effect<Shape, A>) -> A {
+    match request {
+        Shape.Name => "square"
+        Shape.Sides => 4
+    }
+}
+
+fn main() {
+    both(square)
+}
+```
+
+Here `main()` is `("square", 4)`. With `answer: fn(Effect<Shape, A>) -> A` instead, `A` would be one type for the whole of `both`, and the second call would be rejected.
+
+1. These types are written and never inferred. A parameter without an annotation has one type, so `fn twice(f) { (f(1), f("x")) }` is rejected.
+2. The type parameters are in scope inside the function type only. Each needs a name that no type parameter around it has. Two such types are the same when they differ only in these names.
+3. The name of a function, a closure and a member fit such a type when they work for every choice. Check them with the parameters rigid. A closure is rejected when something outside it would have to know the choice, as when it assigns a parameter to an outer cell. Matching a request refines its answer as in §5.9.1, so a value from outside can be the answer of one operation.
+4. The result of any other expression doesn't become generic. A call may have made a cell or another value that its types share. It fits only if its type is generic already.
+5. Such a value is used at any type that its parameters allow, without an annotation at the use. An immutable `let` keeps its type. A mutable one has a generic function type only if it says so.
+6. The callable's requirements (§5.8) are one row for every choice. Reject a requirement that depends on the type's own parameters, such as `fn<A>(A) -> String requires Show<A>`. **Open.** Passing evidence at each call could allow it.
+7. A host can't pass or receive one, like any function. It adds no work at run time, and a compiled program has no trace of it.
+
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [5. Effect declarations and requirements (5.1–5.5)](05a-effect-declarations.md) · Next: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md)
 <!-- spec-nav:end -->

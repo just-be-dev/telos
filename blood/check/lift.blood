@@ -112,6 +112,7 @@ fn same_type(a: ast.Type, b: ast.Type) -> bool {
         }
         return answers && same_types(params, others) && same_requires(reqs, needs)
     } }
+    if a.kind is .Generic { params, of } { if b.kind is .Generic { params: others, of: other } { return same_names(params, others) && same_type(of.view(), other.view()) } }
     // Unresolved holes and computation rows stay distinct.
     a == b
 }
@@ -169,6 +170,7 @@ fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
             substitute_required(mut required, map)
             .Fn { params: substitute_types(params, map), ret: move result, reqs: move required }
         }
+        .Generic { params, of } => .Generic { params: params.clone(), of: Box.new(substitute_type(of.view(), map)) }
         .Full { payload, rows } => .Full { payload: Box.new(substitute_type(payload.view(), map)), rows: rows.clone() }
         .Hole | .Spread(_) => t.kind.clone()
     }

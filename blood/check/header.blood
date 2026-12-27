@@ -62,6 +62,7 @@ fn Store.match_written(s: Store, written: ast.Type, t: Ty, params: Vec<ast.Ident
             if ret is .Some(x) { s.match_written(x.view(), r.view(), params, mut n) }
             if reqs is .Some(w) { if effects_of(.Some(w.clone())) is .Some(all) { for e in all { if params.any({ x => x.name == e.name }) && !n.rows.contains(q) { n.rows.insert(q, e.name.clone()) } } } }
         } }
+        .Generic { of, .. } => { if p is .Generic(_, one) { s.match_written(of.view(), one.view(), params, mut n) } }
         _ => {}
     }
 }
@@ -119,7 +120,7 @@ fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
         .List(i) => "List<${s.header_type(i.view(), mut n)}>"
         .Option(i) => {
             let item = s.header_type(i.view(), mut n)
-            if s.prune(i.view()) is .Fn(_, _, _) { "($item)?" } else { "$item?" }
+            if s.callable(i.view()) is .Fn(_, _, _) { "($item)?" } else { "$item?" }
         }
         .Result(ok, row) => {
             let payload = s.header_type(ok.view(), mut n)
@@ -141,6 +142,7 @@ fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
             let text = "fn(${s.header_types(params, mut n)}) -> ${s.header_type(ret.view(), mut n)}"
             if row.is_empty() { text } else { "$text${requires_text(row)}" }
         }
+        .Generic(ns, of) => "${s.generic_head(ns)}${s.header_type(of.view(), mut n)[2..]}"
         _ => {
             let out: str = ""
             s.write(p, mut n.types, mut out)
@@ -188,6 +190,8 @@ fn Checker.inferred(c: Checker, d: ast.Decl, ty: Ty, requires_: Vec<str>, instan
     for i in 0..count { if written[i].ty.is_none() { whole = false } }
     if whole { return out }
     let n = HeaderNames { types: Map.new(), errors: Map.new(), rows: Map.new(), taken: [q.name.clone() for q in type_params], added: [] }
+    // A generic function type can't use a name that the header has.
+    for t in types { c.store.binder_names(t, mut n.taken) }
     for i in 0..count { if written[i].ty is .Some(w) { c.store.match_written(w, types[i], type_params, mut n) } }
     for i in 0..count { if written[i].ty.is_none() { c.store.name_open(types[i], mut n, own) } }
     if bare { for i in instances { for a in i.args { c.store.name_open(a, mut n, .None) } } }
@@ -207,4 +211,11 @@ fn Checker.inferred(c: Checker, d: ast.Decl, ty: Ty, requires_: Vec<str>, instan
     n.added.sort()
     out.type_params = move n.added
     out
+}
+
+/// The type parameters that the generic function types in `t` have.
+fn Store.binder_names(s: Store, t: Ty, mut out: Vec<str>) {
+    let p = s.prune(t)
+    if p is .Generic(ns, _) { for n in ns { out.push(s.vars.at(n).rigid.clone() ?? "_") } }
+    for i in parts(p) { s.binder_names(i, mut out) }
 }

@@ -1,0 +1,233 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A value of a generic function type is used at several types",
+  "source": "generic-function-types.telos",
+  "tier": "normative",
+  "spec": ["§5.10", "§5.9.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "each request has its own answer",
+      "mode": "call",
+      "entry": "answers_each_request",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "square"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a closure answers with what it captured",
+      "mode": "call",
+      "entry": "a_captured_answer",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "triangle"
+            },
+            {
+              "int": "3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "in a union",
+      "mode": "call",
+      "entry": "in_a_union",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "1"
+                },
+                {
+                  "int": "2"
+                }
+              ]
+            },
+            {
+              "list": [
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "b"
+                },
+                {
+                  "string": "a"
+                },
+                {
+                  "string": "b"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "in a record",
+      "mode": "call",
+      "entry": "in_a_record",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "2"
+            },
+            {
+              "string": "r"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "in a list",
+      "mode": "call",
+      "entry": "in_a_list",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "x"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "x"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a let keeps what a call returns",
+      "mode": "call",
+      "entry": "from_a_call",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "x"
+                }
+              ]
+            },
+            {
+              "bool": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "in an option",
+      "mode": "call",
+      "entry": "in_an_option",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "x"
+                }
+              ]
+            },
+            {
+              "tuple": [
+                {
+                  "int": "0"
+                },
+                {
+                  "string": "none"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a mutable binding with an annotation",
+      "mode": "call",
+      "entry": "assigned",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "tuple": [
+                {
+                  "int": "1"
+                },
+                {
+                  "string": "x"
+                }
+              ]
+            },
+            {
+              "float": "1.5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a closure with a cell of one type",
+      "mode": "call",
+      "entry": "with_a_cell",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "2"
+        }
+      }
+    }
+  ]
+}

@@ -1,25 +1,25 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === check-7cf06850
-parse 4caf1ca62d13
+parse 3cd7e47d61cf
 check: rejected
 telos-other/check-7cf06850/other.telos:3:1: error[canonical]: A canonical implementation of Counter belongs in module lib, which declares Counter, or in the main file. Give this one a name and install it with given (spec §5.6.3)
 format same
 === contract-9ad2a991
-parse ec33e617e051 3352f6210631
+parse ec33e617e051 9fcf9fdc5b12
 check: verified
   read: fn('a) -> 'b
 signatures 1a2671a99870
 format 13f04966d2cc
-artifact v5 666 9f70f4cdebcf
+artifact v6 666 7f9e8c5f8b50
 contract 7b818b155ecf
 bindings ffd0df887fb1 56e1c3f7169b abcb1faacfe0
 === contract-b0f16df4
-parse 0ff305f2c0dd ab1e6783d991
+parse 0ff305f2c0dd e29c75600b90
 check: verified
   draw: fn() -> Result<Int, Bad>
 signatures b03cf5149e16
 format 6df7dde5451e
-artifact v5 892 fe622e2b78ae
+artifact v6 892 def4f88109f5
 contract 9f19adcda20a
 bindings 4969debf22b4 bd4d53cf1fe6 10135ad99fe8
 > {"call":"draw","args":[],"grant":["Draw"]}
@@ -31,12 +31,12 @@ bindings 4969debf22b4 bd4d53cf1fe6 10135ad99fe8
 > {"cancel":true}
 < {"cancelled":true}
 === contract-f4638762
-parse d5ff967767f0 e5089988e8fb
+parse d5ff967767f0 f673581e2d7a
 check: verified
   pause: fn() -> ()
 signatures e5ea10d4b602
 format 8fee018cca46
-artifact v5 573 e96a4ce23f93
+artifact v6 573 e607a3c2044f
 contract 662e77b32509
 bindings b5b250110094 0069fa1e9dbd b3f56c4c140b
 > {"call":"pause","args":[],"grant":["Wait"]}
@@ -48,12 +48,12 @@ bindings b5b250110094 0069fa1e9dbd b3f56c4c140b
 > {"cancel":true}
 < {"cancelled":true}
 === doc-f68df9ca
-parse 2888c810c92e bad86fdbf809
+parse 2888c810c92e 55178cde1513
 check: verified
   main: fn() -> String
 signatures c1344ea51f1b
 format same
-artifact v5 676 b49c31d67ae8
+artifact v6 676 94cfb41bcf81
 contract 04009660aa29
 bindings ffc232f8ede2 a0fcb2c8cc18 b7184f710cc3
 > {"begin":"main","args":[],"grant":["Ask"]}
@@ -61,24 +61,24 @@ bindings ffc232f8ede2 a0fcb2c8cc18 b7184f710cc3
 > {"answer":0,"with":{"string":"Ada"}}
 < {"string":"Ada"} \"Ada\"
 === durability-b4fcb7e6
-parse 2983ef298b98 057e0b9c32dc
+parse 2983ef298b98 7ac64fc28d03
 check: verified
   main: fn(Int) -> Int
 signatures e82cbcfa05a8
 format same
-artifact v5 677 54058b14d8ef
+artifact v6 677 a57d21337880
 contract be503916f93b
 bindings e1a9198e99a3 7014b2d028e2 ed85f1a5a31d
 > {"call":"main","args":[{"int":"1"}],"grant":["Hook"]}
 < {"suspended":{"args":[{"int":"1"}],"effect":"Hook","op":"Get"}}
 === durability-fb91327f
-parse 47645b42a801 d6d63949cb62
+parse 47645b42a801 6e1fc97e292c
 check: verified
   main: fn() -> Int
   one: fn() -> Int
 signatures 1af55bc602bb
 format same
-artifact v5 910 228975f42ac5
+artifact v6 910 f03a31855263
 contract 4ea0b9eeccda
 bindings fffb8ca91fa7 7440a4430a32 474a0c682519
 > {"begin":"main","args":[],"grant":["Tick"]}
@@ -90,16 +90,16 @@ bindings fffb8ca91fa7 7440a4430a32 474a0c682519
 > {"answer":2,"with":{"int":"1"}}
 < {"int":"3"} 3
 === generate-3e1dec6b
-parse 65951faf521e dae5b178ea20
+parse 65951faf521e 17fbb6f25e87
 check: verified
   open_record: fn({ a: Int, ..'a }) -> Int
 signatures 1c1809ac3d71
 format 80b10157174d
-artifact v5 678 e59dcff929df
+artifact v6 678 1bddecac0e82
 contract 526e3e112bc9
 bindings refused 0027c2bad310 refused
 === host-a40ee7cf
-parse 44ab22e9f68c bcc948a252bc
+parse 44ab22e9f68c 02a31c712114
 check: verified
   #opened: #opened(Int) for OpenFile
   ToFile: ToFile(OpenFile) for Logger
@@ -107,7 +107,7 @@ check: verified
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
 signatures 84aea2cab65e
 format same
-artifact v5 2528 e0f33d723451
+artifact v6 2528 77b4e8d1c4ec
 contract a85c79532cf9
 bindings 408226e1119c f7247cd6f740 85c02e10bb1e
 > {"begin":"main","args":[],"grant":["File"]}
@@ -115,13 +115,13 @@ bindings 408226e1119c f7247cd6f740 85c02e10bb1e
 > {"answer":0,"with":{"err":{"error":{"name":"PermissionDenied","fields":[{"string":"../dashboard.log"}]}}}}
 < {"err":{"error":{"fields":[{"string":"../dashboard.log"}],"name":"PermissionDenied"}}} Err(PermissionDenied(\"../dashboard.log\"))
 === iteration-d618639f
-parse 7bc89b6d45d1 f935ad5f4390
+parse 7bc89b6d45d1 1aacae2c4e24
 check: verified
   impl Iterate#84: impl Iterate#84 for Iterate
   joined: fn(String) -> String
 signatures bcfdfbf7e50c
 format 0d22a354e94f
-artifact v5 1475 777aba3b9773
+artifact v6 1475 02e2bdc04b59
 contract 4782cf353bfb
 bindings 8904a22ebd30 df4b4f73f9d5 864560bb73c5
 > {"begin":"joined","args":[{"string":"in"}],"grant":["Mail"]}
@@ -135,7 +135,7 @@ bindings 8904a22ebd30 df4b4f73f9d5 864560bb73c5
 > {"answer":3,"with":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"string":"a;b;c;"} \"a;b;c;\"
 === run-a561ee90
-parse 3e87883ba367 6b4a40681596
+parse 3e87883ba367 9f6002b6c15f
 check: verified
   halt: fn() -> Int
   origin: fn() -> { x: Int, y: Int }
@@ -144,7 +144,7 @@ check: verified
   swap: fn(Pair<Int, String>) -> Pair<String, Int>
 signatures 52f7681430b2
 format same
-artifact v5 2014 7234339b9943
+artifact v6 2014 f40358756530
 contract 8d7bdc039bbc
 bindings a01f5684caff 2d73dd8378a9 fd7c9f61eed9
 > {"begin":"session","args":[{"string":"n?"}],"grant":["Journal","Ask"]}
@@ -182,25 +182,25 @@ bindings a01f5684caff 2d73dd8378a9 fd7c9f61eed9
 > {"call":"origin","args":[]}
 < {"opaque":"{ x: 0, y: 0 }"} { x: 0, y: 0 }
 === src-02fedf4b
-parse 53e88821e8fe e580e9919aad
+parse 53e88821e8fe 5e8ef1925182
 check: verified
   main: fn() -> ()
 signatures b07a3b3bd740
 format same
-artifact v5 651 e8ac7bde4e7c
+artifact v6 651 b3130ef44efb
 contract 780fb4964923
 bindings 6efc1cb42127 558a118898f0 f5bf953bdb60
 > {"call":"main","args":[],"grant":["Log"]}
 < {"suspended":{"args":[{"string":"a"}],"effect":"Log","op":"Ev"}}
 === src-0ae9bd62
-parse 4780a7724df9 d79dbd74ac6c
+parse 4780a7724df9 487cc79771ab
 check: verified
   local: fn(Int) -> Int
   main: fn() -> Int
   roll: fn() -> Int
 signatures ea39e0d7282f
 format 74b8d85e5046
-artifact v5 704 3d22c9546aa4
+artifact v6 704 1aef1cc41d1e
 contract da76acb2e0ab
 bindings 2c377f8e561c 08ee7ce8556d 71587f3e34e4
 > {"call":"local","args":[{"int":"3"}]}
@@ -226,7 +226,7 @@ bindings 2c377f8e561c 08ee7ce8556d 71587f3e34e4
 > {"cancel":true}
 < {"cancelled":true}
 === src-0cb62b90
-parse 40edda88ddf3 a7f279419832
+parse 40edda88ddf3 c82073dd7643
 check: rejected
 :2:3: error[unknown-name]: Unknown name x
 :4:10: error[unknown-name]: Unknown name y
@@ -235,7 +235,7 @@ check: rejected
 signatures 299c63b387e3
 format 271bc2d5ef92
 === src-11b2787a
-parse 8441bf2b627b
+parse 151a2e7b2bd9
 check: verified
   int.abs: fn(Int) -> Int
   int.clamp: fn(Int, Int, Int) -> Int
@@ -252,18 +252,18 @@ check: verified
   int.sign: fn(Int) -> Int
 signatures 97b10799e5a9
 format c953c21bc833
-artifact v5 800 6005138ab4bc
+artifact v6 800 0bfced915891
 contract 2235ccaaad93
 bindings 003ad2dbe699 bf00450f532d e5735ff3224e
 > {"call":"main","args":[]}
 < {"int":"2"} 2
 === src-316038b6
-parse 111f2eb26669 0b0bd1acfee7
+parse 111f2eb26669 d206b884c80d
 check: verified
   f: fn() -> Int
 signatures 5b380226a702
 format edf6934efa50
-artifact v5 623 c76303bab500
+artifact v6 623 c780c26a044d
 contract f601926550d0
 bindings 0f2636ac2a9f 185810689775 a44969188db0
 > {"call":"f","args":[],"grant":["Counter"]}
@@ -275,12 +275,12 @@ bindings 0f2636ac2a9f 185810689775 a44969188db0
 > {"cancel":true}
 < {"cancelled":true}
 === src-34a0d4b7
-parse 5152df4c7230 2ea8c8fecdee
+parse 5152df4c7230 269ee9e2ce89
 check: verified
   main: fn() -> Int
 signatures ce6402d2c3f0
 format same
-artifact v5 740 dfa9781e5454
+artifact v6 740 e8818c604682
 contract 6ea830147372
 bindings 4cca7bdb4249 d594f61fee9d 362381c55408
 > {"begin":"main","args":[],"grant":["Log"]}
@@ -364,7 +364,7 @@ bindings 4cca7bdb4249 d594f61fee9d 362381c55408
 > {"answer":38,"with":"unit"}
 < {"suspended":true,"waiting":[[39,"0 Log.Ev",[{"string":"x"}]]]}
 === src-71338990
-parse d7afb17640d2 d326eaebe306
+parse d7afb17640d2 76a31593a786
 check: rejected
 :2:13: error[type-mismatch]: + operand: expected Int, found String
 :2:20: error[unknown-name]: Unknown name missing
@@ -372,12 +372,12 @@ check: rejected
 signatures 055ddd335e68
 format 6a3f748d1c42
 === src-9275075b
-parse aabd5d06a089 3bbf7f688f0d
+parse aabd5d06a089 4302e64adfaa
 check: verified
   f: fn() -> Int
 signatures c38c06323ed6
 format eb2ddbe66815
-artifact v5 553 a438475187a2
+artifact v6 553 880f5ca782dc
 contract 84e30504b334
 bindings a3b77e13ebe0 f2ec5ce19e1a e82b16482c95
 > {"call":"f","args":[]}
@@ -386,7 +386,7 @@ bindings a3b77e13ebe0 f2ec5ce19e1a e82b16482c95
 check: rejected
 :2:1: error[syntax]: Unexpected '}'
 === src-c8179d28
-parse 574853f760ee
+parse fbdc865112f1
 check: rejected
 :2:22: error[type-mismatch]: Argument 1 of math.add: expected String, found Int
   math.add: fn(String) -> String
@@ -394,12 +394,12 @@ check: rejected
 signatures e648c3215610
 format 418d7bfe2cfe
 === src-cba8331f
-parse cd3b801fea72 fb3fece881d2
+parse cd3b801fea72 b0a0a3eb66e8
 check: verified
   f: fn() -> Int
 signatures b97b0d20c415
 format d4c9dfe1c623
-artifact v5 638 03914607bab2
+artifact v6 638 9420bd73eae1
 contract 64d4e10f6fb7
 bindings 44415bf33f41 e9537b8af865 ffaad7afdd56
 > {"call":"f","args":[],"grant":["Counter"]}
@@ -411,25 +411,25 @@ bindings 44415bf33f41 e9537b8af865 ffaad7afdd56
 > {"cancel":true}
 < {"cancelled":true}
 === src-dfc44d54
-parse 574853f760ee
+parse fbdc865112f1
 check: verified
   math.add: fn(Int) -> Int
   main: fn() -> Int
 signatures 35d48cb42eb2
 format 418d7bfe2cfe
-artifact v5 635 5ffe702515a1
+artifact v6 635 a4e714eeebbc
 contract c01db184bc97
 bindings 9b5d204237d8 6ecfd77519ab 0008318f344d
 > {"call":"main","args":[]}
 < {"int":"2"} 2
 === src-e29873d0
-parse fe83420ee66b 8d998b719f03
+parse fe83420ee66b ad0d83c32149
 check: verified
   a: fn() -> Int
   b: fn() -> Int
 signatures 530526124ea3
 format fd9293cc1e45
-artifact v5 560 788283d8f9d6
+artifact v6 560 cb1f2a9bdf63
 contract 62249f95328e
 bindings efafc8593a61 3b6a1cfe23b7 af4ef55eb40f
 > {"call":"a","args":[]}
@@ -437,7 +437,7 @@ bindings efafc8593a61 3b6a1cfe23b7 af4ef55eb40f
 > {"call":"b","args":[]}
 < {"int":"2"} 2
 === src-f2f60ac7
-parse 8e1e5323266d 0eff5a23a048
+parse 8e1e5323266d 67e36e641787
 check: rejected
 :3:29: error[requirements]: f needs Counter, which its signature doesn't list
   f: fn() -> Int
@@ -447,13 +447,13 @@ format 042ff2b7cfed
 check: rejected
 :2:8: error[syntax]: Expected a new line but found ')'
 === tasks-0eed25ce
-parse db139ec9516d e953b124c95c
+parse db139ec9516d 524fcf1b0656
 check: verified
   StoreImpl: StoreImpl for Store
   main: fn() -> Int
 signatures 89765596a50e
 format cfb289fa636d
-artifact v5 1306 0a9c4ae642d4
+artifact v6 1306 6223492cd09a
 contract 1503ec2d18e3
 bindings 989b160d2ee7 31a901a1bfdb 00a5fc70c9a9
 > {"begin":"main","args":[],"grant":["Log"]}
@@ -463,12 +463,12 @@ bindings 989b160d2ee7 31a901a1bfdb 00a5fc70c9a9
 > {"answer":1,"with":"unit"}
 < {"int":"12"} 12
 === tasks-403cfbb2
-parse 2471aa9d084a bb2c49c3b8ef
+parse 2471aa9d084a 2d16733fea1a
 check: verified
   main: fn() -> Result<Never, Boom>
 signatures 791f6da07bbb
 format 54955db8f3a9
-artifact v5 1083 d246711089ee
+artifact v6 1083 1f190535041c
 contract 2c2ba8cf6ec3
 bindings aef48ebb12d1 e3a871565dde 78cd9e629e7f
 > {"begin":"main","args":[],"grant":["Log"]}
@@ -480,12 +480,12 @@ bindings aef48ebb12d1 e3a871565dde 78cd9e629e7f
 > {"answer":3,"with":"unit"}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} {"causes":[{"error":{"fields":[],"name":"Boom"}}]} Err(Boom)
 === tasks-9413248d
-parse cc4509095813 ccafaf65a396
+parse cc4509095813 45e234073fd4
 check: verified
   main: fn() -> Int
 signatures 6034d79cefd3
 format e90aefdca04b
-artifact v5 1141 29ea8d67c40e
+artifact v6 1141 a5ac3e4f3383
 contract 88b038d0e6a8
 bindings e2e2a87870ee 8cacd738c149 214c36adb8bb
 > {"begin":"main","args":[],"grant":["Ask"]}
@@ -539,12 +539,12 @@ bindings e2e2a87870ee 8cacd738c149 214c36adb8bb
 > {"answer":3,"with":{"int":"2"}}
 < {"int":"15"} 15
 === tasks-9ea177a0
-parse f8b2b0fae969 a2c6450feb26
+parse f8b2b0fae969 0971b724b39e
 check: verified
   main: fn() -> ((), Int)
 signatures 2c388aee1fb5
 format 189d369ba2d4
-artifact v5 947 3417927e91b1
+artifact v6 947 7e958cde3f4c
 contract 5041be9db2b5
 bindings 06857039c3e8 6d1cb748c8eb 9a99849baeaa
 > {"begin":"main","args":[],"grant":["Log","Secret"]}

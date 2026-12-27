@@ -27,6 +27,8 @@ export type ContractType =
   | { readonly kind: "var"; readonly name: string }
   | {
       readonly kind: "function";
+      /** Those of a generic function type, `fn<A>(A) -> A`. */
+      readonly type_params?: ReadonlyArray<string> | undefined;
       readonly params: ReadonlyArray<ContractType>;
       readonly result: ContractType;
       readonly requires: ReadonlyArray<string>;
@@ -59,6 +61,7 @@ export const ContractType: Schema.Codec<ContractType> = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("var"), name: Schema.String }),
   Schema.Struct({
     kind: Schema.Literal("function"),
+    type_params: Schema.optional(Names),
     params: Schema.Array(Type),
     result: Type,
     requires: Names,
