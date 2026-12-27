@@ -35,7 +35,7 @@ struct BloodGen {
     structs: Vec<BloodStruct>
     aliases: u64
     /// The sets of several errors that are a value, by their errors.
-    sets: Vec<(Vec<str>, str)>
+    sets: Vec<(ErrorSet, str)>
     /// The arguments of `bound.Caller.new`: record fields, constructors, and operations with the effect of each.
     fields: Vec<str>
     constructors: Vec<(str, str, u64)>
@@ -125,11 +125,11 @@ fn BloodGen.ty(mut g: BloodGen, t: Type, w: Written, env: Vec<BloodVar>) -> str 
         .List(i) => "Vec<${g.ty(i.view(), w.item(0), env)?}>"
         .Option(i) => "Option<${g.ty(i.view(), w.item(0), env)?}>"
         .Result { ok, errors } => {
-            if errors.is_empty() { fail Why { text: "a Result without errors inside another type" } }
+            if errors.empty() { fail Why { text: "a Result without errors inside another type" } }
             "Result<${g.ty(ok.view(), w.item(0), env)?}, ${g.error_set(errors)}>"
         }
         .Error(errors) => {
-            if errors.is_empty() { fail Why { text: "an error of no kind has no host value" } }
+            if errors.empty() { fail Why { text: "an error of no kind has no host value" } }
             g.error_set(errors)
         }
         .Record { fields, rest } => {
@@ -199,12 +199,14 @@ fn BloodGen.struct_of(mut g: BloodGen, t: Type, fields: Vec<RecordField>, w: Wri
     g.structs.len() - 1
 }
 
-/// One error as its struct, several as an enum of them.
-fn BloodGen.error_set(mut g: BloodGen, errors: Vec<str>) -> str {
-    if errors.len() == 1 { return g.errors.lookup(errors[0]) ?? errors[0].clone() }
+/// One error as its struct, several as an enum of them. An error that has no struct is a `bound.AnyError`.
+fn BloodGen.error_set(mut g: BloodGen, e: ErrorSet) -> str {
+    let errors = ErrorSet { names: g.c.known(e), open: e.open }
+    if errors.open && errors.names.is_empty() { return "bound.AnyError" }
+    if errors.names.len() == 1 && !errors.open { return g.errors.lookup(errors.names[0]) ?? errors.names[0].clone() }
     for s in g.sets { if s.0 == errors { return s.1.clone() } }
-    let name = g.scope.claim(std.text.join([g.errors.lookup(e) ?? e.clone() for e in errors], "Or"))
-    g.sets.push((errors.clone(), name.clone()))
+    let name = g.scope.claim(if errors.open { "AnyError" } else { std.text.join([g.errors.lookup(e) ?? e.clone() for e in errors.names], "Or") })
+    g.sets.push((move errors, name.clone()))
     name
 }
 
@@ -266,8 +268,9 @@ fn BloodGen.is(g: BloodGen, t: Type, a: Ability, mut within: Vec<str>) -> bool {
     }
 }
 
-fn BloodGen.errors_are(g: BloodGen, errors: Vec<str>, a: Ability, mut within: Vec<str>) -> bool {
-    for e in g.c.errors { if errors.contains(e.key) { for f in e.fields { if !g.is(f.ty, a, mut within) { return false } } } }
+fn BloodGen.errors_are(g: BloodGen, errors: ErrorSet, a: Ability, mut within: Vec<str>) -> bool {
+    if errors.open { return false }
+    for e in g.c.errors { if errors.names.contains(e.key) { for f in e.fields { if !g.is(f.ty, a, mut within) { return false } } } }
     true
 }
 

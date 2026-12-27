@@ -58,6 +58,39 @@ fn generic(text: str) -> str {
     if out.is_empty() && shown.ends_with("; verified") { "verified" } else { std.text.join(out, "\n") }
 }
 
+/// The type of `f` in `text`, and the header that its author could write.
+fn both_ways(text: str) -> str {
+    let whole = "error Boom(n: Int)\nfn passed<E>(r: Result<Int, Boom | E>) -> Result<Int, E> { match r { Ok(n) => n\n Err(Boom(n)) => n\n Err(e) => e } }\n$text\n"
+    let source = core.Source.new("t", whole) catch { _ => return "too large" }
+    let r = verify(syntax.parse(source) catch { d => return d.render(source) }).report
+    let .Some(f) = r.signatures.lookup("f") else { return "no f" }
+    let i = f.inferred
+    let params = std.text.join([(p ?? "_").clone() for p in i.params], ", ")
+    let requires_ = if i.requires_.is_empty() { "" } else { " requires ${std.text.join(i.requires_, ", ")}" }
+    "${f.ty} is ${angled(i.type_params)}($params) -> ${i.result ?? "_"}$requires_"
+}
+
+test "an error set that callers add errors to has a variable" {
+    assert both_ways("fn f(r) { match r { Ok(n) => n + 0\n Err(_) => 0 } }") == "fn(Result<Int, 'a>) -> Int is <E>(Result<Int, E>) -> Int"
+    assert both_ways("fn f(r) { match r { Ok(n) => n + 0\n Err(Boom(n)) => n\n Err(_) => 0 } }") == "fn(Result<Int, Boom | 'a>) -> Int is <E>(Result<Int, Boom | E>) -> Int"
+    // One name for one set, and for what is left of it.
+    assert both_ways("fn f(r) { r! + 1 }") == "fn(Result<Int, 'a>) -> Result<Int, 'a> is <E>(Result<Int, E>) -> Result<Int, E>"
+    assert both_ways("fn f(a, b) { (passed(a), passed(b)) }") == "fn(Result<Int, Boom | 'a>, Result<Int, Boom | 'b>) -> (Result<Int, 'a>, Result<Int, 'b>) is <E, F>(Result<Int, Boom | E>, Result<Int, Boom | F>) -> (Result<Int, E>, Result<Int, F>)"
+    assert both_ways("fn f(g) { g()! + 1 }").starts_with("fn(fn() -> Result<Int, 'a>) -> Result<Int, 'a> is ")
+    assert both_ways("fn f() { fn(r) { match r { Ok(n) => n + 0\n Err(_) => 0 } } }") == "fn() -> fn(Result<Int, 'a>) -> Int is <E>() -> fn(Result<Int, E>) -> Int"
+    assert both_ways("effect Ask<A> = | Get -> A\nfn f() { Ask.Get! + 1 }") == "fn() -> Result<Int, 'a> is <E>() -> Result<Int, E> requires Ask<Result<Int, E>>"
+    // Nobody adds to these.
+    assert both_ways("fn f() { Ok(1) }") == "fn() -> Result<Int, Never> is () -> Result<Int, Never>"
+    assert both_ways("fn f(r) { match r { Ok(n) => n + 0\n Err(Boom(n)) => n } }") == "fn(Result<Int, Boom>) -> Int is (Result<Int, Boom>) -> Int"
+    assert both_ways("fn f(r: Result<Int, Never>) { r }") == "fn(Result<Int, Never>) -> Result<Int, Never> is (_) -> Result<Int, Never>"
+}
+
+test "a message says which error sets are open" {
+    assert generic("fn f(r) { match r { Ok(n) => n + 0\n Err(_) => 0 } }\nfn main() { f(3) }\n").contains("Argument 1 of f: expected Result<Int, 'a>, found Int")
+    assert generic("fn f(r) { let n = r! + 1\n n + r }\n").contains("Result<Int, 'a>")
+    assert generic("fn f() { Ok(1) + 1 }\n").contains("Result<Int, Never>")
+}
+
 test "a type parameter can stand for errors" {
     let get = "fn get<A, E>(r: Result<A, E>, other: A) -> A { match r { Ok(a) => a\n Err(_) => other } }\n"
     assert verdict("error Gone\nfn f<A, E>(r: Result<A, E>) -> Result<A, Gone | E> { r }\n") == "f: fn(Result<'a, E>) -> Result<'a, Gone | E>; verified"

@@ -44,6 +44,12 @@ fn generic(t: check.TypeTerm) -> bool {
 
 fn show_types(items: Vec<check.TypeTerm>) -> str { std.text.join([show_type(i) for i in items], ", ") }
 
+fn show_errors(e: check.ErrorSet) -> str {
+    let all = e.names.clone()
+    if e.open { all.push("_") }
+    if all.is_empty() { "Never" } else { std.text.join(all, " | ") }
+}
+
 /// A type as Telos writes it.
 pub fn show_type(t: check.TypeTerm) -> str {
     match t {
@@ -60,8 +66,8 @@ pub fn show_type(t: check.TypeTerm) -> str {
         .Tuple(items) => "(${show_types(items)})"
         .List(i) => "List<${show_type(i.view())}>"
         .Option(i) => "Option<${show_type(i.view())}>"
-        .Result(ok, errors) => "Result<${show_type(ok.view())}, ${if errors.is_empty() { "_" } else { std.text.join(errors, " | ") }}>"
-        .Error(errors) => std.text.join(errors, " | ")
+        .Result(ok, errors) => "Result<${show_type(ok.view())}, ${show_errors(errors)}>"
+        .Error(errors) => show_errors(errors)
         .Record { fields, rest } => {
             let parts = ["${f.name}: ${show_type(f.ty)}" for f in fields]
             if rest.is_some() { parts.push("..") }
@@ -107,7 +113,7 @@ fn example(t0: check.TypeTerm, all: check.Interfaces, depth: u64) -> Option<str>
         .List(i) => .Some("[${example(i.view(), all, depth + 1) ?? ""}]")
         .Option(i) => .Some(if example(i.view(), all, depth + 1) is .Some(x) { "Some($x)" } else { "None" })
         .Result(ok, _) => .Some("Ok(${example(ok.view(), all, depth + 1)?})")
-        .Error(errors) => if errors.is_empty() { .None } else { .Some(errors[0].clone()) }
+        .Error(errors) => if errors.names.is_empty() { .None } else { .Some(errors.names[0].clone()) }
         .Record { fields, .. } => {
             let out: Vec<str> = []
             for f in fields { out.push("${f.name}: ${example(f.ty, all, depth + 1)?}") }

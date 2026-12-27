@@ -61,6 +61,7 @@ Error coverage closes an error family only when the scrutinee's error set is kno
 before its patterns are read (declared, or produced by the matched expression). A
 generic scrutinee (`fn f(r) { match r { Err(A) => .. Err(e) => .. } }`) keeps its
 errors open: the catch-all is reachable and naming some errors is not a missing case.
+Its type says so with a variable: `fn(Result<Int, A | 'a>) -> Int`.
 
 ## Conformance
 

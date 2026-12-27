@@ -91,6 +91,7 @@ is checked, and not in a run. The values are the ones that the module has, not c
 | `{ x: Float }`                            | `RecordValue<{ x: number }>`, with `fields`                                          |
 | a union, an `error`                       | a union of `Variant<"Phase", "Paused", readonly [by: Reason]>`, to `switch` on `tag` |
 | `A?`, `Result<A, E>`                      | `Option<A>`, `Result<A, E>`, which are such unions                                   |
+| a `Result` that takes any error           | `Result<A, Variant<"error">>`, after the errors that its type names                  |
 | `Range`                                   | `RangeValue`                                                                         |
 | another module's opaque type              | a type of its name that a host can only give back                                    |
 | a function or a capability inside a value | `Opaque`, which has its text                                                         |

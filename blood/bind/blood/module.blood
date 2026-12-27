@@ -137,7 +137,7 @@ fn BloodGen.push_effect(mut g: BloodGen, mut out: str, e: Effect) fails { Genera
             p.shown.push(shown_name(op.params[i], i))
         }
         let written = read_written(op.written_answer)
-        let errors: Vec<str> = []
+        let errors = ErrorSet { names: [], open: false }
         let answer: Type = op.answer.clone()
         let fallible = false
         if op.answer is .Result { ok, errors: all } {
@@ -148,7 +148,7 @@ fn BloodGen.push_effect(mut g: BloodGen, mut out: str, e: Effect) fails { Genera
         }
         let ret: str = ""
         if !(answer is .Unit | .Never) { ret = " -> ${g.ty(answer, written, []) catch { Why { text } => fail unsupported_blood(.None, at, "operation ${op.name}: $text") }}" }
-        let failures = [g.errors.lookup(k) ?? k.clone() for k in errors]
+        let failures = g.failures(errors)
         failures.push("bound.Stop")
         let sig = std.text.join(["${p.names[i]}: ${p.types[i]}" for i in 0..p.names.len()], ", ")
         let shown = "${op.name}(${outline_fields(op.params)}) -> ${op.written_answer ?? op.answer.text()}"
@@ -161,15 +161,16 @@ fn BloodGen.push_effect(mut g: BloodGen, mut out: str, e: Effect) fails { Genera
             arm.push(call)
             arm.push("fail bound.Stop { why: \"the run ends here, as this has no answer\" }")
         } else {
-            if !errors.is_empty() { arm.push("try {") }
-            let indent: str = if errors.is_empty() { "" } else { "    " }
+            if !errors.empty() { arm.push("try {") }
+            let indent: str = if errors.empty() { "" } else { "    " }
             if answer is .Unit {
                 arm.push("$indent$call")
                 arm.push("${indent}c.$give(())?")
             } else { arm.push("${indent}c.$give($call)?") }
-            if !errors.is_empty() {
+            if !errors.empty() {
                 arm.push("} catch {")
-                for k in errors { arm.push("    ${g.caught(k)}") }
+                for k in g.c.known(errors) { arm.push("    ${g.caught(k)}") }
+                if errors.open { arm.push("    bound.AnyError { name, fields } => c.answer_err(bound.AnyError { name: name.clone(), fields: fields.clone() })?") }
                 arm.push("    _ => ?")
                 arm.push("}")
             }
@@ -179,6 +180,13 @@ fn BloodGen.push_effect(mut g: BloodGen, mut out: str, e: Effect) fails { Genera
     }
     out.push("/// What the host answers for the effect `${comment(e.key)}`. Failing with `bound.Stop` ends the run.\npub service $name {\n$members}\n\n")
     g.plumbing.push("fn answer_${identifier(name, .Snake, [])}(mut c: bound.Caller, asked: u64) needs { $name } {\n    try {\n        match asked {\n$cases            _ => {}\n        }\n    } catch { e => c.stop(e) }\n}\n\n")
+}
+
+/// The Blood types of `errors`, one for each.
+fn BloodGen.failures(g: BloodGen, errors: ErrorSet) -> Vec<str> {
+    let out = [g.errors.lookup(k) ?? k.clone() for k in g.c.known(errors)]
+    if errors.open { out.push("bound.AnyError") }
+    out
 }
 
 /// The arm that answers with the error `key`.
@@ -210,12 +218,12 @@ fn BloodGen.push_entry(mut g: BloodGen, mut out: str, place: u64, e: Entry, meth
     if e.result is .Some(t) { result = t.clone() }
     let written = read_written(e.written_result)
     let failures: Vec<str> = []
-    let errors: Vec<str> = []
+    let errors = ErrorSet { names: [], open: false }
     let fallible = false
     if result is .Result { ok, errors: all } {
         fallible = true
         errors = all.clone()
-        failures = [g.errors.lookup(k) ?? k.clone() for k in all]
+        failures = g.failures(all)
         result = ok.get()
         written = written.item(0)
     }
@@ -240,14 +248,12 @@ fn BloodGen.push_entry(mut g: BloodGen, mut out: str, place: u64, e: Entry, meth
             body.push("        }\n    }\n")
         }
         if !fallible { body.push("    script.caller.result<$ret>()?\n") } else {
-            if errors.is_empty() { body.push("    let _ = script.caller.outcome([])?\n    script.caller.payload<$ret>()?\n") } else {
+            if errors.empty() { body.push("    let _ = script.caller.outcome([])?\n    script.caller.payload<$ret>()?\n") } else {
                 let places: Vec<str> = []
                 let fails_: str = ""
-                for i in 0..errors.len() {
-                    places.push("${g.constructor_of(errors[i])}")
-                    fails_.push("        ${i + 1} => fail script.caller.payload<${g.errors.lookup(errors[i]) ?? errors[i].clone()}>()?\n")
-                }
-                body.push("    match script.caller.outcome([${std.text.join(places, ", ")}])? {\n$fails_        _ => script.caller.payload<$ret>()?\n    }\n")
+                for k in g.c.known(errors) { places.push("${g.constructor_of(k)}") }
+                for i in 0..failures.len() - 1 { fails_.push("        ${i + 1} => fail script.caller.payload<${failures[i]}>()?\n") }
+                body.push("    match script.caller.${if errors.open { "any_outcome" } else { "outcome" }}([${std.text.join(places, ", ")}])? {\n$fails_        _ => script.caller.payload<$ret>()?\n    }\n")
             }
         }
     }

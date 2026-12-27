@@ -56,6 +56,20 @@ test "every type goes in and comes out as it is" {
     }
 }
 
+test "an error set that callers choose takes any error of the script" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    provide { rt.Code.None } {
+        let hidden = AnyError { name: "Hidden", fields: [embed.HostValue.string("why")] }
+        assert s.passed(.Ok(3))? == 3
+        let lost = s.passed(.Err(.Lost(fixtures.crossing.Lost { at: at(7.0, 2.0) }))) catch { fixtures.crossing.Lost { at: there } => there.x.to_i64(), _ => ? }
+        let other = s.passed(.Err(.Other(hidden.clone()))) catch { AnyError { name, fields } => name.len().to_i64() + fields.len().to_i64(), _ => ? }
+        assert lost == 7 && other == 7
+        let all = s.passed_all([.Ok(1), .Err(.Full(fixtures.crossing.Full {})), .Err(.Other(hidden))])?
+        assert all[1] is .Err(.Full(_)) && all[2] is .Err(.Other(AnyError { name, .. })) && name == "Hidden"
+        assert failure(try s.passed_all([.Err(.Other(AnyError { name: "Nobody", fields: [] }))])).contains("Nobody")
+    }
+}
+
 test "values that hold themselves cross, up to a depth" {
     let s = provide { std.sys.SystemFs } { crossing()? }
     provide { rt.Code.None } {

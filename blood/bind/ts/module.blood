@@ -169,11 +169,16 @@ fn record_names(fields: Vec<RecordField>) -> Vec<str> {
     out
 }
 
-fn Gen.error_union(g: Gen, errors: Vec<str>) -> str { if errors.is_empty() { "never" } else { std.text.join([g.error_name(k) for k in errors], " | ") } }
+/// An error that the bindings have no type for is the runtime's own value.
+fn Gen.error_union(g: Gen, errors: ErrorSet) -> str {
+    let all = [g.error_name(k) for k in g.c.known(errors)]
+    if errors.open { all.push("$$t.Variant") }
+    if all.is_empty() { "never" } else { std.text.join(all, " | ") }
+}
 
-fn Gen.errors_codec(g: Gen, errors: Vec<str>) -> str {
-    let cases: Vec<str> = ["${g.error_name(k)}$$" for k in errors]
-    "$$t.errors<${g.error_union(errors)}>(${std.text.join(cases, ", ")})"
+fn Gen.errors_codec(g: Gen, errors: ErrorSet) -> str {
+    let cases: Vec<str> = ["${g.error_name(k)}$$" for k in g.c.known(errors)]
+    "$$t.${if errors.open { "anyError" } else { "errors" }}<${g.error_union(errors)}>(${std.text.join(cases, ", ")})"
 }
 
 /// Where a type is written: in a signature, which shows all of it; in a codec; or in the codec of a tuple or record.

@@ -1534,7 +1534,7 @@ check: rejected
   main: fn() -> ()
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   step: fn(State, Effect<Door, 'a>) -> (State, 'a)
-signatures ebece487eabf
+signatures 94bbb7d0c5c1
 format db067ca6e1f9
 === blood/check/corners/capture-fork-cell-instance-exit.telos
 parse bec08b2cf3fb 4960eeeb3f36
@@ -2615,7 +2615,7 @@ check: verified
   pair: fn(Result<Int, Down>, Result<Int, Never>) -> Int
   sum: fn(Int, Effect<Log, 'a>) -> (Int, 'a)
   two: fn(Result<Result<Int, Down>, Down | Up>) -> Int
-signatures abcc1883b06d
+signatures d8779535e739
 format 229f1f2ed824
 artifact v7 3139 e09a2b6ae14e
 contract 8b5483fcdef7
@@ -2800,14 +2800,14 @@ check: rejected
   b: fn(Result<Result<Int, E>, F>) -> Int
   c: fn(Result<Int, E>) -> Int
   d: fn(Box<Result<Int, E | F>>) -> Int
-  e: fn(Result<'a, E>, Result<'b, E>) -> Int
-  f: fn(Result<'a, E | G>) -> Int
-  g: fn(Result<'a, E | G>) -> Int
+  e: fn(Result<'a, E | 'b>, Result<'c, E | 'd>) -> Int
+  f: fn(Result<'a, E | G | 'b>) -> Int
+  g: fn(Result<'a, E | G | 'b>) -> Int
   h: fn() -> Int
   i: fn() -> Int
   j: fn(List<Result<Int, E>>) -> Int
   k: fn({ r: Result<Int, E | F> }) -> Int
-signatures 4a1790cabbdc
+signatures 3398f9bd18fd
 format 2a3125d8c9d2
 === blood/check/corners/coverage-shadowed-constructors.telos
 parse b491844166c1 7c1d1a702d57
@@ -3580,8 +3580,8 @@ check: rejected
 :17:13: error[not-comparable]: The conditional branches disagree: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared
 :23:13: error[not-comparable]: The conditional branches disagree: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared
 :30:7: error[not-comparable]: Argument 1 of p: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, C>, found Result<Int, C>)
-:33:9: error[not-comparable]: List item: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, C>, found Result<Int, C>)
-:34:11: error[not-comparable]: List item: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, C>, found Result<Int, C>)
+:33:9: error[not-comparable]: List item: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, C | 'a>, found Result<Int, C>)
+:34:11: error[not-comparable]: List item: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, C | 'a>, found Result<Int, C>)
   a: fn(fn() -> Result<Int, C>) -> Never
   b: fn(fn() -> Result<Int, C>, 'a) -> Never
   c: fn(fn(Int) -> Result<(), C>) -> Never
@@ -3591,7 +3591,7 @@ check: rejected
   g: fn(fn(Result<Int, C>) -> Int) -> Int
   h: fn(Result<Int, C>) -> List<List<Result<Int, C>>>
   s: fn(Int) -> Result<Int, A>
-signatures be44d05485ce
+signatures 2f9c62e46d5a
 format 6923f8d11e8f
 === blood/check/corners/expr-bracket.telos
 parse 90af5d4716c3 2334ec1d2888
@@ -3798,12 +3798,12 @@ check: rejected
 :10:23: error[type-mismatch]: caused_by takes an error occurrence, got List<Bool>
 :11:14: error[type-mismatch]: caused_by constructs an error, got 'a
 :11:27: error[type-mismatch]: caused_by takes an error occurrence, got 'a
-  a: fn(error A) -> Result<Never, A>
-  b: fn(error B) -> Result<Never, B>
-  c: fn(error B) -> Result<Never, B>
+  a: fn(error A | 'a) -> Result<Never, A | 'a>
+  b: fn(error B | 'a) -> Result<Never, B | 'a>
+  c: fn(error B | 'a) -> Result<Never, B | 'a>
   d: fn(Int) -> Never
   e: fn('a, 'a) -> Never
-signatures aa12094d9d98
+signatures fa58c52a4674
 format a637e22b09b0
 === blood/check/corners/expr-caused-by.telos
 parse 05f14e836044 7339c1b41a7d
@@ -3867,7 +3867,7 @@ check: rejected
 :9:20: incomplete[unchecked]: A failure in the completion clause of B propagates to the function that installs it; that destination is not checked
 :12:25: error[control]: return outside a function
 :13:22: incomplete[unchecked]: A failure in the completion clause of D propagates to the function that installs it; that destination is not checked
-:13:22: error[type-mismatch]: The completion clause of D: expected Result<Int, Bad>, found Int
+:13:22: error[type-mismatch]: The completion clause of D: expected Result<Int, Bad | 'a>, found Int
 :14:45: incomplete[unchecked]: A failure in the Op clause with an explicit continuation propagates to the function that installs EImpl; that destination is not checked
 :15:25: error[absence]: ? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)
   A: A for E
@@ -3877,7 +3877,7 @@ check: rejected
   f: fn() -> Int
   g: fn() -> 'a
   r: fn(Int) -> Result<Int, Bad>
-signatures 7b171c901deb
+signatures b12dd0a0e0a2
 format 325a9ca5f720
 === blood/check/corners/expr-err-declared.telos
 parse 2514ebd7d340 d1e08a4fdd2d
@@ -3895,10 +3895,10 @@ parse e46d096f4c83 54b56a263f5a
 check: rejected
 :2:14: error[err-operand]: Err expects an error construction or a bound error, not a computation
   a: fn() -> Result<'a, Never>
-  b: fn() -> fn(error Never) -> Result<'a, Never>
+  b: fn() -> fn(error 'a) -> Result<'b, 'a>
   c: fn(T) -> Int
   d: fn(Result<Int, Never>) -> Result<Int, Never>
-signatures aff8b5f61699
+signatures 572053a2f4fe
 format 84ff31362650
 === blood/check/corners/expr-err-operands.telos
 parse 938a16492f57 1f4319bf5171
@@ -3935,7 +3935,7 @@ check: rejected
   c: fn() -> Result<'a, Never>
   d: fn() -> Result<'a, Never>
   e: fn(Int) -> Result<'a, Never>
-  f: fn(error Never) -> Result<'a, Never>
+  f: fn(error 'a) -> Result<'b, 'a>
   g: fn(Int) -> Result<'a, Never>
   h: fn() -> Result<'a, Never>
   i: fn() -> Result<'a, Plain>
@@ -3945,7 +3945,7 @@ check: rejected
   m: fn() -> Result<Int, Never>
   n: fn(fn() -> Int) -> Result<'a, Never>
   o: fn() -> Result<'a, E>
-  p: fn() -> fn(error Never) -> Result<'a, Never>
+  p: fn() -> fn(error 'a) -> Result<'b, 'a>
   q: fn() -> Result<Never, Plain>
   r: fn() -> Result<Int, E>
   s: fn() -> Result<Int, E>
@@ -3954,7 +3954,7 @@ check: rejected
   v: fn() -> Result<Int, E>
   w: fn() -> Result<Int, E>
   x: fn(Result<Int, E>) -> Result<Int, E>
-signatures 5937236604d3
+signatures 57b3494c9be7
 format 74abc7616c60
 === blood/check/corners/expr-err-stored.telos
 parse 8c8871676e77 b3130c49eda0
@@ -4622,7 +4622,7 @@ check: rejected
   a: fn() -> Result<Int, E | F>
   b: fn() -> Int
   c: fn() -> Result<Int, E>
-  d: fn(Result<'a, Never>) -> Result<'a, Never>
+  d: fn(Result<'a, 'b>) -> Result<'a, 'b>
   e: fn() -> Never
   f: fn() -> Int
   g: fn(Result<Int, Never>) -> Int
@@ -4640,7 +4640,7 @@ check: rejected
   s: fn(Int) -> Result<Int, F>
   t: fn() -> Result<Never, E | F>
   u: fn() -> Result<(), E>
-signatures 2a35506967bd
+signatures 94a7ac74b088
 format 0843e1bee826
 === blood/check/corners/expr-provision-live.telos
 parse 0305d8257601 ce45aeb4e93a
@@ -5860,7 +5860,7 @@ check: rejected
 :41:5: error[pattern]: Pattern E(1) cannot match: expected error E, found List<Result<Int, E>>
   a: fn(Result<Int, E>) -> Int
   b: fn(Result<Int, E>) -> Int
-  c: fn(error E | F) -> Int
+  c: fn(error E | F | 'a) -> Int
   d: fn(Result<'a, E | F>) -> Int
   e: fn() -> Int
   f: fn(Result<Int, E | F>) -> Result<Int, E | F>
@@ -5871,7 +5871,7 @@ check: rejected
   k: fn(List<Result<Int, E>>) -> Int
   l: fn(Result<Int, E>) -> Result<Int, E>
   m: fn({ a: Result<Int, E> }) -> Int
-signatures f0012a64c7c9
+signatures 5d3d5be128b4
 format 0eab7525893e
 === blood/check/corners/pattern-forms-cannot-match.telos
 parse ab475e286680 3fbbf10389d0
@@ -5894,9 +5894,9 @@ check: rejected
 :21:5: error[pattern]: Pattern -3..99999999999999999999999 cannot match: expected Int, found String
 :23:5: error[pattern]: Pattern Some(1 | 2) cannot match: expected 'a?, found String
 :24:5: error[pattern]: Pattern None cannot match: expected 'a?, found String
-:25:5: error[pattern]: Pattern Ok((1, _)) cannot match: expected Result<'a, Never>, found String
-:26:5: error[pattern]: Pattern Err(E(n)) cannot match: expected Result<'a, Never>, found String
-:27:5: error[pattern]: Pattern Err(E(_) as e) cannot match: expected Result<'a, Never>, found String
+:25:5: error[pattern]: Pattern Ok((1, _)) cannot match: expected Result<'a, 'b>, found String
+:26:5: error[pattern]: Pattern Err(E(n)) cannot match: expected Result<'a, 'b>, found String
+:27:5: error[pattern]: Pattern Err(E(_) as e) cannot match: expected Result<'a, 'b>, found String
 :28:5: error[pattern]: Pattern E(1) cannot match: expected error E, found String
 :30:6: error[pattern]: Pattern A(1) cannot match: expected T, found String
 :30:13: error[pattern]: Pattern B cannot match: expected T, found String
@@ -5915,7 +5915,7 @@ and 7 more d2945af2bcc9
   f: fn(Bool) -> Int
   g: fn(Bool) -> Int
   h: fn(Bool) -> Int
-signatures b6766b120948
+signatures efca78fb27c3
 format 1bc77280c1ae
 === blood/check/corners/pattern-forms-refutable.telos
 parse e9e2cfad003c 80c6dd4dda39
@@ -6257,7 +6257,7 @@ check: rejected
   b: fn() -> Result<(), Never>
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures 167e2a14082a
+signatures 6eab690fa16f
 format 7daf637e1b19
 === blood/check/corners/rows-most-members.telos
 parse 1a231735555b 8ed60cf81a26
@@ -6616,7 +6616,7 @@ check: rejected
   b: fn() -> Result<Int, A>
   c: fn(Result<Int, A>) -> Result<Int, A | B>
   d: fn(fn() -> Result<Int, E>) -> Result<Int, A | E>
-signatures 7e219fbb376b
+signatures 7c51df75d7fd
 format same
 === blood/check/corners/task-children-payload-differs.telos
 parse d80e98c96876 be161c1824ef
@@ -7041,11 +7041,11 @@ check: rejected
   h: fn(fn() -> 'a ..'b) -> Never
   i: fn(fn() -> 'a ..'b) -> Never
   j: fn(fn() -> 'a ..'b, fn() -> 'a ..'b) -> List<'a ..'b>
-  k: fn(fn() -> Result<Int, Never>) -> Int
+  k: fn(fn() -> Result<Int, 'a>) -> Int
   l: fn(fn() -> Int) -> Int
   m: fn(fn() -> Int) -> Int
   n: fn(fn() -> Result<Int, Z>) -> Result<Int, Z>
-signatures c85d052490d9
+signatures a76da82cba06
 format 91a87dd706b5
 === blood/check/corners/types-full-rows.telos
 parse 3713c6ae2d37 18d2af6c6c99
@@ -7300,12 +7300,12 @@ check: rejected
   b: fn(Bool, Result<Int, A>, Result<Int, A>) -> Result<Int, A>
   c: fn(Bool, Result<Int, A>, Result<Int, B>) -> Result<Int, A | B>
   d: fn(Bool, Result<Int, A>) -> (Result<Int, A>, Result<Int, A>)
-  e: fn(Bool, Result<Int, A>) -> (Result<Int, A>, Result<Int, A>)
+  e: fn(Bool, Result<Int, A | 'a>) -> (Result<Int, A | 'a>, Result<Int, A | 'a>)
   f: fn(Bool, { a: Int }, { b: Int }) -> Never
   g: fn(Bool, { a: Int, b: Int }) -> (Int, { a: Int, b: Int })
   h: fn(Bool) -> fn(Int) -> Int
   r: fn(Int) -> Result<Int, A>
-signatures 580e93ad69ba
+signatures 241cd47cf59a
 format 9e33ec94536a
 === blood/check/corners/types-keys-with-functions.telos
 parse 503ea0d1374f 541d52d25387
@@ -7383,10 +7383,10 @@ check: rejected
   n: fn(G<Effect<?unchecked>>) -> Bool
   o: fn(G<Result<Int, F>>) -> Bool
   p: fn(Result<Int, E>, 'a) -> Result<Bool, E>
-  q: fn(Result<'a, Never>) -> Result<Bool, Never>
+  q: fn(Result<'a, 'b>) -> Result<Bool, 'b>
   r: fn() -> Result<Bool, F>
   s: fn('a) -> Bool
-signatures 8a480f4a76f7
+signatures 75cd98e23c2d
 format 53a357308dc6
 === blood/check/corners/types-partly-known-installed.telos
 parse 21a07ef6b3f7 19253b08a976
@@ -7566,11 +7566,11 @@ check: rejected
   a: fn(?unchecked) -> Never
   b: fn(?unchecked) -> Never
   c: fn(Result<Int, Never>) -> Result<Int, Never>
-  d: fn(Result<Int, Never>) -> Result<Int, Never>
+  d: fn(Result<Int, 'a>) -> Result<Int, 'a>
   e: fn(Result<Int, Never>) -> Result<Int, Never>
   f: fn(Result<Int, Never>) -> Result<Int, Never>
   g: fn(Result<Int, A>) -> Result<Int, A>
-signatures 2c07d3b060a4
+signatures 51f023c1fe7c
 format 22d48c7e7237
 === blood/check/corners/types-row-variable-undeclared.telos
 parse 38828c86aaf1 be304fa7df3f
@@ -7590,13 +7590,13 @@ format a691f85fe537
 parse 21246ea4ec54 ab35c721aa99
 check: rejected
 :12:32: error[undeclared-error]: Cannot compare with ==: A is not in the declared error set B (expected Result<Int, B>, found Result<Int, A | B>)
-:13:31: error[undeclared-error]: Cannot compare with ==: A is not in the declared error set B (expected Result<Int, A | B>, found Result<Int, B>)
-:14:29: error[undeclared-error]: Cannot compare with ==: A is not in the declared error set B (expected Result<Int, A>, found Result<Int, B>)
+:13:31: error[undeclared-error]: Cannot compare with ==: A is not in the declared error set B (expected Result<Int, A | B | 'a>, found Result<Int, B>)
+:14:29: error[undeclared-error]: Cannot compare with ==: A is not in the declared error set B (expected Result<Int, A | 'a>, found Result<Int, B>)
 :16:7: error[not-comparable]: fn(Int) -> Int values cannot be compared with ==
 :17:33: error[not-comparable]: fn(Int) -> Int values cannot be compared with == or !=
 :19:24: error[not-comparable]: fn(Int) -> Int values cannot be compared with == or !=
 :25:51: error[not-comparable]: fn(Int) -> Int values cannot be compared with == or !=
-:36:14: error[not-comparable]: Argument 1 of j: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, A | C>, found Result<Int, A | C>)
+:36:14: error[not-comparable]: Argument 1 of j: error C carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, A | C | 'a>, found Result<Int, A | C>)
 :39:11: error[err-operand]: Err expects a direct error construction or bound occurrence
 :39:12: error[type-mismatch]: Argument 1 of l: expected error A, found Result<Int, B>
   a: fn(Result<Int, A>, Result<Int, A>) -> Bool
@@ -7606,17 +7606,17 @@ check: rejected
   e: fn(Result<Int, B>) -> Bool
   f: fn(Result<Int, C>) -> Bool
   g: fn(Result<Int, C>, Result<Int, C>) -> List<Result<Int, C>>
-  h: fn(Result<Int, A | C>, Result<Int, A | C>) -> List<Result<Int, A | C>>
+  h: fn(Result<Int, A | C | 'a>, Result<Int, A | C | 'a>) -> List<Result<Int, A | C | 'a>>
   i: fn(fn(Result<Int, C>) -> Int, Result<Int, C>) -> Int
-  j: fn(Result<'a, A>) -> Result<'a, A>
-  k: fn() -> (Result<Int, A | C>, Result<Int, A | B>, Result<'a, A | D>)
-  l: fn(error A) -> Result<Never, A>
+  j: fn(Result<'a, A | 'b>) -> Result<'a, A | 'b>
+  k: fn() -> (Result<Int, A | C>, Result<Int, A | B>, Result<'a, A | D | 'b>)
+  l: fn(error A | 'a) -> Result<Never, A | 'a>
   m: fn() -> Result<Never, A>
   n: fn(Result<Int, B>) -> Result<Int, A | B>
   o: fn(Result<Int, D>, Bool) -> Result<Int, A | B | D>
   r: fn(Int) -> Result<Int, A | B>
   s: fn(Int) -> Result<Int, C>
-signatures 33cc4cc16e57
+signatures 06f31d8d7fd2
 format 2952efd7461d
 === blood/check/corners/types-same-effects.telos
 parse 9fbe66061eba 202b9ef63b03

@@ -16,10 +16,14 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import {
   ContractMismatch,
   contractDifferences,
+  err,
+  errorValue,
   none,
+  ok,
   some,
   type OperationContext,
 } from "telos-js/bind";
@@ -332,6 +336,21 @@ describe("typescript: inventory, same-name, shapes", () => {
     );
   });
 
+  it("shapes: an error set that callers choose takes any error of the program", () => {
+    const api = Shapes.bind(shapes());
+    const hidden = errorValue("Hidden", "why");
+    assert.strictEqual(api.settled(err(Shapes.TooBig(1n, 7n))), 7n);
+    assert.strictEqual(api.settled(err(Shapes.Invalid)), 0n);
+    assert.strictEqual(api.settled(err(hidden)), 0n);
+    assert.deepStrictEqual(api.passed(ok(3n)), ok(3n));
+    assert.deepStrictEqual(api.passed(err(Shapes.TooBig(1n, 7n))), err(Shapes.TooBig(1n, 7n)));
+    assert.deepStrictEqual(api.passed(err(hidden)), err(hidden));
+    expect(() => api.passed(err(errorValue("Hidden", 3n)))).toThrow("Expected String");
+    expect(() => api.settled(forged('{"_tag":"Err","error":3}'))).toThrow(
+      "r: expected Invalid | TooBig | any error, got the number 3",
+    );
+  });
+
   it("shapes: a cancelled run's cleanup asks the host again, with a live signal", async () => {
     const api = Shapes.bind(shapes());
     const controller = new AbortController();
@@ -479,6 +498,9 @@ describe("effect-ts", () => {
         assert.deepStrictEqual(yield* api.pair(1n, "a"), [2n, "a"]);
         const tooBig = yield* Effect.flip(api.check(11n, true));
         assert.instanceOf(tooBig, ShapesFx.TooBig);
+        assert.instanceOf(yield* Effect.flip(api.passed(Result.fail(tooBig))), ShapesFx.TooBig);
+        const hidden = Bind.errorValue("Hidden", "why");
+        assert.deepStrictEqual(yield* Effect.flip(api.passed(Result.fail(hidden))), hidden);
         assert.strictEqual(
           yield* api.tick.pipe(Effect.provideService(ShapesFx.Clock, { now: Effect.succeed(9n) })),
           10n,

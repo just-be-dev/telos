@@ -65,9 +65,15 @@ fn variant_of(mut m: Memory, c: u64, n: u64) -> u64 { if n == 0 { rt.imm(rt.IMM_
 
 /// Which of the `n` constructors from `first` on made `w`, from 0.
 pub fn Memory.constructor(m: Memory, w: u64, first: u64, n: u64, expected: str) -> u64 fails { Stop } {
-    let c = rt.ctor_of(m.machine, w)
-    for i in 0..n { if m.constructors[first + i] == c { return i } }
+    if m.known(w, first, n) is .Some(i) { return i }
     fail mismatch(m, w, expected)
+}
+
+/// `constructor`, where the value can be another one's.
+pub fn Memory.known(m: Memory, w: u64, first: u64, n: u64) -> Option<u64> {
+    let c = rt.ctor_of(m.machine, w)
+    for i in 0..n { if m.constructors[first + i] == c { return .Some(i) } }
+    .None
 }
 
 pub fn Memory.put_part<T: Value>(mut m: Memory, p: u64, i: u64, v: T, name: str) fails { Stop } { put_at(mut m, p, i, v, name)? }
@@ -250,6 +256,20 @@ impl<T: Value> Value for Box<T> {
 impl Value for embed.HostValue {
     fn to_word(v: embed.HostValue, mut m: Memory) -> u64 fails { Stop } { embed.word_of(mut m.machine, m.types, v) catch { rt.Refused { message } => fail Stop { why: message.clone() } } }
     fn from_word(mut m: Memory, w: u64) -> embed.HostValue fails { Stop } { embed.value_of(m.machine, w) }
+}
+
+/// An error of a set that callers choose, where the bindings have no type of its own for it.
+pub struct AnyError {
+    pub name: str
+    pub fields: Vec<embed.HostValue>
+}
+
+impl Value for AnyError {
+    fn to_word(v: AnyError, mut m: Memory) -> u64 fails { Stop } { embed.HostValue.to_word(embed.HostValue.error(v.name, v.fields.clone()), mut m)? }
+    fn from_word(mut m: Memory, w: u64) -> AnyError fails { Stop } {
+        if embed.value_of(m.machine, w) is .Variant { family: .Error, tag, fields } { return AnyError { name: tag.clone(), fields: fields.clone() } }
+        fail mismatch(m, w, "an error")
+    }
 }
 
 fn check_tuple(m: Memory, w: u64, n: u64) fails { Stop } { if !rt.is_obj(m.machine, w, rt.O_TUPLE) || rt.size_of_obj(m.machine, w) != n { fail mismatch(m, w, "a $n-tuple") } }

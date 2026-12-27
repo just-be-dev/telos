@@ -193,9 +193,9 @@ fn Reach.term(mut r: Reach, t: check.TypeTerm) {
         }
         .Result(ok, errors) => {
             r.term(ok.view())
-            for e in errors { r.add(.Error, e) }
+            for e in errors.names { r.add(.Error, e) }
         }
-        .Error(errors) => { for e in errors { r.add(.Error, e) } }
+        .Error(errors) => { for e in errors.names { r.add(.Error, e) } }
         .Tuple(items) => r.terms(items)
         .List(i) | .Option(i) => r.term(i.view())
         .Record { fields, rest } => {
@@ -316,7 +316,7 @@ fn not_host_input(t: check.TypeTerm, all: check.Interfaces, origins: Origins, mu
         }
         .Result(ok, errors) => {
             if not_host_input(ok.view(), all, origins, mut seen) is .Some(what) { return .Some(what.clone()) }
-            for name in errors {
+            for name in errors.names {
                 if !seen.insert(name.clone()) { continue }
                 if all.errors.lookup(name) is .Some(e) && not_host_payload(name, e.fields, all, origins, mut seen) is .Some(what) { return .Some(what.clone()) }
             }
@@ -362,6 +362,12 @@ fn of_kind(kind: str, move more: Vec<JsonField>) -> Json {
     .Object(out)
 }
 
+fn error_fields(e: check.ErrorSet) -> Vec<JsonField> {
+    let out: Vec<JsonField> = [field("errors", json_strings(e.names))]
+    if e.open { out.push(field("open", .Bool(true))) }
+    out
+}
+
 /// A checked type as JSON. Declared unions, errors and effects are named by their key in the
 /// contract's `types`, `errors` and `effects`.
 fn term_json(t: check.TypeTerm) -> Json {
@@ -378,8 +384,12 @@ fn term_json(t: check.TypeTerm) -> Json {
         .Tuple(items) => of_kind("tuple", [field("items", terms_json(items))])
         .List(i) => of_kind("list", [field("item", term_json(i.view()))])
         .Option(i) => of_kind("option", [field("item", term_json(i.view()))])
-        .Result(ok, errors) => of_kind("result", [field("ok", term_json(ok.view())), field("errors", json_strings(errors))])
-        .Error(errors) => of_kind("error", [field("errors", json_strings(errors))])
+        .Result(ok, errors) => {
+            let shown: Vec<JsonField> = [field("ok", term_json(ok.view()))]
+            shown.append_move(error_fields(errors))
+            of_kind("result", shown)
+        }
+        .Error(errors) => of_kind("error", error_fields(errors))
         .Record { fields, rest } => {
             let shown: Vec<Json> = []
             for f in fields { shown.push(.Object([field("name", .Str(f.name.clone())), field("type", term_json(f.ty))])) }

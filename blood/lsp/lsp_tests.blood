@@ -127,6 +127,11 @@ test "a local hides a declaration, and a path is named by its last part" {
     provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 25).contains(r#""start":{"line":3,"character":25}"#) }
 }
 
+test "a function that takes any error says so" {
+    let text = "fn f(r) { match r { Ok(n) => n + 0\n Err(_) => 0 } }"
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 0, 3).contains(r#""value":"f: fn(Result<Int, 'a>) -> Int"}"#) }
+}
+
 test "names in a list pattern are locals, and errors in one are names" {
     let text = "error Gone(id: Int)\nfn rest() { 1 }\nfn f(xs: List<Int>) { match xs {\n    [_, ..rest] => List.length(rest)\n    [] => rest() } }\nfn g(rs: List<Result<Int, Gone>>) { match rs {\n    [.., Err(Gone(_))] => 1\n    _ => 0 } }"
     provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 32).ends_with(r#""result":null}"#) }

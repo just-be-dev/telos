@@ -216,7 +216,7 @@ check: verified
   main: fn() -> Result<Int, A>
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   step: fn(Int, Effect<Ask, 'a>) -> (Int, 'a)
-signatures 49ea4275d141
+signatures 8750e5ed0804
 format 860a2851cd18
 artifact v7 1592 585d7cf08e91
 contract b2f79482ca21
@@ -356,7 +356,7 @@ check: verified
   same: fn('a) -> 'a
   swap: fn(('a, 'b)) -> ('b, 'a)
   swapping: fn((Int, Int), Effect<Swap, 'a>) -> ((Int, Int), 'a)
-signatures 7c3ad392afca
+signatures 60fc59b5b2fa
 format b9fa3ed336e3
 artifact v7 2371 592a1bd2787f
 contract 84dc64cfe891
@@ -850,13 +850,13 @@ format 54aa1c8eb911
 === check-ee3fbed4
 parse 681e99396e52 e0b0b3e98751
 check: verified
-  g: fn(Result<Int, A>) -> Int
+  g: fn(Result<Int, A | 'a>) -> Int
   h: fn(Result<Int, A | B>) -> Int
-signatures 56e537aa3de1
+signatures 1f759e8edbcc
 format 91d6fd4df8fe
 artifact v7 777 26e668165e21
-contract a306548f0627
-bindings 44e42caf94b0 b158f4bc737c 84f17b0c0940
+contract 70131f4b427f
+bindings 297eec787bf4 9a43a2b6759b a5ac8c5486b0
 > {"call":"g","args":[{"ok":{"int":"3"}}]}
 < {"int":"3"} 3
 > {"call":"g","args":[{"err":{"error":{"name":"A","fields":[]}}}]}
@@ -874,7 +874,7 @@ parse 5a0a4a4e6ba9
 check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   step: fn((Int, Int), Effect<Q, 'a>) -> ((Int, Int), 'a)
-signatures 7e53718eb46d
+signatures e317cfe99fb4
 format 734c0100705b
 artifact v7 1494 542c5be22d40
 contract a151fd2b1783
@@ -889,7 +889,7 @@ check: verified
   g: fn() -> (Int, Bool)
   h: fn() -> Bool
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures 420dc1672403
+signatures 280a8729e9ff
 format 61e1ff3cf4e8
 artifact v7 3701 803d7da192a9
 contract 71a142bd3a39
@@ -2031,13 +2031,13 @@ format 374699a5aad5
 parse d4cb8c4904ad f08843e85c76
 check: verified
   g: fn(Int) -> Result<Int, A | B>
-  h: fn(Result<'a, A>) -> Int
+  h: fn(Result<'a, A | 'b>) -> Int
   main: fn() -> Int
-signatures ce31d4cabecb
+signatures 9e27e0d1b314
 format dc443d24d845
 artifact v7 798 25bc4a1ad57f
-contract 725c4cf1020a
-bindings a743b1a2e6fa 79a9a386d6bb 32bcb4de3935
+contract 0dc9d8800f79
+bindings a59b61db9119 9830fc6ad2c5 4a9d468bb1f9
 > {"call":"g","args":[{"int":"3"}]}
 < {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
 > {"call":"g","args":[{"int":"0"}]}
@@ -2069,13 +2069,13 @@ bindings 2266403c99d2 1f135bd77293 4170a8d3654a
 === soundness-39a48883
 parse 7e04abefbf64 09f64a1708e9
 check: verified
-  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+  f: fn(Result<Int, 'a>, Result<Int, 'b>) -> Bool
   main: fn() -> Bool
-signatures aeaba7fff3a1
+signatures 033af6d16952
 format e638a95b8118
 artifact v7 903 b63c6ebc153b
-contract 5365c55779e3
-bindings 47438f65c32a 2fbf277ba8d6 2f6fabafc442
+contract 6be5669f7438
+bindings 978bcb4002a8 fe41f60f8e43 c9ae9d76669f
 > {"call":"f","args":[{"ok":{"int":"3"}},{"ok":{"int":"0"}}]}
 < {"bool":true} true
 > {"call":"f","args":[{"ok":{"int":"0"}},{"ok":{"int":"1"}}]}
@@ -2087,10 +2087,10 @@ bindings 47438f65c32a 2fbf277ba8d6 2f6fabafc442
 === soundness-3d056d28
 parse 4c0b55163d56 93c0adbde110
 check: rejected
-:8:33: error[not-comparable]: Argument 2 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F>, found Result<Int, F>)
-  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+:8:33: error[not-comparable]: Argument 2 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F | 'a>, found Result<Int, F>)
+  f: fn(Result<Int, 'a>, Result<Int, 'b>) -> Bool
   main: fn() -> Bool
-signatures 829f828e52e5
+signatures 5ac9b374f321
 format a353de010f41
 === soundness-4aa3d6f3
 parse 27f8265164cf 149f8dd17e05
@@ -2113,10 +2113,10 @@ bindings 35203318dd93 403a4b310c5a efc6f4d37d9d
 === soundness-50145ca8
 parse 406ce08cb355 63106c928665
 check: rejected
-:8:26: error[not-comparable]: Argument 1 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F>, found Result<Int, F>)
-  f: fn(Result<Int, Never>, Result<Int, Never>) -> Bool
+:8:26: error[not-comparable]: Argument 1 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F | 'a>, found Result<Int, F>)
+  f: fn(Result<Int, 'a>, Result<Int, 'b>) -> Bool
   main: fn() -> Bool
-signatures 829f828e52e5
+signatures 5ac9b374f321
 format 1f59cf7b8c10
 === soundness-504e9ecd
 parse c15b9d6e9861 91f6dc1b3b09
@@ -2252,12 +2252,12 @@ format 1cb4c59008b1
 parse b7714f935332 7d3764ef8bb9
 check: verified
   main: fn() -> Bool
-  same: fn(Result<Int, Never>) -> Bool
-signatures 7e5f71cde798
+  same: fn(Result<Int, 'a>) -> Bool
+signatures 85536e31f453
 format 5f0711c3bf2a
 artifact v7 873 a2bd1f9faf41
-contract 932ee6c74cf6
-bindings 0fe4773e4653 cc6727909cb3 88e79df8d786
+contract 9b2cf155b9d9
+bindings 40afe95dbc22 0967a7be3954 f680c51d1378
 > {"call":"main","args":[]}
 < {"bool":true} true
 > {"call":"same","args":[{"ok":{"int":"3"}}]}
@@ -2399,10 +2399,10 @@ format 4a52122d22b3
 === soundness-e42f7f9f
 parse c67f433209cf 13ba25cea88a
 check: rejected
-:8:26: error[not-comparable]: Argument 1 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F>, found Result<Int, F>)
-  f: fn(Result<Int, Never>) -> Bool
+:8:26: error[not-comparable]: Argument 1 of f: error F carries fn(Int) -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, F | 'a>, found Result<Int, F>)
+  f: fn(Result<Int, 'a>) -> Bool
   main: fn() -> Bool
-signatures cfa623e5be81
+signatures e3429b915b62
 format 5a2cc5b1b290
 === soundness-ed0483cf
 parse b6b5353945ee 96d94c26991b
@@ -2414,10 +2414,10 @@ format 6f7e1abd4bdf
 === soundness-eda149d6
 parse b535e41e7edc fc2c1422fd8b
 check: rejected
-:13:10: error[not-comparable]: Argument 1 of same: error E carries fn() -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, E>, found Result<Int, E>)
+:13:10: error[not-comparable]: Argument 1 of same: error E carries fn() -> Int values, which cannot be compared with == or !=, and values of this error set are compared (expected Result<Int, E | 'a>, found Result<Int, E>)
   main: fn() -> Bool
-  same: fn(Result<Int, Never>) -> Bool
-signatures 7e5f71cde798
+  same: fn(Result<Int, 'a>) -> Bool
+signatures 85536e31f453
 format 53270b843b52
 === soundness-fb0b6b2d
 parse 56402a8e5d8f f3d6ca0a7bb0
@@ -2455,13 +2455,13 @@ format b7d879df9788
 parse aaed3c3b6642 919900257a0d
 check: verified
   g: fn(Int) -> Result<Int, B>
-  h: fn(Result<Int, A>) -> Int
+  h: fn(Result<Int, A | 'a>) -> Int
   main: fn() -> Int
-signatures 489b299bcac3
+signatures fd86d98bfbbe
 format d901629c4a74
 artifact v7 830 266ea6dcf2be
-contract ebbcf9c99de8
-bindings 460dc941a5a6 78feb068228c c876a77560a5
+contract ba600c4cae61
+bindings 7efaecdb319a 85aee9def11a 7869073ed791
 > {"call":"g","args":[{"int":"3"}]}
 < {"err":{"error":{"fields":[],"name":"B"}}} Err(B)
 > {"call":"g","args":[{"int":"0"}]}

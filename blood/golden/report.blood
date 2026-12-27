@@ -16,6 +16,8 @@ fn terms(items: Vec<check.TypeTerm>) -> str { std.text.join([term(i) for i in it
 
 fn opt_term(t: Option<check.TypeTerm>) -> str { if t is .Some(x) { term(x) } else { "-" } }
 
+fn error_set(e: check.ErrorSet) -> str { if e.open { "${list(e.names)} and any" } else { list(e.names) } }
+
 fn term(t: check.TypeTerm) -> str {
     match t {
         .Int => "Int"
@@ -30,8 +32,8 @@ fn term(t: check.TypeTerm) -> str {
         .Tuple(items) => "Tuple(${terms(items)})"
         .List(i) => "List(${term(i.view())})"
         .Option(i) => "Option(${term(i.view())})"
-        .Result(ok, errors) => "Result(${term(ok.view())}, ${list(errors)})"
-        .Error(errors) => "Error(${list(errors)})"
+        .Result(ok, errors) => "Result(${term(ok.view())}, ${error_set(errors)})"
+        .Error(errors) => "Error(${error_set(errors)})"
         .Record { fields, rest } => {
             let tail = if rest is .Some(r) { term(r.view()) } else { "-" }
             "Record(${std.text.join(["${f.name}: ${term(f.ty)}" for f in fields], ", ")}; $tail)"

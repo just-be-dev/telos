@@ -45,6 +45,22 @@ const ADD: str = r#"{
 }
 "#
 
+test "an error set that callers add errors to is open" {
+    let text = "error Boom(n: Int)\nfn f(r: Result<Int, Boom>, s) { match s { Ok(n) => n + 0\n Err(Boom(n)) => n\n Err(_) => 0 } }\nfn g<E>(r: Result<Int, E>, x) -> Result<Int, E> { r }\nfn h(r, x) { match r { Ok(_) => x\n Err(_) => x } }\n"
+    let f = compact(contract(report(text)?, alone("f"), ["f"])?)
+    assert f.contains(r#"{"kind":"result","ok":{"kind":"int"},"errors":["Boom"]}"#) && f.contains(r#"{"kind":"result","ok":{"kind":"int"},"errors":["Boom"],"open":true}"#)
+    assert compact(contract(report(text)?, alone("g"), ["g"])?).contains(r#""result":{"kind":"result","ok":{"kind":"int"},"errors":[],"open":true}"#)
+    // A variable has the name that it has in `type`.
+    let h = compact(contract(report(text)?, alone("h"), ["h"])?)
+    assert h.contains(r#""type":"fn(Result<'a, 'b>, 'c) -> 'c""#) && h.contains(r#""type_params":["'a","'c"]"#) && h.contains(r#""result":{"kind":"var","name":"'c"}"#)
+}
+
+fn compact(j: Json) -> str {
+    let out: str = ""
+    j.write_compact(mut out, false)
+    out
+}
+
 test "only a verified program has a contract, of functions it has" {
     let text = "fn main() -> Int { missing }\n"
     assert (try contract(report(text)?, alone("main"), [])).err() is .Some(.NotVerified(s)) && s == check.Status.Rejected

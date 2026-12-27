@@ -10,7 +10,7 @@
 // generated from.
 
 import { TelosError } from "../errors.ts";
-import { Tuple, UNIT, Variant, type Value } from "../values.ts";
+import { ERROR_FAMILY, Tuple, UNIT, Variant, errorValue, type Value } from "../values.ts";
 import {
   RangeValue,
   RecordValue,
@@ -19,7 +19,15 @@ import {
   type Program,
 } from "../wasm/runtime.ts";
 
-export { RangeValue, type HostRequest, type Limits, type Program, type Value };
+export {
+  RangeValue,
+  errorValue,
+  type HostRequest,
+  type Limits,
+  type Program,
+  type Value,
+  type Variant,
+};
 
 // --- codecs --------------------------------------------------------------------
 
@@ -385,6 +393,28 @@ export const errors = <E>(...cases: ReadonlyArray<ErrorCodec<E>>): Codec<E> => {
   );
 };
 
+/**
+ * `errors` for a set that callers add errors to: another error is the runtime's value,
+ * `errorValue("Boom", 3n)`.
+ */
+export const anyError = <E>(...cases: ReadonlyArray<ErrorCodec<E>>): Codec<E | Variant> => {
+  const describe = [...cases.map((c) => c.key), "any error"].join(" | ");
+  return codec<E | Variant>(
+    describe,
+    (u, p) => {
+      if (u instanceof Variant && u.family === ERROR_FAMILY) return u;
+      const tag = prop(u, "_tag");
+      const c = cases.find((e) => e.tag === tag);
+      if (c === undefined) throw mismatch(p, describe, u);
+      return c.encode(u, p);
+    },
+    (v, p) => {
+      const x = variantOf(v, [ERROR_FAMILY], p, describe);
+      return cases.find((e) => e.key === x.tag)?.decode(v, p) ?? x;
+    },
+  );
+};
+
 /** A codec built on first use: declarations may refer to each other (recursion). */
 export const lazy = <A>(describe: string, make: () => Codec<A>): Codec<A> => {
   let made: Codec<A> | undefined;
@@ -420,7 +450,18 @@ type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly 
 const isObject = (j: unknown): j is { readonly [k: string]: unknown } =>
   typeof j === "object" && j !== null && !Array.isArray(j);
 
-const TYPE_KEYS = ["kind", "items", "item", "ok", "errors", "fields", "rest", "ref", "args"];
+const TYPE_KEYS = [
+  "kind",
+  "items",
+  "item",
+  "ok",
+  "errors",
+  "open",
+  "fields",
+  "rest",
+  "ref",
+  "args",
+];
 const TYPE_MORE = ["name", "type", "params", "result", "requires", "effect", "of", "text"];
 
 /** A type's interface: its structure, without what only describes it. */

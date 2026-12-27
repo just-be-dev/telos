@@ -159,7 +159,10 @@ reserved key gets `_`: `class` is `class_`). A union is a tagged object
 `$t.Result` tagged objects in `typescript` and Effect's `Option` / `Result` in
 `effect-ts`. An opaque type of another module (`Account@ledger`) is an
 `Opaque<"Account@ledger">`: the host holds it and passes it back, and cannot build or
-open it. A type variable the contract leaves open is the raw runtime `Value`.
+open it. A type variable the contract leaves open is the raw runtime `Value`. An error set
+that callers add errors to (`Result<Int, 'a>`, `Result<Int, E>`) has every error that the
+binding has a type for, and `$t.Variant` for the others:
+`api.safe($t.err($t.errorValue("Boom", 3n)))`, with `$t` for `telos-js/bind`.
 
 **Codecs.** Every declaration gets a codec (`Piece$`) that checks a value both ways:
 an argument or an operation's answer the host builds wrong (`row: 1` for a `bigint`
@@ -264,6 +267,7 @@ provide { Field(things) } { rules.halt(3)? }
 | an error                                 | a struct, and several of them as one value an enum, `FullOrLost`                     |
 | an opaque type of another module         | a struct that the host can hold and give back, and can't open                        |
 | a type variable                          | `embed.HostValue`                                                                    |
+| an error set that callers add errors to  | an enum `AnyError`: one of the errors here, or `Other(bound.AnyError)` with its name |
 
 `Position` and `Velocity` above are one type to Telos, since an alias is only a name, and two structs
 in Blood. The bindings go by the name that is written at each place. Structs and enums derive `Copy`

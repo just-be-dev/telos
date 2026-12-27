@@ -44,7 +44,7 @@ check: verified
   turn: fn((TurnState, List<List<Piece?>>), Effect<Game, 'a>) -> ((TurnState, List<List<Piece?>>), 'a)
   unit_step: fn(Int) -> Int
   and 2 imported c154be993ba6
-signatures 94e160b75111
+signatures ef5314570688
 format 53602ffe6205
 artifact v7 26749 702e3b1d4308
 contract 1b375d3da134
@@ -459,7 +459,7 @@ check: verified
   main: fn() -> ((Int, Int), (Int, Int), (Int, Int))
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   tally: fn(State, Effect<Tally, 'a>) -> (State, 'a)
-signatures 9d1b8dda338b
+signatures edc82088d618
 format e96c7882f9ff
 artifact v7 3296 d1c4714be619
 contract df55bd1c6a64
@@ -520,7 +520,7 @@ check: verified
   main: fn() -> (String, Int, Int, ())
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   unit_state: fn((), Effect<Cell, 'a>) -> ((), 'a)
-signatures c043820bf057
+signatures 80f7b9dea537
 format b2037e322920
 artifact v7 2607 535b196dcddf
 contract 71641e289fa4
@@ -539,12 +539,12 @@ format b673cfd9543b
 parse 8daa48bd19a3 a846f6887fea
 check: verified
   f: fn() -> Int
-  main: fn() -> (fn() -> Int, fn('a) -> Result<'a, Never>, fn(error Never) -> Result<'b, Never>)
-signatures ba1fdc8e21cb
+  main: fn() -> (fn() -> Int, fn('a) -> Result<'a, Never>, fn(error 'b) -> Result<'c, 'b>)
+signatures e0d1d5d4eb98
 format 703f243fa4cf
 artifact v7 586 9b302a7ddabe
-contract 936cf4bd37d3
-bindings refused f9264e6fad7e refused
+contract 6bc4d8958116
+bindings refused ab4670a936a0 refused
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"opaque":"<fn f>"},{"opaque":"<constructor Ok>"},{"opaque":"<constructor Err>"}]} (<fn f>, <constructor Ok>, <constructor Err>)
 === corpus-3067e1a0
@@ -907,13 +907,13 @@ bindings 47902bdf2f39 473ac7f07ada b2c937b689fa
 === corpus-7dcd9b1f
 parse ccbc345ad871 d9c78b7ad6b3
 check: verified
-  f: fn(Result<Int, Never>) -> (Result<Int, Never>, String)
+  f: fn(Result<Int, 'a>) -> (Result<Int, 'a>, String)
   main: fn() -> ((Result<Int, Never>, String), (Result<Int, Never>, String))
-signatures 19b7a1d3ef5f
+signatures b0b171c56490
 format 8a82679a70c1
 artifact v7 768 6bfc4af744c4
-contract 803c598553a6
-bindings abb5e7539127 a3f027b0dbdc d8dc9fa3a034
+contract a35173e2ee62
+bindings 4bdb9ac44c3f ae3d293e2eb1 1750a6ab2600
 > {"begin":"main","args":[],"grant":[],"collect":true,"budget":7}
 < {"tuple":[{"tuple":[{"ok":{"int":"2"}},{"string":"small"}]},{"tuple":[{"ok":{"int":"3"}},{"string":"other"}]}]} ((Ok(2), \"small\"), (Ok(3), \"other\"))
 === corpus-7fab1e06
@@ -1612,7 +1612,7 @@ check: verified
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> (Int, Int)
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures ee2056e3acd4
+signatures 2b4e6c5c8ae7
 format ba21eb52a431
 artifact v7 1704 f00a80b9fabb
 contract 600883a8f934
@@ -4780,7 +4780,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   other: fn() -> Int
   own: fn() -> Int
-signatures cfb3e784ca9a
+signatures b6cf4970df22
 format 711ca9a078cd
 artifact v7 2362 0ebe71a6cea1
 contract d089b4dc7015
@@ -4797,7 +4797,7 @@ check: rejected
   counting: fn(Int, Effect<Count, 'a>) -> (Int, 'a)
   main: fn() -> Int
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures 01720527e5b5
+signatures ec43efa3dacd
 format 9b113adf7988
 === machines-8a0a1a69
 parse 53546d33e486
@@ -4806,7 +4806,7 @@ check: verified
   main: fn() -> (Result<(), Full>, Result<(), Full>, ()?, (Int, Int))
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   step: fn((Int, Int), Effect<C, 'a>) -> ((Int, Int), 'a)
-signatures 31b610d4fa2b
+signatures 0fc331a5b443
 format f20843ea57cd
 artifact v7 3881 19fdbd45cde6
 contract c11b3453c6a3
@@ -4822,7 +4822,7 @@ check: verified
   main: fn() -> (Int, Int)
   make: fn(Int) -> fn() -> Int
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures bcdbc8dc394d
+signatures 84eec5fc4d3d
 format be2ea112f406
 artifact v7 1923 099ce7114249
 contract a5113358121e
@@ -4839,7 +4839,7 @@ check: rejected
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
   main: fn() -> ()
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures 7db0d2511d50
+signatures 90ff70011b9a
 format 14cb8b209700
 === machines-ee170541
 parse c32ccf371ed3
@@ -4848,7 +4848,7 @@ check: verified
   gauge: fn(Int, Effect<Gauge, 'a>) -> (Int, 'a)
   main: fn() -> (Result<Int, Empty>, Result<(), Empty>, Result<(), Empty>, Result<Int, Empty>, Int)
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
-signatures 4fb021c39b1f
+signatures b78b1ac511ec
 format c1dbed071a20
 artifact v7 2982 e385ab03da88
 contract a17d69d34e04
@@ -4863,7 +4863,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   spin: fn(Int) -> Int
   ticks: fn(Int, Effect<Tick, 'a>) -> (Int, 'a)
-signatures 24452cbdd38c
+signatures 94a9cf719f94
 format 1702cf2ba767
 artifact v7 1731 a744436bf914
 contract 02c866bc5c46
@@ -5400,14 +5400,14 @@ format 3bdaa3c3a61e
 === patterns-5c22c7a6
 parse d060d08e7c7d 1d344663e14e
 check: rejected
-:12:26: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound> (expected (Int, Int), found (Int, Result<Int, NotFound>))
-:13:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound> (expected (Int, Int), found (Int, Result<Int, NotFound>))
-:14:11: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound> (expected (Int, Int), found (Int, Result<Int, NotFound>))
+:12:26: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound | 'a> (expected (Int, Int), found (Int, Result<Int, NotFound | 'a>))
+:13:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound | 'a> (expected (Int, Int), found (Int, Result<Int, NotFound | 'a>))
+:14:11: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound | 'a> (expected (Int, Int), found (Int, Result<Int, NotFound | 'a>))
   classify: fn((Int, Bool)) -> String
   describe: fn(Int, 'a) -> String
   main: fn() -> (String, String, String, Int, Int)
-  result: fn(Result<Result<Int, NotFound>, Never>) -> (Int, Result<Int, NotFound>)
-signatures e0ffebd7861e
+  result: fn(Result<Result<Int, NotFound | 'a>, 'b>) -> (Int, Result<Int, NotFound | 'a>)
+signatures 5ef94a728255
 format 67ccb102cdce
 === patterns-5d2e97d5
 parse 23f0d3414aa2 dc4472ac26c6
@@ -6222,7 +6222,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   returned: fn() -> Int
   ticks: fn(Int, Effect<Tick, 'a>) -> (Int, 'a)
-signatures 50b9b77c55ec
+signatures f444f647c77a
 format 8921de0ec946
 artifact v7 1943 d07e4974b4f2
 contract 8d5dd404aace

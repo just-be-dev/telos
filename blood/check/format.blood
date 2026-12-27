@@ -3,22 +3,80 @@ namespace check
 
 /// The type as users read it; variables are named `'a`, `'b`, ... in order of appearance.
 pub fn Store.format(s: Store, t: Ty) -> str {
-    let names: Map<u64, str> = Map.new()
+    let names = s.names_in([t.clone()])
+    s.text_of(t, mut names)
+}
+
+/// `t` as what a value is wanted for, which adds its own errors to a set that is still being inferred. An error is what
+/// a pattern names.
+fn Store.format_wanted(s: Store, t: Ty) -> str {
+    let names = s.names_in([])
+    if !(s.prune(t) is .Error(_)) { s.open_rows(t, true, mut names.open) }
+    s.text_of(t, mut names)
+}
+
+/// Several types named together: a variable has the same name in each.
+pub fn Store.format_many(s: Store, ts: Vec<Ty>) -> Vec<str> {
+    let names = s.names_in(ts)
+    [s.text_of(t, mut names) for t in ts]
+}
+
+fn Store.text_of(s: Store, t: Ty, mut names: VarNames) -> str {
     let out: str = ""
     s.write(t, mut names, mut out)
     out
 }
 
-/// Several types named together: a variable has the same name in each.
-pub fn Store.format_many(s: Store, ts: Vec<Ty>) -> Vec<str> {
-    let names: Map<u64, str> = Map.new()
-    let all: Vec<str> = []
-    for t in ts {
-        let out: str = ""
-        s.write(t, mut names, mut out)
-        all.push(out)
+/// What the types in one text call their variables.
+pub struct VarNames {
+    types: Map<u64, str>
+    errors: Map<u64, str>
+    /// The error sets that callers add errors to. Such a set has a variable, and so has one that gets its errors.
+    open: Vec<u64>
+}
+
+fn VarNames.new() -> VarNames { VarNames { types: Map.new(), errors: Map.new(), open: [] } }
+
+fn VarNames.next(v: VarNames) -> str { var_name(v.types.len() + v.errors.len()) }
+
+fn Store.names_in(s: Store, ts: Vec<Ty>) -> VarNames {
+    let v = VarNames.new()
+    for t in s.given { s.open_rows(t, true, mut v.open) }
+    for t in ts { s.open_rows(t, false, mut v.open) }
+    v
+}
+
+/// Add the inferred error sets in `t` that callers add errors to. `given`: callers supply the value.
+fn Store.open_rows(s: Store, t: Ty, given: bool, mut out: Vec<u64>) {
+    let p = s.prune(t)
+    match p {
+        .Result(_, row) | .Error(row) | .Shape(.Some(row), _) if given => s.open_row_of(row, mut out)
+        .Fn(params, ret, q) => {
+            for i in params { s.open_rows(i, true, mut out) }
+            if s.reqs.contract(q) is .Some(k) { for i in k.instances { for a in i.args { s.open_rows(a, true, mut out) } } }
+            return s.open_rows(ret.view(), given, mut out)
+        }
+        .Handler(h) | .Config(h) => { for i in h.view().params { s.open_rows(i, true, mut out) } }
+        _ => {}
     }
-    all
+    for i in parts(p) { s.open_rows(i, given, mut out) }
+}
+
+fn Store.open_row_of(s: Store, row: u64, mut out: Vec<u64>) {
+    let root = s.find_row(row)
+    // Sets that get each other's errors have one variable.
+    if !s.row_fixed(root) && !out.any({ o => s.row_gives(o, root) && s.row_gives(root, o) }) { out.push(root) }
+}
+
+/// The error set `r` with its variables. A closed one without errors is `Never`.
+fn Store.write_row(s: Store, r: u64, mut names: VarNames) -> str {
+    let all = s.row_names(r)
+    for o in names.open {
+        if !s.row_gives(o, r) { continue }
+        if !names.errors.contains(o) { names.errors.insert(o, names.next()) }
+        all.push(names.errors.lookup(o) ?? "?")
+    }
+    row_text(all)
 }
 
 /// The requirement rows a value of this type carries, nested ones included.
@@ -40,7 +98,7 @@ pub fn Store.req_rows(s: Store, t: Ty, mut out: Vec<u64>) {
     }
 }
 
-fn Store.write_list(s: Store, items: Vec<Ty>, mut names: Map<u64, str>, mut out: str) {
+fn Store.write_list(s: Store, items: Vec<Ty>, mut names: VarNames, mut out: str) {
     for i in 0..items.len() {
         if i > 0 { out.push(", ") }
         s.write(items[i], mut names, mut out)
@@ -63,7 +121,7 @@ fn Store.union_name(s: Store, name: str) -> str {
     shown.clone()
 }
 
-pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
+pub fn Store.write(s: Store, t: Ty, mut names: VarNames, mut out: str) {
     if s.made(t) is .Some(p) { return s.write(p, mut names, mut out) }
     if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.write(b, mut names, mut out) }
     match t {
@@ -91,7 +149,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             out.push("Result<")
             s.write(ok.view(), mut names, mut out)
             out.push(", ")
-            out.push(s.format_row(row))
+            out.push(s.write_row(row, mut names))
             out.push(">")
         }
         .Option(i) => {
@@ -111,7 +169,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
         }
         .Error(row) => {
             out.push("error ")
-            out.push(s.format_row(row))
+            out.push(s.write_row(row, mut names))
         }
         .Fn(params, ret, _) => {
             out.push("fn(")
@@ -150,10 +208,8 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
                     s.write(q, mut names, mut out)
                     out.push(", ")
                 }
-                let failing = !s.row_names(h.fails).is_empty()
-                if failing { out.push("Result<") }
-                out.push(h.effect)
-                if failing { out.push(", ${s.format_row(h.fails)}>") }
+                let fails_ = s.write_row(h.fails, mut names)
+                out.push(if fails_ == "Never" { h.effect.clone() } else { "Result<${h.effect}, $fails_>" })
                 out.push(">")
             } else {
                 out.push(h.name.clone())
@@ -182,7 +238,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             if absent { out.push(if row.is_some() { "Absent, " } else { "Absent" }) }
             if row is .Some(r) {
                 out.push("Fail<")
-                out.push(s.format_row(r))
+                out.push(s.write_row(r, mut names))
                 out.push(">")
             }
             out.push("}")
@@ -192,11 +248,8 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
                 out.push(name)
                 return
             }
-            if !names.contains(v) {
-                let next = names.len()
-                names.insert(v, var_name(next))
-            }
-            out.push(names.lookup(v) ?? "?")
+            if !names.types.contains(v) { names.types.insert(v, names.next()) }
+            out.push(names.types.lookup(v) ?? "?")
         }
     }
 }

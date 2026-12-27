@@ -143,6 +143,14 @@ test "answers are checked against the declared answer type" {
     assert corrected(mut x, 3, HostValue.err(HostValue.error("Busy", [])), missing) == "Expected an error of NotFound | Down for answer to Ask.Fetch, got Busy; ok; done (Some({ x: 1, y: 2 }), Star(3), Err(NotFound(\"k\")))"
 }
 
+test "an answer whose errors the program leaves open can have any" {
+    let p = program("error Down\nerror Busy(n: Int)\neffect Ask<A> =\n    | Get -> A\nfn asked() { match Ask.Get { Ok(n) => n + 0\n Err(Down) => 1\n Err(_) => 2 } }\n")?
+    let x = p.start("asked", [], ["Ask"], Limits {})?
+    assert next(mut x) == "suspended 0 Ask.Get @0"
+    let wrong = HostValue.err(HostValue.error("Busy", [HostValue.string("x")]))
+    assert corrected(mut x, 0, wrong, HostValue.err(HostValue.error("Busy", [HostValue.int(1)]))) == "Expected Int for answer to Ask.Get, got \"x\"; ok; done 2"
+}
+
 test "ranges are checked as ranges" {
     let p = program("effect Pick =\n    | Span -> Range\nfn width(r: Range) -> Int { 0 }\nfn widths(rs: List<Range>) -> Int { 0 }\nfn asked() -> Range requires Pick { Pick.Span }\n")?
     assert told_by(p, "width", range(3, 1)) == "0"
