@@ -77,7 +77,7 @@ answer or cancel the outstanding request.
 #### Results
 
 - Core: 86 cases. All 289 items and 107 runs pass.
-- Extensions: 291 cases. All 1026 items and 578 runs pass, and so do the 33 host-check
+- Extensions: 295 cases. All 1041 items and 586 runs pass, and so do the 33 host-check
   scenarios of the 12 pending programs.
 
 #### Static rejection at load

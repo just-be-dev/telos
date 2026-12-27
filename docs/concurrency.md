@@ -15,6 +15,8 @@ that are provisional. The scheduler is `blood/runtime/scheduler.blood`; how it i
 - **Continuations.** A clause can have a child task resume its continuation. The scopes, actors and resources that were
   open at the request are the child's from then on (§6.4.2, §7): it closes them, and a cancellation of it gets to
   them. Before that they belong to the task that runs the clause.
+  A child can also finish a release that a cancel, a failed sibling
+  or a dropped continuation began. The child ends then, and its parent goes on from there.
 - **Failure.** A child that fails cancels its siblings, and the scope gives that failure. A parent that is
   waiting for one of the cancelled siblings leaves the scope's callback at that join.
 - **Host requests.** An unhandled operation parks its task, so several requests can be outstanding,

@@ -107,7 +107,8 @@ struct Task {
 /// `serves`: who waits for the reply to the call that it took, and `next`: that call, until it runs.
 struct Actor { owner: u64, scope: u64, calls: Vec<(u64, u64)>, serves: Option<u64>, next: Option<u64>, leaves: bool }
 
-struct Scope { owner: u64, children: Vec<u64>, failures: Vec<u64>, masked: bool }
+/// `leaves`: where a child was going that ended, when that is outside the scope.
+struct Scope { owner: u64, children: Vec<u64>, failures: Vec<u64>, masked: bool, leaves: Option<Way> = .None }
 
 struct Run {
     tasks: Vec<Task>
@@ -424,7 +425,7 @@ fn finishes_calls(way: Way) -> bool { way is .On | .Fail(_) }
 /// acquire that needed its value can't finish, nor can a task of that acquire.
 fn Run.join_of_cancelled(mut r: Run, t: u64) {
     if r.tasks[t].stop && !r.in_release(t) { return r.begin_stopping(t) }
-    for f in r.tasks[t].frames { if f.kind is .Scope(s) && !r.scopes[s].failures.is_empty() {
+    for f in r.tasks[t].frames { if f.kind is .Scope(s) && (!r.scopes[s].failures.is_empty() || r.scopes[s].leaves.is_some()) {
         r.tasks[t].way = .End(s)
         return
     } }
@@ -449,7 +450,7 @@ fn Run.close(mut r: Run, t: u64, s: u64, way: Way, cancels: bool) -> bool {
     } }
     r.scopes[s].owner = NOWHERE
     // A failed child fails the scope, though nobody joined it (§9.1).
-    r.tasks[t].way = way
+    r.tasks[t].way = if way == Way.Cancel { way } else { r.scopes[s].leaves ?? way }
     for e in r.scopes[s].failures.clone() { if r.tasks[t].way == Way.On { r.tasks[t].way = .Fail(e) } else { r.causes.push("E$e") } }
     true
 }
@@ -463,12 +464,16 @@ fn Run.over(mut r: Run, t: u64) {
         r.seen.causes = r.causes.clone()
         return
     }
-    r.tasks[t].place = .Over(way)
+    // It resumed a release, and where that leads is outside its scope: whoever opened the scope goes on from there. So does a
+    // cancellation of the task that began the release.
+    let leaves = way is .End(_) || way == Way.Cancel && !r.tasks[t].stopping
+    if leaves { r.scopes[s].leaves = .Some(way) }
+    r.tasks[t].place = .Over(if leaves { .Cancel } else { way })
     let woken: Vec<u64> = []
     for x in 0..r.tasks.len() { if r.tasks[x].place == Place.Joining(t) { woken.push(x) } }
     // Its failure cancels its siblings (§9 rule 4).
-    if way is .Fail(e) {
-        r.scopes[s].failures.push(e)
+    if way is .Fail(e) { r.scopes[s].failures.push(e) }
+    if leaves || way is .Fail(_) {
         for c in r.scopes[s].children.clone() { r.stop(c, mut woken) }
     }
     let left = false

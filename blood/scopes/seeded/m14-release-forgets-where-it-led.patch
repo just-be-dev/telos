@@ -1,0 +1,12 @@
+Found as: scopes and its code disagree on 
+diff --git a/blood/runtime/machine.blood b/blood/runtime/machine.blood
+--- a/blood/runtime/machine.blood
++++ b/blood/runtime/machine.blood
+@@ -209,7 +209,6 @@
+             }
+             if t == TR_DISCARD || t == TR_SCOPE || t == TR_CANCEL {
+                 // A release in a continuation that this task resumed is over, and led out of that: whoever opened the scope goes on.
+-                m.sched.scopes[m.sched.tasks[task].scope].leaves = .Some((t, m.t_id))
+                 return end_task(mut m, EX_CANCELLED, UNIT)?
+             }
+             fail trap(mut m, "control", "A control transfer left a forked task: its target is in another task", 0)

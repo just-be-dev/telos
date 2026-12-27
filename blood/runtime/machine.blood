@@ -199,11 +199,17 @@ fn leave(mut m: Machine) fails { Trap } {
         if k == F_ACTOR { return leave_actor(mut m, NX_TRANSFER, raw(t), m.t_val, goal(m))? }
         if k == F_TASK_BASE {
             pop(mut m)
-            if t == TR_CANCEL { return end_task(mut m, EX_CANCELLED, UNIT)? }
+            let task = m.sched.current
+            if t == TR_CANCEL && m.sched.tasks[task].cancel != CN_NONE { return end_task(mut m, EX_CANCELLED, UNIT)? }
             if t == TR_DEFECT {
                 // A defect ends its task, then fails the whole run.
-                if m.trace.on { trace_left(mut m, std.mem.replace(mut m.sched.tasks[m.sched.current].span, 0)) }
+                if m.trace.on { trace_left(mut m, std.mem.replace(mut m.sched.tasks[task].span, 0)) }
                 fail_tasks(mut m, m.t_id)
+                return end_task(mut m, EX_CANCELLED, UNIT)?
+            }
+            if t == TR_DISCARD || t == TR_SCOPE || t == TR_CANCEL {
+                // A release in a continuation that this task resumed is over, and led out of that: whoever opened the scope goes on.
+                m.sched.scopes[m.sched.tasks[task].scope].leaves = .Some((t, m.t_id))
                 return end_task(mut m, EX_CANCELLED, UNIT)?
             }
             fail trap(mut m, "control", "A control transfer left a forked task: its target is in another task", 0)
