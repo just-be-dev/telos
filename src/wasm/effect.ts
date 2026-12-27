@@ -31,7 +31,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 import {
-  HostFunctionFailed,
   TelosHostError,
   attemptExec,
   attemptLoad,
@@ -67,12 +66,7 @@ import { HostContract } from "./contract.ts";
 import type { TraceOptions, TracedEnd, TracedSpan, Tracer as TelosTracer } from "./trace.ts";
 import { defaultTelosModule } from "./shared.ts";
 
-export {
-  HostFunctionFailed,
-  TelosRuntimeError,
-  TelosSyntaxError,
-  type TelosFailure,
-} from "../failures.ts";
+export { TelosRuntimeError, TelosSyntaxError, type TelosFailure } from "../failures.ts";
 export { TelosHostError };
 export type { HostRequest, Program, Signature, StartOptions, Value };
 export {
@@ -150,7 +144,7 @@ export const load = (
  * (`layer(runtimeOnlyBytes)`). The program is freed when the scope closes. Fails
  * with `TelosRuntimeError` (code `artifact`) for bytes that are not an artifact,
  * another format version, damaged or over a decoding limit, and with
- * `TelosHostError` for a module built before `load_artifact`.
+ * `TelosHostError` in the module that only compiles.
  */
 export const loadArtifact = (
   artifact: Uint8Array,
@@ -278,9 +272,8 @@ export const decodeHostContract = (
  * The program's host contract (docs/host-contract.md): every function of the entry
  * module, or the named `entries`, decoded with `HostContract`. Fails with
  * `TelosHostError` for a name that is not a function of the entry module, for a
- * disposed program (after its scope closed) and for a module built before the
- * `contract` operation; with `HostContractInvalid` when the module's document is
- * not version 1.
+ * disposed program (after its scope closed) and in the runtime-only module; with
+ * `HostContractInvalid` when the module's document is not version 1.
  */
 export const contract = (
   program: Program,
@@ -453,16 +446,8 @@ export const run = <E = never, R = never>(
     },
   );
 
-const startOptions = (options: StartOptions | ReadonlyArray<string>): StartOptions =>
-  isCapabilityList(options) ? { capabilities: options } : options;
-
-const isCapabilityList = (
-  options: StartOptions | ReadonlyArray<string>,
-): options is ReadonlyArray<string> => Array.isArray(options);
-
 /**
- * Lower-level driver: start with `options` (capabilities, limits; a bare list of
- * capabilities is accepted too) and answer every
+ * Lower-level driver: start with `options` (capabilities, limits) and answer every
  * host request with one function. Every outstanding request is answered in its
  * own fiber as soon as it is issued; answers that complete together are delivered
  * in one scheduler check (`completeTogether`, §9.5.2), and a request the runtime
@@ -479,7 +464,7 @@ export const runWith = <E, R>(
   program: Program,
   name: string,
   args: ReadonlyArray<unknown>,
-  options: StartOptions | ReadonlyArray<string>,
+  options: StartOptions,
   answer: Answer<E, R>,
 ): Effect.Effect<Value, TelosRuntimeError | TelosHostError | E, R> =>
   traced(name, (spans) =>
@@ -487,7 +472,7 @@ export const runWith = <E, R>(
       Effect.gen(function* () {
         const execution = yield* attemptExec(() =>
           program.open(name, args, {
-            ...startOptions(options),
+            ...options,
             ...(spans === undefined ? {} : { tracer: spans.tracer }),
           }),
         );
@@ -615,24 +600,3 @@ const cleanUp = <E, R>(
     Effect.ensuring(Scope.close(answering.scope, Exit.void)),
     Effect.ensuring(Effect.sync(() => execution.dispose())),
   );
-
-/** Answer requests with plain JS functions (sync or async), as `Program#run` does. */
-export const answerWithFunctions =
-  (
-    handlers: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
-  ): Answer<TelosHostError | HostFunctionFailed, never> =>
-  ({ effect, op, args }) => {
-    const table = handlers[effect];
-    const fn = handlerOf(table, op);
-    if (typeof fn !== "function") {
-      const reason = `Host provides ${effect} but has no function for ${effect}.${op}`;
-      return Effect.fail(new TelosHostError({ message: reason, reason }));
-    }
-    return Effect.tryPromise({
-      try: async (): Promise<unknown> => {
-        const result: unknown = await Reflect.apply(fn, table, args);
-        return result;
-      },
-      catch: (thrown) => new HostFunctionFailed({ thrown }),
-    });
-  };

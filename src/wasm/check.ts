@@ -28,9 +28,6 @@ import type { CheckReport, Diagnostic, Program } from "./runtime.ts";
 export { TelosWasm, TelosWasmUnavailable, layer, layerDefault } from "./effect.ts";
 export type { CheckReport, Diagnostic } from "./runtime.ts";
 
-/** A report's status. */
-export type CheckStatus = "verified" | "incomplete" | "rejected";
-
 const place = {
   span: Schema.optionalKey(Schema.Struct({ start: Schema.Int, end: Schema.Int })),
   line: Schema.optionalKey(Schema.Int),
@@ -75,13 +72,6 @@ export class TelosTypeError extends Schema.TaggedError<
   diagnostics: Schema.Array(DiagnosticSchema),
 }) {}
 
-export interface CheckOptions {
-  /** Accept `incomplete` reports (parts the checker could not establish). Default false. */
-  readonly allowIncomplete?: boolean;
-  /** The file name diagnostics are rendered with. */
-  readonly name?: string;
-}
-
 const isError = (d: Diagnostic): boolean => d.severity === "error";
 
 /** `file:line:col: severity[code]: message`, as compilers print them. */
@@ -117,13 +107,11 @@ export const check = Effect.fn("Telos.check")(function* (
   return report;
 });
 
-/** Fail with `TelosTypeError` unless the report is acceptable. */
+/** Fail with `TelosTypeError` unless the report is `verified`. */
 export const requireVerified = (
   report: CheckReport,
-  options: CheckOptions = {},
 ): Effect.Effect<CheckReport, TelosTypeError> => {
   if (report.status === "verified") return Effect.succeed(report);
-  if (report.status === "incomplete" && options.allowIncomplete) return Effect.succeed(report);
   const status = report.status === "incomplete" ? "incomplete" : "rejected";
   const shown = report.diagnostics.filter((d) =>
     status === "rejected" ? isError(d) : !isError(d),
@@ -139,7 +127,7 @@ export const requireVerified = (
 /**
  * Check, then load the program (freed when the scope closes). Fails with
  * `TelosTypeError` unless the report is `verified`: the runtime does not run
- * an `incomplete` program, so there is no `allowIncomplete` here.
+ * an `incomplete` program.
  */
 export const loadChecked = (
   source: string,

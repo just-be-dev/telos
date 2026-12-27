@@ -9,7 +9,7 @@ check: rejected
   go: fn(Int) -> String
   kept: fn('a, 'b) -> { a: 'b, b: 'a }
   main: fn() -> ()
-signatures 0a2ed8183b58
+signatures 7dd0967fd33f
 format same
 === blood/differences/checker/alias-parameters.telos
 parse 037716493658 d5964f09dce0
@@ -29,7 +29,7 @@ check: verified
   swaps: fn() -> ()
   two: fn('a, 'b) -> { all: List<'b>, first: 'b }
   wrap: fn(List<'a>, fn(List<'a>) -> List<List<'a>>) -> List<List<'a>>
-signatures 5feb7cd7f28b
+signatures 52c52af95924
 format same
 artifact v7 4933 8b37866b8418
 contract 0d8420b146aa
@@ -110,7 +110,7 @@ check: rejected
   shelve: fn(fn() -> fn() -> Int) -> ()
   state_for_a_task: fn() -> Int
   to_a_handler: fn() -> Int
-signatures dc356968ee5b
+signatures 125a407ae58b
 format same
 === blood/differences/checker/callback-results-that-stay.telos
 parse 7cf2fd78b430 e59adfd7f485
@@ -126,7 +126,7 @@ check: verified
   numbers: fn() -> Int
   pass_on: fn(Resolver<'a>, fn() -> 'a) -> ()
   respond: fn(Resolver<'a>, fn() -> 'a) -> ()
-signatures e3472536d1f5
+signatures 6e1a058382cc
 format same
 artifact v7 3423 65fa436f0c44
 contract d41e97e52751
@@ -166,7 +166,7 @@ check: rejected
   keeps_it_inside: fn() -> Int
   passes_on: fn(fn(fn() -> Int) -> Int) -> Int
   selfish: fn(fn(fn() -> Int) -> Int) -> Int
-signatures ab01e1b2fad3
+signatures 3e3cd111f2f4
 format same
 === blood/differences/checker/caller-adds-errors-refused.telos
 parse c29f654b0fd6 0c156bf07e8d
@@ -179,7 +179,7 @@ check: rejected
   main: fn() -> (Result<Int, B>, Result<Int, B>, Int)
   own: fn() -> Int
   rounds: fn(Result<Int, A | B>, Bool) -> Result<Int, B>
-signatures e05721989ed8
+signatures 85253406669c
 format same
 === blood/differences/checker/caller-adds-errors.telos
 parse 247ccb135117 b098db7316f0
@@ -193,7 +193,7 @@ check: verified
   main: fn() -> (List<Int>, Int, Int, Result<Int, A | C>, Int, Int)
   rest: fn(Result<Int, A | B>, Bool, Bool) -> Int
   rounds: fn() -> Int
-signatures 08d70df165db
+signatures c26e2043ce16
 format same
 artifact v7 2775 a716b8def9b0
 contract ef28f9fb037b
@@ -259,7 +259,7 @@ check: rejected
   from_the_state_of_a_handler: fn() -> fn() -> Int
   inside: fn() -> Int
   through_a_clause: fn() -> Int
-signatures 70cc70cb735c
+signatures d1643244ad29
 format df7bd339e965
 === blood/differences/checker/captures-the-language-gives-away.telos
 parse a5c7690fe4b8
@@ -309,7 +309,7 @@ check: rejected
   main: fn() -> Int
   show: fn('a) -> String
   and 2 imported 6c915187cab9
-signatures e3ccb9a27b4d
+signatures d52c53a2f26e
 format same
 === blood/differences/checker/cell-called-later.telos
 parse 4e360f02d2e7 dce0525ae018
@@ -321,7 +321,7 @@ check: rejected
   keeps_it_inside: fn() -> Int
   keeps_what_the_closure_gets: fn() -> Int
   keeps_what_the_closure_gives: fn() -> Int
-signatures c24d7a914622
+signatures 15b9cebfeca4
 format same
 === blood/differences/checker/cell-leaves-through-exit.telos
 parse 6ee8d7ede09f 1203774fb5b4
@@ -329,7 +329,7 @@ check: rejected
 :5:18: error[capture]: The value given to the exit `exit` retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> Int
   snapshot: fn() -> Int
-signatures 3ca1eea753c4
+signatures 5279467446e1
 format same
 === blood/differences/checker/closure-parameters-refused.telos
 parse 6dc789ba7d23 696f561e45b7
@@ -344,7 +344,7 @@ check: rejected
   known_before: fn() -> List<fn(Int) -> Int>
   twice: fn('a, fn('a) -> 'a) -> 'a
   unknown: fn() -> fn('a) -> String
-signatures 3a77a5e3bfbd
+signatures 3be1e8095e08
 format same
 === blood/differences/checker/closure-parameters.telos
 parse 925c75d996a3 6d5ab64a37fb
@@ -359,7 +359,7 @@ check: verified
   number: fn() -> Int
   text: fn() -> String
   twice: fn('a, fn('a) -> 'a) -> 'a
-signatures d4e5b3eab8ce
+signatures be3745a4936a
 format same
 artifact v7 2093 61f2c3cea59d
 contract e8768c9bbd39
@@ -385,7 +385,7 @@ check: rejected
   Through: Through(fn(Int) -> Int) for Source
   Twice: Twice for Counter
   main: fn() -> Int
-signatures e65fcb25c751
+signatures 041c77aa2169
 format f70529737ad6
 === blood/differences/checker/continuation-moved-by-prelude.telos
 parse ecf7aeb6d643 d99244d7f610
@@ -400,7 +400,7 @@ check: rejected
   Once: Once for Counter
   Scope: Scope for Counter
   main: fn() -> Int
-signatures 3e7bdc92ba3f
+signatures 7e43692d3ea0
 format c274be5bb2fb
 === blood/differences/checker/error-of-the-importer.telos
 parse 5c58dff70726
@@ -419,7 +419,7 @@ check: rejected
   may: fn(fn() -> Int, Bool) -> Result<Int, Low>
   raised: fn() -> Result<Int, Low>
   through_a_function: fn() -> Result<Int, Low>
-signatures 5f63a958fbdc
+signatures f0124af75f3a
 format same
 === blood/differences/checker/error-with-a-cases-name.telos
 parse 34c8f196ef8e
@@ -440,7 +440,7 @@ check: verified
   slot.slide: fn(slot.Used, Effect<slot.Door, 'a>) -> (slot.Used, 'a)
   slot.swing: fn(slot.Slot, Effect<slot.Door, 'a>) -> (slot.Slot, 'a)
   twice: fn() -> (Int, Int)
-signatures 09547100f9f3
+signatures 02e55f15ae45
 format same
 artifact v7 6305 8c3b0d2f2c9f
 contract 7dd869defa63
@@ -485,7 +485,7 @@ check: rejected
   nested: fn('a, Bool) -> 'a
   returned: fn() -> ()
   stored: fn() -> ()
-signatures 52a607c5aa7c
+signatures a915e378dd92
 format same
 === blood/differences/checker/generic-actor-refused.telos
 parse bae91e770278 c9d6b0715c4b
@@ -493,7 +493,7 @@ check: rejected
 :11:10: error[canonical]: The callback of this actor requests another instance of Pile than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
   PileOf: PileOf(List<'a>) for Pile
   another_pile: fn('a) -> Int
-signatures 4c1c48e194e3
+signatures ea3cd394987b
 format same
 === blood/differences/checker/generic-actor.telos
 parse 118c6ea7c098 94fc3b582a59
@@ -507,7 +507,7 @@ check: verified
   main: fn() -> (Int, Int, Int, Result<Int, Never>, Int, Int)
   only_counts: fn('a) -> Int
   says_the_type: fn('a) -> Int
-signatures 7c9af9194069
+signatures 2fa94ce749d6
 format same
 artifact v7 2976 0c4034bdba24
 contract 13897dd04c49
@@ -524,7 +524,7 @@ check: rejected
   by_an_actor: fn() -> Int
   in_a_scope: fn() -> Int
   in_a_task: fn() -> Int
-signatures d76feee493ad
+signatures a43a08f13a58
 format 07eb022764cb
 === blood/differences/checker/generic-effects-in-a-task.telos
 parse 4f52b76f6c22 6811318597d1
@@ -532,7 +532,7 @@ check: verified
   Holder: Holder('a) for Store
   main: fn() -> (String, Int, Int)
   swapped: fn() -> ('a, 'b)
-signatures d7bf18cefaad
+signatures 36a1fd0daf63
 format 0dc35f35ed6d
 artifact v7 1992 be41a1616e1f
 contract c8fbf23f850c
@@ -555,7 +555,7 @@ check: rejected
 :6:30: error[handler]: impl Mail captures the mutable binding sent; an implementation expression may capture only immutable bindings in this implementation
   impl Mail#143: impl Mail#143(Int) for Mail
   main: fn() -> Int
-signatures 7dc194db3ad1
+signatures adbfda0ec77b
 format same
 === blood/differences/checker/implementation-has-what-it-needs.telos
 parse 8b8438b51bd2 aa346129d7c3
@@ -567,7 +567,7 @@ check: verified
   impl Show#397: impl Show#397 for Show
   impl Show#561: impl Show#561 for Show
   main: fn() -> (String, String, String)
-signatures a430a089fdc8
+signatures f1ac3c4c9229
 format same
 artifact v7 1898 7f0bf8ca9877
 contract d987c00247ae
@@ -587,7 +587,7 @@ check: rejected
   impl Show#438: impl Show#438 for Show
   logs: fn() -> ()
   main: fn() -> (String, String)
-signatures 8bd2a682f63d
+signatures cc6579f12441
 format same
 === blood/differences/checker/implementation-uses-an-installation.telos
 parse da4983cdca17
@@ -610,7 +610,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   tick: fn(Int, Effect<Counter, 'a>) -> (Int, 'a)
   use: fn() -> Int
-signatures 0a7efa01d0a1
+signatures 836de5dd2fc1
 format same
 artifact v7 3747 27f2dffc12eb
 contract a0159d0ea268
@@ -642,7 +642,7 @@ check: rejected
 :15:33: error[type-mismatch]: List item: expected B, found String
   answer: fn(Effect<Cell<'a>, 'a>) -> 'a
   both: fn(Effect<Cell<'a>, 'b>, Effect<Cell<'b>, 'a>, 'b) -> List<'a>
-signatures 9dcb90d25ec6
+signatures 4367290b61f5
 format same
 === blood/differences/checker/index-inside-itself.telos
 parse 60d85cf60313 fb682d13d1a4
@@ -650,7 +650,7 @@ check: rejected
 :9:9: error[pattern]: Pattern Cell.All can never match: a value would need an infinite type (expected A, found List<A>)
 :9:21: error[type-mismatch]: answer returns: expected A, found List<A>
   answer: fn(Effect<Cell<'a>, 'a>, 'a) -> 'a
-signatures 9f79c6602b5a
+signatures 120925a6555e
 format same
 === blood/differences/checker/list-items-keep-captures.telos
 parse d2b519316e04 28de3c88ccab
@@ -664,7 +664,7 @@ check: rejected
   kept: fn() -> Int
   numbers: fn() -> (Int?, List<Int>, List<Int>)
   partial: fn() -> fn(List<Int>) -> List<Int>
-signatures 3cfd2bd087b3
+signatures e7bfadb79c18
 format same
 === blood/differences/checker/numbers-leave.telos
 parse 5912a8b8add9 35e1ee70d50a
@@ -675,7 +675,7 @@ check: verified
   from_a_list: fn() -> Int
   main: fn() -> (Int, Int, Int)
   second: fn(('a, 'b)) -> 'b
-signatures 7943a7260ec5
+signatures b9822f7feb98
 format 95f7aef95a26
 artifact v7 1398 98bacbe7bc0f
 contract f19d2fd5a5d5
@@ -693,7 +693,7 @@ check: verified
   main: fn() -> (Result<Int, Never>, Int, Int, Int)
   timer.seconds: fn(Int) -> Int
   timer.wait: fn(Int) -> Int
-signatures 25be98324b97
+signatures 4b9500960e9d
 format same
 artifact v7 1516 d260fd66bcc2
 contract dd7cbb7a88b5
@@ -719,7 +719,7 @@ check: rejected
   main: fn() -> Int
   everyday.read: fn(String) -> Result<String, FileNotFound | PermissionDenied>
   everyday.tasks: fn() -> Int
-signatures 1f274cf4313d
+signatures 46db08e71843
 format same
 === blood/differences/checker/prelude_names_of_the_entry.telos
 parse 2dbea2a6b9ec
@@ -741,7 +741,7 @@ check: verified
   reversed: fn(Int) -> Int
   seconds: fn(Int) -> Int
   everyday.tasks: fn() -> Int
-signatures 01bbcfe2a802
+signatures 0e7e917c535b
 format same
 artifact v7 6302 84805103f736
 contract 8f87906df2d5
@@ -855,7 +855,7 @@ check: verified
   impl Display#4419#ledger_0.structEntry: impl Display#4419#ledger_0.structEntry for display.Display
   and 95 more 96cd72491485
   and 21 imported 87784bf65746
-signatures a4ee3eada577
+signatures d8e7a165a1b3
 format same
 artifact v7 65931 08f84bf86a4b
 contract 89ac4302a975
@@ -922,20 +922,20 @@ check: rejected
   impl Display#3256: impl Display#3256 for display.Display
   and 101 more daa94a98d686
   and 21 imported 87784bf65746
-signatures a90ffbeb90db
+signatures 82c97e5c401f
 format same
 === blood/differences/checker/request-pattern-keeps-captures.telos
 parse 85a1da2238fc 6e70fe939a08
 check: rejected
 :4:15: error[capture]: The result of this function retains a local mutable binding `n` (through the payload of `Sink.Put`, then a described argument, then a closure capturing `n`), which ... 272 characters 1aea5eb1c8ca
   argument: fn() -> fn() -> Int
-signatures 017d601bf497
+signatures 462bebadd195
 format same
 === blood/differences/checker/summary-counts-each-call.telos
 parse d5b6fe475294 bb8ae0999c40
 check: verified
   log: fn(fn() -> Int, Int) -> ()
-signatures 7362ef6f6f5b
+signatures 93b16b6144c1
 format same
 artifact v7 1082 ddc43e3fa31b
 contract 00b06ecf5c69
@@ -945,7 +945,7 @@ check: rejected
 :6:1: error[type-mismatch]: a value would need an infinite type
   next: fn() -> 'a
   pair: fn() -> ('a, 'a)
-signatures 8ee2c3a1fe26
+signatures 4053c85b0d77
 format same
 === blood/differences/checker/summary-of-a-long-chain.telos
 parse acc92f3d582b 26779be0172f
@@ -969,7 +969,7 @@ check: rejected
   f15: fn(fn(Int) -> Int) -> Int
   f16: fn(fn(Int) -> Int) -> Int
   main: fn() -> Int
-signatures 3baef1f911d2
+signatures 4ab18dfb8594
 format 65f4cea52d37
 === blood/differences/checker/tags-of-two-modules.telos
 parse c3dad9c90c9e
@@ -978,7 +978,7 @@ check: verified
   door.make: fn(Int) -> door.Door
   door.show: fn(door.Door) -> String
   turn: fn(Valve) -> Int
-signatures 1791e869be1a
+signatures 62f0e4df23e4
 format same
 artifact v7 1582 3bee2c209bf4
 contract e8714c227eb0
@@ -1046,7 +1046,7 @@ check: verified
   impl Codec#64061#codec_8.structSchema: impl Codec#64061#codec_8.structSchema for codec.Codec
   and 150 more 3ccd9af1da49
   and 188 imported 483c0dc7abdf
-signatures 0960ac9f7481
+signatures a55988c926b8
 format same
 artifact v7 20256 671a7e06de24
 contract 81d53969b132
@@ -1069,7 +1069,7 @@ check: verified
   into_an_outer_scope: fn() -> Int
   joining_a_sibling: fn() -> Int
   main: fn() -> (Int, Int, Int, Int, Int)
-signatures 775fac9b1882
+signatures 5d771f9fd254
 format same
 artifact v7 2516 78a6b7782fc1
 contract 0ce92428e68b
@@ -1104,7 +1104,7 @@ check: rejected
   through_a_function: fn() -> Int
   through_a_handler: fn() -> Int
   through_an_actor: fn() -> Int
-signatures 4ce5594e0c68
+signatures 5281a687373d
 format same
 === blood/differences/checker/task-outlives-actor.telos
 parse 43e5d8daf374 9ceee433e1f7
@@ -1128,7 +1128,7 @@ check: rejected
   joined_after_it: fn() -> Int
   joined_inside: fn() -> Int
   never_joined: fn() -> ()
-signatures 843202df3197
+signatures 07978c910054
 format same
 === blood/differences/checker/task-shares-cell.telos
 parse 9a83bed7a45b 3deb3c2edb14
@@ -1145,7 +1145,7 @@ check: rejected
   through_a_list: fn() -> Int
   through_an_actor: fn() -> Int
   through_an_instance: fn() -> Int
-signatures d0f804f77264
+signatures b9b0938d8913
 format same
 === blood/differences/checker/task-shares-installation.telos
 parse 2d30ceaf18b0
@@ -1167,7 +1167,7 @@ check: rejected
   owned_by_an_actor: fn() -> Int
   steps: fn(Int, Effect<Counter, 'a>) -> (Int, 'a)
   through_a_clause: fn() -> Int
-signatures e00bf455c07e
+signatures ea9b2d5de844
 format 5ef77c157adf
 === blood/differences/checker/task-shares-through-a-function.telos
 parse 5714909347d2 0052ad758c15
@@ -1234,7 +1234,7 @@ check: rejected
   without_state: fn() -> Int
   without_tasks: fn() -> Int
   work: fn() -> Int
-signatures abbd8e3592ad
+signatures c27e3b7abce7
 format same
 === blood/differences/checker/type-with-an-effects-name.telos
 parse 0c09e7dd9d80 c2583d182e8a
@@ -1242,14 +1242,14 @@ check: rejected
 :2:6: error[duplicate-declaration]: Log is declared as a type and as an effect; give one of them another name
 :6:6: error[duplicate-declaration]: Lost is declared as a type and as an error; give one of them another name
   main: fn() -> Int
-signatures 8772396fc921
+signatures 4858e33c05c7
 format cbf652935c47
 === blood/differences/checker/union-case-taken-for-prelude.telos
 parse 7356bc12ae70 f57345570104
 check: verified
   first: fn() -> Result<Int, Odd>
   main: fn() -> Result<Int, Odd>
-signatures 3ea796ef243c
+signatures eab071368df6
 format same
 artifact v7 824 77a946a7b26a
 contract 32560ed79909
@@ -1263,7 +1263,7 @@ parse 6a35cc0e9d62 c94d3bb7cafc
 check: rejected
 :9:5: error[non-exhaustive]: This match does not cover Medium(Small); add an arm for it or a catch-all _
   parcel: fn(Parcel) -> Int
-signatures a47b454aa688
+signatures 480db313cd9a
 format same
 === blood/differences/checker/union-cases-with-one-name.telos
 parse b1d04a98031c
@@ -1275,7 +1275,7 @@ check: verified
   scale: fn(Weighed, Effect<Scale, 'a>) -> (Weighed, 'a)
   size: fn(Size) -> Int
   weight: fn(Weight) -> Int
-signatures 954d9de9369d
+signatures c3d8e5e88b06
 format same
 artifact v7 3365 db4401853f91
 contract 42f2331394a1
@@ -1308,7 +1308,7 @@ check: verified
   main: fn() -> (Int, Int, Int, Int, Int, Int, Int)
   read: fn(Outcome) -> Int
   slot: fn(Slot, Int?) -> Int
-signatures 56caa9e4f11f
+signatures 9e5535a5c1fa
 format same
 artifact v7 2169 2616a055588a
 contract bb2f22e378cb
@@ -1344,7 +1344,7 @@ parse 89831df70e38 6c8a13524840
 check: rejected
 :1:11: error[capture]: The result of this function retains a local mutable binding `n` (through the answer of this wait, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> fn() -> Int
-signatures 0432d32e7aeb
+signatures 5a74b904dfdf
 format same
 === blood/differences/checker/wait-map-transform-with-effects.telos
 parse 7e4a54d8ee6e 462a2b06eb90
@@ -1361,14 +1361,14 @@ check: rejected
   noted: fn(()) -> Int
   pure: fn(Int) -> Effect<Wait, Int>
   writes: fn() -> Bool
-signatures 25654217079c
+signatures c26eea2217db
 format same
 === blood/differences/checker/modules/door.telos
 parse ac647c630bbe bbfaa3bac8ec
 check: verified
   make: fn(Int) -> Door
   show: fn(Door) -> String
-signatures a2786ced47c3
+signatures f35d54619193
 format same
 artifact v7 822 1456578ba9a0
 contract ea1eeaaf9226
@@ -1396,7 +1396,7 @@ check: verified
   loops: fn(List<Int>) -> Int
   read: fn(String) -> Result<String, FileNotFound | PermissionDenied>
   tasks: fn() -> Int
-signatures 35e06687aa9e
+signatures 9a024b3307f7
 format same
 artifact v7 5166 d1fd78a41eb0
 contract 69965818741d
@@ -1512,7 +1512,7 @@ check: verified
   impl Display#3874: impl Display#3874 for display.Display
   and 103 more 284a850c88c3
   and 12 imported 8fe0b3759599
-signatures 8e51a9d908cd
+signatures 6348573dc4f0
 format same
 artifact v7 63688 57ba7046cbb1
 contract fdf354a4d7b2
@@ -1548,7 +1548,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   slide: fn(Used, Effect<Door, 'a>) -> (Used, 'a)
   swing: fn(Slot, Effect<Door, 'a>) -> (Slot, 'a)
-signatures 33c2da59061a
+signatures de490eb9591e
 format same
 artifact v7 3457 8c54bde45288
 contract f6187d27fdff
@@ -1578,7 +1578,7 @@ parse 0e909ce1ec11 62906ac73e2a
 check: verified
   seconds: fn(Int) -> Int
   wait: fn(Int) -> Int
-signatures a855ad13659c
+signatures b82b244f25b0
 format same
 artifact v7 917 87785a013914
 contract b265415bcdfd
@@ -1602,5 +1602,5 @@ check: rejected
 :15:5: error[unknown-name]: Unknown name Broken
   door: fn() -> Door
   fails: fn() -> Result<Int, Never>
-signatures 3307bdd925ad
+signatures e72524f92ebf
 format same

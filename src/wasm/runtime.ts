@@ -119,18 +119,6 @@ export class RangeValue {
     this.last = last;
     Object.freeze(this);
   }
-  /** Whether no integer lies in the range (`first > last`). */
-  get isEmpty(): boolean {
-    return this.first > this.last;
-  }
-  /** Whether `n` lies in the range, as a range pattern matches it. */
-  includes(n: bigint): boolean {
-    return this.first <= n && n <= this.last;
-  }
-  /** Whether `other` is a range with the same bounds (Telos `==`). */
-  equals(other: unknown): boolean {
-    return other instanceof RangeValue && other.first === this.first && other.last === this.last;
-  }
   /** As Telos writes it: `-5..3`. */
   toString(): string {
     return `${this.first}..${this.last}`;
@@ -515,13 +503,8 @@ const OPERATIONS = [
 ] as const;
 export type Operation = (typeof OPERATIONS)[number];
 
-/**
- * Operations added within ABI 5: a module built before them still loads, and only
- * these operations fail (`TelosWasm#supports` tells).
- */
-const ADDED_OPERATIONS: ReadonlySet<Operation> = new Set([
-  "contract",
-  "load_artifact",
+/** What only the module that compiles to JavaScript has. */
+const JAVASCRIPT_OPERATIONS: ReadonlySet<Operation> = new Set([
   "compile",
   "entrypoints",
   "declarations",
@@ -572,8 +555,7 @@ interface Exports {
   readonly output: () => number;
   /**
    * `telos_<op>(len)`: handle the request in the input buffer; the response length.
-   * An operation that the module does not export is absent: one added within the
-   * protocol, or of the side that it was built without.
+   * An operation of a side that the module was built without is absent.
    */
   readonly ops: Readonly<Partial<Record<Operation, (len: number) => number>>>;
 }
@@ -602,7 +584,7 @@ function exportsOf(instance: WebAssembly.Instance): Exports {
   const ops: Partial<Record<Operation, (len: number) => number>> = {};
   for (const name of OPERATIONS) {
     const optional =
-      ADDED_OPERATIONS.has(name) ||
+      JAVASCRIPT_OPERATIONS.has(name) ||
       (COMPILER_OPERATIONS.has(name) && !compiles) ||
       (RUN_OPERATIONS.has(name) && !runs);
     if (!optional || has(name)) ops[name] = fn(`telos_${name}`);
@@ -662,8 +644,7 @@ export interface OutlineDecl {
 export interface Signature {
   readonly name: string;
   readonly params: ReadonlyArray<string>;
-  /** Compatibility flag: the entry needs at least one host capability. */
-  readonly workflow: boolean;
+  /** The effects that the host answers. An entry that has none can be called; others are started or run. */
   readonly requirements: ReadonlyArray<string>;
 }
 
@@ -763,13 +744,11 @@ export class TelosWasm implements Engine {
         "host",
         op === "draw"
           ? "This telos-wasm module draws no errors; use the one that compiles to JavaScript (mise run build:wasm:compiler)"
-          : op === "compile" || op === "entrypoints" || op === "declarations"
+          : JAVASCRIPT_OPERATIONS.has(op)
             ? "This telos-wasm module runs programs and doesn't write them as JavaScript; use the one that does (mise run build:wasm:compiler) or `telos compile --js`"
-            : RUN_OPERATIONS.has(op) && this.compilerOnly
+            : RUN_OPERATIONS.has(op)
               ? `This telos-wasm module only compiles: it has no ${op} operation; run what Program#compile gives, or use the full module (mise run build:wasm)`
-              : COMPILER_OPERATIONS.has(op) && this.runtimeOnly
-                ? `This telos-wasm module is the runtime-only build: it has no ${op} operation (no parser or checker); load a compiled artifact with loadArtifact, or use the full module (mise run build:wasm)`
-                : `This telos-wasm module has no ${op} operation: it was built before ${op} was added to protocol ${ABI_VERSION}; rebuild it (mise run wasm:artifact)`,
+              : `This telos-wasm module is the runtime-only build: it has no ${op} operation (no parser or checker); load a compiled artifact with loadArtifact, or use the full module (mise run build:wasm)`,
       );
     }
     const bytes = typeof request === "string" ? this.#encoder.encode(request) : request;
@@ -814,10 +793,10 @@ export class TelosWasm implements Engine {
   }
 
   /**
-   * Whether the module has operation `op`. Every operation of protocol
-   * `ABI_VERSION` is required except those added within it (`contract`,
-   * `load_artifact`, `compile`, `draw`): a module without one still loads, and only that
-   * operation throws. The runtime-only module has none of the compile side's (`runtimeOnly`).
+   * Whether the module has operation `op`; one that it doesn't have throws. The runtime-only
+   * module has none of the compile side's (`runtimeOnly`), the module that compiles has none of
+   * the run side's (`compilerOnly`), and only that one has `compile`, `entrypoints`,
+   * `declarations` and `draw`.
    */
   supports(op: string): boolean {
     return isOperation(op) && this.#exports.ops[op] !== undefined;
@@ -1098,7 +1077,6 @@ export class Program {
     return Object.freeze({
       name,
       params: Object.freeze(s.params),
-      workflow: s.requirements.length > 0,
       requirements: Object.freeze(s.requirements),
     });
   }
@@ -1108,8 +1086,8 @@ export class Program {
    * module, or the named `entries`, with the effects, types and errors they reach.
    * The module is trusted, so the document is not validated here (the Effect API's
    * `contract` decodes it). Throws `TelosWasmError` (kind "host") for a name that is
-   * not a function of the entry module, and `TelosError` (kind "host") when the module
-   * predates the operation (`TelosWasm#supports("contract")` is false).
+   * not a function of the entry module, and `TelosError` (kind "host") in the
+   * runtime-only module (`TelosWasm#supports("contract")` is false).
    */
   contract(entries?: ReadonlyArray<string>): HostContract {
     const request =

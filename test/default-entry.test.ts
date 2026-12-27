@@ -56,15 +56,14 @@ describe("telos-js/effect (default entry)", () => {
       const program = yield* TelosEffect.load(APPROVAL);
       assert.instanceOf(program, Wasm.Program);
       assert.strictEqual(telos.stats().programs, 1);
-      // runWith also takes a bare capability list.
-      const viaList = yield* TelosEffect.runWith(
+      const answer = yield* TelosEffect.runWith(
         program,
         "ticket_review",
         ["ship it"],
-        ["Approval"],
+        { capabilities: ["Approval"] },
         () => Effect.succeed(true),
       );
-      assert.strictEqual(Telos.formatValue(viaList), "((100, 101), true)");
+      assert.strictEqual(Telos.formatValue(answer), "((100, 101), true)");
     }).pipe(Effect.scoped, Effect.provide(TelosEffect.layerDefault)),
   );
 });

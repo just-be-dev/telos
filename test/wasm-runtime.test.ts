@@ -93,7 +93,9 @@ describe("the runtime-only module", () => {
     const telos = await runtime();
     assert.isTrue(telos.runtimeOnly);
     assert.isFalse(telos.supports("load"));
+    assert.isFalse(telos.supports("contract"));
     assert.isTrue(telos.supports("load_artifact"));
+    assert.isFalse(telos.supports("frobnicate"));
     assert.throws(() => telos.load("fn main() { 1 }"), /runtime-only build.*loadArtifact/);
     assert.throws(() => telos.check("fn main() { 1 }"), /runtime-only build/);
     assert.throws(() => telos.standardLibrary(), /runtime-only build/);

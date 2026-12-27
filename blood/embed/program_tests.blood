@@ -752,7 +752,6 @@ test "conditional answers forward and keep scoped evidence" {
     let sigs = report(text)?.signatures
     let sig = sigs.get("execute")?
     assert std.text.join(sig.requires_, " ") == "Codec G"
-    assert ["${r.packed} ${r.parameter} ${std.text.join(r.instances, " ")}" for r in sig.member_rows] == ["true 0 Codec<Answer>"]
     assert sigs.get("main")?.requires_.is_empty()
     let hidden = try program(text)?.signature("#members:execute:G:Store")
     assert hidden.is_err()
@@ -825,8 +824,6 @@ test "independent folds keep their own keys and argument positions" {
         }
         """
     assert run(text) == "((\"End(a)\", \"Count(1)\"), (\"Start(override)\", \"Message(b)\"), (\"Count(3)\", \"Count(4)\"))"
-    let sig = report(text)?.signatures.get("flip")?
-    assert std.text.join(["${r.parameter} ${std.text.join(r.instances, " ")}" for r in sig.member_rows], "; ") == "1 Show<Payload>; 0 Show<Payload>"
 }
 
 test "callback rows do not bypass an inner installation" {

@@ -152,7 +152,7 @@ export const run = <A, R>(
 ): Effect.Effect<A, TelosRuntimeError | TelosHostError, R> =>
   attemptHost(encode).pipe(
     Effect.flatMap((args) =>
-      runWith(program, name, args, Object.keys(dispatch), (request) => {
+      runWith(program, name, args, { capabilities: Object.keys(dispatch) }, (request) => {
         const d = Object.hasOwn(dispatch, request.effect) ? dispatch[request.effect] : undefined;
         if (d === undefined) {
           const reason = `No service was given for effect ${request.effect}`;

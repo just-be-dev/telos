@@ -140,7 +140,8 @@ describe("loadModulesSync", () => {
     );
     assert.deepStrictEqual(program.effects, ["Pick@util/spans", "Wait"]);
     const r = program.call("span", -5n, 3n);
-    assert.ok(r instanceof RangeValue && r.equals(new RangeValue(-5n, 3n)));
+    assert.instanceOf(r, RangeValue);
+    assert.deepStrictEqual(r, new RangeValue(-5n, 3n));
     assert.strictEqual(program.call("total", new RangeValue(1n, 100n)), 5050n);
     assert.strictEqual(program.call("total", new RangeValue(1n, 0n)), 0n);
     assert.deepStrictEqual(

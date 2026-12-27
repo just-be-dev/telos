@@ -259,13 +259,9 @@ fn Checker.register_row(mut c: Checker, v: u64, packed: bool, span: core.Span) -
     let key: Option<str> = .None
     for t in c.type_params { if t.ty is .Var(w) { if w == v && key.is_none() { key = .Some(t.name.clone()) } } }
     let .Some(k) = key else { return .None }
-    let index: Option<u64> = .None
-    for i in 0..current.params.len() {
-        let vars: Set<u64> = Set.new()
-        c.store.free_vars(current.params[i], mut vars)
-        if vars.contains(v) && index.is_none() { index = .Some(i) }
-    }
-    let .Some(at) = index else { return .None }
+    let vars: Set<u64> = Set.new()
+    for p in current.params { c.store.free_vars(p, mut vars) }
+    if !vars.contains(v) { return .None }
     c.members.rows.templates.insert(current.name.clone(), current.row)
     let contract = c.store.reqs.contract(current.row) ?? Contract { instances: [], parameters: [], folds: [] }
     for f in contract.folds {
@@ -277,7 +273,7 @@ fn Checker.register_row(mut c: Checker, v: u64, packed: bool, span: core.Span) -
             return .Some(k)
         }
     }
-    contract.folds.push(Fold { key: k.clone(), index: at, family: .Var(v), packed, reqs: [], dispatch: false })
+    contract.folds.push(Fold { key: k.clone(), family: .Var(v), packed, reqs: [], dispatch: false })
     c.store.reqs.set_contract(current.row, contract)
     .Some(k)
 }

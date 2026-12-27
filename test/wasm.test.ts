@@ -149,7 +149,6 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(program.signature("ticket_review"), {
       name: "ticket_review",
       params: ["text"],
-      workflow: true,
       requirements: ["Approval"],
     });
     const contract = program.contract(["ticket_review"]);
@@ -291,23 +290,21 @@ describe("the JS adapter", () => {
     );
     const r = program.call("span", -5n, 3n);
     assert.instanceOf(r, RangeValue);
-    assert.deepStrictEqual([r.first, r.last, r.isEmpty], [-5n, 3n, false]);
+    assert.deepStrictEqual([r.first, r.last], [-5n, 3n]);
     assert.ok(Object.isFrozen(r));
     assert.strictEqual(formatValue(r), "-5..3");
     assert.strictEqual(String(r), "-5..3");
-    assert.ok(r.includes(-5n) && r.includes(3n) && !r.includes(4n));
     // Exact past 64 bits, and empty ranges keep their bounds.
     const big = 2n ** 100n;
     const huge = program.call("id", new RangeValue(-big, big));
     assert.ok(huge instanceof RangeValue && huge.first === -big && huge.last === big);
     const empty = program.call("span", 3n, 1n);
-    assert.ok(empty instanceof RangeValue && empty.isEmpty);
+    assert.instanceOf(empty, RangeValue);
     assert.strictEqual(formatValue(empty), "3..1");
     assert.strictEqual(program.call("total", new RangeValue(1n, 100n)), 5050n);
     assert.strictEqual(program.call("total", new RangeValue(1n, 0n)), 0n);
     assert.strictEqual(program.call("same", new RangeValue(1n, 0n), new RangeValue(2n, 0n)), false);
     assert.strictEqual(program.call("same", r, new RangeValue(-5n, 3n)), true);
-    assert.ok(r.equals(new RangeValue(-5n, 3n)) && !r.equals(new RangeValue(-5n, 4n)));
     assert.strictEqual(
       formatValue(program.call("id", [new RangeValue(0n, 0n), new Tuple([r, 1n])])),
       "[0..0, (-5..3, 1)]",
@@ -335,7 +332,8 @@ describe("the JS adapter", () => {
     const r = new RangeValue(-5n, 3n);
     assert.deepStrictEqual(encodeValue(r), { t: "range", first: "-5", last: "3" });
     const back = decodeValue({ t: "range", first: "-5", last: "3" });
-    assert.ok(back instanceof RangeValue && back.equals(r));
+    assert.instanceOf(back, RangeValue);
+    assert.deepStrictEqual(back, r);
     const big = "-123456789012345678901234567890";
     const wide = decodeValue({ t: "range", first: big, last: "0" });
     assert.ok(wide instanceof RangeValue && wide.first === BigInt(big));
@@ -711,7 +709,7 @@ describe("the JS adapter", () => {
         "pub fn log() -> String requires Log { Log.toString(3) }",
       ].join("\n"),
     );
-    const { answerWithFunctions, run, runWith } = TelosWasmEffect;
+    const { run } = TelosWasmEffect;
     const ask = {
       n: 41n,
       Get() {
@@ -725,17 +723,12 @@ describe("the JS adapter", () => {
       },
     };
     assert.strictEqual(await program.run("get", [], { Ask: ask }), 42n);
-    const asked = Effect.all([
-      run(program, "get", [], { Ask: effects }),
-      runWith(program, "get", [], ["Ask"], answerWithFunctions({ Ask: ask })),
-    ]);
-    assert.deepStrictEqual(await Effect.runPromise(asked), [42n, 42n]);
+    const asked = run(program, "get", [], { Ask: effects });
+    assert.strictEqual(await Effect.runPromise(asked), 42n);
 
     const missing = /Host provides Log but has no function for Log.toString/;
     await expect(program.run("log", [], { Log: {} })).rejects.toThrow(missing);
     await expect(Effect.runPromise(run(program, "log", [], { Log: {} }))).rejects.toThrow(missing);
-    const none = runWith(program, "log", [], ["Log"], answerWithFunctions({ Log: {} }));
-    await expect(Effect.runPromise(none)).rejects.toThrow(missing);
     assert.strictEqual(
       await program.run("log", [], { Log: { toString: (n: unknown) => `n = ${String(n)}` } }),
       "n = 3",
@@ -897,7 +890,7 @@ describe("the Effect API", () => {
     }).pipe(provide),
   );
 
-  it.effect("runWith and answerWithFunctions drive plain JS handlers", () =>
+  it.effect("runWith answers with what a plain JS promise gives", () =>
     Effect.gen(function* () {
       const answer = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -907,7 +900,7 @@ describe("the Effect API", () => {
             "ticket_review",
             ["y"],
             { capabilities: ["Approval"] },
-            TelosWasmEffect.answerWithFunctions({ Approval: { Wait: async () => false } }),
+            () => Effect.tryPromise(async () => false),
           );
         }),
       );
