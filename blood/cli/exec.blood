@@ -211,7 +211,7 @@ fn drive(s: Script, mut x: embed.Execution) -> Option<embed.HostValue> needs { s
     }
 }
 
-pub fn operation(r: embed.Request) -> str { "${spell(r.effect)}.${r.op}" }
+pub fn operation(r: embed.Request) -> str { "${spell_applied(r.effect, r.types)}.${r.op}" }
 
 fn abandoned(o: embed.Outstanding) -> str { "telos: cleanup abandoned: a release waits on ${operation(o.request)} and no answer can follow; the remaining releases do not run\n" }
 

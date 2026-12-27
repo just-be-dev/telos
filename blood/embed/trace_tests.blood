@@ -431,3 +431,19 @@ test "an implementation without a name goes by its effect" {
     assert seen.contains("1 < 0 0 Clock.Now by impl Clock")
     assert !seen.contains("#")
 }
+
+test "an operation that the host answers says at which types it was asked" {
+    let text = "effect Ask<T> = | Get -> T\nimpl Two for Ask<Int> { Get => Ask<Int>.Get }\nfn main() -> (Int, String) requires { Ask<Int>, Ask<String> } { (Ask<Int>.Get given Two, Ask<String>.Get) }"
+    let x = traced(text, ["Ask"], Tracing {})?
+    let seen: Vec<str> = []
+    loop {
+        let p = x.step(std.u64.MAX)?
+        for e in x.take_events() { if e is .Start(s) && s.what is .Operation { types, by, .. } { seen.push("$by ${std.text.join(types, ", ")}") } }
+        match p {
+            .Suspended(o) => x.complete(o.token, if o.request.types == ["Int"] { HostValue.int(1) } else { HostValue.string("x") })?
+            .Paused => {}
+            _ => break
+        }
+    }
+    assert seen == ["impl Two ", "host Int", "host String"]
+}

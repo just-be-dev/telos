@@ -39,6 +39,7 @@ export const ReplErrorSchema = Schema.Struct({
  */
 export const RequestViewSchema = Schema.Struct({
   task: Schema.String,
+  /** With the type arguments that it's asked at: `Store<Int>`. */
   effect: Schema.String,
   op: Schema.String,
   args: Schema.Array(Schema.String),
@@ -55,6 +56,7 @@ export const AnswerHintSchema = Schema.Struct({
 
 export const RequestSchema = Schema.Struct({
   type: Schema.Literal("request"),
+  /** With the type arguments that it's asked at: `Store<Int>`. */
   effect: Schema.String,
   op: Schema.String,
   args: Schema.Array(Schema.String),

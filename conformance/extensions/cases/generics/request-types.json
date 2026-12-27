@@ -1,0 +1,150 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A request says at which types a generic effect is asked",
+  "source": "request-types.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1", "§10"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "each request has the type arguments of its own instance, without aliases",
+      "mode": "start",
+      "entry": "count_first",
+      "args": [],
+      "capabilities": ["Store"],
+      "script": [
+        {
+          "request": {
+            "effect": "Store",
+            "types": ["String"],
+            "op": "Put",
+            "args": [
+              {
+                "string": "box"
+              }
+            ]
+          },
+          "resume": "unit"
+        },
+        {
+          "request": {
+            "effect": "Store",
+            "types": ["Int"],
+            "op": "Get",
+            "args": [
+              {
+                "string": "a"
+              }
+            ]
+          },
+          "resume": {
+            "int": "7"
+          }
+        },
+        {
+          "request": {
+            "effect": "Store",
+            "types": ["String"],
+            "op": "Get",
+            "args": [
+              {
+                "string": "a"
+              }
+            ]
+          },
+          "resume": {
+            "string": "crate"
+          }
+        },
+        {
+          "request": {
+            "effect": "Store",
+            "types": ["Int"],
+            "op": "Put",
+            "args": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          "resume": "unit"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "string": "crate"
+            },
+            {
+              "int": "7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an answer of the type of another instance is refused",
+      "mode": "start",
+      "entry": "name_first",
+      "args": [
+        {
+          "string": "a"
+        }
+      ],
+      "capabilities": ["Store"],
+      "script": [
+        {
+          "request": {
+            "effect": "Store",
+            "types": ["Int"],
+            "op": "Get",
+            "args": [
+              {
+                "string": "a"
+              }
+            ]
+          },
+          "resume": {
+            "string": "crate"
+          }
+        }
+      ],
+      "expect": {
+        "failure": {
+          "kind": "host",
+          "loc": null
+        }
+      }
+    },
+    {
+      "name": "an inferred row has them too",
+      "mode": "start",
+      "entry": "sizes",
+      "args": [],
+      "capabilities": ["Store"],
+      "script": [
+        {
+          "request": {
+            "effect": "Store",
+            "types": ["List<Int?>"],
+            "op": "Get",
+            "args": [
+              {
+                "string": "sizes"
+              }
+            ]
+          },
+          "resume": {
+            "list": []
+          }
+        }
+      ],
+      "expect": {
+        "value": {
+          "list": []
+        }
+      }
+    }
+  ]
+}

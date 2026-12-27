@@ -80,7 +80,7 @@ fn own_parts(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Own fails { cor
         let params: Vec<str> = []
         for x in embed.params_of(f) { params.push(if x.ty is .Some(t) { "[${quoted(x.name.name)}, ${type_text(t)}]" } else { "[${quoted(x.name.name)}]" }) }
         let needs = [quoted(r) for r in p.requirements_of(f.name.name)]
-        let instances = [type_text(t) for t in embed.instances_of(f)]
+        let instances = ["{ effect: ${quoted(i.effect)}, args: [${std.text.join([type_text(a) for a in i.args], ", ")}], types: [${std.text.join([quoted(t) for t in i.types], ", ")}] }" for i in embed.instances_of(f)]
         let more: str = if instances.is_empty() { "" } else { ", instances: [${std.text.join(instances, ", ")}]" }
         // `"__proto__": x` in an object is its prototype, and `["__proto__"]: x` is a property.
         let key = if f.name.name == "__proto__" { "[${quoted(f.name.name)}]" } else { quoted(f.name.name) }
@@ -220,7 +220,7 @@ fn effect_ref(m: rt.Machine, mut c: Compiler, e: u64) -> str {
             ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, answer: $answer$params }")
         }
         let includes = [quoted(m.syms[i]) for i in m.effects[e].includes]
-        c.heads.push("const E$$$e = ${if m.effects[e].prelude_wait { "$$waitEffect" } else { "$$effect" }}(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only});\n")
+        c.heads.push("const E$$$e = ${if m.effects[e].prelude_wait { "$$waitEffect" } else { "$$effect" }}(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only}${if m.effects[e].instance == 0 { "" } else { ", ${m.effects[e].instance}" }});\n")
     }
     "E$$$e"
 }
@@ -523,7 +523,10 @@ fn types_text(m: rt.Machine, c: Compiler, p: ir.CheckedProgram, entries: Vec<ast
     let r = Reached { names: Set.new(), todo: [], all: false, own: [] }
     for f in entries {
         for x in embed.params_of(f) { if x.ty is .Some(ty) { reach(mut r, ty) } else { r.all = true } }
-        for i in embed.instances_of(f) { reach(mut r, i) }
+        for i in embed.instances_of(f) {
+            let _ = r.names.insert(i.effect.clone())
+            for a in i.args { reach(mut r, a) }
+        }
     }
     for e in 0..m.effects.len() {
         if !c.effects.contains(e) { continue }

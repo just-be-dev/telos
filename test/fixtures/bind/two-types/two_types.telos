@@ -1,0 +1,12 @@
+// One entry needs the same effect at two types.
+effect Settings<T> =
+    | Read(name: String) -> T
+    | Write(name: String, value: T)
+
+pub fn rename(name: String) -> (String, Int) requires { Settings<String>, Settings<Int> } {
+    let version: Int = Settings<Int>.Read("version")
+    let was: String = Settings<String>.Read("name")
+    Settings<Int>.Write("version", version + 1)
+    Settings<String>.Write("name", name)
+    (was, version)
+}

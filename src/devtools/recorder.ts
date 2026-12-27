@@ -228,7 +228,11 @@ class Watched implements WatchedRun {
       this.shown.dropped += 1;
       return;
     }
-    const { id, kind, name, task } = span;
+    const { id, kind, task } = span;
+    const name =
+      span.kind === "operation" && span.types !== undefined
+        ? `${span.effect}<${span.types.join(", ")}>.${span.op}`
+        : span.name;
     const by = span.kind === "operation" ? span.by : "";
     const args = span.kind === "operation" ? show(span.args ?? []) : "";
     const shown: TimelineSpan = { id, parent, kind, name, task, by, args, start: this.#now() };

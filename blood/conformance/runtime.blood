@@ -43,7 +43,7 @@ pub fn start(p: embed.Program, source: core.Source, entry: str, args: Vec<Value>
 pub fn advance(mut x: embed.Execution, source: core.Source) -> State needs { rt.Code } fails { Stopped } {
     match run_on(mut x, source)? {
         .Done(v) => .Done(returned(v))
-        .Suspended(o) => .Suspended { request: Request { effect: o.request.effect.clone(), op: o.request.op.clone(), args: [to_fixture(a) for a in o.request.args] }, token: o.token }
+        .Suspended(o) => .Suspended { request: Request { effect: o.request.effect.clone(), types: o.request.types.clone(), op: o.request.op.clone(), args: [to_fixture(a) for a in o.request.args] }, token: o.token }
         _ => fail failed(.Host, "the execution was cancelled")
     }
 }

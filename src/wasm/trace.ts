@@ -30,6 +30,8 @@ export interface TracedOperation {
   /** The path of the task that requests it (`"0"` is the entry's own). */
   readonly task: string;
   readonly effect: string;
+  /** The type arguments of a generic effect, if the host answers it: `["Int"]` for `Store<Int>`. */
+  readonly types?: ReadonlyArray<string>;
   readonly op: string;
   /** What answers it: `host`, `impl name` or `actor name`. */
   readonly by: string;
@@ -98,6 +100,7 @@ export type JsonTraceEvent =
       readonly parent: number;
       readonly task: string;
       readonly effect?: string;
+      readonly types?: ReadonlyArray<string>;
       readonly op?: string;
       readonly by?: string;
       readonly actor?: string;
@@ -181,6 +184,7 @@ function spanOf(decode: Decode, e: Extract<JsonTraceEvent, { start: number }>): 
     name: `${e.effect}.${e.op}`,
     task,
     effect: e.effect,
+    ...(e.types === undefined ? {} : { types: Object.freeze(e.types) }),
     op: e.op,
     by: e.by ?? "host",
     ...(e.args === undefined ? {} : { args: Object.freeze(e.args.map((v) => decode(v))) }),

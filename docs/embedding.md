@@ -80,6 +80,12 @@ Failures are `Schema.TaggedError`s (`TelosSyntaxError`, `TelosRuntimeError`,
 Effect is used only at the host boundary; Telos effects are interpreted by the Telos
 runtime, not mapped onto Effect services.
 
+**Generic effects.** A request of `Store<Int>` has `types: ["Int"]` beside its `effect`, `op` and
+`args`, and its answer has to be an `Int`. So a host that drives a run itself can tell `Store<Int>`
+from `Store<String>` when an entry needs both. The table of functions that `run` takes has one
+function for the two, which isn't told: use `start`, `open`, `runWith` or the
+[TypeScript bindings](telos-bind.md) there. Effects without type parameters have no `types`.
+
 **Tasks.** After a fork (§9), the host can receive several requests at once.
 Each request includes its task's path (`"0"`, `"0.1"`, ...). Both versions of
 `run` start handling requests as they arrive, without waiting for earlier

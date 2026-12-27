@@ -2,7 +2,10 @@
 namespace embed
 
 /// A function the host may call.
-struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str>, instances: Vec<ast.Type> }
+struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str>, instances: Vec<Instance> }
+
+/// A generic effect that an entry needs, with its type arguments, also as a host is told them.
+pub struct Instance { pub effect: str, pub args: Vec<ast.Type>, pub types: Vec<str> }
 
 /// A loaded program. Executions do not borrow it.
 pub struct Program {
@@ -69,15 +72,40 @@ pub fn params_of(f: ast.FnDecl) -> Vec<ast.Param> {
     out
 }
 
-/// The generic effects that `f` needs with their type arguments, such as `Store<Int>`.
-pub fn instances_of(f: ast.FnDecl) -> Vec<ast.Type> {
-    let out: Vec<ast.Type> = []
+/// The instances of generic effects that `f` needs, in the order of its row.
+pub fn instances_of(f: ast.FnDecl) -> Vec<Instance> {
+    let out: Vec<Instance> = []
     let .Some(r) = f.reqs else { return out }
     let names = r.effects ?? []
     for i in 0..names.len() {
-        if i < r.args.len() && !r.args[i].is_empty() { out.push(rt.substitute(ast.Type { kind: .Name { name: names[i].clone(), args: r.args[i].clone() }, span: r.span }, f.type_params, [])) }
+        if i >= r.args.len() || r.args[i].is_empty() { continue }
+        let args = [rt.substitute(a, f.type_params, []) for a in r.args[i]]
+        out.push(Instance { effect: names[i].name.clone(), types: [spelled(a) for a in args], args: move args })
     }
     out
+}
+
+/// A type argument as a host contract spells types (docs/host-contract.md): `Int?`, `()`.
+fn spelled(t: ast.Type) -> str {
+    match t.kind {
+        .Name { name, args } => {
+            if name.name == "Unit" { return "()" }
+            if name.name == "Option" && args.len() == 1 { return "${spelled(args[0])}?" }
+            if name.name == "Result" && args.len() == 2 {
+                let errors: str = if args[1].kind is .Union(_) { ", ${rt.show_type(args[1])}" } else { "" }
+                return "Result<${spelled(args[0])}$errors>"
+            }
+            if args.is_empty() { name.name.clone() } else { "${name.name}<${std.text.join([spelled(a) for a in args], ", ")}>" }
+        }
+        .Tuple(items) => "(${std.text.join([spelled(a) for a in items], ", ")}${if items.len() == 1 { "," } else { "" }})"
+        .Union(_) => "Error<${rt.show_type(t)}>"
+        .Record { fields, rest } => {
+            let parts = ["${f.name.name}: ${spelled(f.ty)}" for f in fields]
+            if rest.is_some() { parts.push(".._") }
+            "{ ${std.text.join(parts, ", ")} }"
+        }
+        _ => rt.show_type(t)
+    }
 }
 
 /// `p`, which `m` has loaded, with only the functions and implementations that a run of an entry can use.

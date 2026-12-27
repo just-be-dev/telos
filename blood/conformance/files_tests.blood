@@ -2,7 +2,7 @@ namespace conformance
 
 /// The answer to `File.op(args...)` as Telos prints it, or `! ` and why there is none.
 fn asked(mut f: NativeFiles, op: str, args: Vec<embed.HostValue>) -> str needs { std.sys.Fs } {
-    let answer = try f.answer(embed.Request { effect: "File", op: op.clone(), args: args.clone() })
+    let answer = try f.answer(embed.Request { effect: "File", types: [], op: op.clone(), args: args.clone() })
     match answer { .Ok(v) => v.display(), .Err(e) => "! ${e.message}" }
 }
 
@@ -64,7 +64,7 @@ test "other requests have no answer" {
     provide { std.sys.Host } {
         let f = NativeFiles.new("nowhere")
         defer NativeFiles.close(move f)
-        let other = try f.answer(embed.Request { effect: "Log", op: "Ev", args: [] })
+        let other = try f.answer(embed.Request { effect: "Log", types: [], op: "Ev", args: [] })
         assert other is .Err(e) && e.message == "not a File request: Log.Ev" && f.log.is_empty()
         assert asked(mut f, "Open", [embed.HostValue.int(1)]) == "! bad File request Open(1)"
         assert asked(mut f, "Seek", [embed.HostValue.int(1)]) == "! bad File request Seek(1)"

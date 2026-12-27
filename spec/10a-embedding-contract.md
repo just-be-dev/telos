@@ -13,8 +13,8 @@
 | Load | Register typed native operations and opaque types. Check module and entry-point signatures. |
 | Start | Validate remaining requirements against available handlers. Reject missing capabilities before executing script code. |
 | Run | Drive ready tasks until completion, suspension or an execution limit. |
-| Suspend | Retain a one-shot token for outstanding native work. Allow the host event loop to regain control. |
-| Complete | Validate the returned value and consume the token once. Reject duplicate or stale completions. |
+| Suspend | Retain a one-shot token for outstanding native work. Name the operation and, for a generic effect, the type arguments of the instance that asks (§5.6.1). Allow the host event loop to regain control. |
+| Complete | Validate the returned value against the answer type of that instance and consume the token once. Reject duplicate or stale completions. |
 | Shut down | Cancel outstanding work, finish cleanup and release native handles. |
 
 **Core.** At a fallible entry point, decode the outer result once. An inner result carried by `Ok` remains successful data. The host boundary distinguishes normal completion, declared failure, cancellation and defect. Native implementations must preserve declared error identities and validate payloads in both directions. An undeclared failure tag or malformed payload is a contract violation. It cannot be delivered as a valid expected error.

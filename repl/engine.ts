@@ -39,6 +39,7 @@ import {
   formatValue,
   moduleFailed,
   withWithdrawn,
+  type HostRequest,
   type Outstanding,
   type Program,
   type Step,
@@ -486,7 +487,7 @@ export class ReplEngine {
     const expected = pending.expectations.get(`${asked.request.effect}.${asked.request.op}`);
     return {
       type: "request",
-      effect: asked.request.effect,
+      effect: effectOf(asked.request),
       op: asked.request.op,
       args: asked.request.args.map(shown),
       ...(asked.task === "0" && waiting.length === 0 ? {} : { task: asked.task }),
@@ -600,12 +601,15 @@ const cut = (text: string): string =>
 
 const shown = (value: Value): string => cut(formatValue(value));
 
+const effectOf = ({ effect, types }: HostRequest): string =>
+  types === undefined ? effect : `${effect}<${types.join(", ")}>`;
+
 const isImport = (d: { readonly kind: Definition["kind"] }): boolean => d.kind === "import";
 
 const viewsOf = (requests: ReadonlyArray<Outstanding>): ReadonlyArray<RequestView> =>
   requests.map(({ task, request }) => ({
     task,
-    effect: request.effect,
+    effect: effectOf(request),
     op: request.op,
     args: request.args.map(shown),
   }));

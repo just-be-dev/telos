@@ -38,6 +38,8 @@ pub struct Lowerer {
     pub unions: Map<u32, Vec<Named>>
     /// The program's effects, by name.
     pub effects: Map<u32, u32>
+    /// Those that a function needs several instances of, so that its host has to tell them apart.
+    pub several: Set<str>
 }
 
 pub const T_VALUE: u64 = 0
@@ -59,7 +61,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     for i in p.completion { completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8()) }
     let program = p.program
     check_duplicates(program)?
-    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new() }
+    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new(), several: several_instances(program) }
     prelude(mut m, mut lw)
     let all = union_ctors(mut m, program)
     for c in all {
@@ -585,10 +587,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         .Provision(_) => unsupported(mut m, mut lw, "Provision list needs a checked installation plan", span)
         .Request(x, _) => lower_request(mut m, mut lw, x.view(), span)
         .Incoming { effect, slot } => lower_incoming(mut m, lw, effect.name, slot, span)
-        .Evidence(effect) => {
-            let s = sym(mut m, effect)
-            emit1(mut m, N_EVIDENCE, span, s)
-        }
+        .Evidence(name) => lower_evidence(mut m, lw, name, span)
         .Impl(_) => unsupported(mut m, mut lw, "An implementation expression must be lifted by the checker before load", span)
         .Match(x) => lower_match(mut m, mut lw, x.view(), span, T_NONE)
         .Capture(b) => {

@@ -650,6 +650,11 @@ export interface Signature {
 
 export interface HostRequest {
   readonly effect: string;
+  /**
+   * The type arguments of a generic effect, spelled as in the contract's types: `["Int"]` for `Store<Int>`. They tell
+   * which instance asks when an entry needs several. Absent for an effect without type parameters.
+   */
+  readonly types?: ReadonlyArray<string>;
   readonly op: string;
   readonly args: ReadonlyArray<Value>;
 }
@@ -1283,6 +1288,7 @@ interface JsonOutstanding {
   readonly task: string;
   readonly request: {
     readonly effect: string;
+    readonly types?: ReadonlyArray<string>;
     readonly op: string;
     readonly args: ReadonlyArray<JsonValue>;
   };
@@ -1316,6 +1322,7 @@ function decodeOutstanding(
 ): Outstanding {
   const request = Object.freeze({
     effect: r.effect,
+    ...(r.types === undefined ? {} : { types: Object.freeze(r.types) }),
     op: r.op,
     args: Object.freeze(r.args.map((v) => decode(v))),
   });

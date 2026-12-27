@@ -1,0 +1,251 @@
+/// What a request says of the instance of a generic effect that asks (docs/host-contract.md).
+namespace embed
+
+/// Each request holds a value of the type that its instance has, so the answer to it can be checked against `types`.
+const ASK: str = """
+    effect Ask<T> = | Echo(value: T) -> T
+
+    impl Told<T>(value: T) for Ask<T> {
+        Echo(v) => value
+    }
+
+    effect Reader = | Read(k: String) -> String
+
+    effect Db<T> =
+        | ..Reader
+        | Put(v: T) -> T
+
+    type Held = Held(f: fn() -> Int requires Ask<Int>)
+
+    fn is(i: Int) -> Int requires { Ask<String>, Ask<Int> } {
+        let a = Ask<Int>.Echo(i)
+        let b = Ask<String>.Echo("s")
+        a
+    }
+
+    fn si(i: Int) -> Int requires { Ask<Int>, Ask<String> } {
+        let a = Ask<Int>.Echo(i)
+        let b = Ask<String>.Echo("s")
+        a
+    }
+
+    fn cross() -> Int requires { Ask<Int>, Ask<String> } {
+        is(1) + si(2) + is(3)
+    }
+
+    fn deep() -> Int requires { Ask<String>, Ask<Bool>, Ask<Int> } {
+        let b = Ask<Bool>.Echo(true)
+        cross() + is(4)
+    }
+
+    fn echo<T>(v: T) -> T requires Ask<T> {
+        Ask<T>.Echo(v)
+    }
+
+    fn both<A, B>(a: A, b: B) -> (A, B) requires { Ask<A>, Ask<B> } {
+        let y = echo(b)
+        let x = echo(a)
+        (x, y)
+    }
+
+    fn poly() -> Int requires { Ask<Int>, Ask<String> } {
+        let a = both(1, "s")
+        let b = both("s", 1)
+        let c = both(2, 3)
+        let d = echo("t")
+        echo(7)
+    }
+
+    fn inferred() {
+        let a = both("s", 1)
+        let b = is(2)
+        let c = Ask<Bool>.Echo(true)
+        si(3)
+    }
+
+    fn named() -> Int requires { a: Ask<Int>, b: Ask<String> } {
+        let s = b.Echo("s")
+        let n = a.Echo(1)
+        n
+    }
+
+    fn from_named() -> Int requires { Ask<String>, Ask<Int> } {
+        named() + is(1)
+    }
+
+    fn some_given() -> Int requires { Ask<String>, Ask<Int> } {
+        let n = is(1) given Told(9)
+        let s = is(2) given Told("x")
+        (cross() given Told(4)) + n + s
+    }
+
+    fn string_only() -> Int requires Ask<String> {
+        (named() given Told(5)) + (is(1) given Told(6))
+    }
+
+    fn int_only() -> Int requires Ask<Int> {
+        (named() given Told("x")) + (si(2) given Told("x"))
+    }
+
+    fn run(f: fn() -> Int) -> Int {
+        f()
+    }
+
+    fn plus(n: Int, f: fn() -> Int) -> Int {
+        n + f()
+    }
+
+    fn hand(g: fn(fn() -> Int) -> Int) -> Int {
+        g(fn {
+            Ask<Int>.Echo(1)
+        })
+    }
+
+    fn held(h: Held) -> Int {
+        match h {
+            Held(f) => f()
+        }
+    }
+
+    fn callbacks() -> Int requires { Ask<String>, Ask<Int> } {
+        let twice = fn(f: fn() -> Int) { f() + f() }
+        let a = twice(fn { Ask<Int>.Echo(1) })
+        let later = plus(_, fn { Ask<Int>.Echo(2) })
+        let b = later(1)
+        let c = hand(run)
+        let d = held(Held(fn { Ask<Int>.Echo(3) }))
+        let e = run(fn {
+            let s = Ask<String>.Echo("q")
+            is(4)
+        })
+        let f = run(fn {
+            let n = Ask<Int>.Echo(5)
+            let s = Ask<String>.Echo("q")
+            n
+        }) given Told("near")
+        a + b + c + d + e + f
+    }
+
+    impl Asking for Reader requires { Ask<Int>, Ask<String> } {
+        Read(k) => {
+            let n = Ask<Int>.Echo(1)
+            Ask<String>.Echo(k)
+        }
+    }
+
+    fn installed() -> String requires { Ask<String>, Ask<Int> } {
+        Reader.Read("k") given Asking
+    }
+
+    fn installed_near() -> String requires { Ask<String>, Ask<Int> } {
+        (Reader.Read("k") given Asking) given Told(3)
+    }
+
+    fn tasks() -> Int requires { Ask<String>, Ask<Int> } {
+        Task.scope(fn {
+            let a = Task.Fork(fn { is(1) })
+            let b = Task.Fork(fn {
+                let x = Ask<String>.Echo("f")
+                si(2)
+            })
+            a.Join + b.Join
+        })!
+    }
+
+    fn acting() -> String requires { Ask<String>, Ask<Int> } {
+        actor(Asking, fn { Reader.Read("k") })
+    }
+
+    fn read() -> String requires Reader {
+        Reader.Read("z")
+    }
+
+    fn projected() -> Int requires { Db<Int> } {
+        let s = Reader.Read("y")
+        let t = read()
+        Db<Int>.Put(3)
+    }
+
+    fn performed() -> Int requires { Ask<String>, Ask<Int> } {
+        let q = Effect<Ask<String>>.Echo("d")
+        let s = Effect.perform(q)
+        is(5)
+    }
+
+    fn many() -> Int requires { Ask<String>, Ask<Int> } {
+        mut n = 0
+        for i in 0..40 {
+            let s = Ask<String>.Echo("s")
+            n = n + is(i)
+        }
+        n
+    }
+    """
+
+fn type_of(v: HostValue) -> str { match v { .Int(_) => "Int", .String(_) => "String", .Bool(_) => "Bool", _ => "" } }
+
+/// The value of `entry`, whose requests get their own argument back. A request with other types than its argument has, or
+/// one that takes an answer of another type, ends it.
+fn echoed(p: Program, entry: str) -> str needs { rt.Code } fails { CallError } {
+    let args = [HostValue.int(1) for _ in p.signature(entry)?.params]
+    let x = p.start(entry, args, ["Ask", "Db", "Reader"], Limits {})?
+    loop {
+        match (x.step_with(std.u64.MAX)?) {
+            .Done(v) => return v.display()
+            .Suspended(o) => {
+                let v = o.request.args[0].clone()
+                let known: str = if o.request.effect == "Ask" { type_of(v) } else if o.request.effect == "Db" { "Int" } else { "" }
+                if std.text.join(o.request.types, ", ") != known { return "${o.request.op}(${v.display()}) at <${std.text.join(o.request.types, ", ")}>" }
+                if o.request.effect == "Ask" {
+                    let other = if v is .String(_) { HostValue.int(1) } else { HostValue.string("x") }
+                    let refused = (try x.complete(o.token, other)).err()
+                    if refused is .None { return "$known took ${other.display()}" }
+                }
+                x.complete(o.token, v)?
+            }
+            _ => return "stopped"
+        }
+    }
+}
+
+test "a request says at which types its effect is asked, however it gets to the host" {
+    let ends: Vec<(str, str)> = [
+        ("is", "1"), ("si", "1"), ("cross", "6"), ("deep", "10"), ("poly", "7"), ("inferred", "3"), ("named", "1"), ("from_named", "2"), ("some_given", "23"), ("string_only", "11"), ("int_only", "3"), ("callbacks", "18")
+        ("installed", "\"k\""), ("installed_near", "\"k\""), ("tasks", "3"), ("acting", "\"k\""), ("read", "\"z\""), ("projected", "3"), ("performed", "5"), ("many", "820")
+    ]
+    provide { std.sys.Host, std.Unsafe } {
+        provide { rt.Pages, rt.Machinecode, rt.Code.Real } {
+            for native in [false, true] {
+                let p = program(ASK)?
+                if native { p.use_native(1) }
+                for e in ends { assert "${e.0} ${echoed(p, e.0)?}" == "${e.0} ${e.1}" }
+            }
+        }
+    }
+}
+
+/// The types of the only request of `entry`.
+fn types_of(p: Program, entry: str, args: Vec<HostValue>) -> str fails { CallError } {
+    let x = p.start(entry, args, ["Store"], Limits {})?
+    let .Suspended(o) = x.step(std.u64.MAX)? else { return "no request" }
+    std.text.join(o.request.types, "; ")
+}
+
+test "types are written as in the contract, without aliases, and _ for what only the caller knows" {
+    let text = """
+        type Sku = String
+        type Pair<A> = (A, A)
+        error Lost
+        error Gone
+        effect Store<T> = | Get -> T
+        fn alias() -> Pair<Sku?> requires { Store<Sku>, Store<String>, Store<Pair<Sku?>> } { Store<Pair<Sku?>>.Get }
+        fn result() -> Result<Int, Lost | Gone> requires Store<Result<Int, Lost | Gone>> { Store<Result<Int, Lost | Gone>>.Get }
+        fn record() -> { of: Int8, n: () } requires Store<{ of: Int8, n: () }> { Store<{ of: Int8, n: () }>.Get }
+        fn any<A>(x: A) -> List<A> requires Store<List<A>> { Store<List<A>>.Get }
+        """
+    let p = program(text)?
+    assert types_of(p, "alias", [])? == "(String?, String?)"
+    assert types_of(p, "result", [])? == "Result<Int, Gone | Lost>"
+    assert types_of(p, "record", [])? == "{ n: (), of: Int8 }"
+    assert types_of(p, "any", [HostValue.int(1)])? == "List<_>"
+}

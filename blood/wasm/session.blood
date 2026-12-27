@@ -410,11 +410,19 @@ fn push_news(mut out: str, id: u32, mut x: embed.Execution) {
     push_events(mut out, x.take_events())
 }
 
-/// Append `before` and `token, task, request: {effect, op, args}`, and in a traced run the `span`,
+/// Append the type arguments of a request, if its effect has any.
+fn push_types(mut out: str, types: Vec<str>) {
+    if types.is_empty() { return }
+    out.push(",\"types\":")
+    push_list(mut out, types) { mut o, t => rt.push_json(mut o, t) }
+}
+
+/// Append `before` and `token, task, request: {effect, types?, op, args}`, and in a traced run the `span`,
 /// leaving the object open.
 fn write_request(mut out: str, id: u32, o: embed.Outstanding, before: str) {
     out.push("$before\"token\":\"$id:${o.token.index}\",\"task\":\"${o.task}\",\"request\":{\"effect\":")
     rt.push_json(mut out, o.request.effect)
+    push_types(mut out, o.request.types)
     push_text(mut out, "op", o.request.op)
     out.push(",\"args\":")
     write_values(mut out, o.request.args)

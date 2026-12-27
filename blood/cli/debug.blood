@@ -410,9 +410,9 @@ fn Debugger.effects(d: Debugger, rest: str) -> str {
     if all.len() > most { out.push("    ${all.len() - most} before these\n") }
     for h in all[all.len() - std.num.min(all.len(), most)..] {
         let what: str = match h.start.what {
-            .Operation { effect, op, by } => {
+            .Operation { effect, types, op, by } => {
                 let args = [telos.exec.shown(d.script.program, a) for a in h.start.args ?? []]
-                "${telos.exec.spell(effect)}.$op(${std.text.join(args, ", ")}) by ${if by == "host" { "the host" } else { d.script.names(by) }}"
+                "${telos.exec.spell_applied(effect, types)}.$op(${std.text.join(args, ", ")}) by ${if by == "host" { "the host" } else { d.script.names(by) }}"
             }
             .Task { actor } => if actor is .Some(a) { "actor ${d.script.names(a)}" } else { "task ${h.start.task}" }
         }

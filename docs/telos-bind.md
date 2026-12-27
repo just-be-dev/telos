@@ -184,7 +184,9 @@ fit, a service failed outside its typed errors).
 **Effects.** `typescript`: an interface per effect (generic ones keep their parameters),
 one method per operation taking the payload and an `OperationContext` whose `signal`
 aborts when the run is cancelled and doesn't need the answer any more; it returns the answer
-or a `Promise` of it.
+or a `Promise` of it. An entry that needs `Settings<Int>` and `Settings<String>` takes one
+`Settings<bigint | string>`, and `types` of the `OperationContext` says which one asks
+(`["Int"]`). An answer of the other type is refused.
 `effect-ts`: a `Context.Service` per effect an entry requires, its members `Effect`s
 (an operation without parameters is an `Effect` value); an operation answering
 `Result<A, E>` is an `Effect<A, E>`, its failure the `Err`. A generic effect's service
@@ -330,8 +332,8 @@ What the targets do not do yet, across the board:
 - **Effect TS and Blood: one instance per effect.** A service has one shape, so a
   generic effect used at two instances (`Store<String, Int>` by one entry,
   `Store<Int, String>` by another) is refused (69) for the whole bind, even without
-  `--entry`; bind those entries into separate directories. `typescript` keeps
-  such effects generic.
+  `--entry`; bind those entries into separate directories. An entry that needs both itself
+  can only be bound with `typescript`, which keeps such effects generic.
 - **Effect TS: one program per context.** Service keys are
   `telos-bind/<module>/<effect>` and the bound API is one `<Module>Service`, so an
   Effect context holds one loaded program per binding: two programs bound with the

@@ -658,6 +658,11 @@ export interface OperationContext {
    * then released.
    */
   readonly signal: AbortSignal;
+  /**
+   * The type arguments that a generic effect is asked at, spelled as in the contract's types: `["Int"]` for `Store<Int>`.
+   * They tell an entry's instances of one effect apart.
+   */
+  readonly types?: ReadonlyArray<string>;
 }
 
 /** Options for one run of an entry that needs host effects. */
@@ -691,10 +696,11 @@ export async function runEntry(
     capabilities: Object.keys(dispatch),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
   });
-  return execution.serve(
-    (request, wanted) => dispatchOf(dispatch, request)(request, { signal: wanted }),
-    signal,
-  );
+  return execution.serve((request, signal) => {
+    const { types } = request;
+    const context = types === undefined ? { signal } : { signal, types };
+    return dispatchOf(dispatch, request)(request, context);
+  }, signal);
 }
 
 function dispatchOf(dispatch: Readonly<Record<string, Dispatch>>, request: HostRequest): Dispatch {
@@ -704,6 +710,21 @@ function dispatchOf(dispatch: Readonly<Record<string, Dispatch>>, request: HostR
   }
   return d;
 }
+
+/** Answers an effect that an entry needs at several types: by the type arguments of the request. */
+export const byInstance =
+  (instances: Readonly<Record<string, Dispatch>>): Dispatch =>
+  (request, context) => {
+    const at = (request.types ?? []).join(", ");
+    const d = Object.hasOwn(instances, at) ? instances[at] : undefined;
+    if (d === undefined) {
+      throw new TelosError(
+        "host",
+        `The bindings have no ${request.effect}<${at}> (run telos bind again)`,
+      );
+    }
+    return d(request, context);
+  };
 
 /** An operation the binding does not know (the contract check makes this a defect). */
 export const unknownOperation = (request: HostRequest): TelosError =>

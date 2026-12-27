@@ -175,7 +175,7 @@ fn op_name(op: journal.PendingOperation) -> str { "${op.effect}.${op.operation}"
 /// The text an operation asks with, or its arguments.
 fn op_label(op: journal.PendingOperation) -> str { if op.args.len() == 1 && op.args[0] is .String(s) { s.clone() } else { embed.HostValue.Tuple(op.args.clone()).display() } }
 
-fn op_request(op: journal.PendingOperation) -> embed.Request { embed.Request { effect: op.effect.clone(), op: op.operation.clone(), args: op.args.clone() } }
+fn op_request(op: journal.PendingOperation) -> embed.Request { embed.Request { effect: op.effect.clone(), types: op.types.clone(), op: op.operation.clone(), args: op.args.clone() } }
 
 /// `task/seq label` of each operation; the operation's name when it asks with something else.
 fn task_ops(ops: Vec<journal.PendingOperation>) -> Vec<str> {

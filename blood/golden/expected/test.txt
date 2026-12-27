@@ -290,6 +290,49 @@ bindings b26d0a915325 ee240f6b8517 4ab5cb49b07c
 < {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== test/fixtures/bind/two-types/two_types.telos
+parse 850abebc699d 6ba8fe35f682
+check: verified
+  rename: fn(String) -> (String, Int)
+signatures fa07911fa328
+format same
+artifact v7 1371 15ced4dd6411
+contract 47d58bb84911
+bindings refused 4d2155b01585 8b4b2d2680f3
+> {"call":"rename","args":[{"string":"ab"}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"name"}],"effect":"Settings","op":"Read","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"string":"version"},{"int":"2"}],"effect":"Settings","op":"Write","types":["Int"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"name"},{"string":"ab"}],"effect":"Settings","op":"Write","types":["String"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"rename","args":[{"string":"ab"}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"rename","args":[{"string":""}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"name"}],"effect":"Settings","op":"Read","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"string":"version"},{"int":"2"}],"effect":"Settings","op":"Write","types":["Int"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"name"},{"string":""}],"effect":"Settings","op":"Write","types":["String"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
+> {"call":"rename","args":[{"string":"a é\n"}],"grant":["Settings"]}
+< {"suspended":{"args":[{"string":"version"}],"effect":"Settings","op":"Read","types":["Int"]}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"string":"name"}],"effect":"Settings","op":"Read","types":["String"]}}
+> {"resume":{"string":"s"}}
+< {"suspended":{"args":[{"string":"version"},{"int":"2"}],"effect":"Settings","op":"Write","types":["Int"]}}
+> {"resume":"unit"}
+< {"suspended":{"args":[{"string":"name"},{"string":"a é\n"}],"effect":"Settings","op":"Write","types":["String"]}}
+> {"resume":"unit"}
+< {"tuple":[{"string":"s"},{"int":"1"}]} (\"s\", 1)
 === test/fixtures/contract/inventory/ledger.telos
 parse aa7766b2f82b 78d42a6e3651
 check: verified
@@ -315,9 +358,9 @@ check: verified
   peek: fn('a) -> 'b?
   restock: fn(String, Int) -> Result<Int, Missing>
   twice: fn(fn(Int) -> Int, Int) -> Int
-signatures 0aef154d5f86
+signatures 585b48baeaeb
 format same
-artifact v7 2642 1a721f48796e
+artifact v7 2652 14d8f2128736
 contract 8388a8ad50ee
 bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"account","args":[{"string":"ab"}]}
@@ -337,7 +380,7 @@ bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Store","op":"Get","types":["String","Int"]}}
 > {"call":"restock","args":[{"string":"ab"},{"int":"0"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"cancel":true}
@@ -345,11 +388,11 @@ bindings 65a1e855d405 ea1c622dc788 37db86d61809
 > {"call":"restock","args":[{"string":""},{"int":"1"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Store","op":"Get","types":["String","Int"]}}
 > {"call":"restock","args":[{"string":"a é\n"},{"int":"12"}],"grant":["Store","Log"]}
 < {"suspended":{"args":[{"string":"restock"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Store","op":"Get","types":["String","Int"]}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"Missing"}}} Err(Missing(\"a é\\n\"))
 > {"begin":"restock","args":[{"string":"b"},{"int":"1"}],"grant":["Store","Log"]}
@@ -390,25 +433,25 @@ bindings 65a1e855d405 ea1c622dc788 37db86d61809
 parse 3099abae73da b544d176a61a
 check: verified
   audit: fn(String) -> ()
-signatures 8151691063af
+signatures 0beaeaf48898
 format same
 artifact v7 720 02b4b585f3b4
 contract 88904452edc7
 bindings 7b5a24ba0e58 cb3a4e4153a3 096b36f24981
 > {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"audit","args":[{"string":"ab"}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Write","types":["String"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"audit","args":[{"string":""}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"audit","args":[{"string":"a é\n"}],"grant":["Log"]}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Write"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 === test/fixtures/contract/same-name/main.telos
@@ -417,7 +460,7 @@ check: verified
   audit.audit: fn(String) -> ()
   both: fn(String) -> ()
   local: fn(String) -> ()
-signatures 6062f0bb5921
+signatures 6f2435f6f4e2
 format same
 artifact v7 1150 efda420fe66f
 contract 73e0b5690cdf
@@ -425,7 +468,7 @@ bindings 5dcf7fe2055b d9562de99061 18b815463dcd
 > {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
 < {"suspended":{"args":[{"string":"ab"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"ab"}],"effect":"Log@audit","op":"Write"}}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Log@audit","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"both","args":[{"string":"ab"}],"grant":["Log","Log@audit"]}
@@ -435,13 +478,13 @@ bindings 5dcf7fe2055b d9562de99061 18b815463dcd
 > {"call":"both","args":[{"string":""}],"grant":["Log","Log@audit"]}
 < {"suspended":{"args":[{"string":""}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":""}],"effect":"Log@audit","op":"Write"}}
+< {"suspended":{"args":[{"string":""}],"effect":"Log@audit","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"both","args":[{"string":"a é\n"}],"grant":["Log","Log@audit"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log","op":"Info"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log@audit","op":"Write"}}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Log@audit","op":"Write","types":["String"]}}
 > {"resume":"unit"}
 < "unit" ()
 > {"call":"local","args":[{"string":"ab"}],"grant":["Log"]}
@@ -1000,7 +1043,7 @@ check: verified
   impl Display#28088: impl Display#28088 for display.Display
   and 51 more c48139f3f69c
   and 43 imported 79ef7a992c93
-signatures 356e4e88d4d7
+signatures f47ba316ae36
 format same
 artifact v7 44272 d42592c44b4a
 contract aeeaf747e9ab
@@ -1054,21 +1097,21 @@ bindings refused d7f0a4f1647d refused
 > {"call":"partial","args":[]}
 < {"tuple":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"0"},{"int":"2"}]}]} ((0, 1), (0, 2))
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"resume":{"tuple":[{"string":""},{"string":"a é\n"}]}}
-< {"suspended":{"args":[{"string":""},{"string":"a é\n"}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"string":""},{"string":"a é\n"}],"effect":"Codec","op":"decode","types":["Change"]}}
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Renamed","fields":[{"string":""}]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[{"string":""}],"tag":"Renamed"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[{"string":""}],"tag":"Renamed"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"resume":{"tuple":[{"string":"a é\n"},{"string":"ab"}]}}
-< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"}],"effect":"Codec","op":"decode","types":["Change"]}}
 > {"call":"roundtrip","args":[{"variant":{"family":"Change","tag":"Created","fields":[]}}],"grant":["Codec"]}
-< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode"}}
+< {"suspended":{"args":[{"variant":{"family":"Change","fields":[],"tag":"Created"}}],"effect":"Codec","op":"encode","types":["Change"]}}
 > {"resume":{"tuple":[{"string":"ab"},{"string":""}]}}
-< {"suspended":{"args":[{"string":"ab"},{"string":""}],"effect":"Codec","op":"decode"}}
+< {"suspended":{"args":[{"string":"ab"},{"string":""}],"effect":"Codec","op":"decode","types":["Change"]}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 > {"call":"sample","args":[],"grant":["Counter"]}
@@ -1932,17 +1975,17 @@ check: verified
   test_jobs: fn() -> Result<(Result<String, Abandoned>, Result<(Result<String, Abandoned>, Result<String, Abandoned>), Abandoned>), Never>
   test_the_next_caller: fn() -> Result<Result<(Result<'a, Abandoned | Late>, Result<String, Abandoned>, Result<Int, Abandoned>), Abandoned>, Never>
   test_two_actors: fn() -> Result<Result<(Result<Int, Abandoned>, Result<Int, Abandoned>), Never>, Never>
-signatures 676e0e6e49c1
+signatures b19d6cd7d22a
 format same
 artifact v7 12944 210bacda1428
 contract fbc076ae1018
 bindings refused 3c26544ba3eb refused
 > {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send","types":["JobMsg"]}}
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"Late"}}} Err(Late)
 > {"call":"ask_and_leave","args":[],"grant":["Mail@std/inbox"]}
-< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"JobMsg","fields":[{"opaque":"<fn resolve>"}],"tag":"Left"}}],"effect":"Mail@std/inbox","op":"Send","types":["JobMsg"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"test_a_caller_that_left","args":[]}
@@ -2046,9 +2089,9 @@ check: verified
   test_views: fn() -> (List<(Int, String)>, List<Int>, List<Int>, List<(Int, String)>)
   test_zip_demand: fn() -> (List<(Int, Int)>, Int, List<(Int, Int)>, Int)
   and 32 imported 199c9ecc519f
-signatures 47511ab0e7d1
+signatures 990214cb18f4
 format same
-artifact v7 34149 0350fca640f6
+artifact v7 34139 858c79adb33d
 contract ab20c0da43d4
 bindings 4459fefb6ccf 589aa8976c93 32c4c9158ca0
 > {"call":"deferred","args":[]}
@@ -2950,39 +2993,39 @@ check: verified
   answer: fn(String, json.Json) -> Result<json.Json, codec.DecodeError>
   catalog: fn() -> List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>
   flip: fn() -> Result<Effect<Toggle>, codec.DecodeError>
-  impl Codec#11087: impl Codec#11087 for codec.Codec
-  impl Codec#11293: impl Codec#11293 for codec.Codec
-  impl Codec#12017: impl Codec#12017 for codec.Codec
-  impl Codec#12198#json_0.structJson: impl Codec#12198#json_0.structJson for codec.Codec
-  impl Codec#12198#json_1.structJson: impl Codec#12198#json_1.structJson for codec.Codec
-  impl Codec#12198#json_2.structJson: impl Codec#12198#json_2.structJson for codec.Codec
-  impl Codec#12198#json_3.structJson: impl Codec#12198#json_3.structJson for codec.Codec
-  impl Codec#12198#json_4.structJson: impl Codec#12198#json_4.structJson for codec.Codec
-  impl Codec#12198#json_5.structJson: impl Codec#12198#json_5.structJson for codec.Codec
-  impl Codec#12198#json_6.structJson: impl Codec#12198#json_6.structJson for codec.Codec
-  impl Codec#12198#codec_0.structSchema: impl Codec#12198#codec_0.structSchema for codec.Codec
-  impl Codec#12198#codec_1.structSchema: impl Codec#12198#codec_1.structSchema for codec.Codec
-  impl Codec#12198#codec_10.structSchema: impl Codec#12198#codec_10.structSchema for codec.Codec
-  impl Codec#12198#codec_11.structSchema: impl Codec#12198#codec_11.structSchema for codec.Codec
-  impl Codec#12198#codec_2.structSchema: impl Codec#12198#codec_2.structSchema for codec.Codec
-  impl Codec#12198#codec_3.structSchema: impl Codec#12198#codec_3.structSchema for codec.Codec
-  impl Codec#12198#codec_4.structSchema: impl Codec#12198#codec_4.structSchema for codec.Codec
-  impl Codec#12198#codec_5.structSchema: impl Codec#12198#codec_5.structSchema for codec.Codec
-  impl Codec#12198#codec_6.structSchema: impl Codec#12198#codec_6.structSchema for codec.Codec
-  impl Codec#12198#codec_7.structSchema: impl Codec#12198#codec_7.structSchema for codec.Codec
-  impl Codec#12198#codec_8.structSchema: impl Codec#12198#codec_8.structSchema for codec.Codec
-  impl Codec#12198#codec_9.structSchema: impl Codec#12198#codec_9.structSchema for codec.Codec
+  impl Codec#10474: impl Codec#10474 for codec.Codec
+  impl Codec#10680: impl Codec#10680 for codec.Codec
+  impl Codec#11404: impl Codec#11404 for codec.Codec
+  impl Codec#11585#json_0.structJson: impl Codec#11585#json_0.structJson for codec.Codec
+  impl Codec#11585#json_1.structJson: impl Codec#11585#json_1.structJson for codec.Codec
+  impl Codec#11585#json_2.structJson: impl Codec#11585#json_2.structJson for codec.Codec
+  impl Codec#11585#json_3.structJson: impl Codec#11585#json_3.structJson for codec.Codec
+  impl Codec#11585#json_4.structJson: impl Codec#11585#json_4.structJson for codec.Codec
+  impl Codec#11585#json_5.structJson: impl Codec#11585#json_5.structJson for codec.Codec
+  impl Codec#11585#json_6.structJson: impl Codec#11585#json_6.structJson for codec.Codec
+  impl Codec#11585#codec_0.structSchema: impl Codec#11585#codec_0.structSchema for codec.Codec
+  impl Codec#11585#codec_1.structSchema: impl Codec#11585#codec_1.structSchema for codec.Codec
+  impl Codec#11585#codec_10.structSchema: impl Codec#11585#codec_10.structSchema for codec.Codec
+  impl Codec#11585#codec_11.structSchema: impl Codec#11585#codec_11.structSchema for codec.Codec
+  impl Codec#11585#codec_2.structSchema: impl Codec#11585#codec_2.structSchema for codec.Codec
+  impl Codec#11585#codec_3.structSchema: impl Codec#11585#codec_3.structSchema for codec.Codec
+  impl Codec#11585#codec_4.structSchema: impl Codec#11585#codec_4.structSchema for codec.Codec
+  impl Codec#11585#codec_5.structSchema: impl Codec#11585#codec_5.structSchema for codec.Codec
+  impl Codec#11585#codec_6.structSchema: impl Codec#11585#codec_6.structSchema for codec.Codec
+  impl Codec#11585#codec_7.structSchema: impl Codec#11585#codec_7.structSchema for codec.Codec
+  impl Codec#11585#codec_8.structSchema: impl Codec#11585#codec_8.structSchema for codec.Codec
+  impl Codec#11585#codec_9.structSchema: impl Codec#11585#codec_9.structSchema for codec.Codec
   impl Codec#5761: impl Codec#5761 for codec.Codec
   impl Codec#5938: impl Codec#5938 for codec.Codec
   impl Codec#6107: impl Codec#6107 for codec.Codec
   impl Codec#6291: impl Codec#6291 for codec.Codec
-  impl Codec#6577: impl Codec#6577 for codec.Codec
-  impl Codec#7343: impl Codec#7343 for codec.Codec
-  impl Codec#7742: impl Codec#7742 for codec.Codec
-  impl Codec#8264: impl Codec#8264 for codec.Codec
-  impl Codec#8700: impl Codec#8700 for codec.Codec
-  impl Fields#10438: impl Fields#10438 for codec.Fields
-  impl Fields#10553: impl Fields#10553 for codec.Fields
+  impl Codec#6475: impl Codec#6475 for codec.Codec
+  impl Codec#6730: impl Codec#6730 for codec.Codec
+  impl Codec#7129: impl Codec#7129 for codec.Codec
+  impl Codec#7651: impl Codec#7651 for codec.Codec
+  impl Codec#8087: impl Codec#8087 for codec.Codec
+  impl Fields#9825: impl Fields#9825 for codec.Fields
+  impl Fields#9940: impl Fields#9940 for codec.Fields
   impl Protocol#3781: impl Protocol#3781 for protocol.Protocol
   impl Protocol#3901#codec_0.structCodec: impl Protocol#3901#codec_0.structCodec for protocol.Protocol
   impl Protocol#3901#codec_1.structCodec: impl Protocol#3901#codec_1.structCodec for protocol.Protocol
@@ -2995,10 +3038,10 @@ check: verified
   impl Protocol#3901#structStore_0: impl Protocol#3901#structStore_0 for protocol.Protocol
   impl Protocol#3901#structStore_1: impl Protocol#3901#structStore_1 for protocol.Protocol
   and 9 more 414d8f2aee66
-  and 20 imported 23300330c931
-signatures 6893e3417c44
+  and 19 imported 4efc2fd9c5ab
+signatures eb376430ddc3
 format same
-artifact v7 35977 edcf2a45aa3a
+artifact v7 35794 666475cc6375
 contract db62104287a4
 bindings refused 1d4974c25b6d refused
 > {"call":"answer","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Store"]}
@@ -3008,35 +3051,35 @@ bindings refused 1d4974c25b6d refused
 > {"call":"answer","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Store"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
 > {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Store"]}}
 > {"resume":{"list":[]}}
 < {"list":[]} []
 > {"call":"catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"4"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Store"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"flip","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 280 characters e78a2ceb5ca9
+< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 299 characters 990afdb59d3e
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
 > {"call":"flip","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 280 characters e78a2ceb5ca9
+< {"suspended":{"args":[{"string":"flip"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"enabled"},{"variant":{"family":"Json@std/json","fields":[{"string":"... 299 characters 990afdb59d3e
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"parse","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"\"))
 > {"call":"parse","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"ab"},{"variant":{"family":"Json@std/json","fields":[{"bool":false}],"tag":"Boolean"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"parse","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":""},{"variant":{"family":"Json@std/json","fields":[{"int":"1"}],"tag":"Integer"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected Effect<Store> for answer to Protocol@std/protocol.request, got ()","span":null}}
 > {"call":"parse","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request"}}
+< {"suspended":{"args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Protocol@std/protocol","op":"request","types":["Store"]}}
 > {"resume":{"ok":"unit"}}
 < {"failed":{"code":"host","kind":"host","message":"Expected Effect<Store> for answer to Protocol@std/protocol.request, got ()","span":null}}
 > {"call":"test_catalog","args":[]}
@@ -3050,11 +3093,11 @@ bindings refused 1d4974c25b6d refused
 > {"call":"test_reject_before_dispatch","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation write"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"missing field key"}],"name":"DecodeErr... 694 characters 12a648d378dd
 > {"call":"toggle_catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Toggle"]}}
 > {"resume":{"list":[]}}
 < {"list":[]} []
 > {"call":"toggle_catalog","args":[],"grant":["Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Toggle"]}}
 > {"cancel":true}
 < {"cancelled":true}
 === test/std/recursive.telos

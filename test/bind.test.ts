@@ -38,6 +38,7 @@ import * as SameFx from "./fixtures/bind/same-name/effect-ts/index.ts";
 import * as Same from "./fixtures/bind/same-name/typescript/index.ts";
 import * as ShapesFx from "./fixtures/bind/shapes/effect-ts/index.ts";
 import * as Shapes from "./fixtures/bind/shapes/typescript/index.ts";
+import * as TwoTypes from "./fixtures/bind/two-types/typescript/index.ts";
 import { TELOS } from "../scripts/telos-command.ts";
 import { catching } from "./support/catching.ts";
 
@@ -88,6 +89,11 @@ describe("committed bindings", () => {
       [`${CONTRACTS}inventory/main.telos`, "test/fixtures/bind/inventory"],
       [`${CONTRACTS}same-name/main.telos`, "test/fixtures/bind/same-name"],
       ["test/fixtures/bind/shapes/shapes.telos", "test/fixtures/bind/shapes"],
+      [
+        "test/fixtures/bind/two-types/two_types.telos",
+        "test/fixtures/bind/two-types",
+        ["typescript"],
+      ],
       ["examples/tui/downloads.telos", "examples/tui/bindings", ["typescript"], "--entry", "main"],
     ];
   /** Blood's, each in the namespace of its folder. */
@@ -149,6 +155,41 @@ describe("committed bindings", () => {
       }
     },
   );
+});
+
+// --- typescript: one effect at two types ------------------------------------------------
+
+describe("typescript: an effect that an entry needs at two types", () => {
+  const source = text("test/fixtures/bind/two-types/two_types.telos");
+  const api = TwoTypes.bind(graph("two_types", { two_types: source }));
+  /** What each kind of setting holds. */
+  const kept = (): Record<string, Map<string, bigint | string>> => ({
+    Int: new Map([["version", 4n]]),
+    String: new Map([["name", "old"]]),
+  });
+
+  it("is answered by one handler, which is told the type", async () => {
+    const all = kept();
+    const at = ({ types = [] }: OperationContext) => all[types.join()] ?? assert.fail(`${types}`);
+    const answer = await api.rename("new", {
+      Settings: {
+        read: (name, context) => at(context).get(name) ?? assert.fail(name),
+        write: (name, value, context) => void at(context).set(name, value),
+      },
+    });
+    assert.deepStrictEqual(answer, ["old", 4n]);
+    assert.deepStrictEqual(all, {
+      Int: new Map([["version", 5n]]),
+      String: new Map([["name", "new"]]),
+    });
+  });
+
+  it("doesn't take the answer of one type for the other", async () => {
+    await api.rename("new", { Settings: { read: () => "old", write: () => {} } }).then(
+      () => assert.fail("it took a String for an Int"),
+      (error) => assert.match(String(error), /Settings\.Read answer: expected an Int/),
+    );
+  });
 });
 
 // --- typescript: checkers -------------------------------------------------------------

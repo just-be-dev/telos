@@ -59,6 +59,13 @@ fn Gen.push_entries(g: Gen, mut out: str) fails { GenerateError } {
     out.push("/** A layer binding `program` (see `bind`). */\nexport const layer = (\n  $$program: $$t.Program,\n): $$Layer.Layer<$service, $$t.ContractMismatch | $$t.TelosHostError> =>\n  $$Layer.effect($service, bind($$program));\n\n")
 }
 
+/// The type arguments of `i` as a request has them, where a type parameter of the entry is `_`.
+fn instance_key(e: Entry, i: Instance) -> str {
+    let out = std.text.join([a.text() for a in i.args], ", ")
+    for p in e.type_params { out = out.replace(p, "_") }
+    out
+}
+
 /// `typescript`: a synchronous call, or a `Promise` of a run whose handlers are keyed by the effects' host names.
 fn Gen.plain_entry(g: Gen, mut members: str, mut impls: str, b: Bindable, mut scope: Scope) fails { GenerateError } {
     let e = b.entry
@@ -75,24 +82,33 @@ fn Gen.plain_entry(g: Gen, mut members: str, mut impls: str, b: Bindable, mut sc
     let dispatch: Vec<str> = []
     for key in e.requires_ {
         let host = g.effect_name(key)
-        let args_ts: Vec<str> = []
-        let args_codec: Vec<str> = []
         let generic = if g.c.effect(key) is .Some(d) { !d.type_params.is_empty() } else { false }
-        if generic {
-            let found = false
-            for i in e.instances { if i.effect == key && !found {
-                found = true
-                for a in i.args {
-                    let s = g.annotated(a, .None, []) catch { Why { text } => fail at_entry(e, "effect $key", text) }
-                    args_ts.push(s.ts.clone())
-                    args_codec.push(s.codec.clone())
-                }
-            } }
-            if !found { fail at_entry(e, "effect $key", "a generic effect required without its arguments") }
+        if !generic {
+            types.push("readonly $host: $host")
+            dispatch.push("${js(key)}: $host$$d($handlers.$host)")
+            continue
         }
-        types.push("readonly $host: $host${generics(args_ts)}")
-        args_codec.push("$handlers.$host")
-        dispatch.push("${js(key)}: $host$$d(${std.text.join(args_codec, ", ")})")
+        // One handler answers for every type that the entry uses the effect at.
+        let all_ts: Vec<str> = []
+        let each: Vec<(str, str)> = []
+        for i in e.instances {
+            if i.effect != key { continue }
+            let args_codec: Vec<str> = []
+            for k in 0..i.args.len() {
+                let s = g.annotated(i.args[k], .None, []) catch { Why { text } => fail at_entry(e, "effect $key", text) }
+                if k == all_ts.len() { all_ts.push(s.ts.clone()) } else if !all_ts[k].split(" | ").contains(s.ts) { all_ts[k] = "${all_ts[k]} | ${s.ts}" }
+                args_codec.push(s.codec.clone())
+            }
+            each.push((instance_key(e, i), std.text.join(args_codec, ", ")))
+        }
+        if each.is_empty() { fail at_entry(e, "effect $key", "a generic effect required without its arguments") }
+        types.push("readonly $host: $host${generics(all_ts)}")
+        if each.len() == 1 {
+            dispatch.push("${js(key)}: $host$$d(${each[0].1}, $handlers.$host)")
+            continue
+        }
+        let made = ["${js(x.0)}: $host$$d${generics(all_ts)}(${x.1}, $handlers.$host)" for x in each]
+        dispatch.push("${js(key)}: $$t.byInstance({ ${std.text.join(made, ", ")} })")
     }
     let sig = b.sig.clone()
     let names = b.names.clone()

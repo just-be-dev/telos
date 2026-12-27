@@ -313,3 +313,27 @@ test "a defect in the first expression is the run's outcome" {
         }
     }
 }
+
+/// A program that needs one effect at two types, which asks for the Int first.
+const STORES: str = "effect Store<T> =\n    | Get(key: String) -> T\nfn main() -> (String, Int) requires { Store<String>, Store<Int> } {\n    let n: Int = Store<Int>.Get(\"n\")\n    let s: String = Store<String>.Get(\"s\")\n    (s, n)\n}\n"
+
+test "an operation says at which types its effect is asked, also to the worker that recovers it" {
+    let p = durable(STORES)?
+    let bindings = bound(["Store"], .Observation)
+    provide { MemoryStore([]) } {
+        let r = begun(p, "r", bindings)?
+        assert pending_at(r, "n")?.types == ["Int"]
+        let _ = answered(mut r, "n", int(3))?
+        assert pending_at(r, "s")?.types == ["String"]
+        // What the journal holds and digests has no types, so an older one goes on too.
+        let .Request(q) = Record.decode(records()[1])? else { assert false; return }
+        assert q.input == input_digest("Store", "Get", [string("n")])?
+        let again = DurableRun.recover(p, bindings)?
+        assert pending_at(again, "s")?.types == ["String"]
+        assert answered(mut again, "s", string("x"))? == "done (\"x\", 3)"
+        // One that a host answered at the wrong type, when nobody checked that.
+        MemoryControl.truncate(3)
+        MemoryControl.overwrite(2, Record.Answered { op: OpId.parse("r/0/0")?, value: string("oops") }.encode()?)
+        assert recovered(p, bindings).contains("re-execution produced a request whose answer type refuses it (Expected Int for answer to Store.Get, got \"oops\")")
+    }
+}

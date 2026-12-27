@@ -160,7 +160,7 @@ pub struct Failure {
 
 /// An effect operation an execution is suspended on.
 @derive(Eq)
-pub struct Request { pub effect: str, pub op: str, pub args: Vec<Value> }
+pub struct Request { pub effect: str, pub types: Vec<str> = [], pub op: str, pub args: Vec<Value> }
 
 // --- outcomes ------------------------------------------------------------------------
 
@@ -608,8 +608,8 @@ impl FromJson for Failure {
 
 impl FromJson for Request {
     fn from_json_at(v: std.json.Value, path: str) -> Request fails { BadJson } {
-        only_keys(v, path, ["effect", "op", "args"])?
-        Request { effect: required(v, path, "effect")?, op: required(v, path, "op")?, args: required(v, path, "args")? }
+        only_keys(v, path, ["effect", "types", "op", "args"])?
+        Request { effect: required(v, path, "effect")?, types: optional<Vec<str>>(v, path, "types")? ?? [], op: required(v, path, "op")?, args: required(v, path, "args")? }
     }
 }
 
@@ -902,6 +902,7 @@ impl ToJson for Request {
     fn to_json(x: Request) -> std.json.Value {
         let f = Fields.new()
         f.put("effect", x.effect)
+        if !x.types.is_empty() { f.put("types", x.types) }
         f.put("op", x.op)
         f.put("args", x.args)
         f.finish()

@@ -28,7 +28,7 @@ answers them in the interpreter, for `tools/golden.py` and the tests, and `tools
 | `{"done": v, "display": "..."}`                                                          | the entry returned; an entry that fails returns an `err` value. `display` is optional: the value rendered as Telos text (`HostValue`'s `Display`) |
 | `{"failed": {"kind": "runtime", "code": "...", "message": "...", "span": [start, end]}}` | a defect. `span` holds byte offsets as in the artifact, `null` if there is none                                                                   |
 | `{"failed": {"kind": "host", "code": "host", "message": "...", "span": null}}`           | the host broke the contract: unknown entry, argument count or type, missing grant, reused token, answer that does not fit                         |
-| `{"suspended": {"effect": "E", "op": "Op", "args": [v...]}}`                             | waits for the host. After `cancel` it means that cleanup issued a request                                                                         |
+| `{"suspended": {"effect": "E", "op": "Op", "args": [v...]}}`                             | waits for the host. After `cancel` it means that cleanup issued a request. `types` are the type arguments of a generic effect, if it has any      |
 | `{"cancelled": true}`                                                                    | the execution ended by cancellation                                                                                                               |
 | `{"unsupported": "..."}`                                                                 | the engine doesn't do that                                                                                                                        |
 

@@ -117,9 +117,32 @@ fn lower_incoming(mut m: Machine, lw: Lowerer, effect: str, slot: u64, span: cor
     let s = sym(mut m, effect)
     let .Some(e) = find_effect(lw, s) else { return emit_const(mut m, UNIT, span) }
     let named: u64 = if slot == 0 { s } else { sym(mut m, "$effect#slot$slot") }
-    let copy = EffectDef { name: s, params: m.effects[e].params.clone(), ops: m.effects[e].ops.clone(), includes: m.effects[e].includes.clone(), host_only: true, prelude_wait: m.effects[e].prelude_wait }
-    m.effects.push(move copy)
-    emit2(mut m, N_INCOMING, span, m.effects.len() - 1, named)
+    let at_ = m.effects.find_index({ x => x.name == s && x.host_only && x.instance == slot }) ?? {
+        let copy = EffectDef { name: s, params: m.effects[e].params.clone(), ops: m.effects[e].ops.clone(), includes: m.effects[e].includes.clone(), host_only: true, instance: slot, prelude_wait: m.effects[e].prelude_wait }
+        m.effects.push(move copy)
+        m.effects.len() - 1
+    }
+    emit2(mut m, N_INCOMING, span, at_, named)
+}
+
+/// Capture what answers `name`, an effect or one of its slots. Where that is the host and the program has a function that
+/// needs several instances of the effect, the evidence says which of them it is.
+fn lower_evidence(mut m: Machine, lw: Lowerer, name: str, span: core.Span) -> u64 {
+    let at_ = name.find("#slot") ?? name.len()
+    let slot: Option<u64> = if at_ == name.len() { .Some(0) } else { (try std.num.parse_u64(name[at_ + 5..name.len()].clone())).ok() }
+    if slot is .Some(i) && lw.several.contains(name[0..at_]) { return lower_incoming(mut m, lw, name[0..at_].clone(), i, span) }
+    let s = sym(mut m, name)
+    emit1(mut m, N_EVIDENCE, span, s)
+}
+
+/// The effects that a function of `p` needs at several types.
+fn several_instances(p: ast.Program) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for d in p.decls { if d is .Fn(f) && f.reqs is .Some(r) {
+        let seen: Set<str> = Set.new()
+        for e in r.effects ?? [] { if !seen.insert(e.name.clone()) { let _ = out.insert(e.name.clone()) } }
+    } }
+    out
 }
 
 /// Lower `Effect<F>.Op(args)` or `Effect<F>.Op` (spec §5.9) to a call of the described
