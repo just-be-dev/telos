@@ -6,7 +6,15 @@ import { readFileSync } from "node:fs";
 import { afterAll } from "vitest";
 import { agentModules, MODEL, modelHost, type ModelReply, type ModelRequest } from "telos-js/agent";
 import { durable, DurableRun, MemoryStore } from "telos-js/journal";
-import { formatValue, memoryModules, ok, UNIT, type Program, type Value } from "telos-js/wasm";
+import {
+  formatValue,
+  memoryModules,
+  ok,
+  Tuple,
+  UNIT,
+  type Program,
+  type Value,
+} from "telos-js/wasm";
 import { loadTelosWasm } from "telos-js/wasm/node";
 
 const telos = await loadTelosWasm();
@@ -226,6 +234,33 @@ pub fn ask(question: String) {
   ])("tells the program when the model %s", async (_, generate, reason) => {
     const answer = await program.run("ask", ["Hello"], { ...modelHost(generate), Weather });
     assert.strictEqual(formatValue(answer), `Err(Unanswered(${JSON.stringify(reason)}))`);
+  });
+
+  it("tells the model the exact integer that a tool answers", async () => {
+    const orders = load(`
+import agent
+import std/protocol {Protocol}
+
+effect Orders = Last -> List<(Int, Float)>
+
+pub fn ask(question: String) {
+    agent.ask({ instructions: "You sell.", turns: 2 }, Protocol<Orders>.request, question)
+}
+`);
+    const { requests, ...model } = script([
+      { calls: [{ id: "1", tool: "Last", arguments: {} }] },
+      { text: "Done." },
+    ]);
+    const Last = () => [new Tuple([2n ** 53n + 1n, 1e20]), new Tuple([2n ** 53n - 1n, 0.5])];
+    await orders.run("ask", ["Which?"], { ...model, Orders: { Last } });
+    const told = requests[1]?.messages[2];
+    const answer = told?.role === "tool" && "answer" in told ? told.answer : assert.fail("none");
+    assert.strictEqual(
+      JSON.stringify(answer),
+      "[[9007199254740993,100000000000000000000],[9007199254740991,0.5]]",
+    );
+    // Other numbers stay numbers.
+    assert.deepNestedInclude({ answer }, { "answer[0][1]": 1e20, "answer[1][0]": 2 ** 53 - 1 });
   });
 
   it("goes on after losing its worker at any step, and calls no tool twice", async () => {

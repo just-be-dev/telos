@@ -8,9 +8,16 @@
 
 import { readFileSync } from "node:fs";
 import { TelosError } from "../../src/errors.ts";
-import { parseJson, printJson } from "../../src/remote.ts";
+import { parseJson } from "../../src/remote.ts";
 import { Tuple, Variant, err, errorValue, ok, type Value } from "../../src/values.ts";
 import { RecordValue, type HostFunctions } from "../../src/wasm/runtime.ts";
+
+declare global {
+  interface JSON {
+    /** Not in TypeScript's library yet. */
+    rawJSON(text: string): unknown;
+  }
+}
 
 /** What `import agent` finds. Spread it into `memoryModules`, or serve it from a loader of yours. */
 export const agentModules: Readonly<Record<string, string>> = Object.freeze({
@@ -36,7 +43,7 @@ export type ModelMessage =
       /** What `generate` gave as `raw`. Send this if it's there, unchanged. */
       readonly raw?: unknown;
     }
-  /** The answer to a call, or why it was refused. */
+  /** The answer to a call, or why it was refused. An integer past 2^53 is a `JSON.rawJSON`. */
   | { readonly role: "tool"; readonly id: string; readonly answer: unknown }
   | { readonly role: "tool"; readonly id: string; readonly refused: string }
   /** What changed since the first request: instructions to add, tools that are new or different, tools that are gone. */
@@ -144,7 +151,25 @@ const variant = (value: Value): Variant =>
   value instanceof Variant ? value : unexpected("a constructed value");
 const pair = (value: Value): readonly [string, Value] =>
   value instanceof Tuple ? [text(value.items[0]), value.items[1]] : unexpected("a pair");
-const json = (value: Value): unknown => JSON.parse(printJson(value));
+
+/** A `Json` of std/json as plain JSON. JavaScript would round a big Int, so that is one that `JSON.stringify` writes exactly. */
+const json = (value: Value): unknown => {
+  const { tag, fields } = variant(value);
+  const [inner] = fields;
+  if (tag === "Null") return null;
+  if (tag === "Integer") {
+    return Number.isSafeInteger(Number(inner)) ? Number(inner) : JSON.rawJSON(String(inner));
+  }
+  if (tag === "Array") return items(inner).map(json);
+  if (tag === "Object") {
+    return Object.fromEntries(
+      items(inner)
+        .map(pair)
+        .map(([name, part]) => [name, json(part)]),
+    );
+  }
+  return inner;
+};
 
 const readPrompt = (prompt: Value): ModelRequest => ({
   instructions: text(field(prompt, "instructions")),

@@ -52,7 +52,8 @@ await program.run("editor", ["What's in notes.txt?"], {
 ```
 
 `generate` gets plain JSON, with each tool's arguments and answer as a JSON Schema. It gives back a `text`, or `calls`,
-or both. If it throws, the program gets a `ModelFailed` with the message.
+or both. If it throws, the program gets a `ModelFailed` with the message. An integer past 2^53 in a tool's answer is a
+`JSON.rawJSON`, because JavaScript would round it. `JSON.stringify` writes its digits.
 
 The `telos` command looks for imports only below the file it runs, so it finds `import agent` when `agent.telos` is
 beside yours. [examples/agent](../../examples/agent/README.md) has four agents that run offline.
