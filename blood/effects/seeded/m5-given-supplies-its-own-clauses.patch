@@ -1,9 +1,9 @@
 Found as: unsound: A isn't in its row
 diff --git a/blood/check/expr.blood b/blood/check/expr.blood
-index 17eb15fc..9af48e96 100644
+index 5548592..a022680 100644
 --- a/blood/check/expr.blood
 +++ b/blood/check/expr.blood
-@@ -988,7 +988,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+@@ -1051,7 +1051,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
      match q {
          .Config(b) | .Handler(b) => {
              let h = b.view()
@@ -11,12 +11,12 @@ index 17eb15fc..9af48e96 100644
              c.install_fails(h, at)
              if !configured && !h.params.is_empty() {
                  c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${core.written_name(h.name)}(...)", at)
-@@ -1014,6 +1013,8 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
-     if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written, outer }) }
+@@ -1078,6 +1077,8 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
      let inner = c.store.req()
      c.set_req(inner)
+     let sites = c.sites.len()
 +    if q is .Config(h) { c.installs(h.view(), w.with_span, w.implementation.span) }
 +    if q is .Handler(h) { c.installs(h.view(), w.with_span, w.implementation.span) }
      let body = c.expr(w.body)
-     c.leave_install(outer, inner, effect, installed, deps, at)
-     if effect.is_some() { let _ = try c.site_env.withs.pop() }
+     // What the body asks for is asked by nobody when the implementation doesn't come to be.
+     if q is .Never { c.forget_requests(outer, sites) } else { c.leave_install(outer, inner, effect, written, installed, deps, at) }

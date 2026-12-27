@@ -1077,8 +1077,10 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
     if effect is .Some(e) { c.site_env.withs.push(WithFrame { anchor: w.with_span, effect: e.clone(), args: written.clone(), outer }) }
     let inner = c.store.req()
     c.set_req(inner)
+    let sites = c.sites.len()
     let body = c.expr(w.body)
-    c.leave_install(outer, inner, effect, written, installed, deps, at)
+    // What the body asks for is asked by nobody when the implementation doesn't come to be.
+    if q is .Never { c.forget_requests(outer, sites) } else { c.leave_install(outer, inner, effect, written, installed, deps, at) }
     if effect.is_some() { let _ = try c.site_env.withs.pop() }
     c.scope.leave()
     if input is .Some(i) {

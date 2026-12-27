@@ -71,7 +71,12 @@ fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, s
     c.scope.enter()
     for i in 0..types.len() { c.scope.define(provision_name(at, i), types[i].clone()) }
     let body = provision_body(w, entries, order, span)
+    // What the body asks for is asked by nobody when an entry doesn't come to be.
+    let outer = c.current_req()
+    let sites = c.sites.len()
+    if diverges { c.set_req(c.store.req()) }
     let result = c.expr(body)
+    if diverges { c.forget_requests(outer, sites) }
     c.scope.leave()
     if diverges { .Never } else { result }
 }

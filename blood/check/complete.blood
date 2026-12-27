@@ -192,6 +192,12 @@ fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option
     if handled is .Some(h) { if args is .Some(a) { if c.generic_effect(h) && except.len() == 2 { c.store.reqs.binds(inner, outer, [Inst { name: h.clone(), args: a.clone() }]) } } }
 }
 
+/// What was checked since `sites` never runs, so nobody has to answer what it asks for.
+fn Checker.forget_requests(mut c: Checker, outer: u64, sites: u64) {
+    c.set_req(outer)
+    c.sites.truncate(sites)
+}
+
 /// A `mut` binding: a fresh cell owned by the innermost frame.
 fn Checker.define_cell(mut c: Checker, name: str, ty: Ty) {
     c.cells += 1
