@@ -662,8 +662,7 @@ export interface OutlineDecl {
 export interface Signature {
   readonly name: string;
   readonly params: ReadonlyArray<string>;
-  /** Compatibility flag: the entry needs at least one host capability. */
-  readonly workflow: boolean;
+  /** The effects that the host answers. An entry that has none can be called; others are started or run. */
   readonly requirements: ReadonlyArray<string>;
 }
 
@@ -1098,7 +1097,6 @@ export class Program {
     return Object.freeze({
       name,
       params: Object.freeze(s.params),
-      workflow: s.requirements.length > 0,
       requirements: Object.freeze(s.requirements),
     });
   }

@@ -149,7 +149,6 @@ describe("the JS adapter", () => {
     assert.deepStrictEqual(program.signature("ticket_review"), {
       name: "ticket_review",
       params: ["text"],
-      workflow: true,
       requirements: ["Approval"],
     });
     const contract = program.contract(["ticket_review"]);
