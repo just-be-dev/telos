@@ -1,0 +1,20 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A callback that a declared type carries cannot get another instance than it needs",
+  "source": "callback-another-nearer.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1"],
+  "load": { "failure": { "kind": "runtime", "loc": null } },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": { "line": 17, "col": 16 },
+        "message": "This function needs Setting<Int>, but it can be called where another Setting is nearer, by code that can't tell them apart. Write what it needs in the type of the parameter or the field that takes it (spec §5.6.1)"
+      }
+    ]
+  },
+  "runs": []
+}

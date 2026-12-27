@@ -1,0 +1,38 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A callback gets its own instance past a nearer one for another type",
+  "source": "callback-own-instance.telos",
+  "tier": "normative",
+  "spec": ["§5.6.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "through a local function",
+      "mode": "call",
+      "entry": "local",
+      "args": [],
+      "expect": { "value": { "int": "6" } }
+    },
+    {
+      "name": "through a partial call",
+      "mode": "call",
+      "entry": "partial",
+      "args": [],
+      "expect": { "value": { "int": "4" } }
+    },
+    {
+      "name": "handed to a function that a function gets",
+      "mode": "call",
+      "entry": "handed",
+      "args": [],
+      "expect": { "value": { "int": "3" } }
+    },
+    {
+      "name": "kept in data whose type says what it needs",
+      "mode": "call",
+      "entry": "in_data",
+      "args": [],
+      "expect": { "value": { "int": "3" } }
+    }
+  ]
+}

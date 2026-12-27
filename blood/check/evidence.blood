@@ -92,6 +92,8 @@ struct Site {
 }
 
 struct CallbackArg {
+    /// The row of the function itself.
+    row: u64
     value: ValueNeeds
     arity: u64
     input: u64
@@ -101,6 +103,8 @@ struct CallbackArg {
 
 /// An argument that holds functions: their rows, and those of the parameter's functions.
 struct StoredArg {
+    /// Whether the argument is a function itself.
+    whole: bool
     slots: Vec<u64>
     inputs: Vec<u64>
     span: core.Span
@@ -108,12 +112,12 @@ struct StoredArg {
 
 /// What is decided at the end of the group, in the order it was checked.
 enum Pending {
-    Callbacks { values: Vec<CallbackArg>, stored: Vec<StoredArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv }
+    Callbacks { values: Vec<CallbackArg>, stored: Vec<StoredArg>, callee: u64, direct: Needs, row: u64, span: core.Span, env: SiteEnv }
     Site(Site)
     Operator(OperatorSite)
     /// A call of a closure: its requirements are resolved here like a named callee's.
     /// `routed`: evidence can be rebound around the call.
-    Invoke { needs: Needs, row: u64, span: core.Span, env: SiteEnv, routed: bool }
+    Invoke { needs: Needs, req: u64, row: u64, span: core.Span, env: SiteEnv, routed: bool }
     /// Adapt the producer to a declared layout, or infer the storage layout.
     Store { needs: Needs, slot: u64, arity: u64, span: core.Span }
     /// A `given` or an `actor` that installs an implementation with the requirements `deps`: what its clauses need of
@@ -316,7 +320,7 @@ fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<c
     c.store.reqs.resolves(here, req, generic, span)
     let env = c.site_env.clone()
     if within is .Some(w) { env.withs.push(w.clone()) }
-    c.sites.push(.Invoke { needs: needs.clone(), row: here, span, env, routed })
+    c.sites.push(.Invoke { needs: needs.clone(), req, row: here, span, env, routed })
 }
 
 // --- deciding ---------------------------------------------------------------------
@@ -368,6 +372,7 @@ fn SlotCount.take_next(mut s: SlotCount, name: str) -> u64 {
 }
 
 const WRAP_STORED: str = "Put a closure there that calls it, like fn(x) { f(x) } (spec §5.6.1)"
+const WRITE_NEEDS: str = "Write what it needs in the type of the parameter that takes it (spec §5.6.1)"
 
 /// Match after ordinary argument inference. The parameter and its argument may enumerate
 /// the same keys in different orders, or use only a subset.
@@ -434,12 +439,22 @@ fn Checker.decide_sites(mut c: Checker) {
         match pending[n] {
             .Operator(o) => { if !c.decide_operator(o, false) { undecided.push(o.clone()) } }
             .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i], true) } }
-            .Invoke { needs, row, span, env, routed } => c.decide_group(sites_of(c.value_instances(needs), row, span, env), routed)
-            .Callbacks { values, stored, callee, direct, row, span, env } => c.decide_callbacks(values, stored, callee, direct, row, span, env)
+            .Invoke { needs, req, row, span, env, routed } => {
+                let insts = c.value_instances(needs)
+                c.uses_known(req, insts)
+                c.decide_group(sites_of(insts, row, span, env), routed)
+            }
+            .Callbacks { values, stored, callee, direct, row, span, env } => {
+                let insts = c.value_instances(direct)
+                c.uses_known(callee, insts)
+                c.decide_callbacks(values, stored, callee, insts, row, span, env)
+            }
             .Store { needs, slot, arity, span } => {
                 let declared = c.store.reqs.layout(slot) ?? []
                 if declared.is_empty() {
                     let layout = c.value_instances(needs)
+                    // Bodies that were checked before can have used such functions, without knowing this.
+                    if !layout.is_empty() && c.store.reqs.root(slot) < c.group_rows { c.late.push(LateNeeds { row: slot, span }) }
                     c.store.reqs.set_layout(slot, layout)
                 } else { c.match_needs(needs, declared, span, arity) }
             }
@@ -460,6 +475,7 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
         let mapping: Vec<SlotPair> = []
         let slots = SlotCount { next: Map.new() }
         let needs = c.value_instances(v.value.needs)
+        c.uses_known(v.row, needs)
         for j in 0..needs.len() {
             let n = needs[j]
             if c.declared_instance(n, v.declared, v.value.span) is .Some(at) {
@@ -478,28 +494,47 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
         }
         if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
     }
-    c.decide_stored(stored, callee, direct, row, span, env, mut group)
+    c.decide_stored(stored, values, callee, direct, row, span, env, mut group)
     c.decide_group(group, true)
 }
 
 /// A function inside an argument can't be adapted, so it asks for its instances by the slots that it was made with. One
 /// call can answer each slot with one instance only.
-fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv, mut group: Vec<Site>) {
+fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, values: Vec<CallbackArg>, callee: u64, direct: Vec<Inst>, row: u64, span: core.Span, env: SiteEnv, mut group: Vec<Site>) {
     let taken: Map<str, Inst> = Map.new()
     let generic = c.generic_effects()
+    for a in stored { for q in a.slots { c.uses_known(q, c.store.reqs.layout(q) ?? []) } }
     let own = SlotCount { next: Map.new() }
     for n in direct { taken.insert(slot_name(n.name, own.take_next(n.name)), n.clone()) }
     for a in stored { for q in a.slots {
+        let fix = if a.whole { WRITE_NEEDS } else { WRAP_STORED }
         let slots = SlotCount { next: Map.new() }
         for n in c.store.reqs.layout(q) ?? [] {
             let j = slots.take_next(n.name)
+            let slot = slot_name(n.name, j)
+            // Something nearer than this call can answer a function that it was given itself, by the same slot.
             let crosses = false
-            for i in a.inputs { if c.store.reqs.shadowed(i, callee, n.name, generic) { crosses = true } }
+            let asks = false
+            for i in a.inputs {
+                if !a.whole && c.store.reqs.shadowed(i, callee, n.name, generic) { crosses = true }
+                if c.asks_outside(KeptFn { from: i, installer: false, deps: callee, span: a.span }, n, slot, generic) is .Some(o) {
+                    if o.forked { crosses = true }
+                    if o.called { asks = true }
+                } else { crosses = true }
+            }
             if crosses {
-                c.error(CANONICAL, "A function in this argument needs ${c.fmt_instance(n.name, n.args)}, but the call puts it under another handler or call of ${n.name}, or in a fork. $WRAP_STORED", a.span)
+                c.error(CANONICAL, "A function in this argument needs ${c.fmt_instance(n.name, n.args)}, but the call puts it under another handler or call of ${n.name}, or in a fork. $fix", a.span)
                 return
             }
-            let slot = slot_name(n.name, j)
+            if !asks { continue }
+            // The function that gets it asks for its own instances by these slots.
+            for v in values { if v.value.span == a.span {
+                let inside = SlotCount { next: Map.new() }
+                for m in c.value_instances(v.value.needs) { if slot_name(m.name, inside.take_next(m.name)) == slot && !c.store.same_first(m.args, n.args, c.keys_of(n.name, n.args.len())) {
+                    c.error(CANONICAL, "This function needs ${c.fmt_instance(m.name, m.args)}, and one that the call hands to it needs ${c.fmt_instance(n.name, n.args)}, which can't tell them apart. $fix", a.span)
+                    return
+                } }
+            } }
             if taken.lookup(slot) is .Some(t) {
                 if c.store.same_first(t.args, n.args, c.keys_of(n.name, n.args.len())) {
                     for g in 0..group.len() { if group[g].effect == n.name && c.store.same_first(group[g].args, n.args, c.keys_of(n.name, n.args.len())) {
@@ -510,7 +545,7 @@ fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, callee: u64, di
                     } }
                     continue
                 }
-                c.error(CANONICAL, "This call needs both ${c.fmt_instance(n.name, t.args)} and ${c.fmt_instance(n.name, n.args)}, and a function in this argument can't tell them apart. $WRAP_STORED", a.span)
+                c.error(CANONICAL, "This call needs both ${c.fmt_instance(n.name, t.args)} and ${c.fmt_instance(n.name, n.args)}, and a function in this argument can't tell them apart. $fix", a.span)
                 return
             }
             taken.insert(slot.clone(), n.clone())
@@ -518,6 +553,9 @@ fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, callee: u64, di
             group.push(Site { destination, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: a.inputs.clone(), callee, needed: .Some(a.span) })
         }
     } }
+    let answers: Vec<Inst> = []
+    for k in taken.keys() { if taken.lookup(k) is .Some(n) { answers.push(Inst { name: k.clone(), args: n.args.clone() }) } }
+    if !stored.is_empty() { c.store.reqs.call_known(callee, row, answers) }
 }
 
 /// What an implementation needs of generic effects is chosen where it is installed, as for a call there (§5.6.1).

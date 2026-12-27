@@ -185,3 +185,29 @@ test "a requires clause bounds what a callback needs, with its type arguments" {
     assert of_cells("fn also(f: fn() -> Int) -> Int requires {} { f() }\nfn main() { also(fn { Place<Int>.Get given Cell(1) }) }").ends_with("; verified")
     assert of_cells("fn again(n: Int, f: fn() -> Int) -> Int requires Place<Int> { match n { 0 => f()\n _ => again(n - 1, $reads) } }\nfn main() { again(2, fn { 1 }) given Cell(1) }").ends_with("; verified")
 }
+
+test "a callback gets its own instance through whatever passes it on" {
+    let reads = "fn { Place<Int>.Get }"
+    for (defs, call) in [("fn run(f: fn() -> Int) -> Int { f() }\nfn hand(g: fn(fn() -> Int) -> Int) { g($reads) }", "hand(run)")
+        ("", "{ let h = fn(k: fn() -> Int) { k() }\n h($reads) }"), ("fn plus(n: Int, f: fn() -> Int) { n + f() }", "{ let g = plus(_, $reads)\n g(1) }")
+        // Annotated, code that has another instance of its own knows which is which.
+        ("fn both(f: fn() -> Int requires Place<Int>) -> Int { String.length(Place<String>.Get) + f() }\nfn hand(g: fn(fn() -> Int) -> Int) { g($reads) }", "hand(both)")
+        ("type Box = | Box(f: fn() -> Int requires Place<Int>)\nfn open(b: Box) -> Int { match b { Box(f) => f() } }", "open(Box($reads))")
+        ("effect Runs = | Run(f: fn() -> Int requires Place<Int>) -> Int\nimpl Here for Runs { Run(f) => f() }", "(Runs.Run($reads) given Here)")] {
+        let got = of_cells("$defs\nfn main() -> Int requires {} { ($call given Cell(\"a\")) given Cell(1) }")
+        assert (if got.ends_with("; verified") || got == "verified" { "" } else { "$defs $call: $got" }) == ""
+    }
+    // Without, it could get the other one.
+    for (defs, call) in [("fn both(f: fn() -> Int) -> Int { String.length(Place<String>.Get) + f() }\nfn hand(g: fn(fn() -> Int) -> Int) { g($reads) }", "hand(both)")
+        ("fn both(f: fn() -> Int) -> Int { String.length(Place<String>.Get) + f() }", "{ let h = fn(k: fn() -> Int) { both(k) }\n h($reads) }")
+        ("fn both(n: Int, f: fn() -> Int) -> Int { n + String.length(Place<String>.Get) + f() }", "{ let g = both(_, $reads)\n g(1) }")
+        ("type Box = | Box(f: fn() -> Int)\nfn open(b: Box) -> Int { match b { Box(f) => f() } }", "open(Box($reads))")
+        ("effect Runs = | Run(f: fn() -> Int) -> Int\nimpl Here for Runs { Run(f) => f() }", "(Runs.Run($reads) given Here)")] {
+        let got = of_cells("$defs\nfn main() -> Int requires {} { ($call given Cell(\"a\")) given Cell(1) }")
+        assert (if got.contains("error[canonical]") && got.contains("needs Place<Int>") || got.contains("tell them apart") { "" } else { "$defs $call: $got" }) == ""
+    }
+    // It's the nearest one for the same type that answers.
+    let open = "type Box = | Box(f: fn() -> Int)\nfn open(b: Box) -> Int { match b { Box(f) => f() } }"
+    assert of_cells("$open\nfn main() -> Int requires {} { open(Box($reads)) given Cell(1) }").ends_with("verified")
+    assert of_cells("$open\nfn main() -> Int requires {} { ((open(Box($reads)) given Cell(1)) given Cell(\"a\")) given Cell(2) }").ends_with("verified")
+}

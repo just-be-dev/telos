@@ -204,8 +204,15 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     }
     // The functions that a parameter's own type says all about.
     let known: Set<u64> = Set.new()
+    let hands = holes == 0 && params.any({ p => c.store.taken_rows(p).any({ q => c.store.reqs.has_layout(q) }) })
     let keeps = holes == 0 && c.kept_candidates(given)
     if keeps { for p in params { for q in c.store.fn_rows(p) { if !(c.store.reqs.layout(q) ?? []).is_empty() { let _ = known.insert(q) } } } }
+    // So does a function whose own type says what the ones that it takes need: it asks for that itself.
+    for i in 0..params.len() { if given[i] is .Some(g) {
+        let theirs = c.store.taken_rows(g.ty)
+        let ours = c.store.taken_rows(params[i])
+        if theirs.len() == ours.len() { for k in 0..ours.len() { if c.store.reqs.has_layout(theirs[k]) { let _ = known.insert(ours[k]) } } }
+    } }
     let rest: Vec<Ty> = []
     let diverges = false
     if hint is .Some(h) { c.widen_arguments(given, params, ret, h) }
@@ -229,7 +236,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     }
     for m in member_args { c.row_call(m.name, m.site, m.at, m.row) }
     if c.member_function(callee) is .Some(n) { if req is .Some(q) { c.row_call(n, callee.span, at, q) } }
-    if keeps { c.keeps_functions(params, given, known, configures, ret, req, mut stored, at) }
+    if keeps || hands { c.keeps_functions(params, given, known, configures, ret, req, mut stored, at) }
     if holes > 0 {
         // A partial application runs nothing until it is called; its requirements stay in
         // its row and its generic keys go with the value.
@@ -239,11 +246,31 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             if c.generic_effect(a.name) { needs.push(a.clone()) }
             c.store.reqs.ask(row, a.name, at, .Some(a.clone()))
         }
+        let kept: Vec<KeptFn> = []
+        let own = c.store.req()
+        for i in 0..params.len() { if given[i] is .Some(g) { for q in c.store.function_rows(params[i]) {
+            if known.contains(q) || !c.store.reqs.has_layout(q) { continue }
+            if c.store.reqs.reaches(q, row) { kept.push(KeptFn { from: q, installer: false, deps: own, span: g.at }) } else { c.late.push(LateNeeds { row: q, span: g.at }) }
+        } } }
+        if !kept.is_empty() {
+            c.store.reqs.flow(row, own)
+            c.store.reqs.set_layout(own, [])
+            c.sites.push(.Store { needs: closure ?? .Fixed(needs), slot: own, arity: rest.len(), span: at })
+            c.sites.push(.Configure { kept, span: at })
+            c.value_needs = .Some(ValueNeeds { needs: .Stored(own), span: at })
+            return ty_fn(rest, ret, own)
+        }
         if closure is .Some(k) { c.value_needs = .Some(ValueNeeds { needs: k.clone(), span: at }) } else if !needs.is_empty() { c.value_needs = .Some(ValueNeeds { needs: .Fixed(needs), span: at }) }
         return ty_fn(rest, ret, row)
     }
     if closure is .Some(k) { if req is .Some(q) {
-        c.runs_callback(k, q, .Some(at), at, .None, true)
+        if stored.is_empty() { c.runs_callback(k, q, .Some(at), at, .None, true) } else {
+            let here = c.current_req()
+            let generic = c.generic_effects()
+            c.store.reqs.edge_at(q, here, generic, .Some(at))
+            c.store.reqs.resolves(here, q, generic, at)
+            c.sites.push(.Callbacks { values: [], stored, callee: q, direct: k, row: here, span: at, env: c.site_env.clone() })
+        }
         return if diverges { .Never } else { c.raise_if_error(ret, at, capture) }
     } }
     if req is .Some(q) { c.call_requires(named, q, c.keep_tracked(tracked ?? []), callbacks, stored, at) }
@@ -287,6 +314,20 @@ fn Store.add_fn_rows(s: Store, t: Ty, mut out: Vec<u64>) {
     }
 }
 
+/// The rows of the functions in `t` and, as what gets such a function hands them to it, of those that it takes.
+fn Store.function_rows(s: Store, t: Ty) -> Vec<u64> {
+    let out = s.fn_rows(t)
+    for q in s.taken_rows(t) { out.push(q) }
+    out
+}
+
+/// The rows of the functions that `t`, a function, takes.
+fn Store.taken_rows(s: Store, t: Ty) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if s.callable(t) is .Fn(ps, _, _) { for p in ps { s.add_fn_rows(p, mut out) } }
+    out
+}
+
 /// The requirement rows of the implementations that a value of type `t` holds or gives.
 fn Store.handler_rows(s: Store, t: Ty, mut out: Vec<u64>) {
     let p = s.prune(t)
@@ -305,17 +346,21 @@ fn Checker.keeps_functions(mut c: Checker, params: Vec<Ty>, given: Vec<Option<Ar
     let kept: Vec<KeptFn> = []
     for i in 0..params.len() { if given[i] is .Some(g) {
         let runs: Vec<u64> = []
-        for q in c.store.fn_rows(params[i]) {
+        for q in c.store.function_rows(params[i]) {
             if known.contains(q) || !c.store.reqs.has_layout(q) { continue }
+            let before = kept.len()
             for r in installers { if c.store.reqs.reaches(q, r) { kept.push(KeptFn { from: q, installer: true, deps: r, span: g.at }) } }
             // The very function that was given asks as before.
             for r in functions { if !c.store.reqs.shares_layout(q, r) && c.store.reqs.reaches(q, r) {
                 if !c.store.reqs.has_layout(r) { c.store.reqs.set_layout(r, []) }
                 kept.push(KeptFn { from: q, installer: false, deps: r, span: g.at })
             } }
-            if req is .Some(r) { if c.store.reqs.reaches(q, r) { runs.push(q) } else { c.unanswered.push(Unanswered { row: q, to: r, at: g.at, under: c.store.reqs.bounds_past(q) }) } }
+            if req is .Some(r) { if c.store.reqs.reaches(q, r) { runs.push(q) } else {
+                c.unanswered.push(Unanswered { row: q, to: r, at: g.at, under: c.store.reqs.bounds_past(q) })
+                if kept.len() == before { c.late.push(LateNeeds { row: q, span: g.at }) }
+            } }
         }
-        if !runs.is_empty() { stored.push(StoredArg { slots: runs.clone(), inputs: runs, span: g.at }) }
+        if !runs.is_empty() { stored.push(StoredArg { whole: c.store.callable(params[i]) is .Fn(_, _, _), slots: runs.clone(), inputs: runs, span: g.at }) }
     } }
     if !kept.is_empty() { c.sites.push(.Configure { kept, span: at }) }
 }
@@ -354,7 +399,7 @@ fn Checker.call_requires(mut c: Checker, named: Option<str>, req: u64, tracked: 
     let slots = SlotCount { next: Map.new() }
     c.store.reqs.binds(req, here, [Inst { name: slot_name(without_slot(i.name), slots.take_next(without_slot(i.name))), args: i.args.clone() } for i in tracked])
     c.store.reqs.resolves(here, req, except, at)
-    if direct { for i in tracked { c.require_at(i.name, i.args, at) } } else { c.sites.push(.Callbacks { values: callbacks.clone(), stored: stored.clone(), callee: req, direct: tracked.clone(), row: here, span: at, env: c.site_env.clone() }) }
+    if direct { for i in tracked { c.require_at(i.name, i.args, at) } } else { c.sites.push(.Callbacks { values: callbacks.clone(), stored: stored.clone(), callee: req, direct: .Fixed(tracked.clone()), row: here, span: at, env: c.site_env.clone() }) }
 }
 
 /// Whether parameter `i` of the called function is unannotated and never named.
@@ -376,7 +421,7 @@ fn Checker.callback_argument(mut c: Checker, got: Consumed, at: core.Span, input
     let fresh = c.store.req()
     let except = c.generic_effects()
     c.store.reqs.edge(q, fresh, except)
-    callbacks.push(CallbackArg { value: ValueNeeds { needs: v.needs.clone(), span: at }, arity: ps.len(), input, declared: declared.clone() })
+    callbacks.push(CallbackArg { row: q, value: ValueNeeds { needs: v.needs.clone(), span: at }, arity: ps.len(), input, declared: declared.clone() })
     .Fn(ps.clone(), ret.clone(), fresh)
 }
 
@@ -418,7 +463,7 @@ fn Checker.stored_argument(mut c: Checker, f: Ty, i: u64, ty: Ty, span: core.Spa
         c.store.reqs.edge(q, fresh, except)
         rows.insert(q, fresh)
     } }
-    stored.push(StoredArg { slots, inputs, span })
+    stored.push(StoredArg { whole: false, slots, inputs, span })
     let none: Map<u64, Ty> = Map.new()
     c.store.subst(ty, none, rows)
 }

@@ -1,0 +1,45 @@
+// A callback gets the instance of a generic effect that it asks for, whatever it goes through on the way to its call.
+effect Setting<T> = Get -> T
+
+impl Fixed<T>(value: T) for Setting<T> {
+    Get => value
+}
+
+type Held = Held(f: fn() -> Int requires Setting<Int>)
+
+fn run(f: fn() -> Int) -> Int {
+    f()
+}
+
+fn plus(n: Int, f: fn() -> Int) -> Int {
+    n + f()
+}
+
+// Hands a function to the one that it gets.
+fn hand(g: fn(fn() -> Int) -> Int) -> Int {
+    g(fn { Setting<Int>.Get })
+}
+
+fn held(h: Held) -> Int {
+    match h {
+        Held(f) => f()
+    }
+}
+
+fn local() -> Int {
+    let twice = fn(f: fn() -> Int) { f() + f() }
+    (twice(fn { Setting<Int>.Get }) given Fixed("near")) given Fixed(3)
+}
+
+fn partial() -> Int {
+    let later = plus(_, fn { Setting<Int>.Get })
+    (later(1) given Fixed("near")) given Fixed(3)
+}
+
+fn handed() -> Int {
+    (hand(run) given Fixed("near")) given Fixed(3)
+}
+
+fn in_data() -> Int {
+    (held(Held(fn { Setting<Int>.Get })) given Fixed("near")) given Fixed(3)
+}

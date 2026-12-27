@@ -1,0 +1,51 @@
+/// Functions that a declared type or an operation carries, like the `f` of `Box(f: fn() -> Int)`. What one needs of generic effects
+/// can become known after a body that calls it is checked. Such a body asks for nothing, so the function gets what is nearest
+/// by its slots. Here is where that is another instance than its own.
+namespace check
+
+/// What functions with the row `row` need became known at `span`.
+struct LateNeeds {
+    row: u64
+    span: core.Span
+}
+
+/// Note that the function with the row `q` needs `insts`, for its uses so far.
+fn Checker.uses_known(mut c: Checker, q: u64, insts: Vec<Inst>) {
+    let slots = SlotCount { next: Map.new() }
+    c.store.reqs.given_known(q, c.generic_effects(), [Inst { name: slot_name(i.name, slots.take_next(i.name)), args: i.args.clone() } for i in insts])
+}
+
+/// Report the functions that would get another instance than they need.
+fn Checker.check_late(mut c: Checker) {
+    for l in std.mem.replace(mut c.late, []) {
+        let slots = SlotCount { next: Map.new() }
+        for n in c.store.reqs.layout(l.row) ?? [] {
+            if c.gets_another(l.row, n, slot_name(n.name, slots.take_next(n.name))) {
+                c.error(CANONICAL, "This function needs ${c.fmt_instance(n.name, n.args)}, but it can be called where another ${n.name} is nearer, by code that can't tell them apart. Write what it needs in the type of the parameter or the field that takes it (spec §5.6.1)", l.span)
+                break
+            }
+        }
+    }
+}
+
+/// Whether a function with the row `from` can be called where `slot` has another instance than `need`, or another slot has it.
+fn Checker.gets_another(c: Checker, from: u64, need: Inst, slot: str) -> bool {
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [from]
+    while (try work.pop()).ok() is .Some(q) {
+        if !seen.insert(q) { continue }
+        for r in c.store.reqs.slots.at(q).copies { work.push(r) }
+        for e in c.store.reqs.slots.at(q).out {
+            let hidden = names_has(e.except, need.name)
+            let bound = if e.known is .Some(k) { k.clone() } else if hidden { e.binds.clone() ?? [Inst { name: slot.clone(), args: need.args.clone() }] } else { [] }
+            let answered = false
+            for b in bound { if before(b.name, SLOT) == need.name {
+                let same = c.same_instance(Inst { name: need.name.clone(), args: b.args.clone() }, need)
+                if (b.name == slot) != same { return true }
+                if same { answered = true }
+            } }
+            if !answered { work.push(e.to) }
+        }
+    }
+    false
+}
