@@ -179,11 +179,13 @@ fn Script.make_rows(mut s: Script, f: u64, kernel: Option<Kernel>, mut t: Table,
 }
 
 /// Whether these can be its arguments.
-fn Function.fits(f: Function, arguments: [Value], row: u64) fails { Failed } {
-    let kinds = f.arguments()
-    if kinds.len() != arguments.len() { fail Failed { function: f.name.clone(), row, why: "it takes ${kinds.len()} arguments, not ${arguments.len()}" } }
+fn Function.fits(f: Function, arguments: [Value], row: u64) fails { Failed } { fit(f.name, f.params, arguments, row)? }
+
+fn fit(name: str, params: Vec<Param>, arguments: [Value], row: u64) fails { Failed } {
+    let kinds = arguments_in(params)
+    if kinds.len() != arguments.len() { fail Failed { function: name.clone(), row, why: "it takes ${kinds.len()} arguments, not ${arguments.len()}" } }
     for i in 0..kinds.len() {
-        if !(kinds[i] == arguments[i].kind()) { fail Failed { function: f.name.clone(), row, why: "argument ${i + 1} is of another type" } }
-        if arguments[i] is .Float(x) && !x.is_finite() { fail Failed { function: f.name.clone(), row, why: "argument ${i + 1} isn't finite" } }
+        if !(kinds[i] == arguments[i].kind()) { fail Failed { function: name.clone(), row, why: "argument ${i + 1} is of another type" } }
+        if arguments[i] is .Float(x) && !x.is_finite() { fail Failed { function: name.clone(), row, why: "argument ${i + 1} isn't finite" } }
     }
 }

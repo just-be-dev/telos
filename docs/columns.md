@@ -78,6 +78,24 @@ If the function fails for any row there are no notes at all. `run` refuses a fun
 operation that has an answer can't wait until later, so a function that needs one doesn't run on rows. One row can ask for
 10,000 things at most.
 
+## Asking about one row
+
+A function that takes what these take and gives something else, like a text or a list, can't run on rows. The host can call it for one
+row, to show what it says. `Script.readers` has those functions, each with what it takes and the type that it gives:
+
+```telos
+pub fn about(h: Health) -> String {
+    "{h.hp} left"
+}
+```
+
+```blood
+let said = script.read(script.reader("about")?, things, row, [])?
+```
+
+The value is an `embed.HostValue`, here a `String`. A function that needs an effect isn't among them. `Script.others` has them too, since
+it's the list of what can't run on rows. If a call fails, you get the row and the place in the script, as below.
+
 ## The outcome is that of a call
 
 Running a function over columns gives exactly what calling it for each row gives. If a call would fail, `run` fails with that row and
@@ -87,6 +105,26 @@ may take a million steps, so a loop that never ends fails too. `Script.limit_mem
 
 `compute` does the same without replacing anything yet, for a host that wants a function to work on several tables or on none.
 `Table.keep` then replaces the values.
+
+## Another version of the script
+
+When the author saves a change, `Table.adopt` gives a table the columns that its shapes have in the new script. The rows stay:
+
+```blood
+for c in things.adopt(mut script, mut next) { tell(c.message()) }
+script = move next
+```
+
+| In the new script                | What happens to the table                                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| The field is the same            | It keeps its values.                                                                                                                   |
+| It's gone, or its type is        | Its column is put aside. It comes back with the values it had if the field does.                                                       |
+| It's new                         | Every row starts with what the script says: a function without parameters that gives a `Health` has its fields. Without one it's zero. |
+| It was an `Int` and is a `Float` | It keeps its numbers.                                                                                                                  |
+| Any other change of its type     | It starts over, like a new one. The old values are put aside.                                                                          |
+
+What `adopt` gives back says what changed, for the author. Columns that are put aside get the same rows as the others, as long as
+the host adds and drops rows with `push_from`, `append` and `drop_row`. Keep what `compute` gave before you call it.
 
 ## Speed
 
