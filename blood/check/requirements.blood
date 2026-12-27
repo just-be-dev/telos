@@ -30,6 +30,14 @@ pub struct Violation {
     pub name: str
     /// The bounded row, where `Reqs.path` starts.
     pub row: u64
+    /// When a function that somebody else gives brought it, what that needs.
+    carried: Option<CarriedInst> = .None
+}
+
+/// The instance of a generic effect, and the way to where it's needed (carried.blood).
+struct CarriedInst {
+    inst: Inst
+    steps: Vec<Step>
 }
 
 /// Whether two violations are one finding. Instances of a row share its bound.

@@ -57,17 +57,21 @@ struct Ways {
     of: Vec<Option<u64>>
 }
 
+/// The call or installation that made each edge, by the row that it's out of.
+fn Reqs.places(r: Reqs) -> Vec<Vec<Option<core.Span>>> {
+    let places: Vec<Vec<Option<core.Span>>> = []
+    for q in 0..r.slots.len() { places.push([.None for _ in 0..r.slots.at(q).out.len()]) }
+    for p in r.trail.placed { places[p.source][p.index] = .Some(p.at) }
+    // An instance is made after what it is an instance of.
+    for c in r.trail.copies { for k in 0..c.edges { if places[c.row][k].is_none() { places[c.row][k] = places[c.of][k] } } }
+    places
+}
+
 fn Reqs.ways(r: Reqs) -> Ways {
     let n = r.slots.len()
-    let places: Vec<Vec<Option<core.Span>>> = []
-    for q in 0..n { places.push([.None for _ in 0..r.slots.at(q).out.len()]) }
-    for p in r.trail.placed { places[p.source][p.index] = .Some(p.at) }
+    let places = r.places()
     let w = Ways { into: [[] for _ in 0..n], asked: [[] for _ in 0..n], resolved: [[] for _ in 0..n], of: [.None for _ in 0..n] }
-    // An instance is made after what it is an instance of.
-    for c in r.trail.copies {
-        w.of[c.row] = .Some(c.of)
-        for k in 0..c.edges { if places[c.row][k].is_none() { places[c.row][k] = places[c.of][k] } }
-    }
+    for c in r.trail.copies { w.of[c.row] = .Some(c.of) }
     for q in 0..n { for k in 0..r.slots.at(q).out.len() {
         let e = r.slots.at(q).out[k].clone()
         w.into[e.to].push(Incoming { source: q, except: e.except.clone(), fork: e.fork, at: places[q][k] })

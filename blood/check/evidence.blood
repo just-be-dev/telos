@@ -85,6 +85,10 @@ struct Site {
     /// The expression the runtime wraps: its anchor.
     span: core.Span
     env: SiteEnv
+    /// The rows by which it comes into the call that a function needs it for, and where that function needs it.
+    inputs: Vec<u64> = []
+    callee: u64 = 0
+    needed: Option<core.Span> = .None
 }
 
 struct CallbackArg {
@@ -300,6 +304,9 @@ fn Checker.value_instances(c: Checker, needs: Needs) -> Vec<Inst> {
     }
 }
 
+/// Where the function `v` needs the instance `j` of its own: in the closure's body, or where the function is given.
+fn Checker.needed_at(c: Checker, v: ValueNeeds, j: u64) -> core.Span { if v.needs is .Closure(k) { c.closures[k][j].at } else { v.span } }
+
 /// A call of a function value at `span`, whose row is `req`: what the value leaves unresolved is resolved here, at the end of the
 /// group; the rest of its row joins the caller's, from `from_`.
 fn Checker.runs_callback(mut c: Checker, needs: Needs, req: u64, from_: Option<core.Span>, span: core.Span, within: Option<WithFrame>, routed: bool) {
@@ -467,7 +474,7 @@ fn Checker.decide_callbacks(mut c: Checker, values: Vec<CallbackArg>, stored: Ve
             let slot = slots.take_next(n.name)
             let dest = "#callback${span.start}_${i}_${j}"
             mapping.push(SlotPair { incoming: dest.clone(), expected: slot_name(n.name, slot) })
-            group.push(Site { destination: .Some(dest), effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() })
+            group.push(Site { destination: .Some(dest), effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: [v.input], callee, needed: .Some(c.needed_at(v.value, j)) })
         }
         if mapping.any({ m => m.incoming != m.expected }) { c.canonical_wraps.push(CanonicalWrap { span: v.value.span, layers: [.Adapter { arity: v.arity, mapping }] }) }
     }
@@ -494,13 +501,21 @@ fn Checker.decide_stored(mut c: Checker, stored: Vec<StoredArg>, callee: u64, di
             }
             let slot = slot_name(n.name, j)
             if taken.lookup(slot) is .Some(t) {
-                if c.store.same_first(t.args, n.args, c.keys_of(n.name, n.args.len())) { continue }
+                if c.store.same_first(t.args, n.args, c.keys_of(n.name, n.args.len())) {
+                    for g in 0..group.len() { if group[g].effect == n.name && c.store.same_first(group[g].args, n.args, c.keys_of(n.name, n.args.len())) {
+                        for q in a.inputs { group[g].inputs.push(q) }
+                        group[g].callee = callee
+                        if group[g].needed.is_none() { group[g].needed = .Some(a.span) }
+                        break
+                    } }
+                    continue
+                }
                 c.error(CANONICAL, "This call needs both ${c.fmt_instance(n.name, t.args)} and ${c.fmt_instance(n.name, n.args)}, and a function in this argument can't tell them apart. $WRAP_STORED", a.span)
                 return
             }
             taken.insert(slot.clone(), n.clone())
             let destination: Option<str> = if j == 0 { .None } else { .Some(slot) }
-            group.push(Site { destination, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone() })
+            group.push(Site { destination, effect: n.name.clone(), args: n.args.clone(), row, span, env: env.clone(), inputs: a.inputs.clone(), callee, needed: .Some(a.span) })
         }
     } }
 }
@@ -555,6 +570,9 @@ fn Checker.decide_kept(mut c: Checker, kept: Vec<KeptFn>, span: core.Span) {
                 let _ = c.kept_refused.insert(k.deps)
                 return
             }
+            if outside.called || outside.forked { c.carried.push(Carried { inputs: [k.from], to: k.deps, inst: n.clone(), at: k.span, installer: k.installer }) }
+            // A clause that leaves it out is reported with the way to it (carried.blood).
+            if c.store.reqs.leaves_out(k.deps, n.name) && (outside.called || outside.forked) { continue }
             // Tasks that it's called in share the state of what answers there.
             if outside.forked { c.store.reqs.ask(k.deps, "$FORKED${n.name}", span, .Some(n.clone())) }
             if !outside.called && !outside.forked { skipped.push((slots.next.lookup(n.name) ?? 1, n.clone())); continue }
@@ -725,7 +743,9 @@ fn Checker.decide_group(mut c: Checker, written: Vec<Site>, routed: bool) {
             let typed: Vec<str> = []
             for i in c.store.reqs.layout(q) ?? [] { let _ = names_add(mut typed, i.name) }
             c.store.reqs.edge(q, site.row, typed)
+            for i in site.inputs { c.store.reqs.edge(q, i, typed) }
         }
+        if site.needed is .Some(at) { for l in leftover { if c.generic_effect(l.effect) { c.carried.push(Carried { inputs: site.inputs.clone(), to: site.callee, caller: .Some(site.row), inst: Inst { name: l.effect.clone(), args: l.args.clone() }, at }) } } }
         for l in leftover { c.store.reqs.ask(l.row ?? site.row, l.effect, span, .Some(Inst { name: l.effect.clone(), args: l.args.clone() })) }
     }
     if plan.failed { return }

@@ -1,0 +1,32 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A clause, a row variable or an inferred row takes what a callback needs",
+  "source": "callback-under-requires.telos",
+  "tier": "normative",
+  "spec": ["§5.4", "§5.6.1", "§5.8"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "listed, by a row variable and inferred",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            { "tuple": [{ "string": "count" }, { "int": "3" }] },
+            { "tuple": [{ "string": "count" }, { "int": "3" }] },
+            { "tuple": [{ "string": "count" }, { "int": "3" }] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a named function under the installations around the call",
+      "mode": "call",
+      "entry": "named",
+      "args": [],
+      "expect": { "value": { "tuple": [{ "string": "n" }, { "int": "4" }] } }
+    }
+  ]
+}
