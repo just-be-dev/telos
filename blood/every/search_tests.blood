@@ -1,0 +1,130 @@
+/// Functions for every type, passed as values. Each program has a twin where the function is declared with a type parameter, and
+/// used by its name. That part of the checker is much older than `fn<A>(..) -> ..`, so the two have to agree: on whether the body
+/// works for every type, and on what the program gives.
+namespace every
+
+/// What both twins can use. Nothing here asks for anything.
+const SHARED: str = "effect Two = Number -> Int | Word(times: Int) -> String
+type Box<T> = Box(T)
+fn seven() { 7 }
+fn same<T>(x: T) -> T { x }
+fn first<T>(x: T, y: T) -> T { x }
+fn next(n: Int) -> Int { n + 1 }
+fn wrap<T>(x: T) -> List<T> { [x] }
+"
+
+/// A generic function type: its parameters and result, and what a program does with a function `f` of that type.
+struct Shape {
+    params: Vec<(str, str)>
+    result: str
+    uses: Vec<str>
+}
+
+fn shapes() -> Vec<Shape> {
+    [
+        Shape { params: [("x", "A")], result: "A", uses: ["(f(1), f(\"a\"))", "f(f)(2)", "f((f(1), [f(true)]))"] }
+        Shape { params: [("x", "A"), ("y", "A")], result: "A", uses: ["(f(1, 2), f(\"a\", \"b\"))"] }
+        Shape { params: [("x", "A"), ("y", "Int")], result: "(A, Int)", uses: ["(f(1, 2), f(\"a\", 3))"] }
+        Shape { params: [("xs", "List<A>")], result: "List<A>", uses: ["(f([1, 2]), f([\"a\"]))", "(f([]), f([[1]]))"] }
+        Shape { params: [("xs", "List<A>")], result: "A?", uses: ["(f([1, 2]), f([\"a\"]))"] }
+        Shape { params: [("x", "A")], result: "List<A>", uses: ["(f(1), f(\"a\"))", "f(f(1))"] }
+        Shape { params: [("x", "A")], result: "Int", uses: ["f(1) + f(\"a\")"] }
+        Shape { params: [("g", "fn(A) -> A"), ("x", "A")], result: "A", uses: ["(f(next, 1), f(fn(s) { s }, \"a\"))"] }
+        Shape { params: [("b", "Box<A>")], result: "A", uses: ["(f(Box(1)), f(Box(\"a\")))"] }
+        Shape { params: [("r", "Effect<Two, A>")], result: "A", uses: ["(f(Effect<Two>.Number), f(Effect<Two>.Word(2)))"] }
+        Shape { params: [("n", "Int"), ("r", "Effect<Two, A>")], result: "(Int, A)", uses: ["(f(1, Effect<Two>.Number), f(2, Effect<Two>.Word(3)))"] }
+    ]
+}
+
+/// Bodies that are right for some of the shapes, and wrong for most.
+const PLAIN: Vec<str> = [
+    "x", "y", "[x]", "[x, x]", "[x, y]", "wrap(x)", "same(x)", "first(x, y)", "(x, y)", "(x, seven())", "(y, y)", "x + 1", "1", "7 + y", "[]", "[1]", "None", "Some(x)", "xs", "[..xs, ..xs]", "[[]]", "wrap(xs)", "g(x)", "g(g(x))", "g(1)", "same(g)(x)"
+    "seven()", "b", "r", "{ let z = x\n z }", "{ mut z = x\n z = same(z)\n z }", "{ let k = fn { x }\n k() }", "{ let k = fn(q) { q }\n k(x) }", "same(fn(q) { q })(x)", "x |> same", "[x] |> List.map(same)", "{ mut z = []\n z = [..z, x]\n z }"
+    "match xs { [] => None\n [q, .._] => Some(q) }", "match xs { [] => []\n [q, ..rest] => [..rest, q] }", "match xs { [q, .._] => q\n _ => 1 }", "match b { Box(q) => q }", "match b { Box(q) => same(q) }", "match b { Box(1) => 1\n Box(q) => q }"
+]
+
+/// Arms for `Number` and `Word(n)`, whose answers differ.
+const NUMBERS: Vec<str> = ["1", "seven()", "same(2)", "\"no\"", "{ mut z = 3\n z = z + 1\n z }", "r", "None"]
+const WORDS: Vec<str> = ["\"w\"", "\"{n}\"", "same(\"q\")", "n", "{ let z = \"a\"\n \"{z}{z}\" }", "[]"]
+
+fn bodies() -> Vec<str> {
+    let out = [b.clone() for b in PLAIN]
+    for a in NUMBERS { for b in WORDS {
+        out.push("match r { Two.Number => $a\n Two.Word(n) => $b }")
+        out.push("match r { Two.Number => (0, $a)\n Two.Word(n) => (n, $b) }")
+    } }
+    // One answer for both, a missing one, and one that says nothing of the request.
+    for b in ["match r { Two.Number => 1\n _ => 1 }", "match r { Two.Number => 1 }", "match r { _ => 1 }", "match (n, r) { (1, Two.Number) => (2, 5)\n (_, Two.Number) => (3, 6)\n (m, Two.Word(k)) => (m + k, \"k\") }"] { out.push(b.clone()) }
+    out
+}
+
+/// How the function gets to where it's used.
+const WAYS: u64 = 9
+
+fn passed(way: u64, shape: Shape, body: str, used: str) -> str {
+    let names = std.text.join([p.0.clone() for p in shape.params], ", ")
+    let types = std.text.join([p.1.clone() for p in shape.params], ", ")
+    let typed = std.text.join(["${p.0}: ${p.1}" for p in shape.params], ", ")
+    let every = "fn<A>($types) -> ${shape.result}"
+    let closure = "fn($names) { $body }"
+    let named = "fn own<A>($typed) -> ${shape.result} { $body }\n"
+    let user = "fn user(f: $every) { $used }\n"
+    match way {
+        0 => "${user}fn main() { user($closure) }\n"
+        1 => "$named${user}fn main() { user(own) }\n"
+        2 => "fn main() {\n let f: $every = $closure\n $used\n}\n"
+        3 => "type Held = Held(f: $every)\nfn user(h: Held) { match h { Held(f) => $used } }\nfn main() { user(Held($closure)) }\n"
+        4 => "$named${user}fn made() -> $every { own }\nfn main() {\n let g = made()\n user(g)\n}\n"
+        5 => "type Every = $every\nfn user(h: { f: Every, n: Int }) {\n let f = h.f\n $used\n}\nfn main() { user({ f: $closure, n: 1 }) }\n"
+        6 => "${user}fn over(f: $every) { user(f) }\nfn main() { over($closure) }\n"
+        7 => "fn user(all: List<$every>) { match all { [f, .._] => [$used]\n [] => [] } }\nfn main() { user([$closure]) }\n"
+        _ => "fn user(f: ($every)?) { match f { Some(f) => [$used]\n None => [] } }\nfn main() { user(Some($closure)) }\n"
+    }
+}
+
+fn declared(way: u64, shape: Shape, body: str, used: str) -> str {
+    let typed = std.text.join(["${p.0}: ${p.1}" for p in shape.params], ", ")
+    let out = if way >= 7 { "[$used]" } else { used.clone() }
+    "fn f<A>($typed) -> ${shape.result} { $body }\nfn main() { $out }\n"
+}
+
+/// What the program gives, or `.None` when it's refused.
+fn answer(text: str) -> Option<str> {
+    let source = core.Source.new("t", "$SHARED$text") catch { _ => return .None }
+    let .Ok(l) = (try check.load(source)) else { return .None }
+    let .Ok(p) = (try embed.Program.from_checked(check.compile(l.program, l.report))) else { return .Some("it doesn't load") }
+    let .Ok(x) = (try p.start("main", [], [], embed.Limits {})) else { return .Some("it can't start") }
+    match (try x.step(std.u64.MAX)) {
+        .Ok(.Done(v)) => .Some(v.display())
+        .Ok(_) => .Some("it asks the host")
+        .Err(e) => .Some(e.message())
+    }
+}
+
+/// Runs a share of the programs both ways. Returns how many there were, how many of them were accepted, and the first that differs.
+fn compared(share: u64, of: u64) -> (u64, u64, str) {
+    let tried: u64 = 0
+    let accepted: u64 = 0
+    let at: u64 = 0
+    for shape in shapes() { for body in bodies() { for used in shape.uses {
+        at += 1
+        if at % of != share { continue }
+        let want: Option<str> = .None
+        for way in 0..WAYS {
+            // Only the lists around the result differ between the ways.
+            if way == 0 || way == 7 { want = answer(declared(way, shape, body, used)) }
+            let text = passed(way, shape, body, used)
+            let got = answer(text)
+            tried += 1
+            if got.is_some() { accepted += 1 }
+            if got != want { return (tried, accepted, "${got ?? "refused"}, not ${want ?? "refused"}, for\n$text") }
+        }
+    } } }
+    (tried, accepted, "")
+}
+
+test "a function for every type is what a declared one is" (seed: u64) {
+    let (tried, accepted, wrong) = compared(seed % 8, 8)
+    assert wrong == ""
+    assert tried > 2000 && accepted > 50
+}

@@ -35,6 +35,11 @@ pub enum TypeKind {
         ret: Option<Box<Type>>
         reqs: Option<Requires>
     }
+    /// `fn<A>(A) -> A`: a function type for every `A`. `of` is a `Fn`.
+    Generic {
+        params: Vec<Ident>
+        of: Box<Type>
+    }
     Spread(Ident)
     Full {
         payload: Box<Type>

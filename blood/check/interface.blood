@@ -31,7 +31,8 @@ pub enum TypeTerm {
     Union(str, Vec<TypeTerm>)
     Var(str)
     /// A function value and the effects a call requires, sorted.
-    Fn { params: Vec<TypeTerm>, result: Box<TypeTerm>, requires_: Vec<str> }
+    /// `type_params` are those of a generic function type (spec §5.10).
+    Fn { type_params: Vec<str>, params: Vec<TypeTerm>, result: Box<TypeTerm>, requires_: Vec<str> }
     /// An effect used as a value, or a live installation of it.
     Capability(str)
     /// A type that only exists inside Telos: `handler`, `configuration`, `state`, `request` or
@@ -47,6 +48,9 @@ pub struct TermField {
     pub ty: TypeTerm
 }
 
+/// Type parameters as they are written: `<A, B>`, or nothing.
+pub fn angled(names: Vec<str>) -> str { if names.is_empty() { "" } else { "<${std.text.join(names, ", ")}>" } }
+
 /// Add the variables `t` mentions to `out`, in order of first appearance.
 pub fn TypeTerm.variables(t: TypeTerm, mut out: Vec<str>) {
     match t {
@@ -57,9 +61,11 @@ pub fn TypeTerm.variables(t: TypeTerm, mut out: Vec<str>) {
             for f in fields { f.ty.variables(mut out) }
             if rest is .Some(r) { r.view().variables(mut out) }
         }
-        .Fn { params, result, .. } => {
-            for p in params { p.variables(mut out) }
-            result.view().variables(mut out)
+        .Fn { type_params, params, result, .. } => {
+            let inside: Vec<str> = []
+            for p in params { p.variables(mut inside) }
+            result.view().variables(mut inside)
+            for v in inside { if !type_params.contains(v) && !out.contains(v) { out.push(v.clone()) } }
         }
         _ => {}
     }
@@ -184,6 +190,11 @@ fn write_type(t: ast.Type, mut out: str) {
                 out.push(r.name)
             }
             out.push(if fields.is_empty() && rest.is_none() { "}" } else { " }" })
+        }
+        .Generic { params, of } => {
+            let inner: str = ""
+            write_type(of.view(), mut inner)
+            out.push("fn<${std.text.join([q.name.clone() for q in params], ", ")}>${inner[2..]}")
         }
         .Fn { params, ret, reqs } => {
             out.push("fn(")

@@ -374,6 +374,15 @@ fn Printer.ty(mut d: Printer, ty: ast.Type) {
             d.reqs(reqs)
             d.w(")")
         }
+        .Generic { params, of } => {
+            d.w("(generic")
+            for q in params {
+                d.w(" ")
+                d.w(q.name)
+            }
+            d.ty(of.view())
+            d.w(")")
+        }
         .Full { payload, rows } => {
             d.w("(full")
             d.ty(payload.view())

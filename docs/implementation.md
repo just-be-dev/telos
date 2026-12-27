@@ -48,7 +48,7 @@ Features specified after `41710c4` are entries marked `added` in the index:
 | `float-functions`  | Functions of `Float` (§2.3.13, proposed): `Float.from`, `Float.floor`, `Float.sqrt`.                                                                                                             | **checked** | Rounding to even, integers past 2^53 both ways, too large an `Int`, negative zero, a negative root, function values, static rejections. The rest of `std/float` is Telos, and `test/std/float.telos` has its answers to the last bit.                                                                                                                                                                 |
 
 Also marked `added`, and **checked**: `modules`, `iteration-evidence`, `effect-declarations`,
-`trailing-closures`, `type-alternatives` and `sized-integers`.
+`trailing-closures`, `type-alternatives`, `sized-integers` and `generic-function-types`.
 
 ## Provisional decisions
 

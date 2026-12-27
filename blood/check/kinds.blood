@@ -70,6 +70,8 @@ fn KindScan.type_(mut s: KindScan, t: ast.Type, position: str) {
             if ret is .Some(r) { s.type_(r.view(), "") }
             s.reqs(reqs)
         }
+        // Its own parameters are values, and have names that nothing around it has.
+        .Generic { of, .. } => s.type_(of.view(), "")
         .Full { payload, rows } => {
             s.type_(payload.view(), "")
             for r in rows { s.row(r) }

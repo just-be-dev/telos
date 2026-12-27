@@ -1,0 +1,28 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A type parameter does not leave its function through a cell",
+  "source": "generic-function-escapes.telos",
+  "tier": "normative",
+  "spec": ["§5.10"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "severity": "error",
+        "loc": {
+          "line": 7,
+          "col": 10
+        },
+        "message": "This function is for one A, and fn<A>(A) -> A has to work for every A"
+      }
+    ]
+  },
+  "runs": []
+}

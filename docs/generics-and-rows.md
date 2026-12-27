@@ -144,6 +144,25 @@ fn twice(f: fn(Int) -> Int requires Logger) -> Int requires Logger {
 - Callbacks are checked against it at the call site (arity, arguments, result,
   row inclusion).
 
+### Generic function types (§5.10)
+
+```telos
+fn both(f: fn<A>(A) -> A) {
+    (f(1), f("x"))
+}
+
+fn main() {
+    both(fn(x) { x })
+}
+```
+
+- `fn<A>(A) -> A` is a function for every `A`, and `both` uses it at two types.
+- You write these types, they're never inferred: without the annotation, `f` has one type.
+- A function's name, a closure or a value that has such a type already fits. What another call returns doesn't, so
+  `both(make())` is rejected unless `make` says that it returns one.
+- What it requires can't depend on `A`: `fn<A>(A) -> String requires Show<A>` is rejected.
+- `x |> f` decides the type of `x` first, so pass a generic function in the parentheses.
+
 ### Requirement rows and spreads (§5.8)
 
 ```telos

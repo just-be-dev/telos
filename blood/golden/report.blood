@@ -38,7 +38,7 @@ fn term(t: check.TypeTerm) -> str {
         }
         .Union(name, args) => "Union($name; ${terms(args)})"
         .Var(v) => "Var($v)"
-        .Fn { params, result, requires_ } => "Fn(${terms(params)}; ${term(result.view())}; ${list(requires_)})"
+        .Fn { type_params, params, result, requires_ } => "Fn${check.angled(type_params)}(${terms(params)}; ${term(result.view())}; ${list(requires_)})"
         .Capability(e) => "Capability($e)"
         .Internal { kind, text } => "Internal($kind; $text)"
         .Unknown => "Unknown"

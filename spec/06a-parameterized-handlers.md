@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [5. Effect declarations and requirements (5.6–5.9)](05b-generic-effects-and-rows.md) · Next: [6. Parameterized handlers (6.2–6.5)](06b-handler-lifetimes-and-machines.md)
+[Index](README.md) · Previous: [5. Effect declarations and requirements (5.6–5.10)](05b-generic-effects-and-rows.md) · Next: [6. Parameterized handlers (6.2–6.5)](06b-handler-lifetimes-and-machines.md)
 <!-- spec-nav:end -->
 
 ## 6. Parameterized handlers
@@ -192,7 +192,7 @@ fn invalid_reader() {
 
 The first definition preserves the input dependency. Reject the second because its result would outlive `store`. Apply the same check to error payloads, nested values, retained callbacks and writes into longer-lived cells.
 
-The language requires static escape checking. General higher-rank inference and transferring resource scopes are deferred.
+The language requires static escape checking. Inferring generic function types (§5.10) and transferring resource scopes are deferred.
 
 #### 6.1.5 Implementation expressions
 
@@ -328,5 +328,5 @@ The ordinary contract accepts arbitrary compatible expression answers and preser
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [5. Effect declarations and requirements (5.6–5.9)](05b-generic-effects-and-rows.md) · Next: [6. Parameterized handlers (6.2–6.5)](06b-handler-lifetimes-and-machines.md)
+[Index](README.md) · Previous: [5. Effect declarations and requirements (5.6–5.10)](05b-generic-effects-and-rows.md) · Next: [6. Parameterized handlers (6.2–6.5)](06b-handler-lifetimes-and-machines.md)
 <!-- spec-nav:end -->

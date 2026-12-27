@@ -144,7 +144,7 @@ pub enum Type {
     Named { key: str, args: Vec<Type> }
     Var(str)
     // No host value:
-    Fn { params: Vec<Type>, result: Box<Type>, requires_: Vec<str> }
+    Fn { type_params: Vec<str>, params: Vec<Type>, result: Box<Type>, requires_: Vec<str> }
     Capability(str)
     View(str)
     /// A handler, configuration, machine state, request description or row, as the checker prints it.
@@ -339,7 +339,7 @@ fn read_type(j: contract.Json) -> Type fails { BadContract } {
         }
         "named" => .Named { key: string(j, "ref")?, args: read_types(j, "args")? }
         "var" => .Var(string(j, "name")?)
-        "function" => .Fn { params: read_types(j, "params")?, result: boxed(j, "result")?, requires_: strings(j, "requires")? }
+        "function" => .Fn { type_params: strings_or_none(j, "type_params")?, params: read_types(j, "params")?, result: boxed(j, "result")?, requires_: strings(j, "requires")? }
         "capability" => .Capability(string(j, "effect")?)
         "view" => .View(string(j, "name")?)
         "internal" => .Internal(string(j, "text")?)
@@ -384,7 +384,7 @@ fn Contract.resolve_type(c: Contract, t: Type, at: str) fails { BadContract } {
             c.resolve(.Type, key, at)?
             for a in args { c.resolve_type(a, at)? }
         }
-        .Fn { params, result, requires_ } => {
+        .Fn { params, result, requires_, .. } => {
             for p in params { c.resolve_type(p, at)? }
             c.resolve_type(result.view(), at)?
             for r in requires_ { c.resolve(.Effect, r, at)? }
@@ -495,8 +495,8 @@ fn Type.push_to(t: Type, mut out: str) {
             }
         }
         .Fixed(name) | .Var(name) | .View(name) | .Capability(name) | .Internal(name) => out.push(name)
-        .Fn { params, result, requires_ } => {
-            out.push("fn(")
+        .Fn { type_params, params, result, requires_ } => {
+            out.push("fn${check.angled(type_params)}(")
             push_types(mut out, params)
             out.push(") -> ")
             result.view().push_to(mut out)

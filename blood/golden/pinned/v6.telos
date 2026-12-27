@@ -1,8 +1,8 @@
-// The program behind v5.telosc, the pinned artifact of format version 5
+// The program behind v6.telosc, the pinned artifact of format version 6
 // (pinned_tests.blood). It touches each part of the format: errors, unions,
 // records, effects, a machine, handlers, patterns, ranges, lists, an inferred
-// completion, a capturing block, fixed-width integers, and list spreads and
-// patterns.
+// completion, a capturing block, fixed-width integers, list spreads and patterns,
+// and a generic function type.
 
 error NotFound(key: String)
 
@@ -72,6 +72,14 @@ fn level(byte: UInt8) -> UInt8 {
         0..127 => byte + 1
         128..255 => byte - 128
     }
+}
+
+fn paired(f: fn<A>(A) -> A) -> (Int, String) {
+    (f(1), f("x"))
+}
+
+fn pair() -> (Int, String) {
+    paired(fn(x) { x })
 }
 
 fn turned(xs: List<Int>) -> List<Int> {

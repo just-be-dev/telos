@@ -160,3 +160,25 @@ fn Checker.report_violation(mut c: Checker, v: Violation, all: Exceeded) {
 
 /// The other way to meet a requirement. Nothing but its type answers an `Equal`.
 fn or_handle(effect: str, named: str, inside: str) -> str { if effect == EQUAL { "" } else { ", or handle $named inside $inside" } }
+
+// --- answers of requests -------------------------------------------------------------
+
+/// A function that answers requests to an effect can only be for one type of answer without a type parameter for it. Say so
+/// at the first error in the match.
+fn Checker.ask_for_answer_types(c: Checker, mut found: Vec<core.Diagnostic>) {
+    for m in c.one_answers {
+        let first: Option<u64> = .None
+        for i in 0..found.len() {
+            let d = found[i]
+            if !d.message.contains("disagrees with the earlier arms") && !d.message.contains("can never match") { continue }
+            let .Some(at) = d.span else { continue }
+            if at.start < m.at.start || at.end > m.at.end { continue }
+            if first is .Some(j) { if (found[j].span ?? at).start <= at.start { continue } }
+            first = .Some(i)
+        }
+        let .Some(i) = first else { continue }
+        let a = found[i].advice()
+        a.help.push(core.Help { message: "each operation of ${m.effect} has an answer type of its own: give the function a type parameter `A`, and the request the type `Effect<${m.effect}, A>`" })
+        found[i].advise(move a)
+    }
+}

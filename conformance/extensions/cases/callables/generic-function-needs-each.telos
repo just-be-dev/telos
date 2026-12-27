@@ -1,0 +1,13 @@
+effect Show<T> = Text(x: T) -> String
+
+fn both(f: fn<A>(A) -> String) {
+    (f(1), f("x"))
+}
+
+fn text<T>(x: T) -> String requires Show<T> {
+    Show.Text(x)
+}
+
+fn main() {
+    both(text)
+}

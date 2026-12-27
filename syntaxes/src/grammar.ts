@@ -272,11 +272,14 @@ export const grammar = {
 
     lambda: {
       comment:
-        "fn(a, b) { ... } and the function type fn(Int) -> Int; fn { ... } is a plain keyword.",
+        "fn(a, b) { ... } and the function types fn(Int) -> Int and fn<A>(A) -> A; fn { ... } is a plain keyword.",
       patterns: [
         {
-          begin: R`\b(fn)\s*(?=\()`,
-          beginCaptures: { 1: { name: "storage.type.function.telos" } },
+          begin: R`\b(fn)(<[^<>()]*>)?\s*(?=\()`,
+          beginCaptures: {
+            1: { name: "storage.type.function.telos" },
+            2: { patterns: [{ include: "#type-arguments" }] },
+          },
           end: R`(?<=\))|${TOP}`,
           patterns: [{ include: "#parameters" }],
         },

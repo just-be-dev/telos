@@ -103,6 +103,11 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             if is_lambda(x) && !any_label(ps) { c.share_types(args, given, ps) }
         }
         c.context = want.clone()
+        // The settings of an implementation are decided together, below, except for those that have to stay generic.
+        if f is .Handler(h) && h.view().params.len() == args.len() { if c.store.prune(h.view().params[i]) is .Generic(_, _) {
+            c.share_types(args, given, h.view().params.clone())
+            c.context = .Some(h.view().params[i].clone())
+        } }
         if f is .Fn(_, ret, _) { if want is .Some(p) { if c.argument_context(p, ret.view(), hint) is .Some(t) { c.context = .Some(t.clone()) } } }
         if captures_error {
             given.push(.Some(ArgTy { ty: c.expr_in(x, true), at: x.anchor() }))
@@ -133,7 +138,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
                 // changing the producer's layout.
                 if got.needs is .Some(v) {
                     t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.anchor() })
-                    if t is .Fn(_, _, q) { c.store.reqs.set_layout(q, insts.clone()) }
+                    if c.store.callable(t) is .Fn(_, _, q) { c.store.reqs.set_layout(q, insts.clone()) }
                 }
             }
             given.push(.Some(ArgTy { ty: t, at: x.anchor() }))
@@ -362,6 +367,10 @@ fn Checker.unused_param(c: Checker, named: Option<str>, i: u64) -> bool {
 /// discharging one key never erases a sibling of that effect.
 fn Checker.callback_argument(mut c: Checker, got: Consumed, at: core.Span, input: u64, declared: Vec<Inst>, mut callbacks: Vec<CallbackArg>) -> Ty {
     let .Some(v) = got.needs else { return got.ty.clone() }
+    if c.store.prune(got.ty) is .Generic(ns, of) {
+        let one = c.callback_argument(Consumed { ty: of.view().to_owned(), needs: got.needs.clone() }, at, input, declared, mut callbacks)
+        return .Generic(ns.clone(), Box.new(one))
+    }
     let t = c.store.prune(got.ty)
     let .Fn(ps, ret, q) = t else { return c.store_value(got.ty, v) }
     let fresh = c.store.req()
@@ -376,7 +385,7 @@ fn Checker.callback_argument(mut c: Checker, got: Consumed, at: core.Span, input
 fn Checker.forwarded_row(c: Checker, f: Ty, i: u64) -> Option<u64> {
     let .Fn(ps, ret, row) = f else { return .None }
     if i >= ps.len() { return .None }
-    let .Fn(_, _, q) = c.store.prune(ps[i]) else { return .None }
+    let .Fn(_, _, q) = c.store.callable(ps[i]) else { return .None }
     if c.answered_by(q, ret.view(), row) { .Some(q) } else { .None }
 }
 
@@ -427,7 +436,7 @@ fn Store.held_rows(s: Store, t: Ty, mut out: Vec<u64>) {
     }
 }
 
-fn Store.hold(s: Store, t: Ty, mut out: Vec<u64>) { if s.prune(t) is .Fn(_, _, q) { out.push(q) } else { s.held_rows(t, mut out) } }
+fn Store.hold(s: Store, t: Ty, mut out: Vec<u64>) { if s.callable(t) is .Fn(_, _, q) { out.push(q) } else { s.held_rows(t, mut out) } }
 
 /// Decide the parameters' types by the arguments before a closure, which then knows those that it shares with them:
 /// `twice(1.5, fn(x) { x + x })`. Only for plain values, and not for a result, which may fail in fewer ways than its

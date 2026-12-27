@@ -625,10 +625,15 @@ impl Codec for ast.TypeKind {
                 Codec.put(payload, mut out)
                 Codec.put(rows, mut out)
             }
+            .Generic { params, of } => {
+                put_uint(mut out, 8)
+                Codec.put(params, mut out)
+                Codec.put(of, mut out)
+            }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.TypeKind fails { ArtifactError } {
-        match r.tag(src, 8)? {
+        match r.tag(src, 9)? {
             0 => .Name { name: Codec.get(src, mut r)?, args: Codec.get(src, mut r)? }
             1 => .Tuple(Codec.get(src, mut r)?)
             2 => .Hole
@@ -636,7 +641,8 @@ impl Codec for ast.TypeKind {
             4 => .Record { fields: Codec.get(src, mut r)?, rest: Codec.get(src, mut r)? }
             5 => .Fn { params: Codec.get(src, mut r)?, ret: Codec.get(src, mut r)?, reqs: Codec.get(src, mut r)? }
             6 => .Spread(Codec.get(src, mut r)?)
-            _ => .Full { payload: Codec.get(src, mut r)?, rows: Codec.get(src, mut r)? }
+            7 => .Full { payload: Codec.get(src, mut r)?, rows: Codec.get(src, mut r)? }
+            _ => .Generic { params: Codec.get(src, mut r)?, of: Codec.get(src, mut r)? }
         }
     }
 }

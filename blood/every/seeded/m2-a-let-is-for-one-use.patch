@@ -1,0 +1,13 @@
+Found as: function for every type
+diff --git a/blood/check/expr.blood b/blood/check/expr.blood
+--- a/blood/check/expr.blood
++++ b/blood/check/expr.blood
+@@ -111,7 +111,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
+                 c.context = .None
+                 if init.kind is .List(items) { t = c.list_(items, item, packed) }
+             } else {
+-                c.keeps_generic = !mutable
++                c.keeps_generic = false
+                 t = c.expr(init)
+             }
+             c.consuming = false

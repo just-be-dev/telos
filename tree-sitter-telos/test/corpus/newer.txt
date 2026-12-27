@@ -906,3 +906,35 @@ fn pure(n: Int) -> Int requires {} { n }
     (block
       (expression_statement
         (identifier)))))
+
+================================================================================
+A generic function type
+================================================================================
+
+fn both(f: fn<A>(A) -> A) { (f(1), f("x")) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (function_type
+          (type_parameters
+            (type_identifier))
+          (type_identifier)
+          (type_identifier))))
+    (block
+      (expression_statement
+        (tuple_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))
+          (call_expression
+            (identifier)
+            (arguments
+              (string
+                (string_content)))))))))

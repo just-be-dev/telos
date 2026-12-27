@@ -66,7 +66,10 @@ fn term_type(t: TypeTerm, span: core.Span) -> ast.Type {
             rest: if rest.is_some() { .Some(ast.Ident { name: "_", span }) } else { .None }
         }
         .Union(name, args) => type_name(name, term_types(args, span), span)
-        .Fn { params, result, .. } => .Fn { params: term_types(params, span), ret: .Some(Box.new(term_type(result.view(), span))), reqs: .None }
+        .Fn { type_params, params, result, .. } => {
+            let f: ast.TypeKind = .Fn { params: term_types(params, span), ret: .Some(Box.new(term_type(result.view(), span))), reqs: .None }
+            if type_params.is_empty() { f } else { .Generic { params: [ast.Ident { name: p.clone(), span } for p in type_params], of: Box.new(ast.Type { kind: f, span }) } }
+        }
         .Var(_) | .Unknown => .Hole
     }
     ast.Type { kind, span }

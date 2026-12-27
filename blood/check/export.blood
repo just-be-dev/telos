@@ -53,7 +53,14 @@ pub fn Store.term(s: Store, t: Ty, mut names: Map<u64, str>) -> TypeTerm {
         .Fn(params, ret, q) => {
             let ps = s.terms(params, mut names)
             let r = s.term(ret.view(), mut names)
-            .Fn { params: ps, result: Box.new(r), requires_: s.reqs.effects(q) }
+            .Fn { type_params: [], params: ps, result: Box.new(r), requires_: s.reqs.effects(q) }
+        }
+        .Generic(ns, of) => {
+            let own = [s.vars.at(n).rigid.clone() ?? "_" for n in ns]
+            match s.term(of.view(), mut names) {
+                .Fn { params, result, requires_, .. } => .Fn { type_params: own, params: params.clone(), result: result.clone(), requires_: requires_.clone() }
+                t => t.clone()
+            }
         }
         .Effect(e) | .Live(e) => .Capability(e.clone())
         .Handler(_) => s.internal("handler", p, mut names)
