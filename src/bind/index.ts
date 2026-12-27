@@ -589,8 +589,8 @@ export function contractEntries(document: unknown): ReadonlyArray<string> {
  * program's own contract for the same entries is fetched and compared section by
  * section, not by fingerprint. Throws `ContractMismatch` listing the differences
  * (an entry that is no longer a function of the program among them), or
- * `TelosError` (kind "host") when the program cannot describe itself (a module
- * built before the `contract` operation).
+ * `TelosError` (kind "host") when the program cannot describe itself (the
+ * runtime-only module, or a program compiled to JavaScript).
  */
 export function checkContract(program: Program, expected: unknown): void {
   const module = isObject(expected) ? String(expected["module"]) : "?";

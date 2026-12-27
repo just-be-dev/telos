@@ -144,7 +144,7 @@ export const load = (
  * (`layer(runtimeOnlyBytes)`). The program is freed when the scope closes. Fails
  * with `TelosRuntimeError` (code `artifact`) for bytes that are not an artifact,
  * another format version, damaged or over a decoding limit, and with
- * `TelosHostError` for a module built before `load_artifact`.
+ * `TelosHostError` in the module that only compiles.
  */
 export const loadArtifact = (
   artifact: Uint8Array,
@@ -272,9 +272,8 @@ export const decodeHostContract = (
  * The program's host contract (docs/host-contract.md): every function of the entry
  * module, or the named `entries`, decoded with `HostContract`. Fails with
  * `TelosHostError` for a name that is not a function of the entry module, for a
- * disposed program (after its scope closed) and for a module built before the
- * `contract` operation; with `HostContractInvalid` when the module's document is
- * not version 1.
+ * disposed program (after its scope closed) and in the runtime-only module; with
+ * `HostContractInvalid` when the module's document is not version 1.
  */
 export const contract = (
   program: Program,

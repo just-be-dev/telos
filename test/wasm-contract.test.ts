@@ -1,16 +1,14 @@
 // Host contracts through the Wasm module (docs/host-contract.md): byte parity with
 // the native `telos inspect` (the recorded test/fixtures/contract/*/contract.json),
-// schema validation, the Effect API's scoped lifecycle, driving a host from a
-// contract with same-name imported effects, and a module built before `contract`.
+// schema validation, the Effect API's scoped lifecycle and driving a host from a
+// contract with same-name imported effects.
 
 import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as TelosWasmEffect from "telos-js/wasm/effect";
 import { readWasm } from "telos-js/wasm/node";
 import {
-  TelosError,
   TelosWasm,
   UNIT,
   formatValue,
@@ -44,60 +42,6 @@ const recordRaw = (telos: TelosWasm, op: string): Array<string> => {
     return response;
   };
   return seen;
-};
-
-/** `bytes` without the export `name`: a module built before that operation existed. */
-const withoutExport = (module: Uint8Array, name: string): Uint8Array => {
-  let at = 8;
-  const leb = (): number => {
-    let value = 0;
-    for (let shift = 0; ; shift += 7) {
-      const byte = module[at++] ?? 0;
-      value += (byte & 0x7f) * 2 ** shift;
-      if (byte < 0x80) return value;
-    }
-  };
-  const encode = (n: number): Array<number> => {
-    const out: Array<number> = [];
-    do {
-      const byte = n % 128;
-      n = Math.floor(n / 128);
-      out.push(n > 0 ? byte | 0x80 : byte);
-    } while (n > 0);
-    return out;
-  };
-  while (at < module.length) {
-    const start = at;
-    const id = module[at++];
-    const size = leb();
-    const body = at;
-    if (id !== 7) {
-      at = body + size;
-      continue;
-    }
-    const kept: Array<number> = [];
-    const count = leb();
-    let left = 0;
-    for (let i = 0; i < count; i++) {
-      const entry = at;
-      const length = leb();
-      const exported = new TextDecoder().decode(module.subarray(at, at + length));
-      at += length + 1; // the name, then the kind
-      leb(); // the index
-      if (exported === name) continue;
-      kept.push(...module.subarray(entry, at));
-      left += 1;
-    }
-    const section = [...encode(left), ...kept];
-    return new Uint8Array([
-      ...module.subarray(0, start),
-      7,
-      ...encode(section.length),
-      ...section,
-      ...module.subarray(body + size),
-    ]);
-  }
-  throw new Error("no export section");
 };
 
 describe("host contracts through Wasm", () => {
@@ -253,39 +197,4 @@ describe("host contracts through Wasm", () => {
       assert.match(disposed.message, /disposed/);
     }).pipe(Effect.provide(TelosWasmEffect.layer(bytes))),
   );
-});
-
-describe("a protocol 5 module built before contract", () => {
-  const old = withoutExport(bytes, "telos_contract");
-
-  it("still loads, checks, calls and runs; only contract fails, clearly", async () => {
-    assert.isTrue((await TelosWasm.instantiate(bytes)).supports("contract"));
-    const telos = await TelosWasm.instantiate(old);
-    assert.isFalse(telos.supports("contract"));
-    assert.isTrue(telos.supports("signature"));
-    assert.isFalse(telos.supports("frobnicate"));
-    assert.strictEqual(telos.check("fn main() { 1 }").status, "verified");
-    const program = telos.load(
-      "effect Ask = Get(n: Int) -> Int\nfn main() { 41 + 1 }\nfn flow() -> Int requires Ask {\n  Ask.Get(1) + 1\n}\n",
-    );
-    assert.strictEqual(formatValue(program.call("main")), "42");
-    assert.strictEqual(
-      formatValue(await program.run("flow", [], { Ask: { Get: (n: Value) => n } })),
-      "2",
-    );
-    assert.deepStrictEqual(program.signature("flow").requirements, ["Ask"]);
-    const graph = loadFixture(telos, "inventory");
-    assert.include(graph.functions, "restock");
-    const refusal = /no contract operation: it was built before contract was added to protocol 5/;
-    assert.throws(() => program.contract(), TelosError, refusal);
-    assert.throws(() => telos.raw("contract", "{}"), TelosError, refusal);
-    const exit = await Effect.runPromiseExit(TelosWasmEffect.contract(program));
-    assert.isTrue(Exit.isFailure(exit));
-    assert.match(String(exit), /TelosHostError/);
-    // The refusal did not break the instance.
-    assert.strictEqual(formatValue(program.call("main")), "42");
-    program.dispose();
-    graph.dispose();
-    assert.deepStrictEqual(telos.stats(), { programs: 0, executions: 0, graphs: 0 });
-  });
 });
