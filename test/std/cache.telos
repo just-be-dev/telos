@@ -47,15 +47,25 @@ impl Always(answer: Json) for Cache {
 fn test_kept_by_arguments() {
     ({
         (Users.Name(1), Users.Name(1), Users.Name(2))
-    } given Cached<Users>(60)) given { Counted, Memory }
+    } given Cached<Users>("users", 60)) given { Counted, Memory }
 }
 
-// Each effect has a store of its own.
+// Two effects with the same operation share a store.
 // expect: ("user 1, call 1", "pet 1", "user 1, call 1", "pet 1")
 fn test_two_effects() {
-    (({
+    ({
         (Users.Name(1), Pets.Name(1), Users.Name(1), Pets.Name(1))
-    } given { Cached<Users>(60), Memory }) given { Cached<Pets>(60), Memory }) given { Counted, Rex }
+    } given { Cached<Users>("users", 60), Cached<Pets>("pets", 60) }) given { Counted, Rex, Memory }
+}
+
+fn name() -> String requires { Users, Cache } {
+    Users.Name(1) given Cached<Users>("users", 60)
+}
+
+// Two places that use the same name for an effect share its answers.
+// expect: ("user 1, call 1", "user 1, call 1")
+fn test_same_name() {
+    (name(), name()) given { Counted, Memory }
 }
 
 // Another operation with the same arguments is another question. `None` is an answer like any other.
@@ -63,21 +73,21 @@ fn test_two_effects() {
 fn test_kept_by_operation() {
     ({
         (Users.Age(1), Users.Age(1), Users.Age(0), Users.Age(0), Users.Find(1))
-    } given Cached<Users>(60)) given { Counted, Memory }
+    } given Cached<Users>("users", 60)) given { Counted, Memory }
 }
 
 // expect: (Err(Missing(1)), Err(Missing(2)), Ok("user 1, call 3"), Ok("user 1, call 3"))
 fn test_errors_are_asked_again() {
     ({
         (Users.Find(0), Users.Find(0), Users.Find(1), Users.Find(1))
-    } given Cached<Users>(60)) given { Counted, Memory }
+    } given Cached<Users>("users", 60)) given { Counted, Memory }
 }
 
 // expect: ("user 1, call 1", "user 1, call 2")
 fn test_nothing_kept() {
     ({
         (Users.Name(1), Users.Name(1))
-    } given Cached<Users>(60)) given { Counted, Nothing }
+    } given Cached<Users>("users", 60)) given { Counted, Nothing }
 }
 
 // The text fits Name and not Age, which is asked.
@@ -85,5 +95,5 @@ fn test_nothing_kept() {
 fn test_answer_that_does_not_fit() {
     ({
         (Users.Name(1), Users.Age(1))
-    } given Cached<Users>(60)) given { Counted, Always(Text("old")) }
+    } given Cached<Users>("users", 60)) given { Counted, Always(Text("old")) }
 }
