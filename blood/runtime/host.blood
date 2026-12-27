@@ -362,8 +362,8 @@ fn spell_type(ty: ast.Type, contract: bool) -> str {
             if contract {
                 if name.name == "Unit" { return "()" }
                 if name.name == "Option" { return "${show_types(args, "", true)}?" }
-                // An error set that is empty or not known is left out.
-                if name.name == "Result" && args.len() == 2 && (args[1].kind is .Hole || args[1].kind is .Name { name: e, .. } && e.name == "Never") { return "Result<${spell_type(args[0], true)}>" }
+                // An error set that is empty is left out.
+                if name.name == "Result" && args.len() == 2 && args[1].kind is .Name { name: e, .. } && e.name == "Never" { return "Result<${spell_type(args[0], true)}>" }
             }
             if args.is_empty() { name.name.clone() } else { "${name.name}<${show_types(args, ", ", contract)}>" }
         }

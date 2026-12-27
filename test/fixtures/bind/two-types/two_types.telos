@@ -18,3 +18,11 @@ pub fn recall<A, B>(a: A, b: B) -> (A, B, Result<Int, Unset>) requires { Setting
     let level = Settings<Result<Int, Unset>>.Read("level")
     (Settings<A>.Read("a"), Settings<B>.Read("b"), level)
 }
+
+pub fn either<E>(or: Result<Int, E>) -> Result<Int, Unset | E> requires { Settings<Result<Int, Unset | E>>, Settings<Int> } {
+    let level = Settings<Result<Int, Unset | E>>.Read("level")
+    match level {
+        Ok(n) => Ok(n + Settings<Int>.Read("version"))
+        Err(_) => level
+    }
+}
