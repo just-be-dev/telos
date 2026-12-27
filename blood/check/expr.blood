@@ -297,7 +297,7 @@ fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident,
 fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
     // Consume the hint once. Only explicit child positions inherit it.
     let hint: Option<Ty> = .None
-    if c.take_context() is .Some(t) { hint = .Some(c.store.prune(t)) }
+    if c.take_context() is .Some(t) { hint = .Some(c.store.known_here(t)) }
     // Only an expected description can select an operation.
     let owner = c.request_owner(hint)
     if !owner.is_empty() && dotted(e) { if request_operand(e, owner) is .Some(operand) {
@@ -315,7 +315,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             let expected: Vec<Ty> = []
             if hint is .Some(h) { if c.payload(h) is .Tuple(ts) { if ts.len() == items.len() { expected = ts.clone() } } }
             for i in 0..items.len() {
-                c.context = if i < expected.len() { c.literal_context(expected[i]) } else { .None }
+                c.context = if i < expected.len() && c.store.guides(expected[i]) { .Some(c.store.prune(expected[i])) } else { .None }
                 types.push(c.expr(items[i]))
             }
             for t in types { if c.never(t) { return .Never } }

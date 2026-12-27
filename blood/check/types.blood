@@ -317,6 +317,16 @@ fn Store.equation(s: Store, v: u64) -> Option<Ty> {
     .None
 }
 
+/// `t`, or in a branch that knows what the type parameter `t` stands for, that.
+fn Store.known_here(s: Store, t: Ty) -> Ty {
+    let at = s.prune(t)
+    while at is .Var(v) {
+        let .Some(next) = s.equation(v) else { break }
+        at = s.prune(next)
+    }
+    at
+}
+
 /// A fresh inferred requirement row.
 pub fn Store.req(mut s: Store) -> u64 {
     let level = s.level
