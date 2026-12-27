@@ -100,34 +100,22 @@ pub fn Failed.message(f: Failed) -> str { "${f.function}, row ${f.row}: ${f.why}
 
 /// The script in the file `path`, which imports modules from its folder. `files` gets what was read, also for a script that is refused,
 /// so that a host can look for changes (../watch/files.blood).
-pub fn Script.open(path: str, mut files: watch.Files) -> Script needs { std.sys.Fs } fails { bound.LoadError } {
-    let text = telos.load.read_file(path) catch { e => {
-        files.add(path, watch.content_of(path))
-        fail .Refused("$path: ${e.reason}")
-    } }
-    files.add_text(path, text)
-    match move (telos.load.load_text(path, move text, mut files) catch { e => fail .Refused("$path: ${e.reason}") }) {
-        .Linked(l) => Script.of(move l)?
-        .Rejected(r) => fail refused(r)
-    }
-}
+pub fn Script.open(path: str, mut files: watch.Files) -> Script needs { std.sys.Fs } fails { bound.LoadError } { made(bound.Program.open_noting(path, mut files)?) }
 
 /// The script `text`, the module `name`, which imports only the standard library.
-pub fn Script.of_text(name: str, text: str) -> Script fails { bound.LoadError } {
-    let texts: Map<str, str> = Map.new()
-    texts.insert(name.clone(), text.clone())
-    Script.of(provide { modules.Host.Memory(move texts) } { modules.load_graph(name) catch { r => fail refused(r) } })?
-}
-
-fn refused(r: modules.Rejected) -> bound.LoadError { .Refused(std.text.join([r.sources.explain(d) for d in r.diagnostics], "\n")) }
+pub fn Script.of_text(name: str, text: str) -> Script fails { bound.LoadError } { made(bound.Program.of_text(name, text)?) }
 
 /// Check a linked program and make its functions ready.
-pub fn Script.of(move linked: modules.Linked) -> Script fails { bound.LoadError } {
-    let v = check.verify(linked.program)
-    if v.report.status != check.Status.Verified { fail .Refused(std.text.join([linked.explain(d) for d in v.report.diagnostics if !(d.severity is .Warning)], "\n")) }
-    let p = check.compile(v.elaborated(), v.report)
-    let machine = rt.Machine.new()
-    rt.load(mut machine, p) catch { d => fail .Refused(linked.explain(d)) }
+pub fn Script.of(move linked: modules.Linked) -> Script fails { bound.LoadError } { made(bound.Program.of(move linked)?) }
+
+/// `bound.Live` and `bound.Saves` watch one while a host runs it (../bound/live.blood).
+impl bound.Script for Script {
+    fn from_program(move p: bound.Program) -> Script fails { bound.LoadError } { made(move p) }
+    fn take_machine(mut s: Script) -> rt.Machine { std.mem.replace(mut s.machine, rt.Machine.new()) }
+}
+
+fn made(move program: bound.Program) -> Script {
+    let bound.Program { linked, checked: p, machine, .. } = move program
     let shapes = shapes_of(linked.program)
     let layouts: Vec<Layout> = [layout_of(mut machine, linked.program, s.name) for s in shapes]
     for d in linked.program.decls {

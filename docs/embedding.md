@@ -5,9 +5,62 @@ The `telos` command runs programs natively ([its guide](cli.md)). Runs that outl
 keep a journal, in JavaScript ([durable runs](compiled-js.md#durable-runs)) or natively
 ([its README](../blood/journal/README.md)).
 
-A host written in Blood runs programs through the package in `blood/`, with bindings from
-[`telos bind --target blood`](telos-bind.md#blood). One that keeps many things in columns, like a game's engine, can run a function on all of
-them [at once](columns.md).
+A host written in Blood runs programs through the package in `blood/` ([below](#blood)).
+
+## Blood
+
+The host loads a script, answers its effects with services of its own, and goes on with each change that's saved while it runs:
+
+```blood
+let rules: bound.Live<script.Script> = bound.Live.open("rules.telos")?
+loop {
+    if rules.refresh() && rules.broken != "" { std.sys.Stdio.eprintln(rules.broken) }
+    provide { Field(things) } { rules.script.bounce(WIDTH) catch { e => std.sys.Stdio.eprintln(rules.script.explain(e)) } }
+    ...
+}
+```
+
+`script` is what [`telos bind --target blood`](telos-bind.md#blood) makes of `rules.telos`, and `Field` is the host's layer for the
+script's effect. `examples/engine` is all of it. Run `examples/engine/run.sh FILE.telos 60` and change the file.
+
+There are three ways to run a script, and `bound.Live` works with each:
+
+| `bound.Live<...>` | For                                                                                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `script.Script`   | A host that knows what the script has: typed functions, and a service for each effect. [Bindings](telos-bind.md#blood)             |
+| `columns.Script`  | One that has thousands of things in columns and learns the types from the script. [Functions over columns](columns.md)             |
+| `embed.Program`   | One that takes any program: values are `embed.HostValue`, and `start`, `step` and `complete` have it answer each request by itself |
+
+A host can also have a type of its own that is made from these. It implements `bound.Script`:
+
+```blood
+impl bound.Script for Rules {
+    fn from_program(move p: bound.Program) -> Rules fails { bound.LoadError } { ... }
+    fn take_machine(mut s: Rules) -> rt.Machine { s.script.take_machine() }
+}
+```
+
+**What a change does.** `refresh` looks whether the script or a module it imports was saved. The new version takes over only as a whole, and
+only there, so never in the middle of a call. If it has an error, or no longer fits the bindings, the old one goes on and `broken` says
+why. The host keeps its own data, since a script holds nothing from one call to the next.
+
+**Without waiting.** `refresh` takes a few microseconds when nothing was saved, and a few milliseconds to check what was. For a host that
+can't wait for that, `beside` watches and checks on another thread while the host runs in its body:
+
+```blood
+rules.beside { mut rules =>
+    while playing() {
+        if rules.refresh() { ... }
+        ...
+    }
+}
+```
+
+It needs `std.tasks.Tasks`, for example `std.tasks.PoolTasks`. A host that has to do something when a new version comes, like move its data to other types, takes the
+versions from `bound.Saves` itself: `next` gives each one, or why it can't run.
+
+**Limits.** `bound.Live.open(path, bound.Running { max_bytes: 10_000_000 })` holds every call of every version to that much
+[memory](#a-memory-limit). `native: true` makes machine code of what runs often.
 
 ## JavaScript and WebAssembly
 

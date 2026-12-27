@@ -3,7 +3,7 @@ namespace bound
 
 fn made(source: str, namespace_: str) -> str {
     let p = Program.of_text("m", source) catch { e => return e.message() }
-    let document = contract.contract(p.report, p.origins, []) catch { e => return e.message() }
+    let document = contract.contract(p.report, contract.Origins.linked(p.linked.declarations, p.linked.modules), []) catch { e => return e.message() }
     let c = bindgen.Contract.read(document) catch { e => return e.message.clone() }
     let options = bindgen.Options.new([bindgen.Setting { key: "namespace", value: namespace_.clone() }])
     let all = bindgen.generate(.Blood, c, options) catch { e => return e.message() }

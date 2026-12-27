@@ -1,6 +1,6 @@
 /// Where a run stands, for a person: the calls down to a defect, and what each task waits for when all of them do.
 ///
-/// It only reads the run, and nothing calls it before the run has failed.
+/// It only reads the run, and nothing calls it before the run has failed or its host gives up on it.
 namespace rt
 
 /// How many calls a defect names, or a task that waits, and how many such tasks.
@@ -202,6 +202,17 @@ fn rows(m: Machine, ls: Vec<Level>, first: str) -> Vec<core.Related> {
         told.advise(core.Advice { related: move related, ..d.advice() })
         m.defect = .Some(move told)
     }
+}
+
+/// `d`, about what the run is asking its host for, with the place and the calls that led there.
+pub fn at_request(m: Machine, d: core.Diagnostic) -> core.Diagnostic {
+    let out = d.clone()
+    let k = if m.sched.host.is_empty() { m.k } else { m.sched.tasks[m.sched.host[0].task].fiber.k }
+    let related = rows(m, levels(m, k, MAX_LEVELS), "")
+    if related.is_empty() { return out }
+    out.span = .Some(related[0].span)
+    if related.len() > 1 { out.advise(core.Advice { related: related[1..].to_vec() }) }
+    out
 }
 
 /// Say in the defect just raised what every task waits for.

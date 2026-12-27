@@ -127,6 +127,19 @@ test "a service that stops ends the run, once what is open is released" {
     }
 }
 
+test "a failed call says where in the script" {
+    let s = provide { std.sys.SystemFs } { crossing()? }
+    let b = board()
+    provide { rt.Code.None, OnBoard(b) } {
+        let at_: Vec<str> = []
+        for r in [(try s.crash(0)).err(), (try s.settle(3)).err(), (try s.both(5, 6)).err()] { if r is .Some(e) { at_.push(s.explain(e)[SCRIPT.len()..].clone()) } }
+        assert at_[0].starts_with(":159:77: error[division-by-zero]: ")
+        assert at_[1] == ":127:17: error[host-call]: World.At: nobody is 2"
+        // In a task of its own.
+        assert at_[2] == ":152:29: error[host-call]: World.At: nobody is 5"
+    }
+}
+
 test "a memory limit ends one call, and the next starts afresh" {
     provide { std.sys.SystemFs, rt.Code.None } {
         let p = Program.open(SCRIPT)?

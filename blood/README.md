@@ -21,7 +21,7 @@ isn't obvious, and names the tests.
 | `contract/`, `cli/inspect.blood` | `telos inspect` |
 | `doc/`, `cli/doc.blood` | `telos doc`. What is built in is described in `doc/builtins.blood`, and `check/header.blood` fills in what a signature leaves out |
 | `bind/`, `cli/bind.blood` | `telos bind` |
-| `bound/` | what its Blood bindings run on, and those of the fixtures (`../docs/telos-bind.md`) |
+| `bound/` | loading a script for a host in Blood and going on with each change of it (`../docs/embedding.md`), what the Blood bindings run on, and those of the fixtures (`../docs/telos-bind.md`) |
 | `columns/` | Telos functions over whole columns, for a host in Blood with many things (`../docs/columns.md`) |
 | `fmt/`, `cli/fmt.blood` | `telos fmt` ([differences/fmt.md](differences/fmt.md)) |
 | `lsp/`, `cli/lsp.blood` | the language server (`blood build telos.lsp.main -o out/telos-lsp`; [lsp/README.md](lsp/README.md)) |

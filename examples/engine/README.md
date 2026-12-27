@@ -7,7 +7,10 @@ once a tick, which asks it for what it needs through the `World` effect.
 ```sh
 examples/engine/run.sh              # builds it in target/engine and plays four ticks
 examples/engine/run.sh other.telos  # with your own rules
+examples/engine/run.sh other.telos 60  # for a minute, while you change them
 ```
+
+In the last one, save a change and the next tick goes by it. If it has an error, you see where, and the old rules go on.
 
 `host/script/` is generated from the rules
 ([`telos bind --target blood`](../../docs/telos-bind.md#blood)): `Position` and `Velocity` as Blood

@@ -21,6 +21,15 @@ pub struct Script { priv caller: bound.Caller }
 /// Load the script in the file `path`. It is refused if it isn't the one that these bindings were made from.
 pub fn load(path: str) -> Script needs { std.sys.Fs } fails { bound.LoadError } { bind(bound.Program.open(path)?)? }
 
+/// For `bound.Live`, which goes on with what is saved.
+impl bound.Script for Script {
+    fn from_program(move p: bound.Program) -> Script fails { bound.LoadError } { bind(move p)? }
+    fn take_machine(mut s: Script) -> rt.Machine { s.caller.take_machine() }
+}
+
+/// `e` with the place in the script that it's about.
+pub fn Script.explain(s: Script, e: embed.CallError) -> str { s.caller.explain(e) }
+
 /// Bind a program that is loaded already.
 pub fn bind(move program: bound.Program) -> Script fails { bound.LoadError } {
     Script { caller: bound.Caller.new(move program, CONTRACT, ["both", "local"], [], [], [("Log", "Info"), ("Log@audit", "Write")])? }

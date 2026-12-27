@@ -25,7 +25,8 @@ script.run(script.function("drift")?, mut things, [.Float(0.016)])?
 let xs = things.columns[things.find("Position", "x")?].floats
 ```
 
-`run` replaces the `Position` of every row with what `drift` gives for it.
+`run` replaces the `Position` of every row with what `drift` gives for it. `files` has what was read, for a host that watches it.
+[`bound.Live`](embedding.md#blood) does that for you.
 
 ## What runs
 

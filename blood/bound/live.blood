@@ -1,0 +1,177 @@
+/// A script that its author changes while the host runs it.
+///
+/// What is saved is read and checked, and takes the place of the old script only as a whole and only when the host asks for it, so never in
+/// the middle of a call. If it can't, the old one goes on.
+namespace bound
+
+/// What a host runs of a script: the bindings that `telos bind` makes, a `columns.Script`, an `embed.Program`, or a type of the
+/// host's own that is made from one of these.
+pub trait Script {
+    /// Take the program over, or say why this host can't use it.
+    fn from_program(move p: Program) -> Self fails { LoadError };
+    /// Take its machine out. That's the end of it, and the memory that its machine code took is given back.
+    fn take_machine(mut s: Self) -> rt.Machine;
+}
+
+/// How every version of a script is run.
+@derive(Copy)
+pub struct Running {
+    /// What a call may take. One that needs more ends with an error, and the next starts afresh.
+    pub max_bytes: u64 = std.u64.MAX
+    /// Make machine code of what runs often. The host provides `rt.Code.Real` then.
+    pub native: bool = false
+}
+
+/// The script in the file `path`. `files` gets what was read, as `Program.open_noting` has it.
+fn read<S: Script>(path: str, how: Running, mut files: watch.Files) -> S needs { std.sys.Fs } fails { LoadError } {
+    let p = Program.open_noting(path, mut files)?
+    p.limit_memory(how.max_bytes)
+    if how.native { p.use_native() }
+    S.from_program(move p)?
+}
+
+/// Give back the memory that its machine code took.
+fn free<S: Script>(mut s: S) needs { rt.Code } {
+    let m = S.take_machine(mut s)
+    rt.drop_native(mut m)
+}
+
+// --- what is saved -------------------------------------------------------------------
+
+/// How long between two looks at the files.
+const LOOK_NS: u64 = 10_000_000
+
+/// The versions of a script that are saved after the first. `Live` is easier for a host that has nothing to do when one comes.
+pub struct Saves<S> {
+    path: str
+    how: Running
+    files: watch.Files
+    looked: u64 = 0
+    /// Where they come from while another thread looks.
+    desk: Option<view Desk<S>> = .None
+}
+
+/// Between the thread that looks and the one that runs the script.
+struct Desk<S> { ready: std.sync.Channel<Result<S, LoadError>>, over: std.sync.Atomic<bool> }
+
+/// The script in the file `path` as it is, and what will be saved.
+pub fn Saves.open<S: Script>(path: str, how: Running = Running {}) -> (S, Saves<S>) needs { std.sys.Fs } fails { LoadError } {
+    let files = watch.Files.new()
+    let s: S = read(path, how, mut files)?
+    (move s, Saves { path: path.clone(), how, files: move files })
+}
+
+/// The next version, if one was saved, or why it can't run. A few microseconds when nothing was.
+///
+/// The files have to rest for a tenth of a second first, so that a half written one isn't read. Without `beside` this also checks what was
+/// saved, which takes a few milliseconds.
+pub fn Saves.next<S: Script>(mut s: Saves<S>) -> Option<Result<S, LoadError>> needs { std.sys.Fs, std.sys.Clock } {
+    if s.desk is .Some(d) { return d.ready.try_recv().ok() }
+    let now = std.sys.Clock.now()
+    if now - s.looked < LOOK_NS { return .None }
+    s.looked = now
+    if !s.files.changed() { return .None }
+    s.files = watch.Files.new()
+    let r: Result<S, LoadError> = try read(s.path, s.how, mut s.files)
+    .Some(move r)
+}
+
+/// Run `body`, and look for changes and check them on another thread meanwhile, so that `next` in it never waits for that.
+@inline
+pub fn Saves.beside<S: Script, R>(move s: Saves<S>, body: (mut Saves<S>) -> R) -> R needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let (path, how) = (s.path.clone(), s.how)
+    watched(move s, ()) { desk, move _nothing =>
+        let inside: Saves<S> = Saves { path: path.clone(), how, files: watch.Files.new(), desk: .Some(desk) }
+        body(mut inside)
+    }
+}
+
+/// `body` gets `given` back as its own.
+@inline
+fn watched<S: Script, T, R>(move s: Saves<S>, move given: T, body: (Desk<S>, move T) -> R) -> R needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let desk: Desk<S> = Desk { ready: std.sync.Channel.new(1), over: std.sync.Atomic.new(false) }
+    // A thread is handed what it owns through a channel.
+    let handed: std.sync.Channel<watch.Files> = std.sync.Channel.new(1)
+    let Saves { path, how, files, .. } = move s
+    let _ = handed.try_send(move files)
+    let out = scope {
+        let looking = fork { look(desk, path, how, handed) }
+        let r = body(desk, move given)
+        desk.over.store(true, .Release)
+        std.sync.Channel.close(desk.ready)
+        let _ = std.tasks.Task.join(move looking)
+        r
+    }
+    let Desk { ready, .. } = move desk
+    std.sync.Channel.release(move ready)
+    std.sync.Channel.release(move handed)
+    out
+}
+
+fn look<S: Script>(desk: Desk<S>, path: str, how: Running, handed: std.sync.Channel<watch.Files>) needs { std.sys.Fs, std.sys.Clock } {
+    let saves: Saves<S> = Saves { path: path.clone(), how, files: handed.recv() ?? { return } }
+    while !desk.over.load(.Acquire) {
+        // Fails only once it's over.
+        if saves.next() is .Some(r) { let _ = desk.ready.send(move r) }
+        std.time.sleep(std.time.nanos(LOOK_NS))
+    }
+}
+
+// --- the script in use ----------------------------------------------------------------
+
+/// A script, and what is saved of it.
+pub struct Live<S> {
+    pub script: S
+    /// Why what was saved last isn't in use. Empty if it is.
+    pub broken: str = ""
+    saves: Saves<S>
+}
+
+/// Load the script in the file `path`: `let rules: bound.Live<script.Script> = bound.Live.open("rules.telos")?`.
+pub fn Live.open<S: Script>(path: str, how: Running = Running {}) -> Live<S> needs { std.sys.Fs } fails { LoadError } {
+    let (script, saves) = Saves.open<S>(path, how)?
+    Live { script: move script, saves: move saves }
+}
+
+/// Go on with what was saved, if something was. True if so, and `broken` says whether it's in use. Call it between two calls of the script, in
+/// every frame for example. `Saves.next` says what it takes.
+pub fn Live.refresh<S: Script>(mut l: Live<S>) -> bool needs { std.sys.Fs, std.sys.Clock, rt.Code } {
+    let .Some(r) = l.saves.next() else { return false }
+    match move r {
+        .Ok(s) => {
+            free(mut l.script)
+            l.script = move s
+            l.broken = ""
+        }
+        .Err(e) => l.broken = e.message()
+    }
+    true
+}
+
+/// Run `body`, whose `refresh` only takes what another thread has checked, so no frame waits for a check. It's the end of the script, too.
+@inline
+pub fn Live.beside<S: Script, R>(move l: Live<S>, body: (mut Live<S>) -> R) -> R needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks, rt.Code } {
+    let Live { script, broken, saves } = move l
+    let (path, how) = (saves.path.clone(), saves.how)
+    watched(move saves, move script) { desk, move script =>
+        let inside: Live<S> = Live { script: move script, broken: broken.clone(), saves: Saves { path: path.clone(), how, files: watch.Files.new(), desk: .Some(desk) } }
+        let r = body(mut inside)
+        inside.close()
+        r
+    }
+}
+
+/// Give back the memory that its machine code took.
+pub fn Live.close<S: Script>(move l: Live<S>) needs { rt.Code } {
+    let Live { script, .. } = move l
+    free(mut script)
+}
+
+impl Script for embed.Program {
+    fn from_program(move p: Program) -> embed.Program fails { LoadError } {
+        let Program { checked, machine, .. } = move p
+        embed.Program.of_loaded(move machine, checked)
+    }
+    /// Machine code goes with each run of it, so there is nothing here.
+    fn take_machine(mut s: embed.Program) -> rt.Machine { rt.Machine.new() }
+}

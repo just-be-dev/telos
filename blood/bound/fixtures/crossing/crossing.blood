@@ -159,6 +159,15 @@ pub struct Script { priv caller: bound.Caller }
 /// Load the script in the file `path`. It is refused if it isn't the one that these bindings were made from.
 pub fn load(path: str) -> Script needs { std.sys.Fs } fails { bound.LoadError } { bind(bound.Program.open(path)?)? }
 
+/// For `bound.Live`, which goes on with what is saved.
+impl bound.Script for Script {
+    fn from_program(move p: bound.Program) -> Script fails { bound.LoadError } { bind(move p)? }
+    fn take_machine(mut s: Script) -> rt.Machine { s.caller.take_machine() }
+}
+
+/// `e` with the place in the script that it's about.
+pub fn Script.explain(s: Script, e: embed.CallError) -> str { s.caller.explain(e) }
+
 /// Bind a program that is loaded already.
 pub fn bind(move program: bound.Program) -> Script fails { bound.LoadError } {
     Script { caller: bound.Caller.new(move program, CONTRACT, ["big", "both", "chain", "crash", "drift", "find", "held", "keep", "mirror", "move", "older", "passed", "passed_all", "quit", "reversed_path", "same", "same_chain", "second", "settle", "shelve", "shelved", "sizes", "swap", "tie", "topped"], ["at", "going", "tag", "left", "right", "x", "y", "a", "b", "c", "d", "e", "f", "g", "h", "x", "y", "enum", "namespace", "of", "oldest", "of", "oldest"], [("Chain", "End", 0), ("Chain", "Link", 2), ("Knot", "Loose", 0), ("Knot", "Tied", 1), ("Knot", "Twice", 1), ("Move", "Stay", 0), ("Move", "Match", 1), ("Tree", "Leaf", 0), ("Tree", "Node", 3), ("Tree", "Leaf", 0), ("Tree", "Node", 3), ("Tree", "Leaf", 0), ("Tree", "Node", 3), ("", "Full", 0), ("", "Lost", 1), ("", "Full", 0), ("", "Lost", 1), ("", "Full", 0), ("", "Lost", 1)], [("Log", "Note"), ("World", "At"), ("World", "Move"), ("World", "Find"), ("World", "Quit")])? }

@@ -294,6 +294,12 @@ bindings were made from. `bound.LoadError.Stale` says what changed: ``entry drif
 `...` ``. A script with a new body, or more entries, still loads. `bind(program)` takes a
 program that is loaded already: `bound.Program.of_text(name, text)` loads one from memory.
 
+**Changes while the host runs.** `bound.Live<script.Script>` has the script and goes on with what its author saves, as long as it still fits
+the bindings ([how](embedding.md#blood)). A change to what the host depends on needs `telos bind` again and a new build, and until then the old
+script goes on.
+
+**Errors.** `rules.explain(e)` says where in the script a call failed: `rules.telos:22:17: error[host-call]: World.At: there is no entity 9`.
+
 **Speed.** A `Script` keeps one machine and empties it before each call, and values go straight between
 Blood's and the machine's memory. On a 4-core cloud machine a call of `drift`, with two records in and
 one out, takes about 0.45 µs, where `embed.Program.call`, which copies the machine, takes about 5.5 µs. A request
