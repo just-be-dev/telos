@@ -20,8 +20,11 @@ import {
   Tuple,
   UNIT,
   Variant,
+  err,
+  errorValue,
   formatValue,
   memoryModules,
+  ok,
   some,
   type Program,
   type TracedSpan,
@@ -187,6 +190,13 @@ fn costs() requires Store {
     (some, more)
 }
 
+effect Given<T> = Next -> T
+
+fn sure() {
+    let next: Result<Int, Never> = Given.Next
+    match next { Ok(n) => n }
+}
+
 effect Shelf =
     | At(i: Int) -> { price: Int }
     | Put(i: Int, item: { price: Int }) -> ()
@@ -339,6 +349,19 @@ describe("a compiled program", () => {
       await failed.then(
         () => assert.fail("it can't answer"),
         (error) => assert.strictEqual(String(error), "Error: no more"),
+      );
+    }
+  });
+
+  it("takes no error in an answer whose type has none", async () => {
+    for (const p of [program, reference]) {
+      assert.strictEqual(await p.run("sure", [], { Given: { Next: () => ok(3n) } }), 3n);
+      const closed = err(errorValue("Closed", "tea"));
+      const refused = p.run("sure", [], { Given: { Next: () => closed } });
+      await refused.then(
+        () => assert.fail("no arm takes it"),
+        (error) =>
+          assert.match(String(error), /Expected an error of Never for answer to Given.Next/),
       );
     }
   });

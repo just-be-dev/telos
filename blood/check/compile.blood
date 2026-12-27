@@ -79,9 +79,10 @@ fn term_types(ts: Vec<TypeTerm>, span: core.Span) -> Vec<ast.Type> { [term_type(
 
 fn type_name(name: str, args: Vec<ast.Type>, span: core.Span) -> ast.TypeKind { .Name { name: ast.Ident { name: name.clone(), span }, args: args.clone() } }
 
-/// The error set with these names. Without any, it may be one that was never decided.
+/// The error set `errors`. An open one has any error.
 fn error_type(errors: ErrorSet, span: core.Span) -> ast.Type {
-    if errors.open || errors.names.is_empty() { return ast.Type { kind: .Hole, span } }
+    if errors.open { return ast.Type { kind: .Hole, span } }
+    if errors.names.is_empty() { return ast.Type { kind: type_name("Never", [], span), span } }
     ast.Type { kind: .Union([ast.Type { kind: type_name(e, [], span), span } for e in errors.names]), span }
 }
 
