@@ -348,15 +348,14 @@ fn Analyzer.used(mut a: Analyzer, v: Val, at: core.Span) {
     if a.resumers.is_empty() || a.hidden > 0 || v.roots.is_empty() { return }
     let all = a.reach(v)
     for i in a.frames[a.here()].with_base..a.withs.len() {
-        // A `Task.scope` or an actor has none.
-        if a.withs[i].at.end == 0 { continue }
+        if a.withs[i].body.is_none() { continue }
         let id = a.withs[i].id
         let outside: Vec<RootPath> = []
         for r in all { if !a.roots[r.root].ctx.withs.contains(id) {
             outside.push(r.clone())
             if a.live_param(r.root) { a.withs[i].calls.push(r.root) }
         } }
-        a.under(i, outside, at)
+        a.runs_under(a.withs[i].config.clone(), a.withs[i].name.clone(), a.withs[i].layer.effect.clone(), outside, at)
     }
 }
 
@@ -368,12 +367,8 @@ fn Analyzer.leaves_early(mut a: Analyzer, how: str, around: u64, at: core.Span) 
     a.used(Val.root(exit), at)
 }
 
-/// Code in installation `i` uses `roots`, which are from outside it.
-fn Analyzer.under(mut a: Analyzer, i: u64, roots: Vec<RootPath>, at: core.Span) {
-    a.runs_under(a.withs[i].config.clone(), a.withs[i].name.clone(), a.withs[i].layer.effect.clone(), roots, at)
-}
-
-/// The same for the implementation `h`, also known by its `name`, of `effect`; "" when that isn't known.
+/// Code under the implementation `h`, also known by its `name`, of `effect` uses `roots`, which are from outside it; "" when that isn't
+/// known.
 fn Analyzer.runs_under(mut a: Analyzer, h: Val, name: str, effect: str, roots: Vec<RootPath>, at: core.Span) {
     let (by, sure) = a.resumer(h, name, effect)
     if by == 0 || roots.is_empty() { return }
@@ -385,7 +380,7 @@ fn Analyzer.runs_under(mut a: Analyzer, h: Val, name: str, effect: str, roots: V
             if a.live_param(r.root) && (a.home(r.root) ?? f) > f { a.runs_resumed([r.clone()], by, at); continue }
             // A recursive function gives what its last analysis gave, too.
             let name = a.told(r.root)
-            if !a.frames[f].gives.any({ g => g.around && g.index == index && a.told(g.val.roots[0].root) == name }) { a.frames[f].gives.push(Give { index, val: Val { roots: [r.clone()] }, around: true }) }
+            if !a.frames[f].gives.any({ g => g.around.is_some() && g.index == index && a.told(g.val.roots[0].root) == name }) { a.frames[f].gives.push(Give { index, val: Val { roots: [r.clone()] }, around: .Some(effect.clone()) }) }
         }
     } }
 }
@@ -395,7 +390,8 @@ fn Analyzer.is_param(a: Analyzer, r: RootPath) -> bool { r.path.is_empty() && a.
 /// The implementation that `h` can be and that hands on its continuation, or 0. `false`: `h` is a parameter, and that is one it could be.
 fn Analyzer.resumer(a: Analyzer, h: Val, name: str, effect: str) -> (u64, bool) {
     if a.resumers.is_empty() { return (0, false) }
-    let known = name != ""
+    // A closure is none.
+    let known = name != "" || h.call.is_some()
     let by = a.resumer_named(name)
     for p in h.puts { if p.name != "" {
         known = true
@@ -414,16 +410,11 @@ fn resumed_place(by: u64) -> Place { Place { resumed: by, ..anywhere() } }
 fn Analyzer.runs_resumed(mut a: Analyzer, roots: Vec<RootPath>, by: u64, at: core.Span) {
     for r in roots {
         let name = a.roots[r.root].name.clone()
-        let does = ""
-        let way = ""
-        if a.exit_roots.contains(r.root) { match name {
-            "return" | "?" => { does = "leave the function around the `given` with `$name`"; way = "end the block with a value and return outside it" }
-            "break" | "continue" => { does = "`$name` the loop around the `given`"; way = "put the loop inside the `given`" }
-            _ => { does = "leave through the exit `$name`${render_path(r.path)}, whose `boundary` is outside the `given`"; way = "open the `boundary` inside the `given`" }
-        } } else if a.scope_roots.contains(r.root) {
-            does = "fork into the scope `$name`${render_path(r.path)}, which is outside the `given`"
-            way = "open a `Task.scope` inside the `given`"
-        } else {
+        let (does, way): (str, str) = if a.exit_roots.contains(r.root) { match name {
+            "return" | "?" => ("leave the function around the `given` with", "end the block with a value and return outside it")
+            "break" | "continue" => ("leave the loop around the `given` with", "put the loop inside the `given`")
+            _ => ("leave the `boundary` around the `given` through the exit", "open the `boundary` inside the `given`")
+        } } else if a.scope_roots.contains(r.root) { ("fork outside the `given`, into the scope", "open a `Task.scope` inside the `given`") } else {
             match a.roots[r.root].kind {
                 .Held(c) => a.bound(c, resumed_place(by), "")
                 // The clause that has this continuation hands it on.
@@ -433,26 +424,26 @@ fn Analyzer.runs_resumed(mut a: Analyzer, roots: Vec<RootPath>, by: u64, at: cor
             continue
         }
         let who = a.resumers[by - 1].name.clone()
-        a.diag(CAPTURE, "`$who` can have a child task run this, and that task can't $does (§7.1, §9); $way", at, [core.Related { span: a.resumers[by - 1].at, message: "a child task resumes the continuation of `$who`" }])
+        a.diag(CAPTURE, "`$who` can have a child task run this, and that task can't $does `$name`${render_path(r.path)} (§7.1, §9); $way", at, [core.Related { span: a.resumers[by - 1].at, message: "a child task resumes the continuation of `$who`" }])
     }
 }
 
 /// The body of the innermost installation was looked at. A child that resumes it may ask next, and then the clause runs in that task: one of
 /// this implementation, or one further out.
 fn Analyzer.end_given(mut a: Analyzer) {
-    let i = a.withs.len() - 1
-    a.under(i, a.reach(a.withs[i].config), a.withs[i].at)
     let .Some(w) = (try a.withs.pop()).ok() else { return }
+    let .Some(row) = w.body else { return }
+    a.runs_under(w.config, w.name, w.layer.effect, a.reach(w.config), w.at)
     let (by, _) = a.resumer(w.config, w.name, w.layer.effect)
     if by == 0 { return }
     let place = resumed_place(by)
     place.forked = true
     place.at = .Some(w.at)
     let own = a.checked.store.includes.lookup(w.layer.effect) ?? []
-    if w.body is .Some(row) { for e in a.checked.store.reqs.effects(row) { if e != w.layer.effect && !own.contains(e) {
+    for e in a.checked.store.reqs.effects(row) { if e != w.layer.effect && !own.contains(e) {
         place.effect = .Some(e.clone())
         a.fork_uses(place, w.at)
-    } } }
+    } }
     place.effect = .None
     place.runs = true
     for p in w.calls {

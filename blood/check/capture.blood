@@ -81,7 +81,8 @@ struct WithEntry {
     home: u64 = 0
     /// What it is to the tasks forked under it.
     layer: Layer = Layer {}
-    /// The row of its body, and the parameters that this may call.
+    /// The row of its body, and the parameters that this may call. `.None` for a live reference, whose requests go to where that was
+    /// installed, and for what isn't a `given`.
     body: Option<u64> = .None
     calls: Vec<u64> = []
 }
@@ -224,7 +225,7 @@ struct CheckedTypes {
     installs: Map<core.Span, Vec<EvidenceLayer>>
     /// The effects that what's nearest answers there, too (`open_site`).
     open_sites: Set<str>
-    /// The row of the body of each installation, by the place of its implementation (`body_key`).
+    /// The row of the body of each `given` of an implementation, by the place of that (`body_key`).
     bodies: Map<u64, u64>
 }
 
@@ -969,7 +970,7 @@ fn Analyzer.contracts(mut a: Analyzer, i: u64, op: str) -> Vec<Callable> {
 /// The argument `f` is given what `g` says.
 fn Analyzer.gets(mut a: Analyzer, f: Val, g: Give, map: Vec<Argument>, site: core.Span, who: str) {
     let v = substitute(mut a.calls, g.val, map)
-    if g.around { a.runs_under(f, "", "", a.reach(v), site) } else { a.feed(f, v, site, who) }
+    if g.around is .Some(effect) { a.runs_under(f, "", effect, a.reach(v), site) } else { a.feed(f, v, site, who) }
 }
 
 /// `target`, which someone may call, is given `v`.
@@ -977,6 +978,7 @@ fn Analyzer.feed(mut a: Analyzer, target: Val, v: Val, site: core.Span, who: str
     if v.roots.is_empty() && v.puts.is_empty() && v.call.is_none() { return }
     let what = "What $who gives a callback, which keeps it,"
     for to in target.puts { a.send(v, to, site, what) }
+    if target.call is .Some(i) && (v.puts.any({ p => p.name != "" }) || v.roots.any({ r => a.is_param(r) })) { for g in a.calls[i].clone().gives { if g.around.is_some() { a.gets(v, g, [], site, who) } } }
     for r in a.reach(target) { match a.roots[r.root].kind {
         .Param(_) | .ParamResult(_) => {
             // An argument that a handler kept from another request: nothing is known of it here.
@@ -1039,7 +1041,7 @@ fn Analyzer.give(mut a: Analyzer, f: u64, v: Val) {
     for n in 0..a.frames[at].gives.len() {
         let g = a.frames[at].gives[n].clone()
         let same = [p.clone() for p in g.val.puts if !p.tasks()] == [p.clone() for p in rest.puts if !p.tasks()]
-        if g.around || g.index != index || !same || names_of([a.told(q.root) for q in g.val.roots]) != names { continue }
+        if g.around.is_some() || g.index != index || !same || names_of([a.told(q.root) for q in g.val.roots]) != names { continue }
         a.frames[at].gives[n].val.puts = places(g.val.puts, rest.puts)
         return
     }
@@ -1147,12 +1149,19 @@ fn Analyzer.lives_here(mut a: Analyzer, params: Vec<u64>) {
 fn Analyzer.puts_of(a: Analyzer, i: u64, held: Vec<RootPath>) -> Vec<Place> {
     let k = a.calls[i].clone()
     let out = k.puts()
-    for g in k.gives { if g.around { continue }; for r in g.val.roots {
-        if g.index < k.params.len() && r.root == k.params[g.index] { place_add(mut out, Place { itself: true, ..anywhere() }); continue }
-        let known = match a.roots[r.root].kind { .Param(_) | .ParamResult(_) => true, _ => false }
-        for h in held { if h.root == r.root { known = true } }
-        if !known { place_add(mut out, Place { gets: .Some(r.root), ..anywhere() }) }
-    } }
+    for g in k.gives {
+        if g.around is .Some(effect) {
+            let (by, _) = a.resumer(Val {}, "", effect)
+            if by != 0 { place_add(mut out, resumed_place(by)) }
+            continue
+        }
+        for r in g.val.roots {
+            if g.index < k.params.len() && r.root == k.params[g.index] { place_add(mut out, Place { itself: true, ..anywhere() }); continue }
+            let known = match a.roots[r.root].kind { .Param(_) | .ParamResult(_) => true, _ => false }
+            for h in held { if h.root == r.root { known = true } }
+            if !known { place_add(mut out, Place { gets: .Some(r.root), ..anywhere() }) }
+        }
+    }
     out
 }
 

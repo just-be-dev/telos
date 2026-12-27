@@ -169,6 +169,8 @@ from the body ... to a target outside the installation".
 
 - The checker doesn't look at the order. An `exit` that comes before the first request, which the parent still runs, is refused too. A function
   that installs its parameter is fine by itself, and the call that gives it such an implementation decides.
+- When that function is itself handed on, or is a closure and the parameter is of the function around it, the checker doesn't know what it
+  installs. It refuses an exit from there when any implementation of that effect in the program can do this.
 
 ### Errors raised in the middle of a function
 

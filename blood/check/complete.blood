@@ -180,7 +180,6 @@ fn Checker.require_row(mut c: Checker, row: u64, at: Option<core.Span>) { c.stor
 /// discharges flow to the enclosing row.
 fn Checker.leave_install(mut c: Checker, outer: u64, inner: u64, handled: Option<str>, args: Option<Vec<Ty>>, name: Option<str>, deps: Option<u64>, at: core.Span) {
     c.set_req(outer)
-    c.install_bodies.insert(body_key(at), inner)
     let except: Vec<str> = []
     if handled is .Some(h) {
         // An installation also discharges the interfaces its effect includes (§5.6.5).

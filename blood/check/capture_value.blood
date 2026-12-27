@@ -134,12 +134,12 @@ struct Keep {
     at: Place
 }
 
-/// `val` is given to the callback that is argument `index`. `around`: that argument is an implementation, and code that uses `val` runs
-/// under it.
+/// `val` is given to the callback that is argument `index`. `around`: that argument is an implementation of this effect, and code that
+/// uses `val` runs under it.
 struct Give {
     index: u64
     val: Val
-    around: bool = false
+    around: Option<str> = .None
 }
 
 /// Whether it tells what tasks there are, or what one would do.
@@ -378,7 +378,7 @@ fn write_call_key(calls: Vec<Callable>, i: u64, mut names: KeyRoots, mut out: st
         write_place_key(k.at, mut names, mut out)
     }
     for g in calls[i].gives {
-        note(mut out, "${g.index} ${if g.around { "is around" } else { "gets" }} ")
+        note(mut out, "${g.index} ${if g.around.is_some() { "is around" } else { "gets" }} ")
         write_key(calls, g.val, mut names, mut out)
     }
     for p in calls[i].forks { write_place_key(p, mut names, mut out) }
