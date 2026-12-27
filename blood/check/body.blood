@@ -289,7 +289,12 @@ fn Checker.impl_coverage(mut c: Checker, d: ast.ImplDecl, effect: str, op: OpSig
 /// A clause of `d` that takes every request of `op`. It passes them on when `d` has a parameter that can answer them.
 fn rest_clause(d: ast.ImplDecl, op: OpSig) -> str {
     let n = op.params.len()
-    let args = std.text.join([if n == 1 { "x" } else { "x${i + 1}" } for i in 0..n], ", ")
-    for q in d.params { if q.ty is .Some(t) && t.kind is .Name { name, .. } && name.name == d.effect.name { return "${op.name}($args) => ${q.name.name}.${op.name}($args)" } }
+    for q in d.params {
+        let .Some(t) = q.ty else { continue }
+        if !(t.kind is .Name { name, .. } && name.name == d.effect.name) { continue }
+        let x = if q.name.name.starts_with("x") { "y" } else { "x" }
+        let args = std.text.join([if n == 1 { x.clone() } else { "$x${i + 1}" } for i in 0..n], ", ")
+        return "${op.name}($args) => ${q.name.name}.${op.name}($args)"
+    }
     "${op.name}(${std.text.join(["_" for _ in 0..n], ", ")}) => …"
 }
