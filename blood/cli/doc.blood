@@ -28,7 +28,7 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
 fn pages_of(l: modules.Linked, report: check.CheckReport, wanted: Vec<str>) -> Vec<doc.Page> {
     // Each declaration that has a signature, by its module and the name it has there.
     let linked: Map<str, str> = Map.new()
-    for d in l.declarations { for n in [d.linked.clone(), core.the_machine(d.linked)] { if report.signatures.get_view(n).is_some() { linked.insert("${d.name}@${d.owner}", n.clone()) } } }
+    for d in l.declarations { if report.signatures.get_view(d.linked).is_some() { linked.insert("${d.name}@${d.owner}", d.linked.clone()) } }
     let out: Vec<doc.Page> = []
     for i in 0..l.ids.len() {
         let id = l.ids[i].clone()

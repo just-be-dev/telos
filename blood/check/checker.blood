@@ -94,7 +94,6 @@ enum CtorKind {
     None
     Error(str)
     Union { owner: str, name: str }
-    State { fields: Vec<Ty>, state: Ty }
     /// An operation, for coverage only: a pattern that names one is no constructor.
     Request
 }
@@ -149,6 +148,8 @@ struct Boundary {
     fallible: bool = false
     /// Set when failing here is an error: the destination has no error layer.
     no_layer: Option<str> = .None
+    /// What to write instead, when it isn't an error layer.
+    advice: Option<str> = .None
     /// Set when the destination is only known at run time.
     dynamic: Option<str> = .None
     reported_dynamic: bool = false
@@ -190,7 +191,7 @@ fn EffectSig.op(e: EffectSig, name: str) -> Option<OpSig> {
 }
 
 @derive(Copy, Eq)
-enum GlobalKind { Effect, Error, ErrorSet, Fn, Impl, Machine }
+enum GlobalKind { Effect, Error, ErrorSet, Fn, Impl }
 
 /// A declaration that names a global: its index in `program.decls`.
 @derive(Copy, Eq)
@@ -442,7 +443,7 @@ struct Checker {
     installs_decided: Vec<Installed> = []
     /// The requirements of implementations that a call gave a function which they can't keep: that is reported.
     kept_refused: Set<u64>
-    /// The implementations and machines, by index, whose own bodies name them.
+    /// The implementations, by index, whose own bodies name them.
     self_users: Set<u64>
     projected: Vec<ProjectedBody> = []
     /// The effects that the nearest evidence answers at a place, besides what `canonical_wraps` has for it.
@@ -572,13 +573,12 @@ fn Checker.is_effect(c: Checker, name: str) -> bool {
 fn Checker.add_global(mut c: Checker, name: ast.Ident, span: core.Span, kind: GlobalKind, index: u64) {
     if c.decls.lookup(name.name) is .Some(old) {
         let effect = old.kind == GlobalKind.Effect
-        let installer = kind == GlobalKind.Impl || kind == GlobalKind.Machine
         let help: Vec<core.Help> = []
         let before = c.diags.len()
-        if effect && installer || kind == GlobalKind.Effect && (old.kind == GlobalKind.Impl || old.kind == GlobalKind.Machine) {
-            help.push(core.Help { message: "${name.name} is the effect; the ${if kind == GlobalKind.Machine || old.kind == GlobalKind.Machine { "machine" } else { "implementation" }} needs a name of its own" })
+        if effect && kind == GlobalKind.Impl || kind == GlobalKind.Effect && old.kind == GlobalKind.Impl {
+            help.push(core.Help { message: "${name.name} is the effect; the implementation needs a name of its own" })
         }
-        c.report(DUPLICATE_DECLARATION, .Error, "Duplicate declaration ${core.written_name(name.name)}", span, move help)
+        c.report(DUPLICATE_DECLARATION, .Error, "Duplicate declaration ${name.name}", span, move help)
         c.point(before, .Declared(name.name.clone()))
         return
     }
@@ -598,7 +598,7 @@ fn Checker.index_of(c: Checker, name: str) -> u64 { if c.decls.lookup(name) is .
 /// The effect declaration behind an effect global.
 fn effect_decl(p: ast.Program, index: u64) -> Option<ast.EffectDecl> {
     if index == PRELUDE_DECL { return .Some(syntax.wait()) }
-    p.decls[index].effect()
+    if p.decls[index] is .Effect(e) { .Some(e.clone()) } else { .None }
 }
 
 fn error_decl(p: ast.Program, index: u64) -> Option<ast.ErrorDecl> {
@@ -621,13 +621,6 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             }
             // Types live in their own namespace.
             .Type(_) => {}
-            .Machine(d) => {
-                // The state cell is fiber-local like a `mut` (§6.5).
-                c.stateful.push(d.name.name.clone())
-                // A second machine with the name of one says so once, for both.
-                if d.inline_effect is .Some(e) { if !c.decls.contains(d.name.name) { c.add_global(e.name, e.span, .Effect, i) } }
-                c.add_global(d.name, d.span, .Machine, i)
-            }
         }
     }
     // The provisional prelude `Wait` effect (§9.5), unless the program names its own.
@@ -732,7 +725,6 @@ fn Checker.check_requires(mut c: Checker, p: ast.Program) {
     for d in p.decls {
         match d {
             .Fn(f) => c.check_required(f.reqs, f.type_params)
-            .Machine(m) => c.check_required(m.reqs, [])
             _ => {}
         }
     }

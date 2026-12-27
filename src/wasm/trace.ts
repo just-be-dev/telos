@@ -31,7 +31,7 @@ export interface TracedOperation {
   readonly task: string;
   readonly effect: string;
   readonly op: string;
-  /** What answers it: `host`, or `impl name`, `machine name` or `actor name`. */
+  /** What answers it: `host`, `impl name` or `actor name`. */
   readonly by: string;
   /** Only for a tracer that asks for `values`. */
   readonly args?: ReadonlyArray<Value>;

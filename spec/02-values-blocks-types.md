@@ -19,7 +19,7 @@ A block evaluates expressions in order and yields its final result. Intermediate
 | `let p = e` | Evaluate `e` once, bind the names in `p` immutably, then evaluate `B`. | Result of `B` |
 | `mut p = e` | Evaluate `e` once, allocate a fresh mutable location for each name in `p`, then evaluate `B`. Closures can share the location. | Result of `B` |
 
-Use an **irrefutable pattern** wherever a single binding must succeed. This includes `let`, `mut`, the item of a `for` loop, parameters of functions, closures, implementations and machines, and the completion pattern of an implementation. The pattern must cover every value of the input type (§2.3.4). For example, a single-constructor wrapper can be unpacked directly. A parameter `Some(x): Int?` would miss `None`, so use `match` for that case.
+Use an **irrefutable pattern** wherever a single binding must succeed. This includes `let`, `mut`, the item of a `for` loop, parameters of functions, closures and implementations, and the completion pattern of an implementation. The pattern must cover every value of the input type (§2.3.4). For example, a single-constructor wrapper can be unpacked directly. A parameter `Some(x): Int?` would miss `None`, so use `match` for that case.
 
 ```telos
 fn swap<A, B>((a, b): (A, B)) -> (B, A) {
@@ -444,7 +444,7 @@ Use stable logical constructor identities across modules and durable schemas. A 
 
 #### 2.3.6 Alias patterns
 
-**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns, including single bindings (§2.1), `match` arms, constructor and tuple components, `impl` clauses, and the state and operation patterns of a `machine` (§6.5). It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
+**Proposed.** `pattern as name` matches `pattern` and also binds `name` to the whole value that `pattern` matched. It is a pattern in every position that accepts patterns, including single bindings (§2.1), `match` arms, constructor and tuple components, and the arguments of `impl` clauses. It adds no match form and changes no existing one. A pattern without `as` keeps its present syntax and meaning.
 
 ```ebnf
 pattern       = alternatives
@@ -453,7 +453,7 @@ aliased       = base_pattern [ "as" identifier ]
 base_pattern  = existing_pattern | "(" pattern ")"
 ```
 
-**Precedence.** `as` binds tighter than `|` and looser than constructor application, so `as` names the nearest alternative or component to its left. `Click(p) | Move(p) as e` means `Click(p) | (Move(p) as e)`. The alternatives then bind different names, which §6.5 and §2.3.4 already reject. Write one of the following instead.
+**Precedence.** `as` binds tighter than `|` and looser than constructor application, so `as` names the nearest alternative or component to its left. `Click(p) | Move(p) as e` means `Click(p) | (Move(p) as e)`. The alternatives then bind different names, which is an error (see **Alternatives** below). Write one of the following instead.
 
 ```telos nofmt (not parseable yet)
 Click(p) as e | Move(p) as e      // alias each alternative
@@ -462,11 +462,11 @@ Click(p) as e | Move(p) as e      // alias each alternative
 
 Parentheses only group. `(P)` matches as `P`. Inside a constructor, `Some(A | B as e)` aliases only `B`, and `Some((A | B) as e)` aliases the payload. `as` is not an operator on expressions. The only other `as` is the instance name after a `given` operand (§3.4.1), which occurs in expression position and never inside a pattern. A pattern cannot contain `given`, so the two never meet.
 
-**Binding.** The alias has the same scope and mutability as the pattern's other bindings. It is bound once the whole pattern has matched, before any guard runs. Matching evaluates nothing, so the alias never repeats work. Its type is the type of the matched position, narrowed to the alternatives the subpattern admits (§2.3.4). After `Authenticated(account) as s`, `s` has the `Authenticated` case type, and it widens to the full state type where a union is expected. An affine or one-shot value (§6.4) cannot be owned twice: reject the pattern when the alias and an inner binder or a second alias would both own it or part of it. Reusable values may be bound both ways.
+**Binding.** The alias has the same scope and mutability as the pattern's other bindings. It is bound once the whole pattern has matched, before any guard runs. Matching evaluates nothing, so the alias never repeats work. Its type is the type of the matched position, narrowed to the alternatives the subpattern admits (§2.3.4). After `Authenticated(account) as s`, `s` has the type of the `Authenticated` case, and it widens to the full union where one is expected. An affine or one-shot value (§6.4) cannot be owned twice: reject the pattern when the alias and an inner binder or a second alias would both own it or part of it. Reusable values may be bound both ways.
 
 **Alternatives.** Every alternative of an or-pattern must bind the same set of names with the same types, now including aliases. An alias in one alternative alone is therefore an error. An alias on a wildcard `_ as x` and on a binder `y as x` is accepted and binds `x` to the same value.
 
-**Duplicates.** Within one match arm, or one `impl` or `machine` clause taken as a whole (all its state and operation patterns), a name may be bound at most once per alternative. Reject `(P as x, Q as x)`, `Some(x) as x` and an alias that repeats a binder. Names in different alternatives are the same binding. A name may shadow an outer binding in the ordinary way. `..rest` is itself a binder and cannot take an alias. The operation pattern of an `impl` or `machine` clause as a whole cannot take `as` either. Only its argument patterns can.
+**Duplicates.** Within one match arm, or one `impl` clause taken as a whole, a name may be bound at most once per alternative. Reject `(P as x, Q as x)`, `Some(x) as x` and an alias that repeats a binder. Names in different alternatives are the same binding. A name may shadow an outer binding in the ordinary way. `..rest` is itself a binder and cannot take an alias. The operation pattern of an `impl` clause as a whole cannot take `as` either. Only its argument patterns can.
 
 **Coverage.** Aliases do not change what a pattern matches. Usefulness, exhaustiveness, remainder narrowing and the unreachable-clause check (§2.3.4) treat `P as x` exactly as `P`.
 

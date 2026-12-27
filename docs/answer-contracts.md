@@ -24,7 +24,6 @@ impl Collect for Counter {
   handler context outside the installation (its own requests reach the
   enclosing handlers). An expected error or a control transfer leaving the body
   skips it. After a `resume(v)`, the completion's value is what `resume` returns.
-- Only `impl` declarations parse a completion clause; machines do not.
 
 ## Request descriptions
 

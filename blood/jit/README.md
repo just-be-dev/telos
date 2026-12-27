@@ -47,9 +47,8 @@ leave, the continuation that the interpreter would have made is made then.
 A `given` works the same way. Its frames are written to the heap, since its body reads the variables around it there, but its body
 is called like a function, and the frames are put on the interpreter's stack only if something leaves.
 
-It does not have: implementations with a completion clause or a setup that calls something, state machines, a resumption used any other way than last, and
-arithmetic on big integers. Programs that spend
-their time there are no faster.
+It does not have: implementations with a completion clause or a setup that calls something, a resumption used any other way than last,
+and arithmetic on big integers. Programs that spend their time there are no faster.
 
 ## Working on it
 

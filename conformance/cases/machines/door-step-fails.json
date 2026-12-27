@@ -1,0 +1,33 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An error that leaves the step isn't an answer",
+  "source": "door-step-fails.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§6.5", "12.27", "§8.3"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 15,
+        "col": 33
+      },
+      "message": "door fails, but its return type (State, A) has no error layer; declare Result<(State, A), …> (fails with Nope)"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "no-error-layer",
+        "severity": "error",
+        "loc": {
+          "line": 15,
+          "col": 33
+        },
+        "message": "door fails, but its return type (State, A) has no error layer; declare Result<(State, A), …> (fails with Nope)"
+      }
+    ]
+  },
+  "runs": []
+}

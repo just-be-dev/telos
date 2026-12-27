@@ -44,7 +44,7 @@ const binaryTable = (operand, table) => choice(...table.map(([p, op]) => prec.le
 ))));
 const commaSepBar = (rule) => seq(rule, repeat(seq('|', rule)));
 
-// The name of an implementation or a machine. Older programs write `counting_from` for `CountingFrom`.
+// The name of an implementation. Older programs write `counting_from` for `CountingFrom`.
 const installerName = ($) => choice($.type_identifier, $.identifier);
 
 module.exports = grammar({
@@ -101,7 +101,6 @@ module.exports = grammar({
       $.effect_declaration,
       $.error_declaration,
       $.impl_declaration,
-      $.machine_declaration,
       $.function_declaration,
       $.type_declaration,
       // `let counter = impl(start: Int) for Counter { ... }` (spec 6.1.6): the
@@ -178,7 +177,7 @@ module.exports = grammar({
 
     _nullary_case: ($) => field('name', $.type_identifier),
 
-    // Same-line `(` only, like a state's fields.
+    // Same-line `(` only.
     _alternative_fields: ($) => seq(
       alias($._call_open, '('),
       commaSep(choice($.parameter, $._type)),
@@ -265,7 +264,15 @@ module.exports = grammar({
 
     error_variant: ($) => seq(
       field('name', $.type_identifier),
-      optional(field('fields', alias($._state_fields, $.fields))),
+      optional(field('fields', alias($._variant_fields, $.fields))),
+    ),
+
+    // Same-line `(` only.
+    _variant_fields: ($) => seq(
+      alias($._call_open, '('),
+      commaSep($.parameter),
+      optional(','),
+      ')',
     ),
 
     fields: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
@@ -342,101 +349,6 @@ module.exports = grammar({
       commaSep($._pattern),
       optional(','),
       ')',
-    ),
-
-    // --- machine declarations (spec 6.5) ------------------------------------
-
-    // machine Atm for ATM { state = ... initial ... clauses }
-    // machine Counter { effect = | ... state = ... initial ... clauses }
-    machine_declaration: ($) => seq(
-      'machine',
-      field('name', installerName($)),
-      optional(field('parameters', $.parameters)),
-      choice(
-        seq(
-          'for',
-          field('effect', $._effect_type),
-          optional(field('requires', $.requires_clause)),
-          field('body', $.machine_body),
-        ),
-        field('body', $.inline_machine_body),
-      ),
-    ),
-
-    machine_body: ($) => seq('{', $._machine_items, '}'),
-
-    inline_machine_body: ($) => seq('{', field('effect', $.inline_effect), $._machine_items, '}'),
-
-    inline_effect: ($) => seq('effect', '=', $._operation_cases),
-
-    _machine_items: ($) => seq(
-      field('state', $.state_declaration),
-      repeat($._statement),
-      field('initial', $.initial_declaration),
-      repeat1(choice($.machine_clause, $.machine_group)),
-    ),
-
-    // state = Locked | Authenticated(account: Account)
-    // state = | Locked      (one case; without the `|` it is a type)
-    // state = Board
-    state_declaration: ($) => seq(
-      'state',
-      '=',
-      choice($._state_cases, seq(optional($._same_line), field('type', $._type))),
-    ),
-
-    // The first `|` is optional as in _type_alternatives.
-    _state_cases: ($) => choice(
-      repeat1($.state_case),
-      seq($._same_line, alias($._payload_case, $.state_case), repeat($.state_case)),
-      seq($._same_line, alias($._nullary_case, $.state_case), repeat1($.state_case)),
-    ),
-
-    state_case: ($) => seq('|', choice($._payload_case, $._nullary_case)),
-
-    _payload_case: ($) => seq(
-      field('name', $.type_identifier),
-      field('fields', alias($._state_fields, $.fields)),
-    ),
-
-    // Same-line `(` only: a setup statement may start with `(` on the next line.
-    _state_fields: ($) => seq(
-      alias($._call_open, '('),
-      commaSep($.parameter),
-      optional(','),
-      ')',
-    ),
-
-    initial_declaration: ($) => seq('initial', field('value', $._expression)),
-
-    // Authenticated(a), Withdraw(amount) => ...
-    // Choosing(p) | Jumping(p, _), Resign => ...
-    machine_clause: ($) => seq(
-      field('state', $._pattern),
-      ',',
-      field('operation', choice($.type_identifier, $.identifier)),
-      optional(field('patterns', $.clause_patterns)),
-      '=>',
-      field('body', $._expression),
-    ),
-
-    // Grouped clauses: one state pattern, then newline-separated operations.
-    //   Authenticated(account) as s {
-    //     Withdraw(amount) => (s, receipt)
-    //     Logout => Locked
-    //   }
-    machine_group: ($) => seq(
-      field('state', $._pattern),
-      '{',
-      repeat1($.group_clause),
-      '}',
-    ),
-
-    group_clause: ($) => seq(
-      field('operation', choice($.type_identifier, $.identifier)),
-      optional(field('patterns', $.clause_patterns)),
-      '=>',
-      field('body', $._expression),
     ),
 
     // --- patterns -----------------------------------------------------------

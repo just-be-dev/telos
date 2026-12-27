@@ -29,18 +29,6 @@ request for a library function that retains nothing.
 
 Tests: `cli/run_tests.blood`, `check/integers_tests.blood`.
 
-## Host answers to an effect written in a machine are checked against their type
-
-    machine Reg {
-        effect = Get -> UInt8
-        ...
-    }
-    fn get() requires Reg { Reg.Get }
-
-The host can't answer 300, or a string, as for any other effect (`Types.of` in `runtime/host.blood`).
-
-Test: `cli/run_tests.blood`.
-
 ## A list passed to a generic function types its later literals
 
     fn f(x: UInt8) { List.length([x, 10]) }

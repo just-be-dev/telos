@@ -1,4 +1,4 @@
-# Programs recorded from the TypeScript reference parser, removed after 899777c; frozen except for the given and continuation syntax migration and the capitals of machines and implementations.
+# Programs recorded from the TypeScript reference parser, removed after 899777c; frozen except where the syntax changed.
 # `case <name>`, then `source <JSON>`, for each program that the reference accepted.
 case examples/approval.telos
 source "// §1: a counter handled entirely inside main.\neffect Counter =\n    | Next -> Int\n\nimpl CountingFrom(start: Int) for Counter {\n    mut current = start\n\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\n\nfn pair() -> (Int, Int) {\n    (Counter.Next, Counter.Next)\n}\n\nfn two_pairs() {\n    (pair(), pair())\n}\n\nfn main() {\n    two_pairs() given CountingFrom(10)\n}\n\n// Approval remains a host requirement.\neffect Approval =\n    | Wait(text: String) -> Bool\n\nfn ticket_review(text: String) -> ((Int, Int), Bool) requires Approval {\n    let ticket = pair() given CountingFrom(100)\n    let approved = Approval.Wait(text)\n    (ticket, approved)\n}\n"
@@ -58,22 +58,10 @@ case test/interpreter.test.js:388
 source "fn f() -> Int { 1 + \"one\" }"
 case test/machine-groups.test.js:56
 source "\nfn flows() {\n    let a = ATM.Withdraw(5)\n    let b = ATM.Authenticate(\"0000\")\n    let c = ATM.Authenticate(\"1234\")\n    let d = ATM.Authenticate(\"1234\")\n    let e = ATM.Withdraw(7)\n    ATM.Logout\n    let f = ATM.Withdraw(8)\n    (a, b, c, d, e, f)\n}\nfn entry() { (flows() given atm()) given test_bank(\"1234\") }\n"
-case test/machine-groups.test.js:171
-source "\neffect Tally =\n    | Add(n: Int) -> Int\n    | Peek -> (Int, Int)\n    | Reset\n\nmachine TallyMachine for Tally {\n    state =\n        | Empty\n        | Counting(total: Int, steps: Int)\n\n    initial Empty\n\n    Empty as s {\n        Add(n) => (Counting(n, 1), n)\n        Peek => (s, (0, 0))\n    }\n    Counting(total, steps) as s {\n        Add(n) => (Counting(total + n, steps + 1), total + n)\n        Peek => (s, (total, steps))\n    }\n    _ {\n        Reset => Empty\n    }\n}\n\nfn main() {\n    {\n        let before = Tally.Peek\n        Tally.Add(2)\n        Tally.Add(5)\n        let mid = Tally.Peek\n        Tally.Reset\n        (before, mid, Tally.Peek)\n    } given TallyMachine\n}\n"
-case test/machine-groups.test.js:312
-source "\neffect Count =\n    | Get -> Int\n\nfn double(n) { n * 2 }\n\nmachine CountMachine for Count {\n    state = Int\n\n    initial 21\n        |> double\n\n    n {\n        Get => (n, n)\n    }\n}\n\nfn main() { Count.Get given CountMachine }\n"
-case test/machine-groups.test.js:335
-source "\neffect Echo =\n    | Ask(target: Echo) -> Int\n    | Value -> Int\n\nmachine EchoMachine(value: Int) for Echo {\n    state = Int\n\n    initial value\n\n    n {\n        Ask(target) => (n, target.Value)\n        Value => (n, n)\n    }\n}\n\nfn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }\nfn own() { Echo.Ask(me) given EchoMachine(1) as me }\n"
-case test/machine-groups.test.js:360
-source "\neffect Door =\n    | Flip -> Int\n\nmachine DoorMachine for Door {\n    state =\n        | Shut\n        | Open(times: Int)\n\n    initial Shut\n\n    s, Flip => match s {\n        Shut => (Open(1), 1)\n        Open(n) => (Shut, n)\n    }\n}\n\nfn main() { (Door.Flip, Door.Flip) given DoorMachine }\n"
-case test/machine.test.js:100
-source "\nerror Refused\n\neffect Steps =\n    | Step(ok: Bool) -> Result<Int, Refused>\n\nmachine StepsMachine for Steps {\n    state = Int\n\n    initial 0\n\n    n, Step(true) => (n + 1, n + 1)\n    _, Step(false) => Refused\n}\n\nfn main() {\n    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given StepsMachine\n}\n"
 case test/machine.test.js:137
 source "\neffect Counter =\n    | Next -> Int\n\nimpl CountingFrom(start: Int) for Counter {\n    mut current = start\n\n    Next => {\n        let value = current\n        current = current + 1\n        value\n    }\n}\n\neffect Meter =\n    | Add(amount: Int)\n    | Read -> Int\n\n// \\"
-case test/machine.test.js:549
-source "\neffect Dial =\n    | Turn(n: Int) -> Int\n\nmachine DialMachine for Dial {\n    state = Int\n\n    initial 0\n\n    n, Turn(1) => (n + 1, n + 1)\n}\n\nfn main() { (Dial.Turn(1), Dial.Turn(2)) given DialMachine }\n"
 case test/machine.test.js:567
-source "\neffect Echo =\n    | Ask(target: Echo) -> Int\n    | Value -> Int\n\nmachine EchoMachine(value: Int) for Echo {\n    state = Int\n\n    initial value\n\n    n, Ask(target) => (n, target.Value)\n    n, Value => (n, n)\n}\n\nfn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }\nfn own() { Echo.Ask(me) given EchoMachine(1) as me }\n"
+source "\neffect Echo =\n    | Ask(target: Echo) -> Int\n    | Value -> Int\n\nimpl EchoOf(value: Int) for Echo {\n    Ask(target) => target.Value\n    Value => value\n}\n\nfn other() { (Echo.Ask(outer) given EchoOf(2)) given EchoOf(1) as outer }\nfn own() { Echo.Ask(me) given EchoOf(1) as me }\n"
 case test/match.test.js:65
 source "\neffect Counter =\n    | Next -> Int\n\nimpl Counting for Counter {\n    mut n = 0\n\n    Next => {\n        n = n + 1\n        n\n    }\n}\n\nfn main() {\n    {\n        let picked = match Counter.Next {\n            1 => \"one\"\n            2 => \"two\"\n            _ => \"many\"\n        }\n        (picked, Counter.Next)\n    } given Counting\n}\n"
 case test/match.test.js:124
@@ -93,7 +81,7 @@ source "\neffect Counter =\n    | Next -> Int\n\nimpl Counting(start: Int) for C
 case test/match.test.js:430
 source "\neffect Store =\n    | Put(entry: (Int, String)) -> (Int, (Int, String))\n\nimpl StoreImpl for Store {\n    Put((id, _) as entry) => (id, entry)\n}\n\nfn main() { Store.Put((7, \"x\")) given StoreImpl }\n"
 case test/match.test.js:461
-source "\neffect Cell =\n    | Put(key: Unit, value: Int) -> Int\n    | Get -> Unit\n\nimpl CellImpl for Cell {\n    Put((), value) => value\n    Get => ()\n}\n\nmachine UnitState for Cell {\n    state = Unit\n\n    initial ()\n\n    () as s, Put(_, value) => (s, value)\n    () {\n        Get => ()\n    }\n}\n\nfn main() {\n    let a = match () { () => \"unit\" }\n    (a, Cell.Put((), 1) given CellImpl, Cell.Put((), 2) given UnitState, Cell.Get given UnitState)\n}\n"
+source "\neffect Cell =\n    | Put(key: Unit, value: Int) -> Int\n    | Get -> Unit\n\nimpl CellImpl for Cell {\n    Put((), value) => value\n    Get => ()\n}\n\nfn main() {\n    let a = match () { () => \"unit\" }\n    (a, Cell.Put((), 1) given CellImpl, Cell.Get given CellImpl)\n}\n"
 case hand-written:1
 source ""
 case hand-written:2
@@ -132,9 +120,3 @@ case hand-written:55
 source "error Oops\nerror Bad(code: Int, why: String)\nfn error() { error }"
 case hand-written:56
 source "impl H(n: Int) for E {\n  mut c = n\n  A(x, _), k => k(x)\n  B => c\n}"
-case hand-written:61
-source "machine Counter(start: Int) {\n  effect = | Inc | Get -> Int\n  state = Int\n  let base = start\n  initial base\n  _, Inc => 1\n}"
-case hand-written:62
-source "machine M for E requires { F, G } {\n  state = Int\n  initial 0\n  s as t, A => t\n}"
-case hand-written:78
-source "machine M {\n  effect = | A\n  state = Int\n  initial 0\n  _, A => 1\n}"

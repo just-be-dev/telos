@@ -130,7 +130,7 @@ describe("REPL input history highlighting", () => {
 
   it("colors every submitted example and keeps its exact text", async () => {
     const { EXAMPLES } = await import("../repl/examples.ts");
-    const atm = EXAMPLES.find((e) => e.steps.some((i) => i.includes("machine Atm")));
+    const atm = EXAMPLES.find((e) => e.steps.some((i) => i.includes("type Atm")));
     expect(atm).toBeDefined();
     for (const example of EXAMPLES) {
       for (const input of example.steps) {
@@ -138,9 +138,9 @@ describe("REPL input history highlighting", () => {
         expect(textOf(html)).toBe(input);
       }
     }
-    const html = await render(atm?.steps.find((i) => i.includes("machine Atm")) ?? "");
+    const html = await render(atm?.steps.find((i) => i.includes("type Atm")) ?? "");
     expect(html).toContain('<span class="tok-keyword">effect</span>');
-    expect(html).toContain('<span class="tok-keyword">machine</span>');
+    expect(html).toContain('<span class="tok-keyword">type</span>');
     expect(html).toContain('<span class="tok-type">ATM</span>');
     expect(html).toContain('<span class="tok-operator">=&gt;</span>');
   });

@@ -343,6 +343,72 @@ fn both() -> (String, String) requires Users {
 
 See [the example](../../examples/std/cache.telos).
 
+### `std/machine`
+
+`Machine` answers an effect from a state. A step function gets the state and a request, and gives the next state and the
+answer.
+
+```telos
+import std/machine {Machine}
+
+effect Gate =
+    | Ticket -> Unit
+    | Pass -> Bool
+
+type Turnstile = Locked | Open
+
+fn turnstile<A>(state: Turnstile, request: Effect<Gate, A>) -> (Turnstile, A) {
+    match (state, request) {
+        (_, Gate.Ticket) => (Open, ())
+        (Open, Gate.Pass) => (Locked, true)
+        (Locked, Gate.Pass) => (Locked, false)
+    }
+}
+
+fn main() {
+    {
+        Gate.Ticket
+        (Gate.Pass, Gate.Pass) // (true, false)
+    } given Machine<Gate>(Locked, turnstile)
+}
+```
+
+`request` is the request itself, so `match` checks that every operation is answered in every state. `A` is what the request is
+answered with, which is why each arm can answer with something else.
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `Machine<F>(first, step)` | an implementation of `F` that requires what `step` does | `step` is an `fn<A>(S, Effect<F, A>) -> (S, A)` |
+| `or_stay(state, transition)` | `fn(S, fn() -> Result<(S, A), E> requires R) -> (S, Result<A, E>) requires R` | an `Err` answers the request, and the state stays |
+
+- **A step that can fail** goes in `or_stay`. `!` inside it leaves the block, not the step:
+
+  ```telos nofmt (part of a step)
+  (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+      let account = Bank.Authenticate(pin)!
+      (Authenticated(account), ())
+  }
+  ```
+
+- **Nothing is written until the step returns.** A step that ends in a defect or is cancelled leaves the state as it was. What it
+  asked other effects for has still happened, so do what can fail first.
+- **Several operations in one state.** Match the state first and the request inside it.
+- **Settings and setup.** Write a function that gives a `Machine`. What it does before that runs once for each installation:
+
+  ```telos nofmt (with the names of examples/checkers)
+  fn checkers(first: Player, opening: Board) {
+      Machine<Game>((start_turn(opening, first), opening), turn)
+  }
+  ```
+
+- **Keep the state to yourself** by leaving `pub` off its type. `pub fn checkers` can still give the machine to other modules.
+- **Forgot `<A>`?** The checker says so. Without it `step` would answer every request with one type.
+- **Tasks.** A machine has state, so tasks share one with `actor(Machine<Gate>(Locked, turnstile), fn { .. })`.
+- **A request in a step** goes to what is outside the machine, as in any implementation. Asking the same machine through a
+  reference is a defect.
+
+See [the ATM](../../examples/atm.telos) and [checkers](../../examples/checkers/checkers.telos).
+
 ### `std/schedule`
 
 When to try again, and when to give up. A `Schedule` is a function from the number of the attempt that just ended to the

@@ -1,5 +1,5 @@
 // Core language behaviour: blocks, installations, resumption, closures, partial
-// application, clause matching, named requirements and member labels.
+// application, clause matching, named requirements, failures and member labels.
 // What the host sees is in test/wasm.test.ts and test/interpreter.test.js.
 //
 // Run with `mise run std:test core`: `main` runs every case with std/test, through
@@ -161,6 +161,21 @@ fn sample() requires c: Counter {
     (c.Next, Counter.Next, c.Next) given CountingFrom(10)
 }
 
+// --- failures (§8) -------------------------------------------------------------------
+
+error Odd(n: Int)
+
+fn check(n) {
+    match {
+        n == 3 => Odd(n)
+        _ => n * 2
+    }
+}
+
+fn twice(n) {
+    check(n)! + check(n + 2)!
+}
+
 // --- labels and structural rows ------------------------------------------------------
 
 fn first<k, T, R>(r: { [k]: T, ..R }) {
@@ -316,6 +331,15 @@ pub fn tests() -> List<Suite> {
                 expect_equal(sample() given CountingFrom(1), (1, 10, 2))
             },
         ]),
+        suite("failures", [
+            test("! unwraps Ok and leaves the enclosing function with Err; bare errors do too") {
+                expect(check(2) == Ok(4), "check(2) is Ok(4)")
+                expect(check(3) == Err(Odd(3)), "check(3) is Err(Odd(3))")
+                expect(twice(2) == Ok(12), "twice(2) is Ok(12)")
+                expect(twice(1) == Err(Odd(3)), "twice(1) is Err(Odd(3))")
+                expect(Err(Odd(3)) == Err(Odd(3)), "errors compare by value")
+            },
+        ]),
         suite("labels", [
             test("record labels select the same field for a pattern, projection and spelling") {
                 let (label, value, projected, rest) = first({ name: "Justin", age: 32 })
@@ -339,7 +363,7 @@ pub fn tests() -> List<Suite> {
     ]
 }
 
-// expect: Ok("16 passed, 0 failed, 0 skipped, 16 total")
+// expect: Ok("17 passed, 0 failed, 0 skipped, 17 total")
 fn main() -> Result<String, TestsFailed> {
     run(tests())
 }

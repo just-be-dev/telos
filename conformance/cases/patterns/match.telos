@@ -70,7 +70,7 @@ fn host_result(r) {
     }
 }
 
-// `()` in match arms, impl arguments and machine state heads.
+// `()` in match arms, impl arguments, tuples and under an alias.
 effect Cell =
     | Put(key: Unit, value: Int) -> Int
     | Get -> Unit
@@ -80,17 +80,13 @@ impl CellImpl for Cell {
     Get => ()
 }
 
-machine UnitState for Cell {
-    state = Unit
-
-    initial ()
-
-    () as s, Put(_, value) => (s, value)
-    () {
-        Get => ()
+fn beside_unit(pair) {
+    match pair {
+        ((), value) => value
     }
 }
+fn whole_unit() { match () { () as u => u } }
 fn unit_patterns() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) given CellImpl, Cell.Put((), 2) given UnitState, Cell.Get given UnitState)
+    (a, Cell.Put((), 1) given CellImpl, beside_unit(((), 2)), whole_unit())
 }

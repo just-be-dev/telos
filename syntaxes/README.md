@@ -18,8 +18,7 @@ both files; a test fails when they disagree.
   decimal `Int` and `Float` literals, `//` line comments (there are no block comments), strings
   that end at the end of their line, and the characters the lexer rejects.
 - Contextual words follow the parser, `blood/syntax/parser.blood`: `type`, `error`,
-  `machine`, `import`, `pub` and `opaque` at the start of a declaration; `state =` and `initial`
-  inside a machine.
+  `import`, `pub` and `opaque` at the start of a declaration.
 - Scopes follow `tree-sitter-telos` and the Zed highlight queries, so a theme colours a program
   much the same in both.
 
@@ -32,11 +31,11 @@ both files; a test fails when they disagree.
 | `"{user.name}"` | `meta.interpolation` with `variable.other.readwrite` / `variable.other.property` |
 | `42`, `1.5` | `constant.numeric.integer`, `constant.numeric.float` |
 | `true`, `false` | `constant.language.boolean` |
-| `fn`, `let`, `mut`, `effect`, `impl`, `type`, `error`, `machine`, `state` | `storage.type.*` |
+| `fn`, `let`, `mut`, `effect`, `impl`, `type`, `error` | `storage.type.*` |
 | `pub`, `opaque` | `storage.modifier.*` |
 | `match`, `for`, `in`, `while`, `loop`, `return`, `break`, `continue`, `import` | `keyword.control.*` |
-| `requires`, `given`, `as`, `for` (impl/machine), `initial` | `keyword.other.*` |
-| `fn name`, `impl Name`, `machine Name` | `entity.name.function`, `.impl`, `.machine` |
+| `requires`, `given`, `as`, `for` (impl) | `keyword.other.*` |
+| `fn name`, `impl Name` | `entity.name.function`, `.impl` |
 | `f(x)`, `Logged<Visits>`, `List.get(x)`, `Counter.Next` | `entity.name.function.call`, `.member`, `.operation` |
 | `effect E`, `error E`, `type T`, a case `\| A(..)` | `entity.name.type.effect`, `.error`, `entity.name.type`, `.variant` |
 | `Int Float String Bool Unit Never List Option Result` | `support.type.builtin` |
@@ -49,8 +48,8 @@ both files; a test fails when they disagree.
 | postfix `!` `!?`, `? {`, `??`, `?>`, `..` | `keyword.operator.propagate`, `.conditional`, `.fallback`, `.conditional.reverse`, `.range` / `.spread` |
 | characters the lexer rejects, `'`, `{n + 1}` in a string | `invalid.illegal.*` |
 
-Declaration heads are wrapped in `meta.function`, `meta.impl`, `meta.machine` and `meta.effect`,
-with `meta.parameters`, `meta.type-arguments` and `meta.requires` inside. Plain variable uses
+Declaration heads are wrapped in `meta.function`, `meta.impl` and `meta.effect`, with
+`meta.parameters`, `meta.type-arguments` and `meta.requires` inside. Plain variable uses
 (`x` in `x + 1`) have no scope beyond `source.telos`, as in most TextMate grammars.
 
 ## Limits
@@ -63,12 +62,10 @@ needs one, the grammar guesses:
   `?>` operator.
 - **Unclosed heads.** A declaration head, parameter list or type-argument list that is not closed
   stays open until the next line that starts a declaration at column 0 (`fn`, `effect`, `impl`,
-  `type`, `error`, `machine`, `import`, with `pub`/`opaque`). Broken code colours oddly up to
+  `type`, `error`, `import`, with `pub`/`opaque`). Broken code colours oddly up to
   there and no further. An `effect` declaration likewise runs until the next one.
-- **Contextual words.** `state =` and `initial` are keywords only at the start of a line;
-  `initial(x)` and `initial = x` stay a call and a binding. `type`, `error` and `machine` are
-  keywords only where a declaration starts.
-- **Operations vs constructors.** `Counter.Next` and a clause `Next(x) =>` after a comma are
+- **Contextual words.** `type` and `error` are keywords only where a declaration starts.
+- **Operations vs constructors.** `Counter.Next` and a clause `Next(x), resume =>` are
   operations; a bare capitalised name at the start of a clause (`Next => …`) cannot be told apart
   from a constructor pattern, so it is `entity.name.type`.
 - **Interpolation.** Only a name or a field path may be interpolated (`"{a.b}"`); anything else

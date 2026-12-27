@@ -1,4 +1,4 @@
-/// Function types with type parameters of their own, `fn<A>(A) -> A` (design/machine).
+/// Function types with type parameters of their own, `fn<A>(A) -> A` (spec §5.10).
 namespace check
 
 const BOTH: str = "fn both(f: fn<A>(A) -> A) -> (Int, String) { (f(1), f(\"x\")) }\nfn id<T>(x: T) -> T { x }\n"
@@ -56,4 +56,13 @@ test "a request matched without a type parameter says what to write" {
     assert explained("${head}fn f(request) $arms").contains(help)
     assert explained("${head}fn f(request: Effect<Two, Int>) -> Int $arms").contains(help)
     assert !explained("${head}fn f<A>(request: Effect<Two, A>) -> A $arms").contains("help")
+}
+
+test "a step of a machine that fails says how to answer with the error" {
+    let head = "error Shut\ntype State = Open | Closed\neffect Door = Pass -> Result<Int, Shut>\nfn door<A>(state: State, request: Effect<Door, A>) -> (State, A) "
+    let help = "help: give the state with the error, `(state, Err(e))`, or run what can fail in `or_stay(state) { … }` from std/machine"
+    assert explained("$head{ match (state, request) {\n (Open, Door.Pass) => (Closed, Ok(1))\n (Closed, Door.Pass) => Shut } }\n").contains(help)
+    assert !explained("$head{ match (state, request) {\n (Open, Door.Pass) => (Closed, Ok(1))\n (Closed, Door.Pass) => (state, Err(Shut)) } }\n").contains("error")
+    // Any other function is told about its own type.
+    assert explained("error Shut\nfn f(n: Int) -> (Int, Int) { Shut }\n").contains("declare Result<(Int, Int), …>")
 }

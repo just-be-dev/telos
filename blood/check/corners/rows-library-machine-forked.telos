@@ -1,0 +1,12 @@
+import std/machine {Machine}
+effect Door = | Open | Look -> Int
+type State = | A | B
+fn door<T>(state: State, request: Effect<Door, T>) -> (State, T) {
+    match (state, request) {
+        (A, Door.Open) => (B, ())
+        (B, Door.Open) => (A, ())
+        (_, Door.Look) => (state, 1)
+    }
+}
+fn a() { Task.scope(fn { Task.Fork(fn { Door.Open }).Join }) given Machine<Door>(A, door) }
+fn b() { Task.scope(fn { Task.Fork(fn { d.Open }).Join }) given Machine<Door>(A, door) as d }

@@ -1,9 +1,10 @@
 effect Show<T> = | show(value: T) -> String
 effect Door = | Open -> String
 impl<A> Show<(A, A)> { show(value) => "same" }
-machine DoorMachine for Door {
-    state = Shut | Ajar(n: Int)
-    initial Shut
-    Shut as s, Open => (Ajar(1), Show.show((s, s)))
-    Ajar(n) as s, Open => (s, Show.show((s, Shut)))
+type State = Shut | Ajar(n: Int)
+fn door<A>(state: State, request: Effect<Door, A>) -> (State, A) {
+    match (state, request) {
+        (Shut as s, Door.Open) => (Ajar(1), Show.show((s, s)))
+        (Ajar(n) as s, Door.Open) => (s, Show.show((s, Shut)))
+    }
 }

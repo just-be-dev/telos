@@ -86,29 +86,53 @@ test "rejected syntax reports a syntax diagnostic" {
     assert rendered("error E(_: Int, _: Int)")? == "parsed"
 }
 
-test "machines and implementations have a capital, and parentheses only for parameters" {
-    let program = parse(src("impl One for A { Get => 1 }\nimpl Two() for A { Get => 2 }\nimpl Of<T>(x: T) for B<T> { Get => x }\nimpl Any<F> for F { [k](args) => 1 }\nimpl B<Int> { Get => 1 }\nmachine M for A { state = Int\n initial 0\n n, Get => (n, n) }\nmachine D { effect = Go\n state = Int\n initial 0\n n, Go => n }")?)?
+test "implementations have a capital, and parentheses only for parameters" {
+    let program = parse(src("impl One for A { Get => 1 }\nimpl Two() for A { Get => 2 }\nimpl Of<T>(x: T) for B<T> { Get => x }\nimpl Any<F> for F { [k](args) => 1 }\nimpl B<Int> { Get => 1 }")?)?
     let seen: Vec<str> = []
     for d in program.decls {
         match d {
             .Impl(i) => seen.push("${if i.kind == ast.ImplKind.Canonical { "canonical" } else { i.name.name.clone() }} ${i.params.len()}")
-            .Machine(m) => seen.push("${m.name.name} ${m.params.len()}")
             _ => {}
         }
     }
-    assert seen == ["One 0", "Two 0", "Of 1", "Any 0", "canonical 0", "M 0", "machine D 0"]
-    assert_rejected("machine for A { }", "A machine needs a name, found 'for'", 1, 9)?
+    assert seen == ["One 0", "Two 0", "Of 1", "Any 0", "canonical 0"]
 }
 
 // Programs from before the names had capitals.
-test "machines and implementations in lower case parse as they did" {
+test "implementations in lower case parse as they did" {
     assert dumped("impl one() for A { Get => 1 }")? == dumped("impl One() for A { Get => 1 }")?.replace("One", "one")
-    let program = parse(src("impl one() for A { Get => 1 }\nmachine front_door(n: Int) { effect = Open -> Int\n state = Int\n initial n\n n, Open => (n, n) }\nfn f() { Front_door.Open given { one(), front_door(2) } }")?)?
+    let program = parse(src("impl one() for A { Get => 1 }\nimpl front_door(n: Int) for Door { Open => n }\nfn f() { Door.Open given { one(), front_door(2) } }")?)?
     assert program.decls[0] is .Impl(i) && i.name.name == "one"
-    assert program.decls[1] is .Machine(m) && m.name.name == "front_door" && m.inline_effect is .Some(e) && e.name.name == "Front_door"
-    // The names of its effect and of the machine are two, so neither is hidden.
-    let text = dumped("machine door() { effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n, n) }\nfn f() { Door.Open given door() }")?
-    assert text.contains("Door") && text.contains("door")
+    assert program.decls[1] is .Impl(d) && d.name.name == "front_door"
+}
+
+/// That `text` has one error, at its word `machine`, whose help is a step function `name` for `effect`.
+fn assert_library(text: str, effect: str, name: str) fails { core.SourceTooLarge } {
+    let source = src(text)?
+    let parsed = try parse_module(source)
+    assert parsed is .Err(_)
+    if parsed is .Err(d) {
+        let place = "test.telos:1:${(text.find("machine") ?? 0) + 1}"
+        assert d.render(source) == "$place: error[syntax]: `machine` is not a declaration any more: write a state machine with std/machine"
+        let step = "`fn $name<A>(state: State, request: Effect<$effect, A>) -> (State, A)`"
+        assert [h.message.clone() for h in d.advice().help] == [
+            "write what each request does as a function, $step, add `import std/machine {Machine}`, and install it with `given Machine<$effect>(first, $name)`"
+        ]
+    }
+}
+
+test "a declaration of a machine says to use the library" {
+    let clauses = "state = Int\n initial 0\n n, Open => (n + 1, n)\n}\nfn f() { 1 }"
+    assert_library("machine Atm for ATM {\n $clauses", "ATM", "atm")?
+    assert_library("pub machine Atm(first: Int) for ATM requires Bank {\n $clauses", "ATM", "atm")?
+    assert_library("machine Door {\n effect = Open -> Int\n $clauses", "Door", "door")?
+    // From before the names had capitals.
+    assert_library("machine atm() for ATM {\n $clauses", "ATM", "atm")?
+    // Its error is the first and only one, whatever comes after.
+    assert_library("machine Atm for ATM {", "ATM", "atm")?
+    assert rendered("machine {\n $clauses")?.starts_with("test.telos:1:")
+    // Everywhere else it is a name.
+    assert rendered("fn machine(n: Int) { n }\nfn f() { let machine = 1\n machine }\nfn g(machine) { machine(2)\n { machine: machine.machine } }")? == "parsed"
 }
 
 test "an implementation for an effect parameter names its effect without parentheses where nothing compares" {

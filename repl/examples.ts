@@ -223,10 +223,12 @@ fn review(text: String) {
   },
   {
     id: "machine",
-    title: "A machine",
-    blurb: "The ATM of spec §6.5: states, failures and `!`.",
+    title: "A state machine",
+    blurb: "An ATM with std/machine: states, failures and `!`.",
     steps: [
-      `error BankError
+      `import std/machine {Machine, or_stay}
+
+error BankError
 error NotAuthenticated
 
 effect Bank =
@@ -238,24 +240,22 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Int)
+type Atm = Locked | Authenticated(account: Int)
 
-    initial Locked
-
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
+fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+    match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+            let account = Bank.Authenticate(pin)!
+            (Authenticated(account), ())
+        }
+        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
+            let receipt = Bank.Withdraw(account, amount)!
+            (state, receipt)
+        }
+        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+        (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
+        (_, ATM.Logout) => (Locked, ())
     }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
 }
 
 impl TestBank(pin: String) for Bank {
@@ -271,12 +271,12 @@ impl TestBank(pin: String) for Bank {
     ATM.Logout
     receipt
 }`,
-      'session() given { Atm, TestBank("1234") }',
-      `// Withdrawing while Locked fails; the machine stays Locked.
+      'session() given { Machine<ATM>(Locked, atm), TestBank("1234") }',
+      `// Withdrawing while Locked fails, and the machine stays Locked.
 fn locked() {
     ATM.Withdraw(50)
 }`,
-      `locked() given { Atm, TestBank("1234") }`,
+      `locked() given { Machine<ATM>(Locked, atm), TestBank("1234") }`,
     ],
   },
   {

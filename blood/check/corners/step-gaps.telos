@@ -1,0 +1,8 @@
+effect Door = | Open(b: Bool) -> Unit | Knock -> Int | Shut -> Unit
+fn door<A>(state: (Int, Bool), request: Effect<Door, A>) -> ((Int, Bool), A) {
+    match (state, request) {
+        ((0, true), Door.Open(_)) => ((1, false), ())
+        ((n, _), Door.Open(true)) => ((n, true), ())
+        ((_, true), Door.Knock) => ((1, true), 1)
+    }
+}

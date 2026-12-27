@@ -101,23 +101,23 @@ for `==`, is listed when an entry reaches it.
 
 A type is an object with a `kind`:
 
-| `kind`                                                     | Fields                            | Telos type                                                                         |
-| ---------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- |
-| `int`, `float`, `string`, `bool`, `unit`, `never`, `range` |                                   | the primitive                                                                      |
-| `fixed_int`                                                | `name`                            | `Int8` to `UInt64`                                                                 |
-| `tuple`                                                    | `items`                           | `(A, B)`                                                                           |
-| `list`                                                     | `item`                            | `List<T>`                                                                          |
-| `option`                                                   | `item`                            | `T?`                                                                               |
-| `result`                                                   | `ok`, `errors` (keys of `errors`) | `Result<T, E1 \| E2>`                                                              |
-| `error`                                                    | `errors`                          | a reified error value                                                              |
-| `record`                                                   | `fields` (sorted by name), `rest` | `{ a: Int, ..r }`; `rest` is `null` when closed                                    |
-| `named`                                                    | `ref` (key of `types`), `args`    | a tagged union applied to arguments                                                |
-| `var`                                                      | `name`                            | a type variable                                                                    |
-| `function`                                                 | `params`, `result`, `requires`    | a function value; with `type_params` for a generic one, `fn<A>(A) -> A`            |
-| `capability`                                               | `effect`                          | an effect used as a value                                                          |
-| `view`                                                     | `name`                            | `Stepped` or `Scalars`                                                             |
-| `internal`                                                 | `of`, `text`                      | a handler, configuration, machine state, request description or row: no host value |
-| `unknown`                                                  |                                   | not established (never in a verified program's entries)                            |
+| `kind`                                                     | Fields                            | Telos type                                                              |
+| ---------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------- |
+| `int`, `float`, `string`, `bool`, `unit`, `never`, `range` |                                   | the primitive                                                           |
+| `fixed_int`                                                | `name`                            | `Int8` to `UInt64`                                                      |
+| `tuple`                                                    | `items`                           | `(A, B)`                                                                |
+| `list`                                                     | `item`                            | `List<T>`                                                               |
+| `option`                                                   | `item`                            | `T?`                                                                    |
+| `result`                                                   | `ok`, `errors` (keys of `errors`) | `Result<T, E1 \| E2>`                                                   |
+| `error`                                                    | `errors`                          | a reified error value                                                   |
+| `record`                                                   | `fields` (sorted by name), `rest` | `{ a: Int, ..r }`; `rest` is `null` when closed                         |
+| `named`                                                    | `ref` (key of `types`), `args`    | a tagged union applied to arguments                                     |
+| `var`                                                      | `name`                            | a type variable                                                         |
+| `function`                                                 | `params`, `result`, `requires`    | a function value; with `type_params` for a generic one, `fn<A>(A) -> A` |
+| `capability`                                               | `effect`                          | an effect used as a value                                               |
+| `view`                                                     | `name`                            | `Stepped` or `Scalars`                                                  |
+| `internal`                                                 | `of`, `text`                      | a handler, configuration, request description or row: no host value     |
+| `unknown`                                                  |                                   | not established (never in a verified program's entries)                 |
 
 Aliases are transparent: types are expanded. The annotation as its author wrote it
 is kept beside the type as `written` (parameters, payloads) or `written_result` /
@@ -162,7 +162,7 @@ string.
   Empty for an ordinary entry. Generators skip or flag such entries rather than guess.
 
 Entries are the functions of the entry module, private ones included (a host may
-call any of them); `--entry` / `entries` selects some. Implementations and machines
+call any of them); `--entry` / `entries` selects some. Implementations
 are not entries.
 
 ### Effect
@@ -170,7 +170,6 @@ are not entries.
 `type_params`, `keys` (how many leading parameters are keys, §5.6.6), `includes`
 (the interfaces it includes, §5.6.5) and `operations`: `{name, params, answer,
 written_answer}`, the own and included operations, with type parameters as `var`s.
-A machine's inline effect is listed under its own name.
 
 ### Type
 

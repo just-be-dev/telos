@@ -27,7 +27,7 @@ escape 1 and 2. The third check, which adds up the real vectors and tasks, is th
 `language.blood` has two kinds of program, each with three statements that run three times:
 
 - **values**: 15 statements that double, map, fill, copy, grow and drop lists, texts and big integers, and print them.
-- **control**: 11 with recursion, closures that hold closures, tasks, tasks in tasks, a machine with a growing state, and errors that carry
+- **control**: 11 with recursion, closures that hold closures, tasks, tasks in tasks, an implementation with a growing state, and errors that carry
   texts.
 
 `attacks_tests.blood` has programs that take all they can get, each in its own way: a text that doubles, a list of 16 million items at once,

@@ -476,14 +476,14 @@ fn show_step(m: Machine, mut out: str, mut stack: Vec<Piece>, v: u64) {
         out.push("String.scalars(")
         push_json(mut out, text_of(m, m.heap[i + 1]))
         out.push(")")
-    } else if kind == O_CONFIG { push_def(m, mut out, aux) } else if kind == O_RECCELL { out.push("<recursive evidence>") } else if kind == O_INST { out.push("<installation ${core.written_name(m.syms[m.defs[aux].name])}>") } else if kind == O_OPREF { push_op(m, mut out, "op constructor", aux, m.heap[i + 1] >> 3, ">") } else if kind == O_RESUME { out.push("<resume>") } else if kind == O_REQUEST {
+    } else if kind == O_CONFIG { push_def(m, mut out, aux) } else if kind == O_RECCELL { out.push("<recursive evidence>") } else if kind == O_INST { out.push("<installation ${m.syms[m.defs[aux].name]}>") } else if kind == O_OPREF { push_op(m, mut out, "op constructor", aux, m.heap[i + 1] >> 3, ">") } else if kind == O_RESUME { out.push("<resume>") } else if kind == O_REQUEST {
         push_op(m, mut out, "request", aux, m.heap[i + 1] >> 3, "(")
         stack.push(.Items { at_: i + 2, left: n - 1, close: '>', first: true })
     } else { out.push("<internal object $kind>") }
 }
 
 /// An implementation, configured or not: without parameters there is no difference.
-fn push_def(m: Machine, mut out: str, def: u64) { out.push("<${core.the_impl(core.written_name(m.syms[m.defs[def].name]))}>") }
+fn push_def(m: Machine, mut out: str, def: u64) { out.push("<${core.the_impl(m.syms[m.defs[def].name])}>") }
 
 fn push_op(m: Machine, mut out: str, what: str, effect: u64, op: u64, close: str) {
     out.push("<$what ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}$close")

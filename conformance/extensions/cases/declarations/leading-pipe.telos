@@ -27,13 +27,6 @@ impl Memory for Store {
     }
 }
 
-machine Counter {
-    effect = Next -> Int
-    state = Int
-    initial 0
-    n, Next => (n + 1, n)
-}
-
 fn defaults() -> (Int, Int) {
     (Default.Value given Zero, Fallback.Value given One)
 }
@@ -45,8 +38,4 @@ fn stored() -> (Int, Int, Int) {
         Store.Clear
         (before, size, Reader.Size)
     } given Memory
-}
-
-fn counted() -> (Int, Int) {
-    (Counter.Next, Counter.Next) given Counter
 }

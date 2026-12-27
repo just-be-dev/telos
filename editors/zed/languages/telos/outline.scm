@@ -40,40 +40,6 @@
   "import" @context
   path: (module_path) @name) @item
 
-; machine Atm for ATM { ... }
-(machine_declaration
-  "machine" @context
-  name: [(type_identifier) (identifier)] @name
-  parameters: (parameters)? @context.extra
-  body: (machine_body
-    .
-    "{" @open
-    "}" @close .)) @item
-
-; machine Counter { effect = ... }
-(machine_declaration
-  "machine" @context
-  name: [(type_identifier) (identifier)] @name
-  parameters: (parameters)? @context.extra
-  body: (inline_machine_body
-    .
-    "{" @open
-    "}" @close .)) @item
-
-(state_case
-  "|"? @context
-  name: (type_identifier) @name) @item
-
-(machine_clause
-  state: (_) @name
-  operation: (_) @name) @item
-
-(machine_group
-  state: (_) @name) @item
-
-(group_clause
-  operation: (_) @name) @item
-
 (function_declaration
   "fn" @context
   name: (identifier) @name

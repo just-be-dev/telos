@@ -632,7 +632,7 @@ export interface CheckReport {
 
 /** One declaration as `outline` reports it. */
 export interface OutlineDecl {
-  readonly kind: "effect" | "error" | "errorset" | "impl" | "fn" | "machine" | "type";
+  readonly kind: "effect" | "error" | "errorset" | "impl" | "fn" | "type";
   /**
    * The declared name. A canonical implementation (spec §5.6) has none: it is named
    * by its effect and arguments as written, `impl Show<List<T>>`.

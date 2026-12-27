@@ -24,7 +24,6 @@ pub fn Types.of(whole: ast.Program) -> Types {
         match d {
             .Type(_) | .Error(_) | .ErrorSet(_) => kept.push(d.clone())
             .Effect(e) => { let _ = effects.insert(e.name.name.clone()) }
-            .Machine(m) => { if m.inline_effect is .Some(e) { let _ = effects.insert(e.name.name.clone()) } }
             _ => {}
         }
     }

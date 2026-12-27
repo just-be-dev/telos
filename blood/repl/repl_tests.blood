@@ -64,17 +64,27 @@ test "definitions stay, and replace those of their name" {
     }
 }
 
-test "a machine and its inline effect are one definition" {
+test "an implementation is defined, and defined again" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")
-        let door = "machine Door {\n    effect = Open -> Int\n    state = Int\n    initial 0\n    n, Open => (n + STEP, n)\n}"
-        assert value(mut s, door.replace("STEP", "1")) == "defined Door"
-        assert value(mut s, "(Door.Open, Door.Open) given Door") == "(0, 1) : (Int, Int)"
-        assert value(mut s, door.replace("STEP", "5")) == "defined Door"
-        assert value(mut s, "(Door.Open, Door.Open) given Door") == "(0, 5) : (Int, Int)"
         assert value(mut s, "effect Ask = Get -> Int") == "defined Ask"
         assert value(mut s, "impl Two for Ask { Get => 2 }") == "defined Two"
         assert value(mut s, "Ask.Get given Two") == "2 : Int"
+        assert value(mut s, "impl Two for Ask { Get => 3 }") == "defined Two"
+        assert value(mut s, "Ask.Get given Two") == "3 : Int"
+    }
+}
+
+test "a state machine of the library, whose step is defined again" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        let _ = value(mut s, "import std/machine {Machine}")
+        assert value(mut s, "effect Door = Open -> Int") == "defined Door"
+        let door = "fn door<A>(n: Int, request: Effect<Door, A>) -> (Int, A) {\n    match request { Door.Open => (n + STEP, n) }\n}"
+        assert value(mut s, door.replace("STEP", "1")) == "defined door"
+        assert value(mut s, "(Door.Open, Door.Open) given Machine<Door>(0, door)") == "(0, 1) : (Int, Int)"
+        assert value(mut s, door.replace("STEP", "5")) == "defined door"
+        assert value(mut s, "(Door.Open, Door.Open) given Machine<Door>(0, door)") == "(0, 5) : (Int, Int)"
     }
 }
 

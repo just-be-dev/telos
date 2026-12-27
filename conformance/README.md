@@ -17,10 +17,10 @@ The runner that executes the cases is written in Blood, in
 [`blood/conformance`](../blood/conformance/README.md).
 
 Areas: `calls` (direct calls, partial application, closures, pipes),
-`aliases`, `patterns`, `machines` (transitions, rollback, instances, host
-effects inside clauses), `failures` (intrinsic errors, propagation, runtime
-defects), `effects` (handlers, resume, host boundary), `checker` (static
-checker diagnostics).
+`aliases`, `patterns`, `machines` (state machines with `std/machine`: transitions,
+rollback, instances, host effects inside steps), `failures` (intrinsic errors,
+propagation, runtime defects), `effects` (handlers, resume, host boundary),
+`checker` (static checker diagnostics).
 
 ## Running
 
@@ -78,15 +78,15 @@ answer or cancel the outstanding request.
 
 #### Results
 
-- Core: 93 cases. All 269 items and 73 runs pass.
-- Extensions: 275 cases. All 972 items and 550 runs pass, and so do the 33 host-check
+- Core: 86 cases. All 289 items and 107 runs pass.
+- Extensions: 291 cases. All 1026 items and 578 runs pass, and so do the 33 host-check
   scenarios of the 12 pending programs.
 
 #### Static rejection at load
 
 A program is rejected whole, so one ill-typed function stops every run of a case. A program
 with several functions to reject is therefore split: `calls/direct-calls`, `calls/pipes`,
-`effects/handlers`, `failures/intrinsic-errors` and `machines/instances` are folders with one
+`effects/handlers` and `failures/intrinsic-errors` are folders with one
 program of the well-typed functions, `typed`, and one for each ill-typed function. In each,
 the functions of the others are blanked out, so that places stay the same.
 
@@ -181,7 +181,7 @@ After the script, the run's `expect` is checked. An `Outcome` is one of:
 | `{ "range": { "first": "-5", "last": "3" } }` | `Range` (§2.3.7): both bounds included, exact, as `int` text; empty when `first > last` |
 | `{ "ok": v }` / `{ "err": v }` | `Ok(v)` / `Err(v)` |
 | `{ "error": { "name": "NotFound", "fields": [v] } }` | an error value |
-| `{ "variant": { "family", "tag", "fields" } }` | a constructor of a sum type or machine state |
+| `{ "variant": { "family", "tag", "fields" } }` | a constructor of a sum type |
 | `{ "opaque": "<fn f>" }` | functions, handlers, operations: compared by kind text only |
 
 ### Failures and locations
@@ -215,6 +215,5 @@ records behavior that the spec leaves open; a conforming implementation may diff
   aliases, capturing blocks, concurrency, durability, string interpolation, generic effects and rows beyond
   `requires`. Spec-derived acceptance cases for these live in
   `extensions/` (see `extensions/README.md`).
-- Machine groups (`test/machine-groups.test.js`) and the checkers example
-  are not captured yet.
+- The checkers example is not captured yet.
 - `float`, `list`, `range`, `variant` and `opaque` values are used by extension cases only.

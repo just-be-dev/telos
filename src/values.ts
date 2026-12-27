@@ -20,8 +20,8 @@ export class Tuple {
 
 /**
  * A constructed value: `Ok(v)`, `Err(e)`, an `error` value such as
- * `IllegalMove("blocked")`, or a machine's private state such as `Locked`.
- * `family` makes the constructor nominal: two machines may both declare
+ * `IllegalMove("blocked")`, or one of a declared type such as `Locked`.
+ * `family` makes the constructor nominal: two types may both declare
  * `Locked` without their states being equal.
  */
 export class Variant {

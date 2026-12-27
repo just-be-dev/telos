@@ -57,26 +57,13 @@
 (error_set_member
   name: (type_identifier) @type)
 
-; machine Atm for ATM { state = ... initial ... Locked, Op(x) => ... }
-(machine_declaration
-  name: [(type_identifier) (identifier)] @function.definition)
-
-(machine_declaration
-  effect: (_) @type)
-
-; state = Locked | Authenticated(account: Account)
-(state_case
-  name: (type_identifier) @constructor)
-
-; Locked | Over(_), Resign => ...
-(machine_clause
-  operation: [(type_identifier) (identifier)] @function.definition)
-
-(group_clause
-  operation: [(type_identifier) (identifier)] @function.definition)
-
 (constructor_pattern
   name: (type_identifier) @constructor)
+
+; ATM.Withdraw(amount) => ...: an effect and one of its operations.
+(constructor_pattern
+  name: (type_identifier) @type
+  operation: [(type_identifier) (identifier)] @function)
 
 ; type UserId = UserId(String)     type Plugin = { name: String }
 (type_declaration
@@ -105,7 +92,7 @@
 (parameter
   name: (identifier) @variable.parameter)
 
-; Fields of an error or a state constructor are not parameters.
+; Fields of an error or a constructor are not parameters.
 (fields
   (parameter
     name: (identifier) @property))
@@ -140,7 +127,7 @@
 (contextual_constructor
   name: (type_identifier) @constructor)
 
-; two_pairs() given CountingFrom(10) as counter    session() given Atm    f() given counters.Fixed
+; two_pairs() given CountingFrom(10) as counter    session() given TestBank    f() given counters.Fixed
 (given_expression
   alias: (identifier) @variable.definition)
 
@@ -162,7 +149,7 @@
       object: (identifier)
       member: (type_identifier) @function)))
 
-; given { Atm, TestBank("1234") }
+; given { FixedClock, TestBank("1234") }
 (provision_list
   (type_identifier) @function)
 
@@ -213,10 +200,7 @@
 [
   "effect"
   "impl"
-  "machine"
   "error"
-  "state"
-  "initial"
   "fn"
   "let"
   (mutable_specifier)
@@ -289,9 +273,6 @@
 
 (union_type
   "|" @operator)
-
-(state_case
-  "|" @punctuation.special)
 
 (or_pattern
   "|" @operator)

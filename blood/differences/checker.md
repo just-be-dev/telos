@@ -35,7 +35,7 @@ subject supplies a pattern's family", "Existing bare names retain their meaning"
 distinct"; the example of `Size` and `Weight`).
 
 - Patterns find the case by the matched type, in the checker, its coverage and the runtime. So two unions may share a case's name with
-  different payloads, also when one is inside the other, and so may a machine's state or an error.
+  different payloads, also when one is inside the other, and so may an error.
 
 ### Cases of two modules
 
@@ -172,12 +172,11 @@ as a normal result"), §6.4.2 ("error paths").
 
 ### Implementations shared with forked tasks
 
-`task-shares-installation`. Spec §9.2 ("Reject access from a child ... through a closure, handler or promoted cell"), §6.5 ("The state cell is
-fiber-local like a handler's `mut`").
+`task-shares-installation`. Spec §9.2 ("Reject access from a child ... through a closure, handler or promoted cell").
 
 - A `given` whose implementation has a `mut` is refused when a forked task can reach it: by performing its effect, an operation of an
-  interface that the effect includes, or a clause that itself uses the implementation. Machines have such state too, and `given x as c` with a
-  binding `x` is no way around it.
+  interface that the effect includes, or a clause that itself uses the implementation. A `Machine` of `std/machine` has such state too, and
+  `given x as c` with a binding `x` is no way around it.
 
 ### Cells shared with forked tasks
 

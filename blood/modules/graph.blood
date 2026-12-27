@@ -542,7 +542,7 @@ pub struct Referenced {
     pub references: Vec<Reference>
 }
 
-/// `link`, and every name in the entry module that means a function, implementation, machine, effect
+/// `link`, and every name in the entry module that means a function, implementation, effect
 /// or error.
 ///
 /// The linker itself keeps no record. It gives the names of every module but the entry and
@@ -579,16 +579,10 @@ fn outline(list: Vec<Parsed>, mut marks: Map<str, str>) -> Vec<Parsed> {
             let whole = false
             match m.tree.program.decls[i] {
                 .Type(_) => whole = true
-                // Only these two have names with another spelling (link.blood), and a machine shares the binding of its
-                // inline effect.
+                // Only these have names with another spelling (link.blood).
                 .Impl(d) => {
                     whole = d.kind != ast.ImplKind.Canonical
                     if whole { names.push(d.name.clone()) }
-                }
-                .Machine(d) => {
-                    whole = true
-                    if d.inline_effect is .Some(e) { names.push(e.name.clone()) }
-                    names.push(ast.Ident { name: machine_name(d), span: d.name.span })
                 }
                 _ => names.push(m.tree.program.decls[i].name())
             }
@@ -652,19 +646,6 @@ fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
                     .Spread(t) => s.ty(t)
                 }
             }
-        }
-        .Machine(x) => {
-            if x.inline_effect is .Some(e) { s.effect_decl(e) }
-            s.ident(x.effect)
-            s.params(x.params)
-            s.requirements(x.reqs)
-            match x.state {
-                .Cases(cases) => for c in cases { s.params(c.fields) }
-                .Type(t) => s.ty(t)
-            }
-            s.stmts(x.init)
-            s.expr(x.initial)
-            for c in x.clauses { s.expr(c.body) }
         }
     }
 }

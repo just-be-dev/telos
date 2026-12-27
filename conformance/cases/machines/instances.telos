@@ -1,0 +1,79 @@
+// Instances of a machine: a state for each installation, live references, setup and
+// first state once per installation, and a state that a failing step leaves alone (§6.5).
+import std/machine {Machine, or_stay}
+
+effect Counter =
+    | Next -> Int
+
+impl CountingFrom(start: Int) for Counter {
+    mut current = start
+
+    Next => {
+        let value = current
+        current = current + 1
+        value
+    }
+}
+
+effect Meter =
+    | Add(amount: Int)
+    | Read -> Int
+
+fn metering<A>(n: Int, request: Effect<Meter, A>) -> (Int, A) {
+    match request {
+        Meter.Add(k) => (n + k, ())
+        Meter.Read => (n, n)
+    }
+}
+
+// A setting, and setup that asks the counter outside for the first state.
+fn meter(offset: Int) requires Counter {
+    let base = Counter.Next
+    Machine<Meter>(base + offset, metering)
+}
+
+fn shared() {
+    {
+        Meter.Add(5)
+        let shared = Meter.Read given m
+        Meter.Add(1) given m
+        (shared, Meter.Read, Counter.Next)
+    } given meter(100) as m
+}
+
+fn live_reference() {
+    shared() given CountingFrom(10)
+}
+
+fn three() {
+    let a = Meter.Read given meter(0)
+    let b = Meter.Read given meter(0)
+    let c = Counter.Next given meter(0)
+    (a, b, c)
+}
+
+fn setup_once_per_installation() {
+    three() given CountingFrom(1)
+}
+
+error Refused
+
+effect Steps =
+    | Step(ok: Bool) -> Result<Int, Refused>
+
+fn check(ok: Bool) -> Result<Unit, Refused> {
+    ok ? Ok(()) ?? Err(Refused)
+}
+
+fn stepping<A>(n: Int, request: Effect<Steps, A>) -> (Int, A) {
+    match request {
+        Steps.Step(ok) => or_stay(n) {
+            check(ok)!
+            (n + 1, n + 1)
+        }
+    }
+}
+
+fn commit_on_success() {
+    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given Machine<Steps>(0, stepping)
+}

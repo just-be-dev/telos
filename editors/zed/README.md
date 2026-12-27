@@ -9,9 +9,7 @@ application holes, the four pipes `|>` `<|` `->` `<-`, scoped
 `given ... as ...`, postfix `!` `?` `!?`, list indexing `xs[i]` and indexed or
 field assignment `grid[r][c] = v` (spec 5.3.1), inclusive Int ranges `1..3`
 in expressions, `for n in 1..3 { ... }` loops and `-9..-1` range patterns,
-`match`, `error` declarations and
-`machine` declarations (external or inline effect, `state`, `initial`, paired
-`state, Operation` clause patterns; there is no `become`).
+`match` and `error` declarations.
 The frozen parser corpus provides a baseline for syntax coverage.
 Some newer syntax is still being added.
 
@@ -100,10 +98,8 @@ See [`highlights.scm`](languages/telos/highlights.scm), with an example above mo
 
 ## Limits
 
-- Checking is not the grammar's job: machine coverage and reachability,
-  transition shapes, explicit continuation clauses in a machine, mixed inline and external
-  effects beyond what the syntax rules out, and `become` (which is simply not
-  syntax and parses as an ordinary call) are left to the compiler.
+- Checking is not the grammar's job. Whether names exist, types agree and a `match`
+  covers every case is left to the compiler.
 - Modules (spec §11.5) are covered: `import` with paths, `as` and member
   lists, `pub` and `pub opaque` before any item (a `visibility` node before
   the declaration), type declarations (aliases, `| Ctor(..)` alternatives,
@@ -128,7 +124,7 @@ See [`highlights.scm`](languages/telos/highlights.scm), with an example above mo
   clashes with `x.field`, `| ..Interface` or `requires ..R`, and `1..3` lexes
   as two integers around `..`.
 - `given` takes a primary operand (identifier, selection, call, parenthesized
-  expression), or a braced provision list such as `given { Atm, FixedBank(1) }`. A second
+  expression), or a braced provision list such as `given { FixedClock, FixedBank(1) }`. A second
   unparenthesized `given` is invalid; use explicit parentheses for nesting.
 - The extension itself provides syntax support only. The separate
   [Telos language server](../../blood/lsp/README.md) has a Neovim setup.

@@ -278,35 +278,53 @@ fn both() requires { Store<Int>, Store<String> } { (Store<Int>.Load, Store<Strin
 fn never(f: fn(Int) -> Int) -> Int { 5 }
 
 === machine-returns
-// `return` in a machine's clause gives its transition, also out of a loop, a `(...)` block and the body of a `given`.
+// `return` in a step gives the next state and the answer, also out of a loop, a `(...)` block and the body of a `given`.
+import std/machine {Machine}
 error Nope
 effect Log = | Say(s: String) -> Unit
 impl Quiet for Log { Say(_) => () }
 effect Gate = | Open(a: Int) -> Result<Int, Nope> | Tick -> Int
-machine M(k: Int) for Gate {
-    state = Int
-    initial k
-    s, Open(a) => {
-        let r = {
-            Log.Say("x")
-            a == 1 ? { return (s + 1, 11) }
-            a == 2 ? { return Nope }
-            for i in 0..5 { match i { 3 => { a == 3 ? { return (s + 3, i) } ?? { () } }
-              _ => () } }
-            2
-        } given Quiet
-        let t = List.map([1, 2]) fn(x) { x > 1 ? { return 5 }
-          x }
-        let c = ({ a == 4 ? { return (0, 44) }
-          a > 7 ? { Nope } 
-          6 })
-        match c { Ok(v) => (s + r, v + List.length(t)) 
-          Err(Nope) => return (s, -1) }
+fn gate<A>(s: Int, request: Effect<Gate, A>) -> (Int, A) {
+    match request {
+        Gate.Open(a) => {
+            let r = {
+                Log.Say("x")
+                a == 1 ? { return (s + 1, Ok(11)) }
+                a == 2 ? { return (s, Err(Nope)) }
+                for i in 0..5 { match i { 3 => { a == 3 ? { return (s + 3, Ok(i)) } ?? { () } }
+                  _ => () } }
+                2
+            } given Quiet
+            let t = List.map([1, 2]) fn(x) { x > 1 ? { return 5 }
+              x }
+            let c = ({ a == 4 ? { return (0, Ok(44)) }
+              a > 7 ? { Nope }
+              6 })
+            match c { Ok(v) => (s + r, Ok(v + List.length(t)))
+              Err(Nope) => return (s, Ok(-1)) }
+        }
+        Gate.Tick => return { (s, s) }
     }
-    n, Tick => return { (n, n) }
 }
 fn go() { (Gate.Open(1), Gate.Tick, Gate.Open(2), Gate.Tick, Gate.Open(3), Gate.Tick, Gate.Open(5), Gate.Tick, Gate.Open(9), Gate.Tick, Gate.Open(4), Gate.Tick) }
-fn main() { go() given M(10) }
+fn main() { go() given Machine<Gate>(10, gate) }
+
+=== pub-machine
+// There is one error, at the first `machine`.
+pub effect Lamp = Toggle -> Bool
+pub machine Switch(on: Bool) for Lamp requires {} {
+    state = On | Off
+    initial on ? { On } ?? { Off }
+    On, Toggle => (Off, false)
+    Off, Toggle => (On, true)
+}
+machine Other {
+    effect = Go
+    state = Int
+    initial 0
+    n, Go => n + 1
+}
+fn main() { Lamp.Toggle given Switch(true) }
 
 === resume-cancel
 // A child task resumes a request made inside a scope, an actor or an acquire. What is open there is the child's from then on, so

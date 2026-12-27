@@ -8,11 +8,12 @@ effect Log =
     | Add(n: Int) -> Unit
     | Total -> Int
 
-machine Adding for Log {
-    state = Int
-    initial 0
-    n, Add(k) => n + k
-    n, Total => (n, n)
+impl Adding for Log {
+    mut total = 0
+    Add(n) => {
+        total += n
+    }
+    Total => total
 }
 
 effect Ask =

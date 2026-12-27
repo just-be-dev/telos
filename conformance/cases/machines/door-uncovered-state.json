@@ -1,17 +1,18 @@
 {
   "format": "telos-conformance/1",
-  "title": "An uncovered (state, operation) pair is rejected",
+  "title": "A state and request without an arm is rejected",
   "source": "door-uncovered-state.telos",
+  "modules": {},
   "tier": "normative",
-  "spec": ["§6.5", "12.27"],
+  "spec": ["§6.5", "12.27", "§2.3.4"],
   "load": {
     "failure": {
       "kind": "runtime",
       "loc": {
-        "line": 8,
-        "col": 1
+        "line": 13,
+        "col": 5
       },
-      "message": "machine DoorMachine does not handle Door.Open in state Ajar(_)"
+      "message": "This match does not cover (Ajar(_), Door.Open); add an arm for it or a catch-all _"
     }
   },
   "check": {
@@ -21,10 +22,10 @@
         "code": "non-exhaustive",
         "severity": "error",
         "loc": {
-          "line": 8,
-          "col": 1
+          "line": 13,
+          "col": 5
         },
-        "message": "machine DoorMachine does not handle Door.Open in state Ajar(_)"
+        "message": "This match does not cover (Ajar(_), Door.Open); add an arm for it or a catch-all _"
       }
     ]
   },

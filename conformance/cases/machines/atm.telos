@@ -1,6 +1,7 @@
 // The ATM machine from spec §6.5, simplified: receipts are
 // (account, amount) tuples and accounts are Ints. `Bank` is an ordinary
 // effect: `TestBank` implements it in Telos, or the host answers it.
+import std/machine {Machine, or_stay}
 
 error BankError
 error NotAuthenticated
@@ -14,24 +15,27 @@ effect ATM =
     | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Int)
+type Atm = Locked | Authenticated(account: Int)
 
-    initial Locked
+fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+    match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+            let account = Bank.Authenticate(pin)!
+            (Authenticated(account), ())
+        }
+        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
+            let receipt = Bank.Withdraw(account, amount)!
+            (state, receipt)
+        }
+        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+        (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
+        (_, ATM.Logout) => (Locked, ())
+    }
+}
 
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
-    }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
+// Where every session starts.
+fn locked() {
+    Machine<ATM>(Locked, atm)
 }
 
 fn session() {
@@ -42,7 +46,7 @@ fn session() {
 }
 
 // Requires Bank: the machine needs it and discharges ATM.
-fn main() { session() given Atm }
+fn main() { session() given locked() }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
 fn wrong_pin() {
@@ -51,14 +55,14 @@ fn wrong_pin() {
     (first, second)
 }
 
-fn attempt() { wrong_pin() given Atm }
+fn attempt() { wrong_pin() given locked() }
 
 impl TestBank(pin: String) for Bank {
     Authenticate(provided) => provided == pin ? { 7 } ?? { BankError }
     Withdraw(account, amount) => Ok((account, amount))
 }
 
-fn offline() { (session() given Atm, attempt()) given TestBank("1234") }
+fn offline() { (session() given locked(), attempt()) given TestBank("1234") }
 
 // --- conformance additions ---------------------------------------------------
 
@@ -84,7 +88,7 @@ fn locked_flow() {
     let d = ATM.Withdraw(7)
     (a, b, c, d)
 }
-fn withdraw_while_locked() { locked_flow() given { Atm, TestBank("1234") } }
+fn withdraw_while_locked() { locked_flow() given { locked(), TestBank("1234") } }
 
 fn auth_failure_flow() {
     let a = ATM.Authenticate("0000")
@@ -92,7 +96,7 @@ fn auth_failure_flow() {
     let c = ATM.Authenticate("1234")
     (a, b, c, ATM.Withdraw(2))
 }
-fn bank_fails_in_authenticate() { auth_failure_flow() given { Atm, TestBank("1234") } }
+fn bank_fails_in_authenticate() { auth_failure_flow() given { locked(), TestBank("1234") } }
 
 fn refused_flow() {
     ATM.Authenticate("1234")!
@@ -100,12 +104,12 @@ fn refused_flow() {
     let paid = ATM.Withdraw(5)!
     (refused, paid)
 }
-fn bank_fails_in_withdraw() { refused_flow() given { Atm, AuditedBank(100) } }
+fn bank_fails_in_withdraw() { refused_flow() given { locked(), AuditedBank(100) } }
 
 fn nested_flow() {
     ATM.Authenticate("1234")!
-    let inner = ATM.Withdraw(1) given Atm
+    let inner = ATM.Withdraw(1) given locked()
     let outer = ATM.Withdraw(2)!
     (inner, outer)
 }
-fn nested_installations() { nested_flow() given { Atm, TestBank("1234") } }
+fn nested_installations() { nested_flow() given { locked(), TestBank("1234") } }

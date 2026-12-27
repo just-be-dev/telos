@@ -1,0 +1,41 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A step asks another instance, or its own",
+  "source": "own-request.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§6.5", "12.27", "§6.1"],
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
+  "runs": [
+    {
+      "name": "a request to another instance from inside a step is fine",
+      "mode": "call",
+      "entry": "other",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "1"
+        }
+      }
+    },
+    {
+      "name": "a request to the running instance is a defect",
+      "mode": "call",
+      "entry": "own",
+      "args": [],
+      "expect": {
+        "failure": {
+          "kind": "runtime",
+          "loc": {
+            "line": 10,
+            "col": 40
+          }
+        }
+      }
+    }
+  ]
+}

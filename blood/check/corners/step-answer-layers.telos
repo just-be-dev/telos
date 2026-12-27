@@ -1,0 +1,26 @@
+error Bad
+effect Door = | A -> Result<Result<Int, Bad>, Bad> | B -> Int?? | C -> Result<Int??, Bad> | D -> Result<Int, Bad>?
+fn whole<T>(n: Int, request: Effect<Door, T>) -> (Int, T) {
+    match request {
+        Door.A => (n, Ok(Ok(1)))
+        Door.B => (n, Some(Some(1)))
+        Door.C => (n, Ok(Some(Some(1))))
+        Door.D => (n, Some(Ok(1)))
+    }
+}
+fn outer_left_out<T>(n: Int, request: Effect<Door, T>) -> (Int, T) {
+    match request {
+        Door.A => (n, Ok(1))
+        Door.B => (n, Some(1))
+        Door.C => (n, Some(1))
+        Door.D => (n, Ok(1))
+    }
+}
+fn plain<T>(n: Int, request: Effect<Door, T>) -> (Int, T) {
+    match request {
+        Door.A => (n, 1)
+        Door.B => (n, 1)
+        Door.C => (n, 1)
+        Door.D => (n, 1)
+    }
+}

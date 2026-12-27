@@ -1,0 +1,15 @@
+error Bad
+effect Door = | Open -> Result<Int, Bad> | Look -> Int?
+type State = | A
+fn answer<T>(state: State, request: Effect<Door, T>) -> (State, T) {
+    match request {
+        Door.Open => (A, Ok("a"))
+        Door.Look => (A, Some(1))
+    }
+}
+fn next<T>(state: State, request: Effect<Door, T>) -> (State, T) {
+    match request {
+        Door.Open => (A, Ok(1))
+        Door.Look => ("b", Some(1))
+    }
+}

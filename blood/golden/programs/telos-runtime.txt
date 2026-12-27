@@ -5,6 +5,8 @@ Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The n
 // Only text crosses the terminal boundary. A line is a list of characters.
 // None means end of input.
 
+import std/machine {Machine, or_stay}
+
 effect Terminal =
     | ReadLine -> List<String>?
     | Write(text: String) -> Unit
@@ -212,7 +214,7 @@ fn apply_move(board: Board, player: Player, from: Square, to: Square, path: Path
     ((start_turn(next, opponent(player)), next), crowned ? Crowned ?? Moved)
 }
 
-// --- the turn machine (spec §6.5.1) ---------------------------------------------
+// --- the turn machine -----------------------------------------------------------
 
 error GameOver
 
@@ -222,35 +224,40 @@ effect Game =
     | Turn -> TurnState
     | Snapshot -> Board
 
-machine GameMachine(first: Player, opening: Board) for Game {
-    state = Position
-    initial (start_turn(opening, first), opening)
+// The game from an opening position, with `first` to move.
+fn checkers(first: Player, opening: Board) {
+    Machine<Game>((start_turn(opening, first), opening), turn)
+}
 
-    (Choosing(player), board), Move(from, to) => {
-        check_squares(from, to)!
-        let path = check_path(board, player, from, to)!
-        path == Step && can_move(board, player, .JumpsOnly) ? {
-            IllegalMove("A jump is available, and jumping is mandatory.")
+// What a request does to the game, and its answer.
+fn turn<A>(state: Position, request: Effect<Game, A>) -> (Position, A) {
+    match (state, request) {
+        ((Choosing(player), board), Game.Move(from, to)) => or_stay(state) {
+            check_squares(from, to)!
+            let path = check_path(board, player, from, to)!
+            path == Step && can_move(board, player, .JumpsOnly) ? {
+                IllegalMove("A jump is available, and jumping is mandatory.")
+            }
+            apply_move(board, player, from, to, path)
         }
-        apply_move(board, player, from, to, path)
-    }
-    (Jumping(player, forced), board), Move(from, to) => {
-        check_squares(from, to)!
-        from != forced ? {
-            IllegalMove("You must keep jumping with the piece that just jumped.")
+        ((Jumping(player, forced), board), Game.Move(from, to)) => or_stay(state) {
+            check_squares(from, to)!
+            from != forced ? {
+                IllegalMove("You must keep jumping with the piece that just jumped.")
+            }
+            match check_path(board, player, from, to)! {
+                Step => IllegalMove("You must jump again with this piece.")
+                Jump(_) as path => apply_move(board, player, from, to, path)
+            }
         }
-        match check_path(board, player, from, to)! {
-            Step => IllegalMove("You must jump again with this piece.")
-            Jump(_) as path => apply_move(board, player, from, to, path)
+        ((Over(_), _), Game.Move(_, _)) => (state, Err(GameOver))
+        ((Choosing(player) | Jumping(player, _), board), Game.Resign) => {
+            ((Over(Won(opponent(player), Resignation)), board), ())
         }
+        ((Over(_), _), Game.Resign) => (state, ())
+        ((turn, _), Game.Turn) => (state, turn)
+        ((_, board), Game.Snapshot) => (state, board)
     }
-    (Over(_), _), Move(_, _) => GameOver
-    (Choosing(player) | Jumping(player, _), board), Resign => {
-        (Over(Won(opponent(player), Resignation)), board)
-    }
-    (Over(_), _) as s, Resign => s
-    (turn, _) as s, Turn => (s, turn)
-    (_, board) as s, Snapshot => (s, board)
 }
 
 // --- drawing the board and prompt --------------------------------------------
@@ -449,7 +456,7 @@ fn play_game() -> Outcome requires { Game, Terminal } {
 
 fn play() -> Outcome requires Terminal {
     say("Checkers: Black moves first. Type ? for help.")
-    play_game() given GameMachine(Black, new_board())
+    play_game() given checkers(Black, new_board())
 }
 
 fn scenario_0() requires Terminal {
@@ -457,7 +464,7 @@ fn scenario_0() requires Terminal {
     board = put(board, { row: 1, col: 1 }, Some(King(Black)))
 board = put(board, { row: 8, col: 8 }, Some(King(White)))
 
-    play_game() given GameMachine(Black, board)
+    play_game() given checkers(Black, board)
 }
 
 fn scenario_1() requires Terminal {
@@ -468,7 +475,7 @@ board = put(board, { row: 3, col: 5 }, Some(Man(Black)))
 board = put(board, { row: 4, col: 2 }, Some(Man(Black)))
 board = put(board, { row: 4, col: 6 }, Some(Man(Black)))
 
-    play_game() given GameMachine(White, board)
+    play_game() given checkers(White, board)
 }
 
 fn scenario_2() requires Terminal {
@@ -476,7 +483,7 @@ fn scenario_2() requires Terminal {
     board = put(board, { row: 3, col: 3 }, Some(Man(Black)))
 board = put(board, { row: 2, col: 4 }, Some(Man(White)))
 
-    play_game() given GameMachine(Black, board)
+    play_game() given checkers(Black, board)
 }
 
 fn scenario_3() requires Terminal {
@@ -485,7 +492,7 @@ fn scenario_3() requires Terminal {
 board = put(board, { row: 2, col: 4 }, Some(Man(White)))
 board = put(board, { row: 2, col: 6 }, Some(Man(White)))
 
-    play_game() given GameMachine(Black, board)
+    play_game() given checkers(Black, board)
 }
 
 fn scenario_4() requires Terminal {
@@ -495,7 +502,7 @@ board = put(board, { row: 6, col: 4 }, Some(Man(White)))
 board = put(board, { row: 4, col: 4 }, Some(Man(White)))
 board = put(board, { row: 2, col: 8 }, Some(Man(White)))
 
-    play_game() given GameMachine(Black, board)
+    play_game() given checkers(Black, board)
 }
 
 fn scenario_5() requires Terminal {
@@ -505,7 +512,7 @@ board = put(board, { row: 5, col: 1 }, Some(Man(Black)))
 board = put(board, { row: 6, col: 4 }, Some(Man(White)))
 board = put(board, { row: 4, col: 4 }, Some(Man(White)))
 
-    play_game() given GameMachine(Black, board)
+    play_game() given checkers(Black, board)
 }
 
 
@@ -630,27 +637,6 @@ impl StoreImpl for Store {
 fn main() { Store.Put((7, "x")) given StoreImpl() }
 
 
-=== corpus-0799345f
-
-error Refused
-
-effect Steps =
-    | Step(ok: Bool) -> Result<Int, Refused>
-
-machine StepsMachine for Steps {
-    state = Int
-
-    initial 0
-
-    n, Step(true) => (n + 1, n + 1)
-    _, Step(false) => Refused
-}
-
-fn main() {
-    (Steps.Step(true), Steps.Step(false), Steps.Step(false), Steps.Step(true)) given StepsMachine()
-}
-
-
 === corpus-07b3375c
 fn main() {
   let _ = 5
@@ -721,29 +707,24 @@ fn main() {
 }
 
 === corpus-12db0637
+import std/machine {Machine}
 
 effect Tally =
     | Add(n: Int) -> Int
     | Peek -> (Int, Int)
     | Reset
 
-machine TallyMachine for Tally {
-    state =
-        | Empty
-        | Counting(total: Int, steps: Int)
+type State =
+    | Empty
+    | Counting(total: Int, steps: Int)
 
-    initial Empty
-
-    Empty as s {
-        Add(n) => (Counting(n, 1), n)
-        Peek => (s, (0, 0))
-    }
-    Counting(total, steps) as s {
-        Add(n) => (Counting(total + n, steps + 1), total + n)
-        Peek => (s, (total, steps))
-    }
-    _ {
-        Reset => Empty
+fn tally<A>(state: State, request: Effect<Tally, A>) -> (State, A) {
+    match (state, request) {
+        (Empty, Tally.Add(n)) => (Counting(n, 1), n)
+        (Empty, Tally.Peek) => (state, (0, 0))
+        (Counting(total, steps), Tally.Add(n)) => (Counting(total + n, steps + 1), total + n)
+        (Counting(total, steps) as s, Tally.Peek) => (s, (total, steps))
+        (_, Tally.Reset) => (Empty, ())
     }
 }
 
@@ -755,9 +736,8 @@ fn main() {
         let mid = Tally.Peek
         Tally.Reset
         (before, mid, Tally.Peek)
-    } given TallyMachine()
+    } given Machine<Tally>(Empty, tally)
 }
-
 
 === corpus-15e02526
 effect Counter =
@@ -802,6 +782,8 @@ fn main() { g() }
 
 === corpus-1e1db361
 
+import std/machine {Machine}
+
 effect Cell =
     | Put(key: Unit, value: Int) -> Int
     | Get -> Unit
@@ -811,20 +793,16 @@ impl CellImpl for Cell {
     Get => ()
 }
 
-machine UnitState for Cell {
-    state = Unit
-
-    initial ()
-
-    () as s, Put(_, value) => (s, value)
-    () {
-        Get => ()
+fn unit_state<A>(state: Unit, request: Effect<Cell, A>) -> (Unit, A) {
+    match (state, request) {
+        (() as s, Cell.Put(_, value)) => (s, value)
+        ((), Cell.Get) => ((), ())
     }
 }
 
 fn main() {
     let a = match () { () => "unit" }
-    (a, Cell.Put((), 1) given CellImpl(), Cell.Put((), 2) given UnitState(), Cell.Get given UnitState())
+    (a, Cell.Put((), 1) given CellImpl(), Cell.Put((), 2) given Machine<Cell>((), unit_state), Cell.Get given Machine<Cell>((), unit_state))
 }
 
 
@@ -850,15 +828,16 @@ fn main() { (f, Ok, Err) }
 effect Dial =
     | Turn(n: Int) -> Int
 
-machine DialMachine for Dial {
-    state = Int
+impl DialImpl for Dial {
+    mut n = 0
 
-    initial 0
-
-    n, Turn(1) => (n + 1, n + 1)
+    Turn(1) => {
+        n = n + 1
+        n
+    }
 }
 
-fn main() { (Dial.Turn(1), Dial.Turn(2)) given DialMachine() }
+fn main() { (Dial.Turn(1), Dial.Turn(2)) given DialImpl() }
 
 
 === corpus-353cad48
@@ -1061,27 +1040,6 @@ impl AddOne for Choose {
 fn main() -> Int {
     (Choose.Value * 2) given AddOne
 }
-
-
-=== corpus-625276db
-
-effect Count =
-    | Get -> Int
-
-fn double(n) { n * 2 }
-
-machine CountMachine for Count {
-    state = Int
-
-    initial 21
-        |> double
-
-    n {
-        Get => (n, n)
-    }
-}
-
-fn main() { Count.Get given CountMachine() }
 
 
 === corpus-639bcf8f
@@ -1717,23 +1675,25 @@ fn main() { 5 <- pair(1) }
 
 === corpus-dc19f275
 
+import std/machine {Machine}
+
 effect Door =
     | Flip -> Int
 
-machine DoorMachine for Door {
-    state =
-        | Shut
-        | Open(times: Int)
+type State =
+    | Shut
+    | Open(times: Int)
 
-    initial Shut
-
-    s, Flip => match s {
-        Shut => (Open(1), 1)
-        Open(n) => (Shut, n)
+fn door<A>(s: State, request: Effect<Door, A>) -> (State, A) {
+    match request {
+        Door.Flip => match s {
+            Shut => (Open(1), 1)
+            Open(n) => (Shut, n)
+        }
     }
 }
 
-fn main() { (Door.Flip, Door.Flip) given DoorMachine() }
+fn main() { (Door.Flip, Door.Flip) given Machine<Door>(Shut, door) }
 
 
 === corpus-dc8575d3
@@ -3358,61 +3318,38 @@ fn main() -> Int requires Ask { pick(1) + pick(200) }
 fn x(p) { p.x }
 fn main() { (x({ x: 1 }), x({ x: 2, y: 2 })) }
 
-=== machines-0bded116
-effect E =
-            | Get -> Int
-         machine M for E {
-            state = Int
-            initial 0
-            n, Get => n
-         }
-         fn main() { E.Get given M() }
-
-=== machines-416e0f86
-error Empty
-         effect E =
-            | Get -> Result<Int, Empty>
-         machine M for E {
-            state = Int
-            initial 4
-            n, Get => {
-                let next = n + 1
-                (next, n)
-            }
-         }
-         fn main() { E.Get given M() }
-
 === machines-51bd5189
-effect Echo =
+import std/machine {Machine}
+         effect Echo =
             | Ask(target: Echo) -> Int
             | Value -> Int
-         machine EchoMachine(value: Int) for Echo {
-            state = Int
-            initial value
-            n, Ask(target) => (n, target.Value)
-            n, Value => (n, n)
+         fn echo<A>(n: Int, request: Effect<Echo, A>) -> (Int, A) {
+            match request {
+                Echo.Ask(target) => (n, target.Value)
+                Echo.Value => (n, n)
+            }
          }
-         fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
-         fn own() { Echo.Ask(me) given EchoMachine(1) as me }
+         fn other() { (Echo.Ask(outer) given Machine<Echo>(2, echo)) given Machine<Echo>(1, echo) as outer }
+         fn own() { Echo.Ask(me) given Machine<Echo>(1, echo) as me }
 
 === machines-66620f1a
-effect Count =
+import std/machine {Machine}
+         effect Count =
             | Get -> Int
-         machine CountMachine for Count {
-            state = Int
-            initial 1
-            n, Get => (n + 1, n)
+         fn counting<A>(n: Int, request: Effect<Count, A>) -> (Int, A) {
+            match request { Count.Get => (n + 1, n) }
          }
          fn main() {
             let r = {
                 Count.Get
                 me
-            } given CountMachine() as me
+            } given Machine<Count>(1, counting) as me
             r.Get
          }
 
 === machines-8a0a1a69
-error Full
+import std/machine {Machine, or_stay}
+         error Full
          type Done = Unit
          type Pair<A> = (A, A)
          effect C =
@@ -3420,76 +3357,73 @@ error Full
             | Try -> Result<Unit, Full>
             | Maybe -> Unit?
             | Read -> Pair<Int>
-         machine M for C {
-            state = Pair<Int>
-            initial (0, 0)
-            (a, b), Bump => (a + 1, b)
-            (a, b), Try => a > 1 ? { Full } ?? { (a + 1, b + 1) }
-            (a, b), Maybe => (a, b + 10)
-            s, Read => (s, s)
+         fn step<T>(s: Pair<Int>, request: Effect<C, T>) -> (Pair<Int>, T) {
+            match (s, request) {
+                ((a, b), C.Bump) => ((a + 1, b), ())
+                ((a, b), C.Try) => or_stay(s) { a > 1 ? { Full } ?? { ((a + 1, b + 1), ()) } }
+                ((a, b), C.Maybe) => ((a, b + 10), Some(()))
+                (_, C.Read) => (s, s)
+            }
          }
          fn main() { { C.Bump
             let t = C.Try
             let u = C.Try
             let o = C.Maybe
-            (t, u, o, C.Read) } given M() }
+            (t, u, o, C.Read) } given Machine<C>((0, 0), step) }
 
 === machines-b742ac8f
-effect Keep =
+import std/machine {Machine}
+         effect Keep =
             | Peek -> Int
          fn churn(n) { n == 0 ? { 0 } ?? { let f = fn { n }
           churn(n - 1) } }
          fn make(k) { let base = k * 2
           fn { base + 1 } }
-         machine KeepMachine for Keep {
-            state = _
-            initial make(20)
-            f, Peek => (f, f())
+         fn keeping<A>(f: fn() -> Int, request: Effect<Keep, A>) -> (fn() -> Int, A) {
+            match request { Keep.Peek => (f, f()) }
          }
          fn main() { { let a = Keep.Peek
           churn(50000)
-          (a, Keep.Peek) } given KeepMachine() }
+          (a, Keep.Peek) } given Machine<Keep>(make(20), keeping) }
 
 === machines-ee163148
-effect Door =
+import std/machine {Machine}
+         effect Door =
             | Open
-         machine DoorMachine for Door {
-            state =
-                | Shut
-                | Ajar
-            initial 5
-            _, Open => Ajar
+         type State = Shut | Ajar
+         fn door<A>(state: State, request: Effect<Door, A>) -> (State, A) {
+            match request { Door.Open => (Ajar, ()) }
          }
-         fn main() { Door.Open given DoorMachine() }
+         fn main() { Door.Open given Machine<Door>(5, door) }
 
 === machines-ee170541
+import std/machine {Machine}
 error Empty
 effect Gauge =
     | Fill(n: Int) -> Result<Unit, Empty>
     | Read -> Result<Int, Empty>
     | Peek -> Int
-machine GaugeMachine for Gauge {
-    state = Int
-    initial 0
-    n, Fill(0) => Empty
-    n, Fill(k) => n + k
-    0, Read => Empty
-    n, Read => (n, n)
-    n, Peek => (n, n)
+fn gauge<A>(n: Int, request: Effect<Gauge, A>) -> (Int, A) {
+    match (n, request) {
+        (_, Gauge.Fill(0)) => (n, Err(Empty))
+        (_, Gauge.Fill(k)) => (n + k, Ok(()))
+        (0, Gauge.Read) => (n, Err(Empty))
+        (_, Gauge.Read) => (n, Ok(n))
+        (_, Gauge.Peek) => (n, n)
+    }
 }
-fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) given GaugeMachine() }
+fn main() { (Gauge.Read, Gauge.Fill(0), Gauge.Fill(3), Gauge.Read, Gauge.Peek) given Machine<Gauge>(0, gauge) }
 
 
 === machines-efaa147e
-effect Tick =
+import std/machine {Machine}
+         effect Tick =
             | Tick -> Int
          fn spin(n) { n == 0 ? { 0 } ?? { spin(n - 1) } }
-         machine Ticks for Tick {
-            state = Int
-            initial 0
-            n, Tick => (n + 1 + spin(200), n)
+         fn ticks<A>(n: Int, request: Effect<Tick, A>) -> (Int, A) {
+            match request { Tick.Tick => (n + 1 + spin(200), n) }
          }
-         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) given Ticks() }
+         fn main() { (Tick.Tick, Tick.Tick, Tick.Tick) given Machine<Tick>(0, ticks) }
 
 === optimizer-0815393b
 fn sq(x: Int) -> Int { x * x }
@@ -4542,12 +4476,11 @@ fn broken() {
 
 === transfers-e94a09f8
 
+import std/machine {Machine}
 effect Tick =
     | Tick -> Int
-machine Ticks for Tick {
-    state = Int
-    initial 0
-    n, Tick => (n + 1, n)
+fn ticks<A>(n: Int, request: Effect<Tick, A>) -> (Int, A) {
+    match request { Tick.Tick => (n + 1, n) }
 }
 fn main() {
             {
@@ -4557,13 +4490,13 @@ fn main() {
                     last == 3 ? { break }
                 }
                 (last, Tick.Tick)
-            } given Ticks()
+            } given Machine<Tick>(0, ticks)
          }
          fn returned() -> Int {
             {
                 for x in [1, 2, 3, 4] { Tick.Tick == 2 ? { return x * 10 } }
                 0
-            } given Ticks()
+            } given Machine<Tick>(0, ticks)
          }
 
 === transfers-ed659fbf

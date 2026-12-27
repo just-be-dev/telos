@@ -5,7 +5,7 @@ namespace memory
 /// What is before the statements, after them, and the statements.
 struct Kind { name: str, before: str, after: str, texts: Vec<str> }
 
-const TOP: str = "type Tree = | Leaf | Two(l: Tree, r: Tree)\nerror Told(text: String)\neffect Keep = Of(n: Int) -> List<Int>\nmachine Shelf for Keep {\n  state = List<Int>\n  initial []\n  held, Of(n) => {\n    let more = [..held, ..List.filled(n, n)]\n    (more, held)\n  }\n}\nfn deep(n: Int) -> Int {\n  match {\n    n == 0 => 0\n    _ => 1 + deep(n - 1)\n  }\n}\nfn tell(s: String) -> Result<Int, Told> {\n  match {\n    String.length(s) > 2500 => Err(Told(s))\n    _ => Ok(1)\n  }\n}\nfn within(n: Int, held: List<Int>) -> Int {\n  match {\n    n == 0 => List.length(held)\n    _ => Task.scope(fn { Task.Fork(fn { within(n - 1, [..held, n]) }).Join })!\n  }\n}\n"
+const TOP: str = "type Tree = | Leaf | Two(l: Tree, r: Tree)\nerror Told(text: String)\neffect Keep = Of(n: Int) -> List<Int>\nimpl Shelf for Keep {\n  mut held: List<Int> = []\n  Of(n) => {\n    let before = held\n    held = [..held, ..List.filled(n, n)]\n    before\n  }\n}\nfn deep(n: Int) -> Int {\n  match {\n    n == 0 => 0\n    _ => 1 + deep(n - 1)\n  }\n}\nfn tell(s: String) -> Result<Int, Told> {\n  match {\n    String.length(s) > 2500 => Err(Told(s))\n    _ => Ok(1)\n  }\n}\nfn within(n: Int, held: List<Int>) -> Int {\n  match {\n    n == 0 => List.length(held)\n    _ => Task.scope(fn { Task.Fork(fn { within(n - 1, [..held, n]) }).Join })!\n  }\n}\n"
 
 /// Lists, texts and big integers.
 fn values() -> Kind {

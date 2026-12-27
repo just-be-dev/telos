@@ -106,7 +106,7 @@ pub fn compile_program(mut m: Machine) fails { core.Diagnostic } {
         compile_handler(mut m, mut c, d)
         if c.full {
             let name = m.syms[m.defs[d].name]
-            fail too_large(m, if m.defs[d].machine { core.the_machine(name) } else { core.the_impl(name) }, m.defs[d].setup)
+            fail too_large(m, core.the_impl(name), m.defs[d].setup)
         }
     }
 }
@@ -294,7 +294,6 @@ fn compile_function(mut m: Machine, mut c: Compiler, u: u64, captured: Vec<Local
 fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
     let params = m.defs[d].params.clone()
     let setup = m.defs[d].setup
-    let states = m.defs[d].states.clone()
     let n = m.defs[d].clauses.len()
     let used = walk_handler(m, mut c.names, d)
     let uses: Vec<u64> = []
@@ -305,7 +304,6 @@ fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
     open_unit(mut c, unit, false)
     for s in params { add_local(mut c, plain(s, reg(mut c), true)) }
     for i in 0..m.code[setup + 3].to_u64() - 1 { statement(mut m, mut c, m.code[setup + 4 + i].to_u64()) }
-    for x in states { add_local(mut c, Local { known: x.1, ..plain(x.0, 0, false) }) }
     // What the clauses see: the innermost binding of each name they use.
     let env: Vec<Local> = []
     let first = regs(mut c, uses.len())
@@ -321,12 +319,7 @@ fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
     }
     let r = reg(mut c)
     add(mut c, I_TUPLE, r, first, uses.len(), setup)
-    if m.defs[d].machine {
-        let v = reg(mut c)
-        let initial = m.defs[d].initial
-        expr(mut m, mut c, initial, v, NO_CAP)
-        add(mut c, I_INSTALLED, r, v, 1, initial)
-    } else { add(mut c, I_INSTALLED, r, 0, 0, setup) }
+    add(mut c, I_INSTALLED, r, 0, 0, setup)
     close_unit(mut m, mut c, params.len(), 0)
 
     let ops = m.effects[m.defs[d].effect].ops.len()
@@ -353,25 +346,22 @@ fn compile_handler(mut m: Machine, mut c: Compiler, d: u64) {
     }
 }
 
-/// The unit for operation `op` of definition `d`: its parameters are the arguments, the
-/// setup's values, and a machine's state. It tries the clauses in order.
+/// The unit for operation `op` of definition `d`: its parameters are the arguments and the
+/// setup's values. It tries the clauses in order.
 fn compile_clauses(mut m: Machine, mut c: Compiler, d: u64, op: u64, env: Vec<Local>, used: Vec<Vec<u64>>) -> u64 {
     let u = new_unit(mut m, 0)
     open_unit(mut c, u, false)
     let arity = m.effects[m.defs[d].effect].ops[op].arity
-    let _ = regs(mut c, arity + 2)
+    let _ = regs(mut c, arity + 1)
     for i in 0..m.defs[d].clauses.len() {
         if m.defs[d].clauses[i].op != op { continue }
         let k = mark(c)
         let body = m.defs[d].clauses[i].body
-        let state = m.defs[d].clauses[i].state
         let missed: Vec<u64> = []
-        if state != 0 { match_whole(mut m, mut c, state, arity + 1, body, mut missed) }
         for j in 0..arity {
             let p = m.defs[d].clauses[i].patterns[j]
             match_whole(mut m, mut c, p, j, body, mut missed)
         }
-        if m.defs[d].machine { add(mut c, I_CLAUSE, 0, 0, i, body) }
         let resume = m.defs[d].clauses[i].resume
         if resume != NO_SYM {
             let r = reg(mut c)
@@ -383,13 +373,13 @@ fn compile_clauses(mut m: Machine, mut c: Compiler, d: u64, op: u64, env: Vec<Lo
         tail(mut m, mut c, body)
         restore(mut c, k)
         if missed.is_empty() {
-            close_unit(mut m, mut c, arity + 2, 0)
+            close_unit(mut m, mut c, arity + 1, 0)
             return u
         }
         aim_all(mut c, missed, here(c))
     }
     add(mut c, I_NO_CLAUSE, 0, 0, op, 0)
-    close_unit(mut m, mut c, arity + 2, 0)
+    close_unit(mut m, mut c, arity + 1, 0)
     u
 }
 
@@ -767,9 +757,7 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
             let r = reg(mut c)
             expr(mut m, mut c, m.code[a].to_u64(), r, NO_CAP)
             let wrap = m.code[a + 1].to_u64()
-            if m.code[a + 2] == 0 && wrap == WRAP_SOME { add(mut c, I_WRAP, dst, r, C_SOME, node) } else if m.code[a + 2] == 0 && wrap == WRAP_OK { add(mut c, I_WRAP, dst, r, C_OK, node) } else {
-                add(mut c, I_COMPLETE, dst, r, wrap | (m.code[a + 2].to_u64() << 3), node)
-            }
+            if wrap == WRAP_SOME { add(mut c, I_WRAP, dst, r, C_SOME, node) } else if wrap == WRAP_OK { add(mut c, I_WRAP, dst, r, C_OK, node) } else { add(mut c, I_COMPLETE, dst, r, wrap, node) }
         }
         N_INDEX => {
             let o = read_index(mut m, mut c, node, dst, [])
@@ -1115,7 +1103,7 @@ fn effect(mut m: Machine, mut c: Compiler, node: u64) {
             }
         }
         // A value nobody wants needs no completion.
-        N_COMPLETE if m.code[node + 5] == 0 => effect(mut m, mut c, m.code[node + 3].to_u64())
+        N_COMPLETE => effect(mut m, mut c, m.code[node + 3].to_u64())
         _ => {
             let t = reg(mut c)
             expr(mut m, mut c, node, t, NO_CAP)

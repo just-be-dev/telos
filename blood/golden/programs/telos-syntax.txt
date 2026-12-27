@@ -1,25 +1,9 @@
 Programs of the Rust tests, their fixtures and the docs (tools/golden.py). The names end in a digest of the text as first saved.
-=== corpus-00c2e6d3
-machine M for E {
-  state = | S | T(n: Int)
-  initial = S
-  S, A => T(1)
-  T(n) | S { B(x) => S
-    C => T(n) }
-}
-
 === corpus-047f81cb
 fn main() { "\q" }
 
 === corpus-06b86b93
 fn main() { "中" + ü }
-
-=== corpus-0b3b3d97
-machine M for E {
-  state = Int
-  initial 0
-  S A => 1
-}
 
 === corpus-0ea6432b
 fn logged<A, R>(work: fn() -> A ..R, message: String)
@@ -79,11 +63,6 @@ fn main() { fn(x: Int) -> Int requires E { x } }
 
 === corpus-1a953dcd
 effect E =
-
-=== corpus-22e11d2c
-machine M for E {
-  stat = Int
-}
 
 === corpus-24f666d1
 fn empty_answer<A>(request: Op<Directory, A>) -> A {
@@ -158,14 +137,6 @@ fn draw_checked() -> Int requires Random { draw() }
 fn draw_inferred_result() requires Random { draw() }
 fn double(n: Int) -> Int requires {} { n * 2 }
 
-
-=== corpus-3425b5be
-machine M {
-  effect = | A
-  state = Int
-  initial 0
-  _, A => 1
-}
 
 === corpus-3c0d32ce
 // only a comment
@@ -276,13 +247,6 @@ fn require_user(id: Int) -> Result<User, NotFound | Unavailable> requires Users 
 === corpus-4f777dc3
 fn main() { x |> f(_, _) }
 
-=== corpus-4f954f00
-machine M for E {
-  state = Int
-  initial 0
-  S, A, k => 1
-}
-
 === corpus-4fa0e7e7
 effect Display<T> =
     | Show(value: T) -> String
@@ -357,12 +321,6 @@ fn call_bound() {
     }
 }
 
-
-=== corpus-51ec4929
-machine M for E {
-  state = Int
-  initial 0
-}
 
 === corpus-57881aee
 machine m { }
@@ -439,21 +397,8 @@ fn f() { run g() }
 fn main() { match x {
   1 => 2
 
-=== corpus-6388e653
-machine M for E {
-  state = Int
-  _, A => 1
-}
-
 === corpus-644b7a44
 fn f<T>() { 1 }
-
-=== corpus-6aa1f537
-machine M for E {
-  state = Int
-  initial 0
-  S { S { A => 1 } }
-}
 
 === corpus-6c34ecfa
 fn main() { x -> f(_) }
@@ -525,23 +470,8 @@ fn count_only() {
 }
 
 
-=== corpus-783c60e4
-machine M { state = Int }
-
-=== corpus-7b304a00
-machine M for E {
-  effect = | A
-}
-
 === corpus-7bb2eaf4
 fn f() -> Int { let x = 1 2 }
-
-=== corpus-7c9c72c0
-machine M for E {
-  state = Int
-  initial 0
-  S { T, A => 1 }
-}
 
 === corpus-7d8615d7
 machine M for E {
@@ -589,27 +519,6 @@ fn main() { "a{b}" }
 
 === corpus-943f0d8f
 fn f() { g() {} }
-
-=== corpus-95cfb7fe
-
-effect Echo =
-    | Ask(target: Echo) -> Int
-    | Value -> Int
-
-machine EchoMachine(value: Int) for Echo {
-    state = Int
-
-    initial value
-
-    n {
-        Ask(target) => (n, target.Value)
-        Value => (n, n)
-    }
-}
-
-fn other() { (Echo.Ask(outer) given EchoMachine(2)) given EchoMachine(1) as outer }
-fn own() { Echo.Ask(me) given EchoMachine(1) as me }
-
 
 === corpus-978dbf25
 fn sum(numbers: List<Int>) -> Int {
@@ -688,48 +597,6 @@ fn main() {
 === corpus-b19280f8
 fn main() { f(
 
-=== corpus-b2cb23b1
-error IllegalMove(reason: String)
-error GameOver
-error InProgress
-
-effect Game =
-    | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
-    | Resign -> Unit
-    | Winner -> Result<Player, InProgress>
-
-machine GameMachine for Game {
-    state =
-        | Choosing(player: Player)
-        | Jumping(player: Player, piece: Square)
-        | Over(winner: Player)
-
-    initial Choosing(Black)
-
-    Choosing(player), Move(from, to) => {
-        check_move(player, None, from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Jumping(player, piece), Move(from, to) => {
-        check_move(player, Some(piece), from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Over(_), Move(_, _) => GameOver
-
-    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
-    Over(winner), Resign => Over(winner)
-
-    Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => InProgress
-}
-
-
 === corpus-b4d8f849
 effect Reader =
     | Read(key: String) -> String?
@@ -789,15 +656,6 @@ impl Fixed(value: Int) for Counter {
 }
 
 
-=== corpus-be08ff78
-machine Counter(start: Int) {
-  effect = | Inc | Get -> Int
-  state = Int
-  let base = start
-  initial base
-  _, Inc => 1
-}
-
 === corpus-c10c37c8
 fn main() {
   return 1
@@ -823,13 +681,6 @@ fn lookup(id: Int) -> Result<User?, Unavailable> requires Users {
 }
 
 
-=== corpus-cc2245d5
-machine M for E requires { F, G } {
-  state = Int
-  initial 0
-  s as t, A => t
-}
-
 === corpus-ce4e6716
 impl SeededRandom(seed: Int) for Random {
     mut state = seed
@@ -844,11 +695,6 @@ fn roll_pair() -> (Int, Int) requires Logger {
     (roll(), roll()) given SeededRandom(42)
 }
 
-
-=== corpus-d0842b0a
-machine M for E {
-  state = | S | S
-}
 
 === corpus-d154ce0c
 fn name(id: Int) -> Result<String, LookupError> requires Users {
@@ -872,13 +718,6 @@ let x = 1
 
 === corpus-d7cb9737
 fn main() { é }
-
-=== corpus-d9a5b0a7
-machine M for E {
-  state = Int
-  initial 0
-  S { }
-}
 
 === corpus-e370d755
 fn main() { 1 / 2 }
@@ -926,12 +765,6 @@ impl H for E {
   A => 1
   let x = 2
 }
-
-=== corpus-f14587db
-machine M for E {
-  state = Int
-  initial 0
-  S, A => 1
 
 === corpus-f64a781e
 impl H(n: Int) for E {
@@ -1339,15 +1172,6 @@ fn main() { x -> f }
 === parser-73af8e95
 fn f() { while i < 3 { i += 1 } }
 
-=== parser-7910b17b
-machine M {
-  effect =
-    Inc -> Int
-  state = Int
-  initial 0
-  n, Inc => (n + 1, n)
-}
-
 === parser-799d4443
 machine DoorMachine for Door {
   state = | Open | Closed(n: Int)
@@ -1591,14 +1415,6 @@ fn main() {
     ]
 }
 
-=== parser-c1227c76
-machine M {
-  effect = | Inc -> Int
-  state = Int
-  initial 0
-  n, Inc => (n + 1, n)
-}
-
 === parser-c2a03f24
 fn main() {
   x!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -1707,14 +1523,6 @@ fn main() {
 }
 }
 
-=== parser-e497a735
-machine M {
-  effect =   Inc -> Int
-  state = Int
-  initial 0
-  n, Inc => (n + 1, n)
-}
-
 === parser-e565486c
 fn main() { outer(a) fn(x) {
  inner(x) fn(y) { y }
@@ -1763,13 +1571,6 @@ effect E = | A(x: Int) -> Int
 
 === parser-f31787c9
 fn main() { ready(x) ? { 1 } ?? ready(y) ? { 2 } }
-
-=== parser-f4708df1
-machine M for Ask {
- state = Int
- initial 0
- _, Get, _ => 1
-}
 
 === parser-f753d651
 fn f() { work() given { a(), b() } as x }

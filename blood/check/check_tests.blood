@@ -129,15 +129,12 @@ test "a type of the program is no Option or Result unless it says the same" {
     assert status("type Option<A> = None | Some(A)\ntype Result<T, E> = Ok(T) | Err(E)\nerror Odd\nfn f(o: Option<Int>, r: Result<Int, Odd>) -> Result<Int?, Odd> { r! == 1 ? { o } ?? { Some(2) } }\nfn g(o: Int?) -> Result<Int?, Odd> { f(o, Ok(1)) }\n") == "verified"
 }
 
-test "a machine shares its name with its inline effect, and with no other declaration" {
-    let door = "machine Door {\n effect = Open -> Int\n state = Int\n initial 0\n n, Open => (n + 1, n)\n}\n"
-    assert verdict("${door}fn f() { Door.Open given Door }\nfn g(d: Door) -> Int requires Door { d.Open + Door.Open }\n").ends_with("; verified")
-    assert verdict("${door}fn Same() { 1 }\n").contains("error[syntax]")
-    assert explained("$door$door") == "t:7:1: error[duplicate-declaration]: Duplicate declaration Door\n    1:9  Door  declared here\n"
-    assert explained("${door}effect Door = Other\n").contains("t:7:1: error[duplicate-declaration]: Duplicate declaration Door")
+test "an implementation needs a name of its own" {
+    assert verdict("fn Same() { 1 }\n").contains("error[syntax]")
     let ask = "effect Ask = Get -> Int\n"
+    assert explained("${ask}impl One for Ask { Get => 1 }\nimpl One for Ask { Get => 2 }\n") == "t:3:1: error[duplicate-declaration]: Duplicate declaration One\n    2:6  One  declared here\n"
+    assert explained("${ask}effect Ask = Other\n").contains("t:2:1: error[duplicate-declaration]: Duplicate declaration Ask")
     assert explained("${ask}impl Ask for Ask { Get => 1 }\n").contains("Duplicate declaration Ask\n    1:8  Ask  declared here\n    help: Ask is the effect; the implementation needs a name of its own")
-    assert explained("${ask}machine Ask for Ask { state = Int\n initial 0\n n, Get => (n, n) }\n").contains("Duplicate declaration Ask\n    1:8  Ask  declared here\n    help: Ask is the effect; the machine needs a name of its own")
     assert explained("${ask}impl One { Get => 1 }\n").contains("to call an implementation One, say which effect it answers: `impl One for Effect`")
 }
 
@@ -248,14 +245,4 @@ test "a guard changes nothing and goes nowhere" {
     let own = "{\n mut n = 1\n for i in 0..k { i == 3 ? { break }\n n += i }\n let big = fn(i: Int) { i > 3 ? { return true }\n false }\n big(n)\n }"
     assert guarded(own).ends_with("; verified")
     assert guarded("n > k").ends_with("; verified")
-}
-
-test "a clause of a machine returns its transition" {
-    let gate = "error Nope\neffect Gate = | Open(a: Int) -> Result<Int, Nope> | Close -> Unit\nmachine M for Gate {\n  state = | Shut | Ajar(f: fn() -> Int)\n  initial Shut\n"
-    assert verdict("$gate  s, Open(1) => return (Shut, 1)\n  s, Open(2) => return Nope\n  s, Open(n) => (s, n)\n  _, Close => return Shut\n}\n").ends_with("; verified")
-    let wrong = verdict("$gate  s, Open(1) => return 1\n  s, Open(2) => return (s, Ok(2))\n  s, Open(n) => (s, n)\n  s, Close => return (s, 1)\n}\n")
-    assert wrong.contains("M: the Open clause must return (next state, reply), got Int")
-    assert wrong.contains("M: the Open clause must write the reply itself, not Ok(…)")
-    assert wrong.contains("M: the Close clause must return the next state, not a pair")
-    assert verdict("$gate  s, Open(n) => {\n    mut m = n\n    return (Ajar(fn { m }), 1)\n  }\n  s, Close => s\n}\n").contains("error[capture]")
 }

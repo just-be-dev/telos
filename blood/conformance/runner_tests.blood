@@ -136,7 +136,7 @@ test "legacy divergences do not fail the corpus" {
 
 test "a wrong report fails the corpus, whatever the tier of its case" {
     provide { std.sys.Host } {
-        let c = shipped("cases/machines/door-missing-reply")?
+        let c = shipped("cases/checker/arity")?
         c.case.tier = .Legacy
         let .Some(k) = c.case.check else { return std.test.fail_msg("no report") }
         let check = k.clone()

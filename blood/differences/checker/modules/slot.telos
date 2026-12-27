@@ -1,4 +1,7 @@
 // Imported by `error-with-a-cases-name`: `Empty`, `Used` and `LoadError` are names of the program too.
+
+import std/machine {Machine}
+
 pub error Gone
 
 pub effect Door =
@@ -49,22 +52,24 @@ pub fn all() -> List<Int> {
     [both((Own.Gone, Err(Gone))), both((Own.Gone, Ok(2))), both((Own.Kept(3), Err(Gone))), both((Own.Kept(3), Ok(4)))]
 }
 
-pub machine Hinge for Door {
-    state =
-        | Empty
-        | Full(n: Int)
-
-    initial Empty
-
-    Empty, Turn => (Full(1), 0)
-    Full(n), Turn => (Empty, n)
+pub fn hinge() {
+    Machine<Door>(Empty, swing)
 }
 
-pub machine Lock for Door {
-    state = Used
+fn swing<A>(state: Slot, request: Effect<Door, A>) -> (Slot, A) {
+    match (state, request) {
+        (Empty | LoadError, Door.Turn) => (Full(1), 0)
+        (Full(n), Door.Turn) => (Empty, n)
+    }
+}
 
-    initial Used.Used
+pub fn lock() {
+    Machine<Door>(Used.Used, slide)
+}
 
-    Used, Turn => (Free(1), 0)
-    Free(n), Turn => (Used.Used, n)
+fn slide<A>(state: Used, request: Effect<Door, A>) -> (Used, A) {
+    match (state, request) {
+        (Used, Door.Turn) => (Free(1), 0)
+        (Free(n), Door.Turn) => (Used.Used, n)
+    }
 }

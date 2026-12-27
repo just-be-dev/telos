@@ -8,19 +8,9 @@ type E = A
 type F<T> = Node(T)
 type G = List<Int>
 type H = fn(Int) -> Int
+type I = On | Off(n: Int)
 
-machine M {
-    effect = Go -> Int
-    state = On | Off(n: Int)
+fn next(state: I) {
     let (a, b) = (1, 2)
-    initial On
-    On, Go => (a, Off(b))
-    Off(n), Go => (n, On)
-}
-
-machine K {
-    effect = Go -> Int
-    state = Int
-    initial 0
-    n, Go => (n, n + 1)
+    (a, Off(b))
 }

@@ -11,7 +11,7 @@ fn shown_insertions(t: Verdict, text: str) -> str {
     let out: str = ""
     for i in t.report.elaboration.insertions {
         let wrap = match i.wrap { .Ok => "Ok", .Some => "Some", .OkSome => "OkSome", .Discard => "Discard" }
-        let target = match i.target { .Value => "", .Reply => " reply", .Absence => " absence" }
+        let target = match i.target { .Value => "", .Absence => " absence" }
         out.push("${text[i.span.start.to_u64()..i.span.end.to_u64()]}: $wrap$target; ")
     }
     out

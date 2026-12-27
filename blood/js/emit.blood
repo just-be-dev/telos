@@ -170,7 +170,6 @@ fn value(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
         }
         rt.N_COMPLETE => {
             let v = value(m, mut c, arg(m, node, 0), .Fails)
-            if arg(m, node, 2) == 1 { return ex("$$reply(${arg(m, node, 1)}, ${v.text}, ${site(m, mut c, node)})") }
             if arg(m, node, 1) == rt.WRAP_DISCARD {
                 store(mut c, "", v)
                 return unit_value()
@@ -279,7 +278,7 @@ fn into(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
             branch(mut c, "${v.text}.k !== $$SOME && $holds", none, some)
         }
         rt.N_WITH => given(m, mut c, node, dst)
-        rt.N_COMPLETE if dst == "" && arg(m, node, 2) == 0 => into(m, mut c, arg(m, node, 0), dst)
+        rt.N_COMPLETE if dst == "" => into(m, mut c, arg(m, node, 0), dst)
         _ => {
             let v = value(m, mut c, node, .Fails)
             store(mut c, dst, v)

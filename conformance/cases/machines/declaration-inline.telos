@@ -1,0 +1,20 @@
+machine Door {
+    effect =
+        | Flip
+        | Peek -> Bool
+
+    state =
+        | Shut
+        | Ajar
+
+    initial Shut
+
+    Shut, Flip => Ajar
+    Ajar, Flip => Shut
+    Shut, Peek => (Shut, false)
+    Ajar, Peek => (Ajar, true)
+}
+
+fn main() {
+    Door.Peek given Door
+}

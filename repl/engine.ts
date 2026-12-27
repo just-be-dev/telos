@@ -4,12 +4,12 @@
 // through src/compiled.ts. There is no interpreter here, and the errors of both are the
 // REPL's errors.
 //
-// Telos programs are made of declarations (effect, error, impl, machine, fn, type);
+// Telos programs are made of declarations (effect, error, impl, fn, type);
 // there are no top-level statements and no top-level state. The engine therefore
 // keeps a list of definition sources and rebuilds the program from them on every
 // input:
 //
-//   - a definition input (starts with effect/error/impl/machine/fn/type/import or pub) is
+//   - a definition input (starts with effect/error/impl/fn/type/import or pub) is
 //     split into declarations (the module's `outline`) and imports; each replaces an
 //     earlier one of the same name and the whole session is loaded to validate it (an
 //     invalid input is rejected and the session is unchanged);
@@ -20,7 +20,7 @@
 //   - anything else is an expression (or a few statements): it is wrapped as the
 //     body of a hidden function, compiled with the definitions it uses, and run.
 //
-// Consequence: values do not outlive an input. `let` bindings and machine or
+// Consequence: values do not outlive an input. `let` bindings and
 // handler state exist only inside the input that created them.
 //
 // This module has no DOM or worker dependencies so it can be unit-tested in Node
@@ -90,8 +90,9 @@ export type ReplError = typeof ReplErrorSchema.Type;
 export type RequestView = typeof RequestViewSchema.Type;
 export type Outcome = typeof OutcomeSchema.Type;
 
+// `machine Name` counts too: the parser then says what to write in its place.
 const DEFINITION_START =
-  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine\s|fn\s+[A-Za-z_]|type\s+[A-Z]|import\s|pub[ \t]+[a-z])/;
+  /^(effect\s+[A-Z]|error\s+[A-Z]|impl[\s<]|let\s+[A-Za-z_]\w*\s*=\s*impl\b|machine[ \t]+(?!given\b)[A-Za-z_]|fn\s+[A-Za-z_]|type\s+[A-Z]|import\s|pub[ \t]+[a-z])/;
 
 /** Remove leading blank lines and `//` comments, to see what the input starts with. */
 function firstCode(input: string): string {

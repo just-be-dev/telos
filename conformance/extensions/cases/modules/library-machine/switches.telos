@@ -1,18 +1,23 @@
-pub machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
+import std/machine {Machine}
 
-    state =
-        | Off
-        | On
+pub effect Toggle =
+    | Flip
+    | Peek -> Bool
 
-    initial Off
+// Only this module sees the state.
+type Switch = Off | On
 
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
+fn toggle<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (On, ())
+        (On, Toggle.Flip) => (Off, ())
+        (Off, Toggle.Peek) => (Off, false)
+        (On, Toggle.Peek) => (On, true)
+    }
+}
+
+pub fn switch_off() {
+    Machine<Toggle>(Off, toggle)
 }
 
 effect Store =

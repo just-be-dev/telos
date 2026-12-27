@@ -371,7 +371,6 @@ fn Checker.normalize_ctor(mut c: Checker, name: str, args: Vec<ast.Pattern>, ty:
             family = error_family(root)
             types = c.store.error_fields(name)
             if !f.rows.contains(root) { f.rows.push(root) }
-            // A state of a machine may hide an error's name here, not in the set.
             for s in c.base { if s.info.family == ERROR_FAMILY && names_has(names, s.name) { cases.push(plain_head(family, s.name, s.info.arity)) } }
             // No pattern names what an error parameter has.
             for n in names { if is_error_param(n) { cases.push(Head { label: "_", ..plain_head(family, n, 0) }) } }
@@ -379,7 +378,6 @@ fn Checker.normalize_ctor(mut c: Checker, name: str, args: Vec<ast.Pattern>, ty:
         _ => {
             if find_ctor(c.ctors, name) is .Some(s) {
                 family = s.info.family.clone()
-                if s.kind is .State { fields, .. } { types = fields.clone() }
                 if s.kind is .Error(_) { f.loose = true } else { cases = c.declared_cases(family) }
             }
         }

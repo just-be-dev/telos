@@ -25,7 +25,7 @@ struct Lifter {
     mentions: Vec<Set<str>>
     lifted: Vec<ast.ImplDecl>
     errors: Vec<LiftError>
-    /// The effect of each implementation and machine, and each effect under its own name. Generic ones aren't here.
+    /// The effect of each implementation, and each effect under its own name. Generic ones aren't here.
     effects: Map<str, str>
     /// Whether the program declares a `Task` of its own.
     hides_task: bool
@@ -58,11 +58,10 @@ fn traversal_requests(keyword: core.Span) -> ast.Traversal {
 /// What `Lifter.effects` holds.
 fn plain_effects(decls: Vec<ast.Decl>) -> Map<str, str> {
     let out: Map<str, str> = Map.new()
-    for d in decls { if d.effect() is .Some(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
+    for d in decls { if d is .Effect(e) { if e.type_params.is_empty() { out.insert(e.name.name.clone(), e.name.name.clone()) } } }
     for d in decls {
         let found: Option<(str, str)> = match d {
             .Impl(i) => .Some((i.name.name.clone(), i.effect.name.clone()))
-            .Machine(m) => .Some((m.name.name.clone(), m.effect.name.clone()))
             _ => .None
         }
         if found is .Some(f) { if out.lookup(f.1) == Option.Some(f.1.clone()) { out.insert(f.0, f.1) } }
@@ -89,20 +88,6 @@ fn lift_expressions(mut out: Lifted) {
                 w.type_params = d.type_params.clone()
                 w.impl_body(mut d)
                 .Impl(move d)
-            }
-            .Machine(moved) => {
-                let d = move moved
-                w.params(d.params)
-                w.stmts(mut d.init)
-                w.expr(mut d.initial)
-                for c in mut d.clauses {
-                    let mark = w.scope.len()
-                    w.pattern(c.state)
-                    for i in 0..c.patterns.len() { w.pattern(c.patterns[i]) }
-                    w.expr(mut c.body)
-                    w.scope.truncate(mark)
-                }
-                .Machine(move d)
             }
             .Effect(d) => .Effect(move d)
             .Error(d) => .Error(move d)

@@ -736,6 +736,7 @@ fn main() {
       "std/iterate",
       "std/json",
       "std/list",
+      "std/machine",
       "std/module",
       "std/option",
       "std/pair",

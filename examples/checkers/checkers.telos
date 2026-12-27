@@ -3,6 +3,8 @@
 // Only text crosses the terminal boundary, a line at a time without its ending.
 // None means end of input.
 
+import std/machine {Machine, or_stay}
+
 effect Terminal =
     | ReadLine -> String?
     | Write(text: String) -> Unit
@@ -210,7 +212,7 @@ fn apply_move(board: Board, player: Player, from: Square, to: Square, path: Path
     ((start_turn(next, opponent(player)), next), crowned ? Crowned ?? Moved)
 }
 
-// --- the turn machine (spec §6.5.1) ---------------------------------------------
+// --- the turn machine -----------------------------------------------------------
 
 error GameOver
 
@@ -220,35 +222,40 @@ effect Game =
     | Turn -> TurnState
     | Snapshot -> Board
 
-machine Checkers(first: Player, opening: Board) for Game {
-    state = Position
-    initial (start_turn(opening, first), opening)
+// The game from an opening position, with `first` to move.
+fn checkers(first: Player, opening: Board) {
+    Machine<Game>((start_turn(opening, first), opening), turn)
+}
 
-    (Choosing(player), board), Move(from, to) => {
-        check_squares(from, to)!
-        let path = check_path(board, player, from, to)!
-        path == Step && can_move(board, player, .JumpsOnly) ? {
-            IllegalMove("A jump is available, and jumping is mandatory.")
+// What a request does to the game, and its answer.
+fn turn<A>(state: Position, request: Effect<Game, A>) -> (Position, A) {
+    match (state, request) {
+        ((Choosing(player), board), Game.Move(from, to)) => or_stay(state) {
+            check_squares(from, to)!
+            let path = check_path(board, player, from, to)!
+            path == Step && can_move(board, player, .JumpsOnly) ? {
+                IllegalMove("A jump is available, and jumping is mandatory.")
+            }
+            apply_move(board, player, from, to, path)
         }
-        apply_move(board, player, from, to, path)
-    }
-    (Jumping(player, forced), board), Move(from, to) => {
-        check_squares(from, to)!
-        from != forced ? {
-            IllegalMove("You must keep jumping with the piece that just jumped.")
+        ((Jumping(player, forced), board), Game.Move(from, to)) => or_stay(state) {
+            check_squares(from, to)!
+            from != forced ? {
+                IllegalMove("You must keep jumping with the piece that just jumped.")
+            }
+            match check_path(board, player, from, to)! {
+                Step => IllegalMove("You must jump again with this piece.")
+                Jump(_) as path => apply_move(board, player, from, to, path)
+            }
         }
-        match check_path(board, player, from, to)! {
-            Step => IllegalMove("You must jump again with this piece.")
-            Jump(_) as path => apply_move(board, player, from, to, path)
+        ((Over(_), _), Game.Move(_, _)) => (state, Err(GameOver))
+        ((Choosing(player) | Jumping(player, _), board), Game.Resign) => {
+            ((Over(Won(opponent(player), Resignation)), board), ())
         }
+        ((Over(_), _), Game.Resign) => (state, ())
+        ((turn, _), Game.Turn) => (state, turn)
+        ((_, board), Game.Snapshot) => (state, board)
     }
-    (Over(_), _), Move(_, _) => GameOver
-    (Choosing(player) | Jumping(player, _), board), Resign => {
-        (Over(Won(opponent(player), Resignation)), board)
-    }
-    (Over(_), _) as s, Resign => s
-    (turn, _) as s, Turn => (s, turn)
-    (_, board) as s, Snapshot => (s, board)
 }
 
 // --- drawing the board and prompt --------------------------------------------
@@ -447,5 +454,5 @@ fn play_game() -> Outcome requires { Game, Terminal } {
 
 fn play() -> Outcome requires Terminal {
     say("Checkers: Black moves first. Type ? for help.")
-    play_game() given Checkers(Black, new_board())
+    play_game() given checkers(Black, new_board())
 }

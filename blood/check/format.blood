@@ -125,10 +125,6 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
             s.write(of.view(), mut names, mut inner)
             out.push(inner[2..])
         }
-        .State(machine) => {
-            out.push("state of ")
-            out.push(core.written_name(machine))
-        }
         .Effect(effect) => {
             out.push("effect ")
             out.push(effect)
@@ -160,7 +156,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
                 if failing { out.push(", ${s.format_row(h.fails)}>") }
                 out.push(">")
             } else {
-                out.push(core.written_name(h.name))
+                out.push(h.name.clone())
                 if !h.params.is_empty() {
                     out.push("(")
                     s.write_list(h.params, mut names, mut out)
@@ -172,7 +168,7 @@ pub fn Store.write(s: Store, t: Ty, mut names: Map<u64, str>, mut out: str) {
         }
         .Config(b) => {
             let h = b.view()
-            out.push(core.written_name(h.name))
+            out.push(h.name.clone())
             out.push(" for ")
             out.push(h.effect)
         }

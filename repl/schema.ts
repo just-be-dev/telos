@@ -4,7 +4,7 @@ import { Schema } from "effect";
 
 export const DefinitionSchema = Schema.Struct({
   name: Schema.String,
-  kind: Schema.Literals(["effect", "error", "errorset", "impl", "machine", "fn", "type", "import"]),
+  kind: Schema.Literals(["effect", "error", "errorset", "impl", "fn", "type", "import"]),
   source: Schema.String,
   /**
    * Other names it declares: the errors of a grouped error set (`error G { A B }`,

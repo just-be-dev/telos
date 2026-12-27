@@ -1,12 +1,13 @@
-// Checkers: exercise the actual Telos board and game machine, then the CLI.
+// Checkers: exercise the actual Telos board and state machine, then the CLI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { UNIT, formatValue, load, none, some } from "telos-js";
+import { UNIT, formatValue, memoryModules, none, sharedTelosWasm, some } from "telos-js";
 
 const source = readFileSync(new URL("../examples/checkers/checkers.telos", import.meta.url), "utf8");
+const load = (text) => sharedTelosWasm().loadModulesSync("checkers", memoryModules({ checkers: text }));
 const program = load(source);
 const BLACK = "Black";
 const WHITE = "White";
@@ -38,7 +39,7 @@ fn probe() {
         let axis = [1, 2, 3, 4, 5, 6, 7, 8]
         let rows = List.map(axis, fn(r) { List.map(axis, fn(c) { cell(snapshot, { row: r, col: c }) }) })
         (answer, rows)
-    } given Checkers(${player}, board)
+    } given checkers(${player}, board)
 }
 `);
   const result = await fixture.run("probe", [], terminal ? { Terminal: terminal } : {})

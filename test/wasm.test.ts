@@ -29,6 +29,7 @@ import {
   errorValue,
   formatFloat,
   formatValue,
+  memoryModules,
   ok,
   type Cancelled,
   type State,
@@ -662,7 +663,7 @@ describe("the JS adapter", () => {
 
   it("run answers host operations with async JS functions", async () => {
     const telos = await fresh();
-    const program = telos.load(ATM);
+    const program = telos.loadModulesSync("atm", memoryModules({ atm: ATM }));
     const calls: Array<string> = [];
     const answer = await program.run("main", [], {
       Bank: {

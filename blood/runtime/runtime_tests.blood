@@ -204,7 +204,7 @@ test "a later type parameter hides an earlier one of the same name" {
 
 test "a function or an implementation with too many values is named, at its place" {
     let many = std.text.join(["a$i: Int" for i in 0..66000], ", ")
-    for c in [("fn wide($many) { 1 }", "wide"), ("effect A = X -> Int\nimpl Wide($many) for A { X => 1 }", "impl Wide"), ("machine Wide($many) {\n    effect = X -> Int\n    state = Int\n    initial 0\n    n, X => (n, n)\n}", "machine Wide")] {
+    for c in [("fn wide($many) { 1 }", "wide"), ("effect A = X -> Int\nimpl Wide($many) for A { X => 1 }", "impl Wide")] {
         let source = core.Source.new("t", "fn main() { 1 }\n${c.0}\n")?
         let v = check.verify(syntax.parse(source)?)
         let m = Machine.new()

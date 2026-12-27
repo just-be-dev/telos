@@ -29,12 +29,3 @@ test "the copies of a label arm overflow each at its own type" {
     assert out.contains("Big600") && out.contains("Half3.0") && out.contains("Small200")
     assert out.contains("The result 400 does not fit UInt8")
 }
-
-test "a host answer to an effect written in a machine follows its declaration" {
-    let text = "machine Reg {\n effect = Get -> UInt8 | Try -> UInt8?\n state = UInt8\n initial 0\n s, Get => (s, s)\n s, Try => (s, s)\n}\nfn get() requires Reg { Reg.Get }\nfn try_() requires Reg { Reg.Try }\n"
-    let start = "{\"call\":\"get\",\"args\":[],\"grant\":[\"Reg\"]}"
-    let out = events_of(text, [start.clone(), "{\"resume\":{\"int\":\"300\"}}", "{\"resume\":{\"int\":\"255\"}}"])?
-    assert out.contains("Expected UInt8 (0 to 255) for answer to Reg.Get, got 300") && out.contains("\"display\":\"255\"")
-    let some = "{\"resume\":{\"variant\":{\"family\":\"Option\",\"tag\":\"Some\",\"fields\":[{\"int\":\"-1\"}]}}}"
-    assert events_of(text, [start.replace("get", "try_"), some])?.contains("Expected UInt8 (0 to 255) for answer to Reg.Try, got -1")
-}

@@ -1,0 +1,12 @@
+effect Door =
+    | Knock -> Int
+
+machine bouncer() for Door {
+    state = Int
+    initial 0
+    n, Knock => (n + 1, n + 1)
+}
+
+fn main() {
+    Door.Knock given bouncer()
+}

@@ -16,6 +16,7 @@ pub fn std_paths() -> Vec<str> {
         "std/iterate"
         "std/json"
         "std/list"
+        "std/machine"
         "std/module"
         "std/option"
         "std/pair"
@@ -45,6 +46,7 @@ pub fn std_source(path: str) -> Option<str> {
         "std/iterate" => .Some(STD_ITERATE.clone())
         "std/json" => .Some(STD_JSON.clone())
         "std/list" => .Some(STD_LIST.clone())
+        "std/machine" => .Some(STD_MACHINE.clone())
         "std/module" => .Some(STD_MODULE.clone())
         "std/option" => .Some(STD_OPTION.clone())
         "std/pair" => .Some(STD_PAIR.clone())
@@ -2586,6 +2588,29 @@ fn smaller(a: Int, b: Int) -> Int {
     match {
         a < b => a
         _ => b
+    }
+}
+"#
+
+const STD_MACHINE: str = r#"// A state machine as an implementation of an effect. A step function gets the state and a request,
+// and gives the next state and the answer.
+
+// Answers each request to F by calling `step` with the state it is in, and then goes to the state that
+// `step` gives back. `first` is the state it starts in.
+pub impl Machine<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for F requires R {
+    mut state = first
+    [k](args) => {
+        let (next, answer) = step(state, Effect<F>.[k](args))
+        state = next
+        answer
+    }
+}
+
+// Runs a transition that can fail. An error answers the request, and the machine stays in `state`.
+pub fn or_stay<S, A, E, R>(state: S, transition: fn() -> Result<(S, A), E> requires R) -> (S, Result<A, E>) requires R {
+    match transition() {
+        Ok((next, answer)) => (next, Ok(answer))
+        Err(e) => (state, Err(e))
     }
 }
 "#

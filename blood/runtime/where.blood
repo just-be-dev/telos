@@ -146,7 +146,7 @@ pub fn owner_name(m: Machine, at_: u32) -> str {
             if !covers(m, b, at_) || !best.is_empty() && m.code[b + 1] <= from { continue }
             let .Some(name) = as_written(m.syms[m.defs[d].name]) else { continue }
             // One without a name is `impl Clock` already, by its effect.
-            best = if m.defs[d].machine { core.the_machine(name) } else if name.starts_with("impl ") { name } else { "impl $name" }
+            best = if name.starts_with("impl ") { name } else { "impl $name" }
             from = m.code[b + 1]
         }
     }

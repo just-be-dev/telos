@@ -193,16 +193,16 @@ fn deep(n: Int) -> Int {
 // Loops, control transfers, interpolation, Float and List entries, checked and run
 // (provisional: audit decisions P2, P6, P7, P9).
 
+import std/machine {Machine}
+
 effect Console =
     | Approve(line: String) -> Bool
 
 effect Tally =
     | Add(n: Int) -> Int
 
-machine TallyMachine for Tally {
-    state = Int
-    initial 0
-    n, Add(k) => (n + k, n + k)
+fn tally<A>(n: Int, request: Effect<Tally, A>) -> (Int, A) {
+    match request { Tally.Add(k) => (n + k, n + k) }
 }
 
 fn mean(items: List<Float>) -> Float {
@@ -231,13 +231,15 @@ fn approved(items: List<Int>) -> Int {
             total = Tally.Add(n)
         }
         total
-    } given TallyMachine()
+    } given Machine<Tally>(0, tally)
 }
 
 
 === cli-5d0b02df
 // A machine, an installation and host effects in one run: the host answers each
 // Console request; the machine keeps the running total.
+
+import std/machine {Machine}
 
 effect Console =
     | Read(prompt: String) -> Int
@@ -246,10 +248,8 @@ effect Console =
 effect Tally =
     | Add(n: Int) -> Int
 
-machine TallyMachine for Tally {
-    state = Int
-    initial 0
-    n, Add(k) => (n + k, n + k)
+fn tally<A>(n: Int, request: Effect<Tally, A>) -> (Int, A) {
+    match request { Tally.Add(k) => (n + k, n + k) }
 }
 
 fn rounds(left: Int, total: Int) -> Int {
@@ -262,7 +262,7 @@ fn rounds(left: Int, total: Int) -> Int {
 }
 
 fn main(count: Int) -> Int {
-    let total = rounds(count, 0) given TallyMachine()
+    let total = rounds(count, 0) given Machine<Tally>(0, tally)
     Console.Show("done")
     total
 }

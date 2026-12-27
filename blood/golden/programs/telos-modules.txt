@@ -1281,11 +1281,13 @@ fn use_meter() -> Int requires Meter {
 }
 
 fn main() {
-    (use_meter() given lib.Doubling(), use_meter() given lib.Tripling())
+    (use_meter() given lib.doubling(), use_meter() given lib.tripling())
 }
 
 
 --- switches
+import std/machine {Machine}
+
 type Mode = | Off | On
 
 pub effect Meter =
@@ -1294,61 +1296,65 @@ pub effect Meter =
 
 fn offset() -> Int { 100 }
 
-// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
+pub effect Toggle =
+    | Flip
+    | Peek -> Bool
 
-    state =
-        | Off
-        | On
+// A private state, whose cases have the names of those of `Mode`.
+type Switch = | Off | On
 
-    initial Off
+pub fn toggle() { Machine<Toggle>(Switch.Off, flip) }
 
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
+fn flip<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (Switch.On, ())
+        (On, Toggle.Flip) => (Switch.Off, ())
+        (Off, Toggle.Peek) => (state, false)
+        (On, Toggle.Peek) => (state, true)
+    }
 }
 
-// `state = T` and a private helper in setup.
-pub machine MeterMachine(start: Int) for Meter {
-    state = Int
-
+// A private helper in setup.
+pub fn meter(start: Int) {
     let base = offset()
+    Machine<Meter>(base + start, metering)
+}
 
-    initial base + start
-
-    n, Add(k) => n + k
-    n, Read => (n, n)
+fn metering<A>(n: Int, request: Effect<Meter, A>) -> (Int, A) {
+    match request {
+        Meter.Add(k) => (n + k, ())
+        Meter.Read => (n, n)
+    }
 }
 
 pub fn mode(on: Bool) -> Mode {
-    on ? { On } ?? { Off }
+    on ? { .On } ?? { .Off }
 }
 
 
 --- lib
 import switches.{Meter}
 import switches as s
+import std/machine
 
-pub machine Doubling for Meter {
-    state = | Value(n: Int)
+type Doubled = | Value(n: Int)
 
-    initial Value(0)
+pub fn doubling() { machine.Machine<Meter>(Value(0), double) }
 
-    Value(n), Add(k) => Value(n + 2 * k)
-    Value(n), Read => (Value(n), n)
+fn double<A>(state: Doubled, request: Effect<Meter, A>) -> (Doubled, A) {
+    match (state, request) {
+        (Value(n), Meter.Add(k)) => (Value(n + 2 * k), ())
+        (Value(n), Meter.Read) => (state, n)
+    }
 }
 
-pub machine Tripling for s.Meter {
-    state = Int
+pub fn tripling() { machine.Machine<s.Meter>(0, triple) }
 
-    initial 0
-
-    n, Add(k) => n + 3 * k
-    n, Read => (n, n)
+fn triple<A>(n: Int, request: Effect<s.Meter, A>) -> (Int, A) {
+    match request {
+        s.Meter.Add(k) => (n + 3 * k, ())
+        s.Meter.Read => (n, n)
+    }
 }
 
 
@@ -1411,11 +1417,13 @@ fn metered() -> Int requires M {
 }
 
 fn main() {
-    (flipped() given switches.Toggle(), metered() given switches.MeterMachine(1))
+    (flipped() given switches.toggle(), metered() given switches.meter(1))
 }
 
 
 --- switches
+import std/machine {Machine}
+
 type Mode = | Off | On
 
 pub effect Meter =
@@ -1424,38 +1432,39 @@ pub effect Meter =
 
 fn offset() -> Int { 100 }
 
-// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
+pub effect Toggle =
+    | Flip
+    | Peek -> Bool
 
-    state =
-        | Off
-        | On
+// A private state, whose cases have the names of those of `Mode`.
+type Switch = | Off | On
 
-    initial Off
+pub fn toggle() { Machine<Toggle>(Switch.Off, flip) }
 
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
+fn flip<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (Switch.On, ())
+        (On, Toggle.Flip) => (Switch.Off, ())
+        (Off, Toggle.Peek) => (state, false)
+        (On, Toggle.Peek) => (state, true)
+    }
 }
 
-// `state = T` and a private helper in setup.
-pub machine MeterMachine(start: Int) for Meter {
-    state = Int
-
+// A private helper in setup.
+pub fn meter(start: Int) {
     let base = offset()
+    Machine<Meter>(base + start, metering)
+}
 
-    initial base + start
-
-    n, Add(k) => n + k
-    n, Read => (n, n)
+fn metering<A>(n: Int, request: Effect<Meter, A>) -> (Int, A) {
+    match request {
+        Meter.Add(k) => (n + k, ())
+        Meter.Read => (n, n)
+    }
 }
 
 pub fn mode(on: Bool) -> Mode {
-    on ? { On } ?? { Off }
+    on ? { .On } ?? { .Off }
 }
 
 
@@ -1492,6 +1501,8 @@ pub impl Memory for Kv {
 
 
 --- switches
+import std/machine {Machine}
+
 type Mode = | Off | On
 
 pub effect Meter =
@@ -1500,38 +1511,39 @@ pub effect Meter =
 
 fn offset() -> Int { 100 }
 
-// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
+pub effect Toggle =
+    | Flip
+    | Peek -> Bool
 
-    state =
-        | Off
-        | On
+// A private state, whose cases have the names of those of `Mode`.
+type Switch = | Off | On
 
-    initial Off
+pub fn toggle() { Machine<Toggle>(Switch.Off, flip) }
 
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
+fn flip<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (Switch.On, ())
+        (On, Toggle.Flip) => (Switch.Off, ())
+        (Off, Toggle.Peek) => (state, false)
+        (On, Toggle.Peek) => (state, true)
+    }
 }
 
-// `state = T` and a private helper in setup.
-pub machine MeterMachine(start: Int) for Meter {
-    state = Int
-
+// A private helper in setup.
+pub fn meter(start: Int) {
     let base = offset()
+    Machine<Meter>(base + start, metering)
+}
 
-    initial base + start
-
-    n, Add(k) => n + k
-    n, Read => (n, n)
+fn metering<A>(n: Int, request: Effect<Meter, A>) -> (Int, A) {
+    match request {
+        Meter.Add(k) => (n + k, ())
+        Meter.Read => (n, n)
+    }
 }
 
 pub fn mode(on: Bool) -> Mode {
-    on ? { On } ?? { Off }
+    on ? { .On } ?? { .Off }
 }
 
 
@@ -1598,6 +1610,8 @@ pub impl Memory for Kv {
 
 
 --- switches
+import std/machine {Machine}
+
 type Mode = | Off | On
 
 pub effect Meter =
@@ -1606,38 +1620,39 @@ pub effect Meter =
 
 fn offset() -> Int { 100 }
 
-// The inline form declares `Toggle`; its states shadow the constructors of `Mode`.
-pub machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
+pub effect Toggle =
+    | Flip
+    | Peek -> Bool
 
-    state =
-        | Off
-        | On
+// A private state, whose cases have the names of those of `Mode`.
+type Switch = | Off | On
 
-    initial Off
+pub fn toggle() { Machine<Toggle>(Switch.Off, flip) }
 
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
+fn flip<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (Switch.On, ())
+        (On, Toggle.Flip) => (Switch.Off, ())
+        (Off, Toggle.Peek) => (state, false)
+        (On, Toggle.Peek) => (state, true)
+    }
 }
 
-// `state = T` and a private helper in setup.
-pub machine MeterMachine(start: Int) for Meter {
-    state = Int
-
+// A private helper in setup.
+pub fn meter(start: Int) {
     let base = offset()
+    Machine<Meter>(base + start, metering)
+}
 
-    initial base + start
-
-    n, Add(k) => n + k
-    n, Read => (n, n)
+fn metering<A>(n: Int, request: Effect<Meter, A>) -> (Int, A) {
+    match request {
+        Meter.Add(k) => (n + k, ())
+        Meter.Read => (n, n)
+    }
 }
 
 pub fn mode(on: Bool) -> Mode {
-    on ? { On } ?? { Off }
+    on ? { .On } ?? { .Off }
 }
 
 

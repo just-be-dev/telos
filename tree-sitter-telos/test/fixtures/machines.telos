@@ -1,4 +1,6 @@
-// Machines (spec 6.5).
+// State machines with std/machine: a state type and a function that answers requests.
+import std/machine {Machine, or_stay}
+
 error BankError
 error NotAuthenticated
 error IllegalMove(reason: String)
@@ -10,24 +12,24 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
+type Atm =
+    | Locked
+    | Authenticated(account: Account)
 
-    initial Locked
-
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
+fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+    match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+            let account = Bank.Authenticate(pin)!
+            (Authenticated(account), ())
+        }
+        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
+            let receipt = Bank.Withdraw(account, amount)!
+            (state, receipt)
+        }
+        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+        (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
+        (_, ATM.Logout) => (Locked, ())
     }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
 }
 
 fn session() {
@@ -37,113 +39,57 @@ fn session() {
     receipt
 }
 
-fn main() { session() given { Atm, bank(connection) } }
+fn main() { session() given { Machine<ATM>(Locked, atm), bank(connection) } }
 
 effect Game =
     | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
     | Resign -> Unit
     | Winner -> Result<Player, InProgress>
 
-machine Checkers for Game {
-    state =
-        | Choosing(player: Player)
-        | Jumping(player: Player, piece: Square)
-        | Over(winner: Player)
+type Turn = Choosing(player: Player) | Jumping(player: Player, piece: Square) | Over(winner: Player)
 
-    initial Choosing(Black)
-
-    Choosing(player), Move(from, to) => {
-        check_move(player, None, from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
+// The state first and the request inside it, and a pattern for several states.
+fn game<A>(turn: Turn, request: Effect<Game, A>) -> (Turn, A) requires { Board, Rules } {
+    match turn {
+        Choosing(player) | Jumping(player, _) as playing => match request {
+            Game.Move(from, to) => or_stay(turn) {
+                check_move(playing, from, to)!
+                match apply_move(player, from, to) {
+                    Again(at) => (Jumping(player, at), ())
+                    Ended => (Choosing(opponent(player)), ())
+                }
+            }
+            Game.Resign => (Over(opponent(player)), ())
+            Game.Winner => (turn, Err(InProgress))
+        }
+        Over(winner) as over => match request {
+            Game.Move(_, _) => (over, Err(GameOver))
+            Game.Resign => (over, ())
+            Game.Winner => (over, Ok(winner))
         }
     }
-    Jumping(player, piece), Move(from, to) => {
-        check_move(player, Some(piece), from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Over(_), Move(_, _) => GameOver
-
-    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
-    Over(winner), Resign => Over(winner)
-
-    Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => InProgress
 }
 
-// Setup statements between `state` and `initial`, and a requires row.
-machine Ledger(limit: Int) for Account requires { Clock, Audit } {
-    state = Int
-
+// Settings and setup: what comes before `Machine` runs once for each installation.
+fn ledger(limit: Int) requires { Clock, Audit } {
     let opening = Clock.Now
     mut checks = 0
     (opening, limit)
-
-    initial 0
-
-    balance, Deposit(amount) => balance + amount
-    balance, Balance => (balance, balance)
+    Machine<Account>(0, fn(balance, request) {
+        match request {
+            Account.Deposit(amount) => (balance + amount, ())
+            Account.Balance => (balance, balance)
+        }
+    })
 }
 
-// Inline effect: the machine declares `Toggle` itself.
-machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
-
-    state =
-        | Off
-        | On
-
-    initial Off
-
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
-}
-
-// An inline effect without a leading `|`.
-machine Ticker {
-    effect = Tick -> Int
-
-    state = Int
-
-    initial 0
-
-    n, Tick => (n + 1, n)
-}
+// An effect without a leading `|`.
+effect Tick = Tick -> Int
 
 // A live reference shared through `as`.
 fn shared() {
-    let a = ATM.Logout given Atm as machine_ref
+    let a = ATM.Logout given Machine<ATM>(Locked, atm) as machine_ref
     ATM.Logout given machine_ref
-}
-
-// Grouped clauses, aliases and mixed layouts.
-machine GroupedGame for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
-
-    initial Locked
-
-    Locked, Authenticate(pin) => Authenticated(Bank.Authenticate(pin)!)
-    Authenticated(account) as s {
-        Withdraw(amount) => (s, Bank.Withdraw(account, amount)!)
-        Logout => Locked
-    }
-    (Locked | Authenticated(_)) as s, Authenticate(_) => s
-    Locked as s {
-        Withdraw(_) => NotAuthenticated
-        Logout => s
-    }
-    Over(winner) as s, Winner => (s, winner)
-    Choosing(p) | Jumping(p, _) as s, Resign => s
 }
 
 fn aliases(x) {
@@ -151,27 +97,19 @@ fn aliases(x) {
         Some(Pair(a, b) as p) => p
         1 | 2 as n => n
         (1 | 2) as n => n
+        (Locked | Authenticated(_)) as s => s
         _ as other => other
     }
 }
 
 impl Handler for ATM {
     Withdraw(amount as a) => a
+    Withdraw(_ as x) => x
     Logout => 1
 }
 
-effect G =
-    | Op(m: Int) -> Unit
-    | Winner -> Unit
-
-// Aliases in arguments and on `_`/parenthesised or-patterns; not on operation heads.
-machine Wild for G {
-    state = | A | B
-    initial A
-    A, Op(Money(n) as m) => A
-    A {
-        Op(_ as x) => A
-    }
-    (A | B) as e, Winner => e
-    A as e | B as e, Winner => e
+// These words are ordinary names.
+fn machine(state: Int, initial: Int) {
+    let machine = { state, initial }
+    machine.state + machine.initial
 }

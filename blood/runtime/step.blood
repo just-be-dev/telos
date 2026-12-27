@@ -327,16 +327,7 @@ fn step(mut m: Machine) fails { Trap } {
             m.heap[b + 2] = raw(m.tokens)
             m.heap[to.1] = raw(m.tokens)
         }
-        I_COMPLETE => {
-            let v = m.heap[b]
-            if c >> 3 == 0 { m.heap[a] = wrap_value(mut m, c, v) } else {
-                if !is_obj(m, v, O_TUPLE) || size_of_obj(m, v) != 2 {
-                    fail trap(mut m, "type-mismatch", "A transition must return (next state, reply), got ${show_value(m, v)}", node)
-                }
-                let reply = wrap_value(mut m, c & 7, at(m, v, 1))
-                m.heap[a] = pair(mut m, at(m, v, 0), reply)
-            }
-        }
+        I_COMPLETE => m.heap[a] = wrap_value(mut m, c, m.heap[b])
         I_ROW => m.heap[a] = wrap_value(mut m, m.heap[fp + c] >> 3, m.heap[b])
         I_FORWARD => forward(mut m, m.heap[fp + c] >> 3, m.heap[b], a, node)?
         I_UNWRAP => {
@@ -384,7 +375,7 @@ fn step(mut m: Machine) fails { Trap } {
             transfer(mut m, TR_LOOP, 0, 0)
             m.t_to = to
         }
-        I_INSTALLED => installed(mut m, m.heap[a], if c == 1 { m.heap[b] } else { UNIT }, node)?
+        I_INSTALLED => installed(mut m, m.heap[a])?
         I_INCOMING => {
             let v = capture_evidence(m, m.code[node + 4].to_u64())
             m.heap[a] = if v == HOLE { imm(IMM_EFFECT, m.code[node + 3].to_u64()) } else { v }
@@ -393,8 +384,6 @@ fn step(mut m: Machine) fails { Trap } {
             let v = capture_evidence(m, c)
             m.heap[a] = if v == HOLE { UNIT } else { v }
         }
-        // The clause's frame is just below its unit's.
-        I_CLAUSE => set_field(mut m, at(m, m.k, 0), 7, raw(c))
         I_RESUMPTION => resumption(mut m, a, c == 1)?
         I_IS_CONST => if values_equal(mut m, m.consts[c], m.heap[a]) { m.heap[fp - 1] = raw(pc + 2) }
         I_IS_SHAPE => if has_shape(mut m, c, m.heap[a]) { m.heap[fp - 1] = raw(pc + 2) }

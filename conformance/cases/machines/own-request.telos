@@ -1,0 +1,25 @@
+// A step may ask another instance of the effect that it answers, but not its own (§6.1, §6.5).
+import std/machine {Machine}
+
+effect Echo =
+    | Ask(target: Echo) -> Int
+    | Value -> Int
+
+fn echo<A>(n: Int, request: Effect<Echo, A>) -> (Int, A) {
+    match request {
+        Echo.Ask(target) => (n, target.Value)
+        Echo.Value => (n, n)
+    }
+}
+
+fn echoing(value: Int) {
+    Machine<Echo>(value, echo)
+}
+
+fn other() {
+    (Echo.Ask(outer) given echoing(2)) given echoing(1) as outer
+}
+
+fn own() {
+    Echo.Ask(me) given echoing(1) as me
+}

@@ -171,7 +171,7 @@ fn no(why: str) -> No { No { why: why.clone() } }
 fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, operations: Vec<Operation>, f: ast.FnDecl, public: bool) -> Function fails { No } {
     if !f.type_params.is_empty() { fail no("it has type parameters") }
     let asks = p.requirements_of(f.name.name)
-    for e in asks { if !operations.any({ o => o.effect == e }) { fail no("it needs ${core.written_name(e)}${unanswerable(written, e)}") } }
+    for e in asks { if !operations.any({ o => o.effect == e }) { fail no("it needs ${e}${unanswerable(written, e)}") } }
     let params: Vec<Param> = []
     let seen: Vec<str> = []
     for q in f.params {
@@ -187,14 +187,14 @@ fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, o
             continue
         }
         let name = shape_named(shapes, t) catch { No { why } => fail no("`${q.name.name}` is $why") }
-        if seen.contains(name) { fail no("it takes ${core.written_name(name)} twice, and a row has one") }
+        if seen.contains(name) { fail no("it takes ${name} twice, and a row has one") }
         seen.push(name.clone())
         params.push(Param { name: q.name.name.clone(), takes: .Row(move name) })
     }
     let .Some(ret) = f.ret else { fail no("its result type isn't written") }
     let gives: Vec<str> = []
     if gives_nothing(ret) {} else if ret.kind is .Tuple(ts) { for t in ts { gives.push(shape_named(shapes, t) catch { No { why } => fail no("its result has $why") }) } } else { gives.push(shape_named(shapes, ret) catch { No { why } => fail no("its result is $why") }) }
-    for i in 0..gives.len() { for j in 0..i { if gives[j] == gives[i] { fail no("it gives ${core.written_name(gives[i])} twice, and a row has one") } } }
+    for i in 0..gives.len() { for j in 0..i { if gives[j] == gives[i] { fail no("it gives ${gives[i]} twice, and a row has one") } } }
     let made = try kernel(p, shapes, operations, f.name.name, params, gives)
     let calls = ""
     let k: Option<Kernel> = match move made {
@@ -248,7 +248,7 @@ fn written_in_place(shapes: Vec<Shape>, t: ast.Type) -> Option<Vec<ast.FieldType
 fn shape_named(shapes: Vec<Shape>, t: ast.Type) -> str fails { No } {
     if t.kind is .Name { name, args } && args.is_empty() {
         for s in shapes { if s.name == name.name { return name.name.clone() } }
-        fail no("${core.written_name(name.name)}, which isn't a record of Float, Int and Bool")
+        fail no("${name.name}, which isn't a record of Float, Int and Bool")
     }
     fail no("${rt.show_type(t)}, which isn't a named record")
 }

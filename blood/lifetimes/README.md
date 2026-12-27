@@ -52,7 +52,7 @@ The spec lets it refuse what it can't establish (§6.3). `may_refuse` says when 
   "cannot resume through its parent's control target", which may mean that this should be refused.
 - A copy of a continuation that is never used, such as `(k, k)`. §7 calls the copy invalid. The checker reports a second use.
 - `File` is the only resource there is. A host value that borrows something has no type yet.
-- Three steps and more, two scoped things in one program, machines, provision lists, effects that include others, modules and rebinding (`given c as d`).
+- Three steps and more, two scoped things in one program, provision lists, effects that include others, modules and rebinding (`given c as d`).
 - A handler that calls an argument twice (§7).
 
 ## Seeded bugs

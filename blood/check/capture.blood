@@ -109,7 +109,7 @@ struct LoopEntry {
 
 struct Analyzer {
     fns: Vec<str> = []
-    /// `impl` and `machine` names, with the effect they handle.
+    /// `impl` names, with the effect they handle.
     handlers: Map<str, str>
     /// `impl` names whose setup declares a `mut` (§9.2).
     stateful: Vec<str> = []
@@ -393,12 +393,6 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
                 units.insert(impl_key(x.name.name), i)
                 for s in x.init { if s.kind is .Let { mutable, .. } && mutable { a.stateful.push(x.name.name.clone()) } }
             }
-            .Machine(m) => {
-                a.handlers.insert(m.name.name.clone(), m.effect.name.clone())
-                units.insert(impl_key(m.name.name), i)
-                a.stateful.push(m.name.name.clone())
-                if m.inline_effect is .Some(e) { note_effect(mut a, e) }
-            }
             .Effect(e) => note_effect(mut a, e)
             .Type(t) => a.types.insert(t.name.name.clone(), t.body.clone())
             .Error(e) => {
@@ -483,7 +477,7 @@ fn clause_key(name: str, n: u64) -> str { "impl $name#$n" }
 const COMPLETION: u64 = 0xffffffff
 
 fn unit_name(d: ast.Decl) -> Option<str> {
-    match d { .Fn(f) => .Some(f.name.name.clone()), .Impl(i) => .Some(impl_key(i.name.name)), .Machine(m) => .Some(impl_key(m.name.name)), _ => .None }
+    match d { .Fn(f) => .Some(f.name.name.clone()), .Impl(i) => .Some(impl_key(i.name.name)), _ => .None }
 }
 
 /// Before anything is known of `d`: roots for its parameters, which stay the same from one analysis to the next, and
@@ -498,7 +492,6 @@ fn Analyzer.nothing_known(mut a: Analyzer, d: ast.Decl) {
             a.empty_clauses(i.name.name, i.params, i.clauses.len(), |n| (i.clauses[n].op.name.clone(), i.clauses[n].patterns.len()))
             if i.completion.is_some() { a.clauses.insert(clauses_key(i.name.name, "#end"), [a.empty_contract(clause_key(i.name.name, COMPLETION), ["the result"])]) }
         }
-        .Machine(m) => a.empty_clauses(m.name.name, m.params, m.clauses.len(), |n| (m.clauses[n].op.name.clone(), m.clauses[n].patterns.len()))
         _ => {}
     }
 }
@@ -526,7 +519,6 @@ fn Analyzer.analyze(mut a: Analyzer, d: ast.Decl) {
             a.summaries.insert(f.name.name.clone(), k)
         }
         .Impl(i) => a.impl_decl(i)
-        .Machine(m) => a.machine_decl(m)
         _ => {}
     }
 }
@@ -538,7 +530,6 @@ fn Analyzer.contract_key(a: Analyzer, d: ast.Decl) -> str {
     match d {
         .Fn(f) => { if a.summaries.lookup(f.name.name) is .Some(k) { all.push(k) } }
         .Impl(i) => { all = a.contracts_of(i.name.name, [k.op.name.clone() for k in i.clauses]) }
-        .Machine(m) => { all = a.contracts_of(m.name.name, [k.op.name.clone() for k in m.clauses]) }
         _ => {}
     }
     let names = KeyRoots { made: a.made, results: a.lasting_results.clone(), seen: Map.new() }
@@ -1294,39 +1285,19 @@ fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
         contracts = Map.new()
         for n in 0..i.clauses.len() {
             let k = i.clauses[n]
-            let call = a.clause(clause_key(name, n), k.patterns, .None, k.resume, k.body, answers, "The answer of this clause")
+            let call = a.clause(clause_key(name, n), k.patterns, k.resume, k.body, answers, "The answer of this clause")
             contracts.push_entry(k.op.name.clone(), call)
         }
-        if i.completion is .Some(k) { contracts.insert("#end", [a.clause(clause_key(name, COMPLETION), [k.pattern.clone()], .None, .None, k.body, answers, "The answer of the completion clause")]) }
-    }
-    a.end_handler(name, contracts, base)
-}
-
-fn Analyzer.machine_decl(mut a: Analyzer, m: ast.MachineDecl) {
-    let name = m.name.name.clone()
-    let (base, answers) = a.open_handler(name, m.params, m.init)
-    let v = a.expr(m.initial)
-    let _ = a.transfer(v, answers, m.initial.span, "The initial state")
-    let _ = a.raised_beyond(answers, [])
-    let contracts: Map<str, Vec<u64>> = Map.new()
-    for pass in 0u64..2 {
-        if pass == 1 && !a.leaves { break }
-        contracts = Map.new()
-        for n in 0..m.clauses.len() {
-            let k = m.clauses[n]
-            let call = a.clause(clause_key(name, n), k.patterns, .Some(k.state.clone()), .None, k.body, answers, "The result of this clause")
-            contracts.push_entry(k.op.name.clone(), call)
-        }
+        if i.completion is .Some(k) { contracts.insert("#end", [a.clause(clause_key(name, COMPLETION), [k.pattern.clone()], .None, k.body, answers, "The answer of the completion clause")]) }
     }
     a.end_handler(name, contracts, base)
 }
 
 /// One clause: its contract for the arguments of the operation.
-fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, state: Option<ast.Pattern>, resume: Option<ast.Ident>, body: ast.Expr, answers: Ctx, what: str) -> u64 {
+fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, resume: Option<ast.Ident>, body: ast.Expr, answers: Ctx, what: str) -> u64 {
     let saved = std.mem.replace(mut a.state, Paths {})
     let fi = a.push_frame()
     let base = a.scopes.len()
-    if state is .Some(p) { a.bind_pattern(p, Val {}) }
     let params = a.fn_params.lookup(owner) ?? []
     a.frames[fi].params = params.clone()
     a.lives_here(params)

@@ -12,7 +12,7 @@ enum BodyKind {
     Fn
     /// A clause of a canonical implementation.
     Canonical
-    /// A named implementation or a machine: what it needs is supplied where it is installed.
+    /// A named implementation: what it needs is supplied where it is installed.
     Installer
     /// A closure: a nested function with its own requirements (§5.6.1).
     Closure
@@ -648,7 +648,7 @@ fn Checker.needs_each(mut c: Checker, vars: Set<u64>, shown: str, at: core.Span)
     true
 }
 
-/// Note what the implementation or machine `name` needs of generic effects, for wherever it is installed. `recursive`:
+/// Note what the implementation `name` needs of generic effects, for wherever it is installed. `recursive`:
 /// a declaration that it uses can install it.
 fn Checker.export_installer(mut c: Checker, name: str, sig: Ty, recursive: bool) {
     let .Some(exports) = c.inferred_exports.remove(name) else { return }

@@ -10,7 +10,7 @@ const KEYWORDS =
 const NAME = R`(?!(?:${KEYWORDS})\b)${ID}`;
 // A declaration that starts a line at column 0: where an unclosed head or
 // parameter list gives up.
-const TOP = R`(?=^(?:pub\s+)?(?:opaque\s+)?(?:fn|effect|impl|type|error|machine|import)\b)`;
+const TOP = R`(?=^(?:pub\s+)?(?:opaque\s+)?(?:fn|effect|impl|type|error|import)\b)`;
 
 export const grammar = {
   $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
@@ -30,13 +30,12 @@ export const grammar = {
         { include: "#type-declaration" },
         { include: "#error-declaration" },
         { include: "#effect-declaration" },
-        { include: "#machine-head" },
         { include: "#impl-head" },
         { include: "#function-head" },
         { include: "#lambda" },
         { include: "#requires" },
         { include: "#bindings" },
-        { include: "#machine-items" },
+        { include: "#cases" },
         { include: "#clause-operations" },
         { include: "#keywords" },
         { include: "#numbers" },
@@ -142,13 +141,13 @@ export const grammar = {
 
     "effect-declaration": {
       comment:
-        "effect Name<...> = | Op(p: T) -> R | ..Other, and a machine's inline effect = | .... The declaration lasts while lines start with |, a comment or nothing, or are indented (a top-level one ends at the next item at column 0, an inline one at state).",
+        "effect Name<...> = | Op(p: T) -> R | ..Other. The declaration lasts while lines start with |, a comment or nothing, or are indented: it ends at the next item at column 0.",
       begin: R`\b(effect)\b(?:\s+(${UP}))?`,
       beginCaptures: {
         1: { name: "storage.type.effect.telos" },
         2: { name: "entity.name.type.effect.telos" },
       },
-      end: R`^(?=[^\s|/])|^(?=\s*(?:state|initial)\b)`,
+      end: R`^(?=[^\s|/])`,
       name: "meta.effect.telos",
       patterns: [
         { include: "#comment" },
@@ -209,18 +208,6 @@ export const grammar = {
         },
         { include: "#head" },
       ],
-    },
-
-    "machine-head": {
-      comment: "machine is contextual: an item keyword at the start of a line, before a name.",
-      begin: R`(?:^|(?<=\bpub\s))\s*(machine)\s+(${UP}|${NAME})`,
-      beginCaptures: {
-        1: { name: "storage.type.machine.telos" },
-        2: { name: "entity.name.function.machine.telos" },
-      },
-      end: R`(?=[{}])|${TOP}`,
-      name: "meta.machine.telos",
-      patterns: [{ include: "#head" }],
     },
 
     head: {
@@ -343,53 +330,23 @@ export const grammar = {
       ],
     },
 
-    "machine-items": {
-      comment: "state = ... and initial ... inside a machine; both words are contextual.",
-      patterns: [
-        {
-          match: R`^\s*(state)\s*(?:(=)\s*(${UP})(?=\(|\s*\|)|(?==(?!=)))`,
-          captures: {
-            1: { name: "storage.type.state.telos" },
-            2: { name: "keyword.operator.assignment.telos" },
-            3: { name: "entity.name.type.variant.telos" },
-          },
-        },
-        {
-          comment:
-            "initial then the initial state (any expression) at the start of a line; initial = x and initial(x) stay a name and a call.",
-          match: R`^\s*(initial)\b(?!\s*=|\()`,
-          captures: { 1: { name: "keyword.other.initial.telos" } },
-        },
-        {
-          comment:
-            "state = | Locked | Authenticated(..), type T = | A | B: the cases after = or at the start of a line. A first case without its | is matched with type or state.",
-          match: R`(?:^\s*|(?<==)\s*)(\|)\s*(${UP})\b|(\|)\s*(${UP})\b(?=\s*(?:\(|\||$|//))`,
-          captures: {
-            1: { name: "punctuation.separator.alternative.telos" },
-            2: { name: "entity.name.type.variant.telos" },
-            3: { name: "punctuation.separator.alternative.telos" },
-            4: { name: "entity.name.type.variant.telos" },
-          },
-        },
-      ],
+    cases: {
+      comment:
+        "type T = | A | B(..): the cases after = or at the start of a line. A first case without its | is matched with type.",
+      match: R`(?:^\s*|(?<==)\s*)(\|)\s*(${UP})\b|(\|)\s*(${UP})\b(?=\s*(?:\(|\||$|//))`,
+      captures: {
+        1: { name: "punctuation.separator.alternative.telos" },
+        2: { name: "entity.name.type.variant.telos" },
+        3: { name: "punctuation.separator.alternative.telos" },
+        4: { name: "entity.name.type.variant.telos" },
+      },
     },
 
     "clause-operations": {
       comment:
-        "The operation of a clause that the shape gives away: Op(x), k => in an impl, State, Op(x) => in a machine. A bare Op => looks like a match arm and stays a type.",
-      patterns: [
-        {
-          match: R`^\s*(${UP}|${NAME})(?=\s*(?:\([^()]*\))?\s*,\s*(?:${NAME}|_)\s*=>)`,
-          captures: { 1: { name: "entity.name.function.operation.telos" } },
-        },
-        {
-          match: R`(,)\s*(${UP})(?=\s*(?:\([^()]*\))?\s*=>)`,
-          captures: {
-            1: { name: "punctuation.separator.comma.telos" },
-            2: { name: "entity.name.function.operation.telos" },
-          },
-        },
-      ],
+        "The operation of a clause that the shape gives away: Op(x), k => in an impl. A bare Op => looks like a match arm and stays a type.",
+      match: R`^\s*(${UP}|${NAME})(?=\s*(?:\([^()]*\))?\s*,\s*(?:${NAME}|_)\s*=>)`,
+      captures: { 1: { name: "entity.name.function.operation.telos" } },
     },
 
     keywords: {
@@ -492,7 +449,8 @@ export const grammar = {
         },
         { include: "#type-name" },
         {
-          comment: "A field name before a colon: record fields and labels, error and state fields.",
+          comment:
+            "A field name before a colon: record fields and labels, error and constructor fields.",
           match: R`\b(${NAME})\s*(?=:)`,
           captures: { 1: { name: "variable.other.property.telos" } },
         },

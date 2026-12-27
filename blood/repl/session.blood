@@ -122,7 +122,9 @@ pub fn is_definition(input: str) -> bool {
         "effect" | "error" | "type" => first >= 'A' && first <= 'Z'
         "fn" => syntax.is_word_byte(first) && !(first >= '0' && first <= '9')
         "impl" => syntax.is_word_byte(first) || first == '<'
-        "machine" | "import" | "pub" => syntax.is_word_byte(first)
+        // `machine Name` too: the parser then says what to write instead.
+        "machine" => syntax.is_word_byte(first) && w[1] != "given"
+        "import" | "pub" => syntax.is_word_byte(first)
         // A named implementation: `let counter = impl ...`.
         "let" => w.len() == 4 && w[2] == "=" && w[3] == "impl"
         _ => false

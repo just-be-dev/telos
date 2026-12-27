@@ -63,7 +63,7 @@ fn Store.same(s: Store, a: Ty, b: Ty) -> bool {
         (.Packed(i), .Packed(j)) | (.Option(i), .Option(j)) | (.List(i), .List(j)) => s.same(i.view(), j.view())
         (.Request(i, p), .Request(j, q)) => s.same(i.view(), j.view()) && s.same(p.view(), q.view())
         (.Error(q), .Error(r)) => s.same_row(q, r)
-        (.Live(m), .Live(n)) | (.State(m), .State(n)) | (.Effect(m), .Effect(n)) => m == n
+        (.Live(m), .Live(n)) | (.Effect(m), .Effect(n)) => m == n
         (.View(m), .View(n)) => m == n
         (.Fixed(m), .Fixed(n)) => m == n
         (.Tuple(xs), .Tuple(ys)) => s.same_all(xs, ys)

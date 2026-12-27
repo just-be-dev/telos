@@ -131,87 +131,13 @@ For suspended paths, distinguish borrowed outer roots from owned inner scopes. C
 
 Run these checks before erasing capability identities. Capture tracking bounds reachability, escape analysis identifies possible destinations and liveness determines what remains needed at each execution point. The compiler may erase checked summaries from execution while retaining metadata needed for host validation, tracing and suspension.
 
-### 6.5 Machines: state-dependent implementations
+### 6.5 State machines
 
-**Proposed.** A `machine` is a named implementation whose clauses are selected by the instance's current state as well as by the operation. It adds no handler kind, event system, message protocol or concurrency model. Installation, lookup, lifetime and `requires` follow §§3.4 and 6.1 unchanged. A machine installer has the contract `Impl<…, E>` for the effect `E` it implements (§6.1.8).
-
-```ebnf
-machine_decl     = "machine" Constructor [ parameters ] "for" effect_interface "{" machine_body "}"
-                 | "machine" Constructor [ parameters ] "{" inline_effect machine_body "}"
-inline_effect    = "effect" "=" [ "|" ] operation_case { "|" operation_case }
-machine_body     = state_decl { statement } initial_decl machine_item { machine_item }
-machine_item     = machine_clause | clause_group
-state_decl       = "state" "=" ( [ "|" ] state_case { "|" state_case } | type )
-state_case       = Constructor [ "(" field { "," field } ")" ]
-initial_decl     = "initial" expression
-machine_clause   = state_patterns "," operation_pattern "=>" ( expression | block )
-state_patterns   = state_pattern { "|" state_pattern }
-clause_group     = state_patterns "{" group_clause { group_clause } "}"
-group_clause     = operation_pattern "=>" ( expression | block )
-```
-
-`state_pattern` is an ordinary pattern (§2.3), so it may carry an alias: `Authenticated(account) as s`. `as` binds tighter than `|` (§2.3.6). Write `A as s | B as s` or `(A | B) as s`.
-
-`operation_case` and `operation_pattern` are the forms of §§5 and 6. As in §5, the first `|` of `inline_effect` may be left out only when the first case is on the line of `effect =`. `machine Atm for ATM { … }` implements the existing effect `ATM`. The name follows §6: it starts with a capital letter, and a machine without parameters has no parentheses. The inline form declares the effect in place, under the machine's own name. It is sugar for a separate `effect` declaration, with one difference: the two share the name. `machine Door { effect = Open -> Unit … }` declares the effect `Door` and the machine that implements it, so `Door.Open given Door` performs `Open` and answers it. `Door` means the effect before `.` and wherever a type or an effect is expected, and the machine anywhere else in an expression. An import, an alias or `pub` applies to both. Use the external form to give the effect a name of its own. In the older spelling (§6), `machine door() { effect = Open -> Unit … }` declares the machine `door` and the effect `Door`, which are two names; another module can write `Door` for both. A machine has no canonical form: reject a machine without a name.
-
-**State.** `state = A | B(x: T)` declares a nominal tagged union (§2.3.3) private to the machine. Its constructors are visible only in `initial` and in clause patterns and bodies. Callers can neither name nor observe the state. The first `|` is optional as in a type declaration (§2.3.3): a single name is a type unless a `|` precedes it. `state = T` instead uses an existing type, whose constructors keep their ordinary visibility. A machine has exactly one state value per instance.
-
-**Initialization.** Evaluate arguments, then run the statements between `state` and `initial` once, then evaluate `initial` once. All of this happens in the outer environment of the `given` (§3.4.2). Parameters and setup bindings are visible in `initial` and in clauses. Setup and `initial` cannot select the new instance as their own default or read its state. Failure in any of them skips the left operand and releases acquisitions. Each installation initializes its own state, so `machine` instances never share state unless a live reference is supplied.
-
-**Dispatch.** Dispatch by nominal operation identity, then try the clauses for that operation in source order. A clause matches when its state pattern matches the current state and its operation pattern matches the evaluated arguments. Execute only the first match. Patterns bind immutable locals for that clause. In `P1 | P2, Op(…)` every alternative must bind the same names with the same types. Apply the usefulness and exhaustiveness checks of §2.3.4 to the pair (state, arguments) of each operation. Reject an operation with an uncovered state and an unreachable clause. Refuse an operation in a state by writing a clause that fails (below). In a machine the comma in `State, Op(args) => body` separates state from operation. Reject a further continuation binding, including `, _`. A clause is an ordinary returning clause. Group the clauses with the same state pattern only for notation: they dispatch exactly as the paired clauses they expand to.
-
-**Grouped clauses.** A `clause_group` states a state pattern once for several operations. It is only source sugar for paired clauses. Expand each group in place, in source order: every `group_clause` `Op(…) => body` becomes the paired clause `head, Op(…) => body`, where `head` is the group's state patterns with any alias. The expanded clauses take the place of the group among its neighbours, so groups and paired clauses may be mixed freely in any order and the whole body has one clause order. Dispatch, matching, the first-match rule, coverage, usefulness, transitions, commit, failure, requirements and self-call rules (all above and below) apply to the expansion and nowhere else. A group has no state of its own, does not evaluate its head, and cannot be named, nested or given statements. Reject an empty group, a nested group, a state pattern inside a group clause, and any continuation binding after its operation pattern. Diagnostics for an expanded clause point to the group clause and name its head.
-
-The head's bindings, including an alias, are visible in every group clause body together with that clause's operation bindings. They form one scope per expanded clause, so a name used by the head and an operation pattern is a duplicate and is rejected (§2.3.6). The alias is the whole state value matched, typed as the narrowed state case. A head with alternatives follows the alternative rule above: each alternative binds the same names, and an alias must cover every alternative.
+**Core.** A state machine is an ordinary implementation that keeps its state in a `mut` (§6). `Machine` in [`std/machine`](../lib/std/README.md#stdmachine) is one for any effect (§5.6.8). It takes the first state and a step function. The step gets the state and the request, an [`Effect<F, A>`](05b-generic-effects-and-rows.md#59-typed-operation-descriptions), and gives the next state and the answer. The step has a [generic function type](05b-generic-effects-and-rows.md#510-generic-function-types), since each operation has an answer type of its own.
 
 ```telos
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
+import std/machine {Machine, or_stay}
 
-    initial Locked
-
-    Locked {
-        Authenticate(pin) => {
-            let account = Bank.Authenticate(pin)!
-            Authenticated(account)
-        }
-        Withdraw(_) => NotAuthenticated
-    }
-    Authenticated(account) as s {
-        Withdraw(amount) => {
-            let receipt = Bank.Withdraw(account, amount)!
-            (s, receipt)
-        }
-        Authenticate(_) => s
-    }
-    _, Logout => Locked
-}
-```
-
-This is the same machine as the paired one below, except that `Authenticate(_) => s` returns the matched state. It expands to the paired clauses `Locked, Authenticate(pin)`, `Locked, Withdraw(_)`, `Authenticated(account) as s, Withdraw(amount)`, `Authenticated(account) as s, Authenticate(_)` and `_, Logout`, in that order, and so has the same coverage and answers.
-
-**Syntax check.** A clause or group begins at the start of a line after `initial` and each previous item. `initial` takes one expression, which ends at the end of its line unless the line continues by §3.2.2 or is incomplete. So in `initial Locked` followed by `Locked {`, the first `Locked` is the whole initial value. After the state patterns, the next token chooses the form: `,` starts a paired clause, `{` starts a group, and `as` continues the last state pattern. A constructor or tuple pattern takes `(…)` and never `{`, so `Locked {` is not read as a constructor with a body. The `as` of a state pattern is not the `as` after a `given` operand: the latter appears only in an expression, and the head begins a new line. `Authenticated(account) as s {` is therefore unambiguous after `initial`, after a paired clause and after another group.
-
-**Transition.** Let `S` be the state type and `T` the success payload of the operation's declared answer, taken structurally under §8.3.1. The clause value is checked as follows.
-
-| Declared success payload `T` | Clause value | Operation answer |
-| --- | --- | --- |
-| `Unit` | `S`, the next state | `()` or `Ok(())` as the answer shape requires |
-| any other type | `(S, T)`, the next state and the reply | the reply, with `Some` or `Ok` inserted under §8.3.2 |
-
-The rule keys on the declaration, never on the shape of the value. Write the reply as a plain `T`. An already wrapped `Ok(…)` or `Some(…)` is not a reply. The state is never assigned and there is no `become`. A clause reads the state only through its state pattern, and the next state is its value.
-
-**Commit and failure.** The instance keeps one private state cell. On a request, read it, run the selected clause in the implementation's outer environment (§6.1), and write the next state only when the clause completes normally. The write happens before the answer is delivered. A bare error or bound occurrence, the failure branch of `!` and the absent branch of `?` skip the transition when they exit the clause. The caller receives the failure or absence as the operation's `Err` or `None`, subject to the declared answer (§7.2), and the state is unchanged. Cancellation, defects and other transfers out of the clause also leave the state unchanged. An explicit `Err(e)` is data, not a substitute for a transition. Only the state cell is covered. Effects the clause already performed, such as a bank call, writes through captured `mut` cells and external operations, are not undone. A clause that must be all-or-nothing orders its effects so the fallible step comes last. A `return` in a clause targets the clause and takes the value shape of the table above.
-
-**Requirements and calls.** Clauses, setup and `initial` use direct calls. The compiler infers their requirements as for `impl`. An optional `requires` row after `for E` bounds them. A call in a clause such as `Bank.Authenticate(pin)!` resolves in the environment outside the installation (§6.1), so a machine cannot satisfy its own requirement. The machine installation discharges `E` and leaves the rest.
-
-**Self calls.** A clause runs to completion with the old state, and the new state is not yet visible. A request from a clause to its own instance, by default lookup from a nested supplier or through a captured reference, would observe stale state. Reject it when the check sees it at compile time and report a defect at runtime before the nested clause runs. A request to a different instance of the same machine is ordinary. Helper functions are ordinary and receive the pattern bindings as arguments.
-
-**Scope and fibers.** The state cell is fiber-local like a handler's `mut` (§9.2). Its clauses are ordinary returning clauses, so `actor` (§9.4) can own a machine installation to share it. Nothing else changes about actors. The reference given by `as` has the lifetime of the installation.
-
-```telos
 error NotAuthenticated
 
 effect ATM =
@@ -219,24 +145,21 @@ effect ATM =
     | Withdraw(amount: Money) -> Result<Receipt, BankError | NotAuthenticated>
     | Logout -> Unit
 
-machine Atm for ATM {
-    state =
-        | Locked
-        | Authenticated(account: Account)
+type Atm = Locked | Authenticated(account: Account)
 
-    initial Locked
-
-    Locked, Authenticate(pin) => {
-        let account = Bank.Authenticate(pin)!
-        Authenticated(account)
+fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+    match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+            let account = Bank.Authenticate(pin)!
+            (Authenticated(account), ())
+        }
+        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
+            (state, Bank.Withdraw(account, amount)!)
+        }
+        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+        (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
+        (_, ATM.Logout) => (Locked, ())
     }
-    Authenticated(account), Withdraw(amount) => {
-        let receipt = Bank.Withdraw(account, amount)!
-        (Authenticated(account), receipt)
-    }
-    Locked, Withdraw(_) => NotAuthenticated
-    Authenticated(account), Authenticate(_) => Authenticated(account)
-    _, Logout => Locked
 }
 
 fn session() {
@@ -247,59 +170,17 @@ fn session() {
 }
 
 fn main() {
-    session() given { Atm, Bank(connection) }
+    session() given { Machine<ATM>(Locked, atm), CityBank(connection) }
 }
 ```
 
-The machine requires `Bank` (supplied by the outer `given`) and discharges `ATM`. `session` requires `ATM`. `main` returns `Result<Receipt, BankError | NotAuthenticated>` with nothing outstanding. A bank failure in `Authenticate` leaves the state `Locked`. `Withdraw` before `Authenticate` fails with `NotAuthenticated` and the machine stays `Locked`.
+1. The state is written when the step returns, before the answer is delivered. A defect or a cancellation in the step leaves it as it was. What the step already asked of other effects isn't undone.
+2. An answer is the operation's whole declared answer, such as `Err(NotAuthenticated)`. An error can't leave the step, because `(Atm, A)` has no error layer. `or_stay` runs a transition that can fail. Its error becomes the answer, and the state stays.
+3. The `match` has to cover every operation in every state (§2.3.4, §5.9.1).
+4. A request in the step goes outside the installation, as in any clause (§6.1). A request to the same installation from inside its own clause, through a reference or a callback, is a defect. That goes for every implementation but a canonical one.
+5. The state belongs to one installation and one fiber (§9.2). Tasks share it through an `actor` (§9.4).
 
-#### 6.5.1 Checkers
-
-The game state is the machine state. The effect has one fallible unit operation, one reply operation and one infallible one.
-
-```telos
-error IllegalMove(reason: String)
-error GameOver
-error InProgress
-
-effect Game =
-    | Move(from: Square, to: Square) -> Result<Unit, IllegalMove | GameOver>
-    | Resign -> Unit
-    | Winner -> Result<Player, InProgress>
-
-machine Checkers for Game {
-    state =
-        | Choosing(player: Player)
-        | Jumping(player: Player, piece: Square)
-        | Over(winner: Player)
-
-    initial Choosing(Black)
-
-    Choosing(player), Move(from, to) => {
-        check_move(player, None, from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Jumping(player, piece), Move(from, to) => {
-        check_move(player, Some(piece), from, to)!
-        match apply_move(player, from, to) {
-            Again(at) => Jumping(player, at)
-            Ended => Choosing(opponent(player))
-        }
-    }
-    Over(_), Move(_, _) => GameOver
-
-    Choosing(player) | Jumping(player, _), Resign => Over(opponent(player))
-    Over(winner), Resign => Over(winner)
-
-    Over(winner), Winner => (Over(winner), winner)
-    Choosing(_) | Jumping(_, _), Winner => InProgress
-}
-```
-
-`check_move` returns `Result<Unit, IllegalMove>` and `apply_move` returns `Outcome` and needs `Board`, so `Checkers` requires `Board`. An illegal move fails and leaves the player to move. A failure after `apply_move` has written the `Board` would keep those writes and leave the state unchanged, which is why `check_move` runs first. A helper outside the machine cannot name its private state type, so transitions are written inline or return a tuple that the clause maps. 
+`machine` isn't a keyword. `machine Name` at the top level is rejected with one error, which says to write a step function and install it with `Machine`.
 
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [6. Parameterized handlers (6, 6.1)](06a-parameterized-handlers.md) · Next: [7. One-shot continuations](07-continuations.md)
