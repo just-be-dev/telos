@@ -99,3 +99,12 @@ test "functions with error parameters call each other and themselves" {
     assert generic("fn even<E>(n: Int, r: Result<Int, E>) -> Result<Int, E> { n == 0 ? r ?? odd(n - 1, r) }\n${odd}fn main() -> Result<Int, Gone> { even(3, Ok(1)) }\n") == "verified"
     assert generic("fn even<E>(n: Int, r: Result<Int, E>) -> Result<Int, Gone> { n == 0 ? Ok(1) ?? odd(n - 1, r) }\n$odd").contains("E is not in the declared error set Gone")
 }
+
+test "nobody answers for the body of a given whose implementation fails to be made" {
+    let head = "error A\neffect Ask = Get -> Int\neffect Cell<T> = Take -> T\nimpl Told(n: Int) for Ask { Get => n }\nimpl Full<T>(x: T) for Cell<T> { Take => x }\nfn total<T>(x: T) -> T requires Cell<T> { Cell<T>.Take }\n"
+    for body in ["Ask.Get given Told(A)", "Ask.Get given Told(A) as t", "Cell<Int>.Take given Full(A)", "total(1) given Full(A)", "(Cell<Int>.Take + Ask.Get) given { Full(A), Told(2) }", "(Cell<Int>.Take + Ask.Get) given { Full(3), Told(A) }", "Ask.Get given Told(return Err(A))"] {
+        assert verdict("${head}fn main() requires {} { $body }\n").ends_with("; verified")
+    }
+    // One that can be made still answers for its own effect alone.
+    assert verdict("${head}fn main(ok: Bool) requires {} { (Ask.Get + Cell<Int>.Take) given Told(ok ? 1 ?? A) }\n").contains("Cell")
+}
