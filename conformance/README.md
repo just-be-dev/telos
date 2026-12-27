@@ -6,10 +6,9 @@ Derive every expectation from the spec.
 
 ```
 conformance/
-  case.schema.json      JSON Schema (2020-12) of a case, generated
   cases/<area>/<name>.telos
   cases/<area>/<name>.json
-  run.ts                structural check and schema generator (Node, Effect)
+  run.ts                structural check (Node, Effect)
   runner/               format schema and case loading
 ```
 
@@ -27,7 +26,6 @@ propagation, runtime defects), `effects` (handlers, resume, host boundary),
 ```sh
 mise run conformance:format                    # decode every case strictly against the format
 mise run conformance:format machines/ calls/   # only ids starting with these prefixes
-mise run conformance:format --schema           # regenerate case.schema.json
 ```
 
 The task runs `conformance/run.ts` on Node (type stripping) and installs the
@@ -99,8 +97,7 @@ test, so do not copy its output into a case without checking it against the spec
 
 ## Format (`telos-conformance/1`)
 
-The single definition is `runner/fixture.ts`; `case.schema.json` is
-generated from it. All variants are externally tagged (one key per object,
+`runner/fixture.ts` defines it. All variants are externally tagged (one key per object,
 serde's default enum encoding).
 
 ### Case

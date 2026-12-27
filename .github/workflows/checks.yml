@@ -33,11 +33,7 @@ jobs:
       - run: npx oxfmt --check .
       - run: node scripts/check-spec.js
       - name: The conformance corpora are well formed
-        run: |
-          node conformance/run.ts
-          node conformance/run.ts --schema
-          npx oxfmt conformance/case.schema.json
-          git diff --exit-code conformance/case.schema.json
+        run: node conformance/run.ts
       - name: The TextMate grammar
         run: npm ci && npm run check
         working-directory: syntaxes

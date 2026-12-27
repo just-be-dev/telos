@@ -1,9 +1,6 @@
-# Telos formatter
+# Formatting
 
-The layout rules of `telos fmt`. The command's formatter is in Blood (`blood/fmt/`).
-`formatter.telos` is the same formatter as a Telos program, and was the one the former
-Rust command ran: its entry point, `format(tokens: List<Token>) -> String`, is a pure
-function without host effects or I/O.
+The layout rules of `telos fmt`, whose code is in [`blood/fmt/`](../blood/fmt).
 
 ```sh
 mise run telos:fmt --write script.telos
@@ -25,7 +22,7 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
   Keep them when they contain comments or when removing them changes the call.
 - Give implementations capital names, `CountingFrom` for the older
   `counting_from`, and leave out their empty parentheses (`blood/modules/respell.blood`).
-  Keep a name where the capital one is taken. The Telos program doesn't do this part.
+  Keep a name where the capital one is taken.
 - Put a space between the path of an import and its braces, `import std/list {map}`,
   in place of the older dot.
 - Write alternatives (`type`, `effect` and `error`) on one line

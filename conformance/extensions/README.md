@@ -19,8 +19,8 @@ conformance/extensions/
 ## Format
 
 Cases use the core corpus format unchanged (`telos-conformance/1`, see
-`../README.md`; schema `../case.schema.json`), so one runner reads both
-directories with the same types. Extension cases add three conventions:
+`../README.md`), so one runner reads both directories with the same types.
+Extension cases add three conventions:
 
 - **Positive** cases load (`"load": "ok"`) and have at least one run with an
   expected value. Every expected value follows from a spec example or rule
@@ -144,8 +144,7 @@ and answers. Negative cases isolate one error: the program must fail at load,
 and the `check` report identifies the diagnostic and its location.
 
 A pending file describes its expected outcome in a header comment because
-the portable format cannot express it. The schema comes from
-`runner/fixture.ts` (`mise run conformance:format --schema`).
+the portable format cannot express it.
 
 ## Known limits
 

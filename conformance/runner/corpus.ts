@@ -16,7 +16,6 @@ export class HarnessError extends Schema.TaggedError<
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** The folders with cases: the core corpus and the extensions. */
 const CASES = ["cases", "extensions/cases"].map((d) => join(ROOT, d));
-export const SCHEMA_FILE = join(ROOT, "case.schema.json");
 
 export interface CaseFile {
   /** Path below cases/ without `.json`, e.g. `calls/pipes`. */
@@ -77,15 +76,3 @@ export const validate = Effect.fn("Conformance.validate")(function* (file: CaseF
   }
   return stored;
 });
-
-/** The JSON Schema document for case files, as written to case.schema.json. */
-export const jsonSchema = (): string => {
-  const doc = Schema.toJsonSchemaDocument(Fixture.Case);
-  const standalone = {
-    $schema: "https://json-schema.org/draft/2020-12/schema",
-    title: `Telos conformance case (${Fixture.FORMAT})`,
-    ...doc.schema,
-    $defs: doc.definitions,
-  };
-  return `${JSON.stringify(standalone, null, 2)}\n`;
-};
