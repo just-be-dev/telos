@@ -63,6 +63,8 @@ fn blood_file(c: Contract, namespace_: str) -> GeneratedFile fails { GenerateErr
     for e in c.effects { g.push_effect(mut effects, e)? }
     let entries: str = ""
     let methods = Scope.new()
+    // What every script has.
+    for name in ["explain", "from_program", "take_machine"] { let _ = methods.claim(name) }
     for i in 0..c.entries.len() { g.push_entry(mut entries, i, c.entries[i], methods.claim(identifier(c.entries[i].name, .Snake, BLOOD_RESERVED)))? }
     let types: str = ""
     for t in c.types { g.push_type(mut types, t)? }
@@ -102,6 +104,15 @@ pub struct $script { priv caller: bound.Caller }
 
 /// Load the script in the file `path`. It is refused if it isn't the one that these bindings were made from.
 pub fn load(path: str) -> $script needs { std.sys.Fs } fails { bound.LoadError } { bind(bound.Program.open(path)?)? }
+
+/// For `bound.Live`, which goes on with what is saved.
+impl bound.Script for $script {
+    fn from_program(move p: bound.Program) -> $script fails { bound.LoadError } { bind(move p)? }
+    fn take_machine(mut s: $script) -> rt.Machine { s.caller.take_machine() }
+}
+
+/// `e` with the place in the script that it's about.
+pub fn $script.explain(s: $script, e: embed.CallError) -> str { s.caller.explain(e) }
 
 /// Bind a program that is loaded already.
 pub fn bind(move program: bound.Program) -> $script fails { bound.LoadError } {

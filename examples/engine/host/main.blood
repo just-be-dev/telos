@@ -1,5 +1,7 @@
 /// A small game engine. It owns the data, in arrays of its own, and the rules in ../rules.telos say what happens to it.
 ///
+/// You can change the rules while it runs: `bound.Live` checks what you save, and the next tick goes by it.
+///
 /// `script/` is what `telos bind --target blood` makes of the rules: their types, a service for their effect, and a function for
 /// each of theirs.
 namespace game
@@ -37,22 +39,33 @@ fn step(mut rules: script.Script, mut things: Things, dt: f64) -> i64 needs { rt
     provide { Field(things) } { rules.bounce(WIDTH)? }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+const USAGE: str = "usage: engine RULES.telos [SECONDS]\n\nIt plays four ticks. With SECONDS it plays for that long, half a second for a tick, and goes on with every change of the rules that you save."
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     let args = std.os.args()
-    let path = if args.is_empty() { "rules.telos" } else { args[0].clone() }
-    let rules = script.load(path) catch { e => {
-        std.sys.Stdio.eprintln(e.message())
-        return 1
-    } }
+    if args.is_empty() || args.len() > 2 {
+        std.sys.Stdio.eprintln(USAGE)
+        return 64
+    }
+    let seconds = if args.len() == 2 { std.num.parse_u64(args[1]) ?? 0 } else { 0 }
     let things = Things { positions: [], velocities: [] }
     things.add(1.0, 2.0, 3.0, 0.5)
     things.add(9.0, 5.0, 2.0, 0.0)
     things.add(0.5, 8.0, -1.0, -1.0)
     provide { rt.Code.None } {
-        for tick in 1..=4 {
-            let turned = step(mut rules, mut things, 1.0) catch { e => {
-                std.sys.Stdio.eprintln(e.message())
-                return 1
+        let rules: bound.Live<script.Script> = bound.Live.open(args[0]) catch { e => {
+            std.sys.Stdio.eprintln(e.message())
+            return 1
+        } }
+        let ticks: u64 = if seconds == 0 { 4 } else { seconds * 2 }
+        for tick in 1..=ticks {
+            if seconds > 0 { std.time.sleep(std.time.millis(500)) }
+            if rules.refresh() { std.sys.Stdio.eprintln(if rules.broken == "" { "new rules" } else { "the old rules go on: ${rules.broken}" }) }
+            let turned = step(mut rules.script, mut things, 1.0) catch { e => {
+                std.sys.Stdio.eprintln(rules.script.explain(e))
+                // Whoever is there may save a better one.
+                if seconds == 0 { return 1 }
+                continue
             } }
             std.sys.Stdio.write_out("$tick: ${std.text.join(["(${p.x}, ${p.y})" for p in things.positions], " ")}, $turned turned\n")?
         }

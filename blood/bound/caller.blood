@@ -15,6 +15,8 @@ pub struct Caller {
     stopping: Option<embed.CallError> = .None
     /// It can't clean up either: a release needed what the host couldn't answer.
     lost: bool = false
+    /// The script as it was written, for `explain`.
+    linked: modules.Linked
 }
 
 const NOT_BOUND: u64 = std.u64.MAX
@@ -24,7 +26,8 @@ const NOT_BOUND: u64 = std.u64.MAX
 pub fn Caller.new(move p: Program, expected: str, entries: [str], names: [str], constructors: [(str, str, u64)], operations: [(str, str)]) -> Caller fails { LoadError } {
     let changes = p.changes(expected) catch { bindgen.BadContract { message } => fail LoadError.Refused(message.clone()) }
     if !changes.is_empty() { fail LoadError.Stale(move changes) }
-    let Program { machine: m, types, .. } = move p
+    let Program { machine: m, checked, linked, .. } = move p
+    let types = rt.Types.of(checked.program)
     let functions: Vec<u64> = []
     for e in entries { functions.push(m.globals[rt.sym(mut m, e)]) }
     let fields: Vec<u64> = []
@@ -42,11 +45,13 @@ pub fn Caller.new(move p: Program, expected: str, entries: [str], names: [str], 
         for i in 0..operations.len() { if operations[i].0 == effect { for o in 0..row.len() { if m.op_name(e, o) == operations[i].1 { row[o] = i } } } }
         numbers.push(move row)
     }
-    Caller { memory: Memory { machine: move m, types: move types, names: move fields, constructors: move made }, entries: move functions, operations: move numbers }
+    Caller { memory: Memory { machine: move m, types: move types, names: move fields, constructors: move made }, entries: move functions, operations: move numbers, linked: move linked }
 }
 
 /// Give back the memory of the machine code.
 pub fn Caller.close(move c: Caller) needs { rt.Code } { rt.drop_native(mut c.memory.machine) }
+/// `bound.Script` says what for.
+pub fn Caller.take_machine(mut c: Caller) -> rt.Machine { std.mem.replace(mut c.memory.machine, rt.Machine.new()) }
 
 /// Empty the machine for a call. `give` its arguments next, in order, then `start` it.
 pub fn Caller.begin(mut c: Caller) {
@@ -105,6 +110,9 @@ pub fn Caller.call<T: Value>(mut c: Caller, entry: u64) -> T needs { rt.Code } f
     "${m.effect_name(m.pend_effect)}.${m.op_name(m.pend_effect, m.pend_op)}"
 }
 
+/// `e` as the author of the script wants it: with the line that it's about, if it's about one, and the calls that led there.
+pub fn Caller.explain(c: Caller, e: embed.CallError) -> str { match e { .Host(d) | .Failed(d) | .Limit(d) => c.linked.explain(d) } }
+
 /// Part `i` of the request.
 pub fn Caller.asked<T: Value>(mut c: Caller, i: u64, name: str) -> T fails { Stop } {
     let w = c.memory.machine.pend_args[i]
@@ -132,7 +140,7 @@ pub fn Caller.answer_err<E: Value>(mut c: Caller, e: E) fails { Stop } {
 /// End the run at the request, which gets no answer. What the program has open is released first, and may ask for more.
 /// The call then fails with the first reason.
 pub fn Caller.stop(mut c: Caller, why: Stop) {
-    if c.stopping.is_none() { c.stopping = .Some(embed.host("${c.question()}: ${why.message()}")) }
+    if c.stopping.is_none() { c.stopping = .Some(.Host(rt.at_request(c.memory.machine, core.Diagnostic.error(.Host, "host-call", "${c.question()}: ${why.message()}", .None)))) }
     // A release that can't have its answer can't go on, and nothing after it.
     if !rt.cancel(mut c.memory.machine, true) { c.lost = true }
 }

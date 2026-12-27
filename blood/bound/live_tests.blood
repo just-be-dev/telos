@@ -1,0 +1,141 @@
+/// Scripts that change while a host runs them, in a file system and a clock in memory.
+namespace bound
+
+const RULES: str = "type Point = { x: Float, y: Float }\n\npub fn twice(p: Point) -> Point {\n    { x: p.x * 2.0, y: p.y }\n}\n\npub fn share(n: Int, among: Int) -> Int {\n    n / among\n}\n"
+
+fn save(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/app")?
+    std.sys.Fs.write("/app/rules.telos", std.bytes.of_str(text))?
+}
+
+/// Give the author's files `ms` milliseconds: how often something new came.
+fn wait<S: Script>(mut l: Live<S>, ms: u64) -> u64 needs { std.sys.Fs, std.sys.Clock, rt.Code } {
+    let n: u64 = 0
+    for _ in 0..ms / 10 {
+        if l.refresh() { n += 1 }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    n
+}
+
+fn text(v: Result<embed.HostValue, embed.CallError>) -> str { match v { .Ok(x) => x.display(), .Err(e) => e.message() } }
+fn whole(n: i64) -> embed.HostValue { embed.HostValue.int(n) }
+
+test "what is saved takes over, and what is broken doesn't" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, rt.Code.None } {
+        save(RULES)?
+        let l: Live<embed.Program> = Live.open("/app/rules.telos")?
+        assert text(try l.script.call("share", [whole(9), whole(2)])) == "4"
+        assert wait(mut l, 500) == 0
+        save(RULES.replace("n / among", "n * among"))?
+        assert wait(mut l, 500) == 1 && l.broken == ""
+        assert text(try l.script.call("share", [whole(9), whole(2)])) == "18"
+        save(RULES.replace("n / among", "n / amung"))?
+        assert wait(mut l, 500) == 1 && l.broken.starts_with("/app/rules.telos:8:9: error[") && l.broken.contains("amung")
+        assert text(try l.script.call("share", [whole(9), whole(2)])) == "18"
+        // The same text again is nothing new, and the first one is.
+        save(RULES.replace("n / among", "n / amung"))?
+        assert wait(mut l, 500) == 0 && l.broken != ""
+        save(RULES)?
+        assert wait(mut l, 500) == 1 && l.broken == ""
+        assert text(try l.script.call("share", [whole(9), whole(2)])) == "4"
+        l.close()
+    }
+}
+
+test "a module that the script imports is watched too, also one that wasn't there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, rt.Code.None } {
+        std.sys.Fs.make_dir_all("/app")?
+        std.sys.Fs.write("/app/much.telos", std.bytes.of_str("pub fn much() -> Int { 3 }\n"))?
+        save("import much {much}\n\npub fn main() -> Int { much() }\n")?
+        let l: Live<embed.Program> = Live.open("/app/rules.telos")?
+        assert text(try l.script.call("main", [])) == "3"
+        std.sys.Fs.write("/app/much.telos", std.bytes.of_str("pub fn much() -> Int { 4 }\n"))?
+        assert wait(mut l, 500) == 1 && text(try l.script.call("main", [])) == "4"
+        save("import more {more}\n\npub fn main() -> Int { more() }\n")?
+        assert wait(mut l, 500) == 1 && l.broken.contains("no file /app/more.telos")
+        std.sys.Fs.write("/app/more.telos", std.bytes.of_str("pub fn more() -> Int { 5 }\n"))?
+        assert wait(mut l, 500) == 1 && text(try l.script.call("main", [])) == "5"
+    }
+}
+
+test "bindings go on with a script that still fits them" {
+    let source = provide { std.sys.SystemFs } { std.sys.Fs.read_text("../test/fixtures/bind/crossing/crossing.telos")? }
+    let shelf = provide { std.sys.SystemFs } { std.sys.Fs.read_text("../test/fixtures/bind/crossing/shelf.telos")? }
+    provide { std.sys.MemFs, std.sys.Clock.Test, rt.Code.None } {
+        std.sys.Fs.make_dir_all("/app")?
+        std.sys.Fs.write("/app/shelf.telos", std.bytes.of_str(shelf))?
+        std.sys.Fs.write("/app/crossing.telos", std.bytes.of_str(source))?
+        let l: Live<fixtures.crossing.Script> = Live.open("/app/crossing.telos")?
+        assert l.script.second(1, 2)? == 2
+        std.sys.Fs.write("/app/crossing.telos", std.bytes.of_str("$source\npub fn more() -> Int { 1 }\n"))?
+        assert wait(mut l, 500) == 1 && l.broken == "" && l.script.second(1, 2)? == 2
+        std.sys.Fs.write("/app/crossing.telos", std.bytes.of_str(source.replace("fn second", "fn third")))?
+        assert wait(mut l, 500) == 1 && l.broken.ends_with("run telos bind again:\n  entry second is gone")
+        assert l.script.second(1, 2)? == 2
+    }
+}
+
+test "every version is held to the same limit" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, rt.Code.None } {
+        let build = "pub fn build(n: Int) -> Int {\n    mut xs: List<Int> = []\n    for i in 1..n {\n        xs = [..xs, i]\n    }\n    List.length(xs)\n}\n"
+        save(build)?
+        let l: Live<embed.Program> = Live.open("/app/rules.telos", Running { max_bytes: 100000 })?
+        assert text(try l.script.call("build", [whole(10)])) == "10"
+        assert (try l.script.call("build", [whole(1000000)])) is .Err(.Limit(_))
+        save("$build\npub fn more() -> Int { 1 }\n")?
+        assert wait(mut l, 500) == 1 && l.broken == ""
+        assert (try l.script.call("build", [whole(1000000)])) is .Err(.Limit(_))
+    }
+}
+
+test "another thread checks, and the host only takes what is ready" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.tasks.PoolTasks, rt.Code.None } {
+        let folder = std.r#test.TempDir.with_prefix("live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = "${folder.path()}/rules.telos"
+        std.sys.Fs.write(path, std.bytes.of_str(RULES))?
+        let l: Live<embed.Program> = Live.open(path)?
+        let seen = l.beside { mut l =>
+            let seen: Vec<str> = []
+            for next in ["n * among", "n * amung", "n - among"] {
+                let _ = try std.sys.Fs.write(path, std.bytes.of_str(RULES.replace("n / among", next)))
+                let tries: u64 = 0
+                while !l.refresh() && tries < 5000 {
+                    std.time.sleep(std.time.millis(1))
+                    tries += 1
+                }
+                seen.push("${text(try l.script.call("share", [whole(9), whole(2)]))}${if l.broken == "" { "" } else { " broken" }}")
+            }
+            seen
+        }
+        assert seen == ["18", "18 broken", "7"]
+    }
+}
+
+test "a host's own script is made from one of these" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, rt.Code.None } {
+        save(RULES)?
+        let (first, saves) = Saves.open<Picky>("/app/rules.telos")?
+        assert first.functions == 2
+        save("pub fn one() -> Int { 1 }\n")?
+        // Seen, and then it rests for long enough.
+        for _ in 0..2 {
+            std.sys.Clock.sleep(std.time.millis(90))
+            assert saves.next().is_none()
+        }
+        std.sys.Clock.sleep(std.time.millis(90))
+        assert saves.next() is .Some(.Err(.Refused(why))) && why == "it takes two functions"
+    }
+}
+
+struct Picky { functions: u64, program: embed.Program }
+
+impl Script for Picky {
+    fn from_program(move p: Program) -> Picky fails { LoadError } {
+        let program = embed.Program.from_program(move p)?
+        if program.entries().len() < 2 { fail LoadError.Refused("it takes two functions") }
+        Picky { functions: program.entries().len(), program: move program }
+    }
+    fn take_machine(mut s: Picky) -> rt.Machine { s.program.take_machine() }
+}

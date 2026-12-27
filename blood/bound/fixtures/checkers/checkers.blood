@@ -131,6 +131,15 @@ pub struct Script { priv caller: bound.Caller }
 /// Load the script in the file `path`. It is refused if it isn't the one that these bindings were made from.
 pub fn load(path: str) -> Script needs { std.sys.Fs } fails { bound.LoadError } { bind(bound.Program.open(path)?)? }
 
+/// For `bound.Live`, which goes on with what is saved.
+impl bound.Script for Script {
+    fn from_program(move p: bound.Program) -> Script fails { bound.LoadError } { bind(move p)? }
+    fn take_machine(mut s: Script) -> rt.Machine { s.caller.take_machine() }
+}
+
+/// `e` with the place in the script that it's about.
+pub fn Script.explain(s: Script, e: embed.CallError) -> str { s.caller.explain(e) }
+
 /// Bind a program that is loaded already.
 pub fn bind(move program: bound.Program) -> Script fails { bound.LoadError } {
     Script { caller: bound.Caller.new(move program, CONTRACT, ["abs", "apply_move", "can_move", "can_move_from", "cell", "check_path", "check_squares", "crown_row", "empty_board", "file", "finish", "first_dark", "help", "may_go", "message", "new_board", "on_board", "opponent", "owned_piece", "parse", "play", "play_game", "prompt", "put", "rank", "render", "say", "show", "start_turn", "starting_piece", "step", "symbol", "unit_step"], ["col", "row"], [("Command", "Quit", 0), ("Command", "Help", 0), ("Command", "Unreadable", 0), ("Command", "ExpectedJump", 0), ("Command", "Move", 2), ("EndReason", "NoLegalMoves", 0), ("EndReason", "Resignation", 0), ("MoveResult", "Moved", 0), ("MoveResult", "Crowned", 0), ("Notation", "EitherMove", 0), ("Notation", "CaptureOnly", 0), ("Outcome", "Won", 2), ("Path", "Step", 0), ("Path", "Jump", 1), ("Piece", "Man", 1), ("Piece", "King", 1), ("Player", "Black", 0), ("Player", "White", 0), ("Reading", "Start", 0), ("Reading", "Prefix", 1), ("Reading", "FirstFile", 1), ("Reading", "From", 1), ("Reading", "Separated", 2), ("Reading", "ToFile", 3), ("Reading", "Complete", 1), ("Search", "AnyMove", 0), ("Search", "JumpsOnly", 0), ("TurnState", "Choosing", 1), ("TurnState", "Jumping", 2), ("TurnState", "Over", 1), ("", "GameOver", 0), ("", "IllegalMove", 1)], [("Game", "Move"), ("Game", "Resign"), ("Game", "Turn"), ("Game", "Snapshot"), ("Terminal", "ReadLine"), ("Terminal", "Write")])? }
