@@ -300,8 +300,8 @@ const writeReply = (reply: ModelReply, prompt: Value): RecordValue => {
 };
 
 /**
- * JavaScript writes 20.0 as 20, and a codec tells an Int from a Float. So a whole number is a
- * `Real` where `schema` has a Float. Elsewhere it has to be one that JavaScript didn't round. Deeper
+ * JavaScript writes 20.0 as 20, so a whole number is a `Real` where `schema` has a Float.
+ * Elsewhere it has to be one that JavaScript didn't round. Deeper
  * than the schema goes, one that may be rounded is a `Real` too: a codec takes no `Real` for an Int.
  */
 const fit = (value: Value, schema: Value): Value => {

@@ -72,13 +72,27 @@ impl Codec<String> {
     schema(depth) => SString
 }
 
+// JSON has one kind of number, and many programs write 20.0 as 20. So a whole number is a Float too.
 impl Codec<Float> {
     encode(value) => Real(value)
     decode(v) => match v {
         Real(x) => x
+        Integer(-9007199254740992..9007199254740993 as n) => Float.from(n)
+        Integer(n) => nearest(n)!
         _ => DecodeError("expected float")
     }
     schema(depth) => SFloat
+}
+
+// `Float.from(n)`, or an error where that has no answer: from 2^1024 - 2^970 on. Apart, since it's slow.
+fn nearest(n: Int) -> Result<Float, DecodeError> {
+    let a = 18446744073709551616 // 2^64
+    let b = a * a * a * a
+    let end = b * b * b * b - b * b * b * a * a * a * 1024
+    match {
+        0 - end < n && n < end => Float.from(n)
+        _ => DecodeError("too large for a float")
+    }
 }
 
 // Zero or one elements keeps None distinct from Some(()) and Some(None).

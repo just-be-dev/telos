@@ -1,5 +1,5 @@
 import std/codec {Codec, DecodeError, decode, encode, SStringEnum}
-import std/json {Json, Object, Integer, Array, Text, Null}
+import std/json {Json, Object, Integer, Real, Array, Text, Null}
 
 fn inspect<T>(value: T) requires c: Codec<T> {
     let wire = c.encode(value)
@@ -9,6 +9,52 @@ fn inspect<T>(value: T) requires c: Codec<T> {
 // expect: (Array([Integer(9007199254740993), Real(1.5), Boolean(false)]), Ok((9007199254740993, 1.5, false)), STuple([SInt, SFloat, SBool]))
 fn test_numbers() requires {} {
     inspect((9007199254740993, 1.5, false))
+}
+
+fn float(v: Json) -> Result<Float, DecodeError> {
+    decode(v)
+}
+
+fn int(v: Json) -> Result<Int, DecodeError> {
+    decode(v)
+}
+
+// JavaScript writes 3.0 as 3. An Int isn't as generous, not even with 3.0.
+// expect: (Ok(3.0), Ok(-2.0), Ok(1.5), Err(DecodeError("expected float")), Err(DecodeError("expected integer")), Err(DecodeError("expected integer")))
+fn test_whole_float() requires {} {
+    (float(Integer(3)), float(Integer(-2)), float(Real(1.5)), float(Text("3")), int(Real(3.5)), int(Real(3.0)))
+}
+
+fn two_to(n: Int) -> Int {
+    mut p = 1
+    for _ in 1..n {
+        p = p * 2
+    }
+    p
+}
+
+// Past 2^53 it's the nearest Float, as for Float.from, which has none from 2^1024 - 2^970 on.
+// expect: (Ok(9007199254740992.0), true, true, Err(DecodeError("too large for a float")), Err(DecodeError("too large for a float")))
+fn test_large_float() requires {} {
+    let end = two_to(1024) - two_to(970)
+    (float(Integer(9007199254740993)),
+        float(Integer(end - 1)) == Ok(Float.from(end - 1)),
+        float(Integer(1 - end)) == Ok(Float.from(1 - end)),
+        float(Integer(end)), float(Integer(0 - end)))
+}
+
+type Amount = Pieces(Int) | Weight(Float) | Both(Int, Float)
+
+fn amounts(v: Json) -> Result<List<Amount>, DecodeError> {
+    decode(v)
+}
+
+// The tag says which case it is, so a whole number doesn't change it.
+// expect: (Ok([Pieces(3), Weight(3.0), Both(3, 3.0)]), Err(DecodeError("expected integer")))
+fn test_whole_float_in_union() requires {} {
+    let three = Integer(3)
+    let all = [Object([("Pieces", three)]), Object([("Weight", three)]), Object([("Both", Array([three, three]))])]
+    (amounts(Array(all)), amounts(Array([Object([("Pieces", Real(3.0))])])))
 }
 
 // expect: (Array([Array([]), Array([Array([])]), Array([Array([Null])])]), Ok([None, Some(None), Some(Some(()))]), SList(SOption(SOption(SNull))))
