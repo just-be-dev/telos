@@ -37,6 +37,8 @@ fn Store.shapes_values(s: Store, t: Ty) -> bool {
     let q = s.prune(t)
     match q {
         .Fixed(_) | .Generic(_, _) => true
+        // In a branch that knows what it stands for, it can be one.
+        .Var(_) => s.rigid_of(q).is_some()
         .Option(i) | .List(i) | .Result(i, _) | .Full(i, _) => s.shapes_values(i.view())
         .Tuple(items) | .Union(_, items) => s.any_fixed(items)
         .Record(fields, _) => {
@@ -52,7 +54,7 @@ fn Store.any_fixed(s: Store, items: Vec<Ty>) -> bool { items.any({ i => s.shapes
 /// share a case, or that a function stays generic.
 fn Store.guides(s: Store, t: Ty) -> bool {
     let p = s.prune(t)
-    p is .Fixed(_) | .Union(_, _) | .Generic(_, _) || any_part(p) { i => s.guides(i) }
+    p is .Fixed(_) | .Union(_, _) | .Generic(_, _) || s.rigid_of(p).is_some() || any_part(p) { i => s.guides(i) }
 }
 
 /// `t` as an expected type that exists only to type integer literals and generic functions: `.None` when it holds
@@ -93,7 +95,7 @@ fn Checker.transition_context(c: Checker, op: OpSig, state: Ty) -> Option<Ty> {
 /// The payload type an expression in a position of type `t` can have: a completion (§8.3) adds
 /// the layers around it.
 fn Checker.payload(c: Checker, t: Ty) -> Ty {
-    let q = c.store.prune(t)
+    let q = c.store.known_here(t)
     match q {
         .Option(i) | .Result(i, _) | .Full(i, _) => c.payload(i.view())
         _ => q.clone()

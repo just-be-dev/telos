@@ -62,3 +62,20 @@ test "a machine's literals have the types of its state and its reply" {
         assert verdict("error Bad\neffect Src = | Pull -> ${c.0}\nmachine One for Src { state = ${c.1}\n initial 0\n n, Pull => ${c.2} }\n").ends_with("; verified")
     }
 }
+
+test "an expected type reaches the parts of a tuple" {
+    let types = "type Switch = On | Off\ntype Blink = On | Slow\n"
+    for body in ["fn f() -> (Switch, Int) { (.On, 1) }", "fn f() -> List<(Blink, UInt8)> { [(.On, 1), (.Slow, 2)] }", "fn g(x: (Int, Switch)) { x }\nfn f() { g((1, .Off)) }"] {
+        assert verdict("$types$body\n").ends_with("; verified")
+    }
+    assert verdict("${types}fn f() -> (Switch, Int) { (.Slow, 1) }\n").contains("Switch has no constructor Slow")
+}
+
+test "in the arm of a request, the answer's type decides a literal" {
+    let head = "type Switch = On | Off\neffect Src =\n    | Pull -> UInt8\n    | Name -> String\n    | Many -> List<Int8>\n    | Now -> Switch\n"
+    assert verdict("${head}fn f<A>(r: Effect<Src, A>) -> A { match r { Src.Pull => 7\n Src.Name => \"x\"\n Src.Many => [-1, 2]\n Src.Now => .On } }\n").ends_with("; verified")
+    assert verdict("${head}fn f<A>(n: UInt8, r: Effect<Src, A>) -> (UInt8, A) { match r { Src.Pull => (1, 7)\n Src.Name => (n, \"x\")\n Src.Many => (n + 1, [-1, 2])\n Src.Now => (n, .On) } }\n").ends_with("; verified")
+    assert verdict("effect Src = Pull -> UInt8\nfn f<A>(r: Effect<Src, A>) -> A { match r { Src.Pull => 256 } }\n").contains("256 does not fit UInt8")
+    // Outside the arm it's still any type.
+    assert verdict("effect Src = Pull -> UInt8\nfn f<A>(r: Effect<Src, A>, x: A) -> A { match r { Src.Pull => 1 }\n 7 }\n").contains("expected A, found Int")
+}
