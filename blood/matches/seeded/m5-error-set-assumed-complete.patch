@@ -3,11 +3,11 @@ diff --git a/blood/check/pattern.blood b/blood/check/pattern.blood
 --- a/blood/check/pattern.blood
 +++ b/blood/check/pattern.blood
 @@ -309,7 +309,7 @@
-     let closed = analyze(rows, q.guarded, f, q.literals_complete, [])?
+     let closed = analyze(rows, q.guarded, f, [])?
      let inferred = [r for r in f.rows if !c.store.row_fixed(r)]
      if inferred.is_empty() { return closed }
--    let open = analyze(rows, q.guarded, f, q.literals_complete, inferred)?
-+    let open = analyze(rows, q.guarded, f, q.literals_complete, [])?
+-    let open = analyze(rows, q.guarded, f, inferred)?
++    let open = analyze(rows, q.guarded, f, [])?
      if closed.missing.is_none() && open.missing.is_some() {
          // Exhaustive only over the errors written or already known: no other error may reach
          // this match.

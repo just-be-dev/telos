@@ -1,0 +1,42 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An implementation that handles only some literals",
+  "source": "literal-clause-coverage.telos",
+  "tier": "normative",
+  "spec": ["§2", "§6.1.2"],
+  "note": "Each operation with a clause must have clauses for all its argument values. A spread does not answer what they leave out.",
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": {
+        "line": 3,
+        "col": 1
+      },
+      "message": "impl X does not handle Ask.Get(_)"
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 3,
+          "col": 1
+        },
+        "message": "impl X does not handle Ask.Get(_)"
+      },
+      {
+        "code": "non-exhaustive",
+        "severity": "error",
+        "loc": {
+          "line": 7,
+          "col": 1
+        },
+        "message": "impl Y does not handle Ask.Get(_)"
+      }
+    ]
+  },
+  "runs": []
+}

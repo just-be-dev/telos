@@ -6,20 +6,18 @@ fn literal(n: i64) -> ast.IntLiteral { ast.IntLiteral.parse("$n") ?? ast.IntLite
 
 fn within(first: i64, last: i64) -> IntInterval { IntInterval { first: literal(first), last: literal(last) } }
 
-fn pieces(case_: Option<IntInterval>, cuts: Vec<IntInterval>) -> str {
+fn pieces(case_: IntInterval, cuts: Vec<IntInterval>) -> str {
     std.text.join(["${p.first.show()}..${p.last.show()}" for p in split_intervals(case_, cuts)], " ")
 }
 
 test "intervals are split at every boundary" {
-    // Of a union: disjoint, ascending, each wholly inside some cut.
+    // Every integer of the case, split where a cut starts or ends inside it.
     let cuts: Vec<IntInterval> = [within(1, 5), within(3, 9), within(12, 12)]
-    assert pieces(.None, cuts) == "1..2 3..5 6..9 12..12"
-    // Of a case: every integer of it, split where a cut starts or ends inside it.
-    assert pieces(.Some(within(0, 10)), cuts) == "0..0 1..2 3..5 6..9 10..10"
-    assert pieces(.Some(within(6, 8)), cuts) == "6..8"
+    assert pieces(within(0, 10), cuts) == "0..0 1..2 3..5 6..9 10..10"
+    assert pieces(within(6, 8), cuts) == "6..8"
     // Empty cuts are ignored; an empty case has no pieces.
-    assert pieces(.None, [within(3, 1)]) == ""
-    assert pieces(.Some(within(3, 1)), cuts) == ""
+    assert pieces(within(0, 10), [within(3, 1)]) == "0..10"
+    assert pieces(within(3, 1), cuts) == ""
 }
 
 /// The errors of a program, without where they are, or "verified".
@@ -85,16 +83,28 @@ test "a match on a state and a request covers the arguments of an operation" {
     assert said("$ERRORS$till$slow } }\n").starts_with(uncovered("(_, Till.Pay(Note(_)))"))
 }
 
-test "literals that a step leaves out are an error, and in an implementation a warning" {
+test "literals that a step leaves out are an error" {
     let door = "effect Door = | Key(code: Int) -> Int | Name(n: String) -> Int\n"
     let lock = "${door}type Lock = | Shut | Ajar\nfn lock<A>(state: Lock, request: Effect<Door, A>) -> (Lock, A) {\n match (state, request) {\n"
     assert said("$lock  (Shut, Door.Key(1)) => (Ajar, 1)\n  (_, Door.Name(_)) => (state, 1)\n } }\n").starts_with(uncovered("(Ajar, Door.Key(_))"))
     assert said("$lock  (Shut, Door.Key(1234)) => (Ajar, 1)\n  (Ajar, Door.Key(0)) => (Shut, 0)\n  (_, Door.Name(_)) => (state, 1)\n } }\n").starts_with(uncovered("(Shut, Door.Key(_))"))
     assert said("$lock  (_, Door.Key(1)) => (Ajar, 1)\n  (_, Door.Key(n)) => (state, n)\n  (_, Door.Name(_)) => (state, 1)\n } }\n") == "verified"
-    let literals = verdict("${door}impl Lock for Door {\n  Key(1234) => 1\n  Name(\"a\") => 1\n}\n")
-    assert literals.contains("warning[non-exhaustive]: impl Lock does not handle Door.Key(_); literal patterns leave values to fail at dispatch")
-    assert literals.contains("warning[non-exhaustive]: impl Lock does not handle Door.Name(_); literal patterns leave values to fail at dispatch")
-    assert literals.ends_with("; verified")
+}
+
+/// What the checker says of an implementation of `Ask` with these clauses for `Get(x: t)`, on top of another one or not.
+fn implemented(t: str, clauses: str, on: bool) -> str { said("type Shape = | Dot | Line(n: Int)\neffect Ask = | Get(x: $t) -> Int | Size -> Int\nimpl X${if on { "(b: Ask)" } else { "" }} for Ask {\n${if on { "  ..b\n" } else { "  Size => 0\n" }}  $clauses\n}\n") }
+
+test "literals that an implementation leaves out are an error, with or without a spread" {
+    for on in [false, true] {
+        for (t, some, missing) in [
+            ("Int", "Get(1) => 1", "_"), ("String", "Get(\"a\") => 1", "_"), ("Int", "Get(1..9) => 1\n  Get(-5) => 2", "_")
+            ("Shape", "Get(Dot) => 1\n  Get(Line(3)) => 2", "Line(_)"), ("(Int, Bool)", "Get((1, true)) => 1\n  Get((_, false)) => 2", "(_, true)"), ("List<Int>", "Get([]) => 1\n  Get([0, ..]) => 2", "[_, ..]")
+        ] {
+            assert implemented(t, some, on) == "error[non-exhaustive]: impl X does not handle Ask.Get($missing)"
+            assert implemented(t, "$some\n  Get(_) => 0", on) == "verified"
+        }
+        assert implemented("UInt8", "Get(0..99) => 1\n  Get(100..255) => 2", on) == "verified"
+    }
 }
 
 test "arms that name different fields cover a record together" {

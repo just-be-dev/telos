@@ -8,34 +8,18 @@ struct IntInterval {
 
 fn int_le(a: ast.IntLiteral, b: ast.IntLiteral) -> bool { a.cmp(b) != Ordering.Greater }
 
-/// The non-empty intervals that `within` splits into at the boundaries of `cuts`, in
-/// ascending order; without `within`, the pieces of the union of `cuts`.
-fn split_intervals(within: Option<IntInterval>, cuts: Vec<IntInterval>) -> Vec<IntInterval> {
-    let points: Vec<ast.IntLiteral> = []
-    let all = cuts.clone()
-    if within is .Some(w) { all.push(w.clone()) }
-    for i in all {
-        if int_le(i.first, i.last) {
-            points.push(i.first.clone())
-            points.push(i.last.succ())
-        }
-    }
-    if within is .Some(w) {
-        if !int_le(w.first, w.last) { return [] }
-        let end = w.last.succ()
-        let kept: Vec<ast.IntLiteral> = []
-        for p in points { if int_le(w.first, p) && int_le(p, end) { kept.push(p.clone()) } }
-        points = move kept
+/// The non-empty intervals that `within` splits into at the boundaries of `cuts`, in ascending order.
+fn split_intervals(within: IntInterval, cuts: Vec<IntInterval>) -> Vec<IntInterval> {
+    if !int_le(within.first, within.last) { return [] }
+    let end = within.last.succ()
+    let points: Vec<ast.IntLiteral> = [within.first.clone(), end.clone()]
+    for i in cuts {
+        if !int_le(i.first, i.last) { continue }
+        for p in [i.first.clone(), i.last.succ()] { if int_le(within.first, p) && int_le(p, end) { points.push(p.clone()) } }
     }
     points.sort()
     let out: Vec<IntInterval> = []
-    for i in 1..points.len() {
-        if points[i - 1] == points[i] { continue }
-        let piece = IntInterval { first: points[i - 1].clone(), last: points[i].pred() }
-        let inside = within.is_some()
-        for q in cuts { if int_le(q.first, piece.first) && int_le(piece.last, q.last) { inside = true } }
-        if inside { out.push(piece) }
-    }
+    for i in 1..points.len() { if points[i - 1] != points[i] { out.push(IntInterval { first: points[i - 1].clone(), last: points[i].pred() }) } }
     out
 }
 
@@ -170,8 +154,6 @@ struct CoverMode {
     /// Whether a value is looked for that some row takes, not one that none does: that a case is empty is then no reason to
     /// leave it out.
     reach: bool
-    /// Treat `Int` and `String` as complete over the literals written.
-    literals_complete: bool
 }
 
 const RECORD_FAMILY: str = "record"
@@ -415,20 +397,16 @@ fn signature(f: Families, family: str, mode: CoverMode, written: Vec<Head>) -> O
     if family == "Unit" || family.starts_with("tuple/") { return .Some(if written.is_empty() { [] } else { [written[0].clone()] }) }
     if family == LIST_FAMILY { return .Some([list_head(x) for x in list_cases(written, .None)]) }
     if !written.is_empty() && written[0].ints.is_some() {
-        let fixed = ir.FixedInt.named(family)
-        if mode.literals_complete || fixed.is_some() {
-            // Assumed complete over what is written: the pieces of its union. A fixed-width
-            // type is complete over its values (§2.3.7).
-            let limits: Option<IntInterval> = .None
-            if fixed is .Some(t) && !mode.literals_complete { limits = .Some(IntInterval { first: t.least(), last: t.greatest() }) }
+        // A fixed-width type is complete over its values (§2.3.7).
+        if ir.FixedInt.named(family) is .Some(t) {
             let cuts: Vec<IntInterval> = []
             for h in written { if h.ints is .Some(i) { cuts.push(i.clone()) } }
             let out: Vec<Head> = []
-            for i in split_intervals(limits, cuts) { out.push(int_head(family, i)) }
+            for i in split_intervals(IntInterval { first: t.least(), last: t.greatest() }, cuts) { out.push(int_head(family, i)) }
             return .Some(out)
         }
     }
-    if is_infinite(family) { return if mode.literals_complete { .Some(written.clone()) } else { .None } }
+    if is_infinite(family) { return .None }
     if mode.open.contains(family) { return .None }
     if family == ERROR_FAMILY { return if mode.reach { .None } else { .Some(written.clone()) } }
     .Some([h.clone() for h in f.cases.lookup(family) ?? [] if mode.reach || !h.empty])
@@ -601,7 +579,7 @@ fn split_ints(h: Head, heads: Vec<Head>) -> Option<Norm> {
     let .Some(whole) = h.ints else { return .None }
     let cuts: Vec<IntInterval> = []
     for x in heads { if x.ints is .Some(i) { cuts.push(i.clone()) } }
-    let pieces = split_intervals(.Some(whole.clone()), cuts)
+    let pieces = split_intervals(whole, cuts)
     if pieces.len() == 1 && pieces[0].first == whole.first && pieces[0].last == whole.last { return .None }
     let out: Vec<Norm> = []
     for i in pieces { out.push(.Ctor(int_head(h.family, i), [])) }
@@ -666,9 +644,9 @@ struct Unsettled {
 /// Usefulness and exhaustiveness for `rows` of patterns (one row per arm or clause, one
 /// column per matched position). A row marked in `guarded` never covers anything. The error sets in `open` can have more
 /// errors than are known.
-fn analyze(rows: Vec<Vec<Norm>>, guarded: Vec<bool>, f: Families, literals_complete: bool, open: Vec<u64>) -> CoverageResult fails { Mixed } {
+fn analyze(rows: Vec<Vec<Norm>>, guarded: Vec<bool>, f: Families, open: Vec<u64>) -> CoverageResult fails { Mixed } {
     let open = [error_family(r) for r in open]
-    let reach = CoverMode { open: open.clone(), reach: true, literals_complete: false }
+    let reach = CoverMode { open: open.clone(), reach: true }
     let unreachable: Vec<u64> = []
     let covering: Vec<Vec<Norm>> = []
     for i in 0..rows.len() {
@@ -677,7 +655,7 @@ fn analyze(rows: Vec<Vec<Norm>>, guarded: Vec<bool>, f: Families, literals_compl
     }
     let width: u64 = if rows.is_empty() { 0 } else { rows[0].len() }
     let missing: Option<Vec<str>> = .None
-    if useful(f, covering, wilds(width), CoverMode { open, reach: false, literals_complete })? is .Some(w) {
+    if useful(f, covering, wilds(width), CoverMode { open, reach: false })? is .Some(w) {
         let parts: Vec<str> = []
         for n in w { parts.push(format_norm(n)) }
         missing = .Some(parts)
