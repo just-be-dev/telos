@@ -14,7 +14,7 @@ const SETUP_DOES_MORE: u8 = 2
 /// Whether the setup of `def` can neither fail nor call anything, unless it is configured with an error.
 pub fn computes_setup(m: Machine, def: u64) -> bool {
     let u = m.defs[def].setup_unit
-    if m.defs[def].machine || m.defs[def].done_pattern != 0 { return false }
+    if m.defs[def].done_pattern != 0 { return false }
     for pc in unit_entry(m, u)..unit_end(m, u) {
         let w = m.bc[pc]
         match ins_op(w) {

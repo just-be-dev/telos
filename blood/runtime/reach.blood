@@ -17,7 +17,7 @@ fn declared_name(m: Machine, w: u64) -> Option<u64> {
 
 fn add_reached(m: Machine, mut out: Set<str>, mut work: Vec<u64>, w: u64) { if declared_name(m, w) is .Some(s) && out.insert(m.syms[s].clone()) { work.push(w) } }
 
-/// The names of the functions, implementations and machines that `entries` can reach in the program `m` has loaded, their
+/// The names of the functions and implementations that `entries` can reach in the program `m` has loaded, their
 /// own with them.
 pub fn reached(m: Machine, entries: Vec<str>) -> Set<str> {
     let out: Set<str> = Set.new()
@@ -32,7 +32,7 @@ pub fn reached(m: Machine, entries: Vec<str>) -> Set<str> {
     out
 }
 
-/// `p`, which `m` has loaded, without the functions, implementations and machines that `entries` can't reach. Its types,
+/// `p`, which `m` has loaded, without the functions and implementations that `entries` can't reach. Its types,
 /// errors and effects stay, because a host can give a value of any of them, and grant any effect.
 pub fn without_unused(m: Machine, p: ir.CheckedProgram, entries: Vec<str>) -> ir.CheckedProgram {
     let used = reached(m, entries)
@@ -40,7 +40,6 @@ pub fn without_unused(m: Machine, p: ir.CheckedProgram, entries: Vec<str>) -> ir
     for d in p.program.decls {
         match d {
             .Fn(_) | .Impl(_) => if used.contains(d.name().name) { decls.push(d.clone()) }
-            .Machine(x) => if used.contains(x.name.name) { decls.push(d.clone()) } else if x.inline_effect is .Some(e) { decls.push(.Effect(e.clone())) }
             _ => decls.push(d.clone())
         }
     }

@@ -30,9 +30,6 @@ export type EditorEvent =
 const KEYWORDS = new Set([
   "import",
   "effect",
-  "machine",
-  "initial",
-  "state",
   "error",
   "type",
   "impl",

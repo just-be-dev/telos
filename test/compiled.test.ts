@@ -21,6 +21,7 @@ import {
   UNIT,
   Variant,
   formatValue,
+  memoryModules,
   some,
   type Program,
   type TracedSpan,
@@ -30,6 +31,8 @@ import { readWasm } from "telos-js/wasm/node";
 import { TELOS } from "../scripts/telos-command.ts";
 
 const SOURCE = `
+import std/machine {Machine}
+
 error Closed(shop: String)
 
 type Door = Open | Ajar(Int)
@@ -64,16 +67,17 @@ fn both() -> Int requires Store {
     })!
 }
 
-machine Lamp {
-    effect = Press -> Int
-    state = Int
-    initial 0
-    n, Press => (n + 1, n)
+effect Lamp = Press -> Int
+
+fn pressed<A>(n: Int, request: Effect<Lamp, A>) -> (Int, A) {
+    match request {
+        Lamp.Press => (n + 1, n)
+    }
 }
 
 fn lamps() {
-    let shared = actor(Lamp, fn { Lamp.Press })
-    let own = { Lamp.Press } given Lamp
+    let shared = actor(Machine<Lamp>(0, pressed), fn { Lamp.Press })
+    let own = { Lamp.Press } given Machine<Lamp>(0, pressed)
     (shared, own)
 }
 
@@ -216,7 +220,9 @@ const compile = async (name: string, ...flags: Array<string>): Promise<Program> 
   return compiled(await import(pathToFileURL(out).href));
 };
 const program = await compile("app.mjs");
-const reference = (await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]))).load(SOURCE);
+const reference = (
+  await TelosWasm.instantiate(readWasm(process.env["TELOS_WASM"]))
+).loadModulesSync("app", memoryModules({ app: SOURCE }));
 
 /** What `f` gives, or how it fails, of the compiled program; it has to be what the module says. */
 const same = (f: (p: Program) => unknown): unknown => {

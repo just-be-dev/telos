@@ -1,0 +1,19 @@
+effect Door = | Open -> Unit | Knock(n: Int) -> Int
+type State = | Shut | Ajar(times: Int)
+fn one_state<A>(state: State, request: Effect<Door, A>) -> (State, A) {
+    match (state, request) {
+        (Shut, Door.Open) => (Ajar(0), ())
+        (Shut, Door.Knock(_)) => (Shut, 0)
+        (Shut, Door.Knock(1)) => (Shut, 1)
+        (Ajar(_) as s, Door.Open) => (s, ())
+        (Ajar(n) as s, Door.Knock(k)) => (s, n + k)
+    }
+}
+fn both_states<A>(state: State, request: Effect<Door, A>) -> (State, A) {
+    match (state, request) {
+        (Shut, Door.Open) => (Ajar(0), ())
+        (Ajar(_) as s, Door.Open) => (s, ())
+        (Shut | Ajar(_), Door.Open) => (Shut, ())
+        (_, Door.Knock(n)) => (state, n)
+    }
+}

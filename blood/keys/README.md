@@ -14,8 +14,8 @@ Every nest of up to three installations out of 13 around one of 5 bodies, inside
 programs. The checker has to accept each of them, and the interpreter has to give what the twin gives.
 
 The installations are the two places, implementations that need one or both of them, with a `requires` clause and without, generic ones, one
-that asks in its setup, a machine, an implementation without a name, and some that keep a callback. The bodies ask directly, in a closure that
-a function made, and in functions with and without a clause.
+that asks in its setup, one that asks in its setup and in its clause and adds that up, one without a name, and some that keep a callback. The
+bodies ask directly, in a closure that a function made, and in functions with and without a clause.
 
 ## Not covered
 

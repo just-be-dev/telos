@@ -358,13 +358,7 @@ type B = X | Y
 type C = ..A | Z
 type D = | X
 type E = X
-
-machine M {
-    effect = Go
-    state = On | Off(n: Int)
-    initial On
-    On, Go => On
-}
+type F = On | Off(n: Int)
 
 ---
 
@@ -396,28 +390,16 @@ machine M {
   (type_declaration
     (type_identifier)
     (type_identifier))
-  (machine_declaration
+  (type_declaration
     (type_identifier)
-    (inline_machine_body
-      (inline_effect
-        (operation_declaration
-          (type_identifier)))
-      (state_declaration
-        (state_case
-          (type_identifier))
-        (state_case
-          (type_identifier)
-          (fields
-            (parameter
-              (identifier)
-              (type_identifier)))))
-      (initial_declaration
-        (type_identifier))
-      (machine_clause
-        (constructor_pattern
-          (type_identifier))
-        (type_identifier)
-        (type_identifier)))))
+    (type_alternative
+      (type_identifier))
+    (type_alternative
+      (type_identifier)
+      (fields
+        (parameter
+          (identifier)
+          (type_identifier))))))
 
 ================================================================================
 An implementation for any effect
@@ -588,7 +570,7 @@ fn f(xs: List<Int>) {
             (identifier)))))))
 
 ==================
-Machines and implementations without parameters
+Implementations without parameters
 ==================
 
 impl One for Ask { Get => 1 }
@@ -679,17 +661,11 @@ fn f() { (Ask.Get given One, a < b, work(Pass<Ask>, 1)) given { Two, Pass<Read<I
               (type_identifier))))))))
 
 ==================
-Machines and implementations named in lower case
+Implementations named in lower case
 ==================
 
 impl counting_from<T>(start: T) for Counter {
     Next => start
-}
-pub machine door() {
-    effect = Open -> Int
-    state = Int
-    initial 0
-    n, Open => (n + 1, n)
 }
 fn f() {
     let a = g() given { door(), pass<Clock>() }
@@ -713,27 +689,6 @@ fn f() {
       (operation_clause
         (type_identifier)
         (identifier))))
-  (visibility)
-  (machine_declaration
-    (identifier)
-    (parameters)
-    (inline_machine_body
-      (inline_effect
-        (operation_declaration
-          (type_identifier)
-          (type_identifier)))
-      (state_declaration
-        (type_identifier))
-      (initial_declaration
-        (integer))
-      (machine_clause
-        (identifier)
-        (type_identifier)
-        (tuple_expression
-          (binary_expression
-            (identifier)
-            (integer))
-          (identifier)))))
   (function_declaration
     (identifier)
     (parameters)
@@ -938,3 +893,135 @@ fn both(f: fn<A>(A) -> A) { (f(1), f("x")) }
             (arguments
               (string
                 (string_content)))))))))
+
+==================
+A step of a state machine
+==================
+
+fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+    match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+            (Authenticated(Bank.Authenticate(pin)!), ())
+        }
+        (Locked | Authenticated(_), ATM.Logout) => (Locked, ())
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_identifier))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier)))))
+    (tuple_type
+      (type_identifier)
+      (type_identifier))
+    (requires_clause
+      (requirement
+        (type_identifier)))
+    (block
+      (expression_statement
+        (match_expression
+          (tuple_expression
+            (identifier)
+            (identifier))
+          (match_arm
+            (tuple_pattern
+              (constructor_pattern
+                (type_identifier))
+              (constructor_pattern
+                (type_identifier)
+                (type_identifier)
+                (identifier)))
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier))
+              (trailing_closure
+                (expression_statement
+                  (tuple_expression
+                    (call_expression
+                      (type_identifier)
+                      (arguments
+                        (postfix_expression
+                          (call_expression
+                            (member_expression
+                              (type_identifier)
+                              (type_identifier))
+                            (arguments
+                              (identifier))))))
+                    (unit))))))
+          (match_arm
+            (tuple_pattern
+              (or_pattern
+                (constructor_pattern
+                  (type_identifier))
+                (constructor_pattern
+                  (type_identifier)
+                  (wildcard_pattern)))
+              (constructor_pattern
+                (type_identifier)
+                (type_identifier)))
+            (tuple_expression
+              (type_identifier)
+              (unit))))))))
+
+==================
+machine, state and initial are ordinary names
+==================
+
+fn machine(state: Int, initial: Int) {
+    let machine = state
+    machine.state
+    (machine, initial)
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (let_declaration
+        (identifier)
+        (identifier))
+      (expression_statement
+        (member_expression
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (tuple_expression
+          (identifier)
+          (identifier))))))
+
+==================
+Rejected: a machine declaration
+:error
+==================
+
+machine Atm for ATM {
+    state = Int
+    initial 0
+    n, Next => (n + 1, n)
+}
+
+---

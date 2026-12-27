@@ -54,7 +54,7 @@ fn row(r: check.MemberRow) -> str { "(${r.parameter}, ${r.packed}, ${list(r.inst
 fn rows(items: Vec<check.MemberRow>) -> str { list([row(r) for r in items]) }
 
 fn signature(mut out: str, name: str, s: check.Signature) {
-    let kind = match s.kind { .Function => "Function", .Implementation => "Implementation", .Machine => "Machine" }
+    let kind = match s.kind { .Function => "Function", .Implementation => "Implementation" }
     out.push("$name: $kind ${s.ty}\n")
     out.push("  params ${list(s.params)} result ${opt(s.result)} effect ${opt(s.effect)}\n")
     let declared = if s.declared is .Some(d) { list(d) } else { "-" }

@@ -1,6 +1,6 @@
-// The `|` before the first alternative of a type, a machine state or an error set
-// is optional on the line of the `=` (§2.3.3, §6.5, §8.5). A lone name is the
-// exception: `type Count = Int` is an alias, `type Only = | One` a constructor.
+// The `|` before the first alternative of a type or an error set is optional on the line
+// of the `=` (§2.3.3, §8.5). A lone name is the exception: `type Count = Int` is an alias,
+// `type Only = | One` a constructor.
 type Answer = Text(String) | Number(Int) | Nothing
 type Barred = | Letters(String) | Digits(Int)
 type Boxed<T> = Box(T)
@@ -13,14 +13,6 @@ type Count = Int
 error Missing
 error Busy
 error Trouble = | Missing | Busy
-
-machine Door {
-    effect = Push -> Int
-    state = Closed | Open(times: Int)
-    initial Closed
-    Closed, Push => (Open(1), 0)
-    Open(n), Push => (Open(n + 1), n)
-}
 
 fn weight(answer: Answer) -> Int {
     match answer {
@@ -46,8 +38,4 @@ fn main() -> (Int, Int, Int, Int) {
         One => 1
     }
     (weight(Text("a")) + weight(Number(6)) + weight(Nothing), side(Neither) + side(Extra), same, one)
-}
-
-fn pushed() -> (Int, Int, Int) {
-    (Door.Push, Door.Push, Door.Push) given Door
 }

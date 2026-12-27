@@ -48,7 +48,7 @@ fn row_word(m: Machine, r: RowKey, d: u64) -> u64 {
         _ => {
             if !provides(m, own, m.effects[r.name].name) { return 0 }
             let op = own_op(m, d, r.name, r.op)
-            if m.defs[d].machine || op >= m.defs[d].units.len() || !is_direct(m, m.defs[d].units[op]) { return 1 }
+            if op >= m.defs[d].units.len() || !is_direct(m, m.defs[d].units[op]) { return 1 }
             for c in m.defs[d].clauses { if c.op == op && c.resume != NO_SYM { return 1 } }
             ((m.defs[d].units[op] + 1) << 1) | (if m.defs[d].canonical { 1 } else { 0 })
         }
@@ -140,7 +140,7 @@ fn Builder.evidence(mut b: Builder, m: Machine, ctx: u32, name: u64, none: u64) 
 /// A request with the `n` arguments from register `x`, whose answer goes to register `a`: to whoever
 /// answers it here, or to the installation `to`. `last`: the clause or body ends in it.
 fn Builder.request(mut b: Builder, m: Machine, a: u64, x: u64, n: u64, c: Cell, to: u32, last: bool = false) -> bool {
-    if n + 2 > MAX_ARGS || m.effects[c.effect].host_only {
+    if n + 1 > MAX_ARGS || m.effects[c.effect].host_only {
         b.step_out()
         return false
     }
@@ -180,20 +180,18 @@ fn Builder.request(mut b: Builder, m: Machine, a: u64, x: u64, n: u64, c: Cell, 
     b.put(Low { op: L_SET_STATE, x: outer, k: S_CTX })
     b.put(Low { op: L_SET_STATE, x: below, k: S_PROMPT })
     let env = b.load(inst, 1 + IN_ENV)
-    let own = b.load(inst, 1 + IN_STATE)
     let d = b.fresh()
     if !b.dry {
         let args: Vec<u32> = []
         for j in 0..n { args.push(b.reg(x + j)) }
         args.push(env)
-        args.push(own)
         let first = b.u.args.len().to_u32()
         for v in args { b.u.args.push(v) }
         let from = b.u.held.len().to_u32()
         if !last { let _ = b.hold(b.pc + 1, a) }
         b.u.held.push(Held { reg: HELD_INST, v: inst, k: 0 })
         let taken = b.taken()
-        b.u.sites.push(Site { pc: (b.pc + 1).to_u32(), capture: c.capture, from, to: b.u.held.len().to_u32(), first, count: (n + 2).to_u32(), cell: id.to_u32(), taken, gone: last })
+        b.u.sites.push(Site { pc: (b.pc + 1).to_u32(), capture: c.capture, from, to: b.u.held.len().to_u32(), first, count: (n + 1).to_u32(), cell: id.to_u32(), taken, gone: last })
         b.put(Low { op: L_CALL, d, x: unit, t: (b.u.sites.len() - 1).to_u32() })
         // Back from the clause: an `error` value, or no steps left, is for the interpreter.
         let kept = b.u.held.len().to_u32()
@@ -409,19 +407,19 @@ fn Builder.count_given(mut b: Builder, steps: u64, frames: u64, t: u32) {
 fn Builder.install(mut b: Builder, m: Machine, x: u64, def: u64, node: u64, name: u64, t: u32, frame: u32, top: u32, ctx: u32, alias: u32, ready: u32) {
     let outer = b.state(S_CTX)
     let env = b.setup(m, def, x, outer, t)
-    b.stand(frame, 6 + 6 + 3 + 7)
+    b.stand(frame, 5 + 6 + 3 + 7)
     b.count_given(2, 3, t)
     let at_ = 3 + b.regs
     let inst = b.with_k(L_ADD_WRAP, frame, 8 * at_)
-    let link = b.with_k(L_ADD_WRAP, inst, 8 * 6)
+    let link = b.with_k(L_ADD_WRAP, inst, 8 * 5)
     let owner = b.with_k(L_ADD_WRAP, link, 8 * 6)
     let prompt = b.with_k(L_ADD_WRAP, owner, 8 * 3)
     let below = b.state(S_PROMPT)
-    b.words(frame, at_, [(NO_V, O_INST | (IN_WORDS << 8) | (def << 40)), (env, 0), (outer, 0), (NO_V, raw(1)), (NO_V, UNIT), (NO_V, 0)])
-    b.words(frame, at_ + 6, [(NO_V, O_CTX | (5 << 8)), (inst, 0), (NO_V, 0), (outer, 0), (NO_V, 0), (NO_V, 0)])
-    b.words(frame, at_ + 12, [(NO_V, F_OWNER | (2 << 8) | (node << 40)), (frame, 0), (inst, 0)])
+    b.words(frame, at_, [(NO_V, O_INST | (IN_WORDS << 8) | (def << 40)), (env, 0), (outer, 0), (NO_V, raw(1)), (NO_V, 0)])
+    b.words(frame, at_ + 5, [(NO_V, O_CTX | (5 << 8)), (inst, 0), (NO_V, 0), (outer, 0), (NO_V, 0), (NO_V, 0)])
+    b.words(frame, at_ + 11, [(NO_V, F_OWNER | (2 << 8) | (node << 40)), (frame, 0), (inst, 0)])
     // The depth below it is for `stand_given`.
-    b.words(frame, at_ + 15, [(NO_V, F_PROMPT | (6 << 8) | (node << 40)), (owner, 0), (inst, 0), (outer, 0), (NO_V, raw(1)), (below, 0), (NO_V, 0)])
+    b.words(frame, at_ + 14, [(NO_V, F_PROMPT | (6 << 8) | (node << 40)), (owner, 0), (inst, 0), (outer, 0), (NO_V, raw(1)), (below, 0), (NO_V, 0)])
     if name != NO_SYM && m.defs[def].canonical { b.fill_reserved(inst, outer, name) }
     b.put(Low { op: L_SET_STATE, x: link, k: S_CTX })
     b.put(Low { op: L_SET_STATE, x: prompt, k: S_PROMPT })

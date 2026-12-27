@@ -1,0 +1,11 @@
+effect Door = | Open -> Unit
+type State = | A(f: fn() -> Int)
+fn door<T>(state: State, request: Effect<Door, T>) -> (State, T) {
+    match request {
+        Door.Open => {
+            mut m = 1
+            let r = m > 0 ? { A(fn { m }) } ?? { A(fn { 2 }) }
+            (m > 1 ? { r } ?? { A(fn { 3 }) }, ())
+        }
+    }
+}

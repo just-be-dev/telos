@@ -20,10 +20,13 @@ impl Held for PlaceText {
     Get => cat(\"h\", n(first))
 }
 impl Quoted(f) for PlaceText { Get => cat(\"q\", f()) }
-machine Door for A {
-    state = Int
-    initial PlaceInt.Get
-    x, Ask => (x + PlaceInt.Get, cat(\"d\", n(x)))
+impl Door for A {
+    mut x = PlaceInt.Get
+    Ask => {
+        let was = x
+        x += PlaceInt.Get
+        cat(\"d\", n(was))
+    }
 }
 "
 

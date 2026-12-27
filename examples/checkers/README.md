@@ -92,8 +92,9 @@ Black lands on c3, the white man on d4 disappears, and White quits.
 - **Commands.** `parse` matches characters as they arrive. For instance,
   `h` alone means help, but `h6` starts a move. `x` requires a two-square
   diagonal. The rules decide whether there is a piece to capture.
-- **Turns.** `play` installs `game(Black, new_board())` once. The machine
-  stores the turn and board together as a `Position`. `Game.Turn` tells the
+- **Turns.** `play` installs `checkers(Black, new_board())` once. It's a
+  `Machine` of [`std/machine`](../../lib/std/README.md#stdmachine) that stores the
+  turn and board together as a `Position`, and `turn` answers each request. `Game.Turn` tells the
   UI who is choosing a move, which piece must keep jumping, or how the game
   ended. `Game.Snapshot` gives the UI an immutable board to draw.
 - **Rules.** Move searches and typed moves share `check_path`. A search for

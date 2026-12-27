@@ -488,9 +488,6 @@ function $fixed(type, op, x, y, site) {
 
 // --- equality ------------------------------------------------------------------------------------
 
-/** An inline machine is named `machine Effect`: its name as a program writes it, and with `machine` once. */
-const written = (name) => (name.startsWith("machine ") ? name.slice(8) : name);
-const theMachine = (name) => `machine ${written(name)}`;
 /** One without a name is `impl Clock`, by its effect: the checker calls it `impl Clock#26`. */
 const theImpl = (name) => (name.startsWith("impl ") ? name.replace(/#.*$/, "") : `impl ${name}`);
 
@@ -658,9 +655,9 @@ function showPart(v, put) {
   if (v instanceof Ctor) return `<constructor ${sourceName(v.tag)}>`;
   if (v instanceof Builtin) return `<fn ${v.name}>`;
   if (v instanceof Effect) return `<effect ${v.name}>`;
-  if (v instanceof Def) return `<${theImpl(written(v.name))}>`;
-  if (v instanceof Config) return `<${theImpl(written(v.def.name))}>`;
-  if (v instanceof Installation) return `<installation ${written(v.def.name)}>`;
+  if (v instanceof Def) return `<${theImpl(v.name)}>`;
+  if (v instanceof Config) return `<${theImpl(v.def.name)}>`;
+  if (v instanceof Installation) return `<installation ${v.def.name}>`;
   if (v instanceof Cell) return "<recursive evidence>";
   if (v instanceof Resume) return "<resume>";
   if (v instanceof OpRef) return `<op constructor ${v.effect.name}.${v.effect.ops[v.op].name}>`;
@@ -1556,9 +1553,6 @@ function leave() {
       return failWith(v);
     }
     //#if kind CLAUSE
-    // What a machine's clause returns is its transition.
-    if (f.kind === CLAUSE && t === TR_RETURN && M.t_to === null && f.inst.def.machine)
-      return giveChecked(M.t_val, false);
     //#end
     //#if kind BOUNDARY
     if (f.kind === BOUNDARY && t === TR_EXIT && f.id === M.t_id) {
@@ -2198,7 +2192,7 @@ const $waitEffect = (name, ops, includes, hostOnly) =>
   new Effect(name, ops, includes, hostOnly, true);
 const opNamed = (effect, name) => effect.ops.findIndex((o) => o.name === name);
 
-/** An `impl` or a `machine`: `clauses` holds the code for each operation. */
+/** An `impl`: `clauses` holds the code for each operation. */
 class Def {
   constructor(d) {
     this.name = d.name;
@@ -2207,9 +2201,6 @@ class Def {
     this.setup = d.setup;
     this.clauses = d.clauses;
     this.done = d.done ?? null;
-    this.machine = d.machine ?? false;
-    /** A machine's states, as the family of their constructors, unless its state is a type. */
-    this.states = d.states ?? null;
     this.canonical = d.canonical ?? false;
     /** The operations whose clauses all leave their continuation alone. */
     this.direct = d.direct;
@@ -2226,13 +2217,12 @@ class Config {
   }
 }
 class Installation {
-  constructor(def, env, outer, state) {
+  constructor(def, env, outer) {
     this.def = def;
     this.env = env;
     /** The context outside it, where its clauses run. */
     this.outer = outer;
     this.active = true;
-    this.state = state;
     /** Of an actor's forwarding capability: the mailbox of its calls. */
     this.calls = null;
   }
@@ -2329,12 +2319,10 @@ function $given(d, v0, body, env, alias, only, site) {
   const { ctx, prompt, frames } = M;
   let opened = { kind: SETUP, site, body, env, alias, def };
   try {
-    const ready =
-      v0 instanceof Config ? def.setup(d + 3, null, ...v0.args) : def.setup(d + 3, null);
-    if (ready === $S) return later(opened);
+    const own = v0 instanceof Config ? def.setup(d + 3, null, ...v0.args) : def.setup(d + 3, null);
+    if (own === $S) return later(opened);
     opened = null;
-    checkStates(def, ready, site);
-    const inst = new Installation(def, ready.env, ctx, ready.state);
+    const inst = new Installation(def, own, ctx);
     const p = { kind: PROMPT, inst, ctx, capture: true, below: prompt, depth: 0, span: 0 };
     opened = new Installed(inst, link(inst, null, ctx), p);
     M.ctx = opened.ctx;
@@ -2347,7 +2335,7 @@ function $given(d, v0, body, env, alias, only, site) {
     inst.active = false;
     if (def.done === null) return r;
     opened = { kind: COMPLETION, capture: true };
-    r = def.done(d + 3, ready.env, r);
+    r = def.done(d + 3, own, r);
     return r === $S ? later(opened) : r;
   } catch (e) {
     M.ctx = ctx;
@@ -2535,16 +2523,13 @@ function runSetup(config) {
   const def = configDef(config);
   settle(def.setup(0, null, ...(config instanceof Config ? config.args : [])), false, false);
 }
-/** What a setup ends with: the values its clauses use, and a machine's initial state. */
-const $ready = (env, state) => ({ env, state });
 
-/** The setup above the `SETUP` frame `f` has finished with `ready`. */
-function installed(f, ready) {
+/** The setup above the `SETUP` frame `f` has finished with `env`, the values that its clauses use. */
+function installed(f, env) {
   pop();
   const { def } = f;
-  checkStates(def, ready, f.site);
   const outer = M.ctx;
-  const inst = new Installation(def, ready.env, outer, ready.state);
+  const inst = new Installation(def, env, outer);
   M.ctx = link(inst, null, outer);
   push({ kind: OWNER, inst });
   const p = {
@@ -2564,15 +2549,6 @@ function installed(f, ready) {
   fillSlots(inst, f.alias);
   enterBody(f.body, f.env, inst);
 }
-function checkStates(def, ready, site) {
-  if (!def.machine || isState(def, ready.state)) return;
-  throw trap(
-    "type-mismatch",
-    `${theMachine(def.name)}: initial must be one of its states, got ${show(ready.state)}`,
-    site,
-  );
-}
-const isState = (def, v) => def.states === null || (v instanceof $V && v.k.family === def.states);
 
 /** A canonical installation bound to `alias` fills the recursive slots reserved for it. */
 function fillSlots(inst, alias) {
@@ -2641,11 +2617,6 @@ function ask(d, effect, op, target, args, site, capture) {
     let r;
     try {
       r = def.clauses[op](d + 3, inst, ...args, { inst, op, site });
-      if (def.machine && r !== $S) {
-        const t = transition(inst, op, r);
-        inst.state = t[0];
-        r = t[1];
-      }
     } catch (e) {
       M.ctx = ctx;
       M.prompt = prompt;
@@ -2667,7 +2638,6 @@ function ask(d, effect, op, target, args, site, capture) {
 function describe(effect, op, args) {
   return `<op ${effect.name}.${effect.ops[op].name}(${args.map(show).join(", ")})>`;
 }
-const describeDef = (def) => (def.machine ? theMachine(def.name) : theImpl(def.name));
 
 /** Route a request: to its explicit `target`, else the nearest installation of its effect (or private `slot`), else the host. */
 function dispatch(effect, op, target, args, site, capture, slot) {
@@ -2720,7 +2690,7 @@ function dispatch(effect, op, target, args, site, capture, slot) {
   if (p === null && !def.canonical && (M.sched === null || inOwnClause(inst))) {
     throw trap(
       "self-request",
-      `Defect: ${describeDef(def)} received ${describe(effect, op, args)} from inside its own clause`,
+      `Defect: ${theImpl(def.name)} received ${describe(effect, op, args)} from inside its own clause`,
       site,
     );
   }
@@ -2763,7 +2733,7 @@ function $resumption(f) {
   if (f.k.bottom === null) {
     throw trap(
       "unsupported",
-      `${describeDef(f.inst.def)} resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)`,
+      `${theImpl(f.inst.def.name)} resumes explicitly; a forked task cannot use it, since its continuation would cross tasks (provisional)`,
       f.site,
     );
   }
@@ -2784,12 +2754,6 @@ function $discard(f) {
 function $noClause(f, args) {
   const { inst, op, site } = f;
   const { def } = inst;
-  if (def.machine)
-    return trap(
-      "no-clause",
-      `${theMachine(def.name)} has no transition for ${describe(def.effect, op, args)} in state ${show(inst.state)}`,
-      site,
-    );
   return trap(
     "no-clause",
     `No clause of ${theImpl(def.name)} matched ${describe(def.effect, op, args)}`,
@@ -2800,34 +2764,12 @@ function $noClause(f, args) {
 const $missing = (d, _, ...args) => {
   const f = args.pop();
   const { def } = f.inst;
-  if (def.machine) throw $noClause(f, args);
   throw trap(
     "no-clause",
     `${theImpl(def.name)} has no clause for ${def.effect.name}.${def.effect.ops[f.op].name}`,
     f.site,
   );
 };
-
-/** Split what a transition gave into the next state and the operation's answer. */
-function transition(inst, op, v) {
-  const { def } = inst;
-  const o = def.effect.ops[op];
-  if (o.unit) {
-    if (!isState(def, v))
-      throw trap(
-        "type-mismatch",
-        `${def.name}: the ${o.name} clause must return the next state, got ${show(v)}`,
-        -1,
-      );
-    return [v, $wrap(o.wrap, $U)];
-  }
-  if (v instanceof $T2 && isState(def, v._0)) return [v._0, v._1];
-  throw trap(
-    "type-mismatch",
-    `${def.name}: the ${o.name} clause must return (next state, reply), got ${show(v)}`,
-    -1,
-  );
-}
 
 const W_OK = 1;
 const W_SOME = 2;
@@ -2846,16 +2788,6 @@ function $wrap(wrap, v) {
       return $U;
   }
   return v;
-}
-/** The `(next state, reply)` of a transition, its reply wrapped. */
-function $reply(wrap, v, site) {
-  if (!(v instanceof $T2))
-    throw trap(
-      "type-mismatch",
-      `A transition must return (next state, reply), got ${show(v)}`,
-      site,
-    );
-  return new $T2(v._0, $wrap(wrap, v._1));
 }
 /**
  * `v*` under the row projection `wrap`: the payload in `M.val`, and `$S`, unless `v` returns from the function,
@@ -3090,16 +3022,9 @@ function resumeHandler(f) {
       const span = M.trace === null ? 0 : clauseSpan(f);
       pop();
       if (!f.explicit) {
-        let answer = v;
-        if (f.inst.def.machine) {
-          const t = transition(f.inst, f.op, v);
-          // Commit before the answer is given.
-          f.inst.state = t[0];
-          answer = t[1];
-        }
         const c = reinstate(f.k);
-        if (M.trace !== null) traceAnswer(span, answer);
-        return giveChecked(answer, c);
+        if (M.trace !== null) traceAnswer(span, v);
+        return giveChecked(v, c);
       }
       const left = takeKont(f.k);
       if (M.trace !== null) {
@@ -3161,16 +3086,14 @@ function unwindHandler(f) {
       if (f.explicit) M.ctx = f.ctx;
       return false;
     }
-    // A failed transition leaves the state as it was.
     const { def } = f.inst;
     const o = def.effect.ops[f.op];
     if (!o.fallible) {
       if (M.trace !== null) traceDropped(f.k);
       dropKont(f.k);
-      const prefix = def.machine ? `${def.name}: the` : "The";
       throw trap(
         "undeclared-error",
-        `${prefix} ${o.name} clause failed with ${show(error)}, but ${o.name} declares no error`,
+        `The ${o.name} clause failed with ${show(error)}, but ${o.name} declares no error`,
         f.site,
       );
     }
@@ -4087,10 +4010,10 @@ function startActor(config, f, site) {
       `actor expects a configured implementation, got ${show(config)}`,
       site,
     );
-  if (!def.machine && (def.done !== null || def.explicit)) {
+  if (def.done !== null || def.explicit) {
     throw trap(
       "unsupported",
-      `actor runs implementations whose clauses return their answers; ${describeDef(def)} has an explicit continuation or completion clause (§9.4.2, provisional)`,
+      `actor runs implementations whose clauses return their answers; ${theImpl(def.name)} has an explicit continuation or completion clause (§9.4.2, provisional)`,
       site,
     );
   }
@@ -4124,7 +4047,7 @@ function wakeActor(w) {
     return perform(w.value, -1, true, null);
   }
   if (w.kind === W_RECEIVED) {
-    const proxy = new Installation(f.def, null, M.ctx, $U);
+    const proxy = new Installation(f.def, null, M.ctx);
     proxy.calls = f.service.calls;
     const body = f.f;
     push(Object.assign(f, { phase: PH_RUNNING, f: null, proxy }));
@@ -4240,7 +4163,7 @@ function traceOp(effect, op, args, def, actor) {
   const t = M.trace;
   const span = ++t.numbered;
   if (t.skip.has(effect.name)) return 0;
-  const by = def === null ? "host" : actor ? `actor ${written(def.name)}` : describeDef(def);
+  const by = def === null ? "host" : actor ? `actor ${def.name}` : theImpl(def.name);
   t.events.push({
     start: span,
     parent: t.span,
@@ -4259,7 +4182,7 @@ function traceFork(task, def) {
     start: span,
     parent: t.span,
     task: task.path,
-    ...(def === null ? {} : { actor: written(def.name) }),
+    ...(def === null ? {} : { actor: def.name }),
   });
   task.fiber.span = span;
   task.span = span;

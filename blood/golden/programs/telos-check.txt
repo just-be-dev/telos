@@ -17,10 +17,8 @@ fn g() { let _ = f()
 error A
 effect Q =
     | Get -> Result<Int?, A>
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, Ok(Some(n)))
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, Ok(Some(n))) }
 }
 
 === check-0999f699
@@ -80,20 +78,16 @@ fn main() -> Bool { even(4) }
 error A
 effect Q =
     | Get -> Int??
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, Some(n))
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, Some(n)) }
 }
 
 === check-14779e7d
 error A
 effect Q =
     | Get -> Result<Int, A>?
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, Ok(n))
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, Ok(n)) }
 }
 
 === check-19cd1011
@@ -106,11 +100,11 @@ type Done = Unit
 effect Q =
     | Step -> Unit
     | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => s
-    s, Read => ((1, 2, 3), 0)
+fn step<A>(s: (Int, Int), request: Effect<Q, A>) -> ((Int, Int), A) {
+    match request {
+        Q.Step => (s, ())
+        Q.Read => ((1, 2, 3), 0)
+    }
 }
 
 === check-1e92f630
@@ -120,11 +114,11 @@ type Done = Unit
 effect Q =
     | Step -> Unit
     | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (s, ())
-    s, Read => (s, 0)
+fn step<A>(s: (Int, Int), request: Effect<Q, A>) -> ((Int, Int), A) {
+    match request {
+        Q.Step => (s, ())
+        Q.Read => (s, 0)
+    }
 }
 
 === check-20813d2a
@@ -138,24 +132,8 @@ fn b(x: Int) -> String { c(x) }
 error A
 effect Q =
     | Get -> Result<Int, A>
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, Ok(n))
-}
-
-=== check-252c4d94
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit?
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (1, 2)
-    s, Read => (s, 0)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, Ok(n)) }
 }
 
 === check-25af881b
@@ -165,40 +143,26 @@ type Done = Unit
 effect Q =
     | Step -> Unit
     | Read -> Int
-machine M for Q {
-    state = Int
-    initial 0
-    s, Step => s
-    s, Read => s
+fn step<A>(s: Int, request: Effect<Q, A>) -> (Int, A) {
+    match request {
+        Q.Step => s
+        Q.Read => s
+    }
 }
 
 === check-2725d213
+import std/machine {Machine}
 error A
 effect Ask =
     | Get -> Int
-machine M for Ask {
-    state = Int
-    initial A
-    _, Get => (0, 1)
+fn step<T>(n: Int, request: Effect<Ask, T>) -> (Int, T) {
+    match request { Ask.Get => (0, 1) }
 }
-fn main() { Ask.Get given M() }
+fn first() -> Result<Int, A> { A }
+fn main() { Ask.Get given Machine<Ask>(first()!, step) }
 
 === check-290c7376
 fn f() { Err(1) }
-
-=== check-299cf0a0
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = ((Int, Int), Int)
-    initial ((0, 0), 0)
-    s, Step => ((1, 2), 3)
-    s, Read => (s, 0)
-}
 
 === check-30562494
 fn f(b: Bool) -> Int? { b ? 1 }
@@ -216,10 +180,8 @@ fn b<A>(x: A) -> A { c(x) }
 error A
 effect Q =
     | Get -> Result<Int?, A>
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, None)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, None) }
 }
 
 === check-4a236046
@@ -227,20 +189,6 @@ fn c<A>(y: A) -> A { mut n = 0
  for b in [1, 2] { n = n + b }
  y }
 fn b<A>(x: A) -> A { c(x) }
-
-=== check-5302426d
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (1, true)
-    s, Read => (s, 0)
-}
 
 === check-55ff6df2
 fn c<A>(y: A) -> A { let { b, v } = { b: 0, v: y }
@@ -251,10 +199,8 @@ fn b<A>(x: A) -> A { c(x) }
 error A
 effect Q =
     | Get -> Int
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, n)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, n) }
 }
 
 === check-5fe0a676
@@ -279,14 +225,13 @@ fn g(y: A) -> Int { f(y) }
 error A
 effect Q =
     | Get -> Result<Int?, A>
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, n)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, n) }
 }
 
 === check-641dd9ff
 
+import std/machine {Machine}
 type Pair<A> = (A, A)
 effect Swap =
     | Flip -> Unit
@@ -297,52 +242,22 @@ fn swap<A, B>(p: (A, B)) -> (B, A) {
     }
 }
 fn same<T>(x: T) -> T { x }
-machine Swapper for Swap {
-    state = Pair<Int>
-    initial (1, 2)
-    s, Flip => swap(s)
-    s, Peek => same((s, s))
+fn swapping<A>(s: Pair<Int>, request: Effect<Swap, A>) -> (Pair<Int>, A) {
+    match request {
+        Swap.Flip => (swap(s), ())
+        Swap.Peek => same((s, s))
+    }
 }
 fn main() -> Pair<Int> { { Swap.Flip
-    Swap.Peek } given Swapper() }
+    Swap.Peek } given Machine<Swap>((1, 2), swapping) }
 
 
 === check-65e2ef89
 error A
 effect Q =
     | Get -> Int?
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, Some(n))
-}
-
-=== check-67648573
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = Int
-    initial 0
-    s, Step => 1
-    s, Read => (s, s)
-}
-
-=== check-6cda66ce
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (1, 2, 3)
-    s, Read => (s, 0)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, Some(n)) }
 }
 
 === check-6dc48f7f
@@ -379,38 +294,20 @@ fn f() { Ask.Get given X() }
 fn g(n: Int) { match n { _ => 0
  1 => 1 } }
 
-=== check-8045683c
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Done
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (1, 2)
-    s, Read => (s, 0)
-}
-
 === check-835b6412
 error A
 effect Q =
     | Get -> Result<Int, A>
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, n)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, n) }
 }
 
 === check-844a56a6
 error A
 effect Q =
     | Get -> Int?
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, n)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, n) }
 }
 
 === check-893265f6
@@ -451,25 +348,11 @@ type Done = Unit
 effect Q =
     | Step -> Unit
     | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => s
-    s, Read => s
-}
-
-=== check-9872b344
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => s
-    s, Read => (s, 0)
+fn step<A>(s: (Int, Int), request: Effect<Q, A>) -> ((Int, Int), A) {
+    match request {
+        Q.Step => s
+        Q.Read => s
+    }
 }
 
 === check-9dab04eb
@@ -506,39 +389,10 @@ fn f(x: A) { x.Get }
 === check-a8be3bdd
 fn f(n: Int) -> Option<Int> { n == 0 ? { None } ?? { n } }
 
-=== check-b0b9f924
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = (Int, Bool, Int)
-    initial (0, false, 0)
-    s, Step => (1, true, 2)
-    s, Read => (s, 0)
-}
-
 === check-b1967119
 effect A =
     | Get -> Int
 fn f(x) { x.Nope }
-
-=== check-b3f8cb9e
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => { let next = (1, 2)
- next }
-    s, Read => (s, 0)
-}
 
 === check-b7319204
 error Full
@@ -547,11 +401,11 @@ type Done = Unit
 effect Q =
     | Step -> Unit
     | Read -> Int
-machine M for Q {
-    state = Pair<Int>
-    initial (0, 0)
-    s, Step => (1, 2)
-    s, Read => (s, 0)
+fn step<A>(s: Pair<Int>, request: Effect<Q, A>) -> (Pair<Int>, A) {
+    match request {
+        Q.Step => ((1, 2), ())
+        Q.Read => (s, 0)
+    }
 }
 
 === check-bbd7d0a8
@@ -566,20 +420,6 @@ fn f() { f == f }
 === check-bcaefbb9
 fn g(p) { match p { (a, a) => a } }
 
-=== check-bf2b257e
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (1, 2)
-    s, Read => (s, 0)
-}
-
 === check-bf470a61
 fn c<A>(y: A) -> A { let f = fn(b: A) -> A { b }
  f(y) }
@@ -592,11 +432,11 @@ type Done = Unit
 effect Q =
     | Step -> Unit
     | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => s
-    s, Read => (s, true)
+fn step<A>(s: (Int, Int), request: Effect<Q, A>) -> ((Int, Int), A) {
+    match request {
+        Q.Step => (s, ())
+        Q.Read => (s, true)
+    }
 }
 
 === check-c62bbed2
@@ -626,40 +466,17 @@ type Done = Unit
 effect Q =
     | Step -> Result<Unit, Full>
     | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (s, ())
-    s, Read => (s, 0)
-}
-
-=== check-c75ec5f7
-effect Q =
-    | Read -> (Int, Int)
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Read => (s, s)
+fn step<A>(s: (Int, Int), request: Effect<Q, A>) -> ((Int, Int), A) {
+    match request {
+        Q.Step => (s, ())
+        Q.Read => (s, 0)
+    }
 }
 
 === check-c99c2ec5
 fn f() -> Int {
     let n = 3
     n[0]
-}
-
-=== check-cf6cc362
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Result<Unit?, Full>
-    | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => (1, 2)
-    s, Read => (s, 0)
 }
 
 === check-d3b344db
@@ -677,20 +494,6 @@ fn main() -> Bool { even(4) }
 === check-d8364d77
 error A
 fn f(n: Int) { n == 0 ? { A } ?? { n } }
-
-=== check-de11bc71
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit?
-    | Read -> Int
-machine M for Q {
-    state = Int
-    initial 0
-    s, Step => 1
-    s, Read => (s, s)
-}
 
 === check-de6f539f
 fn f() { 1 ? { 1 } ?? { 2 } }
@@ -746,23 +549,8 @@ fn main() { Ask.Get given X() }
 error A
 effect Q =
     | Get -> Result<Int?, A>
-machine M for Q {
-    state = Int
-    initial 0
-    n, Get => (n, Some(n))
-}
-
-=== check-eb27e25f
-effect T =
-    | Tick -> Unit
-    | Read -> Int
-machine M for T {
-    state =
-        | A
-        | B
-    initial A
-    A | s, Tick => A
-    s, Read => (s, 0)
+fn step<T>(n: Int, request: Effect<Q, T>) -> (Int, T) {
+    match request { Q.Get => (n, Some(n)) }
 }
 
 === check-ed97f8b6
@@ -784,77 +572,52 @@ fn h(r) { match r {
  Err(B) => 1 } }
 
 === check-ef656337
+import std/machine {or_stay}
 error Full
 type Pair<A> = (A, A)
 type Done = Unit
 effect Q =
     | Step -> Result<Unit, Full>
     | Read -> Int
-machine M for Q {
-    state = (Int, Int)
-    initial (0, 0)
-    s, Step => true ? { Full } ?? { (1, 2) }
-    s, Read => (s, 0)
-}
-
-=== check-f2609c02
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit
-    | Read -> Int
-machine M for Q {
-    state = Int
-    initial 0
-    s, Step => (1, 2)
-    s, Read => (s, 0)
+fn step<A>(s: (Int, Int), request: Effect<Q, A>) -> ((Int, Int), A) {
+    match request {
+        Q.Step => or_stay(s) { true ? { Full } ?? { ((1, 2), ()) } }
+        Q.Read => (s, 0)
+    }
 }
 
 === check-f44d885f
 
+import std/machine {Machine}
 effect C =
     | Inc -> Unit
     | Read -> Int
-machine Counter for C {
-    state = Int
-    initial 0
-    n, Inc => n + 1
-    n, Read => (n, n)
+fn count<A>(n: Int, request: Effect<C, A>) -> (Int, A) {
+    match request {
+        C.Inc => (n + 1, ())
+        C.Read => (n, n)
+    }
 }
-machine Toggle {
-    effect =
-        | Flip
-        | Peek -> Bool
-    state =
-        | Off
-        | On
-    initial Off
-    Off, Flip => On
-    On, Flip => Off
-    Off, Peek => (Off, false)
-    On, Peek => (On, true)
+effect Toggle =
+    | Flip
+    | Peek -> Bool
+type Switch =
+    | Off
+    | On
+fn flip<A>(state: Switch, request: Effect<Toggle, A>) -> (Switch, A) {
+    match (state, request) {
+        (Off, Toggle.Flip) => (On, ())
+        (On, Toggle.Flip) => (Off, ())
+        (Off, Toggle.Peek) => (Off, false)
+        (On, Toggle.Peek) => (On, true)
+    }
 }
 fn f() { C.Inc
     C.Read }
 fn h() { Toggle.Flip
     Toggle.Peek }
-fn g() { (f() given Counter(), h() given Toggle()) }
+fn g() { (f() given Machine<C>(0, count), h() given Machine<Toggle>(Off, flip)) }
 
-
-=== check-f5518df8
-error Full
-type Pair<A> = (A, A)
-type Done = Unit
-effect Q =
-    | Step -> Unit?
-    | Read -> Int
-machine M for Q {
-    state = Pair<Int>
-    initial (0, 0)
-    s, Step => (s, ())
-    s, Read => (s, 0)
-}
 
 === check-fbfba97a
 
@@ -869,19 +632,6 @@ fn c<A>(y: A) -> A { let n = b.Get given Const() as b
  y }
 fn b<A>(x: A) -> A { c(x) }
 
-
-=== check-fec151ae
-effect T =
-    | Tick -> Unit
-    | Read -> Int
-machine M for T {
-    state =
-        | A
-        | B
-    initial A
-    Gone, Tick => A
-    s, Read => (s, 0)
-}
 
 === ownership-0ecf666b
 effect Counter =
@@ -1649,18 +1399,17 @@ impl Quiet for Log {
 
 effect Door =
     | Open
-machine DoorMachine for Door requires {} {
-    state =
-        | Closed
-        | Opened
-
-    initial Closed
-
-    Closed, Open => {
-        Log.Say("open")
-        Opened
+type State =
+    | Closed
+    | Opened
+fn door<A>(state: State, request: Effect<Door, A>) -> (State, A) requires {} {
+    match (state, request) {
+        (Closed, Door.Open) => {
+            Log.Say("open")
+            (Opened, ())
+        }
+        (Opened, Door.Open) => (Opened, ())
     }
-    Opened, Open => Opened
 }
 
 

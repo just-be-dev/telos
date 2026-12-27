@@ -6,14 +6,13 @@
 /// their two ends. Every path that drops frames ends the installations in them (`drop_top`, `drop_kont`).
 namespace rt
 
-// O_INST: aux the definition; [env, context outside, active, state, forward]
+// O_INST: aux the definition; [env, context outside, active, forward]
 const IN_ENV: u64 = 0
 const IN_OUTER: u64 = 1
 const IN_ACTIVE: u64 = 2
-const IN_STATE: u64 = 3
 /// An actor's forwarding capability (§9.4): its call mailbox + 1, else 0.
-const IN_FORWARD: u64 = 4
-const IN_WORDS: u64 = 5
+const IN_FORWARD: u64 = 3
+const IN_WORDS: u64 = 4
 // O_CTX: [installation or 0, only (symbol + 1) or 0, parent, recursive name or 0, its cell; else the host's effect or 0]
 const L_INST: u64 = 0
 const L_ONLY: u64 = 1
@@ -34,7 +33,6 @@ const R_DISCARDED: u64 = 16
 
 const CK_IMPLICIT: u64 = 0
 const CK_EXPLICIT: u64 = 8
-const CK_TRANSITION: u64 = 16
 
 fn alloc_link(mut m: Machine, inst: u64, only: u64, parent: u64) -> u64 {
     let l = alloc(mut m, O_CTX, 5, 0)
@@ -214,23 +212,18 @@ fn run_setup(mut m: Machine, def: u64, config: u64) {
     if is_ptr(config) { for i in 0..size_of_obj(m, config) { m.heap[r + i] = at(m, config, i) } }
 }
 
-/// The setup on top of the stack has finished: `env` holds what the clauses use of it, and
-/// `state` a machine's initial state.
-fn installed(mut m: Machine, env: u64, state: u64, initial: u64) fails { Trap } {
+/// The setup on top of the stack has finished: `env` holds what the clauses use of it.
+fn installed(mut m: Machine, env: u64) fails { Trap } {
     pop(mut m)
     if m.k == 0 || kind_of(m, m.k) != F_SETUP { fail internal(mut m, "setup finished without its with") }
     let node = aux_of(m, m.k)
     let unit = field(m, m.k, 1) >> 3
     let def = field(m, m.k, 2) >> 3
     pop(mut m)
-    if m.defs[def].machine && !is_state(m, def, state) {
-        fail trap(mut m, "type-mismatch", "${core.the_machine(m.syms[m.defs[def].name])}: initial must be one of its states, got ${show_value(m, state)}", initial)
-    }
     let inst = alloc(mut m, O_INST, IN_WORDS, def)
     put(mut m, inst, IN_ENV, env)
     put(mut m, inst, IN_OUTER, m.ctx)
     put(mut m, inst, IN_ACTIVE, raw(1))
-    put(mut m, inst, IN_STATE, state)
     put(mut m, inst, IN_FORWARD, 0)
     let outer = m.ctx
     let creator = m.k
@@ -405,10 +398,7 @@ fn in_own_clause(m: Machine, inst: u64) -> bool {
     false
 }
 
-fn describe_def(m: Machine, def: u64) -> str {
-    let name: str = m.syms[m.defs[def].name].clone()
-    if m.defs[def].machine { core.the_machine(name) } else { core.the_impl(name) }
-}
+fn describe_def(m: Machine, def: u64) -> str { core.the_impl(m.syms[m.defs[def].name]) }
 
 /// Suspend the top of the stack for a request to `inst`, whose prompt is `prompt`; 0: in place.
 @inline(always) fn open_clause(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: bool) {
@@ -423,14 +413,13 @@ fn describe_def(m: Machine, def: u64) -> str {
     let k = capture_kont(mut m, prompt, capture)
     // A clause runs in the context outside its installation (spec §6.1).
     m.ctx = at(m, inst, IN_OUTER)
-    let f = push(mut m, F_CLAUSE, site, if m.trace.on { CLAUSE_AROUND } else { 7 })
+    let f = push(mut m, F_CLAUSE, site, if m.trace.on { CLAUSE_AROUND } else { 6 })
     m.heap[f] = inst
     m.heap[f + 1] = raw(op)
-    m.heap[f + 2] = if m.defs[def].machine { CK_TRANSITION } else { CK_IMPLICIT }
+    m.heap[f + 2] = CK_IMPLICIT
     m.heap[f + 3] = k
     m.heap[f + 4] = ctx
     m.heap[f + 5] = outer_capture
-    m.heap[f + 6] = 0
     if m.trace.on { trace_clause(mut m, f, def, op, prompt) }
 }
 
@@ -441,7 +430,6 @@ fn handle(mut m: Machine, inst: u64, prompt: u64, op: u64, site: u64, capture: b
     let n = m.args.len()
     for i in 0..n { m.heap[r + i] = m.args[i] }
     m.heap[r + n] = at(m, inst, IN_ENV)
-    m.heap[r + n + 1] = at(m, inst, IN_STATE)
 }
 
 /// The matched clause on top of the stack takes its continuation itself: a resumption into
@@ -478,36 +466,9 @@ fn no_clause(mut m: Machine, op: u64) -> Trap {
     let saw = m.defs[def].clauses.any({ c => c.op == op })
     take_args(mut m, frame_base(m), m.effects[effect].ops[op].arity)
     let name: str = m.syms[m.defs[def].name].clone()
-    if m.defs[def].machine {
-        return trap(mut m, "no-clause", "${core.the_machine(name)} has no transition for ${describe_request(m, effect, op)} in state ${show_value(m, at(m, inst, IN_STATE))}", site)
-    }
     if !saw { return trap(mut m, "no-clause", "${core.the_impl(name)} has no clause for ${m.syms[m.effects[effect].name]}.${m.syms[m.effects[effect].ops[op].name]}", site) }
     trap(mut m, "no-clause", "No clause of ${core.the_impl(name)} matched ${describe_request(m, effect, op)}", site)
 }
-
-/// Split a transition clause's value into the next state and the operation's answer. The rule
-/// keys on the declared success payload, never on the shape of the value.
-fn transition(mut m: Machine, inst: u64, op: u64, clause: u64, v: u64) -> (u64, u64) fails { Trap } {
-    let def = aux_of(m, inst)
-    let effect = m.defs[def].effect
-    let span = m.defs[def].clauses[clause].at
-    let name: str = m.syms[m.effects[effect].ops[op].name].clone()
-    if m.effects[effect].ops[op].unit_payload {
-        if !is_state(m, def, v) {
-            let who: str = m.syms[m.defs[def].name].clone()
-            if is_obj(m, v, O_TUPLE) {
-                fail trap_at(mut m, "type-mismatch", "$who: the $name clause must return the next state, not a pair; $name has no reply", span)
-            }
-            fail trap_at(mut m, "type-mismatch", "$who: the $name clause must return the next state, got ${show_value(m, v)}", span)
-        }
-        let answer = wrap_value(mut m, m.effects[effect].ops[op].unit_wrap, UNIT)
-        return (v, answer)
-    }
-    if is_obj(m, v, O_TUPLE) && size_of_obj(m, v) == 2 && is_state(m, def, at(m, v, 0)) { return (at(m, v, 0), at(m, v, 1)) }
-    fail trap_at(mut m, "type-mismatch", "${m.syms[m.defs[def].name]}: the $name clause must return (next state, reply), got ${show_value(m, v)}", span)
-}
-
-fn is_state(m: Machine, def: u64, v: u64) -> bool { !m.defs[def].has_states || family_of(m, v) == m.defs[def].family }
 
 // --- continuations ----------------------------------------------------------------------------------------
 
@@ -721,7 +682,6 @@ fn resume_handler(mut m: Machine, kind: u64) fails { Trap } {
             let k = m.heap[i + 3]
             let ctx = m.heap[i + 4]
             let capture = m.heap[i + 5]
-            let clause = m.heap[i + 6] >> 3
             let span = if m.trace.on { clause_span(m, m.k) } else { 0 }
             let around = if m.trace.on { field(m, m.k, CLAUSE_AROUND) >> 3 } else { 0 }
             pop(mut m)
@@ -729,14 +689,6 @@ fn resume_handler(mut m: Machine, kind: u64) fails { Trap } {
                 let c = reinstate(mut m, k)
                 trace_answer(mut m, span, v)
                 return give_checked(mut m, v, c)
-            }
-            if ck == CK_TRANSITION {
-                let t = transition(mut m, inst, op, clause, v)?
-                // Commit before the answer is delivered.
-                put(mut m, inst, IN_STATE, t.0)
-                let c = reinstate(mut m, k)
-                trace_answer(mut m, span, t.1)
-                return give_checked(mut m, t.1, c)
             }
             let left = take_kont(mut m, k)
             trace_end(mut m, span, TO_ABANDONED, "", [])
@@ -829,14 +781,12 @@ fn unwind_handler(mut m: Machine, kind: u64) -> bool fails { Trap } {
             if ck == CK_EXPLICIT { m.ctx = ctx }
             return false
         }
-        // A failed transition leaves the state cell as it was.
         let def = aux_of(m, inst)
         let effect = m.defs[def].effect
         if !m.effects[effect].ops[op].fallible {
             let name: str = m.syms[m.effects[effect].ops[op].name].clone()
-            let prefix: str = if m.defs[def].machine { "${m.syms[m.defs[def].name]}: the" } else { "The" }
             drop_kont(mut m, k)
-            fail trap(mut m, "undeclared-error", "$prefix $name clause failed with ${show_value(m, error)}, but $name declares no error", site)
+            fail trap(mut m, "undeclared-error", "The $name clause failed with ${show_value(m, error)}, but $name declares no error", site)
         }
         let capture = reinstate(mut m, k)
         let e = err_value(mut m, error)

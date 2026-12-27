@@ -41,17 +41,16 @@ pub struct Lowerer {
 }
 
 pub const T_VALUE: u64 = 0
-pub const T_REPLY: u64 = 1
-pub const T_ABSENCE: u64 = 2
+pub const T_ABSENCE: u64 = 1
 /// `Option<Target>`: not in return position.
-pub const T_NONE: u64 = 3
+pub const T_NONE: u64 = 2
 
 pub fn load_error(code: str, move message: str, span: core.Span) -> core.Diagnostic {
     core.Diagnostic.error(.Runtime, code.clone(), move message, .Some(span))
 }
 
 fn target_code(t: ir.Target) -> u64 {
-    match t { .Value => T_VALUE, .Reply => T_REPLY, .Absence => T_ABSENCE }
+    match t { .Value => T_VALUE, .Absence => T_ABSENCE }
 }
 
 /// Lower the checked program `p` into `m` and build its globals.
@@ -93,11 +92,6 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
                 m.globals[name] = imm(IMM_CTOR, c)
             }
             .Type(_) | .ErrorSet(_) | .Effect(_) => {}
-            .Machine(d) => {
-                let def = machine_def(mut m, mut lw, d)?
-                let name = sym(mut m, d.name.name)
-                m.globals[name] = imm(IMM_HANDLER, def)
-            }
             .Impl(d) => {
                 let def = impl_def(mut m, mut lw, d)?
                 let name = sym(mut m, d.name.name)
@@ -121,13 +115,12 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
 fn check_duplicates(p: ast.Program) fails { core.Diagnostic } {
     let names: Set<str> = Set.new()
     for decl in p.decls {
-        if decl is .Machine(d) && d.inline_effect is .Some(e) { declare_name(mut names, e.name.name, e.span)? }
         declare_name(mut names, decl.name().name, decl.span())?
     }
 }
 
 fn declare_name(mut names: Set<str>, name: str, span: core.Span) fails { core.Diagnostic } {
-    if !names.insert(name.clone()) { fail load_error("duplicate-declaration", "Duplicate declaration ${core.written_name(name)}", span) }
+    if !names.insert(name.clone()) { fail load_error("duplicate-declaration", "Duplicate declaration $name", span) }
 }
 
 fn prelude(mut m: Machine, mut lw: Lowerer) {
@@ -420,7 +413,7 @@ fn complete_tail(mut m: Machine, lw: Lowerer, inner: u64, span: core.Span, targe
     if target == T_VALUE && lw.rows.tails.contains(span) { return emit1(mut m, N_ROW, here, inner) }
     let wrap = completion_at(lw, span, target)
     if wrap == WRAP_NONE { return inner }
-    emit3(mut m, N_COMPLETE, here, inner, wrap, if target == T_REPLY { 1 } else { 0 })
+    emit2(mut m, N_COMPLETE, here, inner, wrap)
 }
 
 fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If, tail: u64) -> u64 {
@@ -429,7 +422,7 @@ fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If, tail: u64) -> u64 {
     match i.otherwise {
         .None => {
             // Without a fallback the selected value gains exactly one layer.
-            let some = emit3(mut m, N_COMPLETE, i.then.span, yes, WRAP_SOME, 0)
+            let some = emit2(mut m, N_COMPLETE, i.then.span, yes, WRAP_SOME)
             let absent = emit_const(mut m, NONE, i.span)
             emit3(mut m, N_IF, i.span, cond, some, absent)
         }
@@ -648,8 +641,8 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         }
         .Continue => emit(mut m, N_CONTINUE, span)
         .Return(value) => {
-            // The returned value is a tail of the function (§8.3.2), or the transition of a machine's clause (§6.5).
-            let v: u64 = if value is .Some(x) { completed(mut m, mut lw, x.view(), if completion_at(lw, x.view().span, T_REPLY) == WRAP_NONE { T_VALUE } else { T_REPLY }) } else if completion_at(lw, e.span, T_VALUE) != WRAP_NONE {
+            // The returned value is a tail of the function (§8.3.2).
+            let v: u64 = if value is .Some(x) { completed(mut m, mut lw, x.view(), T_VALUE) } else if completion_at(lw, e.span, T_VALUE) != WRAP_NONE {
                 let unit = emit_const(mut m, UNIT, span)
                 complete_tail(mut m, lw, unit, e.span, T_VALUE)
             } else { 0 }

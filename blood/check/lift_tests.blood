@@ -64,16 +64,6 @@ test "a later entry replaces an earlier one for the same errors" {
     assert verdict("${one}impl Two for Src<Result<Int, Late | Oops>> { Pull => 2 }\n").ends_with("verified")
 }
 
-test "the effect of a machine is one like any other" {
-    let lamp = "machine Lamp {\n    effect = Toggle(times: Int) -> Int | Read -> Int\n    state = Int\n    initial 5\n    n, Toggle(t) => (n + t, n)\n    n, Read => (n, n)\n}\n"
-    for use in ["fn name_of<F>(request: Effect<F>) -> String { match request { [op] => op } }\nfn main() { name_of(Effect<Lamp>.Toggle(2)) }\n"
-        "effect More = ..Lamp\nimpl Fixed for More { Toggle(n) => n\n Read => 4 }\n"
-        "impl Pass<F> for F requires F { [k](args) => Effect.perform(Effect<F>.[k](args)) }\nfn main() { { Lamp.Read given Pass<Lamp> } given Lamp }\n"
-        "effect Name<F> = name(r: Effect<F>) -> String\nimpl Name<{}> { name(r) => \"\" }\nimpl<k, P, A, R> Name<{ [k](P) -> A, ..R }> requires rest: Name<R> {\n    name(r) => match r {\n        [k](p) => k\n        ..other => rest.name(other)\n    }\n}\nfn main() -> String requires {} { Name.name(Effect<Lamp>.Toggle(2)) }\n"] {
-        assert verdict("$lamp$use").ends_with("verified")
-    }
-}
-
 test "no pattern takes a reversed view apart" {
     for f in ["fn f() { match reversed(1..4) { [k](p) => k } }", "fn f() { match reversed(1..4) { .ReversedView(p) => 1 } }", "fn name<X>(x: X) { match x { [k] => k } }\nfn f() { name(reversed(1..4)) }"] { assert verdict("$f\n").contains("error[opaque-type]: Reversed is opaque") }
     assert verdict("type Reversed = | A(Int)\nfn f(r: Reversed) { match r { [k](p) => k } }\n").ends_with("verified")

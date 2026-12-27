@@ -378,7 +378,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         .Bool(b) => .Number(k.constant(.Bool(b))?)
         .Unit => .Nothing
         .Var(n) => {
-            let .Some(i) = k.lookup(n) else { fail no("it uses `${core.written_name(n)}` as a value") }
+            let .Some(i) = k.lookup(n) else { fail no("it uses `${n}` as a value") }
             copied(k.env[i].1)
         }
         .Block(b) => block(p, mut k, b)?
@@ -438,9 +438,9 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             }
             let .Var(name) = callee.kind.clone() else { fail no("it calls a function that is a value") }
             if k.lookup(name).is_some() { fail no("it calls a function that is a value") }
-            let .Some(i) = function_at(p.program, name) else { fail no("it calls `${core.written_name(name)}`") }
-            let .Fn(f) = p.program.decls[i] else { fail no("it calls `${core.written_name(name)}`") }
-            if !f.type_params.is_empty() || !p.requirements_of(name).all({ e => k.operations.any({ o => o.effect == e }) }) || args.len() != f.params.len() { fail no("it calls `${core.written_name(name)}`") }
+            let .Some(i) = function_at(p.program, name) else { fail no("it calls `${name}`") }
+            let .Fn(f) = p.program.decls[i] else { fail no("it calls `${name}`") }
+            if !f.type_params.is_empty() || !p.requirements_of(name).all({ e => k.operations.any({ o => o.effect == e }) }) || args.len() != f.params.len() { fail no("it calls `${name}`") }
             if k.depth >= 32 { fail no("it calls itself") }
             let env: Vec<(str, Val)> = []
             for j in 0..args.len() {

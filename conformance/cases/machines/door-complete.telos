@@ -1,21 +1,24 @@
-// The Door machine with every clause it needs; the other door-*.telos each change it.
+// A door with an arm for every request in every state. The other door-*.telos each change it.
+import std/machine {Machine}
+
 error Nope
 effect Door =
     | Open -> Result<Unit, Nope>
     | Knock -> Int
     | Close
 
-machine DoorMachine for Door {
-    state =
-        | Shut
-        | Ajar(times: Int)
+type State = Shut | Ajar(times: Int)
 
-    initial Shut
-
-    Shut, Open => Ajar(0)
-    Ajar(_), Open => Nope
-    Shut, Knock => (Shut, 0)
-    Ajar(n), Knock => (Ajar(n + 1), n + 1)
-    _, Close => Shut
+fn door<A>(state: State, request: Effect<Door, A>) -> (State, A) {
+    match (state, request) {
+        (Shut, Door.Open) => (Ajar(0), Ok(()))
+        (Ajar(_), Door.Open) => (state, Err(Nope))
+        (Shut, Door.Knock) => (Shut, 0)
+        (Ajar(n), Door.Knock) => (Ajar(n + 1), n + 1)
+        (_, Door.Close) => (Shut, ())
+    }
 }
-fn main() { Door.Open given DoorMachine }
+
+fn main() {
+    Door.Open given Machine<Door>(Shut, door)
+}

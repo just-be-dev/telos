@@ -1,5 +1,5 @@
-/// The pieces that integer patterns are divided into, what a `match` or a machine covers when constructors are inside
-/// other types, and the order in which functions that call each other are checked.
+/// The pieces that integer patterns are divided into, what a `match` or an implementation covers when constructors are
+/// inside other types, and the order in which functions that call each other are checked.
 namespace check
 
 fn literal(n: i64) -> ast.IntLiteral { ast.IntLiteral.parse("$n") ?? ast.IntLiteral { negative: false, digits: "bad" } }
@@ -76,22 +76,25 @@ test "a case has the family of its position" {
     assert said("${both}fn f(r) -> Int {\n  let n: Int = r.n\n  let s: Size = r.size\n  match r { { size: Dot } => n }\n}\n").starts_with(uncovered("{ size: Tall }"))
 }
 
-test "a machine's clauses cover the arguments of an operation" {
-    let till = "type Coin = | Penny | Dime(Int)\ntype Money = | ..Coin | Note(Int)\neffect Till = | Pay(m: Money) -> Int | Send(r: Result<Int, Lost | Slow>) -> Int\nmachine Drawer for Till {\n  state = Int\n  initial 0\n  t, Pay(Penny) => (t + 1, t)\n  t, Pay(Dime(k)) => (t + k, t)\n  t, Send(Ok(k)) => (t, k)\n  t, Send(Err(Lost(k))) => (t, k)\n"
-    assert said("$ERRORS$till  t, Pay(Note(k)) => (t + k, t)\n  t, Send(Err(Slow)) => (t, 0)\n}\n") == "verified"
-    assert said("$ERRORS$till  t, Pay(Note(k)) => (t + k, t)\n}\n") == "error[non-exhaustive]: machine Drawer does not handle Till.Send(Err(Slow)) in state _"
-    assert said("$ERRORS$till  t, Send(Err(Slow)) => (t, 0)\n}\n") == "error[non-exhaustive]: machine Drawer does not handle Till.Pay(Note(_)) in state _"
+test "a match on a state and a request covers the arguments of an operation" {
+    let till = "type Coin = | Penny | Dime(Int)\ntype Money = | ..Coin | Note(Int)\neffect Till = | Pay(m: Money) -> Int | Send(r: Result<Int, Lost | Slow>) -> Int\nfn drawer<A>(t: Int, request: Effect<Till, A>) -> (Int, A) {\n match (t, request) {\n  (t, Till.Pay(Penny)) => (t + 1, t)\n  (t, Till.Pay(Dime(k))) => (t + k, t)\n  (t, Till.Send(Ok(k))) => (t, k)\n  (t, Till.Send(Err(Lost(k)))) => (t, k)\n"
+    let note = "  (t, Till.Pay(Note(k))) => (t + k, t)\n"
+    let slow = "  (t, Till.Send(Err(Slow))) => (t, 0)\n"
+    assert said("$ERRORS$till$note$slow } }\n") == "verified"
+    assert said("$ERRORS$till$note } }\n").starts_with(uncovered("(_, Till.Send(Err(Slow)))"))
+    assert said("$ERRORS$till$slow } }\n").starts_with(uncovered("(_, Till.Pay(Note(_)))"))
 }
 
-test "a machine that leaves out some literals gets a warning, as an impl does" {
-    let door = "effect Door = | Key(code: Int) -> Int | Name(n: String) -> Int\nmachine Lock for Door {\n  state = | Shut | Ajar\n  initial Shut\n"
-    let literals = verdict("$door  Shut, Key(1234) => (Ajar, 1)\n  Ajar, Key(0) => (Shut, 0)\n  s, Name(\"a\") => (s, 1)\n}\n")
-    assert literals.contains("warning[non-exhaustive]: machine Lock does not handle Door.Key(_) in state Shut; literal patterns leave values to fail at dispatch")
-    assert literals.contains("warning[non-exhaustive]: machine Lock does not handle Door.Name(_) in state _; literal patterns leave values to fail at dispatch")
+test "literals that a step leaves out are an error, and in an implementation a warning" {
+    let door = "effect Door = | Key(code: Int) -> Int | Name(n: String) -> Int\n"
+    let lock = "${door}type Lock = | Shut | Ajar\nfn lock<A>(state: Lock, request: Effect<Door, A>) -> (Lock, A) {\n match (state, request) {\n"
+    assert said("$lock  (Shut, Door.Key(1)) => (Ajar, 1)\n  (_, Door.Name(_)) => (state, 1)\n } }\n").starts_with(uncovered("(Ajar, Door.Key(_))"))
+    assert said("$lock  (Shut, Door.Key(1234)) => (Ajar, 1)\n  (Ajar, Door.Key(0)) => (Shut, 0)\n  (_, Door.Name(_)) => (state, 1)\n } }\n").starts_with(uncovered("(Shut, Door.Key(_))"))
+    assert said("$lock  (_, Door.Key(1)) => (Ajar, 1)\n  (_, Door.Key(n)) => (state, n)\n  (_, Door.Name(_)) => (state, 1)\n } }\n") == "verified"
+    let literals = verdict("${door}impl Lock for Door {\n  Key(1234) => 1\n  Name(\"a\") => 1\n}\n")
+    assert literals.contains("warning[non-exhaustive]: impl Lock does not handle Door.Key(_); literal patterns leave values to fail at dispatch")
+    assert literals.contains("warning[non-exhaustive]: impl Lock does not handle Door.Name(_); literal patterns leave values to fail at dispatch")
     assert literals.ends_with("; verified")
-    let names = "  s, Name(_) => (s, 1)\n}\n"
-    assert said("$door  Shut, Key(1) => (Ajar, 1)\n$names") == "error[non-exhaustive]: machine Lock does not handle Door.Key(_) in state Ajar"
-    assert !verdict("$door  s, Key(1) => (Ajar, 1)\n  s, Key(n) => (s, n)\n$names").contains("warning")
 }
 
 test "arms that name different fields cover a record together" {

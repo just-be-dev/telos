@@ -579,6 +579,36 @@ fn same(mut a: wasm.Session, mut b: wasm.Session, source: str, requests: str) ne
     }
 }
 
+/// State, and an implementation that asks the host.
+const ATM: str = """
+error BankError
+error NotAuthenticated
+effect Bank =
+    | Authenticate(pin: String) -> Result<Int, BankError>
+    | Withdraw(account: Int, amount: Int) -> Result<(Int, Int), BankError>
+effect ATM =
+    | Authenticate(pin: String) -> Result<Unit, BankError>
+    | Withdraw(amount: Int) -> Result<(Int, Int), BankError | NotAuthenticated>
+impl Teller for ATM requires Bank {
+    mut account: Int? = None
+    Authenticate(pin) => {
+        account = Some(Bank.Authenticate(pin)!)
+        ()
+    }
+    Withdraw(amount) => Bank.Withdraw(account ?? NotAuthenticated, amount)!
+}
+impl TestBank(pin: String) for Bank {
+    Authenticate(provided) => provided == pin ? 7 ?? BankError
+    Withdraw(account, amount) => (account, amount)
+}
+fn session() {
+    ATM.Authenticate("1234")!
+    ATM.Withdraw(50)!
+}
+fn main() { session() given Teller }
+fn offline() { (main(), ATM.Withdraw(1) given Teller) given TestBank("1234") }
+"""
+
 test "an artifact answers as its source does" {
     provide { std.sys.Host } {
         let a = wasm.Session.new()
@@ -614,7 +644,7 @@ test "an artifact answers as its source does" {
         call {"program":1,"entry":"main"}
         """)?
         let ok = "{\"t\":\"variant\",\"family\":\"Result\",\"tag\":\"Ok\",\"fields\":"
-        same(mut a, mut b, example("atm")?, """
+        same(mut a, mut b, ATM, """
         call {"program":2,"entry":"offline"}
         start {"program":2,"entry":"main","capabilities":["Bank"]}
         step {"execution":4}

@@ -1,0 +1,27 @@
+// `machine` is an ordinary name: of a parameter, a binding, a function and a field.
+import std/machine {Machine}
+
+effect Door =
+    | Knock -> Int
+
+fn knocked<A>(n: Int, request: Effect<Door, A>) -> (Int, A) {
+    match request {
+        Door.Knock => (n + 1, n + 1)
+    }
+}
+
+fn machine(machine: Int) -> Int {
+    let next = machine + 1
+    next
+}
+
+fn names() -> (Int, Int) {
+    let machine = machine(1)
+    let shop = { machine: machine + 1 }
+    (machine, shop.machine)
+}
+
+fn installed() -> (Int, Int) {
+    let machine = Machine<Door>(5, knocked)
+    (Door.Knock, Door.Knock) given machine
+}

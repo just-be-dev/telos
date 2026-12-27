@@ -217,7 +217,7 @@ fn effect_ref(m: rt.Machine, mut c: Compiler, e: u64) -> str {
         let ops: Vec<str> = []
         for o in m.effects[e].ops {
             let answer: str = if o.answer is .Some(t) { type_text(t) } else { "null" }
-            ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, unit: ${o.unit_payload}, wrap: ${o.unit_wrap}, answer: $answer$params }")
+            ops.push("{ name: ${quoted(m.syms[o.name])}, n: ${o.arity}, fallible: ${o.fallible}, answer: $answer$params }")
         }
         let includes = [quoted(m.syms[i]) for i in m.effects[e].includes]
         c.heads.push("const E$$$e = ${if m.effects[e].prelude_wait { "$$waitEffect" } else { "$$effect" }}(${quoted(m.syms[m.effects[e].name])}, [${std.text.join(ops, ", ")}], [${std.text.join(includes, ", ")}], ${m.effects[e].host_only});\n")
@@ -358,7 +358,6 @@ fn define(m: rt.Machine, mut c: Compiler, d: u64) {
     let uses: Vec<u64> = []
     for names in used { for s in names { rt.add_name(mut uses, s) } }
     let name = ident(m.syms[m.defs[d].name])
-    let machine = m.defs[d].machine
     let env: Vec<Local> = []
     for resumed in [false, true] {
         c.units.push(Unit { carries: false, ..new_unit("${name}$$${d}_setup", true, resumed) })
@@ -368,13 +367,11 @@ fn define(m: rt.Machine, mut c: Compiler, d: u64) {
         }
         let setup = m.defs[d].setup
         for i in 0..arg(m, setup, 0) - 1 { statement(m, mut c, arg(m, setup, 1 + i)) }
-        for x in m.defs[d].states { add_local(mut c, known_local(x.0, x.1)) }
         // What the clauses see: the innermost binding of each name they use.
         env = captures(c, uses)
         let vars: Vec<str> = []
         for l in env { if l.known == rt.HOLE { vars.push(l.var_.clone()) } }
-        let initial: str = if machine { value(m, mut c, m.defs[d].initial, .Fails).text } else { "$$U" }
-        line(mut c, "return $$ready([${std.text.join(vars, ", ")}], $initial);")
+        line(mut c, "return [${std.text.join(vars, ", ")}];")
         if !finish(mut c) { break }
     }
     let ops = m.effects[m.defs[d].effect].ops.len()
@@ -390,8 +387,6 @@ fn define(m: rt.Machine, mut c: Compiler, d: u64) {
         completion(m, mut c, d, env, used[m.defs[d].clauses.len()])
         more.push(", done: ${name}$$${d}_done")
     }
-    if machine { more.push(", machine: true") }
-    if m.defs[d].has_states { more.push(", states: ${quoted(m.syms[(m.defs[d].family - rt.FAM_NAMED).to_u64()])}") }
     if m.defs[d].canonical { more.push(", canonical: true") }
     if explicit { more.push(", explicit: true") }
     let effect = effect_ref(m, mut c, m.defs[d].effect)
@@ -433,18 +428,12 @@ fn clauses_of(m: rt.Machine, mut c: Compiler, d: u64, op: u64, env: Vec<Local>, 
         let args: Vec<str> = []
         for i in 0..arity { args.push(parameter(mut c, "a$i")) }
         c.units[at].params.push("$$c")
-        let state: str = ""
-        if m.defs[d].machine {
-            state = declare(mut c, "state")
-            line(mut c, "$state = $$s.state;")
-        }
         let open = true
         for i in 0..m.defs[d].clauses.len() {
             if m.defs[d].clauses[i].op != op || !open { continue }
             let k = mark(c)
             let binds: Vec<Bind> = []
             let t: str = ""
-            if m.defs[d].clauses[i].state != 0 { t = pattern_test(m, mut c, m.defs[d].clauses[i].state, state, mut binds) }
             for j in 0..arity { t = both(t, pattern_test(m, mut c, m.defs[d].clauses[i].patterns[j], args[j], mut binds)) }
             open = t != ""
             open_block(mut c)

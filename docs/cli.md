@@ -75,7 +75,7 @@ errors and formatter safety refusals are reported on stderr; no files are
 written if any input cannot be parsed or safely formatted. Imports need not
 resolve.
 
-`fmt` also gives implementations and machines their capital names. In a program
+`fmt` also gives implementations their capital names. In a program
 that still has `impl counting_from(n: Int) for Counter`, it writes
 `CountingFrom` at the declaration, in `given` and everywhere else the name is
 used, and drops empty parentheses. A name from another module changes too when

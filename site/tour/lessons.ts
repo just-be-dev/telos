@@ -399,23 +399,25 @@ fn main() {
     group: "Effects",
     title: "State machines",
     intro:
-      "A `machine` is a handler written as a state machine. Each rule matches the current state and an operation, then gives the next state.",
+      "Some handlers answer differently depending on the state they are in. Write what each request does as a function from the state and the request to the next state and the answer. `Machine` from `std/machine` turns it into a handler.",
     explanation:
-      "`state` lists the states and `initial` picks the starting one. `_, Ticket => Open` opens the gate from any state. Each `Pass` rule returns a pair: the next state and the `Bool` that goes back to the caller. So a ticket lets one person through, and the gate locks behind them.",
-    challenge: "Remove `Gate.Ticket`. Does either person get through? Then try starting in `Open`.",
-    source: `effect Gate =
+      "`Turnstile` lists the states, and `Machine<Gate>(Locked, turnstile)` starts in `Locked`. `(_, Gate.Ticket)` opens the gate from any state. Each arm gives a pair: the next state and what goes back to the caller. `Ticket` answers `()` and `Pass` answers a `Bool`, and `A` stands for whichever it is. So a ticket lets one person through, and the gate locks behind them.",
+    challenge:
+      "Remove `Gate.Ticket` from `visit`. Does either person get through? Then try starting in `Open`.",
+    source: `import std/machine {Machine}
+
+effect Gate =
     | Ticket -> Unit
     | Pass -> Bool
 
-machine Turnstile for Gate {
-    state =
-        | Locked
-        | Open
-    initial Locked
+type Turnstile = Locked | Open
 
-    _, Ticket => Open
-    Open, Pass => (Locked, true)
-    Locked, Pass => (Locked, false)
+fn turnstile<A>(state: Turnstile, request: Effect<Gate, A>) -> (Turnstile, A) {
+    match (state, request) {
+        (_, Gate.Ticket) => (Open, ())
+        (Open, Gate.Pass) => (Locked, true)
+        (Locked, Gate.Pass) => (Locked, false)
+    }
 }
 
 fn visit() {
@@ -424,7 +426,7 @@ fn visit() {
 }
 
 fn main() {
-    visit() given Turnstile
+    visit() given Machine<Gate>(Locked, turnstile)
 }`,
   },
   {

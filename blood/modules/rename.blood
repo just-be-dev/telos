@@ -104,7 +104,7 @@ fn Renamer.leave_to_prelude(mut r: Renamer, name: str) {
 /// Whether `program` declares a name of the prelude, or a union with a case of one.
 fn hides_prelude(program: ast.Program) -> bool {
     for d in program.decls {
-        for n in declared_names(d) { if is_prelude(n) { return true } }
+        if is_prelude(d.name().name) { return true }
         for n in cases_of(d) { if is_prelude(n) { return true } }
     }
     false
@@ -133,7 +133,7 @@ fn Renamer.try_out(mut r: Renamer, program: ast.Program) {
 pub fn prelude_names(program: ast.Program) -> Set<str> {
     let own: Set<str> = Set.new()
     for d in program.decls {
-        for n in declared_names(d) { let _ = own.insert(n.clone()) }
+        let _ = own.insert(d.name().name.clone())
         for n in cases_of(d) { let _ = own.insert(n.clone()) }
     }
     let r = Renamer {
@@ -147,7 +147,7 @@ pub fn prelude_names(program: ast.Program) -> Set<str> {
     out
 }
 
-fn Renamer.rename_decl(r: Renamer, mut name: ast.Ident) { if r.rename_decls || r.me == ENTRY && r.moved.contains(core.written_name(name.name)) { name.name = "${name.name}@${r.id()}" } }
+fn Renamer.rename_decl(r: Renamer, mut name: ast.Ident) { if r.rename_decls || r.me == ENTRY && r.moved.contains(name.name) { name.name = "${name.name}@${r.id()}" } }
 
 /// The opaque type `t` is used to construct or match outside its module.
 fn Renamer.opaque_use(mut r: Renamer, t: TypeDef, name: str, at: core.Span) -> bool {
@@ -221,13 +221,6 @@ fn Renamer.decl(mut r: Renamer, mut d: ast.Decl) {
             x.body = r.type_body(std.mem.replace(mut x.body, .Union([])))
             r.pop_types()
             .Type(move x)
-        }
-        .Machine(moved) => {
-            let x = move moved
-            x.name.name = machine_name(x)
-            r.rename_decl(mut x.name)
-            r.machine(mut x)
-            .Machine(move x)
         }
     }
 }
@@ -310,40 +303,6 @@ fn Renamer.impl_decl(mut r: Renamer, mut d: ast.ImplDecl) {
     }
     r.pop()
     r.pop_types()
-}
-
-fn Renamer.machine(mut r: Renamer, mut d: ast.MachineDecl) {
-    if move std.mem.take(mut d.inline_effect) is .Some(moved) {
-        let e = move moved
-        r.rename_decl(mut e.name)
-        r.effect_decl(mut e)
-        d.inline_effect = .Some(move e)
-    }
-    r.value_name(mut d.effect)
-    r.push()
-    r.params(mut d.params)
-    r.requirements(mut d.reqs)
-    d.state = match move std.mem.replace(mut d.state, .Cases([])) {
-        .Cases(moved) => {
-            let cases = move moved
-            for c in mut cases {
-                r.local(c.name.name)
-                for f in mut c.fields { r.opt_ty(mut f.ty) }
-            }
-            .Cases(move cases)
-        }
-        .Type(t) => .Type(r.typed(move t))
-    }
-    r.stmts(mut d.init)
-    r.expr(mut d.initial)
-    for c in mut d.clauses {
-        r.push()
-        r.pattern(mut c.state)
-        r.patterns(mut c.patterns)
-        r.expr(mut c.body)
-        r.pop()
-    }
-    r.pop()
 }
 
 /// Bind parameters in the current frame after resolving their types.
@@ -656,8 +615,7 @@ fn Renamer.path(mut r: Renamer, e: ast.Expr) -> Path {
 
 /// `e` (a variable or a member path) names `b`: rewrite it as a variable.
 fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
-    let alone = if b.machine.is_some() { b.machine.clone() } else { b.value.clone() }
-    if alone is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
+    if b.value is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
         // The prelude's names stay its own (§2.3.3).
         let prelude = c.name == "Ok" || c.name == "Err" || c.name == "Some" || c.name == "None"
         if b.several && r.taken.contains(c.name) {

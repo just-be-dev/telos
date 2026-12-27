@@ -73,7 +73,7 @@ impl At<S, M>(step: fn(S, M) -> S) for Actor<M> requires Place<S> {
 }
 ```
 
-A named implementation, a machine and an `impl` expression can need a generic effect. Where a `given` or an `actor` installs one,
+A named implementation and an `impl` expression can need a generic effect. Where a `given` or an `actor` installs one,
 the checker picks what answers each instance, as it does at a call: an installation around it with the same type arguments, then
 what the function requires, then a canonical implementation. So `At(add)` can keep its `Int` in one place while another `At`
 keeps a `List<String>` in the next one, whichever is nearer.
@@ -236,7 +236,7 @@ expressions, forwarding, projections and interface inclusion (§6.1).
 A function or closure that requires an interface can also ask the interfaces that
 it includes (§5.6.5): what answers the larger one answers them. The clause has to list
 an included interface itself when two listed ones include it, beside a row variable,
-when a forked task asks it, when it has type parameters, and on an `impl` or a machine.
+when a forked task asks it, when it has type parameters, and on an `impl`.
 
 A declaration can require several instances of one generic effect. For example,
 `requires { Display<A>, Display<B> }` gives the body two slots. The checker resolves
@@ -280,7 +280,6 @@ specialization costs.
 
 - A full-row function used as a first-class value (`let f = traverse`): the
   evidence is passed only to direct calls.
-- Generic machines.
 - Calls through a parameter or a `let` copy of a generic effect reference.
   The reference type loses the instance's type arguments, so the checker
   can't verify `fn f(r) { r.Show(1) }` and rejects it, and

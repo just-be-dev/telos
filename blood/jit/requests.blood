@@ -11,7 +11,7 @@ namespace rt
 /// Which units machine code calls that are no functions: `CALLED_*` by unit.
 fn called_units(m: Machine) -> Vec<u8> {
     let out = Vec.filled(m.unit_fun.len(), CALLED_NOT)
-    for d in m.defs { if !d.machine { for u in d.units { if u < out.len() { out[u] = CALLED_CLAUSE } } } }
+    for d in m.defs { for u in d.units { if u < out.len() { out[u] = CALLED_CLAUSE } } }
     for pc in 1..m.bc.len() {
         let w = m.bc[pc]
         if ins_op(w) == I_WITH { out[ins_c(w)] = if m.code[m.bc_node[pc].to_u64() + 5].to_u64() == NO_SYM { CALLED_GIVEN } else { CALLED_ALIASED } }
@@ -38,7 +38,6 @@ fn answerer(m: Machine, effect: u64, op0: u64) -> Option<Answer> {
     let inst = at(m, link, L_INST)
     if inst == 0 || !is_active(m, inst) || at(m, inst, IN_FORWARD) != 0 { return .None }
     let def = aux_of(m, inst)
-    if m.defs[def].machine { return .None }
     let op = own_op(m, def, effect, op0)
     let p = m.prompt
     while p != 0 && field(m, p, 1) != inst { p = field(m, p, 4) }

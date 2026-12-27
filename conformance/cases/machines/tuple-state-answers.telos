@@ -1,51 +1,36 @@
-// §6.5 with §8.3.1: the declared success payload decides the clause value, whatever
-// the state's shape. Tuple states of two and three items, nested and behind aliases;
-// `Unit` payloads behind an alias, a result and an option; a failure leaves the state.
+// An arm gives the next state and the whole declared answer (§6.5). Here the state is a pair
+// behind an alias, and the answers are units, layers of results and options, and the state itself.
+import std/machine {Machine}
+
 error Full(at: (Int, Int))
 type Done = Unit
 type Pair<A> = (A, A)
 
 effect Tally =
-    | Bump -> Unit
+    | Bump
     | Note -> Done
     | Try(limit: Int) -> Result<Unit, Full>
     | Maybe -> Unit?
     | Both -> Result<Unit?, Full>
+    | Turned -> Result<Int, Full>?
     | Read -> Int
     | Whole -> Pair<Int>
 
-machine TallyMachine for Tally {
-    state = Pair<Int>
-    initial (0, 0)
-    (a, b), Bump => (a + 1, b)
-    (a, b), Note => (a, b + 10)
-    (a, b), Try(limit) => a >= limit ? { Full((a, b)) } ?? { (a + 1, b) }
-    (a, b), Maybe => (a, b + 1)
-    (a, b), Both => (a + 100, b)
-    (a, b), Read => ((a, b), a)
-    s, Whole => (s, s)
-}
-
-effect Walk =
-    | Step(dx: Int, dy: Int) -> Unit
-    | Where -> ((Int, Int), Int)
-
-machine WalkMachine for Walk {
-    state = ((Int, Int), Int)
-    initial ((0, 0), 0)
-    ((x, y), n), Step(dx, dy) => ((x + dx, y + dy), n + 1)
-    s, Where => (s, s)
-}
-
-effect Acc =
-    | Push(n: Int) -> Unit
-    | Snapshot -> (Int, Bool, Int)
-
-machine AccMachine for Acc {
-    state = (Int, Bool, Int)
-    initial (0, false, 0)
-    (sum, _, count), Push(n) => (sum + n, true, count + 1)
-    s, Snapshot => (s, s)
+fn tally<A>(state: Pair<Int>, request: Effect<Tally, A>) -> (Pair<Int>, A) {
+    let (a, b) = state
+    match request {
+        Tally.Bump => ((a + 1, b), ())
+        Tally.Note => ((a, b + 10), ())
+        Tally.Try(limit) => match {
+            a >= limit => (state, Err(Full(state)))
+            _ => ((a + 1, b), Ok(()))
+        }
+        Tally.Maybe => ((a, b + 1), Some(()))
+        Tally.Both => ((a + 100, b), Ok(Some(())))
+        Tally.Turned => ((b, a), Some(Ok(a)))
+        Tally.Read => (state, a)
+        Tally.Whole => (state, state)
+    }
 }
 
 fn present(o: Unit?) -> Bool {
@@ -55,7 +40,7 @@ fn present(o: Unit?) -> Bool {
     }
 }
 
-fn tally_run() -> (Result<Unit, Full>, Result<Unit, Full>, Bool, Bool, Int, Pair<Int>) {
+fn units() -> (Result<Unit, Full>, Result<Unit, Full>, Bool, Bool, Int, Pair<Int>) {
     {
         Tally.Bump
         Tally.Note
@@ -67,21 +52,15 @@ fn tally_run() -> (Result<Unit, Full>, Result<Unit, Full>, Bool, Bool, Int, Pair
             Err(_) => false
         }
         (first, second, maybe, both, Tally.Read, Tally.Whole)
-    } given TallyMachine
+    } given Machine<Tally>((0, 0), tally)
 }
 
-fn walk_run() -> ((Int, Int), Int) {
+fn turned() -> (Int, Pair<Int>) {
     {
-        Walk.Step(1, 2)
-        Walk.Step(3, 4)
-        Walk.Where
-    } given WalkMachine
-}
-
-fn acc_run() -> (Int, Bool, Int) {
-    {
-        Acc.Push(2)
-        Acc.Push(3)
-        Acc.Snapshot
-    } given AccMachine
+        let was = match Tally.Turned {
+            Some(Ok(n)) => n
+            _ => -1
+        }
+        (was, Tally.Whole)
+    } given Machine<Tally>((1, 2), tally)
 }

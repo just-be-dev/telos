@@ -103,7 +103,7 @@ pub const I_PARTIAL: u64 = 78 // a = the node's partial call: the callee R(b), t
 /// register a (0), in box R(a) (1), or register `c >> 3` of frame R(a) (2); `c & 4`: it is
 /// `root[index] = value`.
 pub const I_PLACE: u64 = 79
-pub const I_COMPLETE: u64 = 80 // a = R(b) wrapped as the completion `wrap | reply << 3` in c
+pub const I_COMPLETE: u64 = 80 // a = R(b) wrapped as the completion c
 pub const I_ROW: u64 = 81     // a = R(b) wrapped by the row evidence R(c)
 pub const I_FORWARD: u64 = 82 // a = `R(b)*` under the row evidence R(c), or return from the function
 pub const I_UNWRAP: u64 = 83  // a = `R(b)!`
@@ -140,12 +140,11 @@ pub const I_MEMBER: u64 = 105 // a = the node's member of R(b)
 pub const I_WITH: u64 = 106   // a = unit c with the implementation R(b) installed
 /// Leave b enclosing `given` bodies: to label c's code, or (NO_LABEL) returning R(a).
 pub const I_LEAVE: u64 = 107
-pub const I_INSTALLED: u64 = 108 // setup finished: R(a) holds what its clauses use, R(b) the state if c
+pub const I_INSTALLED: u64 = 108 // setup finished: R(a) holds what its clauses use
 pub const I_INCOMING: u64 = 109
 pub const I_EVIDENCE: u64 = 110
-pub const I_CLAUSE: u64 = 111 // clause c matched
 /// The matched clause names its continuation: a = the resumption, or (c = 1, `_`) discard it.
-pub const I_RESUMPTION: u64 = 112
+pub const I_RESUMPTION: u64 = 111
 
 // Pattern tests: skip the next instruction, a jump, if R(a) matches.
 pub const I_IS_CTOR: u64 = 120 // constructor c

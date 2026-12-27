@@ -3,10 +3,14 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Telos from "telos-js/effect";
-import { TelosError, Tuple, err, errorValue, formatValue, load, ok } from "telos-js";
+import { TelosError, Tuple, err, errorValue, formatValue, load, memoryModules, ok } from "telos-js";
 
 const APPROVAL = readFileSync(new URL("../examples/approval.telos", import.meta.url), "utf8");
-const ATM = readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8");
+const atm = Telos.syncLoader(
+  memoryModules({
+    atm: readFileSync(new URL("../examples/atm.telos", import.meta.url), "utf8"),
+  }),
+);
 
 class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()("Denied", {
   text: Schema.String,
@@ -92,9 +96,9 @@ fn flow() -> Int requires Ask {
     }).pipe(Effect.provide(Telos.layerDefault)),
   );
 
-  it.effect("a machine clause suspends on a host effect answered by an Effect", () =>
+  it.effect("a step of a state machine suspends on a host effect answered by an Effect", () =>
     Effect.gen(function* () {
-      const program = yield* Telos.load(ATM);
+      const program = yield* Telos.loadModules("atm", atm);
       const answer = yield* Telos.run(program, "main", [], {
         Bank: {
           Authenticate: () => Effect.succeed(ok(9n)),
@@ -107,7 +111,7 @@ fn flow() -> Int requires Ask {
 
   it.effect("a Telos Err answer keeps the machine's state; an Effect failure ends the run", () =>
     Effect.gen(function* () {
-      const program = yield* Telos.load(ATM);
+      const program = yield* Telos.loadModules("atm", atm);
       const answer = yield* Telos.run(program, "attempt", [], {
         Bank: {
           Authenticate: () => Effect.succeed(err(errorValue("BankError"))),

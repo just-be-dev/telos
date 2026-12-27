@@ -21,7 +21,7 @@ REPL alone, use `mise run repl:build` (also part of `mise run check`).
   loads automatically after a successful run.
 - **Expressions** (`1 + 2`, `square(4)`, `let x = 1` then `x + 1` over several
   lines) print their value.
-- **Definitions** (`fn`, `effect`, `impl`, `error`, `machine`, `type`, `import`) are kept
+- **Definitions** (`fn`, `effect`, `impl`, `error`, `type`, `import`) are kept
   for later inputs. Redefining a name replaces it. A definition that does not load is
   rejected and the session is unchanged. Click a name under *Session
   definitions* to load its source back into the editor.
@@ -47,11 +47,10 @@ changing the language:
   hidden function), compiles what the expression uses and runs it from scratch. Cost
   grows with the session size.
 - So **only definitions persist.** There is no top-level `let`: a binding lives
-  inside one input. Handler and machine state (`mut`, machine states) live inside
-  one evaluation too; `CountingFrom(10)` starts at 10 every time. There is no
-  `it`/`_` for the previous result.
+  inside one input. Handler state (`mut`) lives inside one evaluation too;
+  `CountingFrom(10)` starts at 10 every time. There is no `it`/`_` for the previous result.
 - An input is either all definitions or an expression, not both. The first
-  token decides (`effect`, `error`, `impl`, `machine`, `type`, `import`, `pub` or `fn NAME`
+  token decides (`effect`, `error`, `impl`, `type`, `import`, `pub` or `fn NAME`
   means definitions). The runtime's `outline` splits a definitions input into its
   declarations, so redefining one name keeps the others.
 - Every program is checked before it runs (the Telos checker): an unknown name or

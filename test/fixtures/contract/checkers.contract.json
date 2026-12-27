@@ -3,7 +3,10 @@
   "version": 1,
   "compatibility": { "implementation": "telos 0.0.0", "std": "0.4.0" },
   "module": "checkers",
-  "modules": [{ "id": "checkers", "role": "entry" }],
+  "modules": [
+    { "id": "checkers", "role": "entry" },
+    { "id": "std/machine", "role": "import" }
+  ],
   "entries": [
     {
       "name": "abs",
@@ -349,6 +352,46 @@
         "errors": ["IllegalMove"]
       },
       "written_result": "Result<Unit, IllegalMove>",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": []
+    },
+    {
+      "name": "checkers",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn(Player, List<List<Piece?>>) -> Machine@std/machine<Game> for Game",
+      "type_params": [],
+      "params": [
+        {
+          "name": "first",
+          "type": { "kind": "named", "ref": "Player", "args": [] },
+          "written": "Player"
+        },
+        {
+          "name": "opening",
+          "type": {
+            "kind": "list",
+            "item": {
+              "kind": "list",
+              "item": {
+                "kind": "option",
+                "item": { "kind": "named", "ref": "Piece", "args": [] }
+              }
+            }
+          },
+          "written": "Board"
+        }
+      ],
+      "result": {
+        "kind": "internal",
+        "of": "configuration",
+        "text": "Machine@std/machine<Game> for Game"
+      },
+      "written_result": null,
       "requires": [],
       "row": "inferred",
       "instances": [],
@@ -955,6 +998,69 @@
       "callback_params": [],
       "start": "call",
       "unsupported": []
+    },
+    {
+      "name": "turn",
+      "module": "checkers",
+      "visibility": "private",
+      "type": "fn((TurnState, List<List<Piece?>>), Effect<Game, 'a>) -> ((TurnState, List<List<Piece?>>), 'a)",
+      "type_params": ["'a"],
+      "params": [
+        {
+          "name": "state",
+          "type": {
+            "kind": "tuple",
+            "items": [
+              { "kind": "named", "ref": "TurnState", "args": [] },
+              {
+                "kind": "list",
+                "item": {
+                  "kind": "list",
+                  "item": {
+                    "kind": "option",
+                    "item": { "kind": "named", "ref": "Piece", "args": [] }
+                  }
+                }
+              }
+            ]
+          },
+          "written": "Position"
+        },
+        {
+          "name": "request",
+          "type": { "kind": "internal", "of": "request", "text": "Effect<Game, 'a>" },
+          "written": "Effect<Game, A>"
+        }
+      ],
+      "result": {
+        "kind": "tuple",
+        "items": [
+          {
+            "kind": "tuple",
+            "items": [
+              { "kind": "named", "ref": "TurnState", "args": [] },
+              {
+                "kind": "list",
+                "item": {
+                  "kind": "list",
+                  "item": {
+                    "kind": "option",
+                    "item": { "kind": "named", "ref": "Piece", "args": [] }
+                  }
+                }
+              }
+            ]
+          },
+          { "kind": "var", "name": "'a" }
+        ]
+      },
+      "written_result": "(Position, A)",
+      "requires": [],
+      "row": "inferred",
+      "instances": [],
+      "callback_params": [],
+      "start": "call",
+      "unsupported": ["parameter request: a request has no host value"]
     },
     {
       "name": "unit_step",

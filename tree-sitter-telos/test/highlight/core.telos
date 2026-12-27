@@ -116,45 +116,50 @@ fn flows() requires {} {
     }
 }
 
-machine Atm for ATM {
-// <- keyword
-//      ^ function.definition
-//                ^ type
-    state =
-//  ^ keyword
-        | Locked
-//      ^ punctuation.special
-//        ^ constructor
-        | Authenticated(account: Account)
-//                       ^ property
+type Atm = Locked | Authenticated(account: Account)
+//         ^ constructor
+//                                ^ property
 
-    initial Locked
-//  ^ keyword
-    Locked, Authenticate(pin) => {
-//  ^ constructor
-//          ^ function.definition
-        Authenticated(account)
+fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+//        ^ variable.parameter
+//                             ^ type
+    match (state, request) {
+        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+//       ^ constructor
+//               ^ type
+//                   ^ function
+//                                      ^ operator
+//                                         ^ function
+            (Authenticated(account), ())
+        }
+        (Authenticated(a) | Locked, ATM.Logout) => (Locked, ())
+//                        ^ operator
+//                                      ^ function
     }
-    Authenticated(a) | Locked, Logout => Locked
-//                   ^ operator
 }
 
-effect Pad =
-    | Go -> Int
-
-machine Padded for Pad {
-    state = | Idle | Busy(n: Int)
-    initial Idle
-    Busy(n) as s {
-//          ^ keyword
-//             ^ variable.definition
-        Go => s
-//      ^ function.definition
-//         ^ operator
+fn padded(state: Pad) {
+    match state {
+        Idle | Busy(_) as s => s
+//             ^ constructor
+//                     ^ keyword
+//                        ^ variable.definition
+//                          ^ operator
     }
-    Idle as t, Go => t
-//       ^ keyword
-//          ^ variable.definition
+}
+
+// `machine`, `state` and `initial` are names like any other.
+fn machine(initial: Int) -> Int {
+// ^ function.definition
+//         ^ variable.parameter
+    let machine = initial
+//      ^ variable.definition
+//                ^ variable
+    let state = machine
+//      ^ variable.definition
+//              ^ variable
+    machine + state
+//  ^ variable
 }
 
 fn grid_demo() -> (Int, Int, Int?) {

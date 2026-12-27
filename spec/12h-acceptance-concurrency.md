@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.21–12.22 Partial application, pipelines](12g-acceptance-calls-and-pipelines.md) · Next: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
+[Index](README.md) · Previous: [12.21–12.22 Partial application, pipelines](12g-acceptance-calls-and-pipelines.md) · Next: [12.25–12.28 Operation constructors, direct calls, state machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
 <!-- spec-nav:end -->
 
 ### 12.23 Scoped actors
@@ -37,5 +37,5 @@
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [12.21–12.22 Partial application, pipelines](12g-acceptance-calls-and-pipelines.md) · Next: [12.25–12.28 Operation constructors, direct calls, machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
+[Index](README.md) · Previous: [12.21–12.22 Partial application, pipelines](12g-acceptance-calls-and-pipelines.md) · Next: [12.25–12.28 Operation constructors, direct calls, state machines, alias patterns](12i-acceptance-patterns-machines-aliases.md)
 <!-- spec-nav:end -->

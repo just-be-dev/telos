@@ -9,7 +9,6 @@ The tests are `lsp/protocol_tests.blood` and `lsp/lsp_tests.blood`.
 | A `Content-Length` larger than memory                                                             | Reads what arrives; status 1 when the input ends                                                                              |
 | A URI that is not escaped (`file:///my work/a.telos`, `/ä.telos`)                                 | A URI is a key: any string opens a document                                                                                   |
 | Hover and definition on an error or effect in a pattern (`Err(Gone(id))`, `Ask.Get =>`)           | The declaration, as everywhere else the name stands                                                                           |
-| The same on `Counter`, the effect `machine counter` declares inline                               | `effect Counter`, declared at the machine's `effect` keyword, which stands for the name                                       |
 
 Only objects are messages and parameters. When the editor closes the server's output, the server ends by SIGPIPE.
 

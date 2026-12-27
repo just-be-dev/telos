@@ -890,7 +890,7 @@ test "a request of Wait is taken apart by a match" {
 }
 
 test "a program's own Wait hides the prelude's, and a type of that name doesn't" {
-    assert run("machine Wait {\n    effect = Open -> Int\n    state = Int\n    initial 5\n    n, Open => (n + 1, n + 1)\n}\nfn main() { Wait.Open given Wait }\n") == "6"
+    assert run("effect Wait = Open -> Int\nimpl Opens for Wait { Open => 6 }\nfn main() { Wait.Open given Opens }\n") == "6"
     assert rejection("type Wait = | Long | Short\nfn main() { Wait.Sleep(1) }\n") == ""
     assert (try program("type Wait = | Long | Short\nfn main() { Wait.Sleep(1) }\n")).ok() is .Some(p) && p.grantable == ["Wait"]
 }
@@ -900,6 +900,6 @@ test "an answer's type is found behind any number of aliases" {
     assert run("error Bad\ntype A0 = Result<Int, Bad>\n${aliases}effect E = Get -> A100\nimpl H for E { Get => fail()! }\nfn fail() -> Result<Int, Bad> { Bad }\nfn main() { E.Get given H }\n") == "Err(Bad)"
 }
 
-test "a machine takes a record apart by different fields" {
-    assert run("effect E = Get(r: { on: Bool, loud: Bool }) -> Int\nmachine M for E {\n    state = Int\n    initial 0\n    n, Get({ on: false }) => (n, 0)\n    n, Get({ loud: false }) => (n, 1)\n    n, Get({ on: true, loud: true }) => (n, 2)\n}\nfn main() { (E.Get({ on: true, loud: true }), E.Get({ on: true, loud: false })) given M }\n") == "(2, 1)"
+test "clauses take a record apart by different fields" {
+    assert run("effect E = Get(r: { on: Bool, loud: Bool }) -> Int\nimpl H for E {\n    Get({ on: false }) => 0\n    Get({ loud: false }) => 1\n    Get({ on: true, loud: true }) => 2\n}\nfn main() { (E.Get({ on: true, loud: true }), E.Get({ on: true, loud: false })) given H }\n") == "(2, 1)"
 }

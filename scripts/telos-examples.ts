@@ -115,7 +115,7 @@ export const cliFormatter = (telos: string): Layer.Layer<Formatter> =>
 // --- snippets ---------------------------------------------------------------------------
 
 const DECLARATION =
-  /^(pub\s+)?(opaque\s+)?(import\b|effect\b|impl\b|fn\s+[A-Za-z_]|error\s+[A-Z]|machine\b|type\s+[A-Z])/;
+  /^(pub\s+)?(opaque\s+)?(import\b|effect\b|impl\b|fn\s+[A-Za-z_]|error\s+[A-Z]|type\s+[A-Z])/;
 /** A line at column 0 that continues the unit above it rather than starting one. */
 const CONTINUATION = /^([})\]|.]|->|requires\b|\?\?|<-|\|>|<\|)/;
 

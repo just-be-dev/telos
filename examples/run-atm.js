@@ -1,11 +1,12 @@
-// Runs examples/atm.telos (spec §6.5 machines) through the embedding API, on the
+// Runs examples/atm.telos (a state machine, spec §6.5) through the embedding API, on the
 // Telos runtime compiled to Wasm (telos-js).
 //   node examples/run-atm.js
 import { readFileSync } from "node:fs";
-import { formatValue, load, ok, err, errorValue, Tuple } from "telos-js";
+import { err, errorValue, formatValue, memoryModules, ok, sharedTelosWasm, Tuple } from "telos-js";
 
 const source = readFileSync(new URL("./atm.telos", import.meta.url), "utf8");
-const program = load(source);
+// It imports std/machine, so it loads as a module.
+const program = sharedTelosWasm().loadModulesSync("atm", memoryModules({ atm: source }));
 const show = (request) =>
   `${request.effect}.${request.op}(${request.args.map(formatValue).join(", ")})`;
 
@@ -15,8 +16,8 @@ console.log("offline() =", formatValue(program.call("offline")));
 // main() requires Bank, not ATM: the machine discharges ATM.
 console.log("main requires", program.signature("main").requirements);
 
-// The host answers Bank. Each clause that calls the bank suspends the whole
-// execution; the machine commits its next state only when the clause ends.
+// The host answers Bank. A step that calls the bank suspends the whole
+// execution; the machine takes its next state only when the step returns.
 let state = program.start("main", [], { capabilities: ["Bank"] });
 console.log("suspended on", show(state.request));
 state = state.resume(ok(7n));
@@ -24,7 +25,7 @@ console.log("suspended on", show(state.request));
 state = state.resume(ok(new Tuple([7n, 50n])));
 console.log("main() =", formatValue(state.value));
 
-// A failing host answer: the clause exits with the error, the state stays
+// A failing host answer: the bank's error is the answer, the state stays
 // Locked, and the withdrawal is refused without asking the bank.
 state = program.start("attempt", [], { capabilities: ["Bank"] });
 console.log("suspended on", show(state.request));

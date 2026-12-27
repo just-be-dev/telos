@@ -1,13 +1,15 @@
+import std/machine {Machine}
+
 effect Counter = Next -> Int
 effect Other = Ask -> Int
 
 impl Fixed(n: Int) for Counter {
     Next => n
 }
-machine Tick for Counter {
-    state = Int
-    initial 0
-    n, Next => (n + 1, n)
+fn tick<A>(n: Int, request: Effect<Counter, A>) -> (Int, A) {
+    match request {
+        Counter.Next => (n + 1, n)
+    }
 }
 
 fn use() -> Int requires Counter {
@@ -22,7 +24,7 @@ fn installs_it() -> Int {
     { Other.Ask given impl Other { Ask => { use() given c } } } given Fixed(3) as c
 }
 fn installs_a_machine() -> Int {
-    { Other.Ask + Other.Ask given impl Other { Ask => { use() given c } } } given Tick as c
+    { Other.Ask + Other.Ask given impl Other { Ask => { use() given c } } } given Machine<Counter>(0, tick) as c
 }
 fn installs_an_expression() -> Int {
     { Other.Ask given impl Other { Ask => { use() given c } } } given impl Counter { Next => 9 } as c

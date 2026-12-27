@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Check from "telos-js/check";
-import { load, sharedTelosWasm } from "telos-js";
+import { load, memoryModules, sharedTelosWasm } from "telos-js";
 import { main as cli } from "../src/check/cli.ts";
 
 const example = (path: string) =>
@@ -20,7 +20,10 @@ const RECEIVER_LATER =
 describe("static checker: Effect API and CLI", () => {
   it("verifies the examples without running them", () => {
     for (const file of ["approval.telos", "atm.telos", "checkers/checkers.telos"]) {
-      const report = sharedTelosWasm().check(example(file));
+      const report = sharedTelosWasm().checkModulesSync(
+        "main",
+        memoryModules({ main: example(file) }),
+      );
       assert.strictEqual(
         report.status,
         "verified",

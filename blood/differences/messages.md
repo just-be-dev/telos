@@ -11,14 +11,14 @@ there down to the request, and gives the clause to paste:
 
 Unknown names, fields, operations and members of a module suggest a close one (`help: did you mean `stamp`?`).
 
-|                                                                                      |                                                                                                                                                            |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `telos check`, `telos test`, `telos repl` and the other commands                     | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
-| Requirement error of a declaration, implementation, machine or closure with a clause | At the first call; `core.Diagnostic.subject` keeps the declaration                                                                                         |
-| Requirement error of a guard                                                         | At the first call in it                                                                                                                                    |
-| Requirement error of an argument or a callable type                                  | At the value, with the places                                                                                                                              |
-| The WebAssembly module's JSON                                                        | Also `related` and `help`, with an edit; `rendered` is the one line                                                                                        |
-| `telos-lsp`                                                                          | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit`                                                  |
+|                                                                             |                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `telos check`, `telos test`, `telos repl` and the other commands            | The line, then a line for each place and one for the help, indented by four. On a terminal, a drawing of the source instead (`draw/`, `../../docs/cli.md`) |
+| Requirement error of a declaration, implementation or closure with a clause | At the first call; `core.Diagnostic.subject` keeps the declaration                                                                                         |
+| Requirement error of a guard                                                | At the first call in it                                                                                                                                    |
+| Requirement error of an argument or a callable type                         | At the value, with the places                                                                                                                              |
+| The WebAssembly module's JSON                                               | Also `related` and `help`, with an edit; `rendered` is the one line                                                                                        |
+| `telos-lsp`                                                                 | Also `relatedInformation`; the help is the last line of the message. A quick fix can use `core.Help.edit`                                                  |
 
 ## Names
 

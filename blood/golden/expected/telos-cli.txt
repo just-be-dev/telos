@@ -1,6 +1,6 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === bin-299f92db
-parse 1f72f5869a01 bd65f13cf349
+parse 1f72f5869a01 ceaa6f606b3b
 check: verified
   ask: fn(Int) -> Result<Int, Big>
   count: fn() -> Int
@@ -8,7 +8,7 @@ check: verified
   use: fn(Int) -> Int
 signatures 831949d80d12
 format 3c69f5c03272
-artifact v6 2038 4a123e4fbefe
+artifact v7 2038 eb0e846b2c99
 contract ae0f3b372650
 bindings 375292b2d557 553fe17e9957 8ef6a3d5435e
 > {"call":"ask","args":[{"int":"3"}],"grant":["Host"]}
@@ -96,7 +96,7 @@ bindings 375292b2d557 553fe17e9957 8ef6a3d5435e
 > {"resume":{"int":"1"}}
 < {"int":"0"} 0
 === bin-470ce7cc
-parse 794a067cc3c9
+parse 620e9c34b562
 check: rejected
 telos-cli/bin-470ce7cc/lib/util.telos:2:19: error[type-mismatch]: f returns: expected Int, found String
   util.f: fn() -> Int
@@ -105,7 +105,7 @@ telos-cli/bin-470ce7cc/lib/util.telos:2:19: error[type-mismatch]: f returns: exp
 signatures dee3fbfc3db4
 format 19ff70db5f7d
 === bin-6ecfaeb9
-parse 9aa47b9acf1f 9dad238578d8
+parse 9aa47b9acf1f 4fb431763d90
 check: incomplete
 :12:15: incomplete[unchecked]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
   f: fn(A) -> Int
@@ -117,12 +117,12 @@ format 0fa2cc7bd738
 check: rejected
 :2:1: error[syntax]: Unexpected end of input
 === bin-e2e2b1a5
-parse 216d5299ff2a
+parse cec20e8e7e78
 check: rejected
 :1:18: error[private-member]: hidden is private to module lib/util
 format 200a1040f15a
 === bin-f3fecf03
-parse f9aa3eacda8e 456a6a0f5575
+parse f9aa3eacda8e a605cfda93d9
 check: verified
   branch: fn() -> Int
   byte: fn() -> UInt8
@@ -138,7 +138,7 @@ check: verified
   zero: fn() -> UInt64
 signatures a9e29c1f5af0
 format 6e8245f44102
-artifact v6 2221 3b6b441ca0b7
+artifact v7 2221 20b9dc96506d
 contract 8e2293d62cb9
 bindings 4b736f0cf3b9 63e1a4811ed2 d4acd53b6bef
 > {"call":"branch","args":[]}
@@ -166,13 +166,13 @@ bindings 4b736f0cf3b9 63e1a4811ed2 d4acd53b6bef
 > {"call":"zero","args":[]}
 < {"int":"0"} 0
 === cli-0bdbedc4
-parse c44e017d2cdf
+parse fbc7cbd35256
 check: verified
   main: fn() -> (Int, Int, Result<Int, int.NegativeExponent>)
   and 26 imported 8399ca2680a9
 signatures 828d581b1e52
 format ecea7beca236
-artifact v6 1642 381027e15bbd
+artifact v7 1642 de06a34939f6
 contract ef6e02a737c3
 bindings e7e0b0fff9cd 3d9e7c06a7d6 d193ea5ae341
 > {"call":"main","args":[]}
@@ -181,13 +181,13 @@ bindings e7e0b0fff9cd 3d9e7c06a7d6 d193ea5ae341
 check: rejected
 :1:11: error[syntax]: Unterminated block
 === cli-20d08c25
-parse 6619ffbf28ff 151cbb747219
+parse 6619ffbf28ff d5e186174c75
 check: verified
   ask: fn() -> Int
   main: fn() -> Int
 signatures a59b228e5912
 format same
-artifact v6 677 ea0e395eaac7
+artifact v7 677 f180add13b5a
 contract ea74099ae1c3
 bindings c87fb9cd6348 85364042b3ab 2bb8e26d3ecc
 > {"begin":"ask","args":[],"grant":["Ask"]}
@@ -197,7 +197,7 @@ bindings c87fb9cd6348 85364042b3ab 2bb8e26d3ecc
 > {"call":"main","args":[]}
 < {"int":"1"} 1
 === cli-4d688fd1
-parse 7507c855de4b f37716cfeb3a
+parse 7507c855de4b b02a9b0a7b0f
 check: verified
   add: fn(Int, Int) -> Int
   deep: fn(Int) -> Int
@@ -208,7 +208,7 @@ check: verified
   swap: fn('a, 'b) -> ('b, 'a)
 signatures 8baab06a8fa4
 format same
-artifact v6 1307 ba1f32e54f10
+artifact v7 1307 638905abec33
 contract ac1ce0347b15
 bindings 861e7f575dcd d4c6f702232d dcda0a9e5790
 > {"call":"deep","args":[{"int":"0"}]}
@@ -228,17 +228,19 @@ bindings 861e7f575dcd d4c6f702232d dcda0a9e5790
 > {"call":"swap","args":[{"tuple":[{"int":"1"},{"string":"a"}]},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Option","tag":"None","fields":[]}}]}}]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"tuple":[{"int":"1"},{"string":"a"}]}]} (Some(None), (1, \"a\"))
 === cli-53ff00f5
-parse 6f945540260e cca9fe37f230
+parse 6e63b432f4b7
 check: verified
-  TallyMachine: TallyMachine for Tally
+  machine.Machine<Tally>: machine.Machine<Tally>('a, fn<A>('a, Effect<Tally, A>) -> ('a, A)) for Tally
   approved: fn(List<Int>) -> Int
   halves: fn(List<Int>) -> List<Int>
   mean: fn(List<Float>) -> Float
-signatures 482df9d2d6fc
-format 58abfd2de55b
-artifact v6 1629 7c0da8ea040e
-contract f670625eeed7
-bindings 466fff0f5aad 54b66347e5d4 9608bbe0ebe0
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
+  tally: fn(Int, Effect<Tally, 'a>) -> (Int, 'a)
+signatures c644e32704f0
+format same
+artifact v7 2523 8b22b0e233d8
+contract 28cf60f00719
+bindings eaa09c92d15c dee5f8479250 dcc219e645be
 > {"call":"mean","args":[{"list":[{"float":"1.5"},{"float":"2.5"},{"float":"-1.0"}]}]}
 < {"float":"1.0"} 1.0
 > {"begin":"approved","args":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"},{"int":"4"}]}],"grant":["Console"]}
@@ -252,16 +254,18 @@ bindings 466fff0f5aad 54b66347e5d4 9608bbe0ebe0
 > {"call":"halves","args":[{"list":[{"int":"7"},{"int":"-7"},{"int":"0"}]}]}
 < {"list":[{"int":"3"},{"int":"-3"},{"int":"0"}]} [3, -3, 0]
 === cli-5d0b02df
-parse 9fdab063dd05 c1f40f9692b7
+parse 84c74d935046
 check: verified
-  TallyMachine: TallyMachine for Tally
+  machine.Machine<Tally>: machine.Machine<Tally>('a, fn<A>('a, Effect<Tally, A>) -> ('a, A)) for Tally
   main: fn(Int) -> Int
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   rounds: fn(Int, Int) -> Int
-signatures aae83f7be35b
-format 53d05e0aadb9
-artifact v6 1361 597687ae8a6e
-contract bf653e7544de
-bindings b59232e87c16 9f89b567138e 600807fcb156
+  tally: fn(Int, Effect<Tally, 'a>) -> (Int, 'a)
+signatures 470633e43713
+format same
+artifact v7 2256 2542b9d17cb6
+contract b5f1dae25422
+bindings c340d8dd11b0 5fa1961413ed df4a2651d072
 > {"begin":"main","args":[{"int":"2"}],"grant":["Console"]}
 < {"suspended":true,"waiting":[[0,"0 Console.Read",[{"string":"number"}]]]}
 > {"answer":0,"with":{"int":"40"}}
@@ -277,18 +281,18 @@ bindings b59232e87c16 9f89b567138e 600807fcb156
 > {"answer":2,"with":"unit"}
 < {"int":"42"} 42
 === cli-87df692d
-parse bca3990d87e4 466ce2534401
+parse bca3990d87e4 bd29ffb1f52b
 check: verified
   main: fn(Int) -> Int
 signatures 7bed2cbaa9f2
 format 33b35d1f5c38
-artifact v6 580 e21a4572195e
+artifact v7 580 18508b095bfa
 contract 1366ade39065
 bindings fa6da21d3afd 04daf2d757b5 304c68003750
 > {"call":"main","args":[{"int":"6"}]}
 < {"int":"42"} 42
 === cli-ac1ab551
-parse cb4e2bdf4ac7
+parse de39ec66c1af
 check: verified
   impl Iterate#4186: impl Iterate#4186 for Iterate
   impl Iterate#4907: impl Iterate#4907 for Iterate
@@ -300,13 +304,13 @@ check: verified
   and 19 imported 30c064a73015
 signatures 4c6b61fc8da1
 format e81cbd6d02eb
-artifact v6 2172 455a3a65c23a
+artifact v7 2172 6a36c69d59eb
 contract 8efec7554521
 bindings 82471feda454 1837148a0af5 9f3c436ec58d
 > {"call":"main","args":[]}
 < {"int":"6"} 6
 === cli-b1ed2e51
-parse 4604ab16e5d9 b3da8a4bfcea
+parse 4604ab16e5d9 59e7dc8b9e72
 check: verified
   area: fn(Shape) -> Float
   door: fn(Door) -> Door
@@ -317,7 +321,7 @@ check: verified
   survey: fn() -> (Shape, { x: Int, y: Int }?, Result<Int, Down | NotFound>)
 signatures 41d5692374ef
 format same
-artifact v6 2391 556e7691876d
+artifact v7 2391 086663ca3fe1
 contract f44a0bab1bd6
 bindings c3d2089ee312 850d585b890f 8604f4bde62a
 > {"begin":"survey","args":[],"grant":["Ask"]}
@@ -345,13 +349,13 @@ bindings c3d2089ee312 850d585b890f 8604f4bde62a
 > {"call":"leaves","args":[{"variant":{"family":"Tree","tag":"Node","fields":[{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"1"}]}},{"variant":{"family":"Tree","tag":"Node","fields":[{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"2"}]}},{"variant":{"family":"Tree","tag":"Leaf","fields":[{"int":"3"}]}}]}}]}}]}
 < {"int":"3"} 3
 === cli-e6eeb27e
-parse 9b5fd161d5ea 26b1b5577769
+parse 9b5fd161d5ea 56cac4626fc6
 check: verified
   main: fn() -> Int
   review: fn(String) -> Bool
 signatures b63947d5bd07
 format same
-artifact v6 780 3daffc1135b8
+artifact v7 780 cb222a6ab867
 contract d062c14722a3
 bindings 1b1a8d1f0871 453807b35518 9f3a3e03585c
 > {"begin":"review","args":[{"string":"ok"}],"grant":["Approval"]}
@@ -361,13 +365,13 @@ bindings 1b1a8d1f0871 453807b35518 9f3a3e03585c
 > {"call":"main","args":[]}
 < {"int":"1"} 1
 === cli-f6f270e9
-parse aea70017132e
+parse abfc6c40d53e
 check: verified
   logged: fn() -> Int
   main: fn() -> Int
 signatures e5e91265a880
 format same
-artifact v6 949 cf76b38c4988
+artifact v7 949 5940c16abf21
 contract 4429c9cb0539
 bindings 5359f379aaf6 13985c6c5947 fd06baea8a04
 > {"begin":"main","args":[],"grant":["Ask@io"]}
@@ -381,34 +385,34 @@ bindings 5359f379aaf6 13985c6c5947 fd06baea8a04
 > {"answer":1,"with":{"int":"2"}}
 < {"int":"2"} 2
 === src-2a815d41
-parse 056b4f57d796 006eb0f121c3
+parse 056b4f57d796 ac2a2100c328
 check: rejected
 :1:9: error[unknown-name]: Unknown name g
   f: fn() -> Never
 signatures e4f08cc863a4
 format aae28c279823
 === src-2fef413b
-parse aae12077af42 90234e97673e
+parse aae12077af42 c54c3c236278
 check: verified
   main: fn() -> Int
 signatures 7831de7cc6e5
 format b428bd4724be
-artifact v6 792 44db5fc75608
+artifact v7 792 bdbc770540e3
 contract f19cb91fbe30
 bindings ece8308d0083 a4e3e9ac0dd3 c20f2b6728ee
 > {"call":"main","args":[]}
 < {"int":"1"} 1
 === src-c24f39a4
-parse fe07355a9118 2cd2a9d996c9
+parse fe07355a9118 e0ff59d4540c
 check: verified
 signatures f8b969580ffb
 format 9e18e4e5b9e8
-artifact v6 534 ed7332a7fd1a
+artifact v7 534 8856fa2cb910
 contract 426558069940
 === src-da39a3ee
-parse 25d6659a6e3c d9170a713ac6
+parse 25d6659a6e3c 28ac2999420d
 check: verified
 signatures 1abadb344b37
 format same
-artifact v6 500 d74cf1565d72
+artifact v7 500 fb5fe92aaa7b
 contract ded9f377762c

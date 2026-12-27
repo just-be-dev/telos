@@ -378,71 +378,6 @@ impl Codec for ast.FnDecl {
     }
 }
 
-impl Codec for ast.StateCase {
-    fn put(x: ast.StateCase, mut out: std.bytes.Bytes) {
-        Codec.put(x.name, mut out)
-        Codec.put(x.fields, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.StateCase fails { ArtifactError } {
-        ast.StateCase {
-            name: Codec.get(src, mut r)?
-            fields: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.MachineClause {
-    fn put(x: ast.MachineClause, mut out: std.bytes.Bytes) {
-        Codec.put(x.state, mut out)
-        Codec.put(x.op, mut out)
-        Codec.put(x.patterns, mut out)
-        Codec.put(x.body, mut out)
-        Codec.put(x.span, mut out)
-        Codec.put(x.group, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.MachineClause fails { ArtifactError } {
-        ast.MachineClause {
-            state: Codec.get(src, mut r)?
-            op: Codec.get(src, mut r)?
-            patterns: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-            group: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.MachineDecl {
-    fn put(x: ast.MachineDecl, mut out: std.bytes.Bytes) {
-        Codec.put(x.name, mut out)
-        Codec.put(x.params, mut out)
-        Codec.put(x.effect, mut out)
-        Codec.put(x.inline_effect, mut out)
-        Codec.put(x.reqs, mut out)
-        Codec.put(x.state, mut out)
-        Codec.put(x.init, mut out)
-        Codec.put(x.initial, mut out)
-        Codec.put(x.clauses, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.MachineDecl fails { ArtifactError } {
-        ast.MachineDecl {
-            name: Codec.get(src, mut r)?
-            params: Codec.get(src, mut r)?
-            effect: Codec.get(src, mut r)?
-            inline_effect: Codec.get(src, mut r)?
-            reqs: Codec.get(src, mut r)?
-            state: Codec.get(src, mut r)?
-            init: Codec.get(src, mut r)?
-            initial: Codec.get(src, mut r)?
-            clauses: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
 impl Codec for ast.TypeDecl {
     fn put(x: ast.TypeDecl, mut out: std.bytes.Bytes) {
         Codec.put(x.name, mut out)
@@ -1191,27 +1126,6 @@ impl Codec for ast.ImplKind {
     }
 }
 
-impl Codec for ast.MachineState {
-    fn put(x: ast.MachineState, mut out: std.bytes.Bytes) {
-        match x {
-            .Cases(cases) => {
-                put_uint(mut out, 0)
-                Codec.put(cases, mut out)
-            }
-            .Type(ty) => {
-                put_uint(mut out, 1)
-                Codec.put(ty, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.MachineState fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Cases(Codec.get(src, mut r)?)
-            _ => .Type(Codec.get(src, mut r)?)
-        }
-    }
-}
-
 impl Codec for ast.TypeBody {
     fn put(x: ast.TypeBody, mut out: std.bytes.Bytes) {
         match x {
@@ -1279,24 +1193,19 @@ impl Codec for ast.Decl {
                 put_uint(mut out, 4)
                 Codec.put(d, mut out)
             }
-            .Machine(d) => {
-                put_uint(mut out, 5)
-                Codec.put(d, mut out)
-            }
             .Type(d) => {
-                put_uint(mut out, 6)
+                put_uint(mut out, 5)
                 Codec.put(d, mut out)
             }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.Decl fails { ArtifactError } {
-        match r.tag(src, 7)? {
+        match r.tag(src, 6)? {
             0 => .Effect(Codec.get(src, mut r)?)
             1 => .Error(Codec.get(src, mut r)?)
             2 => .ErrorSet(Codec.get(src, mut r)?)
             3 => .Impl(Codec.get(src, mut r)?)
             4 => .Fn(Codec.get(src, mut r)?)
-            5 => .Machine(Codec.get(src, mut r)?)
             _ => .Type(Codec.get(src, mut r)?)
         }
     }
@@ -1345,14 +1254,12 @@ impl Codec for Target {
     fn put(x: Target, mut out: std.bytes.Bytes) {
         match x {
             .Value => put_uint(mut out, 0)
-            .Reply => put_uint(mut out, 1)
-            .Absence => put_uint(mut out, 2)
+            .Absence => put_uint(mut out, 1)
         }
     }
     fn get(src: [u8], mut r: Reader) -> Target fails { ArtifactError } {
-        match r.tag(src, 3)? {
+        match r.tag(src, 2)? {
             0 => .Value
-            1 => .Reply
             _ => .Absence
         }
     }

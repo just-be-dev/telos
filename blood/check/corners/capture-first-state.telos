@@ -1,0 +1,19 @@
+import std/machine {Machine}
+effect Door = | Open -> Unit | Look -> fn() -> Int
+type State = | A(f: fn() -> Int) | B
+fn step<T>(state: State, request: Effect<Door, T>) -> (State, T) {
+    match (state, request) {
+        (_, Door.Open) => (state, ())
+        (A(f), Door.Look) => (B, f)
+        (B, Door.Look) => {
+            mut m = 1
+            (B, fn { m })
+        }
+    }
+}
+// The first state would keep the setup's own `mut`.
+fn door(p: Int) {
+    mut top = p
+    Machine<Door>(A(fn { top }), step)
+}
+fn main() { Door.Open given door(1) }

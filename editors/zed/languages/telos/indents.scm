@@ -11,13 +11,6 @@
 (effect_declaration
   "=" @start) @indent
 
-; The inline `effect =` of a machine and its `state =`.
-(inline_effect
-  "=" @start) @indent
-
-(state_declaration
-  "=" @start) @indent
-
 ; Continuation lines of a pipeline or a chain of `given`.
 (pipe_expression) @indent
 

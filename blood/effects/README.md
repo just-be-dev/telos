@@ -50,7 +50,7 @@ host, and `H.Put`, which only the host answers and which shows when something ru
 The seeds 0 to 7 cover the first size, and the seeds 8 to 207 the larger one, with a few more constructs in `clauses` and `helpers`. All
 837,789 of those passed on 23 December 2026, in 35 minutes of processor time, 16 of them for `routes`.
 
-Machines, tasks, actors, cancellation, `..forwarding`, canonical implementations, completion clauses, generic effects, more than one
+Tasks, actors, cancellation, `..forwarding`, canonical implementations, completion clauses, generic effects, more than one
 operation in an effect, a cleanup that performs a handled operation, and values other than `Int` and closures aren't tried.
 
 ## Known

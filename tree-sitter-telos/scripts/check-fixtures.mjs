@@ -234,7 +234,7 @@ for (const [index, { name, text, fixture, parity }] of sources.entries()) {
   const [ri, ti] = [telosImpls(decls), tsImpls(tree.rootNode)];
   if (!sameList(ri, ti)) fail(`${name}: impl bodies differ\n  telos: ${ri.join(" | ")}\n  tree-sitter: ${ti.join(" | ")}`);
   const telosDecls = decls.map((d) => d[1]);
-  const tsDecls = tree.rootNode.namedChildren.filter((n) => n.type !== "comment").map((n) => n.childForFieldName("name")?.text);
+  const tsDecls = tree.rootNode.namedChildren.filter((n) => n.type !== "comment" && n.type !== "import_declaration").map((n) => n.childForFieldName("name")?.text);
   if (!sameList(telosDecls, tsDecls)) fail(`${name}: declarations differ: telos ${telosDecls} / tree-sitter ${tsDecls}`);
 }
 
@@ -317,6 +317,7 @@ if (queries.highlights) {
 const example = readFileSync(join(fixtureDir, "machines.telos"), "utf8");
 const exampleTree = parser.parse(example);
 const EXPECTED_OUTLINE = [
+  "import std/machine",
   "error BankError",
   "error NotAuthenticated",
   "error IllegalMove",
@@ -326,75 +327,26 @@ const EXPECTED_OUTLINE = [
   "| Authenticate",
   "| Withdraw",
   "| Logout",
-  "machine Atm",
-  "| Locked",
-  "| Authenticated",
-  "Locked Authenticate",
-  "Authenticated(account) Withdraw",
-  "Locked Withdraw",
-  "Authenticated(account) Authenticate",
-  "_ Logout",
+  "type Atm",
+  "fn atm",
   "fn session",
   "fn main",
   "effect Game",
   "| Move",
   "| Resign",
   "| Winner",
-  "machine Checkers",
-  "| Choosing",
-  "| Jumping",
-  "| Over",
-  "Choosing(player) Move",
-  "Jumping(player, piece) Move",
-  "Over(_) Move",
-  "Choosing(player) | Jumping(player, _) Resign",
-  "Over(winner) Resign",
-  "Over(winner) Winner",
-  "Choosing(_) | Jumping(_, _) Winner",
-  "machine Ledger",
-  "balance Deposit",
-  "balance Balance",
-  "machine Toggle",
-  "| Flip",
-  "| Peek",
-  "| Off",
-  "| On",
-  "Off Flip",
-  "On Flip",
-  "Off Peek",
-  "On Peek",
-  "machine Ticker",
+  "type Turn",
+  "fn game",
+  "fn ledger",
+  "effect Tick",
   "Tick", // a first operation without `|` keeps its outline item
-  "n Tick",
   "fn shared",
-  "machine GroupedGame",
-  "| Locked",
-  "| Authenticated",
-  "Locked Authenticate",
-  "Authenticated(account) as s",
-  "Withdraw",
-  "Logout",
-  "(Locked | Authenticated(_)) as s Authenticate",
-  "Locked as s",
-  "Withdraw",
-  "Logout",
-  "Over(winner) as s Winner",
-  "Choosing(p) | Jumping(p, _) as s Resign",
   "fn aliases",
   "impl Handler for ATM",
   "Withdraw",
+  "Withdraw",
   "Logout",
-  "effect G",
-  "| Op",
-  "| Winner",
-  "machine Wild",
-  "| A",
-  "| B",
-  "A Op",
-  "A",
-  "Op",
-  "(A | B) as e Winner",
-  "A as e | B as e Winner",
+  "fn machine",
 ];
 function checkOutline(what, tree, expected) {
   const items = queries.outline.matches(tree.rootNode)
@@ -411,8 +363,7 @@ if (queries.outline) {
 impl Loud for Show<Int> { show(v) => "{v}" }
 impl Far(at: Int) for area.Area { Of(x) => at }
 impl<T> Show<List<T>> { show(v) => "" }
-impl Either<F> for F { [k](args) => 0 }
-machine lamp { effect = | flip state = Int initial 0 n, flip => (n, n) }`;
+impl Either<F> for F { [k](args) => 0 }`;
   checkOutline("implementations", parser.parse(impls), [
     "effect Show",
     "| show",
@@ -424,9 +375,6 @@ machine lamp { effect = | flip state = Int initial 0 n, flip => (n, n) }`;
     "show",
     "impl Either for F",
     "[k]",
-    "machine lamp",
-    "| flip",
-    "n flip",
   ]);
 }
 if (queries.brackets) {
@@ -439,7 +387,7 @@ if (queries.indents) {
   const effectIndent = indents.some((c) => c.node.type === "effect_declaration");
   const blockIndent = indents.some((c) => c.node.type === "block");
   if (!effectIndent || !blockIndent) fail("indents: expected @indent on effect declarations and blocks");
-  const wanted = ["inline_effect", "state_declaration", "machine_body", "inline_machine_body", "match_expression"];
+  const wanted = ["impl_body", "match_expression"];
   const direct = parser.parse(readFileSync(join(fixtureDir, "direct.telos"), "utf8"));
   const found = new Set([...indents, ...queries.indents.captures(direct.rootNode).filter((c) => c.name === "indent")].map((c) => c.node.type));
   for (const kind of [...wanted, "pipe_expression", "given_expression"]) {

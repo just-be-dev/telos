@@ -132,7 +132,7 @@ fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec
         return false
     }
     // The subject supplies the family (§2.3.3), also when its case is spelled like a constructor of
-    // the prelude, a state of the machine or an error.
+    // the prelude or an error.
     if only_case || sig.kind is .Union { .. } || c.has_case(subject, name) {
         let .Some(fields) = c.union_pattern_fields(p, id, ty) else { return false }
         if !c.field_count(p, name, fields.len(), args.len()) { return false }
@@ -193,7 +193,6 @@ fn Checker.make_ctor(mut c: Checker, kind: CtorKind) -> CtorType {
             let fields = c.store.error_fields(name)
             CtorType { fields, result: .Error(c.store.row([name.clone()], false)) }
         }
-        .State { fields, state } => CtorType { fields: fields.clone(), result: state.clone() }
         .Union { owner, name } => c.instantiate_ctor(owner, name) ?? CtorType { fields: [], result: .Unknown }
         .Request => CtorType { fields: [], result: .Unknown }
     }

@@ -1,9 +1,10 @@
 // Value bindings and record shorthand: nested patterns in let, mut, parameters,
-// installers and machines. The rejections (refutable patterns,
+// installers and the steps of a state machine. The rejections (refutable patterns,
 // duplicate binders, field errors) are recorded in blood/golden.
 //
 // Run with `mise run std:test bindings`.
 
+import std/machine {Machine}
 import std/test {Suite, TestsFailed, expect_equal, run, suite, test}
 
 fn plus((a, b): (Int, Int)) {
@@ -37,10 +38,16 @@ impl Sum((x, y): (Int, Int)) for Count {
     get => n + y
 }
 
-machine Counter({ x, y }: { x: Int, y: Int }) for Count {
-    state = At(value: Int)
-    initial At(x + y)
-    At(n), get => (At(n), n)
+type At = At(value: Int)
+
+fn counted<A>(At(n): At, request: Effect<Count, A>) -> (At, A) {
+    match request {
+        Count.get => (At(n), n)
+    }
+}
+
+fn counter({ x, y }: { x: Int, y: Int }) {
+    Machine<Count>(At(x + y), counted)
 }
 
 fn installers() {
@@ -49,7 +56,7 @@ fn installers() {
     let inc = impl((a, b): (Int, Int)) for Count {
         get => a + b
     }
-    (Count.get given Sum(pair), Count.get given Counter({ x, y }), Count.get given inc(pair))
+    (Count.get given Sum(pair), Count.get given counter({ x, y }), Count.get given inc(pair))
 }
 
 fn mutable_patterns() {

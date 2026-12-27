@@ -1,0 +1,105 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Machine instances, live references, setup and commit on success",
+  "source": "instances.telos",
+  "modules": {},
+  "tier": "normative",
+  "spec": ["§6.5", "12.27"],
+  "load": "ok",
+  "check": {
+    "status": "verified",
+    "diagnostics": []
+  },
+  "signatures": {
+    "live_reference": {
+      "params": [],
+      "requirements": []
+    },
+    "meter": {
+      "params": ["offset"],
+      "requirements": ["Counter"]
+    }
+  },
+  "runs": [
+    {
+      "name": "a live reference shares the instance; setup runs once",
+      "mode": "call",
+      "entry": "live_reference",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "115"
+            },
+            {
+              "int": "116"
+            },
+            {
+              "int": "11"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "setup and the first state run once per installation, before the first request",
+      "mode": "call",
+      "entry": "setup_once_per_installation",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            },
+            {
+              "int": "4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "transitions commit only on success",
+      "mode": "call",
+      "entry": "commit_on_success",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "ok": {
+                "int": "1"
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Refused",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "err": {
+                "error": {
+                  "name": "Refused",
+                  "fields": []
+                }
+              }
+            },
+            {
+              "ok": {
+                "int": "2"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

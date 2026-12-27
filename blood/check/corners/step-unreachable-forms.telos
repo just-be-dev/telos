@@ -1,0 +1,26 @@
+type P = { x: Int, y: Bool }
+effect Door = | Open -> Unit
+fn first<A>(state: (P, Int?), request: Effect<Door, A>) -> ((P, Int?), A) {
+    match (state, request) {
+        (_, Door.Open) => (({ x: 2, y: true }, None), ())
+        (({ x: 1, y: true }, Some(1 | 2)) as s, Door.Open) => (s, ())
+    }
+}
+fn second<A>(state: (P, Int?), request: Effect<Door, A>) -> ((P, Int?), A) {
+    match (state, request) {
+        (_, Door.Open) => (({ x: 2, y: true }, None), ())
+        (({ x }, None), Door.Open) => (({ x: x, y: true }, None), ())
+    }
+}
+fn third<A>(state: (P, Int?), request: Effect<Door, A>) -> ((P, Int?), A) {
+    match (state, request) {
+        (_, Door.Open) => (({ x: 2, y: true }, None), ())
+        (({ y: false, ..r }, Some(1..3)), Door.Open) => (({ x: 2, y: true }, None), ())
+    }
+}
+fn fourth<A>(state: String, request: Effect<Door, A>) -> (String, A) {
+    match (state, request) {
+        (_, Door.Open) => ("b", ())
+        ("a\n\"", Door.Open as r) => ("c", ())
+    }
+}

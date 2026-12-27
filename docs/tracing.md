@@ -67,7 +67,7 @@ handler of a request inside its span, so that spans the handler makes are childr
 ## What a span is
 
 **An operation** is a span from its request to the answer its performer gets, whoever answers
-it: the host, an `impl`, a `machine` or an actor. What a handler's clause does on the way is
+it: the host, an `impl` or an actor. What a handler's clause does on the way is
 inside it.
 
 | What the handler does                            | The operation's span                                                                                                                                   |
@@ -131,7 +131,7 @@ Any language that runs the [Wasm module](wasm-protocol.md) can do this, and the 
    {"end": 3, "outcome": "error", "error": "NotFound", "value": ...}
    ```
 
-   `by` is `host`, or `impl`, `machine` or `actor` and a name. `actor` marks the task that
+   `by` is `host`, or `impl` or `actor` and a name. `actor` marks the task that
    serves one. `args` and `value` are there only with `values`. Put a span whose parent has
    ended (the first exception above) under the run.
 

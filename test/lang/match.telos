@@ -4,6 +4,7 @@
 //
 // Run with `mise run std:test match`.
 
+import std/machine {Machine}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
 
 error NotFound(id: Int)
@@ -159,6 +160,12 @@ fn alias_each_alternative(r) {
     }
 }
 
+fn alias_and_payload(r) {
+    match r {
+        Ok(n) as e | Err(NotFound(n)) as e => (e, n)
+    }
+}
+
 fn alias_or_pattern(r) {
     match r {
         (Ok(1) | Ok(2)) as e => (e, "small")
@@ -204,14 +211,10 @@ impl FixedCell for Cell {
     Get => ()
 }
 
-machine UnitState for Cell {
-    state = Unit
-
-    initial ()
-
-    () as s, Put(_, value) => (s, value)
-    () {
-        Get => ()
+fn unit_state<A>(state: Unit, request: Effect<Cell, A>) -> (Unit, A) {
+    match (state, request) {
+        (() as s, Cell.Put(_, value)) => (s, value)
+        ((), Cell.Get) => ((), ())
     }
 }
 
@@ -262,6 +265,10 @@ pub fn tests() -> List<Suite> {
                 let pair = (alias_each_alternative(Ok(1)), alias_each_alternative(Err(NotFound(2))))
                 expect(pair == (Ok(1), Err(NotFound(2))), "expected (Ok(1), Err(NotFound(2)))")
             },
+            test("alternatives may bind the alias and the same payload") {
+                let pair = (alias_and_payload(Ok(1)), alias_and_payload(Err(NotFound(2))))
+                expect(pair == ((Ok(1), 1), (Err(NotFound(2)), 2)), "expected ((Ok(1), 1), (Err(NotFound(2)), 2))")
+            },
             test("a parenthesized or-pattern is aliased as a whole") {
                 let pair = (alias_or_pattern(Ok(2)), alias_or_pattern(Ok(3)))
                 expect(pair == ((Ok(2), "small"), (Ok(3), "other")), "expected ((Ok(2), \"small\"), (Ok(3), \"other\"))")
@@ -280,19 +287,19 @@ pub fn tests() -> List<Suite> {
             },
         ]),
         suite("unit pattern", [
-            test("() is a pattern in match arms, impl arguments and machine state heads") {
+            test("() is a pattern in match arms, impl arguments and tuples") {
                 let a = match () {
                     () => "unit"
                 }
                 expect_equal(a, "unit")
-                expect_equal((Cell.Put((), 1) given FixedCell, Cell.Put((), 2) given UnitState), (1, 2))
-                expect_equal(Cell.Get given UnitState, ())
+                expect_equal((Cell.Put((), 1) given FixedCell, Cell.Put((), 2) given Machine<Cell>((), unit_state)), (1, 2))
+                expect_equal(Cell.Get given Machine<Cell>((), unit_state), ())
             },
         ]),
     ]
 }
 
-// expect: Ok("16 passed, 0 failed, 0 skipped, 16 total")
+// expect: Ok("17 passed, 0 failed, 0 skipped, 17 total")
 fn main() -> Result<String, TestsFailed> {
     run(tests())
 }

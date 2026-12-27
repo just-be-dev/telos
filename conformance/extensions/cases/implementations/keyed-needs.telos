@@ -1,3 +1,5 @@
+import std/machine {Machine}
+
 effect Place<S> =
     | Get -> S
     | Put(value: S) -> Unit
@@ -56,16 +58,18 @@ fn nearer() -> (Int, String) requires {} {
     (((Counter.Next + Counter.Next, Place<String>.Get) given Counting) given Cell("nearer")) given Cell(10)
 }
 
-machine Door for Counter requires Place<Int> {
-    state = Int
+fn door<A>(n: Int, request: Effect<Counter, A>) -> (Int, A) requires Place<Int> {
+    match request {
+        Counter.Next => (n + 1, n * Place<Int>.Get)
+    }
+}
 
-    initial Place<Int>.Get
-
-    n, Next => (n + 1, n * Place<Int>.Get)
+fn opened() requires Place<Int> {
+    Machine<Counter>(Place<Int>.Get, door)
 }
 
 fn machine_too() -> (Int, Int) requires {} {
-    (((Counter.Next, Counter.Next) given Door) given Cell("nearer")) given Cell(5)
+    (((Counter.Next, Counter.Next) given opened()) given Cell("nearer")) given Cell(5)
 }
 
 // The outer one is what its own clauses reach.

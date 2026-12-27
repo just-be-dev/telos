@@ -475,43 +475,6 @@ pub struct FnDecl {
 }
 
 @derive(Eq)
-pub struct StateCase {
-    pub name: Ident
-    pub fields: Vec<Param>
-    pub span: core.Span
-}
-
-@derive(Eq)
-pub enum MachineState {
-    Cases(Vec<StateCase>)
-    Type(Type)
-}
-
-@derive(Eq)
-pub struct MachineClause {
-    pub state: Pattern
-    pub op: Ident
-    pub patterns: Vec<Pattern>
-    pub body: Expr
-    pub span: core.Span
-    pub group: Option<core.Span>
-}
-
-@derive(Eq)
-pub struct MachineDecl {
-    pub name: Ident
-    pub params: Vec<Param>
-    pub effect: Ident
-    pub inline_effect: Option<EffectDecl>
-    pub reqs: Option<Requires>
-    pub state: MachineState
-    pub init: Vec<Stmt>
-    pub initial: Expr
-    pub clauses: Vec<MachineClause>
-    pub span: core.Span
-}
-
-@derive(Eq)
 pub struct TypeDecl {
     pub name: Ident
     pub params: Vec<Ident>
@@ -542,7 +505,6 @@ pub enum Decl {
     ErrorSet(ErrorSetDecl)
     Impl(ImplDecl)
     Fn(FnDecl)
-    Machine(MachineDecl)
     Type(TypeDecl)
 }
 
@@ -700,27 +662,15 @@ pub fn Decl.span(d: Decl) -> core.Span {
         .ErrorSet(x) => x.span
         .Impl(x) => x.span
         .Fn(x) => x.span
-        .Machine(x) => x.span
         .Type(x) => x.span
     }
 }
 
-/// The effect that `d` declares: a machine can have its own.
-pub fn Decl.effect(d: Decl) -> Option<EffectDecl> {
-    match d {
-        .Effect(e) => .Some(e.clone())
-        .Machine(m) => m.inline_effect.clone()
-        _ => .None
-    }
-}
-
-/// Whether a declaration of the program hides the prelude's effect `name` (§9.5). A type has a namespace of its own, and
-/// the effect that a machine declares inline is named beside it.
+/// Whether a declaration of the program hides the prelude's effect `name` (§9.5). A type has a namespace of its own.
 pub fn Program.hides(p: Program, name: str) -> bool {
     for d in p.decls {
         if d is .Type(_) { continue }
         if d.name().name == name { return true }
-        if d is .Machine(m) && m.inline_effect is .Some(e) && e.name.name == name { return true }
     }
     false
 }
@@ -742,7 +692,6 @@ pub fn Decl.name(d: Decl) -> Ident {
         .ErrorSet(x) => x.name.clone()
         .Impl(x) => x.name.clone()
         .Fn(x) => x.name.clone()
-        .Machine(x) => x.name.clone()
         .Type(x) => x.name.clone()
     }
 }

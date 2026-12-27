@@ -632,10 +632,25 @@ describe("answers", () => {
   });
 });
 
+describe("a machine declaration", () => {
+  it("says what to write instead", async () => {
+    const repl = newEngine();
+    await repl.submit("effect Door =\n    | Open -> Int");
+    const said = errorOf(await repl.submit("machine Doors for Door {\n    state = Int\n}"));
+    expect(said.message).toMatch(/write a state machine with std\/machine/);
+  });
+});
+
 describe("classification", () => {
   it("tells definitions from expressions", () => {
     expect(isDefinition("fn f() { 1 }")).toBe(true);
-    expect(isDefinition("// c\nmachine M for X {}")).toBe(true);
+    expect(isDefinition("// c\ntype M = A | B")).toBe(true);
+    // Not a declaration, but the parser says so better than the checker of an expression would.
+    expect(isDefinition("machine M for X {}")).toBe(true);
+    expect(isDefinition("machine + 1")).toBe(false);
+    expect(isDefinition("machine() given m")).toBe(false);
+    expect(isDefinition("machine given m")).toBe(false);
+    expect(isDefinition("machine\nother()")).toBe(false);
     expect(isDefinition("error Oops")).toBe(true);
     expect(isDefinition("error")).toBe(false);
     expect(isDefinition("let fn_x = 1\nfn_x")).toBe(false);

@@ -57,10 +57,12 @@ test "an expected type decides a literal inside other constructors" {
     assert verdict("fn f() -> List<UInt8>? { Some([256]) }\n").contains("256 does not fit UInt8")
 }
 
-test "a machine's literals have the types of its state and its reply" {
-    for c in [("Option<Option<UInt16>>", "Int", "(4, Some(7))"), ("Option<Option<Unit>>", "UInt8", "(4, Some(()))"), ("Result<UInt16?, Bad>", "UInt8", "(4, 7)"), ("Unit", "UInt8", "4")] {
-        assert verdict("error Bad\neffect Src = | Pull -> ${c.0}\nmachine One for Src { state = ${c.1}\n initial 0\n n, Pull => ${c.2} }\n").ends_with("; verified")
+test "an implementation's literals have the types of its state and its answer" {
+    for c in [("Option<Option<UInt16>>", "Int", "Some(Some(7))"), ("Option<Option<Unit>>", "UInt8", "Some(Some(()))"), ("Result<UInt16?, Bad>", "UInt8", "Ok(Some(7))"), ("Unit", "UInt8", "()")] {
+        assert verdict("error Bad\neffect Src = | Pull -> ${c.0}\nimpl One for Src {\n mut n: ${c.1} = 0\n Pull => {\n  n = 4\n  ${c.2}\n }\n}\n").ends_with("; verified")
     }
+    // A step's next state too.
+    assert verdict("effect Src = Pull -> Int\nfn step<A>(n: UInt8, request: Effect<Src, A>) -> (UInt8, A) { match request { Src.Pull => (4, 7) } }\n").ends_with("; verified")
 }
 
 test "an expected type reaches the parts of a tuple" {

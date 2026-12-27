@@ -84,14 +84,6 @@ fn Checker.argument_context(mut c: Checker, param: Ty, ret: Ty, hint: Option<Ty>
     .None
 }
 
-/// The expected type of a machine clause's body (§6.5): the next state, paired with the reply
-/// when the operation has one.
-fn Checker.transition_context(c: Checker, op: OpSig, state: Ty) -> Option<Ty> {
-    let reply = c.reply_type(op.answer)
-    if reply is .Unit { return c.literal_context(state) }
-    c.literal_context(.Tuple([state.clone(), reply]))
-}
-
 /// The payload type an expression in a position of type `t` can have: a completion (§8.3) adds
 /// the layers around it.
 fn Checker.payload(c: Checker, t: Ty) -> Ty {

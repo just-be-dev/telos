@@ -27,36 +27,7 @@ pub fn parse_with(source: core.Source, options: ParseOptions) -> ast.Program fai
         fail syntax_error("An import needs a module host: load the program as a module graph (spec §11.5)", parsed.imports[0].span)
     }
     let ast.Module { program, .. } = move parsed
-    tell_machines_apart(mut program)
     program
-}
-
-/// A machine that declares its effect inline shares its name with it, which the linker tells apart in a module
-/// graph (modules/link.blood): `Door` before `.Op` and in types is the effect, and on its own the machine. A machine
-/// `door` has a name of its own.
-fn tell_machines_apart(mut program: ast.Program) {
-    let shared: Set<str> = Set.new()
-    for i in 0..program.decls.len() {
-        let told: Option<ast.MachineDecl> = if program.decls[i] is .Machine(m) && m.shares_name() { .Some(m.clone()) } else { .None }
-        let .Some(named) = move told else { continue }
-        shared.insert(named.name.name.clone())
-        named.name.name = core.beside_effect(named.name.name)
-        program.decls[i] = .Machine(move named)
-    }
-    if shared.is_empty() { return }
-    visit_expressions(mut program) { e =>
-        let told: Option<ast.ExprKind> = match e.kind {
-            .Var(name) => if shared.contains(name) { .Some(.Var(core.beside_effect(name))) } else { .None }
-            // Children come first: `Door.Open` gets its effect back.
-            .Member { object, name } => {
-                let held: str = if object.view().kind is .Var(x) { x.clone() } else { "" }
-                let effect = core.written_name(held)
-                if effect != held && shared.contains(effect) { .Some(.Member { object: Box.new(var(effect, object.view().span)), name: name.clone() }) } else { .None }
-            }
-            _ => .None
-        }
-        if move told is .Some(kind) { e.kind = move kind }
-    }
 }
 
 pub fn parse_module(source: core.Source) -> ast.Module fails { core.Diagnostic } { parse_module_with(source, ParseOptions {})? }
@@ -203,12 +174,6 @@ pub struct Parser {
 }
 
 // --- shared helpers -----------------------------------------------------------
-
-/// The name of the effect that a machine declares inline: the machine's own, with a capital.
-fn effect_name(machine: str) -> str {
-    let first = std.text.from_scalar(std.text.ascii_upper(machine.byte(0)).to_u32())
-    "$first${machine[1..]}"
-}
 
 /// The bracketed name of `[k]`, or `.None` for an ordinary field name.
 pub fn ast.Ident.label(id: ast.Ident) -> Option<str> {
@@ -375,7 +340,7 @@ pub fn Parser.is_word_at(p: Parser, word: str, offset: u64) -> bool {
     token.kind == TokenKind.Ident && p.spells(token, word)
 }
 
-/// An identifier spelled `word` (a contextual keyword such as `machine`).
+/// An identifier spelled `word` (a contextual keyword such as `type`).
 pub fn Parser.is_word(p: Parser, word: str) -> bool { p.is_word_at(word, 0) }
 
 pub fn Parser.is_eof(p: Parser) -> bool { p.peek().kind == TokenKind.Eof }
@@ -518,7 +483,7 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
     let imports: Vec<ast.Import> = []
     while !p.is_eof() {
         if !(p.peek().newline_before || (decls.len() == 0 && imports.len() == 0)) { fail p.error_here("Expected a new line before the next declaration") }
-        // `pub`, `opaque` and `import` are contextual, like `error` and `machine`.
+        // `pub`, `opaque` and `import` are contextual, like `error` and `type`.
         let public: Option<core.Span> = if p.is_word("pub") && !p.peek_at(1).newline_before { .Some(p.next().span) } else { .None }
         if p.is_word("import") {
             imports.push(p.import_decl(public)?)
@@ -557,9 +522,9 @@ fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails
         for m in move members { decls.push(.Error(move m)) }
         return decl
     }
-    if p.is_word("machine") { return .Machine(p.machine_decl()?) }
     if p.is_word("type") { return .Type(p.type_decl()?) }
-    fail p.error_here("Expected a declaration (effect, error, impl, machine, type or fn) but found ${p.found()}")
+    if p.is_word("machine") && (p.peek_at(1).kind == TokenKind.Ident || p.is_upper_at(1)) { fail p.machine_error() }
+    fail p.error_here("Expected a declaration (effect, error, impl, type or fn) but found ${p.found()}")
 }
 
 /// `import a/b`, `import a/b as c`, `import a/b {x, Y as Z}`, at `import`; `public` is the `pub` before it.
@@ -702,7 +667,7 @@ fn Parser.effect_decl(mut p: Parser) -> ast.EffectDecl fails { core.Diagnostic }
     let (type_params, keys) = p.effect_type_params()?
     let _ = p.expect_sym(.Eq)?
     let includes: Vec<ast.Include> = []
-    let cases = p.op_cases(name.name, true, mut includes)?
+    let cases = p.op_cases(name.name, mut includes)?
     if cases.len() == 0 && includes.len() == 0 { fail syntax_error("Effect ${name.name} declares no operations", start) }
     ast.EffectDecl { name: move name, type_params: move type_params, keys, cases: move cases, includes: move includes, span: p.span_from(start.start) }
 }
@@ -729,9 +694,9 @@ fn Parser.op_params(mut p: Parser) -> Vec<ast.OpParam> fails { core.Diagnostic }
     params
 }
 
-/// The `| Op ...` cases; `| ..Name` inclusions go to `includes`, where `may_include` allows them.
+/// The `| Op ...` cases; `| ..Name` inclusions go to `includes`.
 /// The `|` before the first case may be left out only when that case is on the line of the `=`.
-fn Parser.op_cases(mut p: Parser, effect: str, may_include: bool, mut includes: Vec<ast.Include>) -> Vec<ast.OpCase> fails { core.Diagnostic } {
+fn Parser.op_cases(mut p: Parser, effect: str, mut includes: Vec<ast.Include>) -> Vec<ast.OpCase> fails { core.Diagnostic } {
     let cases: Vec<ast.OpCase> = []
     let first = true
     let unmarked: Option<u64> = .None
@@ -742,7 +707,6 @@ fn Parser.op_cases(mut p: Parser, effect: str, may_include: bool, mut includes: 
         } else { break }
         first = false
         if p.is_sym(.DotDot) {
-            if !may_include { fail p.error_here("An inline machine effect cannot include (| ..Name)") }
             let start = p.next().span.start
             let name = p.expect_upper_path()?
             let args = p.type_args()?
@@ -871,21 +835,17 @@ fn Parser.alternative(mut p: Parser) -> ast.Alternative fails { core.Diagnostic 
     .Ctor { name: move name, fields: move fields, span }
 }
 
-// --- machines (spec §6.5) ----------------------------------------------------------
+// --- implementations ---------------------------------------------------------------
 
-/// The name of a machine or an implementation. It has a capital, as for an effect, a type or an error; the older
+/// The name of an implementation. It has a capital, as for an effect, a type or an error; the older
 /// spelling `counting_from` for `CountingFrom` is read too, and rewritten by `telos fmt` (modules/respell.blood).
-fn Parser.installer_name(mut p: Parser, kind: str) -> ast.Ident fails { core.Diagnostic } {
+fn Parser.installer_name(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
     if p.is_ident() { return p.expect_ident()? }
     if p.is_upper_at(0) { return p.expect_upper()? }
-    fail p.error_here("$kind needs a name, found ${p.found()}")
+    fail p.error_here("An implementation needs a name, found ${p.found()}")
 }
 
-/// Whether the machine and the effect that it declares inline have one name. In the older spelling the machine
-/// `door` declares the effect `Door`.
-pub fn ast.MachineDecl.shares_name(d: ast.MachineDecl) -> bool { if d.inline_effect is .Some(e) { e.name.name == d.name.name } else { false } }
-
-/// The parameters of a machine or a named implementation. Without any, the parentheses can be left out.
+/// The parameters of a named implementation. Without any, the parentheses can be left out.
 fn Parser.installer_params(mut p: Parser, name: ast.Ident) -> Parameters fails { core.Diagnostic } {
     if !p.is_sym(.LParen) { return Parameters.empty() }
     let open = p.pos
@@ -912,141 +872,32 @@ pub fn Parser.mark_repeat(mut p: Parser, at: u64, spare: bool) {
     for i in at + 1..at + 3 { p.roles[i] = role }
 }
 
-fn Parser.machine_decl(mut p: Parser) -> ast.MachineDecl fails { core.Diagnostic } {
-    let start = p.next().span
-    let name = p.installer_name("A machine")?
-    let params = p.installer_params(name)?
-    let declared: Option<ast.Ident> = .None
-    let reqs: Option<ast.Requires> = .None
-    if p.is_kw(.For) {
-        let _ = p.next()
-        declared = .Some(p.expect_upper_path()?)
-        reqs = p.requirements()?
-    }
-    let _ = p.expect_as(.LBrace, .BlockOpen)?
-    let inline_effect: Option<ast.EffectDecl> = .None
-    if p.is_kw(.Effect) {
-        let keyword = p.next().span
-        if declared is .Some(e) {
-            fail syntax_error("machine ${name.name} implements ${e.name}; drop `for ${e.name}` or the inline `effect =`", keyword)
-        }
-        let inline_name = ast.Ident { name: effect_name(name.name), span: keyword }
-        let _ = p.expect_sym(.Eq)?
-        let none: Vec<ast.Include> = []
-        let cases = p.op_cases(inline_name.name, false, mut none)?
-        if cases.len() == 0 { fail syntax_error("machine ${name.name} declares no operations", keyword) }
-        declared = .Some(inline_name.clone())
-        inline_effect = .Some(ast.EffectDecl { name: move inline_name, type_params: [], keys: 0, cases: move cases, includes: [], span: p.span_from(keyword.start) })
-    }
-    let .Some(effect) = declared else { fail p.error_here("machine ${name.name} needs `for Effect` or an inline `effect =` declaration") }
-    if !(p.is_word("state") && p.is_sym_at(.Eq, 1)) { fail p.error_here("Expected `state =` but found ${p.found()}") }
-    let _ = p.next()
-    let _ = p.next()
-    let state: ast.MachineState = if p.is_sym(.Bar) || p.at_alternatives(0) { .Cases(p.state_cases()?) } else { .Type(p.ty()?) }
-    let init: Vec<ast.Stmt> = []
-    while !p.is_word("initial") || p.is_sym_at(.Eq, 1) {
-        // A clause (`_, Op` or `State, Op`) or a group (`State {`) before `initial`.
-        let clause_ahead = p.is_sym(.Underscore) || (p.is_upper_at(0) && (p.is_sym_at(.Comma, 1) || p.is_sym_at(.Bar, 1) || p.is_sym_at(.LBrace, 1) || p.is_kw_at(.As, 1)))
-        if p.is_sym(.RBrace) || p.is_eof() || clause_ahead { fail p.error_here("machine ${name.name} needs an `initial` state") }
-        p.statement(mut init)?
-        p.expect_new_line()?
-    }
-    let _ = p.next()
-    let initial = p.expression()?
-    p.expect_new_line()?
-    let clauses: Vec<ast.MachineClause> = []
-    while !p.is_sym(.RBrace) {
-        if p.is_eof() { fail p.error_here("Unterminated machine ${name.name}") }
-        // Each item starts on its own line, so `initial` ends at its line.
-        p.machine_item(mut clauses)?
-        p.expect_new_line()?
-    }
-    let _ = p.expect_as(.RBrace, .BlockClose)?
-    if clauses.len() == 0 { fail syntax_error("machine ${name.name} has no clauses", start) }
-    let installed = Parameters.install(move params, reqs, mut init)?
-    bind_requirements(reqs, installed, mut init)?
-    ast.MachineDecl {
-        name: move name
-        params: move installed
-        effect: move effect
-        inline_effect: move inline_effect
-        reqs: move reqs
-        state: move state
-        init: move init
-        initial: move initial
-        clauses: move clauses
-        span: p.span_from(start.start)
-    }
-}
-
-fn Parser.state_cases(mut p: Parser) -> Vec<ast.StateCase> fails { core.Diagnostic } {
-    let unmarked = p.first_bar()?
-    let cases: Vec<ast.StateCase> = []
-    loop {
-        let name = p.expect_upper()?
-        for c in cases { if c.name.name == name.name { fail syntax_error("Duplicate state ${name.name}", name.span) } }
-        let fields = p.optional_param_list()?
-        let span = p.span_from(name.span.start)
-        cases.push(ast.StateCase { name: move name, fields: move fields, span })
-        if !p.next_bar() { break }
-    }
-    if unmarked is .Some(pos) { p.mark(pos, .VariantName) }
-    cases
-}
-
-/// One machine item: a paired clause `P1 | P2, Op(p, ...) => body`, or a clause group
-/// `P1 | P2 { Op(p, ...) => body ... }`, which expands in place to one paired clause per group
-/// clause (spec §6.5).
-fn Parser.machine_item(mut p: Parser, mut clauses: Vec<ast.MachineClause>) fails { core.Diagnostic } {
-    let start = p.start()
-    let state = p.pattern()?
-    if p.is_sym(.Comma) {
-        let _ = p.next()
-        let OperationHead { op, patterns, .. } = p.operation_head(false)?
-        let body = p.expression()?
-        let span = p.span_from(start)
-        clauses.push(ast.MachineClause { state: move state, op: move op, patterns: move patterns, body: move body, span, group: .None })
-        return
-    }
-    if !p.is_sym(.LBrace) { fail p.error_here("Expected ',' (a clause) or '{' (a clause group) after the state pattern, found ${p.found()}") }
-    let open = p.expect_as(.LBrace, .BlockOpen)?
-    if p.is_sym(.RBrace) { fail syntax_error("A clause group needs at least one clause", open) }
-    let first = clauses.len()
-    while !p.is_sym(.RBrace) {
-        if p.is_eof() { fail p.error_here("Unterminated clause group") }
-        let clause_start = p.peek().span
-        if p.group_clause_form() is .Some(form) {
-            let (sign, k) = form
-            if sign == Symbol.LBrace { fail syntax_error("Clause groups cannot be nested", clause_start) }
-            if sign == Symbol.Comma && !((p.peek_at(k + 1).kind == TokenKind.Ident || p.is_sym_at(.Underscore, k + 1)) && p.is_sym_at(.FatArrow, k + 2)) {
-                fail syntax_error("A group clause takes no state pattern; the group's head is its state", clause_start)
-            }
-        }
-        let OperationHead { op, patterns, .. } = p.operation_head(false)?
-        let body = p.expression()?
-        let span = p.span_from(clause_start.start)
-        clauses.push(ast.MachineClause { state: state.clone(), op: move op, patterns: move patterns, body: move body, span, group: .None })
-        p.expect_new_line()?
-    }
-    let _ = p.expect_as(.RBrace, .BlockClose)?
-    let group = p.span_from(start)
-    for i in first..clauses.len() { clauses[i].group = .Some(group) }
-}
-
-/// The first `=>`, `{` or `,` at paren depth 0 in the rest of a group clause's head, and how many tokens stand before it.
-fn Parser.group_clause_form(p: Parser) -> Option<(Symbol, u64)> {
-    let depth: i64 = 0
-    let k: u64 = 0
-    loop {
-        let token = p.peek_at(k)
-        if token.kind == TokenKind.Eof || (k > 0 && token.newline_before) { return .None }
-        if token.kind is .Symbol(s) {
-            if s == Symbol.LParen { depth += 1 } else if s == Symbol.RParen { depth -= 1 } else if depth == 0 && (s == Symbol.FatArrow || s == Symbol.LBrace || s == Symbol.Comma) {
-                return .Some((s, k))
-            }
-        }
+/// `machine Atm for ATM`, which programs from before std/machine have, says what to write instead (spec §6.5).
+fn Parser.machine_error(p: Parser) -> core.Diagnostic {
+    let name = p.text(p.peek_at(1))
+    let effect = "${std.text.from_scalar(std.text.ascii_upper(name.byte(0)).to_u32())}${name[1..]}"
+    let k: u64 = 2
+    while !p.peek_at(k).newline_before && p.peek_at(k).kind != TokenKind.Eof {
+        if p.is_kw_at(.For, k) && p.is_upper_at(k + 1) { effect = p.text(p.peek_at(k + 1)) }
         k += 1
     }
+    let step = snake_case(name)
+    let d = p.error_here("`machine` is not a declaration any more: write a state machine with std/machine")
+    let how = "write what each request does as a function, `fn $step<A>(state: State, request: Effect<$effect, A>) -> (State, A)`, add `import std/machine {Machine}`, and install it with `given Machine<$effect>(first, $step)`"
+    d.advise(core.Advice { help: [core.Help { message: move how }] })
+    d
+}
+
+/// `FrontDoor` as `front_door`.
+fn snake_case(name: str) -> str {
+    let out: str = ""
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let upper = c >= 'A' && c <= 'Z'
+        if upper && i > 0 && !(name.byte(i - 1) >= 'A' && name.byte(i - 1) <= 'Z') { out.push("_") }
+        out.push(std.text.from_scalar((if upper { c + 32 } else { c }).to_u32()))
+    }
+    out
 }
 
 struct OperationHead {
@@ -1055,16 +906,15 @@ struct OperationHead {
     resume: Option<ast.Ident>
 }
 
-/// `Op(p, ...) =>` (or `, k =>` in an impl). The argument patterns may carry `as`; the operation
+/// `Op(p, ...) =>` or `, k =>`. The argument patterns may carry `as`; the operation
 /// pattern as a whole may not (spec §2.3.6).
-fn Parser.operation_head(mut p: Parser, in_impl: bool) -> OperationHead fails { core.Diagnostic } {
+fn Parser.operation_head(mut p: Parser) -> OperationHead fails { core.Diagnostic } {
     if !p.is_upper_at(0) && !p.is_ident() { fail p.error_here("Expected an operation but found ${p.found()}") }
     let op = p.member_name()?
     let patterns = p.optional_pattern_list()?
     if p.is_kw(.As) { fail p.error_here("An operation pattern cannot take `as`; alias its arguments instead, as in ${op.name}(x as y)") }
     let resume: Option<ast.Ident> = .None
     if p.is_sym(.Comma) {
-        if !in_impl { fail p.error_here("A machine clause cannot take an explicit continuation; its value is the transition") }
         let _ = p.next()
         resume = .Some(if p.is_sym(.Underscore) { ident("_", p.next().span) } else { p.expect_ident()? })
     }
@@ -1148,7 +998,7 @@ fn Parser.names_impl(p: Parser) -> bool {
 fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
     let start = p.expect_kw(.Impl)?
     if p.names_impl() {
-        let name = p.installer_name("An implementation")?
+        let name = p.installer_name()?
         let type_params = p.type_params()?
         let params = p.installer_params(name)?
         let _ = p.expect_kw(.For)?
@@ -1275,7 +1125,7 @@ fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { 
             clauses.push(p.every_operation(head.effect.name)?)
         } else if p.at_clause_start() {
             let clause_start = p.start()
-            let OperationHead { op, patterns, resume } = p.operation_head(true)?
+            let OperationHead { op, patterns, resume } = p.operation_head()?
             let body = p.expression()?
             let span = p.span_from(clause_start)
             clauses.push(ast.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span })

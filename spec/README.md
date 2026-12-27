@@ -18,7 +18,7 @@ chapter file and every `##` and `###` heading.
 - **Effects and implementations**: chapters 5 to 7
   ([declarations](05a-effect-declarations.md), [generic effects and rows](05b-generic-effects-and-rows.md),
   [parameterized handlers](06a-parameterized-handlers.md),
-  [handler lifetimes and machines](06b-handler-lifetimes-and-machines.md),
+  [handler lifetimes and state machines](06b-handler-lifetimes-and-machines.md),
   [continuations](07-continuations.md)).
 - **Errors and concurrency**: chapters [8](08-errors.md) and [9](09-concurrency.md).
 - **Embedding, lowering and the library boundary**: chapters
@@ -74,7 +74,7 @@ chapter file and every `##` and `###` heading.
     - [6.2 Resource-backed handlers](06b-handler-lifetimes-and-machines.md#62-resource-backed-handlers)
     - [6.3 Scoped lifetimes](06b-handler-lifetimes-and-machines.md#63-scoped-lifetimes)
     - [6.4 Inferred capture tracking](06b-handler-lifetimes-and-machines.md#64-inferred-capture-tracking)
-    - [6.5 Machines: state-dependent implementations](06b-handler-lifetimes-and-machines.md#65-machines-state-dependent-implementations)
+    - [6.5 State machines](06b-handler-lifetimes-and-machines.md#65-state-machines)
 - [`07-continuations.md`](07-continuations.md): 7. One-shot continuations
   - [7. One-shot continuations](07-continuations.md#7-one-shot-continuations)
     - [7.1 Scoped control transfers](07-continuations.md#71-scoped-control-transfers)
@@ -147,10 +147,10 @@ chapter file and every `##` and `###` heading.
 - [`12h-acceptance-concurrency.md`](12h-acceptance-concurrency.md): 12.23–12.24 Scoped actors, selective waiting
     - [12.23 Scoped actors](12h-acceptance-concurrency.md#1223-scoped-actors)
     - [12.24 Selective waiting](12h-acceptance-concurrency.md#1224-selective-waiting)
-- [`12i-acceptance-patterns-machines-aliases.md`](12i-acceptance-patterns-machines-aliases.md): 12.25–12.28 Operation constructors, direct calls, machines, alias patterns
+- [`12i-acceptance-patterns-machines-aliases.md`](12i-acceptance-patterns-machines-aliases.md): 12.25–12.28 Operation constructors, direct calls, state machines, alias patterns
     - [12.25 Operation constructors and implementation patterns](12i-acceptance-patterns-machines-aliases.md#1225-operation-constructors-and-implementation-patterns)
     - [12.26 Direct calls and inferred requirements](12i-acceptance-patterns-machines-aliases.md#1226-direct-calls-and-inferred-requirements)
-    - [12.27 Machines](12i-acceptance-patterns-machines-aliases.md#1227-machines)
+    - [12.27 State machines](12i-acceptance-patterns-machines-aliases.md#1227-state-machines)
     - [12.28 Alias patterns](12i-acceptance-patterns-machines-aliases.md#1228-alias-patterns)
 - [`12j-acceptance-modules.md`](12j-acceptance-modules.md): 12.29 Modules and dynamic loading
     - [12.29 Modules and dynamic loading](12j-acceptance-modules.md#1229-modules-and-dynamic-loading)

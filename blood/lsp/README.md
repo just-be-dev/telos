@@ -35,7 +35,7 @@ call to `rol()` and the editor should flag the unknown name before you save.
   as errors, warnings and information. Locations use zero-based UTF-16 columns.
   Closing a buffer clears its diagnostics.
 - Hover displays the checker's declaration type and inferred requirements for
-  functions, named implementations and machines. The linker identifies uses,
+  functions and named implementations. The linker identifies uses,
   including qualified names and aliases. A local that shadows a declaration
   does not jump to it. Effect and error names also support navigation.
 - The server uses bundled `std/` modules. It resolves other imports against the

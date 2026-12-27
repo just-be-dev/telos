@@ -47,6 +47,6 @@ fn twice() {
 fn main() {
     let looks = (slot.look(0), slot.look(3), slot.bare(slot.Empty), slot.bare(slot.LoadError))
     let kinds = [0, 1, 2, 3] |> List.map(fn(n) { kind(fails(n)) })
-    let doors = (twice() given slot.Hinge, twice() given slot.Lock, twice() given Full)
+    let doors = (twice() given slot.hinge(), twice() given slot.lock(), twice() given Full)
     (looks, kinds, own(Own.Gone) + own(Own.Module(5)), slot.all(), doors)
 }

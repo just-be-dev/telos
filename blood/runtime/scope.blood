@@ -392,16 +392,11 @@ fn callee_of(m: Machine, n: Names, id: u64) -> u64 {
 pub fn walk_handler(m: Machine, mut n: Names, d: u64) -> Vec<Vec<u64>> {
     for s in m.defs[d].params { bind_name(mut n, s, 0) }
     walk_statements(m, mut n, m.defs[d].setup)
-    // `initial` and the clauses see the state constructors too.
-    for x in m.defs[d].states { bind_name(mut n, x.0, 0) }
     let used: Vec<Vec<u64>> = []
     for c in m.defs[d].clauses {
-        let patterns = c.patterns.clone()
-        patterns.push(c.state)
-        used.push(walk_clause(m, mut n, patterns, c.resume, c.body))
+        used.push(walk_clause(m, mut n, c.patterns, c.resume, c.body))
     }
     if m.defs[d].done_pattern != 0 { used.push(walk_clause(m, mut n, [m.defs[d].done_pattern], NO_SYM, m.defs[d].done_body)) }
-    if m.defs[d].machine { walk(m, mut n, m.defs[d].initial) }
     n.view_.clear()
     used
 }
@@ -409,7 +404,7 @@ pub fn walk_handler(m: Machine, mut n: Names, d: u64) -> Vec<Vec<u64>> {
 /// Walk a clause of a handler whose setup is in view; the setup names it uses.
 fn walk_clause(m: Machine, mut n: Names, patterns: Vec<u64>, resume: u64, body: u64) -> Vec<u64> {
     open_reach(mut n)
-    for p in patterns { if p != 0 { bind_pattern(m, mut n, p) } }
+    for p in patterns { bind_pattern(m, mut n, p) }
     if resume != NO_SYM { bind_name(mut n, resume, 0) }
     walk(m, mut n, body)
     close_reach(mut n)

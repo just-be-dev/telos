@@ -97,7 +97,6 @@ fn Printer.decl(mut d: Printer, decl: ast.Decl) {
             d.block(x.body)
             d.w(")")
         }
-        .Machine(x) => d.machine(x)
         .Type(x) => d.type_decl(x)
         .ErrorSet(x) => {
             d.named(if x.grouped { "(errorgroup " } else { "(errorset " }, x.name.name, x.span)
@@ -254,50 +253,6 @@ fn Printer.effect(mut d: Printer, x: ast.EffectDecl) {
         d.w(") ")
         if case.answer is .Some(answer) { d.ty(answer) } else { d.w("Unit") }
         d.w(")")
-    }
-    d.w(")")
-}
-
-fn Printer.machine(mut d: Printer, x: ast.MachineDecl) {
-    d.named("(machine ", core.written_name(x.name.name), x.span)
-    d.w(" ")
-    d.params(x.params)
-    d.w(" ")
-    d.w(x.effect.name)
-    d.w(" ")
-    if x.inline_effect is .Some(e) { d.effect(e) } else { d.w("-") }
-    d.w(" ")
-    d.reqs(x.reqs)
-    match x.state {
-        .Cases(cases) => {
-            d.w(" (states")
-            for case in cases {
-                d.named(" (state ", case.name.name, case.span)
-                d.w(" ")
-                d.params(case.fields)
-                d.w(")")
-            }
-            d.w(") -")
-        }
-        .Type(ty) => {
-            d.w(" - ")
-            d.ty(ty)
-        }
-    }
-    d.stmts(" (init", x.init)
-    d.w(" ")
-    d.expr(x.initial)
-    for c in x.clauses {
-        d.head(" (mclause", c.span)
-        d.w(" ")
-        d.pattern(c.state)
-        d.w(" ")
-        d.w(c.op.name)
-        d.w(" (pats")
-        d.patterns(c.patterns)
-        d.w(" ")
-        d.expr(c.body)
-        d.w(if c.group.is_some() { " grouped)" } else { " paired)" })
     }
     d.w(")")
 }

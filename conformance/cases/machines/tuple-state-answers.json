@@ -1,9 +1,10 @@
 {
   "format": "telos-conformance/1",
-  "title": "The declared success payload decides a transition, whatever the state's shape",
+  "title": "A step gives the whole declared answer, whatever the state's shape",
   "source": "tuple-state-answers.telos",
+  "modules": {},
   "tier": "normative",
-  "spec": ["§6.5", "§8.3.1", "12.27"],
+  "spec": ["§6.5", "12.27", "§5.9.1"],
   "load": "ok",
   "check": {
     "status": "verified",
@@ -11,9 +12,9 @@
   },
   "runs": [
     {
-      "name": "Unit payloads under aliases, a result and an option; a failure keeps the state",
+      "name": "units under aliases, a result and an option; an error keeps the state",
       "mode": "call",
-      "entry": "tally_run",
+      "entry": "units",
       "args": [],
       "expect": {
         "value": {
@@ -64,46 +65,25 @@
       }
     },
     {
-      "name": "A nested tuple state",
+      "name": "a result in an option, with a swapped pair as the next state",
       "mode": "call",
-      "entry": "walk_run",
+      "entry": "turned",
       "args": [],
       "expect": {
         "value": {
           "tuple": [
+            {
+              "int": "1"
+            },
             {
               "tuple": [
                 {
-                  "int": "4"
+                  "int": "2"
                 },
                 {
-                  "int": "6"
+                  "int": "1"
                 }
               ]
-            },
-            {
-              "int": "2"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "A three-item tuple state",
-      "mode": "call",
-      "entry": "acc_run",
-      "args": [],
-      "expect": {
-        "value": {
-          "tuple": [
-            {
-              "int": "5"
-            },
-            {
-              "bool": true
-            },
-            {
-              "int": "2"
             }
           ]
         }

@@ -49,7 +49,6 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
         match d {
             // The prelude's traversal effects (§2.2, §2.3.8) are answered by evidence, never by a host.
             .Effect(e) => if e.name.name != "Iterate" && e.name.name != "Reverse" { effects.push(e.name.name.clone()) }
-            .Machine(x) => if x.inline_effect is .Some(e) { effects.push(e.name.name.clone()) }
             _ => {}
         }
     }
@@ -81,7 +80,7 @@ pub fn instances_of(f: ast.FnDecl) -> Vec<ast.Type> {
     out
 }
 
-/// `p`, which `m` has loaded, with only the functions, implementations and machines that a run of an entry can use.
+/// `p`, which `m` has loaded, with only the functions and implementations that a run of an entry can use.
 pub fn without_unused(m: rt.Machine, p: ir.CheckedProgram) -> ir.CheckedProgram {
     let entries: Vec<str> = []
     for d in p.program.decls { if d is .Fn(f) && is_entry(f) { entries.push(f.name.name.clone()) } }

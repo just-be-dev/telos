@@ -5,10 +5,10 @@ namespace columns
 fn Script.columns_of(s: Script, t: Table, name: str) -> Vec<u64> fails { No } {
     let out: Vec<u64> = []
     let i = s.shape(name) ?? s.shapes.len()
-    if i == s.shapes.len() { fail no("the script has no ${core.written_name(name)}") }
+    if i == s.shapes.len() { fail no("the script has no ${name}") }
     for f in s.shapes[i].fields {
         let c = t.find(name, f.name) ?? t.columns.len()
-        if c == t.columns.len() || !(t.columns[c].kind == f.kind) { fail no("the table has no column ${core.written_name(name)}.${f.name}") }
+        if c == t.columns.len() || !(t.columns[c].kind == f.kind) { fail no("the table has no column ${name}.${f.name}") }
         out.push(c)
     }
     out

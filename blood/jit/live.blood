@@ -163,7 +163,7 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             e.reads.push(a)
             e.next = [pc + 2, pc + 1]
         }
-        I_CLAUSE | I_MARK => {}
+        I_MARK => {}
         I_WITH => {
             let o = outer_uses(m, pc)
             e.reads.push(b)
@@ -175,7 +175,6 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
         I_RESUMPTION => if c != 1 { e.writes.push(a) }
         I_INSTALLED => {
             e.reads.push(a)
-            if c == 1 { e.reads.push(b) }
             e.next.clear()
         }
         I_LEAVE => {
@@ -188,8 +187,8 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
             e.next.clear()
         }
         I_NO_CLAUSE => {
-            // The arguments of the request. What the setup made and the state come after them.
-            run_of(mut e.reads, 0, (m.units[2 * unit_at(m, pc) + 1] >> 32) - 2)
+            // The arguments of the request. What the setup made comes after them.
+            run_of(mut e.reads, 0, (m.units[2 * unit_at(m, pc) + 1] >> 32) - 1)
             e.next.clear()
         }
         I_UNKNOWN | I_IMMUTABLE => e.next.clear()

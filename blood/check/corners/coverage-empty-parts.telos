@@ -1,10 +1,11 @@
+import std/machine {Machine}
 error Down
 error Up
 effect Log = Put(r: Result<Int, Never>) -> Int
-machine Sum for Log {
-    state = Int
-    initial 0
-    n, Put(Ok(k)) => (n + k, n)
+fn sum<A>(state: Int, request: Effect<Log, A>) -> (Int, A) {
+    match (state, request) {
+        (n, Log.Put(Ok(k))) => (n + k, n)
+    }
 }
 fn deep(r: Result<Result<Int, Never>, Down>) -> Int {
     match r {
@@ -21,7 +22,7 @@ fn two(r: Result<Result<Int, Down>, Down | Up>) -> Int {
     }
 }
 fn main() -> (Int, Int, Int, Int, Int) {
-    let a = { Log.Put(Ok(3)) + Log.Put(Ok(4)) } given Sum
+    let a = { Log.Put(Ok(3)) + Log.Put(Ok(4)) } given Machine<Log>(0, sum)
     (a, deep(Ok(Ok(5))), deep(Err(Down)), two(Ok(Err(Down))), two(Err(Up)))
 }
 fn pair(a: Result<Int, Down>, b: Result<Int, Never>) -> Int {

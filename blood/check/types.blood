@@ -38,7 +38,6 @@ pub enum Ty {
     /// A function type for every type that its variables stand for. They are `binder`s: nothing ever binds one, and whoever
     /// uses the function has variables of its own in their place (`open`, `skolem`).
     Generic(Vec<u64>, Box<Ty>)
-    State(str)
     Effect(str)
     Live(str)
     Handler(Box<HandlerTy>)
@@ -54,7 +53,7 @@ pub enum Ty {
     Unknown
 }
 
-/// An `impl` or `machine` before configuration; a configured one has no parameters left.
+/// An `impl` before configuration; a configured one has no parameters left.
 @derive(Eq)
 pub struct HandlerTy {
     pub name: str
@@ -738,7 +737,6 @@ fn Store.relate_pruned(mut s: Store, a: Ty, e: Ty, mode: Mode) fails { Mismatch 
         }
         (.Record(_, _), .Record(_, _)) => s.relate_records(a, e, mode)?
         (.Union(_, _), .Union(_, _)) => s.relate_unions(a, e, mode)?
-        (.State(x), .State(y)) if x == y => {}
         (.Effect(x), .Effect(y)) | (.Effect(x), .Live(y)) | (.Live(x), .Effect(y)) if x == y => {}
         (.Live(x), .Live(y)) if x == y || flowing && s.has_included(x, y) => {}
         (.Request(x, _), .Packed(y)) if flowing => s.relate_in(x.view(), y.view(), .Unify, a, e)?

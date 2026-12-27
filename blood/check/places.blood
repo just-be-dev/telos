@@ -45,7 +45,6 @@ fn Checker.place(c: Checker, p: ast.Program, point: Point) -> Option<core.Relate
             let spans: Vec<core.Span> = match c.decl(p, name) {
                 .Some(.Fn(d)) => [q.span for q in d.params]
                 .Some(.Impl(d)) => [q.span for q in d.params]
-                .Some(.Machine(d)) => [q.span for q in d.params]
                 .Some(.Error(d)) => [q.span for q in d.fields]
                 .Some(_) => []
                 .None => if constructor(p, name) is .Some((_, fields)) { fields } else { [] }
@@ -80,7 +79,7 @@ fn Checker.decl(c: Checker, p: ast.Program, name: str) -> Option<ast.Decl> {
 }
 
 fn operation(d: Option<ast.Decl>, name: str) -> Option<ast.OpCase> {
-    let effect = d?.effect()?
+    let .Some(.Effect(effect)) = d else { return .None }
     for o in effect.cases { if o.name.name == name { return .Some(o.clone()) } }
     .None
 }

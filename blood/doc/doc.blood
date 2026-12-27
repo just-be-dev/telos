@@ -40,7 +40,7 @@ pub fn page(id: str, source: core.Source, m: ast.Module, inferred: str -> Option
     let entries: Vec<Entry> = []
     for i in 0..m.program.decls.len() {
         let d = m.program.decls[i]
-        // A group of errors has its members in it, and a machine its own effect.
+        // A group of errors has its members in it.
         if syntax.in_group(m.program, d) { continue }
         let known = inferred(d.name().name) ?? check.Inferred.new()
         entries.push(Entry { name: syntax.outline_name(d, source), members: members(d), comment: comment_above(source.text, start_of(m, i)), header: header(source, d, known, spoken, m.visibility[i] is .Opaque { .. }), public: m.visibility[i].is_public() })
@@ -61,7 +61,6 @@ fn members(d: ast.Decl) -> Vec<str> {
     match d {
         .Effect(e) => [c.name.name.clone() for c in e.cases]
         .ErrorSet(s) => if s.grouped { [m.name.name.clone() for m in s.members if !m.spread] } else { [] }
-        .Machine(m) => if m.inline_effect is .Some(e) { [c.name.name.clone() for c in e.cases] } else { [] }
         .Type(t) => {
             let out: Vec<str> = []
             if t.body is .Union(all) { for a in all { if a is .Ctor { name, .. } { out.push(name.name.clone()) } } }
@@ -133,13 +132,12 @@ fn header(source: core.Source, d: ast.Decl, known: check.Inferred, spoken: str -
             "$out${required(source, f.reqs, known, spoken)}"
         }
         .Impl(i) => installed(source, i.span, i.reqs, known, spoken)
-        .Machine(m) => installed(source, m.span, m.reqs, known, spoken)
         .Type(t) if opaque => "opaque type ${t.name.name}${if t.params.is_empty() { "" } else { "<${std.text.join([q.name.clone() for q in t.params], ", ")}>" }}"
         _ => source.slice(d.span()) ?? ""
     }
 }
 
-/// The header of the implementation or machine at `span`.
+/// The header of the implementation at `span`.
 fn installed(source: core.Source, span: core.Span, reqs: Option<ast.Requires>, known: check.Inferred, spoken: str -> str) -> str {
     // On one line, parameters have no space inside the parentheses and no comma after the last.
     let written = collapsed(source.slice(core.Span.new(span.start, body(source, span, reqs))) ?? "").replace("( ", "(").replace(", )", ")")
@@ -156,7 +154,7 @@ fn required(source: core.Source, reqs: Option<ast.Requires>, known: check.Inferr
     }
 }
 
-/// Where the braces of the implementation or machine at `span` open: the first that its header doesn't have.
+/// Where the braces of the implementation at `span` open: the first that its header doesn't have.
 fn body(source: core.Source, span: core.Span, reqs: Option<ast.Requires>) -> u32 {
     let text: view str = source.text
     let i = if reqs is .Some(r) && r.effects.is_some() { r.span.end } else { span.start }

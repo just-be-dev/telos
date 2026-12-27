@@ -98,18 +98,6 @@ fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
                 }
                 .Impl(move d)
             }
-            .Machine(moved) => {
-                let d = move moved
-                walk_stmts(mut d.init) { e => x.wrap(mut e) }
-                walk_expr(mut d.initial) { e => x.wrap(mut e) }
-                x.capture_before(d.span, mut d.init)
-                for c in mut d.clauses {
-                    walk_expr(mut c.body) { e => x.wrap(mut e) }
-                    let at = c.body.span
-                    if x.captures.contains(at) { x.surround(mut c.body, at) }
-                }
-                .Machine(move d)
-            }
             .Effect(d) => .Effect(move d)
             .Error(d) => .Error(move d)
             .ErrorSet(d) => .ErrorSet(move d)

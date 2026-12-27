@@ -143,18 +143,6 @@ fn mentions(d: ast.Decl) -> Vec<str> {
                 m.bound.truncate(depth)
             }
         }
-        .Machine(x) => {
-            m.params(x.params)
-            m.stmts_open(x.init)
-            m.expr(x.initial)
-            let depth = m.bound.len()
-            for k in x.clauses {
-                m.pattern(k.state)
-                m.patterns(k.patterns)
-                m.expr(k.body)
-                m.bound.truncate(depth)
-            }
-        }
         _ => {}
     }
     m.out.clone()
@@ -215,7 +203,7 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
     let index: Map<str, u64> = Map.new()
     for n in c.order {
         if c.decls.lookup(n) is .Some(g) {
-            if g.kind == GlobalKind.Fn || g.kind == GlobalKind.Impl || g.kind == GlobalKind.Machine {
+            if g.kind == GlobalKind.Fn || g.kind == GlobalKind.Impl {
                 index.insert(n.clone(), nodes.len())
                 nodes.push(g)
             }
@@ -267,7 +255,6 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
         match p.decls[group[k]] {
             .Fn(d) => c.check_fn(d, sigs[k])
             .Impl(d) => c.check_impl(d, sigs[k])
-            .Machine(d) => c.check_machine(d, sigs[k])
             _ => {}
         }
     }
@@ -284,7 +271,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) {
         if d.kind == ast.ImplKind.Canonical { c.export_prerequisites(d, sigs[k]) } else { c.export_installer(d.name.name, sigs[k], group.len() > 1 || c.self_users.contains(group[k])) }
         c.check_operator_impl(d, sigs[k])
-    } else if p.decls[group[k]] is .Machine(d) { c.export_installer(d.name.name, sigs[k], group.len() > 1 || c.self_users.contains(group[k])) } }
+    } }
     c.check_installs()
     c.check_deferred()
     c.report_violations()
@@ -442,20 +429,11 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
             let deps = c.decl_row(impl_requires(i), [], "impl $name", i.span)
-            if i.kind != ast.ImplKind.Canonical { c.note_installer(name, i.reqs, deps, 1) }
+            if i.kind != ast.ImplKind.Canonical { c.note_installer(name, i.reqs, deps) }
             let n = c.clauses.len()
             if n > 0 && c.clauses[n - 1].owner == i.span { c.clauses[n - 1].answers = c.fmt_instance(i.effect.name, c.effect_args_here[0].args) }
             // The header's own arguments are first.
             sig = .Handler(Box.new(HandlerTy { name, effect: i.effect.name.clone(), args: c.effect_args_here[0].args.clone(), params, answer, input, resumes: resumes || i.completion.is_some(), fails: c.store.open_row(), deps }))
-        }
-        .Machine(m) => {
-            let name = m.name.name.clone()
-            c.type_param_scope(name, [])
-            let params = c.param_types(m.params)
-            c.param_needs_here = []
-            let deps = c.decl_row(m.reqs, [], core.the_machine(name), m.span)
-            c.note_installer(name, m.reqs, deps, 0)
-            sig = .Handler(Box.new(HandlerTy { name, effect: m.effect.name.clone(), args: [], params, answer: .None, input: .None, resumes: false, fails: c.store.open_row(), deps }))
         }
         _ => {}
     }
@@ -471,9 +449,9 @@ fn Checker.close_given(mut c: Checker, sig: Ty) {
 }
 
 /// Note what the implementation `name` says that it needs of generic effects: the arguments written in its header, without
-/// the first `own`.
-fn Checker.note_installer(mut c: Checker, name: str, reqs: Option<ast.Requires>, deps: u64, own: u64) {
-    let written = c.effect_args_here.slice(std.num.min(own, c.effect_args_here.len()), c.effect_args_here.len())
+/// the first, which is the effect it answers.
+fn Checker.note_installer(mut c: Checker, name: str, reqs: Option<ast.Requires>, deps: u64) {
+    let written = c.effect_args_here.slice(std.num.min(1, c.effect_args_here.len()), c.effect_args_here.len())
     let needs = c.installer_needs(name, requirements(reqs, written))
     if !needs.is_empty() { c.store.reqs.set_layout(deps, move needs) }
 }
@@ -537,7 +515,6 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         let .Some(g) = c.decls.lookup(t.name) else { continue }
         let .Some(scheme) = c.globals.lookup(t.name) else { continue }
         signatures.insert(t.name.clone(), c.signature_data(p.decls[g.index], scheme.ty))
-        t.name = core.written_name(t.name)
     }
     types.sort_by { a, b => a.name.cmp(b.name) }
     let interfaces = c.export_interfaces(p)

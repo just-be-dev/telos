@@ -37,8 +37,8 @@ fn config_def(m: Machine, config: u64) -> u64 {
 fn start_actor(mut m: Machine, config: u64, f: u64, site: u64) fails { Trap } {
     let def = config_def(m, config)
     if def == NO_SYM { fail trap(mut m, "type-mismatch", "actor expects a configured implementation, got ${show_value(m, config)}", site) }
-    let explicit = !m.defs[def].machine && m.defs[def].done_pattern != 0
-    if !m.defs[def].machine { for i in 0..m.defs[def].clauses.len() { if m.defs[def].clauses[i].resume != NO_SYM { explicit = true } } }
+    let explicit = m.defs[def].done_pattern != 0
+    for i in 0..m.defs[def].clauses.len() { if m.defs[def].clauses[i].resume != NO_SYM { explicit = true } }
     if explicit {
         fail trap(mut m, "unsupported", "actor runs implementations whose clauses return their answers; ${describe_def(m, def)} has an explicit continuation or completion clause (§9.4.2, provisional)", site)
     }
@@ -90,7 +90,6 @@ fn wake_actor(mut m: Machine, w: Wake) fails { Trap } {
         put(mut m, proxy, IN_ENV, 0)
         put(mut m, proxy, IN_OUTER, m.ctx)
         put(mut m, proxy, IN_ACTIVE, raw(1))
-        put(mut m, proxy, IN_STATE, UNIT)
         put(mut m, proxy, IN_FORWARD, raw(service + 1))
         push_actor(mut m, scope, owner, service, PH_RUNNING, proxy, 0, 0, 0)
         let outer = m.ctx

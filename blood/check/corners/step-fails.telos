@@ -1,0 +1,20 @@
+error Bad
+effect Door = | Open -> Unit | Look -> Int?
+type State = | A(n: Int)
+fn may() -> Result<Int, Bad> { Bad }
+// A step answers in a pair, so nothing in it can fail or be absent.
+fn failing<T>(state: State, request: Effect<Door, T>) -> (State, T) {
+    match request {
+        Door.Open => Bad
+        Door.Look => {
+            let n = may()!
+            (A(n), Some(n))
+        }
+    }
+}
+fn absent<T>(state: State, request: Effect<Door, T>, a: Int?) -> (State, T) {
+    match request {
+        Door.Open => (state, ())
+        Door.Look => (A(a?), a)
+    }
+}

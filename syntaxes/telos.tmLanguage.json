@@ -36,9 +36,6 @@
           "include": "#effect-declaration"
         },
         {
-          "include": "#machine-head"
-        },
-        {
           "include": "#impl-head"
         },
         {
@@ -54,7 +51,7 @@
           "include": "#bindings"
         },
         {
-          "include": "#machine-items"
+          "include": "#cases"
         },
         {
           "include": "#clause-operations"
@@ -237,7 +234,7 @@
       }
     },
     "effect-declaration": {
-      "comment": "effect Name<...> = | Op(p: T) -> R | ..Other, and a machine's inline effect = | .... The declaration lasts while lines start with |, a comment or nothing, or are indented (a top-level one ends at the next item at column 0, an inline one at state).",
+      "comment": "effect Name<...> = | Op(p: T) -> R | ..Other. The declaration lasts while lines start with |, a comment or nothing, or are indented: it ends at the next item at column 0.",
       "begin": "\\b(effect)\\b(?:\\s+([A-Z][A-Za-z0-9_]*))?",
       "beginCaptures": {
         "1": {
@@ -247,7 +244,7 @@
           "name": "entity.name.type.effect.telos"
         }
       },
-      "end": "^(?=[^\\s|/])|^(?=\\s*(?:state|initial)\\b)",
+      "end": "^(?=[^\\s|/])",
       "name": "meta.effect.telos",
       "patterns": [
         {
@@ -305,7 +302,7 @@
           "name": "entity.name.function.telos"
         }
       },
-      "end": "(?<=\\))|(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "(?<=\\))|(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
       "name": "meta.function.telos",
       "patterns": [
         {
@@ -327,32 +324,13 @@
           "name": "storage.type.impl.telos"
         }
       },
-      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
       "name": "meta.impl.telos",
       "patterns": [
         {
           "match": "\\b(?:[A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=\\s*(?:<[^<>()]*>)?\\s*(?:\\(|for\\b))",
           "name": "entity.name.function.impl.telos"
         },
-        {
-          "include": "#head"
-        }
-      ]
-    },
-    "machine-head": {
-      "comment": "machine is contextual: an item keyword at the start of a line, before a name.",
-      "begin": "(?:^|(?<=\\bpub\\s))\\s*(machine)\\s+([A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))",
-      "beginCaptures": {
-        "1": {
-          "name": "storage.type.machine.telos"
-        },
-        "2": {
-          "name": "entity.name.function.machine.telos"
-        }
-      },
-      "end": "(?=[{}])|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
-      "name": "meta.machine.telos",
-      "patterns": [
         {
           "include": "#head"
         }
@@ -385,7 +363,7 @@
           "name": "punctuation.section.parameters.begin.telos"
         }
       },
-      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.parameters.end.telos"
@@ -430,7 +408,7 @@
           "name": "punctuation.section.parens.begin.telos"
         }
       },
-      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+      "end": "\\)|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.parens.end.telos"
@@ -469,7 +447,7 @@
               ]
             }
           },
-          "end": "(?<=\\))|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+          "end": "(?<=\\))|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
           "patterns": [
             {
               "include": "#parameters"
@@ -491,7 +469,7 @@
               "name": "punctuation.section.row.begin.telos"
             }
           },
-          "end": "\\}|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|machine|import)\\b)",
+          "end": "\\}|(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
           "endCaptures": {
             "0": {
               "name": "punctuation.section.row.end.telos"
@@ -576,75 +554,32 @@
         }
       ]
     },
-    "machine-items": {
-      "comment": "state = ... and initial ... inside a machine; both words are contextual.",
-      "patterns": [
-        {
-          "match": "^\\s*(state)\\s*(?:(=)\\s*([A-Z][A-Za-z0-9_]*)(?=\\(|\\s*\\|)|(?==(?!=)))",
-          "captures": {
-            "1": {
-              "name": "storage.type.state.telos"
-            },
-            "2": {
-              "name": "keyword.operator.assignment.telos"
-            },
-            "3": {
-              "name": "entity.name.type.variant.telos"
-            }
-          }
+    "cases": {
+      "comment": "type T = | A | B(..): the cases after = or at the start of a line. A first case without its | is matched with type.",
+      "match": "(?:^\\s*|(?<==)\\s*)(\\|)\\s*([A-Z][A-Za-z0-9_]*)\\b|(\\|)\\s*([A-Z][A-Za-z0-9_]*)\\b(?=\\s*(?:\\(|\\||$|//))",
+      "captures": {
+        "1": {
+          "name": "punctuation.separator.alternative.telos"
         },
-        {
-          "comment": "initial then the initial state (any expression) at the start of a line; initial = x and initial(x) stay a name and a call.",
-          "match": "^\\s*(initial)\\b(?!\\s*=|\\()",
-          "captures": {
-            "1": {
-              "name": "keyword.other.initial.telos"
-            }
-          }
+        "2": {
+          "name": "entity.name.type.variant.telos"
         },
-        {
-          "comment": "state = | Locked | Authenticated(..), type T = | A | B: the cases after = or at the start of a line. A first case without its | is matched with type or state.",
-          "match": "(?:^\\s*|(?<==)\\s*)(\\|)\\s*([A-Z][A-Za-z0-9_]*)\\b|(\\|)\\s*([A-Z][A-Za-z0-9_]*)\\b(?=\\s*(?:\\(|\\||$|//))",
-          "captures": {
-            "1": {
-              "name": "punctuation.separator.alternative.telos"
-            },
-            "2": {
-              "name": "entity.name.type.variant.telos"
-            },
-            "3": {
-              "name": "punctuation.separator.alternative.telos"
-            },
-            "4": {
-              "name": "entity.name.type.variant.telos"
-            }
-          }
+        "3": {
+          "name": "punctuation.separator.alternative.telos"
+        },
+        "4": {
+          "name": "entity.name.type.variant.telos"
         }
-      ]
+      }
     },
     "clause-operations": {
-      "comment": "The operation of a clause that the shape gives away: Op(x), k => in an impl, State, Op(x) => in a machine. A bare Op => looks like a match arm and stays a type.",
-      "patterns": [
-        {
-          "match": "^\\s*([A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=\\s*(?:\\([^()]*\\))?\\s*,\\s*(?:(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)|_)\\s*=>)",
-          "captures": {
-            "1": {
-              "name": "entity.name.function.operation.telos"
-            }
-          }
-        },
-        {
-          "match": "(,)\\s*([A-Z][A-Za-z0-9_]*)(?=\\s*(?:\\([^()]*\\))?\\s*=>)",
-          "captures": {
-            "1": {
-              "name": "punctuation.separator.comma.telos"
-            },
-            "2": {
-              "name": "entity.name.function.operation.telos"
-            }
-          }
+      "comment": "The operation of a clause that the shape gives away: Op(x), k => in an impl. A bare Op => looks like a match arm and stays a type.",
+      "match": "^\\s*([A-Z][A-Za-z0-9_]*|(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))(?=\\s*(?:\\([^()]*\\))?\\s*,\\s*(?:(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)|_)\\s*=>)",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.operation.telos"
         }
-      ]
+      }
     },
     "keywords": {
       "patterns": [
@@ -844,7 +779,7 @@
           "include": "#type-name"
         },
         {
-          "comment": "A field name before a colon: record fields and labels, error and state fields.",
+          "comment": "A field name before a colon: record fields and labels, error and constructor fields.",
           "match": "\\b((?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+))\\s*(?=:)",
           "captures": {
             "1": {

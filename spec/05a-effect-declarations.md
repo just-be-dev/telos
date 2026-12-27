@@ -269,7 +269,7 @@ selector   = "." identifier | "[" expression "]"
 
 If phase 1 or 2 transfers control, no commit happens. If an index is out of range at commit, report a defect at that selector's `[` and leave `root` unchanged.
 
-**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone, as for writes through captured cells in a machine clause (§6.5).
+**Atomicity.** The commit evaluates nothing, performs no effect and cannot suspend. No computation can observe `root` between its read and its store. A failed commit stores nothing, so no partly updated list or record is ever visible, even to cleanup that runs while a defect unwinds (§7.1). Atomicity covers one assignment. Earlier statements are not undone.
 
 Because the commit reads `root` after the operands, a write to the same location made while evaluating them is not lost. Bounds are checked against the list actually being updated. In the following example `mark` appends to `order` and returns its argument.
 

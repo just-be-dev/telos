@@ -1,0 +1,24 @@
+// A variant of the door in door-complete.telos.
+import std/machine {Machine}
+
+error Nope
+effect Door =
+    | Open -> Result<Unit, Nope>
+    | Knock -> Int
+    | Close
+
+type State = Shut | Ajar(times: Int)
+
+fn door<A>(state: State, request: Effect<Door, A>) -> (State, A) {
+    match (state, request) {
+        (Shut, Door.Open) => (Ajar(0), Ok(()))
+        (Ajar(_), Door.Open) => Nope
+        (Shut, Door.Knock) => (Shut, 0)
+        (Ajar(n), Door.Knock) => (Ajar(n + 1), n + 1)
+        (_, Door.Close) => (Shut, ())
+    }
+}
+
+fn main() {
+    Door.Open given Machine<Door>(Shut, door)
+}
