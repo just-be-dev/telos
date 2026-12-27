@@ -190,7 +190,10 @@ pub effect Codec<T> =
 | `Result` | One property: `Ok` with the value, or `Err` with the error as a tagged union | `SUnion([("Err", SUnion(errors)), ("Ok", value)])` |
 
 The current runtime supports arbitrary-precision integers and finite binary64
-floats. The decoder keeps the two numeric cases distinct. A host using JS
+floats. A `Float` decodes from `Integer(3)` too, as `3.0`, since JSON has one kind of
+number and JavaScript writes `3.0` as `3`. An integer past 2^53 gives the nearest `Float`,
+as `Float.from` does, and one too large for any is a `DecodeError`. An `Int` decodes only
+from an `Integer`, never from a `Real`, not even `Real(3.0)`. A host using JS
 numbers for integers risks losing precision outside ±9,007,199,254,740,991.
 Preserve the numeric kind and exact integer value at the boundary.
 
