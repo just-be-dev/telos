@@ -1,0 +1,44 @@
+/// Functions that say something about a row, for a host that shows it: a text, a list, or any other value that a host can have.
+namespace columns
+
+/// A function that takes what one over rows takes, and gives something that isn't in a column.
+pub struct Reader {
+    pub name: str
+    pub public: bool
+    pub params: Vec<Param>
+    /// The type of what it gives, as text: `String`.
+    pub gives: str
+}
+
+/// The types of its arguments, in order: what isn't a row.
+pub fn Reader.arguments(r: Reader) -> Vec<Kind> { arguments_in(r.params) }
+
+/// The shapes that it takes of the row.
+pub fn Reader.takes(r: Reader) -> Vec<str> { shapes_in(r.params) }
+
+/// `f` as one, if it is.
+fn reader_of(p: ir.CheckedProgram, shapes: Vec<Shape>, f: ast.FnDecl, public: bool) -> Option<Reader> {
+    let .Some(ret) = f.ret else { return .None }
+    if !f.type_params.is_empty() || !p.requirements_of(f.name.name).is_empty() { return .None }
+    let params = params_of(shapes, f) catch { No { .. } => return .None }
+    .Some(Reader { name: f.name.name.clone(), public, params: move params, gives: rt.show_type(ret) })
+}
+
+pub fn Script.reader(s: Script, name: str) -> Option<u64> { s.readers.find_index({ r => r.name == name }) }
+
+/// Call reader `i` for a row of `t`, with these arguments for what isn't the row's. One that takes nothing of a row needs none.
+pub fn Script.read(mut s: Script, i: u64, t: Table, row: u64, arguments: [Value]) -> embed.HostValue needs { rt.Code } fails { Failed } {
+    let r = s.readers[i].clone()
+    fit(r.name, r.params, arguments, row)?
+    try {
+        let takes: Vec<Vec<u64>> = []
+        for x in r.takes() { takes.push(s.columns_of(t, x)?) }
+        if !takes.is_empty() && row >= t.len { fail no("the table has ${t.len} rows") }
+        let out = s.begin_row(r.name, r.params, t, takes, arguments, row)
+        s.check_end(out)?
+        let w = s.machine.val
+        // A value of a few words can be larger than the limit once the host has it.
+        if !embed.may_leave(mut s.machine, [w]) { fail no(s.ended_by()) }
+        embed.value_of(s.machine, w)
+    } catch { No { why } => fail Failed { function: r.name.clone(), row, why: why.clone() } }
+}
