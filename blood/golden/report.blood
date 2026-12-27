@@ -49,10 +49,6 @@ fn fields(mut out: str, indent: str, what: str, items: Vec<check.Field>) {
     for f in items { out.push("$indent$what ${opt(f.name)}: ${term(f.ty)} written ${opt(f.written)}\n") }
 }
 
-fn row(r: check.MemberRow) -> str { "(${r.parameter}, ${r.packed}, ${list(r.instances)})" }
-
-fn rows(items: Vec<check.MemberRow>) -> str { list([row(r) for r in items]) }
-
 fn signature(mut out: str, name: str, s: check.Signature) {
     let kind = match s.kind { .Function => "Function", .Implementation => "Implementation" }
     out.push("$name: $kind ${s.ty}\n")
@@ -60,8 +56,6 @@ fn signature(mut out: str, name: str, s: check.Signature) {
     let declared = if s.declared is .Some(d) { list(d) } else { "-" }
     out.push("  requires ${list(s.requires_)} declared $declared\n")
     out.push("  callbacks ${list(["$i" for i in s.callback_params])} vars ${list(s.type_vars)}\n")
-    let first = if s.member_rows.is_empty() { "-" } else { row(s.member_rows[0]) }
-    out.push("  row $first rows ${rows(s.member_rows)}\n")
     fields(mut out, "  ", "param", s.fields)
     out.push("  returns ${opt_term(s.result_type)} written ${opt(s.written_result)}\n")
     for i in s.instances { out.push("  instance ${i.effect}(${terms(i.args)})\n") }

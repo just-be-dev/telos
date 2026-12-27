@@ -106,27 +106,11 @@ fn written_bound(r: Option<ast.Requires>, params: Vec<ast.Ident>) -> Option<Vec<
     if effects_of(r) is .Some(all) { .Some([n.name.clone() for n in all if !params.any({ q => q.name == n.name })]) } else { .None }
 }
 
-/// All independent member folds of a row, in first-use order.
-fn Checker.member_reports(c: Checker, q: u64) -> Vec<MemberRow> {
-    let out: Vec<MemberRow> = []
-    if c.store.reqs.contract(q) is .Some(k) {
-        for f in k.folds {
-            let instances: Vec<str> = []
-            for i in f.reqs {
-                let shown = c.fmt_instance(i.name, i.args)
-                if !instances.contains(shown) { instances.push(shown) }
-            }
-            out.push(MemberRow { parameter: f.index, packed: f.packed, instances })
-        }
-    }
-    out
-}
-
 /// The interface of a checked declaration for `CheckReport.signatures`.
 fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     let out = Signature {
         kind: .Function, ty: c.store.format(ty), params: [], result: .None, effect: .None, requires_: [], declared: .None
-        member_rows: [], callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: [], inferred: Inferred.new()
+        callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: [], inferred: Inferred.new()
     }
     match d {
         .Fn(f) => {
@@ -167,7 +151,6 @@ fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     let instances = c.decl_effect_args.lookup(d.name().name) ?? []
     if row is .Some(q) {
         for e in c.store.reqs.effects(q) { let _ = names_add(mut out.requires_, e) }
-        out.member_rows = c.member_reports(q)
         if c.store.reqs.contract(q) is .Some(k) {
             for f in k.folds {
                 if f.dispatch { let _ = names_add(mut out.requires_, f.key) }
