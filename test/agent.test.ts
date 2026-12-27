@@ -155,6 +155,50 @@ describe("telos-js/agent", () => {
     });
   });
 
+  it("refuses a rounded integer however deep it is", async () => {
+    const shop = load(`
+import agent
+import std/protocol {Protocol}
+
+type Tree = Leaf(Int) | Weight(Float) | Branch(List<Tree>)
+effect Shop = Order(tree: Tree) -> ()
+
+pub fn ask(question: String) {
+    agent.ask({ instructions: "You shop.", turns: 2 }, Protocol<Shop>.request, question)
+}
+`);
+    // Deeper than the tool's schema goes.
+    const deep = (id: string, leaf: unknown) => {
+      let tree = leaf;
+      for (let i = 0; i < 9; i++) tree = { Branch: [tree] };
+      return { id, tool: "Order", arguments: { tree } };
+    };
+    const { requests, ...model } = script([
+      {
+        calls: [
+          // What JavaScript makes of 9007199254740993.
+          deep("1", { Leaf: 2 ** 53 }),
+          deep("2", { Leaf: 2 ** 53 - 1 }),
+          deep("3", { Weight: 1e20 }),
+        ],
+      },
+      { text: "Done." },
+    ]);
+    const orders: Array<string> = [];
+    const Order = (tree: Value) => {
+      orders.push(formatValue(tree));
+      return UNIT;
+    };
+    await shop.run("ask", ["Buy"], { ...model, Shop: { Order } });
+    const inside = (leaf: string) => "Branch([".repeat(9) + leaf + "])".repeat(9);
+    assert.deepStrictEqual(orders, [inside("Leaf(9007199254740991)"), inside("Weight(1e20)")]);
+    assert.deepStrictEqual(requests[1]?.messages.slice(2), [
+      { role: "tool", id: "1", refused: "expected integer" },
+      { role: "tool", id: "2", answer: null },
+      { role: "tool", id: "3", answer: null },
+    ]);
+  });
+
   it.each<readonly [string, () => ModelReply, string]>([
     [
       "fails",

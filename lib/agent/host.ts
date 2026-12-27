@@ -276,27 +276,33 @@ const writeReply = (reply: ModelReply, prompt: Value): RecordValue => {
 
 /**
  * JavaScript writes 20.0 as 20, and a codec tells an Int from a Float. So a whole number is a
- * `Real` where `schema` has a Float. Elsewhere it has to be one that JavaScript didn't round.
+ * `Real` where `schema` has a Float. Elsewhere it has to be one that JavaScript didn't round. Deeper
+ * than the schema goes, one that may be rounded is a `Real` too: a codec takes no `Real` for an Int.
  */
 const fit = (value: Value, schema: Value): Value => {
   if (!(schema instanceof Variant)) return value;
   const { family, tag, fields } = variant(value);
   const [inner] = fields;
   const [parts] = schema.fields;
+  const cut = schema.tag === "Truncated";
   if (tag === "Integer") {
-    if (schema.tag === "SFloat") return new Variant(family, "Real", [Number(inner)]);
-    if (Number.isSafeInteger(Number(inner))) return value;
+    const safe = Number.isSafeInteger(Number(inner));
+    if (schema.tag === "SFloat" || (cut && !safe)) {
+      return new Variant(family, "Real", [Number(inner)]);
+    }
+    if (safe) return value;
     throw new RangeError(`${String(inner)} is not a safe integer`);
   }
   if (tag === "Array") {
-    const part = (i: number): Value => (schema.tag === "STuple" ? items(parts)[i] : parts);
+    const whole = cut ? schema : parts;
+    const part = (i: number): Value => (schema.tag === "STuple" ? items(parts)[i] : whole);
     return new Variant(family, tag, [items(inner).map((item, i) => fit(item, part(i)))]);
   }
-  if (tag === "Object" && (schema.tag === "SObject" || schema.tag === "SUnion")) {
-    const named = new Map(items(parts).map(pair));
+  if (tag === "Object" && (cut || schema.tag === "SObject" || schema.tag === "SUnion")) {
+    const named = new Map(cut ? [] : items(parts).map(pair));
     const members = items(inner).map(pair);
     return new Variant(family, tag, [
-      members.map(([name, v]) => new Tuple([name, fit(v, named.get(name))])),
+      members.map(([name, v]) => new Tuple([name, fit(v, cut ? schema : named.get(name))])),
     ]);
   }
   return value;
