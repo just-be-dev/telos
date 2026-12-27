@@ -4,6 +4,7 @@ import std/list
 effect Read<T> = get -> T
 
 // A generic wrapper cannot silently drop the callback's row.
+// expect-error: requirements "project needs Read<Int>"
 fn project<S, A, B, R>(xs: S, f: fn(A) -> B requires R) -> List<B> requires Iterate<S, A> {
     list.collect(iterate.map(xs, f))
 }

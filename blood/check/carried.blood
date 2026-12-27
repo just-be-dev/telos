@@ -1,0 +1,114 @@
+/// What functions given to a call need of generic effects, against the `requires` clauses that they run under (§5.4). A row
+/// names an effect without its type arguments, and what a call resolves one by one doesn't join the rows of what it calls.
+/// So each need is followed here, from the parameter along the same edges.
+namespace check
+
+/// A need of a function that a call gets as an argument, or that something keeps.
+struct Carried {
+    /// The rows it comes in by.
+    inputs: Vec<u64>
+    /// The row of what is called, or of what keeps the function.
+    to: u64
+    /// The row of the body with the call. What it does with the function by other calls is for those.
+    caller: Option<u64> = .None
+    inst: Inst
+    /// Where the function needs it.
+    at: core.Span
+    /// Whether `to` is of an implementation. Its layout has the needs of the functions that it keeps too.
+    installer: bool = false
+    /// The only clauses that count, if it can go elsewhere too.
+    under: Option<Vec<u64>> = .None
+}
+
+/// Functions with the row `row` go to a call whose own row, `to`, it doesn't reach. So nothing around that call answers
+/// what they need, and a clause that they run under has to leave it out: one of the rows `under`, which they reach by the
+/// call itself. What the caller does with the result is for later calls.
+struct Unanswered {
+    row: u64
+    to: u64
+    at: core.Span
+    under: Vec<u64>
+}
+
+/// A row that a need has come to, by the edge at `index` out of the one before it.
+struct Passed {
+    row: u64
+    before: u64
+    index: u64
+}
+
+/// Whether the clause of the bounded row `q` lists what `n` needs.
+fn Checker.lists(c: Checker, q: u64, bound: Bound, n: Carried) -> bool {
+    let known = c.store.reqs.layout(q)
+    if known.is_none() { if c.store.reqs.contract(q) is .Some(k) { known = .Some(k.instances.clone()) } }
+    if known is .Some(l) {
+        // An implementation's own needs are apart from those of the functions that it keeps.
+        return l.any({ i => (q != n.to || !n.installer || of_installer(i.name)) && c.same_instance(Inst { name: before(i.name, SLOT), args: i.args.clone() }, n.inst) })
+    }
+    // A function of the group being checked, for all of its type parameters until that's done.
+    (c.group_tracked.lookup(bound.origin.owner) ?? []).any({ i => i.name == n.inst.name && (c.same_instance(i, n.inst) || c.stays_open(i)) })
+}
+
+/// Whether the bound of a row has no instance of `effect`.
+fn Reqs.leaves_out(r: Reqs, q: u64, effect: str) -> bool { if r.slots.at(q).bound is .Some(b) { !names_has(b.names, effect) } else { false } }
+
+/// The bounded rows that names added to `source` come to now.
+fn Reqs.bounds_past(r: Reqs, source: u64) -> Vec<u64> {
+    let seen: Set<u64> = Set.new()
+    let work: Vec<u64> = [source]
+    let out: Vec<u64> = []
+    while (try work.pop()).ok() is .Some(q) {
+        if !seen.insert(q) { continue }
+        if r.bounded_row(q) { out.push(q) } else { for e in r.slots.at(q).out { work.push(e.to) } }
+    }
+    out
+}
+
+/// Now that the group is decided, note the clauses that leave out what a function given to them needs.
+fn Checker.check_carried(mut c: Checker) {
+    for u in std.mem.replace(mut c.unanswered, []) { for n in c.store.reqs.layout(u.row) ?? [] {
+        c.carried.push(Carried { inputs: [u.row], to: u.to, inst: Inst { name: before(n.name, SLOT), args: n.args.clone() }, at: u.at, under: .Some(u.under.clone()) })
+    } }
+    for n in std.mem.replace(mut c.carried, []) { for q in n.inputs { c.carry(n, q) } }
+}
+
+fn Checker.carry(mut c: Checker, n: Carried, input: u64) {
+    let seen: Set<u64> = Set.new()
+    let work: Vec<Passed> = [Passed { row: input, before: 0, index: 0 }]
+    let i: u64 = 0
+    while i < work.len() {
+        let q = work[i].row
+        i += 1
+        if !seen.insert(q) { continue }
+        if c.store.reqs.slots.at(q).bound.clone() is .Some(b) {
+            if (n.under ?? [q]).contains(q) && !c.lists(q, b, n) {
+                let steps = c.store.reqs.steps_along(work, i - 1)
+                let asked = c.store.reqs.trail.asked.any({ a => a.at == n.at }) && !c.store.reqs.trail.resolved.any({ r => r.at == n.at })
+                steps.push(Step { at: n.at, kind: if asked { .Request } else { .Call } })
+                c.store.reqs.violations.push(Violation { origin: b.origin.clone(), effect: n.inst.name.clone(), name: n.inst.name.clone(), row: q, carried: .Some(CarriedInst { inst: n.inst.clone(), steps }) })
+                continue
+            }
+        }
+        if q == n.to && n.caller.is_none() { continue }
+        let edges = c.store.reqs.slots.at(q).out.clone()
+        for k in 0..edges.len() {
+            if q == n.to && Option.Some(edges[k].to) == n.caller { continue }
+            // One that answers this very instance lets nothing through.
+            if names_has(edges[k].except, n.inst.name) { if (edges[k].binds ?? []).any({ b => c.same_instance(Inst { name: before(b.name, SLOT), args: b.args.clone() }, n.inst) }) { continue } }
+            work.push(Passed { row: edges[k].to, before: i - 1, index: k })
+        }
+    }
+}
+
+/// The calls on the way to `work[last]`, from the outermost body in.
+fn Reqs.steps_along(r: Reqs, work: Vec<Passed>, last: u64) -> Vec<Step> {
+    let places = r.places()
+    let out: Vec<Step> = []
+    let i = last
+    while i > 0 {
+        let p = work[i].clone()
+        if places[work[p.before].row][p.index] is .Some(at) { out.push(Step { at, kind: .Call }) }
+        i = p.before
+    }
+    out
+}

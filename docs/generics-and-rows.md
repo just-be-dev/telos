@@ -263,7 +263,9 @@ adapter maps private slots to the names expected by the callback. Two callbacks
 can use the same effect with different keys, and the enclosing function can
 have its own requirements. Where a callback's row lists instances beside a row variable, as in
 `requires { Reads<T>, R }`, the variable takes all the others, also those of the same effect
-with another key. A typed request that would cross a matching local
+with another key. When the function has a `requires` clause of its own, the clause bounds what the callback needs too, so
+`requires Setting<String>` refuses a callback that needs `Setting<Int>`: list that instance as well, or use a row variable.
+A typed request that would cross a matching local
 installation or fork needs an explicit instance on the callback parameter.
 
 For `List.map(events, display)`, the element type fixes the family. An open

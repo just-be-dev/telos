@@ -6173,6 +6173,42 @@ check: rejected
   require_user: fn(Int) -> Result<String, NotFound | Unavailable>
 signatures c2c68341b3b7
 format same
+=== conformance/extensions/cases/rows/callback-outside-requires.telos
+parse 281bca0dbe8a 29cc3cc3cefb
+check: rejected
+:9:27: error[requirements]: labelled needs Setting<Int>, which its signature doesn't list
+  Fixed: Fixed('a) for Setting
+  labelled: fn(fn() -> Int) -> (String, Int)
+  main: fn() -> (String, Int)
+signatures 119b6d851b3d
+format same
+=== conformance/extensions/cases/rows/callback-under-requires.telos
+parse 7b79ba0fa575 e2456c9dfafc
+check: verified
+  Fixed: Fixed('a) for Setting
+  inferred: fn(fn() -> Int) -> (String, Int)
+  listed: fn(fn() -> Int) -> (String, Int)
+  main: fn() -> ((String, Int), (String, Int), (String, Int))
+  named: fn() -> (String, Int)
+  open: fn(fn() -> Int) -> (String, Int)
+  setting: fn() -> Int
+signatures 98cd3cea7f75
+format same
+artifact v7 2951 8682d6f2f1a0
+contract 411560bcf56a
+bindings f7fd7de340c5 ee82d2dd1d49 65ebc51292f9
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"string":"count"},{"int":"3"}]},{"tuple":[{"string":"count"},{"int":"3"}]},{"tuple":[{"string":"count"},{"int":"3"}]}]} ((\"count\", 3), (\"count\", 3), (\"count\", 3))
+> {"call":"named","args":[]}
+< {"tuple":[{"string":"n"},{"int":"4"}]} (\"n\", 4)
+> {"call":"setting","args":[],"grant":["Setting"]}
+< {"suspended":{"args":[],"effect":"Setting","op":"Get"}}
+> {"resume":{"int":"1"}}
+< {"int":"1"} 1
+> {"call":"setting","args":[],"grant":["Setting"]}
+< {"suspended":{"args":[],"effect":"Setting","op":"Get"}}
+> {"cancel":true}
+< {"cancelled":true}
 === conformance/extensions/cases/rows/other-keys-required.telos
 parse c6bdf3e6eaa6 2814017dd0c4
 check: rejected

@@ -1,0 +1,34 @@
+// Three ways for a function to be given a callback that needs an instance of its own.
+effect Setting<T> = Get -> T
+
+impl Fixed<T>(value: T) for Setting<T> {
+    Get => value
+}
+
+// The clause lists it.
+fn listed(work: fn() -> Int) -> (String, Int) requires { Setting<String>, Setting<Int> } {
+    (Setting<String>.Get, work())
+}
+
+// A row variable takes it.
+fn open<R>(work: fn() -> Int requires R) -> (String, Int) requires { Setting<String>, R } {
+    (Setting<String>.Get, work())
+}
+
+// Nothing is written.
+fn inferred(work: fn() -> Int) -> (String, Int) {
+    (Setting<String>.Get, work())
+}
+
+fn main() {
+    ((listed(setting), open(setting), inferred(setting)) given Fixed("count")) given Fixed(3)
+}
+
+fn setting() -> Int requires Setting<Int> {
+    Setting<Int>.Get
+}
+
+// What the caller installs around the whole call reaches the callback too.
+fn named() {
+    (open(setting) given Fixed(4)) given Fixed("n")
+}

@@ -1,0 +1,14 @@
+// A written clause bounds what a callback brings too, with its type arguments.
+effect Setting<T> = Get -> T
+
+impl Fixed<T>(value: T) for Setting<T> {
+    Get => value
+}
+
+fn labelled(work: fn() -> Int) -> (String, Int) requires Setting<String> {
+    (Setting<String>.Get, work())
+}
+
+fn main() {
+    (labelled(fn { Setting<Int>.Get }) given Fixed("count")) given Fixed(3)
+}

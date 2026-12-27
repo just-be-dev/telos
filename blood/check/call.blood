@@ -313,7 +313,7 @@ fn Checker.keeps_functions(mut c: Checker, params: Vec<Ty>, given: Vec<Option<Ar
                 if !c.store.reqs.has_layout(r) { c.store.reqs.set_layout(r, []) }
                 kept.push(KeptFn { from: q, installer: false, deps: r, span: g.at })
             } }
-            if req is .Some(r) { if c.store.reqs.reaches(q, r) { runs.push(q) } }
+            if req is .Some(r) { if c.store.reqs.reaches(q, r) { runs.push(q) } else { c.unanswered.push(Unanswered { row: q, to: r, at: g.at, under: c.store.reqs.bounds_past(q) }) } }
         }
         if !runs.is_empty() { stored.push(StoredArg { slots: runs.clone(), inputs: runs, span: g.at }) }
     } }

@@ -151,3 +151,37 @@ test "forked tasks share the installation for their type arguments" {
         assert (if good { "" } else { "$body: $got" }) == ""
     }
 }
+
+test "a requires clause bounds what a callback needs, with its type arguments" {
+    let reads = "fn { Place<Int>.Get }"
+    // A clause that leaves the instance out, whatever else it lists.
+    for clause in ["requires {}", "requires Clock", "requires Place<String>", "requires { Clock, Place<String> }"] {
+        for (defs, call, who) in [("fn also(f: fn() -> Int) -> Int $clause { f() }", "also($reads)", "also")
+            ("fn also(f: fn() -> Int) -> Int $clause { f() }\nfn read() -> Int requires Place<Int> { Place<Int>.Get }", "also(read)", "also")
+            // Through another function, whose own row is inferred.
+            ("fn also(f: fn() -> Int) -> Int $clause { on(f) }\nfn on(f: fn() -> Int) { f() }", "also($reads)", "also")
+            ("effect Runs = | Run -> Int\nimpl Kept(f: fn() -> Int) for Runs $clause { Run => f() }", "(Runs.Run given Kept($reads))", "impl Kept")] {
+            let got = of_cells("$defs\nfn main() { (($call given Lengths) given Cell(1)) given Cell(\"a\") }")
+            assert (if got.contains("$who needs Place<Int>, which its signature doesn't list") { "" } else { "$defs $call: $got" }) == ""
+        }
+    }
+    // From a function whose own row is inferred, and from a record.
+    for clause in ["requires {}", "requires Clock"] {
+        for (defs, call) in [("fn also(f: fn() -> Int) -> Int $clause { f() }\nfn on(f: fn() -> Int) { also(f) }", "on($reads)")
+            ("fn also(f: fn() -> Int) -> Int $clause { f() }\nfn on(f: fn() -> Int) { also(fn { f() }) }", "on($reads)"), ("fn also(r: { f: fn() -> Int }) -> Int $clause { r.f() }", "also({ f: $reads })")] {
+            let got = of_cells("$defs\nfn main() { ($call given Wall) given Cell(1) }")
+            assert (if got.contains("also needs Place<Int>, which its signature doesn't list") { "" } else { "$defs: $got" }) == ""
+        }
+    }
+    // One that lists it, a row variable that takes it, or no clause.
+    for sig in ["f: fn() -> Int) -> Int requires { Place<String>, Place<Int> }", "f: fn() -> Int requires R) -> Int requires { Place<String>, R }", "f: fn() -> Int) -> Int"] {
+        assert of_cells("fn also<R>($sig { f() }\nfn main() { (also($reads) given Cell(1)) given Cell(\"a\") }").ends_with("; verified")
+    }
+    // A type parameter of the clause stands for the instance of the call.
+    let of = "fn also<S>(d: S, f: fn() -> Int) -> Int requires Place<S> { f() }\n"
+    assert of_cells("${of}fn main() { also(1, $reads) given Cell(1) }").ends_with("; verified")
+    assert of_cells("${of}fn main() { (also(\"a\", $reads) given Cell(1)) given Cell(\"a\") }").contains("also needs Place<Int>")
+    // What's answered inside needs nothing from outside. Nor does what a function with the same clause passes on.
+    assert of_cells("fn also(f: fn() -> Int) -> Int requires {} { f() }\nfn main() { also(fn { Place<Int>.Get given Cell(1) }) }").ends_with("; verified")
+    assert of_cells("fn again(n: Int, f: fn() -> Int) -> Int requires Place<Int> { match n { 0 => f()\n _ => again(n - 1, $reads) } }\nfn main() { again(2, fn { 1 }) given Cell(1) }").ends_with("; verified")
+}
