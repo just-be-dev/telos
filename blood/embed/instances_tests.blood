@@ -240,12 +240,16 @@ test "types are written as in the contract, without aliases, and _ for what only
         effect Store<T> = | Get -> T
         fn alias() -> Pair<Sku?> requires { Store<Sku>, Store<String>, Store<Pair<Sku?>> } { Store<Pair<Sku?>>.Get }
         fn result() -> Result<Int, Lost | Gone> requires Store<Result<Int, Lost | Gone>> { Store<Result<Int, Lost | Gone>>.Get }
+        fn one_error() -> Result<Int, Lost> requires Store<Result<Int, Lost>> { Store<Result<Int, Lost>>.Get }
+        fn no_error() -> Result<Int, Never> requires Store<Result<Int, Never>> { Store<Result<Int, Never>>.Get }
         fn record() -> { of: Int8, n: () } requires Store<{ of: Int8, n: () }> { Store<{ of: Int8, n: () }>.Get }
         fn any<A>(x: A) -> List<A> requires Store<List<A>> { Store<List<A>>.Get }
         """
     let p = program(text)?
     assert types_of(p, "alias", [])? == "(String?, String?)"
     assert types_of(p, "result", [])? == "Result<Int, Gone | Lost>"
+    assert types_of(p, "one_error", [])? == "Result<Int, Lost>"
+    assert types_of(p, "no_error", [])? == "Result<Int>"
     assert types_of(p, "record", [])? == "{ n: (), of: Int8 }"
     assert types_of(p, "any", [HostValue.int(1)])? == "List<_>"
 }

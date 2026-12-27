@@ -38,8 +38,8 @@ pub struct Lowerer {
     pub unions: Map<u32, Vec<Named>>
     /// The program's effects, by name.
     pub effects: Map<u32, u32>
-    /// Those that a function needs several instances of, so that its host has to tell them apart.
-    pub several: Set<str>
+    /// What asks the host for an instance of an effect that a function needs several of, by its slot's name.
+    pub receivers: Map<u32, u32>
 }
 
 pub const T_VALUE: u64 = 0
@@ -61,7 +61,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     for i in p.completion { completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8()) }
     let program = p.program
     check_duplicates(program)?
-    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new(), several: several_instances(program) }
+    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new(), receivers: Map.new() }
     prelude(mut m, mut lw)
     let all = union_ctors(mut m, program)
     for c in all {
@@ -79,6 +79,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
         }
     }
     load_effects(mut m, mut lw, program)
+    load_receivers(mut m, mut lw, program)
     load_unions(mut m, mut lw, program)
     for decl in program.decls {
         match decl {

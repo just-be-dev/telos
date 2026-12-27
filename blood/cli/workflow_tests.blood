@@ -183,6 +183,13 @@ test "a run keeps the main file's default it started with" {
     }
 }
 
+test "an operation of a generic effect is asked with its types" {
+    provide { std.os.Libc } {
+        let main = "effect Store<T> = | Get -> T\nfn main() -> (Int, String) requires { Store<Int>, Store<String> } { (Store<Int>.Get, Store<String>.Get) }\n"
+        assert worked(["start d t m.telos", "answer d t/0/0 1", "answer d t/0/1 \"x\""], [], [("m.telos", main)]) == ["ask t/0/0 Store<Int>.Get()", "ask t/0/1 Store<String>.Get()", "done t (1, \"x\")"]
+    }
+}
+
 test "every run gets its turn" {
     provide { std.os.Libc } {
         let r = worked(["start --at 0 --entry broken d b app/trip.telos 0", "start --at 0 --entry broken d a app/trip.telos 2", "tick --at 1 d", "list d", "list e"])

@@ -99,7 +99,9 @@ fn Gen.plain_entry(g: Gen, mut members: str, mut impls: str, b: Bindable, mut sc
                 if k == all_ts.len() { all_ts.push(s.ts.clone()) } else if !all_ts[k].split(" | ").contains(s.ts) { all_ts[k] = "${all_ts[k]} | ${s.ts}" }
                 args_codec.push(s.codec.clone())
             }
-            each.push((instance_key(e, i), std.text.join(args_codec, ", ")))
+            // Two of the entry's type parameters are one instance to the host.
+            let at = instance_key(e, i)
+            if !each.any({ x => x.0 == at }) { each.push((at, std.text.join(args_codec, ", "))) }
         }
         if each.is_empty() { fail at_entry(e, "effect $key", "a generic effect required without its arguments") }
         types.push("readonly $host: $host${generics(all_ts)}")

@@ -167,7 +167,7 @@ fn Worker.shown(w: Worker, v: embed.HostValue) -> str { telos.exec.shown(w.progr
 
 fn Worker.request(w: Worker, op: journal.PendingOperation) -> str {
     let args = std.text.join([w.shown(a) for a in op.args], ", ")
-    "${op.correlation.op.show()} ${telos.exec.spell(op.effect)}.${op.operation}($args)"
+    "${op.correlation.op.show()} ${telos.exec.spell_applied(op.effect, op.types)}.${op.operation}($args)"
 }
 
 /// Say which requests that were shown the run no longer waits on.

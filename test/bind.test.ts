@@ -184,6 +184,22 @@ describe("typescript: an effect that an entry needs at two types", () => {
     });
   });
 
+  it("is told `_` for a type that only the caller knows, and the errors of a Result", async () => {
+    const asked: Array<string> = [];
+    const answer = await api.recall("x", 2n, {
+      Settings: {
+        read: (name, { types = [] }) => {
+          asked.push(`${name} ${types.join()}`);
+          return name === "level" ? { _tag: "Err" as const, error: TwoTypes.Unset } : name;
+        },
+        write: (name, value, { types = [] }) =>
+          void asked.push(`${name} ${String(value)} ${types.join()}`),
+      },
+    });
+    assert.deepStrictEqual(asked, ["a x _", "level Result<Int, Unset>", "a _", "b _"]);
+    assert.deepStrictEqual(answer, ["a", "b", { _tag: "Err", error: TwoTypes.Unset }]);
+  });
+
   it("doesn't take the answer of one type for the other", async () => {
     await api.rename("new", { Settings: { read: () => "old", write: () => {} } }).then(
       () => assert.fail("it took a String for an Int"),
