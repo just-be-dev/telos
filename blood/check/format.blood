@@ -15,6 +15,13 @@ fn Store.format_wanted(s: Store, t: Ty) -> str {
     s.text_of(t, mut names)
 }
 
+/// The type arguments of a request. Whoever answers it adds errors to their sets.
+fn Store.format_asked(s: Store, args: Vec<Ty>) -> str {
+    let names = s.names_in([])
+    for t in args { s.open_rows(t, true, mut names.open) }
+    std.text.join([s.text_of(t, mut names) for t in args], ", ")
+}
+
 /// Several types named together: a variable has the same name in each.
 pub fn Store.format_many(s: Store, ts: Vec<Ty>) -> Vec<str> {
     let names = s.names_in(ts)
@@ -56,7 +63,11 @@ fn Store.open_rows(s: Store, t: Ty, given: bool, mut out: Vec<u64>) {
             if s.reqs.contract(q) is .Some(k) { for i in k.instances { for a in i.args { s.open_rows(a, true, mut out) } } }
             return s.open_rows(ret.view(), given, mut out)
         }
-        .Handler(h) | .Config(h) => { for i in h.view().params { s.open_rows(i, true, mut out) } }
+        .Handler(h) | .Config(h) => {
+            let v = h.view()
+            for i in v.params { s.open_rows(i, true, mut out) }
+            if given { s.open_row_of(v.fails, mut out) }
+        }
         _ => {}
     }
     for i in parts(p) { s.open_rows(i, given, mut out) }

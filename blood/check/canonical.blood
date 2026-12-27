@@ -160,7 +160,7 @@ fn Checker.fmt_instance(c: Checker, effect: str, args: Vec<Ty>) -> str {
         end -= 1
     }
     if end == 0 { return effect.clone() }
-    "$effect<${std.text.join(c.store.format_many(first_of(args, end)), ", ")}>"
+    "$effect<${c.store.format_asked(first_of(args, end))}>"
 }
 
 /// Whether one of `items` mentions an inference variable (a written type parameter is rigid and does

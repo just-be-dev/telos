@@ -22,8 +22,6 @@ CONFIG = {"compilerOptions": {"target": "ESNext", "module": "NodeNext", "lib": [
 
 # What the types say less or more about than the program does, each with the reason.
 KNOWN = {
-    # The checker prints `Never` for the errors of a parameter that it doesn't know (`fn raise(r) { match r { Err(e) => e ...`).
-    "conformance/cases/failures/intrinsic-errors/typed.telos", "conformance/cases/patterns/match.telos",
     # Two instances of an effect have one handler, and nothing in a request says which it is for.
     "conformance/extensions/cases/rows/other-keys.telos", "host-types",
     # Calls `keep(n, f)` with `()` for the function.

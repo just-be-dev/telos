@@ -89,6 +89,9 @@ test "a message says which error sets are open" {
     assert generic("fn f(r) { match r { Ok(n) => n + 0\n Err(_) => 0 } }\nfn main() { f(3) }\n").contains("Argument 1 of f: expected Result<Int, 'a>, found Int")
     assert generic("fn f(r) { let n = r! + 1\n n + r }\n").contains("Result<Int, 'a>")
     assert generic("fn f() { Ok(1) + 1 }\n").contains("Result<Int, Never>")
+    let ask = "effect Ask<A> = | Get -> A\n"
+    assert generic("${ask}fn f() -> Int { match Ask.Get { Ok(_) => 1\n Err(_) => 2 } }\n").contains("f requires Ask<Result<'a, 'b>>, whose type arguments nothing determines")
+    assert generic("${ask}fn f<E>(h: Impl<Result<Ask<Int>, E>>) -> Result<Int, E> { Ask.Get + 0 given h }\nfn main() { f(3) }\n").contains("Argument 1 of f: expected Impl<Result<Ask, 'a>>, found Int")
 }
 
 test "a type parameter can stand for errors" {

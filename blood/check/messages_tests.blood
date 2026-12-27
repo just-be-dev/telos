@@ -88,6 +88,9 @@ t:5:13: error[requirements]: This implementation of Show needs Show<T>, which it
 test "a clause is given only when it can be written" {
     let out = explained("effect Build<M> = | Add(m: Option<M>) -> ()\nfn f() requires {} { Build.Add(None) }\n")
     assert out.contains("help: list Build in the signature with the type it is used at, or handle it inside f")
+    // Its error set is open.
+    let open = explained("effect Ask<A> = | Get -> A\nfn f() requires {} { Ask.Get! + 1 }\n")
+    assert open.contains("help: list Ask in the signature with the type it is used at, or handle it inside f")
 }
 
 test "a function that is given gets a row variable, not what the callers of today need" {

@@ -921,7 +921,7 @@ fn answering_as(x: HandlerTy, y: HandlerTy) -> HandlerTy {
 fn Store.allows_needs(s: Store, deps: u64, more: Vec<Inst>, a: Ty, e: Ty) fails { Mismatch } {
     if more.is_empty() || !s.reqs.is_closed(deps) { return }
     let needed: Vec<str> = []
-    for n in more { let _ = names_add(mut needed, "${before(n.name, SLOT)}<${std.text.join(s.format_many(n.args), ", ")}>") }
+    for n in more { let _ = names_add(mut needed, "${before(n.name, SLOT)}<${s.format_asked(n.args)}>") }
     fail shape_error("expected ${s.format_wanted(e)}, found one that needs ${std.text.join(needed, " and ")} from where it is installed, which this type can't say; install it here instead (spec §5.6.1)")
 }
 
