@@ -21,9 +21,9 @@ chapter file and every `##` and `###` heading.
   [handler lifetimes and state machines](06b-handler-lifetimes-and-machines.md),
   [continuations](07-continuations.md)).
 - **Errors and concurrency**: chapters [8](08-errors.md) and [9](09-concurrency.md).
-- **Embedding, lowering and the library boundary**: chapters
-  [10](10a-embedding-contract.md) ([lowering and SSA](10b-lowering-and-ssa.md)) and
-  [11](11-library-and-dsl.md), including [modules and dynamic loading](11b-modules.md).
+- **Embedding and the library boundary**: chapters
+  [10](10a-embedding-contract.md) and [11](11-library-and-dsl.md), including
+  [modules and dynamic loading](11b-modules.md).
 - **Acceptance cases**: chapter 12, grouped by subject in the `12a`..`12k` files, starting at
   [the base cases](12a-acceptance-basic.md).
 - **Open questions and references**: chapter 13
@@ -95,7 +95,7 @@ chapter file and every `##` and `###` heading.
     - [9.5 Selective waiting](09-concurrency.md#95-selective-waiting)
     - [9.6 Delegated tasks](09-concurrency.md#96-delegated-tasks)
     - [9.7 Acquiring and releasing](09-concurrency.md#97-acquiring-and-releasing)
-- [`10a-embedding-contract.md`](10a-embedding-contract.md): 10. Embedding contract (10–10.6)
+- [`10a-embedding-contract.md`](10a-embedding-contract.md): 10. Embedding contract
   - [10. Embedding contract](10a-embedding-contract.md#10-embedding-contract)
     - [10.1 Optional host durability](10a-embedding-contract.md#101-optional-host-durability)
     - [10.2 Which operations are durable?](10a-embedding-contract.md#102-which-operations-are-durable)
@@ -103,14 +103,9 @@ chapter file and every `##` and `###` heading.
     - [10.4 Scopes, scheduling and host controls](10a-embedding-contract.md#104-scopes-scheduling-and-host-controls)
     - [10.5 Memory across restarts](10a-embedding-contract.md#105-memory-across-restarts)
     - [10.6 Native embedding and WebAssembly targets](10a-embedding-contract.md#106-native-embedding-and-webassembly-targets)
-- [`10b-lowering-and-ssa.md`](10b-lowering-and-ssa.md): 10. Embedding contract (10.7)
-    - [10.7 Continuation-based SSA](10b-lowering-and-ssa.md#107-continuation-based-ssa)
 - [`11-library-and-dsl.md`](11-library-and-dsl.md): 11. Library and DSL boundary
   - [11. Library and DSL boundary](11-library-and-dsl.md#11-library-and-dsl-boundary)
     - [11.1 Testing with scoped implementations](11-library-and-dsl.md#111-testing-with-scoped-implementations)
-    - [11.2 Testing a component](11-library-and-dsl.md#112-testing-a-component)
-    - [11.3 Time, exploration and replay](11-library-and-dsl.md#113-time-exploration-and-replay)
-    - [11.4 Typed expectations and commands](11-library-and-dsl.md#114-typed-expectations-and-commands)
 - [`11b-modules.md`](11b-modules.md): 11.5–11.6 Modules and dynamic loading
     - [11.5 Static modules](11b-modules.md#115-static-modules)
     - [11.6 Dynamic loading](11b-modules.md#116-dynamic-loading)
@@ -120,8 +115,8 @@ chapter file and every `##` and `###` heading.
     - [12.1 Durable profile acceptance examples](12b-acceptance-durability-determinism-targets.md#121-durable-profile-acceptance-examples)
     - [12.2 Determinism and collection acceptance examples](12b-acceptance-durability-determinism-targets.md#122-determinism-and-collection-acceptance-examples)
     - [12.3 Cross-target acceptance examples](12b-acceptance-durability-determinism-targets.md#123-cross-target-acceptance-examples)
-- [`12c-acceptance-lowering-and-capture.md`](12c-acceptance-lowering-and-capture.md): 12.4–12.6 Continuation IR, handler environments, capture tracking
-    - [12.4 Continuation IR and handler control examples](12c-acceptance-lowering-and-capture.md#124-continuation-ir-and-handler-control-examples)
+- [`12c-acceptance-lowering-and-capture.md`](12c-acceptance-lowering-and-capture.md): 12.4–12.6 Handler control, handler environments, capture tracking
+    - [12.4 Handler control examples](12c-acceptance-lowering-and-capture.md#124-handler-control-examples)
     - [12.5 Handler environments and evidence passing](12c-acceptance-lowering-and-capture.md#125-handler-environments-and-evidence-passing)
     - [12.6 Capture tracking and derived constraints](12c-acceptance-lowering-and-capture.md#126-capture-tracking-and-derived-constraints)
 - [`12d-acceptance-resolution-and-completion.md`](12d-acceptance-resolution-and-completion.md): 12.7–12.9 Implementation resolution, optionality, completion modes
@@ -165,7 +160,7 @@ chapter file and every `##` and `###` heading.
 - File names are `NN-topic.md` (or `NNx-topic.md` where a chapter is split), sorted in reading
   order. Concatenating the files in name order, with the navigation blocks removed, gives the
   whole specification in its original order.
-- Chapters 5, 6 and 10 are split at `###` boundaries, and chapter 12 is split by subject at
+- Chapters 5, 6 and 11 are split at `###` boundaries, and chapter 12 is split by subject at
   `###` boundaries. Every file contains whole sections only. Section numbers (for example
   "§6.5") are unchanged and still appear as plain text; use the index above to find the file.
 - Each file opens and ends with a navigation block between `<!-- spec-nav:start -->` and

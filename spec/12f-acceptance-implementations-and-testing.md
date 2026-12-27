@@ -78,15 +78,7 @@
 
 | Case | Required outcome |
 | --- | --- |
-| Call `model()` or `send` on a Scene | Reject at type checking. |
-| Disconnect the increment action but leave the button visible | Story can pass. Scene reports the ignored click unless explicitly acknowledged. |
-| Keep a reset pending and leave the Story | Fail at scope exit even if every assertion passed. |
-| Resolve the same invocation twice | Reject the second settlement even if an identical request is pending. |
-| Advance virtual time 999 ms then 1 ms | Show the incremented count first and zero after the deadline. |
-| Unmount while a timer is pending | Cancel and join its task. No delivery reaches a replacement instance. |
 | Fail an assertion with an unmet mock expectation | Report the assertion first and still perform cleanup. |
-| Explore two orders of external completion | Replay the failing order without performing the external writes again. |
-| Exhaust the state budget before the depth bound | Report incomplete coverage. |
 
 ### 12.20 Operation descriptions
 
@@ -97,8 +89,6 @@
 | Supply only `Reader` for a request constructed through `Storage` | Reject the missing requirement. |
 | Return `Ok(None)` in the count branch of `empty_answer` | Reject under the refined answer type. |
 | Queue a description containing a shorter-lived borrow | Reject if the queue can outlive the owner. |
-| Resolve one of two identical delays with `()` | Deliver one mapped message. Leave the other invocation pending. |
-| Resolve that delay with `Reset` | Reject the message as an answer to a unit operation. |
 | Replay a request with an incompatible outcome codec | Reject before supplying an answer. |
 
 

@@ -529,7 +529,7 @@ Keep three facts distinct.
 
 1. **Declared contract.** Preserve the advertised outcome shape and requirements even if a particular body never exercises them. In particular, `Fail<Never>` records a result layer with no possible failure payload. It is distinct from an omitted failure label.
 2. **Body behavior.** Track performed operations and transfers with their actual destinations. Calls contribute their invocation requirements along with those of callee and argument evaluation. A returned `None` or `Err` is data until a construct consumes it. A bare declared error or bound occurrence contributes a failure transfer, not a normal payload (§8.1). Propagation checks the outer layer and targets the appropriate boundary (§7.2). Keep a forwarded value distinct from a raised failure.
-3. **Materialized outcome.** On ordinary completion, apply §8.3 to the payload and the declared completion projection. Preserve this value contract even when an optimized backend uses several destinations (§10.7.2).
+3. **Materialized outcome.** On ordinary completion, apply §8.3 to the payload and the declared completion projection. Preserve this value contract even when an optimized backend uses several destinations.
 
 For a function `find(id) -> Result<User?, DbError> requires Database`, all three expressions below request `Database`. Assume no local implementation discharges it yet.
 
@@ -674,7 +674,7 @@ Inspecting `Effect<Storage>.Write("x", "y")` this way returns `"Write"` without 
 
 **Core.** Initially derive unbound requests. An argument may itself contain a live capability. It retains its original lifetime even when the request's interface is unbound. Inspection grants no execution authority. The host must check permissions when executing, importing or exporting a description.
 
-Immediate request execution may lower directly to the operation and continuation in §10.7. An explicit description can use a tag and argument payload with shared signature metadata. Preserve references for GC while a request is live. Elide construction only when argument evaluation, dispatch, metering and ownership are preserved. No per-call description allocation is required.
+Immediate request execution may lower directly to the operation. An explicit description can use a tag and argument payload with shared signature metadata. Preserve references for GC while a request is live. Elide construction only when argument evaluation, dispatch, metering and ownership are preserved. No per-call description allocation is required.
 
 Inspectability implies neither equality nor portability. Matching arguments requires equality evidence or an explicit predicate. Persistence requires approved codecs for arguments and outcomes, stable versioned identities, compatible captures and the host's replay policy (§10.1–§10.3). Validate decoded values against the selected signature. Never serialize a live settlement right as an operation. Redact sensitive payloads in diagnostic traces.
 

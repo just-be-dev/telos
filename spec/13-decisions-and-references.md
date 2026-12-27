@@ -29,12 +29,7 @@
 
 ### Design references
 
-The [Effect UI testing guide](https://github.com/Effect-TS/ui/blob/main/ai-docs/src/10_ui/50_testing.ts), [Steps](https://effect.website/docs/v4/api/effect/ui/testing/Steps) and [Story](https://effect.website/docs/v4/api/effect/ui/testing/Story) inform §§11.1–11.3.
-
 [Effect's computation type](https://effect.website/docs/v3/getting-started/the-effect-type) and [layers](https://effect.website/docs/v3/requirements-management/layers) inspired the tracking of results, failures and requirements, and the composition of scoped implementations.
-
-
-Richard Kelsey’s [A Correspondence between Continuation Passing Style and Static Single Assignment Form](https://bernsteinbear.com/assets/img/kelsey-ssa-cps.pdf) provides background on restricted CPS and SSA. The delimited capture and ownership rules above are language-specific proposals.
 
 Xie and Leijen, [Generalized Evidence Passing for Effect Handlers](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/03/multip-tr-v2.pdf), provides background on separating capability selection from multi-prompt control. The affine and resource rules in §§6–7 are specific to this design.
 

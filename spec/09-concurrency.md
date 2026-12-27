@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract (10–10.6)](10a-embedding-contract.md)
+[Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract](10a-embedding-contract.md)
 <!-- spec-nav:end -->
 
 ## 9. Structured concurrency and cleanup
@@ -108,25 +108,9 @@ Task.scope(fn(tasks) {
 })!
 ```
 
-For shared mutation, use explicit synchronized operations. The following example assumes a library atomic integer whose operations execute directly. Its increment is indivisible. The inner block waits for both tasks before the final read.
+For shared mutation, serve the state with an `actor`, which runs one operation at a time (§9.4).
 
-```telos
-let count = Atomic.int(0)
-{
-    Task.scope(fn {
-        Task.Fork(fn {
-            count.increment()
-        })
-        Task.Fork(fn {
-            count.increment()
-        })
-        ()
-    })!
-}
-count.get() // 2 after successful completion
-```
-
-A synchronized reference remains effectful. Shareability and lifetime are separate checks. Merely storing an ordinary mutable reference in an immutable binding never authorizes concurrent access.
+Access to an actor remains effectful. Shareability and lifetime are separate checks. Merely storing an ordinary mutable reference in an immutable binding never authorizes concurrent access.
 
 ### 9.3 Deterministic scheduling
 
@@ -326,5 +310,5 @@ These rules hold for every cancellation: by the host, by the failure of a siblin
 **Cost.** A cancellation takes as long as the acquires that are under way. That goes for deadlines and failing siblings too: a scope isn't left before a slow acquire of one of its children ends. Keep an acquire short, and do slow work that holds nothing in `use` or before `bracket`. A host that wants a limit puts it on the request.
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract (10–10.6)](10a-embedding-contract.md)
+[Index](README.md) · Previous: [8. Expected errors and failure](08-errors.md) · Next: [10. Embedding contract](10a-embedding-contract.md)
 <!-- spec-nav:end -->

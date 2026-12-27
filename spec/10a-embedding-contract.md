@@ -1,5 +1,5 @@
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md)
+[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [11. Library and DSL boundary](11-library-and-dsl.md)
 <!-- spec-nav:end -->
 
 ## 10. Embedding contract
@@ -149,8 +149,6 @@ A replay worker may need more or less physical memory than the original worker. 
 
 Use a shared frontend and target-independent intermediate representation. Start with a compact register-based bytecode interpreter as the native reference implementation. Keep the direct Wasm backend independent of the bytecode format. Compiling the interpreter itself to Wasm is an optional deployment mode. Both Wasm modes should run in a browser or standalone engine with a small host adapter. Target `wasm32` with linear memory first. Require no JavaScript, WASI, engine stack switching, threads or engine-managed GC in the baseline. Add adapters or optional optimized backends separately.
 
-**Adopted execution model.** Lower checked code to continuation-based SSA (§10.7) with explicit suspension points, stable resume labels, live values, handler boundaries and logical scheduling points. The interpreter can encode these as instructions and segment metadata. A direct backend can emit ordinary Wasm calls for proven synchronous paths and resumable blocks for the others. A dispatcher runs the next block without accumulating native calls across suspensions.
-
 An empty public effect row alone does not establish that a function can run on an ordinary Wasm stack. A locally handled effect may capture a continuation, and an unknown callback may suspend. Analyze transitive control behavior before erasing internal effects. Use the resumable calling convention conservatively for uncertain calls. Even synchronous code must honor GC safe points and host execution limits. Use explicit frames or a bounded fallback for deep recursion.
 
 **Proposed host interface.** A host starts a run and steps it with a logical budget. The module exposes pending requests with a typed payload and an opaque token. A host submits a completion or cancellation and steps the run again. Return to the host with no live Wasm activation required for later resumption. A parked fiber retains its execution state in module memory. A script handler may instead detach only the frames up to its delimiter. Consuming a token twice must fail. Process-local tokens and memory offsets never serve as durable operation IDs.
@@ -161,5 +159,5 @@ An empty public effect row alone does not establish that a function can run on a
 
 
 <!-- spec-nav:start -->
-[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [10. Embedding contract (10.7)](10b-lowering-and-ssa.md)
+[Index](README.md) · Previous: [9. Structured concurrency and cleanup](09-concurrency.md) · Next: [11. Library and DSL boundary](11-library-and-dsl.md)
 <!-- spec-nav:end -->
