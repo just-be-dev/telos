@@ -1,0 +1,152 @@
+/// Another version of the script, for a host whose tables are filled already.
+///
+/// A table keeps its rows. Each field that the new version still has keeps its column, and one that it no longer has waits on the table's
+/// shelf. So an author can take a field out, look at what happens, and put it back with its values.
+namespace columns
+
+/// A column that the script has no place for, and what a new row gets in it.
+struct Shelved { column: Column, start: Value }
+
+/// What another version of the script did to a table.
+@derive(Eq)
+pub enum Change {
+    /// The script has no such type any more. Its columns wait.
+    ShapeGone(str)
+    /// The type has no such field any more. Its column waits.
+    FieldGone { shape: str, field: str }
+    /// A column that has waited is in use again.
+    Back { shape: str, field: str }
+    /// Every row starts with `start`, which is from the script's function `from`. That's empty if no function says it.
+    New { shape: str, field: str, start: Value, from: str }
+    /// The same for a field that was there with other values, of the kind `was`. They wait.
+    Other { shape: str, field: str, was: Kind, start: Value, from: str }
+    /// The function `from` failed, so something else says what the field starts with.
+    NoStart { shape: str, field: str, from: str, why: str }
+}
+
+pub fn Change.message(c: Change) -> str {
+    match c {
+        .ShapeGone(shape) => "$shape is gone, and its values are kept in case it comes back"
+        .FieldGone { shape, field } => "$shape.$field is gone, and its values are kept in case it comes back"
+        .Back { shape, field } => "$shape.$field is back, with the values that it had"
+        .New { shape, field, start, from } => "$shape.$field is new: ${start.show()} ${said_by(shape, from)}"
+        .Other { shape, field, was, start, from } => "$shape.$field was ${was.name()} and is ${start.kind().name()} now, so it starts over: ${start.show()} ${said_by(shape, from)}. Its values are kept in case it's ${was.name()} again"
+        .NoStart { shape, field, from, why } => "$from can't say what $shape.$field starts with: $why"
+    }
+}
+
+fn said_by(shape: str, from: str) -> str { if from == "" { "everywhere, as no function without parameters gives a $shape" } else { "everywhere, from $from" } }
+
+pub fn Kind.name(k: Kind) -> str { match k { .Float => "Float", .Int => "Int", .Bool => "Bool" } }
+
+pub fn Value.show(v: Value) -> str { match v { .Float(x) => "$x", .Int(n) => "$n", .Bool(b) => "$b" } }
+
+/// Go on with `now` in place of `was`: give the table the columns that its shapes have there. Say what that changed, for the author.
+///
+/// A field whose type is the same keeps its values, and an `Int` that is a `Float` now keeps its numbers. What one of these columns held
+/// when it was last in use comes back with it. Anything else starts with what the script's function says that takes nothing and gives only
+/// that shape, or with zero.
+pub fn Table.adopt(mut t: Table, mut was: Script, mut now: Script) -> Vec<Change> needs { rt.Code } {
+    let said: Vec<Change> = []
+    let shapes = t.shapes()
+    let old = std.mem.take(mut t.columns)
+    let shelf = std.mem.take(mut t.shelf)
+    // All that a shape has may be on the shelf.
+    let names = shapes.clone()
+    for x in shelf { if !names.contains(x.column.shape) { names.push(x.column.shape.clone()) } }
+    for name in names {
+        let .Some(i) = now.shape(name) else {
+            if shapes.contains(name) { said.push(.ShapeGone(name.clone())) }
+            continue
+        }
+        for f in now.shapes[i].fields.clone() {
+            if take(mut old, name, f.name, f.kind) is .Some(c) {
+                t.columns.push(move c)
+                continue
+            }
+            // Never two of one kind, so this is what it last held as that.
+            if back(mut shelf, name, f.name, f.kind, t.len) is .Some(c) {
+                t.columns.push(move c)
+                said.push(.Back { shape: name.clone(), field: f.name.clone() })
+                continue
+            }
+            let there = old.find_index({ c => c.shape == name && c.field == f.name })
+            if f.kind is .Float {
+                // The integers wait, in case it's an Int again.
+                if there is .Some(j) && old[j].kind is .Int {
+                    t.columns.push(as_floats(old[j]))
+                    continue
+                }
+                if waiting(shelf, name, f.name, .Int) is .Some(j) {
+                    let c = as_floats(shelf[j].column)
+                    c.fill(t.len, match shelf[j].start { .Int(n) => .Float(n.to_f64()), v => v })
+                    t.columns.push(move c)
+                    said.push(.Back { shape: name.clone(), field: f.name.clone() })
+                    continue
+                }
+            }
+            let (start, from) = now.starts(name, f.name, f.kind, mut said)
+            t.columns.push(Column.filled(name, f.name, start, t.len))
+            said.push(if there is .Some(j) { .Other { shape: name.clone(), field: f.name.clone(), was: old[j].kind, start, from: move from } } else { .New { shape: name.clone(), field: f.name.clone(), start, from: move from } })
+        }
+    }
+    for c in move old {
+        if now.shape(c.shape) is .Some(i) && !now.shapes[i].fields.any({ f => f.name == c.field }) { said.push(.FieldGone { shape: c.shape.clone(), field: c.field.clone() }) }
+        let unheard: Vec<Change> = []
+        let start = was.starts(c.shape, c.field, c.kind, mut unheard).0
+        c.next_floats = []
+        c.next_ints = []
+        shelf.push(Shelved { column: move c, start })
+    }
+    t.shelf = move shelf
+    said
+}
+
+fn take(mut from: Vec<Column>, shape: str, field: str, kind: Kind) -> Option<Column> {
+    let .Some(i) = from.find_index({ c => c.shape == shape && c.field == field && c.kind == kind }) else { return .None }
+    .Some(from.swap_remove(i) ?? { return .None })
+}
+
+fn waiting(shelf: Vec<Shelved>, shape: str, field: str, kind: Kind) -> Option<u64> { shelf.find_index({ x => x.column.shape == shape && x.column.field == field && x.column.kind == kind }) }
+
+/// Take it off the shelf, with `len` rows.
+fn back(mut shelf: Vec<Shelved>, shape: str, field: str, kind: Kind, len: u64) -> Option<Column> {
+    let Shelved { column, start } = shelf.swap_remove(waiting(shelf, shape, field, kind) ?? { return .None }) ?? { return .None }
+    column.fill(len, start)
+    .Some(move column)
+}
+
+/// Make it `len` rows. It has them unless the host changed `Table.len` on its own.
+fn Column.fill(mut c: Column, len: u64, v: Value) {
+    while c.len() < len { c.push(v) }
+    if c.kind is .Int { c.ints.truncate(len) } else { c.floats.truncate(len) }
+}
+
+fn as_floats(c: Column) -> Column { Column { shape: c.shape.clone(), field: c.field.clone(), kind: .Float, floats: [n.to_f64() for n in c.ints], ints: [] } }
+
+/// What a field starts with, and the function that says so.
+fn Script.starts(mut s: Script, shape: str, field: str, kind: Kind, mut said: Vec<Change>) -> (Value, str) needs { rt.Code } {
+    for i in 0..s.functions.len() {
+        if !s.functions[i].params.is_empty() || s.functions[i].gives.len() != 1 || s.functions[i].gives[0] != shape { continue }
+        let from = s.functions[i].name.clone()
+        match (try s.make(i, [])) {
+            .Ok(one) => if one.find(shape, field) is .Some(c) && one.columns[c].kind == kind { return (one.columns[c].get(0), move from) }
+            .Err(e) => said.push(.NoStart { shape: shape.clone(), field: field.clone(), from: move from, why: e.why.clone() })
+        }
+    }
+    (match kind { .Float => Value.Float(0.0), .Int => .Int(0), .Bool => .Bool(false) }, "")
+}
+
+/// The shapes that the table has columns for.
+pub fn Table.shapes(t: Table) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in t.columns { if !out.contains(c.shape) { out.push(c.shape.clone()) } }
+    out
+}
+
+/// What a row of `from` has for the column that waits: the same column's value if it waits there, too.
+fn Shelved.value(s: Shelved, from: Table, row: u64) -> Value {
+    let c = s.column
+    let .Some(i) = waiting(from.shelf, c.shape, c.field, c.kind) else { return s.start }
+    if row < from.shelf[i].column.len() { from.shelf[i].column.get(row) } else { s.start }
+}
