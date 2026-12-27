@@ -37,7 +37,7 @@ pub struct Violation {
 /// The instance of a generic effect, and the way to where it's needed (carried.blood).
 struct CarriedInst {
     inst: Inst
-    steps: Vec<Step>
+    way: Route
 }
 
 /// Whether two violations are one finding. Instances of a row share its bound.
@@ -82,13 +82,14 @@ struct Copied {
     edges: u64
 }
 
-/// A request written in the body that `row` belongs to.
+/// A request written in the body that `row` belongs to, or the clause of the parameter that has the row.
 struct Asked {
     row: u64
     name: str
     at: core.Span
     /// The instance of a generic effect.
     inst: Option<Inst>
+    kind: StepKind = .Request
 }
 
 /// A call whose requirements were resolved one by one, so no edge carries them (evidence.blood).
@@ -351,6 +352,12 @@ pub fn Reqs.add(mut r: Reqs, q: u64, names: Vec<str>) {
 pub fn Reqs.ask(mut r: Reqs, q: u64, name: str, at: core.Span, inst: Option<Inst>) {
     r.trail.asked.push(Asked { row: q, name: name.clone(), at, inst: inst.clone() })
     r.add(q, [name.clone()])
+}
+
+/// Add what the clause at `at` lists to the row of a parameter.
+pub fn Reqs.list(mut r: Reqs, q: u64, names: Vec<str>, at: core.Span) {
+    for n in names { r.trail.asked.push(Asked { row: q, name: n.clone(), at, inst: .None, kind: .Clause }) }
+    r.add(q, names)
 }
 
 /// Note that the call at `at` in the body of `q` runs `callee`, whose `names` join `q` by other means.

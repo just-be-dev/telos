@@ -21,11 +21,18 @@ pub enum StepKind {
     Clause
 }
 
-/// A row reached with `name`, and the step that led to it.
+/// The steps to a request, and the rows on the way, both from the outermost body in.
+struct Route {
+    steps: Vec<Step> = []
+    rows: Vec<u64> = []
+}
+
+/// A row reached with `name`, by the call at `at` if it took one, from the visit `before`.
 struct Visit {
     row: u64
     name: str
-    step: Option<u64>
+    at: Option<core.Span> = .None
+    before: Option<u64> = .None
 }
 
 /// A call into `row`, from the row the visit before it is of.
@@ -33,11 +40,6 @@ struct Reached {
     row: u64
     name: str
     at: Option<core.Span>
-}
-
-struct Taken {
-    at: core.Span
-    before: Option<u64>
 }
 
 /// An edge into a row, and the call that made it.
@@ -101,66 +103,69 @@ fn Reqs.sources(r: Reqs, w: Ways, v: Visit) -> Vec<Reached> {
 
 fn position(at: Option<core.Span>) -> u64 { if at is .Some(s) { s.start.to_u64() + 1 } else { 0 } }
 
-fn steps_to(taken: Vec<Taken>, last: Option<u64>) -> Vec<Step> {
-    let out: Vec<Step> = []
-    let at = last
+fn route_to(visits: Vec<Visit>, last: u64) -> Route {
+    let out = Route {}
+    let at: Option<u64> = .Some(last)
     while at is .Some(i) {
-        out.push(Step { at: taken[i].at, kind: .Call })
-        at = taken[i].before
+        out.rows.push(visits[i].row)
+        if visits[i].at is .Some(span) { out.steps.push(Step { at: span, kind: .Call }) }
+        at = visits[i].before
     }
-    out.reverse()
+    out.rows.reverse()
+    out.steps.reverse()
+    out
+}
+
+fn Route.then(move w: Route, at: core.Span, kind: StepKind) -> Route {
+    let out = move w
+    out.steps.push(Step { at, kind })
     out
 }
 
 /// The shortest way from `row` to a request of `name`, without the rows' own positions; of two as short, the one
-/// whose first call is written first. When no body asks for it, the way to a clause that lists it; empty when
-/// nothing recorded explains the name.
-pub fn Reqs.path(r: Reqs, row: u64, name: str) -> Vec<Step> {
+/// whose first call is written first. When no body asks for it, the way to a clause that lists it; no steps when
+/// nothing recorded explains the name. Of a generic effect, only the instances that `fits` takes count.
+pub fn Reqs.path(r: Reqs, row: u64, name: str, fits: |Inst| -> bool) -> Route {
     let ways = r.ways()
     let seen: Set<(u64, str)> = Set.new()
-    let taken: Vec<Taken> = []
-    // Visits as many steps from `row` as each other; those one step further.
-    let level: Vec<Visit> = [Visit { row, name: name.clone(), step: .None }]
-    let declared: Option<Vec<Step>> = .None
+    let visits: Vec<Visit> = [Visit { row, name: name.clone() }]
+    // Those as many steps from `row` as each other, and those one step further.
+    let level: Vec<u64> = [0]
+    let declared: Option<Route> = .None
     while !level.is_empty() {
-        let next: Vec<Visit> = []
-        let asked: Option<Step> = .None
-        let before: Option<u64> = .None
+        let next: Vec<u64> = []
+        let asked: Option<Route> = .None
         let i: u64 = 0
         while i < level.len() {
-            let v = level[i].clone()
+            let n = level[i]
+            let v = visits[n].clone()
             i += 1
             if !seen.insert((v.row, v.name.clone())) { continue }
             let sources = r.sources(ways, v)
             for a in ways.asked[v.row] {
+                if a.kind == StepKind.Clause {
+                    if declared.is_none() && a.name == v.name { declared = .Some(route_to(visits, n).then(a.at, .Clause)) }
+                    continue
+                }
                 // A resolved call is explained by its callee.
                 let called = false
                 for s in sources { if s.at == Option.Some(a.at) { called = true } }
-                if asked.is_none() && a.name == v.name && !called {
-                    asked = .Some(Step { at: a.at, kind: .Request })
-                    before = v.step
+                if asked.is_none() && a.name == v.name && !called && (if a.inst is .Some(j) { fits(j) } else { true }) {
+                    asked = .Some(route_to(visits, n).then(a.at, .Request))
                 }
             }
             for s in sources {
-                if s.at is .Some(at) {
-                    taken.push(Taken { at, before: v.step })
-                    next.push(Visit { row: s.row, name: s.name.clone(), step: .Some(taken.len() - 1) })
-                } else { level.push(Visit { row: s.row, name: s.name.clone(), step: v.step }) }
+                if s.at.is_some() { next.push(visits.len()) } else { level.push(visits.len()) }
+                visits.push(Visit { row: s.row, name: s.name.clone(), at: s.at, before: .Some(n) })
             }
             if declared.is_none() && v.row != row { if r.slots.at(v.row).bound is .Some(b) { if names_has(b.names, effect_of(v.name)) {
-                let steps = steps_to(taken, v.step)
-                steps.push(Step { at: b.clause ?? b.origin.span, kind: .Clause })
-                declared = .Some(move steps)
+                declared = .Some(route_to(visits, n).then(b.clause ?? b.origin.span, .Clause))
             } } }
         }
-        if asked is .Some(last) {
-            let steps = steps_to(taken, before)
-            steps.push(last)
-            return steps
-        }
+        if asked is .Some(way) { return way.clone() }
         level = move next
     }
-    declared ?? []
+    declared ?? Route {}
 }
 
 /// The instances of the generic effect `name` that the body bounded by `row` asks for, in source order.

@@ -6,8 +6,8 @@ effect Counter =
     | Next -> Int
 
 fn shifted(xs: List<Int>) -> Int requires {} {
+    // expect-error: requirements "Counter"
     iterate.count(iterate.map(xs, fn(n: Int) {
-        // expect-error: requirements "Counter"
         n + Counter.Next
     }))
 }

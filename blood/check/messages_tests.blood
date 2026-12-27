@@ -90,6 +90,59 @@ test "a clause is given only when it can be written" {
     assert out.contains("help: list Build in the signature with the type it is used at, or handle it inside f")
 }
 
+test "a function that is given gets a row variable, not what the callers of today need" {
+    let run = "fn run<R>(work: fn() -> Int requires R) -> Int requires {} { work() }\n"
+    assert with_effects("${run}fn main() { run(fn { Clock.Now }) }\n") == """
+t:3:62: error[requirements]: run needs Clock, which its signature doesn't list
+    3:62  work()     needs Clock
+    4:22  Clock.Now  asks for it
+    help: write `requires { R }`
+
+"""
+    // What the body needs itself is listed, however late the callers come.
+    let both = with_effects("fn run<R>(work: fn() -> Int requires R) -> Int requires {} {\n    Log.Write(\"a\")\n    work()\n}\nfn main() { run(fn { Clock.Now }) }\n")
+    assert both.contains("help: write `requires { Log, R }`, or handle Log inside run\n") && both.contains("needs Clock\n    7:22  Clock.Now  asks for it\n    help: write `requires { Log, R }`\n")
+    // A closure of the body is no function that it is given, though the same call takes both.
+    assert with_effects("fn both<R>(a: fn() -> Int requires R, b: fn() -> Int requires R) requires R { a() + b() }\nfn run<R>(work: fn() -> Int requires R) requires {} { both(work, fn { Clock.Now }) }\nfn main() { run(fn { 1 }) }\n").contains("help: write `requires { Clock }`, or handle Clock inside run")
+    // An effect that the parameter lists isn't in its row variable.
+    assert with_effects("fn run<R>(work: fn() -> Int requires { Log, R }) -> Int requires {} { work() }\n") == """
+t:3:71: error[requirements]: run needs Log, which its signature doesn't list
+    3:71  work()               needs Log
+    3:29  requires { Log, R }  lists it
+    help: write `requires { Log }`, or handle Log inside run
+
+"""
+}
+
+const PLACE: str = "effect Place<T> = | Get -> T\nfn work() -> Int requires Place<Int> { Place<Int>.Get }\n"
+
+test "the way to the instance that a function needs ends at its request" {
+    assert explained("${PLACE}fn run<R>(f: fn() -> Int requires R) -> Int requires Place<String> { f() }\nfn main() { run(work) }\n") == """
+t:3:70: error[requirements]: run needs Place<Int>, which its signature doesn't list
+    3:70  f()   needs Place<Int>
+    4:17  work  needs Place<Int>
+    2:51  Get   asks for it
+    help: write `requires { Place<String>, R }`
+
+"""
+}
+
+test "a clause lists what every caller brings, in each error about it" {
+    let out = explained("${PLACE}fn run(f: fn() -> Int) -> (String, Int) requires {} { (Place<String>.Get, f()) }\nfn main() { run(work) }\n")
+    assert out.contains("run needs Place, ") && out.contains("run needs Place<Int>, ")
+    assert out.split("help: write `requires { Place<String>, Place<Int> }`").len() == 3
+}
+
+test "an error about what an argument brings to an implementation is at the call" {
+    assert with_effects("effect Show<T> = | show(value: T) -> Int\nimpl<S, R> Show<(S, fn(S) -> Int requires R)> requires R { show((x, f)) => f(x) }\nfn shown<R>(f: fn(Int) -> Int requires R) -> Int requires {} { Show.show((1, f)) }\nfn main() { shown(fn(n) { Clock.Now }) }\n").contains("t:5:64: error[requirements]: shown needs Clock, which its signature doesn't list\n    5:64  Show.show((1, f))  needs Clock\n    6:27  Clock.Now          asks for it\n")
+}
+
+test "an implementation gets no clause for a request of its own effect that doesn't fit" {
+    let out = explained("effect Show<T> = | show(x: T) -> String\nimpl Named<T>(d: T) for Show<T?> requires {} { show(x) => Show.show(x ?? d) }\n")
+    assert out.contains("expected T?, found T\n") && out.contains("help: list Show in the signature with the type it is used at, or handle it inside impl Named\n")
+    assert explained("effect Show<T> = | show(x: T) -> String\nimpl Loud<T> for Show<T?> requires {} { show(x) => Show.show(x) }\n").contains("help: write `requires { Show<T?> }`")
+}
+
 test "a hole in a request of Wait is one error" {
     assert explained("fn main() {\n    let c = Effect<Wait>.Choose(_)\n    let d = Effect<Wait>.Map(_, fn(x) { x })\n}\n") == "t:2:33: error[handler]: A request constructor needs every argument\nt:3:30: error[handler]: A request constructor needs every argument\n"
     assert explained("fn main() { let c = Effect<Wait>.Choose() }\n") == "t:1:21: error[arity]: Wait.Choose takes 1 argument(s) but the constructor received 0\n"
