@@ -2773,40 +2773,6 @@ bindings 80245fa29e2d ec7862521e7d 8b2751096317
 < {"opaque":"{ body: \"a é\\n\", headers: [(\"content-type\", \"\")], status: 200 }"} { body: \"a é\\n\", headers: [(\"content-type\", \"\")], status: 200 }
 > {"call":"typed","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"opaque":"{ body: \"ab\", headers: [(\"content-type\", \"a é\\n\")], status: 200 }"} { body: \"ab\", headers: [(\"content-type\", \"a é\\n\")], status: 200 }
-=== tools/formatter.telos
-parse bd77776dcb71 dabd99a53f70
-check: verified
-  closing: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
-  format: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> String
-  indent: fn(Int) -> String
-  join: fn(List<String>, Int, Int) -> String
-  leads: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> List<Lead>
-  opening: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
-  tight: fn({ adjacent: Bool, breaks: Int, role: Role, text: String }, { adjacent: Bool, breaks: Int, role: Role, text: String }) -> Bool
-  wraps: fn(List<{ adjacent: Bool, breaks: Int, role: Role, text: String }>) -> List<Bool>
-signatures 033fb3253a70
-format same
-artifact v7 10813 be5bda71e9bd
-contract b92467e4fe0d
-bindings d570d0eeb548 35fa39a0aae9 f9f0e836d379
-> {"call":"format","args":[{"list":[]}]}
-< {"string":""} \"\"
-> {"call":"indent","args":[{"int":"3"}]}
-< {"string":"            "} \"            \"
-> {"call":"indent","args":[{"int":"0"}]}
-< {"string":""} \"\"
-> {"call":"indent","args":[{"int":"1"}]}
-< {"string":"    "} \"    \"
-> {"call":"join","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"},{"int":"1"}]}
-< {"string":"ab"} \"ab\"
-> {"call":"join","args":[{"list":[{"string":""},{"string":"a é\n"}]},{"int":"1"},{"int":"12"}]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 2 is out of range for a list of length 2","span":[5147,5148]}}
-> {"call":"join","args":[{"list":[]},{"int":"12"},{"int":"3"}]}
-< {"string":""} \"\"
-> {"call":"leads","args":[{"list":[]}]}
-< {"list":[]} []
-> {"call":"wraps","args":[{"list":[]}]}
-< {"list":[]} []
 === tree-sitter-telos/test/fixtures/any-effect.telos
 parse 06a3e3301445 baaf57df7d6e
 check: rejected

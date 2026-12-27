@@ -1,27 +1,18 @@
-// Structural check of the portable conformance corpora, and the schema generator.
+// Structural check of the portable conformance corpora.
 //
 //   node conformance/run.ts                 decode every case strictly against runner/fixture.ts
 //   node conformance/run.ts calls/ machines only cases whose id starts with a filter
-//   node conformance/run.ts --schema        regenerate conformance/case.schema.json
 //
 // It never runs a case: the runner in blood/conformance does (`mise run conformance`).
 //
 // Exit status 1 when a case is malformed or its source is missing.
 
-import { writeFileSync } from "node:fs";
 import * as Effect from "effect/Effect";
-import { SCHEMA_FILE, jsonSchema, listCases, validate } from "./runner/corpus.ts";
+import { listCases, validate } from "./runner/corpus.ts";
 
-const argv = process.argv.slice(2);
-const flags = new Set(argv.filter((a) => a.startsWith("--")));
-const filters = argv.filter((a) => !a.startsWith("--"));
+const filters = process.argv.slice(2);
 
 const program = Effect.gen(function* () {
-  if (flags.has("--schema")) {
-    writeFileSync(SCHEMA_FILE, jsonSchema());
-    yield* Effect.log(`wrote ${SCHEMA_FILE}`);
-    return 0;
-  }
   const files = listCases().filter(
     (f) => filters.length === 0 || filters.some((p) => f.id.startsWith(p)),
   );
