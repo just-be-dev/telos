@@ -63,7 +63,7 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
 }
 
 /// Whether a host may call `f`: a function of the main file. One of an imported module has a linked name, `name@module`.
-pub fn is_entry(f: ast.FnDecl) -> bool { !f.name.name.starts_with("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
+pub fn is_entry(f: ast.FnDecl) -> bool { !f.constant && !f.name.name.starts_with("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
 
 /// The parameters of `f` as its host sees them, for whom a type parameter of `f` is any type.
 pub fn params_of(f: ast.FnDecl) -> Vec<ast.Param> {

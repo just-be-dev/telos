@@ -127,14 +127,14 @@ pub struct DeclType {
 
 /// What a top-level declaration is.
 @derive(Copy, Eq)
-pub enum DeclKind { Function, Implementation }
+pub enum DeclKind { Function, Implementation, Constant }
 
 /// The checked interface of a top-level declaration: what a loader needs to call or install it
 /// without re-checking its body (§5 "Inference and interfaces", item 4).
 @derive(Eq)
 pub struct Signature {
     pub kind: DeclKind
-    /// The type, as in `CheckReport.types`.
+    /// The type, as in `CheckReport.types`. That of a constant is its value's, and so are its `result` and `result_type`.
     pub ty: str
     pub params: Vec<str>
     /// The result type of a function; none for handlers.

@@ -45,13 +45,13 @@ fn float_field(m: rt.Machine, c: Compiler, k: u64, i: u64) -> bool {
     d.family >= rt.FAM_NAMED && c.floats_in.ctors.contains("${m.syms[(d.family - rt.FAM_NAMED).to_u64()]}.${m.syms[d.tag.to_u64()]}.$i")
 }
 
-fn is_float_word(w: u64) -> bool { w != rt.HOLE && !rt.is_int(w) && !rt.is_str(w) && w & 7 != rt.TAG_IMM }
+fn is_float_word(m: rt.Machine, w: u64) -> bool { rt.is_obj(m, w, rt.O_FLOAT) }
 
 /// Whether `node` looks like a `Float`.
 fn seems_float(m: rt.Machine, c: Compiler, node: u64) -> bool {
     match m.code[node] {
-        rt.N_CONST => is_float_word(m.consts[arg(m, node, 0)])
-        rt.N_VAR => find(c, arg(m, node, 0)) is .Some(l) && (l.float || is_float_word(l.known))
+        rt.N_CONST => is_float_word(m, m.consts[arg(m, node, 0)])
+        rt.N_VAR => find(c, arg(m, node, 0)) is .Some(l) && (l.float || is_float_word(m, l.known))
         rt.N_FIELD => c.floats_in.fields.contains(m.syms[arg(m, node, 1)])
         rt.N_NEGATE => seems_float(m, c, arg(m, node, 0))
         rt.N_BINARY => {
@@ -159,8 +159,8 @@ fn fast_int(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<st
 /// gives NaN.
 fn fast_float(m: rt.Machine, mut c: Compiler, mut q: Fast, node: u64) -> Option<str> {
     let w = known(m, c, node)
-    if m.code[node] == rt.N_CONST || is_float_word(w) {
-        if !is_float_word(w) { return .None }
+    if m.code[node] == rt.N_CONST || is_float_word(m, w) {
+        if !is_float_word(m, w) { return .None }
         let x = rt.float_of(m, w)
         if x.is_nan() || x.is_infinite() { return .None }
         return .Some(if x < 0.0 || x.to_bits() >> 63 == 1 { "(${rt.show_float(x)})" } else { rt.show_float(x) })

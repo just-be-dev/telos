@@ -472,6 +472,18 @@ pub struct FnDecl {
     pub reqs: Option<Requires>
     pub body: Block
     pub span: core.Span
+    /// A top-level `let`, which the checker makes a function without parameters: each use of its name is a call, and what it
+    /// gives is worked out once (check/constants.blood, runtime/constants.blood).
+    pub constant: bool = false
+}
+
+/// `let name: Type = value` outside a function (spec §11.5).
+@derive(Eq)
+pub struct LetDecl {
+    pub name: Ident
+    pub ty: Option<Type>
+    pub init: Expr
+    pub span: core.Span
 }
 
 @derive(Eq)
@@ -506,6 +518,8 @@ pub enum Decl {
     Impl(ImplDecl)
     Fn(FnDecl)
     Type(TypeDecl)
+    /// Only before checking. An implementation expression in a `let` is an `Impl` with a name.
+    Let(LetDecl)
 }
 
 @derive(Eq)
@@ -663,6 +677,7 @@ pub fn Decl.span(d: Decl) -> core.Span {
         .Impl(x) => x.span
         .Fn(x) => x.span
         .Type(x) => x.span
+        .Let(x) => x.span
     }
 }
 
@@ -693,5 +708,6 @@ pub fn Decl.name(d: Decl) -> Ident {
         .Impl(x) => x.name.clone()
         .Fn(x) => x.name.clone()
         .Type(x) => x.name.clone()
+        .Let(x) => x.name.clone()
     }
 }

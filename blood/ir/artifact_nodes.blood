@@ -364,6 +364,7 @@ impl Codec for ast.FnDecl {
         Codec.put(x.reqs, mut out)
         Codec.put(x.body, mut out)
         Codec.put(x.span, mut out)
+        Codec.put(x.constant, mut out)
     }
     fn get(src: [u8], mut r: Reader) -> ast.FnDecl fails { ArtifactError } {
         ast.FnDecl {
@@ -373,6 +374,24 @@ impl Codec for ast.FnDecl {
             ret: Codec.get(src, mut r)?
             reqs: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+            constant: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for ast.LetDecl {
+    fn put(x: ast.LetDecl, mut out: std.bytes.Bytes) {
+        Codec.put(x.name, mut out)
+        Codec.put(x.ty, mut out)
+        Codec.put(x.init, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> ast.LetDecl fails { ArtifactError } {
+        ast.LetDecl {
+            name: Codec.get(src, mut r)?
+            ty: Codec.get(src, mut r)?
+            init: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
     }
@@ -1197,16 +1216,21 @@ impl Codec for ast.Decl {
                 put_uint(mut out, 5)
                 Codec.put(d, mut out)
             }
+            .Let(d) => {
+                put_uint(mut out, 6)
+                Codec.put(d, mut out)
+            }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.Decl fails { ArtifactError } {
-        match r.tag(src, 6)? {
+        match r.tag(src, 7)? {
             0 => .Effect(Codec.get(src, mut r)?)
             1 => .Error(Codec.get(src, mut r)?)
             2 => .ErrorSet(Codec.get(src, mut r)?)
             3 => .Impl(Codec.get(src, mut r)?)
             4 => .Fn(Codec.get(src, mut r)?)
-            _ => .Type(Codec.get(src, mut r)?)
+            5 => .Type(Codec.get(src, mut r)?)
+            _ => .Let(Codec.get(src, mut r)?)
         }
     }
 }

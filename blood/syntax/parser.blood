@@ -515,7 +515,8 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
 fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails { core.Diagnostic } {
     if p.is_kw(.Effect) { return .Effect(p.effect_decl()?) }
     if p.is_kw(.Impl) { return .Impl(p.impl_decl()?) }
-    if p.is_kw(.Let) && p.is_kw_at(.Impl, 3) { return .Impl(p.let_decl()?) }
+    if p.is_kw(.Let) { return p.let_decl()? }
+    if p.is_kw(.Mut) { fail p.error_here("A top-level binding can't change: write let, and keep what changes in an implementation (spec §11.5)") }
     if p.is_kw(.Fn) { return .Fn(p.fn_decl()?) }
     if p.is_word("error") {
         let ErrorDecls { members, decl } = p.error_decl()?
@@ -524,7 +525,7 @@ fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails
     }
     if p.is_word("type") { return .Type(p.type_decl()?) }
     if p.is_word("machine") && (p.peek_at(1).kind == TokenKind.Ident || p.is_upper_at(1)) { fail p.machine_error() }
-    fail p.error_here("Expected a declaration (effect, error, impl, type or fn) but found ${p.found()}")
+    fail p.error_here("Expected a declaration (effect, error, impl, let, type or fn) but found ${p.found()}")
 }
 
 /// `import a/b`, `import a/b as c`, `import a/b {x, Y as Z}`, at `import`; `public` is the `pub` before it.
@@ -1056,16 +1057,27 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
     d
 }
 
-/// A module-level `let name = impl ...`: an installer bound to an immutable name (spec §6.1.6).
-fn Parser.let_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
+/// A module-level `let name = value` (spec §11.5). With `impl ...` as the value, and no type, it is an implementation with a
+/// name of its own (spec §6.1.6).
+fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
     let start = p.expect_kw(.Let)?
+    if !p.is_ident() { fail p.error_here("A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)") }
     let name = p.expect_ident()?
+    let ty: Option<ast.Type> = .None
+    if p.is_sym(.Colon) {
+        let _ = p.next()
+        ty = .Some(p.ty()?)
+    }
     let _ = p.expect_sym(.Eq)?
-    let decl = p.impl_expr()?
-    decl.kind = .Named
-    decl.name = move name
-    decl.span = p.span_from(start.start)
-    decl
+    if ty.is_none() && p.is_kw(.Impl) {
+        let decl = p.impl_expr()?
+        decl.kind = .Named
+        decl.name = move name
+        decl.span = p.span_from(start.start)
+        return .Impl(move decl)
+    }
+    let init = p.expression()?
+    .Let(ast.LetDecl { name: move name, ty: move ty, init: move init, span: p.span_from(start.start) })
 }
 
 /// `impl Effect<Args> { ... }` or `impl<T>(params) for Effect<Args> { ... }` in expression position.

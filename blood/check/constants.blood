@@ -1,0 +1,267 @@
+/// Top-level `let` (spec §11.5): `let name = value`, where the value is a constant, a function or an implementation, so that
+/// importing a module runs nothing.
+///
+/// Such a `let` becomes a function without parameters, and each use of its name a call of it. A constant then generalizes like
+/// any declaration, needs no place in the order of the file, and costs nothing where it isn't reached. Nobody can tell when it is
+/// worked out: the runtime does it once, before the program starts (runtime/constants.blood).
+namespace check
+
+/// What a name stands for at the top level.
+@derive(Copy, Eq)
+enum Meaning { Let, Function, Implementation, Effect, Error, Type, Constructor }
+
+struct Constants {
+    lets: Map<str, ast.LetDecl>
+    /// Values. A type can have the name of one.
+    meanings: Map<str, Meaning>
+    types: Set<str>
+    errors: Vec<LiftError>
+}
+
+fn Constants.of(decls: Vec<ast.Decl>) -> Constants {
+    let x = Constants { lets: Map.new(), meanings: Map.new(), types: Set.new(), errors: [] }
+    for name in ["Ok", "Err", "Some"] { x.meanings.insert(name.clone(), .Constructor) }
+    for name in ["Option", "Result"] { let _ = x.types.insert(name.clone()) }
+    x.meanings.insert("Wait", .Effect)
+    for d in decls {
+        if d is .Type(t) {
+            let _ = x.types.insert(t.name.name.clone())
+            if t.body is .Union(all) { for a in all { if a is .Ctor { name, .. } { x.meanings.insert(name.name.clone(), .Constructor) } } }
+        }
+    }
+    for d in decls {
+        let name = d.name().name.clone()
+        match d {
+            .Let(l) => {
+                if !x.lets.contains(name) { x.lets.insert(name.clone(), l.clone()) }
+                x.meanings.insert(move name, .Let)
+            }
+            .Fn(_) => { x.meanings.insert(move name, .Function) }
+            .Impl(_) => { x.meanings.insert(move name, .Implementation) }
+            .Effect(_) => { x.meanings.insert(move name, .Effect) }
+            .Error(_) => { x.meanings.insert(move name, .Error) }
+            .ErrorSet(_) | .Type(_) => {}
+        }
+    }
+    x
+}
+
+/// Turn every `let` of the program into a function, and its uses into calls.
+fn expand_constants(mut out: Lifted) {
+    if !out.program.decls.any({ d => d is .Let(_) }) { return }
+    let x = Constants.of(out.program.decls)
+    x.refuse_computed(out.program.decls)
+    x.refuse_cycles(out.program.decls)
+    out.errors.append_move(std.mem.replace(mut x.errors, []))
+    let wanted: Set<str> = Set.new()
+    for n in x.lets.keys() { let _ = wanted.insert(n.clone()) }
+    let m = Mentions { out: [], bound: [], wanted: move wanted }
+    for d in out.program.decls { m.decl(d) }
+    let places = std.mem.replace(mut m.places, Set.new())
+    syntax.visit_expressions(mut out.program) { e =>
+        let used = if e.kind is .Var(n) { m.wanted.contains(n) && places.contains(e.span) } else { false }
+        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), e.span)), args: [], open: e.span } }
+    }
+    for i in 0..out.program.decls.len() {
+        if out.program.decls[i] is .Let(l) {
+            let made = constant_function(l)
+            out.program.decls[i] = .Fn(move made)
+        }
+    }
+}
+
+fn constant_function(l: ast.LetDecl) -> ast.FnDecl {
+    let at = l.init.span
+    let stmts: Vec<ast.Stmt> = []
+    // With a type it is checked as a `let` in a function is.
+    if l.ty.is_some() {
+        stmts.push(ast.Stmt { kind: .Let { name: l.name.clone(), mutable: false, ty: l.ty.clone(), init: l.init.clone() }, span: at })
+        stmts.push(ast.Stmt { kind: .Expr(syntax.var(l.name.name, l.name.span)), span: l.name.span })
+    } else { stmts.push(ast.Stmt { kind: .Expr(l.init.clone()), span: at }) }
+    ast.FnDecl { name: l.name.clone(), type_params: [], params: [], ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: l.span, constant: true }
+}
+
+// --- what a constant is ---------------------------------------------------------------------------
+
+/// Something in a value that has to be worked out, and what it is.
+struct Computed {
+    what: str
+    at: core.Span
+}
+
+fn Constants.refuse_computed(mut x: Constants, decls: Vec<ast.Decl>) {
+    for d in decls {
+        let .Let(l) = d else { continue }
+        if x.computed(l.init) is .Some(c) {
+            x.errors.push(LiftError {
+                code: CONSTANT, at: c.at
+                message: "${l.name.name} is a top-level let, which holds a constant, a function or an implementation, and not ${c.what} (spec §11.5)"
+                help: .Some("write `fn ${core.plain_name(l.name.name)}() { … }` for what has to be worked out, and call it")
+            })
+        }
+    }
+}
+
+fn part_to_run(what: str, at: core.Span) -> Option<Computed> { .Some(Computed { what: what.clone(), at }) }
+
+fn Constants.any_computed(x: Constants, items: Vec<ast.Expr>) -> Option<Computed> {
+    for e in items { if x.computed(e) is .Some(c) { return .Some(move c) } }
+    .None
+}
+
+fn Constants.means(x: Constants, name: str, m: Meaning) -> bool { x.meanings.lookup(name) == Option.Some(m) }
+
+/// The first part of `e` that isn't a constant.
+fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
+    match e.kind {
+        // The bodies of functions and implementations run later.
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Impl(_) | .TypePath(_, _) => .None
+        .Negate(n) if n.view().kind is .Int(_) | .Float(_) => .None
+        .Var(n) => if x.means(n, .Error) { part_to_run("a failure", e.span) } else { .None }
+        .Tuple(items) | .List(items) => x.any_computed(items)
+        .Spread(s) => part_to_run("a list with another list in it", e.span)
+        .Record(entries) => {
+            for entry in entries { match entry { .Field { value, .. } | .Spread(value) => if x.computed(value) is .Some(c) { return .Some(move c) } } }
+            .None
+        }
+        .Binary { op, left, right, .. } if op == ast.BinaryOp.Range => {
+            let first = x.computed(left.view())
+            if first.is_some() { first } else { x.computed(right.view()) }
+        }
+        .Member { object, .. } => x.computed_member(object.view(), e.span)
+        .Call { callee, args, .. } => x.computed_call(callee.view(), args, e)
+        .Interp(_) => part_to_run("text with a value in it", e.span)
+        .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.anchor())
+        .If(_) | .Match(_) | .Loop(_) | .Block(_) | .Capture(_) | .With(_) => part_to_run("the result of running code", e.span)
+        _ => part_to_run("something to work out", e.anchor())
+    }
+}
+
+/// `object.name`, for its value: a constructor of a type, or a function that the language has under a type's name.
+fn Constants.computed_member(x: Constants, object: ast.Expr, at: core.Span) -> Option<Computed> {
+    let owner: str = match object.kind { .Var(n) => n.clone(), .TypePath(t, _) => if t.view().kind is .Name { name, .. } { name.name.clone() } else { "" }, _ => "" }
+    if owner == "Effect" || x.means(owner, .Effect) { return part_to_run("a request", at) }
+    if x.types.contains(owner) || !owner.is_empty() && !x.meanings.contains(owner) && !starts_lowercase(owner) { return .None }
+    part_to_run("a part of another value", at)
+}
+
+fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e: ast.Expr) -> Option<Computed> {
+    let what = "the result of a call"
+    let is_err = false
+    match callee.kind {
+        .Var(n) => {
+            if x.means(n, .Error) { return part_to_run("a failure", e.span) }
+            is_err = n == "Err" && x.means(n, .Constructor)
+            // `.Case(..)` is a constructor of the type that is expected.
+            if !(n.starts_with(".") || x.means(n, .Constructor) || x.is_implementation(n)) { return part_to_run(what, e.anchor()) }
+        }
+        .TypePath(t, _) => {
+            let known = if t.view().kind is .Name { name, .. } { x.is_implementation(name.name) } else { false }
+            if !known { return part_to_run(what, e.anchor()) }
+        }
+        .Member { object, name } => {
+            if x.computed_member(object.view(), e.span) is .Some(c) { return .Some(move c) }
+            let owner: str = match object.view().kind { .Var(n) => n.clone(), .TypePath(t, _) => if t.view().kind is .Name { name: head, .. } { head.name.clone() } else { "" }, _ => "" }
+            if !x.types.contains(owner) { return part_to_run(what, e.anchor()) }
+            is_err = name.name == "Err"
+        }
+        _ => return part_to_run(what, e.anchor())
+    }
+    for a in args {
+        match a {
+            .Hole(at) => return part_to_run("a function that is missing an argument", at)
+            .Expr(v) => {
+                let found = if is_err { x.computed_error(v) } else { x.computed(v) }
+                if found.is_some() { return found }
+            }
+        }
+    }
+    .None
+}
+
+/// The operand of `Err`, where naming an error is no failure.
+fn Constants.computed_error(x: Constants, e: ast.Expr) -> Option<Computed> {
+    match e.kind {
+        .Var(n) if x.means(n, .Error) => .None
+        .Call { callee, args, .. } if callee.view().kind is .Var(n) && x.means(n, .Error) => {
+            for a in args { match a { .Hole(at) => return part_to_run("an error that is missing a field", at), .Expr(v) => if x.computed(v) is .Some(c) { return .Some(move c) } } }
+            .None
+        }
+        _ => x.computed(e)
+    }
+}
+
+/// Whether `name` is an implementation, or a `let` that is another name of one.
+fn Constants.is_implementation(x: Constants, name: str) -> bool {
+    let n = name.clone()
+    for _ in 0..x.lets.len() + 1 {
+        if x.means(n, .Implementation) { return true }
+        let .Some(l) = x.lets.lookup(n) else { return false }
+        if !x.means(n, .Let) { return false }
+        n = match l.init.kind { .Var(to) => to.clone(), .TypePath(t, _) => if t.view().kind is .Name { name: to, .. } { to.name.clone() } else { return false }, _ => return false }
+    }
+    false
+}
+
+// --- cycles ------------------------------------------------------------------------------------------
+
+/// The constants whose values `e` needs. What a function or an implementation names it needs when it runs.
+fn Constants.needs(x: Constants, e: ast.Expr, mut out: Vec<str>) {
+    match e.kind {
+        .Lambda(_) | .Impl(_) => {}
+        .Var(n) => if x.means(n, .Let) { let _ = names_add(mut out, n) }
+        .TypePath(t, _) => if t.view().kind is .Name { name, .. } && x.means(name.name, .Let) { let _ = names_add(mut out, name.name) }
+        _ => syntax.each_operand(e.kind) { part => x.needs(part, mut out) }
+    }
+}
+
+fn Constants.refuse_cycles(mut x: Constants, decls: Vec<ast.Decl>) {
+    let names: Vec<str> = []
+    let index: Map<str, u64> = Map.new()
+    for d in decls { if d is .Let(l) && !index.contains(l.name.name) {
+        index.insert(l.name.name.clone(), names.len())
+        names.push(l.name.name.clone())
+    } }
+    let edges: Vec<Vec<u64>> = []
+    for n in names {
+        let needed: Vec<str> = []
+        if x.lets.lookup(n) is .Some(l) { x.needs(l.init, mut needed) }
+        edges.push([index.lookup(to) ?? 0 for to in needed])
+    }
+    for group in strongly_connected(edges) {
+        let first = group[0]
+        if group.len() == 1 && !edges[first].contains(first) { continue }
+        let path = [core.plain_name(names[i]) for i in round(edges, first)]
+        let .Some(l) = x.lets.lookup(names[first]) else { continue }
+        x.errors.push(LiftError { code: CONSTANT, message: "The value of ${names[first]} needs itself: ${std.text.join(path, " -> ")} (spec §11.5)", at: l.name.span })
+    }
+}
+
+/// The shortest way from `start` back to it.
+fn round(edges: Vec<Vec<u64>>, start: u64) -> Vec<u64> {
+    let from: Map<u64, u64> = Map.new()
+    let work: Vec<u64> = [start]
+    let next: u64 = 0
+    while next < work.len() {
+        let at = work[next]
+        next += 1
+        for to in edges[at] {
+            if to == start {
+                let out: Vec<u64> = [start, at]
+                let back = at
+                while back != start {
+                    back = from.lookup(back) ?? start
+                    out.push(back)
+                }
+                if at == start { return [start, start] }
+                out.reverse()
+                return out
+            }
+            if !from.contains(to) {
+                from.insert(to, at)
+                work.push(to)
+            }
+        }
+    }
+    [start]
+}

@@ -40,6 +40,8 @@ pub struct Lowerer {
     pub effects: Map<u32, u32>
     /// What asks the host for an instance of an effect that a function needs several of, by its slot's name.
     pub receivers: Map<u32, u32>
+    /// The place in `Machine.consts` of each top-level `let` that has one.
+    pub constants: Map<str, u64>
 }
 
 pub const T_VALUE: u64 = 0
@@ -61,7 +63,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     for i in p.completion { completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8()) }
     let program = p.program
     check_duplicates(program)?
-    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new(), receivers: Map.new() }
+    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new(), receivers: Map.new(), constants: Map.new() }
     prelude(mut m, mut lw)
     let all = union_ctors(mut m, program)
     for c in all {
@@ -81,6 +83,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     load_effects(mut m, mut lw, program)
     load_receivers(mut m, mut lw, program)
     load_unions(mut m, mut lw, program)
+    load_constants(mut m, mut lw, program)
     for decl in program.decls {
         match decl {
             .Fn(f) => {
@@ -94,7 +97,8 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
                 let c = ctor(mut m, FAM_ERROR, name, e.fields.len())
                 m.globals[name] = imm(IMM_CTOR, c)
             }
-            .Type(_) | .ErrorSet(_) | .Effect(_) => {}
+            // The checker has made functions of the constants.
+            .Type(_) | .ErrorSet(_) | .Effect(_) | .Let(_) => {}
             .Impl(d) => {
                 let def = impl_def(mut m, mut lw, d)?
                 let name = sym(mut m, d.name.name)
@@ -106,6 +110,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     if m.code.len() >= 0x100_0000 {
         fail core.Diagnostic.error(.Runtime, "unsupported", "This program is too large: it has more than 2^24 code words", .None)
     }
+    build_constants(mut m, program, lw)?
     compile_program(mut m)?
     if m.bc.len() >= 0x100_0000 {
         fail core.Diagnostic.error(.Runtime, "unsupported", "This program is too large: it has more than 2^24 instructions", .None)
@@ -666,6 +671,7 @@ fn binary_code(op: ast.BinaryOp) -> u64 {
 }
 
 fn lower_call(mut m: Machine, mut lw: Lowerer, callee: ast.Expr, args: Vec<ast.Arg>, span: core.Span) -> u64 {
+    if args.is_empty() && callee.kind is .Var(name) && lw.constants.lookup(name) is .Some(k) { return emit1(mut m, N_CONST, span, k) }
     let f = lower_expr(mut m, mut lw, callee)
     let ids: Vec<u64> = []
     let simple = true

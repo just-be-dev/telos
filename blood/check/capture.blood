@@ -411,7 +411,7 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
                 for f in e.fields { if f.ty is .Some(t) { fields.push(t.clone()) } }
                 a.errors.insert(e.name.name.clone(), fields)
             }
-            .ErrorSet(_) => {}
+            .ErrorSet(_) | .Let(_) => {}
         }
     }
     a.fns = names_of(a.fns)

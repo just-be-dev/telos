@@ -635,6 +635,10 @@ fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
             s.stmts(x.body.stmts)
         }
         .Impl(x) => s.impl_decl(x)
+        .Let(x) => {
+            s.opt_ty(x.ty)
+            s.expr(x.init)
+        }
         .Effect(x) => s.effect_decl(x)
         .Error(x) => s.params(x.fields)
         .ErrorSet(x) => for m in x.members { s.ident(m.name) }

@@ -306,7 +306,10 @@ pub fn walk(m: Machine, mut n: Names, id: u64) {
     let a = id + 3
     match m.code[id] {
         N_VAR => use_name(m, mut n, m.code[a].to_u64(), USE_KEPT)
-        N_CONST => note_use(mut n, m.consts[m.code[a].to_u64()])
+        N_CONST => {
+            let k = m.code[a].to_u64()
+            note_use(mut n, m.constants.lookup(k) ?? m.consts[k])
+        }
         N_CONTINUE | N_EVIDENCE | N_INCOMING | N_INSTALLED => {}
         N_TUPLE | N_LIST => for i in 0..m.code[a].to_u64() { walk(m, mut n, m.code[a + 1 + i].to_u64()) }
         N_BLOCK => {
