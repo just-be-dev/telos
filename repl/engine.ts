@@ -108,6 +108,7 @@ function firstCode(input: string): string {
 }
 
 export const isDefinition = (input: string): boolean => DEFINITION_START.test(firstCode(input));
+const LET_START = /^let\s/;
 export const isBlank = (input: string): boolean => firstCode(input) === "";
 
 const lineCount = (s: string): number => s.split("\n").length;
@@ -297,6 +298,11 @@ export class ReplEngine {
     this.#drop();
     if (isBlank(input)) return { type: "empty" };
     if (isDefinition(input)) return this.#guard(NOTHING, () => this.#define(input));
+    // `let limit = 5` is kept, as a definition is.
+    if (this.#isLets(input)) {
+      const outcome = this.#guard(NOTHING, () => this.#keep(input));
+      if (outcome !== undefined) return outcome;
+    }
     try {
       return await this.#run(input);
     } catch (e) {
@@ -321,7 +327,7 @@ export class ReplEngine {
   }
 
   /** Run `f`; a thrown error becomes an error outcome. */
-  #guard(composed: Composed, f: () => Outcome): Outcome {
+  #guard<A>(composed: Composed, f: () => A): A | Outcome {
     try {
       return f();
     } catch (e) {
@@ -394,6 +400,30 @@ export class ReplEngine {
       });
     }
     return { source: parts.join("\n"), input, segments };
+  }
+
+  /** Whether `input` is nothing but top-level `let`s: with a pattern or an expression in it, it is an expression. */
+  #isLets(input: string): boolean {
+    if (!LET_START.test(firstCode(input))) return false;
+    try {
+      return this.#telos.outline(input).every((d) => d.kind === "let");
+    } catch {
+      if (this.#telos.trapped) this.#telos = this.#instantiate();
+      return false;
+    }
+  }
+
+  /** Define the `let`s of `input`, or nothing where one has something to work out: it runs, and lives as long as the input. */
+  #keep(input: string): Outcome | undefined {
+    try {
+      return this.#define(input);
+    } catch (e) {
+      const inner = e instanceof Located ? e.inner : e;
+      const computed =
+        inner instanceof TelosWasmError && inner.diagnostics.every((d) => d.code === "constant");
+      if (computed) return undefined;
+      throw e;
+    }
   }
 
   #define(input: string): Outcome {

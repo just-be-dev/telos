@@ -147,15 +147,13 @@ effect ATM =
 
 type Atm = Locked | Authenticated(account: Account)
 
-fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+let atm = Machine<ATM>(Locked) fn(state, request) {
     match (state, request) {
         (Locked, ATM.Authenticate(pin)) => or_stay(state) {
             let account = Bank.Authenticate(pin)!
             (Authenticated(account), ())
         }
-        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
-            (state, Bank.Withdraw(account, amount)!)
-        }
+        (Authenticated(account), ATM.Withdraw(amount)) => (state, Bank.Withdraw(account, amount))
         (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
         (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
         (_, ATM.Logout) => (Locked, ())
@@ -170,15 +168,15 @@ fn session() {
 }
 
 fn main() {
-    session() given { Machine<ATM>(Locked, atm), CityBank(connection) }
+    session() given { atm, CityBank(connection) }
 }
 ```
 
 1. The state is written when the step returns, before the answer is delivered. A defect or a cancellation in the step leaves it as it was. What the step already asked of other effects isn't undone.
-2. An answer is the operation's whole declared answer, such as `Err(NotAuthenticated)`. An error can't leave the step, because `(Atm, A)` has no error layer. `or_stay` runs a transition that can fail. Its error becomes the answer, and the state stays.
+2. An answer is the operation's whole declared answer, such as `Err(NotAuthenticated)`. An error can't leave the step, because the pair that it gives has no error layer. `or_stay` runs a transition that can fail. Its error becomes the answer, and the state stays.
 3. The `match` has to cover every operation in every state (§2.3.4, §5.9.1).
 4. A request in the step goes outside the installation, as in any clause (§6.1). A request to the same installation from inside its own clause, through a reference or a callback, is a defect. That goes for every implementation but a canonical one.
-5. The state belongs to one installation and one fiber (§9.2). Tasks share it through an `actor` (§9.4).
+5. A module-level `let` names a machine (§11.5). Each `given` that installs it starts in the first state. The state belongs to one installation and one fiber (§9.2). Tasks share it through an `actor` (§9.4).
 
 `machine` isn't a keyword. `machine Name` at the top level is rejected with one error, which says to write a step function and install it with `Machine`.
 

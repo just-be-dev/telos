@@ -48,3 +48,9 @@
     .
     "{" @open
     "}" @close .)) @item
+
+; let limit = 5    at the top of a module
+(source_file
+  (let_declaration
+    "let" @context
+    name: (identifier) @name) @item)

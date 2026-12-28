@@ -21,8 +21,8 @@ REPL alone, use `mise run repl:build` (also part of `mise run check`).
   loads automatically after a successful run.
 - **Expressions** (`1 + 2`, `square(4)`, `let x = 1` then `x + 1` over several
   lines) print their value.
-- **Definitions** (`fn`, `effect`, `impl`, `error`, `type`, `import`) are kept
-  for later inputs. Redefining a name replaces it. A definition that does not load is
+- **Definitions** (`fn`, `effect`, `impl`, `error`, `type`, `import`, and `let` with a
+  constant, such as `let limit = 5`) are kept for later inputs. Redefining a name replaces it. A definition that does not load is
   rejected and the session is unchanged. Click a name under *Session
   definitions* to load its source back into the editor.
 - An expression that performs an **effect nobody handles** pauses and asks you
@@ -46,12 +46,13 @@ changing the language:
   program** (all definitions, plus your expression wrapped as the body of a
   hidden function), compiles what the expression uses and runs it from scratch. Cost
   grows with the session size.
-- So **only definitions persist.** There is no top-level `let`: a binding lives
-  inside one input. Handler state (`mut`) lives inside one evaluation too;
+- So **only definitions persist.** A `let` persists when its value is what a
+  [top-level `let`](../spec/11b-modules.md) can hold. One with something to work out,
+  such as `let x = f()`, lives inside its input. Handler state (`mut`) lives inside one evaluation too;
   `CountingFrom(10)` starts at 10 every time. There is no `it`/`_` for the previous result.
 - An input is either all definitions or an expression, not both. The first
   token decides (`effect`, `error`, `impl`, `type`, `import`, `pub` or `fn NAME`
-  means definitions). The runtime's `outline` splits a definitions input into its
+  means definitions). An input of nothing but `let`s means definitions too. The runtime's `outline` splits a definitions input into its
   declarations, so redefining one name keeps the others.
 - Every program is checked before it runs (the Telos checker): an unknown name or
   a type error is a `check error` with its position, and nothing runs.

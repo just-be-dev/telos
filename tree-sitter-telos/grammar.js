@@ -103,8 +103,9 @@ module.exports = grammar({
       $.impl_declaration,
       $.function_declaration,
       $.type_declaration,
-      // `let counter = impl(start: Int) for Counter { ... }` (spec 6.1.6): the
-      // parser accepts only an implementation expression as the value.
+      // `let counter = impl(start: Int) for Counter { ... }` (spec 6.1.6),
+      // `let limit = 5` (11.5): the parser takes no pattern and no `mut` here, and
+      // the checker only a constant, a function or an implementation.
       $.let_declaration,
     ),
 

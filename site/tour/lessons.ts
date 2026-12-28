@@ -399,9 +399,9 @@ fn main() {
     group: "Effects",
     title: "State machines",
     intro:
-      "Some handlers answer differently depending on the state they are in. Write what each request does as a function from the state and the request to the next state and the answer. `Machine` from `std/machine` turns it into a handler.",
+      "Some handlers answer differently depending on the state they are in. `Machine` from `std/machine` makes one from the state it starts in and a function. The function gets the state and a request, and gives the next state and the answer.",
     explanation:
-      "`Turnstile` lists the states, and `Machine<Gate>(Locked, turnstile)` starts in `Locked`. `(_, Gate.Ticket)` opens the gate from any state. Each arm gives a pair: the next state and what goes back to the caller. `Ticket` answers `()` and `Pass` answers a `Bool`, and `A` stands for whichever it is. So a ticket lets one person through, and the gate locks behind them.",
+      "`Turnstile` lists the states. The top-level `let` gives the machine a name, and `Machine<Gate>(Locked)` answers `Gate` starting in `Locked`. That already says what `state` and `request` are, so the function needs no types. `(_, Gate.Ticket)` opens the gate from any state. Each arm gives a pair: the next state and what goes back to the caller, which is `()` for `Ticket` and a `Bool` for `Pass`. So a ticket lets one person through, and the gate locks behind them.",
     challenge:
       "Remove `Gate.Ticket` from `visit`. Does either person get through? Then try starting in `Open`.",
     source: `import std/machine {Machine}
@@ -412,7 +412,7 @@ effect Gate =
 
 type Turnstile = Locked | Open
 
-fn turnstile<A>(state: Turnstile, request: Effect<Gate, A>) -> (Turnstile, A) {
+let turnstile = Machine<Gate>(Locked) fn(state, request) {
     match (state, request) {
         (_, Gate.Ticket) => (Open, ())
         (Open, Gate.Pass) => (Locked, true)
@@ -426,7 +426,7 @@ fn visit() {
 }
 
 fn main() {
-    visit() given Machine<Gate>(Locked, turnstile)
+    visit() given turnstile
 }`,
   },
   {

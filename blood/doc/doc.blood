@@ -131,6 +131,12 @@ fn header(source: core.Source, d: ast.Decl, known: check.Inferred, spoken: str -
             if !result.is_empty() && result != "()" { out.push(" -> $result") }
             "$out${required(source, f.reqs, known, spoken)}"
         }
+        .Let(l) => {
+            let ty = if l.ty is .Some(t) { collapsed(source.slice(t.span) ?? "") } else if known.result is .Some(t) { spoken(t) } else { "" }
+            // A number, text or `Bool` says the most itself.
+            let shown: Option<str> = if l.init.kind is .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Negate(_) { source.slice(l.init.span) } else { .None }
+            "let ${l.name.name}${if ty.is_empty() { "" } else { ": $ty" }}${if shown is .Some(v) { " = $v" } else { "" }}"
+        }
         .Impl(i) => installed(source, i.span, i.reqs, known, spoken)
         .Type(t) if opaque => "opaque type ${t.name.name}${if t.params.is_empty() { "" } else { "<${std.text.join([q.name.clone() for q in t.params], ", ")}>" }}"
         _ => source.slice(d.span()) ?? ""

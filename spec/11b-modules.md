@@ -191,6 +191,39 @@ constants, references to constants, functions and installer values, including th
 implementation expressions of §6.1. Reject cyclic constant evaluation. Function and
 installer bodies remain unevaluated until called or installed respectively.
 
+```telos
+let limit = 5
+pub let greetings = ["hello", "hi"]
+
+// The machine of a gate, with a name.
+let turnstile = Machine<Gate>(Locked) fn(state, request) {
+    match (state, request) {
+        (_, Gate.Ticket) => (Open, ())
+        (Open, Gate.Pass) => (Locked, true)
+        (Locked, Gate.Pass) => (Locked, false)
+    }
+}
+```
+
+A module-level `let` has a lowercase name, not a pattern, and may have a type. Its value is one of these:
+
+- a number, also with a `-` in front, a string without interpolation, `true`, `false` or `()`
+- a tuple, list, record or range of constants, a record with the fields of another constant (`..base`), or a constructor
+  with constant arguments, such as `Some(1)`
+- the name of a constant, function, constructor or implementation, or a constructor under its type
+- a closure or an implementation expression
+- an implementation with constant arguments, such as `Machine<Gate>(Locked) fn(state, request) { ... }`
+
+Reject everything else: a call of a function, an operator, an interpolated string, a spread in a list, a field of a record,
+control flow, a block, partial application, a request, a failure and `given`. A function without parameters is the way
+to name what has to be worked out.
+
+1. Constants, like functions, can be used before their declaration and in every function of the module. A constant whose value
+   needs itself is a cycle. A closure can name itself, since its body runs later.
+2. A constant has a generalized type, as a function has: `let first = None` can be used at several types.
+3. `pub let` exports a constant. A host can't call one or read one.
+4. An implementation is installed at each `given`, so two uses of `turnstile` have a state each.
+
 Export inferred contracts (§5), including error and requirement rows, capture and
 ownership summaries, installer prerequisites and canonical evidence. Recheck affected
 callers when a contract changes. An alias or re-export preserves the defining identity

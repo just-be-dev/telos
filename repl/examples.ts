@@ -242,16 +242,13 @@ effect ATM =
 
 type Atm = Locked | Authenticated(account: Int)
 
-fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
+let atm = Machine<ATM>(Locked) fn(state, request) {
     match (state, request) {
         (Locked, ATM.Authenticate(pin)) => or_stay(state) {
             let account = Bank.Authenticate(pin)!
             (Authenticated(account), ())
         }
-        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
-            let receipt = Bank.Withdraw(account, amount)!
-            (state, receipt)
-        }
+        (Authenticated(account), ATM.Withdraw(amount)) => (state, Bank.Withdraw(account, amount))
         (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
         (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
         (_, ATM.Logout) => (Locked, ())
@@ -271,12 +268,12 @@ impl TestBank(pin: String) for Bank {
     ATM.Logout
     receipt
 }`,
-      'session() given { Machine<ATM>(Locked, atm), TestBank("1234") }',
+      'session() given { atm, TestBank("1234") }',
       `// Withdrawing while Locked fails, and the machine stays Locked.
 fn locked() {
     ATM.Withdraw(50)
 }`,
-      `locked() given { Machine<ATM>(Locked, atm), TestBank("1234") }`,
+      `locked() given { atm, TestBank("1234") }`,
     ],
   },
   {
