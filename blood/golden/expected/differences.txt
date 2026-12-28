@@ -1246,6 +1246,27 @@ check: rejected
   work: fn() -> Int
 signatures c27e3b7abce7
 format same
+=== blood/differences/checker/task-uses-explicit-clauses.telos
+parse f67aa57c50f8 68e52e901182
+check: rejected
+:24:34: error[capture]: Takes resumes explicitly, so it can't answer the tasks forked inside this `given`, which perform Ask; install it inside each child (§7, §9)
+:28:10: error[capture]: A forked task cannot use `ask` (through a closure capturing `ask`): its implementation resumes explicitly and can't answer another task; give the child its own installation (§7, §9)
+:32:35: error[capture]: Takes resumes explicitly, so it can't answer the tasks forked inside this `given`, which perform Ask; install it inside each child (§7, §9)
+:36:34: error[capture]: This implementation of Ask resumes explicitly, so it can't answer the tasks forked inside this `given`, which perform Ask; install it inside each child (§7, §9)
+  Asking: Asking for Log
+  Partly: Partly for Ask
+  Takes: Takes for Ask
+  child: fn(fn() -> 'a) -> 'a
+  direct: fn() -> Int
+  impl Ask#590: impl Ask#590 for Ask
+  named: fn() -> Int
+  one_that_answers: fn() -> Int
+  own: fn() -> Int
+  parent_only: fn() -> Int
+  through_a_clause: fn() -> Int
+  without_a_name: fn() -> Int
+signatures 10f804d60eb3
+format same
 === blood/differences/checker/type-with-an-effects-name.telos
 parse 0c09e7dd9d80 c2583d182e8a
 check: rejected

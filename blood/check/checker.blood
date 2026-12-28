@@ -391,8 +391,10 @@ struct Checker {
     row_tails: Vec<core.Span> = []
     /// The interface a structural step is written for (`impl ... for F as { .. }`).
     selected_effect: Option<Inst> = .None
-    /// The `impl`s whose setup declares a `mut`.
+    /// The `impl`s that only the task that installs them can use, since their setup declares a `mut` (§9.2) or each clause takes its
+    /// continuation (§9), and the latter.
     stateful: Vec<str> = []
+    resuming: Vec<str> = []
     /// The types every expression was checked at, for the ownership pass.
     expr_types: Map<ExprKey, Vec<Ty>>
     members: MemberExpansion
@@ -617,6 +619,12 @@ fn error_decl(p: ast.Program, index: u64) -> Option<ast.ErrorDecl> {
     }
 }
 
+/// Whether each clause of `d` takes its continuation (§7), so that it can't answer a request of another task (§9).
+fn only_resumes(d: ast.ImplDecl) -> bool { !d.clauses.is_empty() && d.clauses.all({ k => k.resume.is_some() }) }
+
+/// Whether only the task that installs `d` can use it.
+fn is_stateful(d: ast.ImplDecl) -> bool { only_resumes(d) || d.init.any({ s => s.kind is .Let { mutable, .. } && mutable }) }
+
 fn Checker.declare(mut c: Checker, p: ast.Program) {
     for i in 0..p.decls.len() {
         match p.decls[i] {
@@ -625,7 +633,8 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
             .ErrorSet(d) => c.add_global(d.name, d.span, .ErrorSet, i)
             .Fn(d) => c.add_global(d.name, d.span, .Fn, i)
             .Impl(d) => {
-                for s in d.init { if s.kind is .Let { mutable, .. } && mutable && !c.stateful.contains(d.name.name) { c.stateful.push(d.name.name.clone()) } }
+                if only_resumes(d) { c.resuming.push(d.name.name.clone()) }
+                if is_stateful(d) && !c.stateful.contains(d.name.name) { c.stateful.push(d.name.name.clone()) }
                 c.add_global(d.name, d.span, .Impl, i)
             }
             // Types live in their own namespace.

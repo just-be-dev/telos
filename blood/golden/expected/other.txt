@@ -1642,15 +1642,17 @@ bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
 === lib/agent/agent.telos
-parse 4fef83f7a85b
+parse 1b61cd73ddb1
 check: verified
+  #abandoned: fn() -> Result<'a, Abandoned>
+  #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
   Answers: Answers for Desk
   Bare: Bare for Agent
   Book: Book(List<Entry>) for Log
   Counted: Counted for Model
   Failing: Failing for Halt
   Given: Given(List<(String, String)>, Bool) for Incoming
-  Stopping: Stopping for Halt
+  Stopping: Stopping(fn(String) -> Never) for Halt
   added: fn(List<Entry>, List<Entry>, Next) -> { entries: List<json.Json>, next: Next, whole: Bool }
   approved: fn({ arguments: json.Json, id: String, tool: String }) -> Verdict
   ask: fn({ instructions: String, turns: Int }, fn(String, json.Json) -> Result<Effect<'a>, codec.DecodeError>, String) -> Result<String, Unanswered>
@@ -1668,38 +1670,36 @@ check: verified
   impl Agent#7656: impl Agent#7656(List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>, fn({ arguments: json.Json, id: String, tool: String }) -> Answer) for Agent
   impl Agent#8397: impl Agent#8397({ name: String, text: String }) for Agent
   impl Agent#8749: impl Agent#8749(List<String>) for Agent
-  impl Codec#29149: impl Codec#29149 for codec.Codec
-  impl Codec#29326: impl Codec#29326 for codec.Codec
-  impl Codec#29495: impl Codec#29495 for codec.Codec
-  impl Codec#29679: impl Codec#29679 for codec.Codec
-  impl Codec#29965: impl Codec#29965 for codec.Codec
-  impl Codec#30731: impl Codec#30731 for codec.Codec
-  impl Codec#31130: impl Codec#31130 for codec.Codec
-  impl Codec#31652: impl Codec#31652 for codec.Codec
-  impl Codec#32088: impl Codec#32088 for codec.Codec
-  impl Codec#34475: impl Codec#34475 for codec.Codec
-  impl Codec#34681: impl Codec#34681 for codec.Codec
-  impl Codec#35405: impl Codec#35405 for codec.Codec
-  impl Codec#35586#structAnswer_0: impl Codec#35586#structAnswer_0 for codec.Codec
-  impl Codec#35586#structAnswer_1: impl Codec#35586#structAnswer_1 for codec.Codec
-  impl Codec#35586#structEntry_0: impl Codec#35586#structEntry_0 for codec.Codec
-  impl Codec#35586#structEntry_1: impl Codec#35586#structEntry_1 for codec.Codec
-  impl Codec#35586#structEntry_2: impl Codec#35586#structEntry_2 for codec.Codec
-  impl Codec#35586#structEntry_3: impl Codec#35586#structEntry_3 for codec.Codec
-  impl Codec#35586#structEntry_4: impl Codec#35586#structEntry_4 for codec.Codec
-  impl Codec#35586#structEntry_5: impl Codec#35586#structEntry_5 for codec.Codec
-  impl Codec#35586#structEntry_6: impl Codec#35586#structEntry_6 for codec.Codec
-  impl Codec#35586#structEntry_7: impl Codec#35586#structEntry_7 for codec.Codec
-  impl Codec#35586#structEntry_8: impl Codec#35586#structEntry_8 for codec.Codec
-  impl Codec#35586#structEntry_9: impl Codec#35586#structEntry_9 for codec.Codec
-  impl Codec#35586#json_0.structJson: impl Codec#35586#json_0.structJson for codec.Codec
-  impl Codec#35586#json_1.structJson: impl Codec#35586#json_1.structJson for codec.Codec
-  and 87 more db206f69f836
+  impl Codec#30096: impl Codec#30096 for codec.Codec
+  impl Codec#30273: impl Codec#30273 for codec.Codec
+  impl Codec#30442: impl Codec#30442 for codec.Codec
+  impl Codec#30626: impl Codec#30626 for codec.Codec
+  impl Codec#30912: impl Codec#30912 for codec.Codec
+  impl Codec#31678: impl Codec#31678 for codec.Codec
+  impl Codec#32077: impl Codec#32077 for codec.Codec
+  impl Codec#32599: impl Codec#32599 for codec.Codec
+  impl Codec#33035: impl Codec#33035 for codec.Codec
+  impl Codec#35422: impl Codec#35422 for codec.Codec
+  impl Codec#35628: impl Codec#35628 for codec.Codec
+  impl Codec#36352: impl Codec#36352 for codec.Codec
+  impl Codec#36533#structAnswer_0: impl Codec#36533#structAnswer_0 for codec.Codec
+  impl Codec#36533#structAnswer_1: impl Codec#36533#structAnswer_1 for codec.Codec
+  impl Codec#36533#structEntry_0: impl Codec#36533#structEntry_0 for codec.Codec
+  impl Codec#36533#structEntry_1: impl Codec#36533#structEntry_1 for codec.Codec
+  impl Codec#36533#structEntry_2: impl Codec#36533#structEntry_2 for codec.Codec
+  impl Codec#36533#structEntry_3: impl Codec#36533#structEntry_3 for codec.Codec
+  impl Codec#36533#structEntry_4: impl Codec#36533#structEntry_4 for codec.Codec
+  impl Codec#36533#structEntry_5: impl Codec#36533#structEntry_5 for codec.Codec
+  impl Codec#36533#structEntry_6: impl Codec#36533#structEntry_6 for codec.Codec
+  impl Codec#36533#structEntry_7: impl Codec#36533#structEntry_7 for codec.Codec
+  impl Codec#36533#structEntry_8: impl Codec#36533#structEntry_8 for codec.Codec
+  impl Codec#36533#structEntry_9: impl Codec#36533#structEntry_9 for codec.Codec
+  and 93 more 1a453b610abb
   and 35 imported 014c3c5952de
-signatures 5ab7986de32e
+signatures 7ddad0f6fcb8
 format same
-artifact v7 260472 ff292a554aab
-contract 8c10cc0feb4b
+artifact v7 262481 95bac2fe732e
+contract 3f1fbb945e53
 bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 > {"call":"cut_short","args":[]}
 < {"variant":{"family":"Answer","fields":[{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"Err"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tupl... 400 characters cf7bf515576b
@@ -1810,7 +1810,7 @@ bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 > {"call":"written","args":[{"list":[]}]}
 < {"string":""} \"\"
 === lib/agent/agent_test.telos
-parse f2b10475dc54
+parse 1281c65caa63
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1818,6 +1818,7 @@ check: verified
   Flaky: Flaky(Int) for agent.Model
   NoWaiting: NoWaiting for Wait
   Notes: Notes for Files
+  ReadsTwice: ReadsTwice for agent.Model
   Researcher: Researcher for Team
   Retried: Retried(fn(Int) -> Int?) for agent.Model
   Script: Script(List<{ calls: List<{ arguments: json.Json, id: String, tool: String }>, raw: String, text: String, thinking: String, usage: { cache_read: Int, cache_write: Int, dollars: Float, input: Int, output: Int } }>) for agent.Model
@@ -1827,48 +1828,47 @@ check: verified
   asks_team: fn(String) -> { calls: List<{ arguments: json.Json, id: String, tool: String }>, raw: String, text: String, thinking: String, usage: { cache_read: Int, cache_write: Int, dollars: Float, input: Int, output: Int } }
   chat: fn(inbox.Inbox<Said>) -> ()
   edit: fn(Int, String) -> Result<String, agent.Unanswered>
+  forgetful: fn(String, fn() -> 'a) -> 'a
+  forgets: fn(String, List<json.Json>, List<{ id: String, text: String }>) -> { entries: List<json.Json>, next: agent.Next, whole: Bool }
   found: fn(String) -> agent.Answer
-  impl Agent#18924: impl Agent#18924(List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>, fn({ arguments: json.Json, id: String, tool: String }) -> agent.Answer) for agent.Agent
-  impl Agent#19665: impl Agent#19665({ name: String, text: String }) for agent.Agent
-  impl Agent#20017: impl Agent#20017(List<String>) for agent.Agent
-  impl Agent#23242: impl Agent#23242(Int) for agent.Agent
-  impl Assert#70279: impl Assert#70279(String) for test.Assert
-  impl Assert#71503: impl Assert#71503 for test.Assert
-  impl Codec#40417: impl Codec#40417 for codec.Codec
-  impl Codec#40594: impl Codec#40594 for codec.Codec
-  impl Codec#40763: impl Codec#40763 for codec.Codec
-  impl Codec#40947: impl Codec#40947 for codec.Codec
-  impl Codec#41233: impl Codec#41233 for codec.Codec
-  impl Codec#41999: impl Codec#41999 for codec.Codec
-  impl Codec#42398: impl Codec#42398 for codec.Codec
-  impl Codec#42920: impl Codec#42920 for codec.Codec
-  impl Codec#43356: impl Codec#43356 for codec.Codec
-  impl Codec#45743: impl Codec#45743 for codec.Codec
-  impl Codec#45949: impl Codec#45949 for codec.Codec
-  impl Codec#46673: impl Codec#46673 for codec.Codec
-  impl Codec#46854#agent_0.structAnswer: impl Codec#46854#agent_0.structAnswer for codec.Codec
-  impl Codec#46854#agent_1.structAnswer: impl Codec#46854#agent_1.structAnswer for codec.Codec
-  impl Codec#46854#agent_0.structEntry: impl Codec#46854#agent_0.structEntry for codec.Codec
-  impl Codec#46854#agent_1.structEntry: impl Codec#46854#agent_1.structEntry for codec.Codec
-  impl Codec#46854#agent_2.structEntry: impl Codec#46854#agent_2.structEntry for codec.Codec
-  impl Codec#46854#agent_3.structEntry: impl Codec#46854#agent_3.structEntry for codec.Codec
-  impl Codec#46854#agent_4.structEntry: impl Codec#46854#agent_4.structEntry for codec.Codec
-  impl Codec#46854#agent_5.structEntry: impl Codec#46854#agent_5.structEntry for codec.Codec
-  impl Codec#46854#agent_6.structEntry: impl Codec#46854#agent_6.structEntry for codec.Codec
-  impl Codec#46854#agent_7.structEntry: impl Codec#46854#agent_7.structEntry for codec.Codec
-  impl Codec#46854#agent_8.structEntry: impl Codec#46854#agent_8.structEntry for codec.Codec
-  impl Codec#46854#agent_9.structEntry: impl Codec#46854#agent_9.structEntry for codec.Codec
-  impl Codec#46854#inbox_0.structInbox: impl Codec#46854#inbox_0.structInbox for codec.Codec
-  impl Codec#46854#json_0.structJson: impl Codec#46854#json_0.structJson for codec.Codec
-  impl Codec#46854#json_1.structJson: impl Codec#46854#json_1.structJson for codec.Codec
-  impl Codec#46854#json_2.structJson: impl Codec#46854#json_2.structJson for codec.Codec
-  and 244 more 209c23db7a10
-  and 127 imported 2d4af9f1e38a
-signatures 10f834ac2217
+  impl Agent#21281: impl Agent#21281(List<{ answer: codec.Schema, arguments: codec.Schema, name: String }>, fn({ arguments: json.Json, id: String, tool: String }) -> agent.Answer) for agent.Agent
+  impl Agent#22022: impl Agent#22022({ name: String, text: String }) for agent.Agent
+  impl Agent#22374: impl Agent#22374(List<String>) for agent.Agent
+  impl Agent#25599: impl Agent#25599(Int) for agent.Agent
+  impl Agent#5579: impl Agent#5579(String) for agent.Agent
+  impl Assert#79826: impl Assert#79826(String) for test.Assert
+  impl Assert#81050: impl Assert#81050 for test.Assert
+  impl Codec#43721: impl Codec#43721 for codec.Codec
+  impl Codec#43898: impl Codec#43898 for codec.Codec
+  impl Codec#44067: impl Codec#44067 for codec.Codec
+  impl Codec#44251: impl Codec#44251 for codec.Codec
+  impl Codec#44537: impl Codec#44537 for codec.Codec
+  impl Codec#45303: impl Codec#45303 for codec.Codec
+  impl Codec#45702: impl Codec#45702 for codec.Codec
+  impl Codec#46224: impl Codec#46224 for codec.Codec
+  impl Codec#46660: impl Codec#46660 for codec.Codec
+  impl Codec#49047: impl Codec#49047 for codec.Codec
+  impl Codec#49253: impl Codec#49253 for codec.Codec
+  impl Codec#49977: impl Codec#49977 for codec.Codec
+  impl Codec#50158#agent_0.structAnswer: impl Codec#50158#agent_0.structAnswer for codec.Codec
+  impl Codec#50158#agent_1.structAnswer: impl Codec#50158#agent_1.structAnswer for codec.Codec
+  impl Codec#50158#agent_0.structEntry: impl Codec#50158#agent_0.structEntry for codec.Codec
+  impl Codec#50158#agent_1.structEntry: impl Codec#50158#agent_1.structEntry for codec.Codec
+  impl Codec#50158#agent_2.structEntry: impl Codec#50158#agent_2.structEntry for codec.Codec
+  impl Codec#50158#agent_3.structEntry: impl Codec#50158#agent_3.structEntry for codec.Codec
+  impl Codec#50158#agent_4.structEntry: impl Codec#50158#agent_4.structEntry for codec.Codec
+  impl Codec#50158#agent_5.structEntry: impl Codec#50158#agent_5.structEntry for codec.Codec
+  impl Codec#50158#agent_6.structEntry: impl Codec#50158#agent_6.structEntry for codec.Codec
+  impl Codec#50158#agent_7.structEntry: impl Codec#50158#agent_7.structEntry for codec.Codec
+  impl Codec#50158#agent_8.structEntry: impl Codec#50158#agent_8.structEntry for codec.Codec
+  impl Codec#50158#agent_9.structEntry: impl Codec#50158#agent_9.structEntry for codec.Codec
+  and 248 more cc8062ea3dc6
+  and 153 imported e6423ca58c6e
+signatures cb8077a67004
 format same
-artifact v7 675460 021b1c7daf6f
-contract b1254231244f
-bindings refused df2cb8bb5af2 refused
+artifact v7 729343 6f0d423606b8
+contract 406a445492e9
+bindings refused 7a73139cfc0b refused
 > {"call":"answers","args":[{"list":[]}]}
 < {"list":[]} []
 > {"call":"asks_team","args":[{"string":"ab"}]}
@@ -1908,7 +1908,7 @@ bindings refused df2cb8bb5af2 refused
 > {"call":"lead","args":[{"string":"a é\n"}],"grant":["Model@agent","Team"]}
 < {"suspended":{"args":[{"opaque":"{ instructions: \"You lead.\", messages: [User(\"a é\\n\")], tools: [{ answer: SString, arguments: SObject([(\"question\", SString)]), name: \"Research\" }] }"}],"effect":"Model@agent","op":"Generate"}}
 > {"call":"main","args":[]}
-< {"ok":{"string":"14 passed, 0 failed, 0 skipped, 14 total"}} Ok(\"14 passed, 0 failed, 0 skipped, 14 total\")
+< {"ok":{"string":"17 passed, 0 failed, 0 skipped, 17 total"}} Ok(\"17 passed, 0 failed, 0 skipped, 17 total\")
 > {"call":"never","args":[]}
 < "unit" ()
 > {"call":"reads","args":[{"string":"ab"}]}
@@ -1940,7 +1940,7 @@ bindings refused df2cb8bb5af2 refused
 > {"call":"says","args":[{"string":"a é\n"}]}
 < {"opaque":"{ calls: [], raw: \"\", text: \"a é\\n\", thinking: \"\", usage: { cache_read: 0, cache_write: 0, dollars: 0.0, input: 0, output: 0 } }"} { calls: [], raw: \"\", text: \"a é\... 286 characters 9210bbc1629b
 > {"call":"tests","args":[]}
-< {"list":[{"opaque":"{ name: \"ask\", tests: [{ body: <closure>, name: \"calls tools until there is an answer\", skip: false }, { body: <closure>, name: \"answers every call of a reply, ... 2475 characters d31444a48917
+< {"list":[{"opaque":"{ name: \"ask\", tests: [{ body: <closure>, name: \"calls tools until there is an answer\", skip: false }, { body: <closure>, name: \"answers every call of a reply, ... 3085 characters 477a923cbcbe
 > {"call":"turn","args":[{"list":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]},{"list":[]}],"grant":["Model@agent"]}
 < {"opaque":"{ entries: [], next: Hold(\"the log: expected a single tagged property\"), whole: false }"} { entries: [], next: Hold(\"the log: expected a single tagged property\"), whole: false }
 > {"call":"uses","args":[{"string":"ab"},{"string":""},{"list":[]}]}

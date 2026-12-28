@@ -136,6 +136,16 @@ test "a task uses the installations that are the defaults where it's forked" {
     assert escapes("Task.scope(fn(tasks) {\n let go = fn { tasks.Fork(fn { Counter.Next })\n () }\n { go() } given Fixed(1)\n})!") == "4"
 }
 
+test "a task asks no implementation of its parent that resumes explicitly" {
+    let rest = "}\neffect Ask = | It -> Int | Other -> Int\nimpl Takes for Ask { It, k => k(1)\n Other, k => k(2) }\nimpl Answers for Ask { It => 1\n Other, k => k(1) }\nimpl Asks for Counter { Next => Ask.It }\nimpl Uses(ask: Ask) for Counter { Next => ask.It }\nfn child(f) { Task.scope(fn { Task.Fork(f).Join })! }\nfn with(ask: Impl<Ask>) { child(fn { Ask.It }) given ask }\nfn under(f) { f() given Takes }\nfn last() {"
+    for body in ["child(fn { Ask.It }) given Takes", "child(fn { ask.It }) given Takes as ask", "child(fn { Counter.Next }) given { Takes, Asks }", "with(Takes)", "under(fn { child(fn { Ask.It }) })"
+        "{ child(fn { Counter.Next }) given Uses(ask) } given Takes as ask", "{ actor(Uses(ask), fn { Counter.Next }) } given Takes as ask", "child(fn { Ask.It }) given impl Ask { It, k => k(1)\n Other, _ => 2 }"] {
+        assert escapes("$body\n$rest") == "1"
+        assert escapes("$body\n$rest".replace("It, k => k(1)", "It => 1")) == ""
+    }
+    for body in ["child(fn { Ask.It given Takes })", "child(fn { under(fn { Ask.It }) })", "{ child(fn { 1 }) + Ask.It } given Takes", "with(Answers)"] { assert escapes("$body\n$rest") == "" }
+}
+
 fn messages(text: str) -> Vec<str> {
     let source = core.Source.new("t", text.clone()) catch { _ => return ["too large"] }
     let program = syntax.parse(source) catch { d => return [d.render(source)] }

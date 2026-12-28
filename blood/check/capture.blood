@@ -115,8 +115,9 @@ struct Analyzer {
     fns: Vec<str> = []
     /// `impl` names, with the effect they handle.
     handlers: Map<str, str>
-    /// `impl` names whose setup declares a `mut` (§9.2).
+    /// `impl` names that only their own task can use, and those of them whose clauses take their continuation (`Checker.stateful`).
     stateful: Vec<str> = []
+    resuming: Vec<str> = []
     /// Instance roots of stateful implementations (`given CountingFrom(1) as c`).
     stateful_instances: Set<u64>
     nullary_ops: Vec<str> = []
@@ -400,7 +401,8 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
             .Impl(x) => {
                 a.handlers.insert(x.name.name.clone(), x.effect.name.clone())
                 units.insert(impl_key(x.name.name), i)
-                for s in x.init { if s.kind is .Let { mutable, .. } && mutable { a.stateful.push(x.name.name.clone()) } }
+                if only_resumes(x) { a.resuming.push(x.name.name.clone()) }
+                if is_stateful(x) { a.stateful.push(x.name.name.clone()) }
             }
             .Effect(e) => note_effect(mut a, e)
             .Type(t) => a.types.insert(t.name.name.clone(), t.body.clone())
@@ -1931,6 +1933,9 @@ fn Analyzer.instance(a: Analyzer, r: u64) -> Option<u64> {
     .None
 }
 
+/// Whether the instance root `r` names an implementation whose clauses take their continuation.
+fn Analyzer.resumes(a: Analyzer, r: u64) -> bool { a.instance(r) is .Some(i) && a.resuming.contains(a.withs[i].layer.name) }
+
 /// The completion clause of the innermost installation gets the result `v` of its body.
 fn Analyzer.finished(mut a: Analyzer, v: Val, at: core.Span) {
     let i = a.withs.len() - 1
@@ -1938,7 +1943,7 @@ fn Analyzer.finished(mut a: Analyzer, v: Val, at: core.Span) {
     a.handler_gets(i, Place { op: "#end", ..anywhere() }, v, [], at, "The result of this block, which the completion clause gets,")
 }
 
-/// Whether each installation of the implementation `e` has `mut` state of its own (§9.2).
+/// Whether each installation of the implementation `e` has state of its own (§9.2) or takes its continuation (§9).
 fn Analyzer.is_stateful(a: Analyzer, e: ast.Expr) -> bool {
     if a.stateful.contains(handler_name(e)) { return true }
     a.checked.implementations(e).any({ n => a.stateful.contains(n) })
@@ -1949,7 +1954,7 @@ fn Analyzer.is_stateful(a: Analyzer, e: ast.Expr) -> bool {
 fn Analyzer.fiber_local(a: Analyzer, v: Val) -> Option<str> {
     for r in a.reach(v) {
         let exit = a.exit_roots.contains(r.root)
-        let why = if a.roots[r.root].kind == RootKind.Cell { ", a `mut` of this task" } else if a.stateful_instances.contains(r.root) { ", whose implementation keeps `mut` state of this task" } else if a.scope_roots.contains(r.root) { ", a task scope of this task" } else { "" }
+        let why = if a.roots[r.root].kind == RootKind.Cell { ", a `mut` of this task" } else if a.resumes(r.root) { ", whose implementation resumes explicitly in this task" } else if a.stateful_instances.contains(r.root) { ", whose implementation keeps `mut` state of this task" } else if a.scope_roots.contains(r.root) { ", a task scope of this task" } else { "" }
         if exit || why != "" { return .Some("${if exit { "the exit " } else { "" }}`${a.roots[r.root].name}`${render_path(r.path)}$why") }
     }
     .None

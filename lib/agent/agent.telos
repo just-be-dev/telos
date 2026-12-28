@@ -767,9 +767,11 @@ impl Counted for Model requires { Model, Log } {
     }
 }
 
-impl Stopping for Halt {
-    Halt(reason), _ => { entries: [], whole: false, next: Hold(reason) }
-    return(added) => added
+error Broken(reason: String)
+
+// It doesn't resume by itself, because a plugin may ask it in a task of the step.
+impl Stopping(stop: fn(String) -> Never) for Halt {
+    Halt(reason) => stop(reason)
 }
 
 // Runs a step and its plugins on the log of `turn`, and gives what to add to it.
@@ -777,15 +779,39 @@ pub fn open<R>(
     turn: Turn,
     body: fn() -> Next requires { Agent, Log, Incoming, Signals, Model, Halt, R }
 ) -> Added {
-    {
-        let before = read(turn.log)
-        actor(Book(before), fn {
-            let next = {
-                body() given Bare
-            } given { Counted, Given(new_messages(before, turn.heard), turn.lost) }
-            added(before, Log.Entries, next)
+    let result = Task.scope(fn(tasks) {
+        // What comes first: the step is done, or it can't go on. Leaving the scope then cancels the rest of it.
+        let (outcome, settle) = tasks.Delegate
+        let (over, _) = tasks.Delegate
+        let halt = fn(reason: String) {
+            let _ = settle(Err(Broken(reason)))
+            loop {
+                let _ = over.Join
+            }
+        }
+        tasks.Fork(fn {
+            let _ = settle(Ok(run(turn, body) given Stopping(halt)))
         })
-    } given Stopping
+        outcome.Join!!
+    })
+    match result {
+        Ok(added) => added
+        Err(Broken(reason)) => { entries: [], whole: false, next: Hold(reason) }
+        Err(Abandoned) => { entries: [], whole: false, next: Hold("nothing came of the step") }
+    }
+}
+
+fn run<R>(
+    turn: Turn,
+    body: fn() -> Next requires { Agent, Log, Incoming, Signals, Model, Halt, R }
+) -> Added requires { Signals, Model, Halt, R } {
+    let before = read(turn.log)
+    actor(Book(before), fn {
+        let next = {
+            body() given Bare
+        } given { Counted, Given(new_messages(before, turn.heard), turn.lost) }
+        added(before, Log.Entries, next)
+    })
 }
 
 fn read(log: List<Json>) -> List<Entry> requires Halt {
