@@ -1,5 +1,5 @@
 // Actors: something that keeps a state under a name and takes one message at a time. See the README.md.
-import std/codec {Codec, DecodeError}
+import std/codec {Codec, DecodeError, SObject}
 import std/json {Array, Integer, Json, Object}
 import std/protocol {perform_encoded}
 import std/remote {Outgoing, described}
@@ -102,9 +102,36 @@ fn kept_or<S>(first: S) -> S requires { Desk, codec: Codec<S> } {
     match Desk.Load {
         Some(kept) => match codec.decode(kept) {
             Ok(state) => state
-            Err(DecodeError(reason)) => Desk.Unreadable(reason)
+            Err(DecodeError(reason)) => match codec.decode(with_new_fields(kept, first) ?? Desk.Unreadable(reason)) {
+                Ok(state) => state
+                Err(DecodeError(reason)) => Desk.Unreadable(reason)
+            }
         }
         None => first
+    }
+}
+
+// A record that was kept before its type got more fields, with those as `first` has them. `None` if that isn't what it is: a
+// field that the type no longer has may hold something that should last.
+fn with_new_fields<S>(kept: Json, first: S) -> Json? requires codec: Codec<S> {
+    match (codec.schema(1), kept, codec.encode(first)) {
+        // A union is an `Object` too, so the type has to say that it's a record.
+        (SObject(_), Object(fields), Object(now)) => {
+            for (name, _) in fields {
+                let _ = find(now, name)?
+            }
+            mut all = fields
+            for (name, value) in now {
+                match find(fields, name) {
+                    Some(_) => ()
+                    None => {
+                        all = [..all, (name, value)]
+                    }
+                }
+            }
+            Object(all)
+        }
+        _ => None
     }
 }
 
