@@ -1,0 +1,40 @@
+/// The type of each list grows by a word, and so does the time that it takes to check. The last one would have a billion items.
+effect Log = | Say(text: String) -> Unit
+effect Q = | Ask -> Int
+impl Loud() for Q { Ask => { Log.Say("asked")
+ 1 } }
+fn a0() { Loud }
+fn a1() { [a0(), a0()] }
+fn a2() { [a1(), a1()] }
+fn a3() { [a2(), a2()] }
+fn a4() { [a3(), a3()] }
+fn a5() { [a4(), a4()] }
+fn a6() { [a5(), a5()] }
+fn a7() { [a6(), a6()] }
+fn a8() { [a7(), a7()] }
+fn a9() { [a8(), a8()] }
+fn a10() { [a9(), a9()] }
+fn a11() { [a10(), a10()] }
+fn a12() { [a11(), a11()] }
+fn a13() { [a12(), a12()] }
+fn a14() { [a13(), a13()] }
+fn a15() { [a14(), a14()] }
+fn a16() { [a15(), a15()] }
+fn a17() { [a16(), a16()] }
+fn a18() { [a17(), a17()] }
+fn a19() { [a18(), a18()] }
+fn a20() { [a19(), a19()] }
+fn a21() { [a20(), a20()] }
+fn a22() { [a21(), a21()] }
+fn a23() { [a22(), a22()] }
+fn a24() { [a23(), a23()] }
+fn a25() { [a24(), a24()] }
+fn a26() { [a25(), a25()] }
+fn a27() { [a26(), a26()] }
+fn a28() { [a27(), a27()] }
+fn a29() { [a28(), a28()] }
+fn a30() { [a29(), a29()] }
+fn length() { List.length(a4()) }
+/// What the implementation needs is known in every list.
+fn ask() -> Int requires {} { match a2() { [[one, ..], ..] => { Q.Ask } given one
+ _ => 0 } }

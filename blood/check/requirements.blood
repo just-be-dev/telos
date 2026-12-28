@@ -43,6 +43,7 @@ struct CarriedInst {
 /// Whether two violations are one finding. Instances of a row share its bound.
 fn Violation.same(a: Violation, b: Violation) -> bool { a.name == b.name && a.origin == b.origin }
 
+@derive(Eq)
 struct Edge {
     to: u64
     except: Vec<str>
@@ -53,6 +54,8 @@ struct Edge {
     /// For a use of a function value, or a call that gets some: what is known to be needed of generic effects, by slot, when that is
     /// chosen there.
     known: Option<Vec<Inst>> = .None
+    /// The other row flows back too (`Reqs.equate`).
+    equal: bool = false
 }
 
 /// What explains the names of rows: where requests and calls are written. Only `Reqs.path` reads it. It grows and is
@@ -75,11 +78,13 @@ struct Placed {
     at: core.Span
 }
 
-/// Row `row` is an instance of `of`, whose first `edges` edges it has.
+/// Row `row` is an instance of `of`, whose first `edges` edges it has. `more` says which edges come after those, by the row that each is
+/// out of and its index there.
 struct Copied {
     row: u64
     of: u64
     edges: u64
+    more: Vec<(u64, u64)> = []
 }
 
 /// A request written in the body that `row` belongs to, or the clause of the parameter that has the row.
@@ -418,8 +423,10 @@ pub fn Reqs.flow(mut r: Reqs, source: u64, to: u64) { r.edge(source, to, []) }
 
 /// Two rows hold the same names from now on.
 pub fn Reqs.equate(mut r: Reqs, a: u64, b: u64) {
+    if a == b { return }
     r.flow(a, b)
     r.flow(b, a)
+    for q in [a, b] { r.slots.edit(q) { mut s => s.out[s.out.len() - 1].equal = true } }
 }
 
 /// A row that holds what `q` holds, now and later, and can have a layout of its own.
@@ -464,8 +471,30 @@ fn Reqs.is_copied(r: Reqs, q: u64, level: u32) -> bool {
     !shared && r.slots.at(q).level > level
 }
 
+/// Whether the types of a program can't tell a row from those that it's equated with.
+fn ReqSlot.is_simple(s: ReqSlot) -> bool { s.bound.is_none() && s.contract.is_none() && s.forks.is_empty() }
+
+/// `q` and the rows equated with it, directly or by others, that one row stands for in an instance. An instance of a list with
+/// two instances of a type would have twice the rows of that type otherwise, and so on for a list of those lists.
+fn Reqs.equated(r: Reqs, q: u64, level: u32, map: Map<u64, u64>) -> Set<u64> {
+    let all: Set<u64> = Set.new()
+    all.insert(q)
+    if !r.slots.at(q).is_simple() { return all }
+    let root = r.root(q)
+    let work: Vec<u64> = [q]
+    while (try work.pop()).ok() is .Some(one) {
+        for e in r.slots.at(one).out {
+            if !e.equal || all.contains(e.to) || map.lookup(e.to).is_some() { continue }
+            if !r.slots.at(e.to).is_simple() || !r.is_copied(e.to, level) || r.root(e.to) != root { continue }
+            all.insert(e.to)
+            work.push(e.to)
+        }
+    }
+    all
+}
+
 /// Copy the rows deeper than `level` reachable from `q`, with the edges between them.
-/// Bounded rows are shared.
+/// Bounded rows are shared, and equated ones get one copy.
 pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64, u64>) -> u64 {
     if map.lookup(q) is .Some(c) { return c }
     if !r.is_copied(q, level) { return q }
@@ -475,12 +504,32 @@ pub fn Reqs.copy_row(mut r: Reqs, q: u64, level: u32, at: u32, mut map: Map<u64,
     let c = r.slots.len()
     let closed = r.is_closed(q)
     r.slots.push(ReqSlot { contract: .None, layout_parent: c, layout: .None, closed, names, bound, out: [], copies: [], level: at })
-    r.slots.edit(q) { mut s => s.copies.push(c) }
-    r.trail.copies.push(Copied { row: c, of: q, edges: edges.len() })
-    map.insert(q, c)
-    for e in edges {
-        let to = r.copy_row(e.to, level, at, mut map)
-        r.slots.edit(c) { mut s => s.out.push(Edge { to, except: e.except.clone(), fork: e.fork, binds: e.binds.clone(), known: e.known.clone() }) }
+    let equated = r.equated(q, level, map)
+    let own = edges.len()
+    for i in equated.items_view() {
+        map.insert(i, c)
+        r.slots.edit(i) { mut s => s.copies.push(c) }
     }
+    // By where they go, the edges that the copy has.
+    let has: Map<u64, Vec<Edge>> = Map.new()
+    for e in edges { r.copy_edge(c, e, level, at, mut map, mut has, false) }
+    let more: Vec<(u64, u64)> = []
+    for i in equated.items_view() { if i != q { for k in 0..r.slots.at(i).out.len() {
+        let e = r.slots.at(i).out[k].clone()
+        if !equated.contains(e.to) && r.copy_edge(c, e, level, at, mut map, mut has, true) { more.push((i, k)) }
+    } } }
+    r.trail.copies.push(Copied { row: c, of: q, edges: own, more })
     c
+}
+
+/// Give `row` a copy of `e`, or with `once` not if it has the same edge already. Whether it got one.
+fn Reqs.copy_edge(mut r: Reqs, row: u64, e: Edge, level: u32, at: u32, mut map: Map<u64, u64>, mut has: Map<u64, Vec<Edge>>, once: bool) -> bool {
+    let to = r.copy_row(e.to, level, at, mut map)
+    let copy = Edge { to, except: e.except.clone(), fork: e.fork, binds: e.binds.clone(), known: e.known.clone(), equal: e.equal && to != e.to }
+    let same = has.lookup(to) ?? []
+    if once && same.contains(copy) { return false }
+    same.push(copy.clone())
+    has.insert(to, move same)
+    r.slots.edit(row) { mut s => s.out.push(copy.clone()) }
+    true
 }

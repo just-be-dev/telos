@@ -55,7 +55,12 @@ fn Store.names_in(s: Store, ts: Vec<Ty>) -> VarNames {
 
 /// Add the inferred error sets in `t` that callers add errors to. `given`: callers supply the value.
 fn Store.open_rows(s: Store, t: Ty, given: bool, mut out: Vec<u64>) {
-    let p = s.prune(t)
+    // Pruning copies the type, which adds up in a big one.
+    if t is .Var(_) | .Full(_, _) { return s.open_rows_in(s.prune(t), given, mut out) }
+    s.open_rows_in(t, given, mut out)
+}
+
+fn Store.open_rows_in(s: Store, p: Ty, given: bool, mut out: Vec<u64>) {
     match p {
         .Result(_, row) | .Error(row) | .Shape(.Some(row), _) if given => s.open_row_of(row, mut out)
         .Fn(params, ret, q) => {
@@ -70,7 +75,10 @@ fn Store.open_rows(s: Store, t: Ty, given: bool, mut out: Vec<u64>) {
         }
         _ => {}
     }
-    for i in parts(p) { s.open_rows(i, given, mut out) }
+    let _ = any_part(p) { i =>
+        s.open_rows(i, given, mut out)
+        false
+    }
 }
 
 fn Store.open_row_of(s: Store, row: u64, mut out: Vec<u64>) {
