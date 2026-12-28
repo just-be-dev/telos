@@ -5765,6 +5765,55 @@ check: rejected
   through: fn(fn() -> 'a ..'b) -> 'a ..'b
 signatures 2254c63df7ff
 format 2fbb150103a3
+=== blood/check/corners/functions-with-clauses-side-by-side.telos
+parse a5bfa0ab770e 90a37f2fd000
+check: verified
+  Noon: Noon for Clock
+  Six: Six for Dice
+  at_noon: fn() -> (Int, Int, Int)
+  main: fn() -> (Int, Int, Int)
+  now: fn() -> Int
+  roll: fn() -> Int
+  total: fn(List<fn() -> Int>) -> Int
+signatures f5ae04cfa515
+format same
+artifact v8 1691 0b2adfb03e56
+contract 13bbfce72979
+bindings ac2a8d446c4c 691ba859a18b 70a165370e27
+> {"call":"at_noon","args":[]}
+< {"tuple":[{"int":"30"},{"int":"18"},{"int":"6"}]} (30, 18, 6)
+> {"call":"main","args":[],"grant":["Clock","Dice"]}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Dice","op":"Roll"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"resume":{"int":"12"}}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"resume":{"int":"3"}}
+< {"suspended":{"args":[],"effect":"Dice","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[],"effect":"Dice","op":"Roll"}}
+> {"call":"main","args":[],"grant":["Clock","Dice"]}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"now","args":[],"grant":["Clock"]}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"now","args":[],"grant":["Clock"]}
+< {"suspended":{"args":[],"effect":"Clock","op":"Now"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"roll","args":[],"grant":["Dice"]}
+< {"suspended":{"args":[],"effect":"Dice","op":"Roll"}}
+> {"resume":{"int":"0"}}
+< {"int":"0"} 0
+> {"call":"roll","args":[],"grant":["Dice"]}
+< {"suspended":{"args":[],"effect":"Dice","op":"Roll"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/kind-value-required.telos
 parse be93ccd2647e 63beaf689a82
 check: rejected

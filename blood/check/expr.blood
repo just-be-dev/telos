@@ -611,7 +611,10 @@ fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
 fn Checker.global_value(mut c: Checker, name: str, scheme: Scheme, span: core.Span) -> Ty {
     let callee = std.mem.replace(mut c.want_callee_args, false)
     if c.group_alias.contains(name) && c.group_written.contains(name) && name != c.checking { c.group_uses.push(GroupUse { callee: name.clone(), span }) }
-    let .Some(made) = c.instantiate_tracked(name) else { return c.store.instantiate(scheme) }
+    let .Some(made) = c.instantiate_tracked(name) else {
+        let t = c.store.instantiate(scheme)
+        return if callee { t } else { c.as_value(t) }
+    }
     if callee {
         c.callee_req_args = .Some(made.instances.clone())
         c.callee_param_needs = made.parameters.clone()
@@ -620,7 +623,18 @@ fn Checker.global_value(mut c: Checker, name: str, scheme: Scheme, span: core.Sp
     // Its generic requirements go with the value.
     let needs = c.generic_needs(made.instances)
     if !needs.is_empty() { c.value_needs = .Some(ValueNeeds { needs: .Fixed(needs), span }) }
-    made.ty.clone()
+    c.as_value(made.ty)
+}
+
+/// A declared function of type `t` as a value. It can stand beside functions that need more, as in a list, and its own `requires`
+/// clause says nothing about those.
+fn Checker.as_value(mut c: Checker, t: Ty) -> Ty {
+    let .Fn(params, ret, declared) = t else { return t.clone() }
+    if !c.store.reqs.bounded_row(declared) { return t.clone() }
+    let here = c.store.req()
+    c.store.reqs.join_layouts(declared, here)
+    c.store.reqs.flow(declared, here)
+    .Fn(params.clone(), ret.clone(), here)
 }
 
 fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {

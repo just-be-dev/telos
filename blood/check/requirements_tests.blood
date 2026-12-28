@@ -107,3 +107,15 @@ test "a closure can require a row variable of the function around it" {
         assert verdict("$text${f.replace("f() + n", "f() + Log.Say")}").contains("This closure needs Log")
     }
 }
+
+test "a function with a requires clause can stand beside one that needs more" {
+    let text = "effect A = | GoA -> Int\neffect B = | GoB -> Int\nfn a() requires A { A.GoA }\nfn b() requires B { B.GoB }\nfn both<R>(f: fn() -> Int requires R, g: fn() -> Int requires R) -> Int requires R { f() + g() }\n"
+    for body in ["[a, b]", "[(1, a), (2, b)]", "true ? a ?? b", "both(a, b)", "{ let f = a\n [f, b] }"] {
+        assert verdict("${text}fn f() { $body }\n").ends_with("; verified")
+    }
+    assert verdict("${text}fn f() -> List<fn() -> Int requires { A, B }> { [a, b] }\n").ends_with("; verified")
+    // Whoever calls them needs what they all need, and a clause still says what a function may need.
+    assert verdict("${text}fn f() -> Int requires A { both(a, b) }\n").contains("f needs B")
+    assert verdict("${text}fn f() -> List<fn() -> Int requires A> { [a, b] }\n").contains("requires B")
+    assert verdict("${text}fn f(g: fn() -> Int requires {}) { g() }\nfn main() { f(a) }\n").contains("requires A")
+}

@@ -1,0 +1,40 @@
+// A function's `requires` clause says what its body may need, and not what the functions beside it need.
+effect Clock = Now -> Int
+effect Dice = Roll -> Int
+
+fn now() -> Int requires Clock {
+    Clock.Now
+}
+
+fn roll() -> Int requires Dice {
+    Dice.Roll
+}
+
+fn total<R>(sources: List<fn() -> Int requires R>) -> Int requires R {
+    mut sum = 0
+    for source in sources {
+        sum += source()
+    }
+    sum
+}
+
+impl Noon for Clock {
+    Now => 12
+}
+
+impl Six for Dice {
+    Roll => 6
+}
+
+fn main() {
+    let first = total([now, roll, now])
+    mut named = 0
+    for (_, source) in [("clock", now), ("dice", roll)] {
+        named += source()
+    }
+    (first, named, (first > 6 ? roll ?? now)())
+}
+
+fn at_noon() {
+    main() given { Noon, Six }
+}
