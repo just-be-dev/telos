@@ -270,7 +270,7 @@ import std/remote {Unreachable, Wire, receive, send}
 effect Visits = Count(page: String) -> Int
 
 impl Remote for Visits {
-    Count(page), resume => match receive(send(Effect<Visits>.Count(page))) {
+    Count(page), resume => match receive(send("visits", Effect<Visits>.Count(page))) {
         Ok(n) => resume(n)
         Err(e) => Err(e)
     }
@@ -289,15 +289,42 @@ fn main() -> Result<String, Unreachable> requires Wire {
 
 | Name | Type | Notes |
 | --- | --- | --- |
-| `Wire.Call(operation, arguments)` | `fn(String, Json) -> Result<Json, Unreachable>` | answered by the host, or by an implementation in a test |
-| `send(request)` | `fn(Effect<F>) -> Result<Json, Unreachable> requires { Wire, Outgoing<F> }` | arguments travel as an object of their names; `Outgoing<F>` is derived when every argument has a codec |
-| `described(request)` | `fn(Effect<F>) -> (String, Json) requires Outgoing<F>` | the operation's name and its arguments, as `send` would send them |
+| `Wire.Call(operation, arguments)` | `fn(String, Json) -> Result<Json, Unreachable>` | `operation` is `visits.Count`, with the name that `send` got. Answered by the host, or by an implementation in a test |
+| `send(name, request)` | `fn(String, Effect<F>) -> Result<Json, Unreachable> requires { Wire, Outgoing<F> }` | arguments travel as an object of their names; `Outgoing<F>` is derived when every argument has a codec |
+| `described(request)` | `fn(Effect<F>) -> (String, Json) requires Outgoing<F>` | the operation's own name, and its arguments as `send` would send them |
 | `receive(reply)` | `fn(Result<Json, Unreachable>) -> Result<A, Unreachable> requires Codec<A>` | an answer that does not decode is `Unreachable` too |
 
 `banner` doesn't know that `Visits` is remote. A call that fails or an answer that doesn't
 decode ends it at that request, and `Remote` returns `Err(Unreachable(reason))`. An
 operation's own errors are different: they are part of its answer, so `resume` hands
 them to the caller's code.
+
+**A name for each effect.** Effects that share a `Wire` need a name each, or the other side can't
+tell their operations apart. It reads the name in front of the dot and picks the effect by it:
+
+```telos
+import std/codec {DecodeError}
+import std/json {Json}
+import std/protocol {Protocol, perform_encoded}
+import std/string
+
+effect Prices = Of(item: String) -> Int
+effect Stock = Of(item: String) -> Int
+
+fn serve(operation: String, arguments: Json) -> Result<Json, DecodeError> requires { Prices, Stock } {
+    match string.split_once(operation, ".") {
+        Some(("prices", own)) => {
+            let request = Protocol<Prices>.request(own, arguments)!
+            perform_encoded(request)
+        }
+        Some(("stock", own)) => {
+            let request = Protocol<Stock>.request(own, arguments)!
+            perform_encoded(request)
+        }
+        _ => DecodeError("unknown operation {operation}")
+    }
+}
+```
 
 **The other side decides who may call what.** An entry like the example's `serve`
 performs every operation that the effect declares, for anyone who can reach it. Before

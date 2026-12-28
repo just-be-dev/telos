@@ -477,8 +477,8 @@ impl Logged<F> for F requires { Log, F } {
     }
 }
 
-impl Remote<F> for F requires Wire {
-    [k](args), resume => match receive(send(Effect<F>.[k](args))) {
+impl Remote<F>(name: String) for F requires Wire {
+    [k](args), resume => match receive(send(name, Effect<F>.[k](args))) {
         Ok(answer) => resume(answer)
         Err(why) => Err(why)
     }
@@ -486,7 +486,7 @@ impl Remote<F> for F requires Wire {
 }
 
 fn total() -> Result<Int, Unreachable> requires Wire {
-    (Visits.Record("home") + Visits.Count) given Remote<Visits>
+    (Visits.Record("home") + Visits.Count) given Remote<Visits>("visits")
 }
 ```
 

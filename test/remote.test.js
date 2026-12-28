@@ -56,7 +56,7 @@ test("an effect of one program is performed by another, over HTTP", async () => 
   const { calls, handle } = visits();
   const url = await listen(handle);
   assert.equal(await client(fetchWire(url)), 'Ok("40 visits, then 42")');
-  assert.deepEqual(calls, ['Count {"page":"home"}', 'Add {"by":2,"page":"home"}']);
+  assert.deepEqual(calls, ['visits.Count {"page":"home"}', 'visits.Add {"by":2,"page":"home"}']);
   assert.equal(await client(fetchWire(url)), 'Ok("42 visits, then 44")');
 });
 
@@ -82,13 +82,14 @@ test("the server refuses what its effect does not declare", async () => {
     const r = await fetch(url, { method: "POST", headers: { "content-type": type }, body });
     return `${r.status} ${await r.text()}`;
   };
-  assert.equal(await post('{"operation":"Count","arguments":{"page":"a"}}'), "200 40");
-  assert.equal(await post('{"operation":"Reset","arguments":{}}'), "400 unknown operation Reset");
-  assert.equal(await post('{"operation":"Count","arguments":{"page":1}}'), "400 expected string");
-  assert.equal(await post('{"operation":"Count","arguments":{"page":"a","page":"b"}}'), "400 duplicate field page");
+  assert.equal(await post('{"operation":"visits.Count","arguments":{"page":"a"}}'), "200 40");
+  assert.equal(await post('{"operation":"visits.Reset","arguments":{}}'), "400 unknown operation Reset");
+  assert.equal(await post('{"operation":"Count","arguments":{"page":"a"}}'), "400 unknown operation Count");
+  assert.equal(await post('{"operation":"visits.Count","arguments":{"page":1}}'), "400 expected string");
+  assert.equal(await post('{"operation":"visits.Count","arguments":{"page":"a","page":"b"}}'), "400 duplicate field page");
   assert.equal(await post('{"operation":"Count"}'), "400 Expected an operation and its arguments");
   assert.equal(await post("{"), "400 Unexpected end of JSON");
-  assert.equal(await post('{"operation":"Count","arguments":{"page":"a"}}', "text/plain"), "415 Expected application/json");
+  assert.equal(await post('{"operation":"visits.Count","arguments":{"page":"a"}}', "text/plain"), "415 Expected application/json");
   assert.equal((await fetch(url)).status, 405);
 });
 
@@ -105,13 +106,13 @@ test("text that no Telos value can hold is refused, whichever side sends it", as
     const r = await handle(new Request("http://x/", { method: "POST", headers, body }));
     return `${r.status} ${await r.text()}`;
   };
-  assert.match(await post('{"operation":"Count","arguments":{"page":"\\ud83d"}}'), /^400 Half a surrogate pair/);
+  assert.match(await post('{"operation":"visits.Count","arguments":{"page":"\\ud83d"}}'), /^400 Half a surrogate pair/);
   assert.match(await post('{"operation":"\\ude00","arguments":{"page":"a"}}'), /^400 Half a surrogate pair/);
 
   // An object is the deepest of all in the module's own JSON.
   const objects = (depth) => '{"a":'.repeat(depth) + '"x"' + "}".repeat(depth);
   for (const [depth, reason] of [[158, "expected string"], [159, "Nested too deeply"], [1_500, "Nested too deeply"]]) {
-    assert.equal(await post(`{"operation":"Count","arguments":{"page":${objects(depth)}}}`), `400 ${reason}`);
+    assert.equal(await post(`{"operation":"visits.Count","arguments":{"page":${objects(depth)}}}`), `400 ${reason}`);
   }
   for (const [depth, reason] of [[160, "unexpected answer: expected integer"], [161, "Nested too deeply"], [1_500, "Nested too deeply"]]) {
     assert.equal(await answered(objects(depth)), `Err(Unreachable("${reason}"))`);
@@ -150,6 +151,7 @@ import std/json {Json}
 import std/codec {DecodeError}
 import std/protocol {Protocol, perform_encoded}
 import std/remote {Wire, Unreachable, send, receive}
+import std/string
 
 error Missing(id: Int)
 
@@ -157,7 +159,7 @@ effect Posts =
     | Fetch(id: Int) -> Result<String, Missing>
 
 impl Remote for Posts {
-    Fetch(id), resume => match receive(send(Effect<Posts>.Fetch(id))) {
+    Fetch(id), resume => match receive(send("posts", Effect<Posts>.Fetch(id))) {
         Ok(answer) => resume(answer)
         Err(e) => Err(e)
     }
@@ -165,8 +167,13 @@ impl Remote for Posts {
 }
 
 fn serve(operation: String, arguments: Json) -> Result<Json, DecodeError> requires Posts {
-    let request = Protocol<Posts>.request(operation, arguments)!
-    perform_encoded(request)
+    match string.split_once(operation, ".") {
+        Some(("posts", own)) => {
+            let request = Protocol<Posts>.request(own, arguments)!
+            perform_encoded(request)
+        }
+        _ => DecodeError("unknown operation {operation}")
+    }
 }
 
 fn title(id: Int) -> String requires Posts {

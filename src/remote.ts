@@ -8,9 +8,9 @@
 //   const handle = wireHandler((operation, args) => server.run("serve", [operation, args], hosts));
 //   export default { fetch: handle }; // a Request in, a Response out
 //
-// A call is a POST of {"operation": "Count", "arguments": {"page": "home"}}. Its answer is
-// a 2xx response with the encoded value. Anything else reaches the caller's program as
-// Unreachable, a typed error.
+// A call is a POST of {"operation": "visits.Count", "arguments": {"page": "home"}}, where
+// `visits` is the name the program gave its effect. Its answer is a 2xx response with the
+// encoded value. Anything else reaches the caller's program as Unreachable, a typed error.
 //
 // `serve` performs every operation its effect declares. Decide who may call which one
 // before `wireHandler`'s argument runs it: check the session and the operation there, or
@@ -187,9 +187,9 @@ const plain = (status: number, text: string): Response =>
   new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
 /**
- * Answers `fetchWire`'s calls on the other side. `serve` gets the operation's name and
- * its arguments as a `Json`, and answers `Result<Json, DecodeError>`: `Ok` becomes a 200
- * and `Err` a 400 with the decoder's reason. A failure of `serve` itself rejects, so the
+ * Answers `fetchWire`'s calls on the other side. `serve` gets the operation, such as
+ * `visits.Count`, and its arguments as a `Json`, and answers `Result<Json, DecodeError>`:
+ * `Ok` becomes a 200 and `Err` a 400 with the decoder's reason. A failure of `serve` itself rejects, so the
  * server reports it as it reports any other and the caller sees only a status.
  */
 export const wireHandler =
