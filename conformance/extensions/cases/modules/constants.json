@@ -1,0 +1,20 @@
+{
+  "format": "telos-conformance/1",
+  "title": "Constants, functions and machines named by a top-level let, exported and imported",
+  "source": "constants.telos",
+  "modules": {
+    "shapes": "constants/shapes.telos"
+  },
+  "tier": "normative",
+  "spec": ["§11.5", "§6.5", "12.29"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "each name means its own module's constant, and each given has a machine of its own",
+      "mode": "call",
+      "entry": "main",
+      "args": [],
+      "expect": {"value": {"tuple": [{"tuple": [{"int": "1"}, {"int": "5"}, {"list": [{"variant": {"family": "Phase@shapes", "tag": "Open", "fields": [{"int": "5"}]}}, {"variant": {"family": "Phase@shapes", "tag": "Locked", "fields": []}}, {"variant": {"family": "Phase@shapes", "tag": "Open", "fields": [{"int": "5"}]}}]}, {"int": "6"}]}, {"tuple": [{"bool": true}, {"bool": false}]}, {"tuple": [{"bool": true}, {"bool": false}]}, {"tuple": [{"bool": false}, {"bool": false}]}]}}
+    }
+  ]
+}

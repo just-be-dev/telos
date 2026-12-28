@@ -1,0 +1,23 @@
+// A constant stays as it is whatever is done with a copy.
+let table = [1, 2, 3]
+let grid = [[1, 2], [3, 4]]
+let base = { x: 1, at: [0] }
+
+fn edited() {
+    mut own = table
+    mut cells = grid
+    mut place = base
+    own[0] = 9
+    cells[1][0] = 7
+    place.x = 5
+    place.at[0] = 6
+    mut long = table
+    for i in 0..40 { long = [..long, i] }
+    long[1] = 50
+    (own, cells, place, long[1], List.length(long))
+}
+
+fn main() {
+    let first = edited()
+    (first, edited() == first, table, grid, base)
+}

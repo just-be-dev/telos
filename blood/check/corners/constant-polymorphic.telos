@@ -1,0 +1,20 @@
+let same = fn(x) { x }
+let alias = same
+let none = None
+let empty = []
+let pair = (none, empty, same)
+
+fn third(p) {
+    let (_, _, f) = p
+    f
+}
+
+fn main() {
+    mut a = empty
+    a = [..a, 1]
+    mut b = empty
+    b = [..b, "x"]
+    let first: Option<Int> = none
+    let second: Option<String> = none
+    (alias(1), alias("a"), same(same)(2.5), a, b, empty, first, second, third(pair)(true), third(pair)("t"))
+}

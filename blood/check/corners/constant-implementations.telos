@@ -1,0 +1,45 @@
+effect Counter =
+    | Next -> Int
+    | Add(by: Int) -> Unit
+
+effect Ask =
+    | Name(id: Int) -> String
+
+impl From(start: Int, by: Int) for Counter {
+    mut n = start
+    Next => {
+        n = n + by
+        n
+    }
+    Add(k) => {
+        n = n + k
+    }
+}
+
+let fives = From(first, 5)
+let first = 100
+let from = From
+let ones = impl(start: Int) for Counter {
+    mut n = start
+    Next => {
+        n = n + 1
+        n
+    }
+    Add(_) => ()
+}
+let named = impl Ask {
+    Name(id) => "n{id}"
+}
+let both = { counter: fives, ask: named }
+let zero = ones(0)
+
+fn count() {
+    Counter.Add(1)
+    (Counter.Next, Counter.Next)
+}
+
+fn main() {
+    let { counter, ask } = both
+    let shared = { Ask.Name(1) } given named
+    (count() given fives, count() given from(1, 2), count() given ones(7), count() given zero, count() given counter, shared, { Ask.Name(2) } given ask, { (count(), Ask.Name(3)) } given { fives, named })
+}

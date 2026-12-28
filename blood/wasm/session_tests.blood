@@ -257,6 +257,10 @@ test "an outline lists declarations without checking or loading them" {
     . error.kind syntax
     . error.reason syntax
     . error.loc {"line":2,"col":1}
+    > outline {"source":"let a = 1\\npub let b: Int = 2\\nlet c = impl Ask { Name => a }"}
+    . ok.decls.0 {"kind":"let","name":"a","span":{"start":0,"end":9},"line":1,"col":1,"endLine":1,"range":{"from":0,"to":9}}
+    . ok.decls.1.name b
+    . ok.decls.2.kind impl
     """)
 }
 

@@ -1,0 +1,16 @@
+// A constant used after the host has answered.
+effect Host =
+    | Ask(q: String) -> Int
+
+let question = "how many"
+let names = ["a", "b"]
+let ask = fn { Host.Ask(question) }
+let answers = impl Host {
+    Ask(_) => 2
+}
+
+fn main() requires Host {
+    let n = ask()
+    let m = Host.Ask(names[1])
+    (n, m, names, ask() given answers)
+}

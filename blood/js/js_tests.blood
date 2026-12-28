@@ -155,3 +155,15 @@ test "a module for each entry has what only that entry uses" {
     let alone = cut(text, ["a"])
     assert alone.modules.len() == 1 && !alone.shared.contains("function shared$$")
 }
+
+test "a top-level let is made once, and only where it is used" {
+    let text = "let limit = 5\nlet table = [1, limit]\nlet unused = [7777]\nlet row = (table, fn(x: Int) { x + 8888 })\nfn a() { [table, table] }\nfn b() { row }\nfn c() { limit }\n"
+    let all = written(text, Options {})
+    assert all.split("new $$List([1, 5], 0)").len() == 2 && all.split("function fn$$").len() == 2 && !all.contains("7777")
+    let one = written(text, Options { entries: ["c"] })
+    assert one.contains("return 5;") && !one.contains("$$List") && !one.contains("8888")
+    let p = cut(text, ["a", "b", "c"])
+    // `row` has `table` in it.
+    assert p.shared.contains("new $$List([1, 5], 0)") && !p.shared.contains("8888")
+    assert p.modules[1].1.contains("8888") && !p.modules[0].1.contains("8888") && !p.modules[2].1.contains("$$List")
+}

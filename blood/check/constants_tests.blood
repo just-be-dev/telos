@@ -1,0 +1,55 @@
+/// Top-level `let`. What whole programs do with one is recorded (tools/golden.py): `corners/constant-*.telos`.
+namespace check
+
+/// The type of each declaration of `text`, or what is wrong with it.
+fn typed_as(text: str) -> str {
+    let out = verify(parsed(text)).report
+    if !out.diagnostics.is_empty() { return std.text.join([d.message.clone() for d in out.diagnostics], "; ") }
+    let types: Vec<str> = []
+    for name in out.signatures.keys() { if out.signatures.lookup(name) is .Some(s) { types.push("$name: ${s.ty}") } }
+    types.sort()
+    std.text.join(types, "; ")
+}
+
+test "a constant has the type of its value" {
+    assert typed_as("let limit = 5\nlet row = (limit, [\"a\"])\nlet first: Float? = None\nfn f() { row }\n") == "f: fn() -> (Int, List<String>); first: Float?; limit: Int; row: (Int, List<String>)"
+    assert typed_as("let same = fn(x) { x }\nlet alias = same\nfn f() { (alias(1), alias(\"a\")) }\n") == "alias: fn('a) -> 'a; f: fn() -> (Int, String); same: fn('a) -> 'a"
+}
+
+test "a constant is no function that a host can call" {
+    let out = verify(parsed("let limit = 5\nlet f = fn { 1 }\nfn g() { limit }\n")).report
+    let kinds: Vec<str> = []
+    for name in ["limit", "f", "g"] { if out.signatures.lookup(name) is .Some(s) { kinds.push(if s.kind == DeclKind.Constant { "constant" } else { "function" }) } }
+    assert kinds == ["constant", "constant", "function"]
+}
+
+const REFUSED: str = "x is a top-level let, which holds a constant, a function or an implementation, and not "
+
+test "the first part that has to be worked out is what is wrong" {
+    let before = "error Bad(n: Int)\neffect Clock = | Now -> Int\nfn one() { 1 }\nlet a = 1\nlet r = { a, b: 1 }\n"
+    let cases: Vec<(str, str)> = [
+        ("one()", "the result of a call"), ("[1, (one(), 2)]", "the result of a call"), ("Some(one())", "the result of a call"), ("seconds(5)", "the result of a call")
+        ("a + 1", "the result of an operator"), ("-a", "the result of an operator"), ("1..a + 1", "the result of an operator"), ("a |> one", "the result of running code")
+        ("\"{a}\"", "text with a value in it"), ("[..[1], 2]", "a list with another list in it"), ("r.a", "a part of another value"), ("[1][0]", "a part of another value")
+        ("Clock.Now", "a request"), ("Bad(1)", "a failure"), ("Some(_)", "a function that is missing an argument"), ("Err(Bad(_))", "an error that is missing a field")
+        ("{ let b = 1\n b }", "the result of running code"), ("true ? 1 ?? 2", "the result of running code"), ("{ a } given impl Clock { Now => 1 }", "the result of running code")
+    ]
+    for (value, what) in cases {
+        let said = typed_as("${before}let x = $value\n")
+        if !said.contains("$REFUSED$what (spec §11.5)") { std.test.fail_msg("$value: $said") }
+    }
+}
+
+test "what a function does is no part of its value" {
+    for value in ["fn { one() + 1 }", "impl Clock { Now => one() }", "impl(n: Int) for Clock { mut m = one()\n Now => m }", "[fn(n: Int) { \"{n}\" }]"] {
+        let said = typed_as("effect Clock = | Now -> Int\nfn one() { 1 }\nlet x = $value\n")
+        if said.contains("error") || said.contains(REFUSED) { std.test.fail_msg("$value: $said") }
+    }
+}
+
+test "a cycle is one error, with the way round it" {
+    assert typed_as("let a = [b]\nlet b = (1, c)\nlet c = a\nfn f() { (a, b, c) }\n") == "The value of a needs itself: a -> b -> c -> a (spec §11.5)"
+    assert typed_as("let a = Some(a)\n") == "The value of a needs itself: a -> a (spec §11.5)"
+    // The body of a function runs later.
+    assert typed_as("let a = fn(n: Int) -> Int { n == 0 ? 0 ?? b(n - 1) }\nlet b = a\n") == "a: fn(Int) -> Int; b: fn(Int) -> Int"
+}

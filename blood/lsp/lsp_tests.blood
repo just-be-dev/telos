@@ -146,3 +146,14 @@ test "a requirement error carries the calls that led to it, across documents" {
         assert said[1].contains(r#""relatedInformation":[{"location":{"uri":"file:///w/a.telos","range":{"start":{"line":1,"character":21},"end":{"line":1,"character":28}}},"message":"b.now() needs b.Clock"},{"location":{"uri":"file:///w/b.telos","range":{"start":{"line":1,"character":15},"end":{"line":1,"character":24}}},"message":"Clock.Now asks for it"}]"#)
     }
 }
+
+test "a top-level let is found by its name, and has the type of its value" {
+    let text = "let limit = 5\nlet table = [limit]\nlet twice = fn(n: Int) { n * limit }\nfn main() { (table, twice(limit)) }"
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 0, 5).contains(r#""value":"limit: Int"},"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":9}}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 14).contains(r#""value":"table: List<Int>"}"#) }
+    provide { std.sys.Stdio.Capture } { assert hovered(text, 3, 21).contains(r#""value":"twice: fn(Int) -> Int"}"#) }
+    provide { std.sys.Stdio.Capture } {
+        let said = session([text_of(A, text), ask("definition", A, 3, 28), ask("definition", A, 1, 14)])
+        for i in [1u64, 2] { assert said[i].contains(r#""start":{"line":0,"character":4},"end":{"line":0,"character":9}"#) }
+    }
+}

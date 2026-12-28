@@ -118,6 +118,17 @@ pub impl Fixed(
     Left(name) => left
 }
 
+// How many fit.
+pub let most = 40
+
+pub let sizes = [1, most]
+
+pub let twice = fn(n: Int) { n * 2 }
+
+pub let full = Fixed(most)
+
+let private = 3
+
 fn hidden() {
     1
 }
@@ -137,7 +148,8 @@ test "a file of one's own, with what its author left to the checker" {
         assert page.contains("\nfn row(r: Row, x: Int) -> Result<Int, Gone>\n")
         assert page.contains("\nfn quiet()\n")
         assert page.contains("\nimpl Fixed(left: Int) for Stock\n")
-        assert !page.contains("hidden")
+        assert page.contains("\n// How many fit.\nlet most: Int = 40\n") && page.contains("\nlet sizes: List<Int>\n") && page.contains("\nlet twice: fn(Int) -> Int\n") && page.contains("\nlet full: Fixed for Stock\n")
+        assert !page.contains("hidden") && !page.contains("private")
         assert documented(files, ["app/shop.telos", "hidden"]) == "// app/shop.telos\n\nfn hidden() -> Int\n"
         // What it imports is there too.
         assert documented(files, ["app/shop.telos", "stock.Stock"]) == "import stock {Stock}\n\neffect Stock =\n    // How many are there.\n    | Left(name: String) -> Int\n"

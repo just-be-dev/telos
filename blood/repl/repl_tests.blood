@@ -48,6 +48,25 @@ test "expressions, statements and comments" {
     }
 }
 
+test "a let that is a constant stays, and one with something to work out lives in its input" {
+    provide { std.sys.MemFs } {
+        let s = Session.new(".")
+        assert value(mut s, "let limit = 5") == "defined limit"
+        assert value(mut s, "let a = [limit]\nlet twice = fn(n) { n * 2 }") == "defined a, twice"
+        assert value(mut s, "(a, twice(limit))") == "([5], 10) : (List<Int>, Int)"
+        assert value(mut s, "let limit = 6") == "defined limit"
+        assert value(mut s, "a") == "[6] : List<Int>"
+        assert value(mut s, "let b = twice(3)") == "() : ()"
+        assert value(mut s, "b") == "<input>:1:1: error[unknown-name]: Unknown name b"
+        assert value(mut s, "let b = twice(3)\nb + limit") == "12 : Int"
+        assert value(mut s, "let (x, y) = (1, 2)\nx + y") == "3 : Int"
+        assert value(mut s, "let limit = nope") == "<input>:1:13: error[unknown-name]: Unknown name nope"
+        assert value(mut s, "let ring = ring").contains("Unknown name ring")
+        assert value(mut s, "limit") == "6 : Int"
+        assert !wants_more("let c = 1") && wants_more("let c =") && wants_more("let c = [1,") && wants_more("let c = fn(n) {")
+    }
+}
+
 test "definitions stay, and replace those of their name" {
     provide { std.sys.MemFs } {
         let s = Session.new(".")

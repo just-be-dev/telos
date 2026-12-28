@@ -1,0 +1,25 @@
+// Constants that hold functions, and functions that use constants.
+let limit = 5
+let double = fn(x) { x * 2 }
+let again = double
+let down = fn(n: Int) { n == 0 ? limit ?? down(n - 1) }
+let even = fn(n: Int) { n == 0 ? true ?? odd(n - 1) }
+let odd = fn(n: Int) { n == 0 ? false ?? even(n - 1) }
+let named = shown
+let table = [("+", fn(a: Int, b: Int) { a + b }), ("-", fn(a: Int, b: Int) { a - b + limit })]
+let of = { add: fn(n: Int) { n + limit }, make: Some }
+let adder = fn(n: Int) { fn(m: Int) { n + m + limit } }
+
+fn shown(n: Int) -> String {
+    "{n}"
+}
+
+fn apply(f, x) {
+    f(x)
+}
+
+fn main() {
+    mut total = 0
+    for (_, f) in table { total = total * 100 + f(5, 3) }
+    (double(4), again(4), down(20), even(7), named(3), total, (of.add)(1), (of.make)("s"), adder(1)(2), apply(double, 8), [1, 2] |> List.map(again))
+}

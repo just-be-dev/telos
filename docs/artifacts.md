@@ -150,9 +150,9 @@ The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blo
 - The version changes whenever the bytes of some checked program would change
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
-- The version is pinned by `blood/golden/pinned/v7.telosc`. The committed
+- The version is pinned by `blood/golden/pinned/v8.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v7.telos` beside it (`blood/golden/pinned_tests.blood`). When the
+  compiler writes for `v8.telos` beside it (`blood/golden/pinned_tests.blood`). When the
   checker's elaboration of that program changes but the format does not, write it again with
   `telos compile`. When the format changes, bump `FORMAT_VERSION` and pin the new version.
 
