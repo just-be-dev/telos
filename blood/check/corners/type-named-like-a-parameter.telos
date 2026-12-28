@@ -1,0 +1,23 @@
+// The types of an operation have the names of type parameters of `Machine`.
+import std/machine {Machine}
+
+type S = One | Two
+type A = { at: Int }
+
+effect F =
+    | Turn(to: S) -> A
+    | Now -> S
+
+fn step<X>(s: S, r: Effect<F, X>) -> (S, X) {
+    match r {
+        F.Turn(to) => (to, { at: s == One ? 1 ?? 2 })
+        F.Now => (s, s)
+    }
+}
+
+fn main() {
+    {
+        let first = F.Turn(Two)
+        (first, F.Turn(One), F.Now)
+    } given Machine<F>(One, step)
+}

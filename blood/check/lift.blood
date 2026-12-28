@@ -148,6 +148,49 @@ fn substitute_types(items: Vec<ast.Type>, map: Map<str, ast.Type>) -> Vec<ast.Ty
     out
 }
 
+/// Whether `t` has the name `name` in it.
+fn has_name(t: ast.Type, name: str) -> bool {
+    let map: Map<str, ast.Type> = Map.new()
+    map.insert(name.clone(), ast.Type { kind: .Hole, span: t.span })
+    !same_type(substitute_type(t, map), t)
+}
+
+/// The type parameter `p` under a name that no program can write, for where something else has its name.
+fn set_apart(p: ast.Ident, clashes: str -> bool) -> ast.Ident {
+    let name = "${p.name}'"
+    while clashes(name) { name.push("'") }
+    ast.Ident { name, span: p.span }
+}
+
+/// Add to `map` that `from` is called `to`, also where it stands for effects or the rest of a record.
+fn call_it(mut map: Map<str, ast.Type>, from: str, to: ast.Ident) {
+    map.insert(from.clone(), named_type(to, []))
+    map.insert("..$from", named_type(to, []))
+}
+
+/// `id`, which stands for effects or the rest of a record, by what `call_it` said.
+fn called(id: ast.Ident, map: Map<str, ast.Type>) -> ast.Ident {
+    if map.lookup("..${id.name}") is .Some(t) { if t.kind is .Name { name, .. } { return ast.Ident { name: name.name.clone(), span: id.span } } }
+    id.clone()
+}
+
+/// `fn<A>(A) -> F` with the names of `map` replaced, where an `A` in what replaces them isn't this one.
+fn substitute_generic(params: Vec<ast.Ident>, of: ast.Type, map: Map<str, ast.Type>) -> ast.TypeKind {
+    let inside = map.clone()
+    let own: Vec<ast.Ident> = []
+    for p in params {
+        let _ = inside.remove(p.name)
+        if !map.keys().any({ k => map.lookup(k) is .Some(t) && has_name(t, p.name) }) {
+            own.push(p.clone())
+            continue
+        }
+        let q = set_apart(p, { n => has_name(of, n) })
+        call_it(mut inside, p.name, q)
+        own.push(q)
+    }
+    .Generic { params: move own, of: Box.new(substitute_type(of, inside)) }
+}
+
 /// `t` with the names of `map` replaced.
 fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
     if map.is_empty() { return t.clone() }
@@ -161,7 +204,7 @@ fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
         .Record { fields, rest } => {
             let out: Vec<ast.FieldType> = []
             for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute_type(f.ty, map) }) }
-            .Record { fields: move out, rest: rest.clone() }
+            .Record { fields: move out, rest: if rest is .Some(r) { .Some(called(r, map)) } else { .None } }
         }
         .Fn { params, ret, reqs } => {
             let result: Option<Box<ast.Type>> = .None
@@ -170,9 +213,10 @@ fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
             substitute_required(mut required, map)
             .Fn { params: substitute_types(params, map), ret: move result, reqs: move required }
         }
-        .Generic { params, of } => .Generic { params: params.clone(), of: Box.new(substitute_type(of.view(), map)) }
-        .Full { payload, rows } => .Full { payload: Box.new(substitute_type(payload.view(), map)), rows: rows.clone() }
-        .Hole | .Spread(_) => t.kind.clone()
+        .Generic { params, of } => substitute_generic(params, of.view(), map)
+        .Full { payload, rows } => .Full { payload: Box.new(substitute_type(payload.view(), map)), rows: [called(r, map) for r in rows] }
+        .Spread(r) => .Spread(called(r, map))
+        .Hole => t.kind.clone()
     }
     ast.Type { kind: move kind, span: t.span }
 }

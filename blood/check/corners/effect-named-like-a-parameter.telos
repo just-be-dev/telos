@@ -1,0 +1,33 @@
+// The effects have the names of type parameters of `Machine<F, S, R>`, whose step is an
+// `fn<A>(S, Effect<F, A>) -> (S, A) requires R`.
+import std/machine {Machine}
+
+effect A =
+    | Pin(n: Int) -> Int
+
+
+effect R =
+    | Next -> Int
+
+
+fn step<X>(s: Int, r: Effect<A, X>) -> (Int, X) {
+    match r {
+        A.Pin(n) => (s + n, s)
+    }
+}
+
+fn visit() {
+    let first = A.Pin(1)
+    (first, A.Pin(2), A.Pin(3))
+}
+
+fn counted<X>(s: Int, r: Effect<R, X>) -> (Int, X) requires A {
+    match r {
+        R.Next => (s + 1, A.Pin(s))
+    }
+}
+
+fn main() {
+    let nested = { { (R.Next, R.Next) } given Machine<R>(5, counted) } given Machine<A>(0, step)
+    (visit() given Machine<A>(10, step), nested)
+}

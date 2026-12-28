@@ -183,11 +183,10 @@ fn EffectChoices.same_module(x: EffectChoices, a: u32, b: u32) -> bool {
 
 /// `t` with its parameter replaced by `effect`, and its clause by one for each operation of `d`.
 fn specialize_effect(t: ast.ImplDecl, d: ast.EffectDecl, effect: ast.Type, given: Vec<ast.Type>, name: str, mut sites: MemberExpansion, mut errors: Vec<LiftError>) -> ast.ImplDecl {
-    let copy = t.clone()
     let f = t.effect.name.clone()
+    let copy = apart_from(t, d, effect)
     copy.name.name = name.clone()
-    copy.type_params = []
-    for p in t.type_params { if p.name != f { copy.type_params.push(p.clone()) } }
+    copy.type_params = [p.clone() for p in copy.type_params if p.name != f]
     copy.effect = ast.Ident { name: d.name.name.clone(), span: t.effect.span }
     copy.effect_args = given.clone()
     let map: Map<str, ast.Type> = Map.new()
@@ -204,8 +203,8 @@ fn specialize_effect(t: ast.ImplDecl, d: ast.EffectDecl, effect: ast.Type, given
     }
     let own: Map<str, ast.Type> = Map.new()
     for i in 0..given.len() { own.insert(d.type_params[i].name.clone(), given[i].clone()) }
-    copy.clauses = []
-    for c in t.clauses {
+    let clauses = std.mem.replace(mut copy.clauses, [])
+    for c in clauses {
         let .Some(key) = c.op.label() else { continue }
         for case in d.cases {
             let op = case.clone()
@@ -213,6 +212,33 @@ fn specialize_effect(t: ast.ImplDecl, d: ast.EffectDecl, effect: ast.Type, given
             if case.answer is .Some(a) { op.answer = .Some(substitute_type(a, own)) }
             copy.clauses.push(operation_clause(c, op, key, f, effect, map, mut sites, mut errors))
         }
+    }
+    copy
+}
+
+/// `t` with other names for its type parameters that `effect` or an operation of it means something else by.
+fn apart_from(t: ast.ImplDecl, d: ast.EffectDecl, effect: ast.Type) -> ast.ImplDecl {
+    let map: Map<str, ast.Type> = Map.new()
+    let copy = t.clone()
+    for p in mut copy.type_params {
+        if p.name == t.effect.name { continue }
+        let meant = d.name.name == p.name || has_name(effect, p.name)
+        for c in d.cases { if c.params.any({ q => has_name(q.ty, p.name) }) || c.answer is .Some(a) && has_name(a, p.name) { meant = true } }
+        if !meant { continue }
+        let q = set_apart(p, { _ => false })
+        call_it(mut map, p.name, q)
+        p = q
+    }
+    if map.is_empty() { return copy }
+    retype_params(mut copy.params, map)
+    substitute_required(mut copy.reqs, map)
+    retype_lets(mut copy.init, map)
+    walk_stmts(mut copy.init) { e => retype_expr(mut e, map) }
+    for c in mut copy.clauses { walk_expr(mut c.body) { e => retype_expr(mut e, map) } }
+    if move std.mem.take(mut copy.completion) is .Some(moved) {
+        let c = move moved
+        walk_expr(mut c.body) { e => retype_expr(mut e, map) }
+        copy.completion = .Some(move c)
     }
     copy
 }
