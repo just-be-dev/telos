@@ -22,13 +22,13 @@ test("whoever installs the machine requires what its step does", () => {
   assert.deepEqual(program.signature("offline").requirements, []);
 });
 
-test("the requires of a step is checked", () => {
-  throwsTelos(() => load(atmWith("-> (Atm, A) requires Bank {", "-> (Atm, A) requires {} {")), "load", /Bank/);
+test("what a step requires is checked where the machine is installed", () => {
+  throwsTelos(() => load(atmWith("fn main() {", "fn main() requires {} {")), "load", /Bank/);
 });
 
 test("a request that a state leaves out is rejected", () => {
   throwsTelos(
-    () => load(atmWith("        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))\n", "")),
+    () => load(atmWith("            (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))\n", "")),
     "load",
     /does not cover/,
   );
@@ -59,7 +59,7 @@ fn flow() {
     let refused = ATM.Withdraw(500)
     (refused, ATM.Withdraw(5)!)
 }
-fn entry() { flow() given Machine<ATM>(Locked, atm) }
+fn entry() { flow() given atm() }
 `);
   s = program.start("entry", [], { capabilities: ["Bank"] }).resume(ok(7n));
   s = s.resume(err(errorValue("BankError")));
@@ -79,7 +79,7 @@ fn flows() {
     let f = ATM.Withdraw(8)
     (a, b, c, d, e, f)
 }
-fn entry() { flows() given { Machine<ATM>(Locked, atm), TestBank("1234") } }
+fn entry() { flows() given { atm(), TestBank("1234") } }
 `);
   assert.equal(
     formatValue(program.call("entry")),

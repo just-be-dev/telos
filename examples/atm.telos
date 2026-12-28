@@ -18,19 +18,18 @@ effect ATM =
 
 type Atm = Locked | Authenticated(account: Int)
 
-fn atm<A>(state: Atm, request: Effect<ATM, A>) -> (Atm, A) requires Bank {
-    match (state, request) {
-        (Locked, ATM.Authenticate(pin)) => or_stay(state) {
-            let account = Bank.Authenticate(pin)!
-            (Authenticated(account), ())
+fn atm() {
+    Machine<ATM>(Locked) fn(state, request) {
+        match (state, request) {
+            (Locked, ATM.Authenticate(pin)) => or_stay(state) {
+                let account = Bank.Authenticate(pin)!
+                (Authenticated(account), ())
+            }
+            (Authenticated(account), ATM.Withdraw(amount)) => (state, Bank.Withdraw(account, amount))
+            (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
+            (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
+            (_, ATM.Logout) => (Locked, ())
         }
-        (Authenticated(account), ATM.Withdraw(amount)) => or_stay(state) {
-            let receipt = Bank.Withdraw(account, amount)!
-            (state, receipt)
-        }
-        (Locked, ATM.Withdraw(_)) => (state, Err(NotAuthenticated))
-        (Authenticated(_), ATM.Authenticate(_)) => (state, Ok(()))
-        (_, ATM.Logout) => (Locked, ())
     }
 }
 
@@ -43,7 +42,7 @@ fn session() {
 
 // Requires Bank: the machine needs it and discharges ATM.
 fn main() {
-    session() given Machine<ATM>(Locked, atm)
+    session() given atm()
 }
 
 // A wrong PIN leaves the machine Locked, so the withdrawal is refused.
@@ -54,7 +53,7 @@ fn wrong_pin() {
 }
 
 fn attempt() {
-    wrong_pin() given Machine<ATM>(Locked, atm)
+    wrong_pin() given atm()
 }
 
 impl TestBank(pin: String) for Bank {
@@ -63,5 +62,5 @@ impl TestBank(pin: String) for Bank {
 }
 
 fn offline() {
-    (session() given Machine<ATM>(Locked, atm), attempt()) given TestBank("1234")
+    (session() given atm(), attempt()) given TestBank("1234")
 }

@@ -35,22 +35,22 @@ bindings 5ea0f1f2f9ff 8fbb06f8d220 3208aca4082a
 > {"cancel":true}
 < {"cancelled":true}
 === examples/atm.telos
-parse cb60f71ca507
+parse 7d42a301dffd
 check: verified
   machine.Machine<ATM>: machine.Machine<ATM>('a, fn<A>('a, Effect<ATM, A>) -> ('a, A)) for ATM
   TestBank: TestBank(String) for Bank
-  atm: fn(Atm, Effect<ATM, 'a>) -> (Atm, 'a)
+  atm: fn() -> machine.Machine<ATM> for ATM
   attempt: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   main: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
   offline: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
   wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-signatures 0f2b308a80ff
+signatures f57fd5ecb500
 format same
-artifact v7 5335 0fd0932db6f9
-contract 40307f048fca
-bindings 6c9ddbb1d2ee 7538017fbcbd ff7ac37b1a61
+artifact v7 5074 f722aa621df5
+contract a73d7781f6c3
+bindings refused d613af2bf017 refused
 > {"call":"attempt","args":[],"grant":["Bank"]}
 < {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
 > {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}

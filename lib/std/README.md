@@ -361,11 +361,13 @@ effect Gate =
 
 type Turnstile = Locked | Open
 
-fn turnstile<A>(state: Turnstile, request: Effect<Gate, A>) -> (Turnstile, A) {
-    match (state, request) {
-        (_, Gate.Ticket) => (Open, ())
-        (Open, Gate.Pass) => (Locked, true)
-        (Locked, Gate.Pass) => (Locked, false)
+fn turnstile() {
+    Machine<Gate>(Locked) fn(state, request) {
+        match (state, request) {
+            (_, Gate.Ticket) => (Open, ())
+            (Open, Gate.Pass) => (Locked, true)
+            (Locked, Gate.Pass) => (Locked, false)
+        }
     }
 }
 
@@ -373,12 +375,12 @@ fn main() {
     {
         Gate.Ticket
         (Gate.Pass, Gate.Pass) // (true, false)
-    } given Machine<Gate>(Locked, turnstile)
+    } given turnstile()
 }
 ```
 
-`request` is the request itself, so `match` checks that every operation is answered in every state. `A` is what the request is
-answered with, which is why each arm can answer with something else.
+`Machine<Gate>(Locked)` says what `state` and `request` are, so the closure needs no types. `request` is the request itself, so
+`match` checks that every operation is answered in every state, and each arm gives the answer of its own operation.
 
 | Name | Type | Notes |
 | --- | --- | --- |
@@ -405,9 +407,11 @@ answered with, which is why each arm can answer with something else.
   }
   ```
 
+- **A long step** can be a function of its own, like `turn` above. That one needs its types:
+  `fn turn<A>(state: Position, request: Effect<Game, A>) -> (Position, A)`. `A` is what the request is answered with. If you
+  forget the `<A>`, the checker says so.
 - **Keep the state to yourself** by leaving `pub` off its type. `pub fn checkers` can still give the machine to other modules.
-- **Forgot `<A>`?** The checker says so. Without it `step` would answer every request with one type.
-- **Tasks.** A machine has state, so tasks share one with `actor(Machine<Gate>(Locked, turnstile), fn { .. })`.
+- **Tasks.** A machine has state, so tasks share one with `actor(turnstile(), fn { .. })`.
 - **A request in a step** goes to what is outside the machine, as in any implementation. Asking the same machine through a
   reference is a defect.
 
