@@ -1,0 +1,42 @@
+// Top-level `let`s.
+import std/machine {Machine}
+
+effect Gate =
+    | Ticket -> Unit
+    | Pass -> Bool
+
+type Turnstile = Locked | Open
+
+let limit = 5
+pub let name: String = "gate"
+let table = [(1, "a"), (limit, "b")]
+let base = { x: 1, at: [limit] }
+let moved = { ..base, x: 2.5 }
+let same: fn<A>(A) -> A = fn(x) {
+    x
+}
+
+let turnstile = Machine<Gate>(Locked) fn(state, request) {
+    match (state, request) {
+        (_, Gate.Ticket) => (Open, ())
+        (Open, Gate.Pass) => (Locked, true)
+        (Locked, Gate.Pass) => (Locked, false)
+    }
+}
+let other = turnstile
+
+fn main() {
+    Gate.Pass given turnstile
+}
+
+fn inside() {
+    let gate = Machine<Gate>(Open) fn(state, request) {
+        answer(state, request)
+    }
+    Gate.Pass given Machine<Gate>(Open) fn(state, request) {
+        answer(state, request)
+    }
+    Gate.Pass given Always(1) fn(x) {
+        x
+    }
+}

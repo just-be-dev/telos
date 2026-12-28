@@ -631,6 +631,26 @@ describe("answers", () => {
   });
 });
 
+describe("a top-level let", () => {
+  it("stays when it is a constant, and lives in its input when it has something to work out", async () => {
+    const repl = newEngine();
+    expect(await repl.submit("let limit = 5\nlet twice = fn(n) { n * 2 }")).toMatchObject({
+      type: "defined",
+      names: ["limit", "twice"],
+    });
+    expect(text(await repl.submit("twice(limit)"))).toBe("10");
+    expect(await repl.submit("let limit = 6")).toMatchObject({ type: "defined" });
+    expect(text(await repl.submit("limit"))).toBe("6");
+    expect(text(await repl.submit("let a = twice(limit)"))).toBe("()");
+    expect(errorOf(await repl.submit("a")).message).toMatch(/Unknown name a/);
+    expect(text(await repl.submit("let a = twice(limit)\na + 1"))).toBe("13");
+    expect(text(await repl.submit("let (x, y) = (1, 2)\nx + y"))).toBe("3");
+    // The mistake itself, and not that `twice(..)` has to be worked out.
+    expect(errorOf(await repl.submit('let a = twice("a")')).message).toMatch(/expected Int/);
+    expect(repl.definitions().map((d) => d.name)).toEqual(["twice", "limit"]);
+  });
+});
+
 describe("a machine declaration", () => {
   it("says what to write instead", async () => {
     const repl = newEngine();
