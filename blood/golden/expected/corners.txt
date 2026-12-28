@@ -3450,6 +3450,35 @@ check: rejected
   two: fn(Int, Result<Int, F>) -> Result<Int, F>
 signatures 8521925032d6
 format 00fdae2d8d7f
+=== blood/check/corners/effect-named-like-a-parameter.telos
+parse 7d1c2a68500b
+check: verified
+  machine.Machine<A>: machine.Machine<A>('a, fn<A'>('a, Effect<A, A'>) -> ('a, A')) for A
+  machine.Machine<R>: machine.Machine<R>('a, fn<A>('a, Effect<R, A>) -> ('a, A)) for R
+  counted: fn(Int, Effect<R, 'a>) -> (Int, 'a)
+  main: fn() -> ((Int, Int, Int), (Int, Int))
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
+  step: fn(Int, Effect<A, 'a>) -> (Int, 'a)
+  visit: fn() -> (Int, Int, Int)
+signatures 9ed6ea92e8a0
+format fe0fca91b4cc
+artifact v7 2939 585a15b33132
+contract 43d1daf22044
+bindings 128510cbfcd4 3f79afcae0e3 24e61981d833
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"10"},{"int":"11"},{"int":"13"}]},{"tuple":[{"int":"0"},{"int":"5"}]}]} ((10, 11, 13), (0, 5))
+> {"call":"visit","args":[],"grant":["A"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"A","op":"Pin"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"A","op":"Pin"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"A","op":"Pin"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"int":"1"},{"int":"12"}]} (0, 1, 12)
+> {"call":"visit","args":[],"grant":["A"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"A","op":"Pin"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/evidence-alias-instance.telos
 parse b629cda028d0 fac9bea4f85b
 check: rejected
@@ -6769,6 +6798,20 @@ check: rejected
   main: fn() -> Never
 signatures acca2cf5a9ce
 format same
+=== blood/check/corners/type-named-like-a-parameter.telos
+parse 1600d7c83e05
+check: verified
+  machine.Machine<F>: machine.Machine<F>('a, fn<A>('a, Effect<F, A>) -> ('a, A)) for F
+  main: fn() -> ({ at: Int }, { at: Int }, S)
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
+  step: fn(S, Effect<F, 'a>) -> (S, 'a)
+signatures 5ea66a974d13
+format same
+artifact v7 2293 0e4a3a9dcca2
+contract e0f669f25be3
+bindings 5c2fd9f5656c 32a9b8cf04cd 1ea942312b3f
+> {"call":"main","args":[]}
+< {"tuple":[{"opaque":"{ at: 1 }"},{"opaque":"{ at: 2 }"},{"variant":{"family":"S","fields":[],"tag":"One"}}]} ({ at: 1 }, { at: 2 }, One)
 === blood/check/corners/types-callable-layouts.telos
 parse bb4a3a411a30 2b2f332bca41
 check: rejected
