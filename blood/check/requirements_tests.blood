@@ -52,6 +52,39 @@ test "copies keep internal edges" {
     assert r.raw(result).is_empty()
 }
 
+test "equated rows get one copy, with the edges of each" {
+    let r = Reqs.new()
+    let a = r.fresh(1)
+    let b = r.fresh(1)
+    let c = r.fresh(1)
+    let result = r.fresh(1)
+    r.equate(a, b)
+    r.equate(b, c)
+    r.join_layouts(a, b)
+    r.join_layouts(b, c)
+    r.edge(c, result, ["Log"])
+    // One way isn't the same.
+    r.flow(result, a)
+    let map: Map<u64, u64> = Map.new()
+    let copy = r.copy_row(a, 0, 1, mut map)
+    assert map.lookup(b) == .Some(copy) && map.lookup(c) == .Some(copy)
+    let after = r.copy_row(result, 0, 1, mut map)
+    assert after != copy
+    r.add(copy, ["Counter", "Log"])
+    assert shown(r.effects(after)) == "Counter"
+    // A bound says what may be in a row, so a row that has one is not the same as one without it.
+    let bounded = r.at_most(["Log"], test_origin(), 1)
+    let free = r.fresh(1)
+    r.equate(bounded, free)
+    r.join_layouts(bounded, free)
+    // Nor is a twin, which can have another layout.
+    let twin = r.twin(free, 1)
+    let own: Map<u64, u64> = Map.new()
+    let one = r.copy_row(free, 0, 1, mut own)
+    assert own.lookup(bounded).is_none()
+    assert own.lookup(twin).is_some() && own.lookup(twin) != .Some(one)
+}
+
 test "a requirement answers the interfaces that it includes" {
     let text = "effect Look = | Peek -> Int\neffect Depot = | ..Look | Drop -> Int\neffect Shelf = | ..Look | Put -> Int\nfn peek() { Look.Peek }\n"
     for body in ["Look.Peek", "peek()", "{ let f = fn { peek() }\n f() }"] {

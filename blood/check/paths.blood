@@ -65,7 +65,13 @@ fn Reqs.places(r: Reqs) -> Vec<Vec<Option<core.Span>>> {
     for q in 0..r.slots.len() { places.push([.None for _ in 0..r.slots.at(q).out.len()]) }
     for p in r.trail.placed { places[p.source][p.index] = .Some(p.at) }
     // An instance is made after what it is an instance of.
-    for c in r.trail.copies { for k in 0..c.edges { if places[c.row][k].is_none() { places[c.row][k] = places[c.of][k] } } }
+    for c in r.trail.copies {
+        for k in 0..c.edges { if places[c.row][k].is_none() { places[c.row][k] = places[c.of][k] } }
+        for i in 0..c.more.len() {
+            let (row, k) = c.more[i]
+            if places[c.row][c.edges + i].is_none() { places[c.row][c.edges + i] = places[row][k] }
+        }
+    }
     places
 }
 

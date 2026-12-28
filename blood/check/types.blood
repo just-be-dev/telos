@@ -1053,12 +1053,15 @@ fn Store.copy_needs(mut s: Store, level: u32, mut m: Maps) {
     let at: u64 = 0
     // The copies of rows that have the layout of another one.
     let shared: Vec<(u64, u64)> = []
+    let done: Set<u64> = Set.new()
     while at < m.qmap.len() {
         let old = m.qmap.keys_view()[at]
         at += 1
         let copy = m.qmap.lookup(old) ?? old
         let root = s.reqs.root(old)
         if root != old && copy != old { shared.push((root, copy)) }
+        // Equated rows have one copy.
+        if copy != old && !done.insert(copy) { continue }
         if s.reqs.layout(old) is .Some(l) {
             let layout = l.clone()
             s.copy_insts(mut layout, level, mut m)
