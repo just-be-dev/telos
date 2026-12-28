@@ -28,8 +28,8 @@ const REFUSED: str = "x is a top-level let, which holds a constant, a function o
 test "the first part that has to be worked out is what is wrong" {
     let before = "error Bad(n: Int)\neffect Clock = | Now -> Int\nfn one() { 1 }\nlet a = 1\nlet r = { a, b: 1 }\n"
     let cases: Vec<(str, str)> = [
-        ("one()", "the result of a call"), ("[1, (one(), 2)]", "the result of a call"), ("Some(one())", "the result of a call"), ("seconds(5)", "the result of a call")
-        ("a + 1", "the result of an operator"), ("-a", "the result of an operator"), ("1..a + 1", "the result of an operator"), ("a |> one", "the result of running code")
+        ("one()", "the result of a call"), ("[(1, 2), (one(), 2)]", "the result of a call"), ("Some(one())", "the result of a call"), ("seconds(5)", "the result of a call")
+        ("a + 1", "the result of an operator"), ("-a", "the result of an operator"), ("1..a + 1", "the result of an operator"), ("[1] |> List.length", "the result of running code")
         ("\"{a}\"", "text with a value in it"), ("[..[1], 2]", "a list with another list in it"), ("r.a", "a part of another value"), ("[1][0]", "a part of another value")
         ("Clock.Now", "a request"), ("Bad(1)", "a failure"), ("Some(_)", "a function that is missing an argument"), ("Err(Bad(_))", "an error that is missing a field")
         ("{ let b = 1\n b }", "the result of running code"), ("true ? 1 ?? 2", "the result of running code"), ("{ a } given impl Clock { Now => 1 }", "the result of running code")
