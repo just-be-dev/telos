@@ -81,6 +81,7 @@ WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or n
 | `telos-js/ui`, `telos-js/ui/build`    | Host of [`lib/ui`](../lib/ui/README.md) on a server: `pages(manifest)` draws a page as HTML, `buildIslands(folder, options)` compiles its islands    |
 | `telos-js/journal`                    | Durable runs: `durable(module)`, `DurableRun`, stores; `telos-js/journal/node` has `FolderStore`                                                     |
 | `telos-js/worker`                     | Host of [`lib/worker`](../lib/worker/README.md), a Cloudflare Worker: `worker(module, effects)`; `telos-js/worker/build` compiles the program for it |
+| `telos-js/worker/actors`              | Runs [actors](../lib/actor/README.md) as Durable Objects: `actor(module, entry, effects)` is the class of one, and `places` sends messages           |
 | `telos-js/wasm`, `telos-js/wasm/node` | The adapter alone (`TelosWasm.instantiate(bytes)`) and Node helpers                                                                                  |
 
 `telos compile --js` writes a program as plain JavaScript instead, with no WebAssembly. See

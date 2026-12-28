@@ -122,6 +122,9 @@ memory([("Room", room_object), ("Jobs", jobs_object)], fn {
 
 Everything is gone when it ends. Its timers need `Wait`, so a test can answer that and not wait at all.
 
+**On Cloudflare,** as a Durable Object for each name: [lib/worker](../worker/README.md#actors), with
+[chat rooms](../../examples/rooms/README.md).
+
 The `telos` command looks for imports only below the file it runs, so it finds `import actor` when `actor.telos` is beside
 yours.
 
@@ -137,6 +140,7 @@ yours.
 ## Tests
 
 ```sh
-mise run telos test lib/actor     # actor_test.telos
-npx vitest run test/actor.test.ts # the same through WebAssembly and as JavaScript
+mise run telos test lib/actor             # actor_test.telos
+npx vitest run test/actor.test.ts         # the same through WebAssembly and as JavaScript
+npx vitest run test/worker-actors.test.ts # as Durable Objects, in Cloudflare's runtime
 ```
