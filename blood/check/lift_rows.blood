@@ -27,6 +27,8 @@ fn substitute_required(mut reqs: Option<ast.Requires>, map: Map<str, ast.Type>) 
     let .Some(r) = reqs else { return }
     let next = r.clone()
     for list in mut next.args { for t in mut list { t = substitute_type(t, map) } }
+    next.spreads = [called(s, map) for s in next.spreads]
+    if next.effects is .Some(names) { next.effects = .Some([called(n, map) for n in names]) }
     reqs = .Some(next)
 }
 

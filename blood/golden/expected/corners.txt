@@ -4062,6 +4062,35 @@ check: rejected
   two: fn(Int, Result<Int, F>) -> Result<Int, F>
 signatures 8521925032d6
 format 00fdae2d8d7f
+=== blood/check/corners/effect-named-like-a-parameter.telos
+parse be72435e5843
+check: verified
+  machine.Machine<A>: machine.Machine<A>('a, fn<A'>('a, Effect<A, A'>) -> ('a, A')) for A
+  machine.Machine<R>: machine.Machine<R>('a, fn<A>('a, Effect<R, A>) -> ('a, A)) for R
+  counted: fn(Int, Effect<R, 'a>) -> (Int, 'a)
+  main: fn() -> ((Int, Int, Int), (Int, Int))
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
+  step: fn(Int, Effect<A, 'a>) -> (Int, 'a)
+  visit: fn() -> (Int, Int, Int)
+signatures 9ed6ea92e8a0
+format fe0fca91b4cc
+artifact v8 2943 d380134cacaf
+contract 43d1daf22044
+bindings 128510cbfcd4 3f79afcae0e3 24e61981d833
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"10"},{"int":"11"},{"int":"13"}]},{"tuple":[{"int":"0"},{"int":"5"}]}]} ((10, 11, 13), (0, 5))
+> {"call":"visit","args":[],"grant":["A"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"A","op":"Pin"}}
+> {"resume":{"int":"0"}}
+< {"suspended":{"args":[{"int":"2"}],"effect":"A","op":"Pin"}}
+> {"resume":{"int":"1"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"A","op":"Pin"}}
+> {"resume":{"int":"12"}}
+< {"tuple":[{"int":"0"},{"int":"1"},{"int":"12"}]} (0, 1, 12)
+> {"call":"visit","args":[],"grant":["A"]}
+< {"suspended":{"args":[{"int":"1"}],"effect":"A","op":"Pin"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/evidence-alias-instance.telos
 parse b629cda028d0 4f35e712ad45
 check: rejected
@@ -6324,6 +6353,46 @@ check: rejected
   name: fn('a) -> String
 signatures 671e496d1179
 format same
+=== blood/check/corners/nested-lists-of-an-implementation.telos
+parse efd42d7ace81 fc409d2e9187
+check: rejected
+:39:79: error[requirements]: ask needs Log, which its signature doesn't list
+  Loud: Loud for Q
+  a0: fn() -> Loud for Q
+  a1: fn() -> List<Loud for Q>
+  a10: fn() -> List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>
+  a11: fn() -> List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>
+  a12: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>
+  a13: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>
+  a14: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>
+  a15: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>
+  a16: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>
+  a17: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>
+  a18: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>
+  a19: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>
+  a2: fn() -> List<List<Loud for Q>>
+  a20: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>
+  a21: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>
+  a22: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>
+  a23: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>
+  a24: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>
+  a25: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>>
+  a26: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>>>
+  a27: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  a28: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  a29: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  a3: fn() -> List<List<List<Loud for Q>>>
+  a30: fn() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  a4: fn() -> List<List<List<List<Loud for Q>>>>
+  a5: fn() -> List<List<List<List<List<Loud for Q>>>>>
+  a6: fn() -> List<List<List<List<List<List<Loud for Q>>>>>>
+  a7: fn() -> List<List<List<List<List<List<List<Loud for Q>>>>>>>
+  a8: fn() -> List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>
+  a9: fn() -> List<List<List<List<List<List<List<List<List<Loud for Q>>>>>>>>>
+  ask: fn() -> Int
+  length: fn() -> Int
+signatures 29aeb8a8edd7
+format e4c23ec7ca42
 === blood/check/corners/pattern-alternatives-record.telos
 parse 884eeaecaa6e 82ce15994831
 check: rejected
@@ -7381,6 +7450,20 @@ check: rejected
   main: fn() -> Never
 signatures acca2cf5a9ce
 format same
+=== blood/check/corners/type-named-like-a-parameter.telos
+parse ec7eed530c73
+check: verified
+  machine.Machine<F>: machine.Machine<F>('a, fn<A>('a, Effect<F, A>) -> ('a, A)) for F
+  main: fn() -> ({ at: Int }, { at: Int }, S)
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
+  step: fn(S, Effect<F, 'a>) -> (S, 'a)
+signatures 5ea66a974d13
+format same
+artifact v8 2295 6d51e4b952b8
+contract e0f669f25be3
+bindings 5c2fd9f5656c 32a9b8cf04cd 1ea942312b3f
+> {"call":"main","args":[]}
+< {"tuple":[{"opaque":"{ at: 1 }"},{"opaque":"{ at: 2 }"},{"variant":{"family":"S","fields":[],"tag":"One"}}]} ({ at: 1 }, { at: 2 }, One)
 === blood/check/corners/types-callable-layouts.telos
 parse bb4a3a411a30 ee6af6794042
 check: rejected
