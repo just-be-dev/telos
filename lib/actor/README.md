@@ -84,6 +84,20 @@ pub fn jobs_object(letter: Letter) requires Desk {
 
 A `reply` that is no longer in the state after a message was forgotten, and its caller hears that no answer will come.
 
+## Changing the state
+
+A saved state outlives the program that saved it. When the state is a record, you can add fields to it. An actor that was saved
+before gets the new ones from the first state:
+
+```telos nofmt (part of a program)
+// It was Actor<Room>({ lines: [] }). Rooms that were saved then keep their lines, and get the topic "anything".
+let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) { .. }
+```
+
+Every other change of the type is an error for what's saved: the message fails, and the state stays as it was. That goes for a
+field that is renamed, gone or has another type, and for a new field in a record inside the state. Going back to the program
+from before a new field is one too.
+
 ## A caller that gets no answer
 
 That happens when the actor forgot the caller, stopped or crashed, or when there's no actor by that name. With `At` the caller
@@ -134,8 +148,6 @@ yours.
 - **Every message waits until it's done,** also one that has no answer.
 - **`memory` is slow.** A message takes about 30 µs as compiled JavaScript, because it goes through JSON as it would to another
   machine. It's there for tests and small programs.
-- **A state that no longer fits its type is an error.** The message fails and the state stays as it was. Change the type of a
-  state, and what's saved needs the old type too, or a new name.
 
 ## Tests
 

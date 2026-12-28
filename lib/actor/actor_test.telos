@@ -1,5 +1,5 @@
 // `mise run telos test lib/actor`
-import std/json {Array, Json, Object, Text}
+import std/json {Array, Integer, Json, Null, Object, Text}
 import std/machine {Machine}
 import std/protocol {Protocol}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
@@ -181,6 +181,45 @@ fn waited() {
     }
 }
 
+// --- one whose state got more fields
+
+effect Desks =
+    | Sit(who: String) -> { who: String, times: Int, note: String? }
+
+fn desks() {
+    Actor<Desks>({ who: "nobody", times: 1, note: None }) fn(desk, message) {
+        match message {
+            Desks.Sit("") => (desk, desk)
+            Desks.Sit(who) => {
+                let next = { ..desk, who, times: desk.times + 1 }
+                (next, next)
+            }
+        }
+    }
+}
+
+// What `Sit(who)` answers when `kept` is saved, as JSON, and what the host was asked.
+fn sit(who: String, kept: Json) {
+    let letter = { operation: "Sit", arguments: Object([("who", Text(who))]), id: 1 }
+    {
+        let answer = receive(Protocol<Desks>.request, letter) given { desks(), Kept_as(Some(kept)) }
+        (answer, Asked.All)
+    } given Listing
+}
+
+// A state that is one of several, which is an object in JSON too.
+type Phase = Idle | Busy(by: String)
+
+effect Phases =
+    | Who -> String
+
+let phases = Actor<Phases>(Idle) fn(phase, message) {
+    match (phase, message) {
+        (Idle, Phases.Who) => (phase, "nobody")
+        (Busy(by), Phases.Who) => (phase, by)
+    }
+}
+
 // --- a host that says what it was asked to do
 
 error Broken(reason: String)
@@ -336,6 +375,29 @@ pub fn tests() -> List<Suite> {
                     (answer, Asked.All)
                 } given Listing
                 expect(out == (Err(Broken("expected string")), []), "the message fails and nothing is saved")
+            },
+            test("a record that is kept from before it had a field gets that of the first state") {
+                let old = Object([("who", Text("ada"))])
+                let seen = Object([("note", Array([])), ("times", Integer(1)), ("who", Text("ada"))])
+                expect(sit("", old) == (Ok(Some(seen)), ["save"]), "`who` is what was kept, and the others are new")
+                let next = Object([("note", Array([])), ("times", Integer(5)), ("who", Text("bob"))])
+                let newer = Object([("times", Integer(4)), ("who", Text("ada"))])
+                expect(sit("bob", newer) == (Ok(Some(next)), ["save"]), "a field that was kept isn't replaced")
+            },
+            test("nothing else about a kept state is filled in or left out") {
+                let renamed = Object([("person", Text("ada"))])
+                expect(sit("", renamed) == (Err(Broken("missing field note")), []), "a field that is gone may matter")
+                let changed = Object([("who", Integer(7))])
+                expect(sit("", changed) == (Err(Broken("expected string")), []), "a field of another type is an error")
+                let who = { operation: "Who", arguments: Object([]), id: 1 }
+                let gone = {
+                    let answer = receive(Protocol<Phases>.request, who) given {
+                        phases,
+                        Kept_as(Some(Object([("Away", Null)]))),
+                    }
+                    (answer, Asked.All)
+                } given Listing
+                expect(gone == (Err(Broken("unknown tag")), []), "a tag that is gone doesn't start the actor anew")
             },
         ]),
     ]

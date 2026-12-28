@@ -134,6 +134,12 @@ fn respond(request: Request) -> Response {
             Seat.Forget
             http.text("sent")
         }
+        // A seat from before the actor counted.
+        "/old" => {
+            let times = Seat.Held
+            let who = Seat.Holder
+            http.text("{who} {times}")
+        } given At<Seat>("Old", "")
         "/break" => {
             let half = Seat.Break
             http.text("{half}")
@@ -164,8 +170,14 @@ import { actor, places } from "telos-js/worker/actors";
 import * as app from ${JSON.stringify(`${file}.js`)};
 export class Jobs extends actor(app, "jobs_object") {}
 export class Seat extends actor(app, "seat_object") {}
+export class Old extends actor(app, "seat_object") {
+  constructor(ctx: ConstructorParameters<typeof Seat>[0], env: unknown) {
+    super(ctx, env);
+    if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '{"place":{"Held":"ada"}}');
+  }
+}
 export default worker(app, places);`,
-      ["Jobs", "Seat"],
+      ["Jobs", "Seat", "Old"],
     );
   }, 30_000);
   afterAll(async () => {
@@ -222,6 +234,12 @@ export default worker(app, places);`,
     expect(await ask("/break?id=E")).toBe("Internal error");
     expect(await ask("/held?id=E")).toBe("1");
     expect(served.log()).toMatch(/zero/);
+  });
+
+  it("get the fields that their state didn't have when it was stored", async () => {
+    expect(await ask("/old")).toBe("ada 0");
+    await served.restart();
+    expect(await ask("/old")).toBe("ada 0");
   });
 
   it("start anew after they stop", async () => {
