@@ -200,7 +200,8 @@ fn Constants.computed_error(x: Constants, e: ast.Expr) -> Option<Computed> {
     match e.kind {
         .Var(n) if x.means(n, .Error) => .None
         .Call { callee, args, .. } if callee.view().kind is .Var(n) && x.means(n, .Error) => {
-            for a in args { match a { .Hole(at) => return part_to_run("an error that is missing a field", at), .Expr(v) => if x.computed(v) is .Some(c) { return .Some(move c) } } }
+            // The checker refuses an error without all of its fields.
+            for a in args { if a is .Expr(v) && x.computed(v) is .Some(c) { return .Some(move c) } }
             .None
         }
         _ => x.computed(e)
