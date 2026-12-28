@@ -3009,6 +3009,46 @@ bindings 171c9764e3fa 65584257092f 1ecfab409311
 < {"suspended":{"args":[{"string":"how many"}],"effect":"Host","op":"Ask"}}
 > {"cancel":true}
 < {"cancelled":true}
+=== blood/check/corners/constant-taken-apart.telos
+parse 230cf4843e2c 8ff8800b1a0d
+check: verified
+  area: fn(Shape) -> Int
+  box: Shape
+  dot: Shape
+  failed: Result<'a, Bad>
+  fine: Result<Int, Never>
+  floats: List<Float>
+  main: fn() -> (((Int, Int, Int, Int, Int, Int), (Int, Int, String, Int), (Int, Int, Int, Int), (Int, Int, Bool, Bool, Bool, Bool)), Int, Float)
+  many: List<Int>
+  one: Int?
+  pair: (Int, String)
+  record: { ask: String, counter: Int, deep: { at: List<Int> } }
+  shapes: List<Shape>
+  span: Range
+  summed: fn() -> Int
+  taken: fn(Int) -> ((Int, Int, Int, Int, Int, Int), (Int, Int, String, Int), (Int, Int, Int, Int), (Int, Int, Bool, Bool, Bool, Bool))
+  triple: (Int, Int, Int)
+signatures 7b3686839638
+format same
+artifact v8 3570 2719570ebb04
+contract 0ead0d58e7c1
+bindings 9d2c92a3e920 2118868a7c89 b8aa0cf6b783
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Dot","fields":[]}}]}
+< {"int":"0"} 0
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Box","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"int":"0"} 0
+> {"call":"area","args":[{"variant":{"family":"Shape","tag":"Named","fields":[{"string":"a é\n"}]}}]}
+< {"int":"1"} 1
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"tuple":[{"int":"5"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"3"},{"int":"4"}]},{"tuple":[{"int":"5"},{"int":"5"},{"string":"x"},{"int":"4"}]},{"tuple":[{"int":"... 461 characters e229c1260a9f
+> {"call":"summed","args":[]}
+< {"int":"28"} 28
+> {"call":"taken","args":[{"int":"3"}]}
+< {"tuple":[{"tuple":[{"int":"5"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"3"},{"int":"4"}]},{"tuple":[{"int":"5"},{"int":"5"},{"string":"x"},{"int":"4"}]},{"tuple":[{"int":"2"},{"int"... 401 characters 354b7e4eab09
+> {"call":"taken","args":[{"int":"0"}]}
+< {"tuple":[{"tuple":[{"int":"5"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"3"},{"int":"4"}]},{"tuple":[{"int":"5"},{"int":"5"},{"string":"x"},{"int":"4"}]},{"tuple":[{"int":"2"},{"int"... 401 characters ffd37da6f524
+> {"call":"taken","args":[{"int":"1"}]}
+< {"tuple":[{"tuple":[{"int":"5"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"3"},{"int":"4"}]},{"tuple":[{"int":"5"},{"int":"5"},{"string":"x"},{"int":"4"}]},{"tuple":[{"int":"2"},{"int"... 401 characters ffd37da6f524
 === blood/check/corners/constant-unused.telos
 parse 3ec1b365e1a4 c7cd831ed600
 check: verified

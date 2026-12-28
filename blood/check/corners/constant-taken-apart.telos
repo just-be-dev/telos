@@ -1,0 +1,72 @@
+// Every way to take a constant apart, also in a loop.
+type Shape = Dot | Box(Int, Int) | Named(String)
+error Bad(n: Int)
+
+let pair = (5, "x")
+let triple = (1, 2, 3)
+let one = Some(3)
+let many = [1, 2, 3]
+let record = { counter: 5, ask: "x", deep: { at: [4, 5] } }
+let box = Box(2, 3)
+let dot = Dot
+let failed = Err(Bad(4))
+let fine = Ok(2)
+let span = 2..5
+let floats = [0.5, 1.5]
+let shapes = [Dot, Box(1, 1), Named("n")]
+
+fn area(s: Shape) {
+    match s {
+        Dot => 0
+        Box(w, h) => w * h
+        Named(_) => 1
+    }
+}
+
+fn taken(i: Int) {
+    let (a, _) = pair
+    let (b, c, d) = triple
+    let e = match one {
+        Some(n) => n
+        None => 0
+    }
+    let f = match many {
+        [first, .., last] => first + last
+        _ => 0
+    }
+    let { counter, deep, ..rest } = record
+    let g = match fine {
+        Ok(n) => n
+        Err(_) => 0
+    }
+    let h = match failed {
+        Ok(n) => n
+        Err(Bad(n)) => n
+    }
+    let j = match i {
+        2..5 => 10
+        _ => 20
+    }
+    let k = one ?? 7
+    ((a, b, c, d, e, f), (counter, deep.at[1], rest.ask, record.deep.at[0]), (g, h, j, k), (area(box), area(dot), box == Box(2, 3), many == [1, 2, 3], pair == (5, "x"), record == { ..record, counter: 6 }))
+}
+
+fn summed() {
+    mut total = 0
+    for x in many { total = total + x }
+    for x in span { total = total + x }
+    for s in shapes { total = total + area(s) }
+    total + many[2] + List.length(many)
+}
+
+fn main() {
+    mut last = taken(0)
+    mut total = 0
+    mut f = 0.0
+    for i in 0..200 {
+        last = taken(i)
+        total = total + summed()
+        f = f + floats[i % 2]
+    }
+    (last, total, f)
+}

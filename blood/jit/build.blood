@@ -547,7 +547,12 @@ fn Builder.instruction(mut b: Builder, m: Machine, pc: u64) -> bool {
         return true
     }
     match op {
-        I_CONST => b.set_word(a, m.consts[c])
+        I_CONST => {
+            let w = m.consts[c]
+            b.set_word(a, w)
+            // The value of a top-level `let`: as with any object, its fields are read when it runs.
+            if w & 7 == TAG_PTR && !is_obj(m, w, O_FLOAT) { b.know(a, Fact { kind: K_OBJECT, k: m.heap[w >> 3] & HEAD_MASK }) }
+        }
         I_INT => b.set_word(a, imm_bc(w))
         I_MOVE => b.duplicate(a, x)
         I_MOVE_CHECKED => {
