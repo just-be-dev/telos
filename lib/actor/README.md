@@ -1,0 +1,142 @@
+# lib/actor
+
+An actor has a name, keeps a state, and takes one message at a time. Its state is saved after every message. It's one module
+([actor.telos](actor.telos)), and nothing in the language knows about actors. It's written like a
+[machine](../std/README.md#stdmachine).
+
+```telos
+import actor {Actor, At, Desk, Letter, receive}
+import std/protocol {Protocol}
+
+// The messages are the operations of an effect.
+effect Room =
+    | Say(line: String)
+    | History -> List<String>
+
+// The first state, then what each message does to it: the next state, and the answer.
+let rooms = Actor<Room>([]) fn(lines, message) {
+    match message {
+        Room.Say(line) => ([..lines, line], ())
+        Room.History => (lines, lines)
+    }
+}
+
+// The host calls this for each message.
+pub fn room_object(letter: Letter) requires Desk {
+    receive(Protocol<Room>.request, letter) given rooms
+}
+
+// Whoever sends messages says which room.
+fn greet(name: String) {
+    {
+        Room.Say("hello")
+        Room.History
+    } given At<Room>("Room", name)
+}
+```
+
+- **The compiler checks each message.** One that the actor leaves out is an error, and so is an answer of the wrong type.
+- **Any data can be the state,** as long as it can be saved: no functions, and no handlers. Write what `room_object`
+  `requires`, and the compiler checks that too.
+- **An actor can use any effect,** and send messages to other actors, which takes `requires { Desk, Places }`. While it waits,
+  the next message waits too, so two actors that ask each other wait forever.
+- **What a machine does, an actor can do.** Both take the same function. `Machine<Gate>(Locked, step)` has one gate that is
+  gone afterwards, and `Actor<Gate>(Locked, step)` has one for each name, and keeps it.
+- **A top-level `let` takes constants.** For a first state that has to be worked out, or an actor with settings, write a
+  function that gives the actor: `fn rooms(welcome: String) { Actor<Room>([welcome], step) }`.
+
+## Answering later
+
+A queue has no answer until there's a job. `Answering` is `Actor` with a `reply` to keep, and `None` in place of an answer:
+
+```telos
+import actor {Answering, Desk, Letter, Reply, answer, receive}
+import std/protocol {Protocol}
+
+effect Jobs =
+    | Put(job: String)
+    | Take -> String
+
+type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
+
+let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, reply) {
+    match message {
+        Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
+        Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
+    }
+}
+
+fn hand_out(queue: Queue) -> Queue requires Desk {
+    match (queue.jobs, queue.waiting) {
+        ([job, ..jobs], [reply, ..waiting]) => match answer(reply, job) {
+            Delivered => hand_out({ jobs, waiting })
+            // Whoever asked has left, so the next one gets the job.
+            Cancelled => hand_out({ jobs: queue.jobs, waiting })
+        }
+        _ => queue
+    }
+}
+
+pub fn jobs_object(letter: Letter) requires Desk {
+    receive(Protocol<Jobs>.request, letter) given job_queue
+}
+```
+
+A `reply` that is no longer in the state after a message was forgotten, and its caller hears that no answer will come.
+
+## A caller that gets no answer
+
+That happens when the actor forgot the caller, stopped or crashed, or when there's no actor by that name. With `At` the caller
+stops too. With `Reaching` it gets `Err(Abandoned)`:
+
+```telos nofmt (part of a program)
+match Jobs.Take given Reaching<Jobs>("Jobs", "") {
+    Ok(job) => job
+    Err(Abandoned) => "nothing to do"
+}
+```
+
+## What's in it
+
+| Name | What it does |
+| --- | --- |
+| `Actor<F>(first, step)` | An actor for the messages `F`: the state it starts in, and what each message does to it |
+| `Answering<F>(first, step)` | The same for one that can answer later |
+| `At<F>(actor, name)`, `Reaching<F>(actor, name)` | Send the messages in a block to one actor |
+| `receive(decode, letter)` | Does one message, `given` the actor |
+| `answer(reply, value)` | Gives a message its answer. `Delivered`, or `Cancelled` when nobody waits any more. |
+| `after(seconds, message)` | Sends the actor a message later: `after(60, Effect<Room>.Close)`. The same message again replaces the first. |
+| `stop()` | Ends the actor after this message, with its state and its timers. The next message starts it anew. |
+| `memory(actors, use)` | Runs `use` with its actors in the same program |
+| `Desk`, `Places` | What a host answers: `Desk` for the actor and `Places` for the caller |
+
+## Running one
+
+**In the program,** which is how to test one. `memory` has each actor by the name that `At` gives:
+
+```telos nofmt (part of a program)
+memory([("Room", room_object), ("Jobs", jobs_object)], fn {
+    greet("lobby")
+})
+```
+
+Everything is gone when it ends. Its timers need `Wait`, so a test can answer that and not wait at all.
+
+The `telos` command looks for imports only below the file it runs, so it finds `import actor` when `actor.telos` is beside
+yours.
+
+## Limits
+
+- **An actor's name is text.** `At<Room>("Rom", "lobby")` passes the checker, and there's no answer when it runs.
+- **Every message waits until it's done,** also one that has no answer.
+- **`memory` is slow.** A message takes about 30 µs as compiled JavaScript, because it goes through JSON as it would to another
+  machine. It's there for tests and small programs.
+- **A state that no longer fits its type is an error.** The message fails and the state stays as it was. Change the type of a
+  state, and what's saved needs the old type too, or a new name.
+
+## Tests
+
+```sh
+mise run telos test lib/actor     # actor_test.telos
+npx vitest run test/actor.test.ts # the same through WebAssembly and as JavaScript
+```
