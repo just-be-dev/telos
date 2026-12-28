@@ -1,21 +1,22 @@
 // An effect implemented in another program. `Remote` is the caller's side: it sends each
-// request through Wire. `serve` is the other side: it checks the request and performs it.
+// request through Wire, under a name for the effect. `serve` is the other side: it checks the request and performs it.
 // Here `Loopback` joins the two in one program. test/remote.test.js runs them over HTTP.
 import std/json {Json, Object, Integer, Text}
 import std/codec {DecodeError}
 import std/protocol {Protocol, perform_encoded}
 import std/remote {Wire, Unreachable, send, receive}
+import std/string
 
 effect Visits =
     | Count(page: String) -> Int
     | Add(page: String, by: Int) -> Int
 
 impl Remote for Visits {
-    Count(page), resume => match receive(send(Effect<Visits>.Count(page))) {
+    Count(page), resume => match receive(send("visits", Effect<Visits>.Count(page))) {
         Ok(n) => resume(n)
         Err(e) => Err(e)
     }
-    Add(page, by), resume => match receive(send(Effect<Visits>.Add(page, by))) {
+    Add(page, by), resume => match receive(send("visits", Effect<Visits>.Add(page, by))) {
         Ok(n) => resume(n)
         Err(e) => Err(e)
     }
@@ -23,10 +24,16 @@ impl Remote for Visits {
 }
 
 // Answers every operation that Visits declares, for whoever can call it. A program that
-// should not offer all of them to all callers must decide before this.
+// should not offer all of them to all callers must decide before this. A second effect would
+// be another case with its own name.
 fn serve(operation: String, arguments: Json) -> Result<Json, DecodeError> requires Visits {
-    let request = Protocol<Visits>.request(operation, arguments)!
-    perform_encoded(request)
+    match string.split_once(operation, ".") {
+        Some(("visits", own)) => {
+            let request = Protocol<Visits>.request(own, arguments)!
+            perform_encoded(request)
+        }
+        _ => DecodeError("unknown operation {operation}")
+    }
 }
 
 fn banner() -> String requires Visits {
@@ -60,9 +67,9 @@ fn main() requires {} {
     client() given { Loopback, Counter(40) }
 }
 
-// expect: (Err(DecodeError("unknown operation Reset")), Err(DecodeError("missing field page")), Err(DecodeError("expected integer")))
+// expect: (Err(DecodeError("unknown operation Reset")), Err(DecodeError("unknown operation Count")), Err(DecodeError("missing field page")), Err(DecodeError("expected integer")))
 fn refused() requires {} {
-    (serve("Reset", Object([])), serve("Count", Object([])), serve("Add", Object([("page", Text("home")), ("by", Text("2"))]))) given Counter(0)
+    (serve("visits.Reset", Object([])), serve("Count", Object([])), serve("visits.Count", Object([])), serve("visits.Add", Object([("page", Text("home")), ("by", Text("2"))]))) given Counter(0)
 }
 
 impl Answering(answer: Json) for Wire {
