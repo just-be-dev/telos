@@ -1,0 +1,37 @@
+// A machine with a name. Each use starts in the first state.
+import std/machine {Machine}
+
+effect Gate =
+    | Ticket -> Unit
+    | Pass -> Bool
+
+type Turnstile = Locked | Open
+
+let turnstile = Machine<Gate>(Locked) fn(state, request) {
+    match (state, request) {
+        (_, Gate.Ticket) => (Open, ())
+        (Open, Gate.Pass) => (Locked, true)
+        (Locked, Gate.Pass) => (Locked, false)
+    }
+}
+
+let other = turnstile
+
+fn visit() {
+    let first = Gate.Pass
+    Gate.Ticket
+    (first, Gate.Pass, Gate.Pass)
+}
+
+fn open_after() {
+    Gate.Ticket
+}
+
+fn twice() {
+    (visit(), visit())
+}
+
+fn main() {
+    open_after() given turnstile
+    (visit() given turnstile, visit() given other, twice() given turnstile)
+}

@@ -98,6 +98,14 @@ fn Printer.decl(mut d: Printer, decl: ast.Decl) {
             d.w(")")
         }
         .Type(x) => d.type_decl(x)
+        .Let(x) => {
+            d.named("(let ", x.name.name, x.span)
+            d.w(" ")
+            d.opt_ty(x.ty)
+            d.w(" ")
+            d.expr(x.init)
+            d.w(")")
+        }
         .ErrorSet(x) => {
             d.named(if x.grouped { "(errorgroup " } else { "(errorset " }, x.name.name, x.span)
             for m in x.members {

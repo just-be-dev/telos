@@ -237,7 +237,7 @@ Only the selected branch is evaluated. To join installer values, check that they
 
 #### 6.1.6 Inline installation
 
-**Core.** At module declaration position, `impl Logger { ... }` declares a canonical implementation under §5.6. The initializer in a module-level `let install = impl Logger { ... }` remains an expression. It creates no canonical entry. A local implementation expression has no effect on resolution until invoked.
+**Core.** At module declaration position, `impl Logger { ... }` declares a canonical implementation under §5.6. The initializer in a module-level `let install = impl Logger { ... }` remains an expression. It creates no canonical entry. The value can also be the name of an implementation, or one with its arguments (§11.5). A local implementation expression has no effect on resolution until invoked.
 
 #### 6.1.7 Parameterized implementation expressions
 

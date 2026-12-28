@@ -112,11 +112,12 @@ fn written_bound(r: Option<ast.Requires>, params: Vec<ast.Ident>) -> Option<Vec<
 /// The interface of a checked declaration for `CheckReport.signatures`.
 fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
     let out = Signature {
-        kind: .Function, ty: c.store.format(ty), params: [], result: .None, effect: .None, requires_: [], declared: .None
+        kind: .Function, ty: c.store.format(constant_type(d, ty)), params: [], result: .None, effect: .None, requires_: [], declared: .None
         callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: [], inferred: Inferred.new()
     }
     match d {
         .Fn(f) => {
+            if f.constant { out.kind = .Constant }
             out.declared = written_bound(f.reqs, f.type_params)
             out.written_result = opt_written(f.ret)
         }

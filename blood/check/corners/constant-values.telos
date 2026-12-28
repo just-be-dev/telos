@@ -1,0 +1,30 @@
+type Phase = Locked | Open(Int)
+type Env = { rate: Float, names: List<String> }
+error Bad(code: Int)
+error Gone
+
+let nested = [Some((1, "a")), None]
+let limit = 5
+let less = -7
+let huge = 123456789012345678901234567890
+let lowest = -123456789012345678901234567890
+let half = -0.5
+let name: String = "a \"gate\"\n"
+let nothing = ()
+let yes = true
+let pair = (limit, table)
+let four = (1, 2.0, "3", false)
+let table = [1, 2, less]
+let base = { x: 1, y: Locked, z: { deep: [limit] } }
+let moved = { ..base, x: 2.5, w: () }
+let span = 1..limit
+let open = Open(limit)
+let failed = Err(Bad(3))
+let gone = Err(Gone)
+let fine = Ok(limit)
+let env: Env = { rate: 0.5, names: ["a"] }
+let empty = []
+
+fn main() {
+    ((nested, limit, less, huge, lowest, half, name, nothing, yes), (pair, four, table, base, moved), (span, open, failed, gone, fine, env, empty))
+}

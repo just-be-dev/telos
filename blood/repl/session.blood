@@ -47,6 +47,8 @@ pub fn Session.new(root: str) -> Session { Session { definitions: [], root: root
 pub struct Failure {
     pub text: str
     pub status: u8
+    /// Whether a top-level `let` was refused only for having something to work out (check/constants.blood).
+    computed: bool = false
 }
 
 /// The type of an expression.
@@ -125,10 +127,18 @@ pub fn is_definition(input: str) -> bool {
         // `machine Name` too: the parser then says what to write instead.
         "machine" => syntax.is_word_byte(first) && w[1] != "given"
         "import" | "pub" => syntax.is_word_byte(first)
-        // A named implementation: `let counter = impl ...`.
-        "let" => w.len() == 4 && w[2] == "=" && w[3] == "impl"
+        // `let limit = 5` is kept. With an expression after it, or a pattern, it is the start of an expression. An
+        // implementation is a definition even while it is being written.
+        "let" => w.len() == 4 && w[2] == "=" && w[3] == "impl" || is_lets(input)
         _ => false
     }
+}
+
+/// Whether `input` is nothing but top-level `let`s.
+fn is_lets(input: str) -> bool {
+    let source = core.Source.new(INPUT.clone(), input.clone()) ?? { return false }
+    let .Ok(m) = (try syntax.parse_module(source)) else { return false }
+    m.imports.is_empty() && m.program.decls.all({ d => d is .Let(_) })
 }
 
 /// Whether a line editor should ask for another line: the input breaks off in the middle, or is a list
@@ -311,7 +321,7 @@ fn Session.check(s: Session, c: Composed) -> telos.front.Checked needs { std.sys
         .Ok(l) => {
             let .Checked(k) = telos.front.checked(move l) else { fail Failure { text: "", status: telos.front.INTERNAL } }
             if k.report.status != check.Status.Verified {
-                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d, s.shown) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE } }
+                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d, s.shown) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE }, computed: k.report.diagnostics.any({ d => d.code == check.CONSTANT }) }
             }
             k
         }
@@ -345,7 +355,11 @@ fn typed(k: telos.front.Checked) -> Typed {
 /// Take one input: keep its definitions, or start its expression.
 pub fn Session.submit(mut s: Session, input: str) -> Submitted needs { std.sys.Fs } fails { Failure } {
     if is_blank(input) { return .Empty }
-    if is_definition(input) { return .Defined(s.define(input)?) }
+    if is_definition(input) {
+        let kept = try s.define(input)
+        // `let x = f()` runs, and `x` lives as long as the input.
+        if !(kept is .Err(e) && e.computed && is_lets(input)) { return .Defined(kept?) }
+    }
     let c = s.program(input)
     let k = s.check(c)?
     let program = program_of(c.places, k, s.shown)?

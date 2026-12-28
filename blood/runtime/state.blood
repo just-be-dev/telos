@@ -138,6 +138,10 @@ pub struct Machine {
     pub labels: Vec<u64>
     pub requests: Vec<RequestSite>
     pub consts: Vec<u64>
+    /// The function of each top-level `let` whose value is in `consts`, by its place there (constants.blood).
+    pub constants: Map<u64, u64>
+    /// The functions without a name that are in those values.
+    pub constant_functions: Set<u64>
     pub globals: Vec<u64>
     pub ctors: Vec<Ctor>
     /// By constructor, for fast.blood: `error | fields << 1`, and 127 fields for more.
@@ -203,7 +207,7 @@ pub fn Machine.new() -> Machine {
         mode: M_STOPPED, val: 0, k: 0, depth: 0, ctx: 0, prompt: 0
         t_kind: 0, t_val: 0, t_id: 0, t_to: 0, fuel: 0, grant: 0, most: std.u64.MAX, short: SHORT_NO, again: Again { f: 0, site: 0, capture: false }, halted: false, tidy: false, tokens: 0, loans: 0
         code: [0, 0, 0], bc: [0], bc_node: [0], units: [], unit_fun: [], unit_ends: [], regions: [], bodies: [], labels: [], requests: []
-        consts: [], globals: [], ctors: [], ctor_info: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
+        consts: [], constants: Map.new(), constant_functions: Set.new(), globals: [], ctors: [], ctor_info: [], effects: [], defs: [], syms: [], sym_ix: Map.new(), ctor_ix: Map.new()
         wild: 0, sym_row: 0, sym_source: 0, sym_state: 0, sym_wait: 0, sym_perform: 0
         args: [], work: [], rec: []
         to: [], to_hp: 0, pinned: 1, strs: [], str_free: [], str_mark: [], str_pinned: 0, str_bytes: 0, str_at: 4194304

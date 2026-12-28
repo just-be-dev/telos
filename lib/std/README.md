@@ -388,7 +388,7 @@ effect Gate =
 
 type Turnstile = Locked | Open
 
-fn turnstile<A>(state: Turnstile, request: Effect<Gate, A>) -> (Turnstile, A) {
+let turnstile = Machine<Gate>(Locked) fn(state, request) {
     match (state, request) {
         (_, Gate.Ticket) => (Open, ())
         (Open, Gate.Pass) => (Locked, true)
@@ -400,12 +400,12 @@ fn main() {
     {
         Gate.Ticket
         (Gate.Pass, Gate.Pass) // (true, false)
-    } given Machine<Gate>(Locked, turnstile)
+    } given turnstile
 }
 ```
 
-`request` is the request itself, so `match` checks that every operation is answered in every state. `A` is what the request is
-answered with, which is why each arm can answer with something else.
+The top-level `let` names the machine. Every `given turnstile` starts in `Locked`. `Machine<Gate>(Locked)` says what `state` and `request` are, so the closure needs no types. `request` is the request itself, so
+`match` checks that every operation is answered in every state, and each arm gives the answer of its own operation.
 
 | Name | Type | Notes |
 | --- | --- | --- |
@@ -424,7 +424,7 @@ answered with, which is why each arm can answer with something else.
 - **Nothing is written until the step returns.** A step that ends in a defect or is cancelled leaves the state as it was. What it
   asked other effects for has still happened, so do what can fail first.
 - **Several operations in one state.** Match the state first and the request inside it.
-- **Settings and setup.** Write a function that gives a `Machine`. What it does before that runs once for each installation:
+- **Settings and setup.** Write a function that gives a `Machine`, since a top-level `let` has nothing to work out. What it does before that runs once for each installation:
 
   ```telos nofmt (with the names of examples/checkers)
   fn checkers(first: Player, opening: Board) {
@@ -432,9 +432,11 @@ answered with, which is why each arm can answer with something else.
   }
   ```
 
+- **A long step** can be a function of its own, like `turn` above. That one needs its types:
+  `fn turn<A>(state: Position, request: Effect<Game, A>) -> (Position, A)`. `A` is what the request is answered with. If you
+  forget the `<A>`, the checker says so.
 - **Keep the state to yourself** by leaving `pub` off its type. `pub fn checkers` can still give the machine to other modules.
-- **Forgot `<A>`?** The checker says so. Without it `step` would answer every request with one type.
-- **Tasks.** A machine has state, so tasks share one with `actor(Machine<Gate>(Locked, turnstile), fn { .. })`.
+- **Tasks.** A machine has state, so tasks share one with `actor(turnstile, fn { .. })`.
 - **A request in a step** goes to what is outside the machine, as in any implementation. Asking the same machine through a
   reference is a defect.
 

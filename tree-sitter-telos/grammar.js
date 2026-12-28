@@ -85,6 +85,9 @@ module.exports = grammar({
     // header call starts the body, not a trailing closure (spec 3.1.1). Both
     // readings are explored; the trailing one has lower dynamic precedence.
     [$.call_expression],
+    [$._effect_choice_call],
+    [$._operand_call],
+    [$._operand_effect_choice_call],
     [$._indexable_expression, $.call_expression],
   ],
 
@@ -103,8 +106,9 @@ module.exports = grammar({
       $.impl_declaration,
       $.function_declaration,
       $.type_declaration,
-      // `let counter = impl(start: Int) for Counter { ... }` (spec 6.1.6): the
-      // parser accepts only an implementation expression as the value.
+      // `let counter = impl(start: Int) for Counter { ... }` (spec 6.1.6),
+      // `let limit = 5` (11.5): the parser takes no pattern and no `mut` here, and
+      // the checker only a constant, a function or an implementation.
       $.let_declaration,
     ),
 
@@ -829,12 +833,12 @@ module.exports = grammar({
       )),
       prec.dynamic(-1, seq(
         field('function', choice($.identifier, $.type_identifier, $.member_expression)),
-        field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
+        $._closure_argument,
       )),
       prec.dynamic(-1, prec(PREC.call, seq(
         field('function', $._tight_expression),
         field('arguments', $.arguments),
-        field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
+        $._closure_argument,
       ))),
       $._effect_choice_call,
     ),
@@ -847,10 +851,19 @@ module.exports = grammar({
       $._chosen_effect,
     ),
     _chosen_effect: ($) => seq('<', field('effect', $._effect_type), '>'),
-    _effect_choice_call: ($) => prec.dynamic(1, prec(PREC.call, seq(
-      field('function', $.effect_choice),
-      field('arguments', $.arguments),
-    ))),
+    // `Machine<Gate>(Locked) fn(state, request) { ... }` has a trailing closure too.
+    _effect_choice_call: ($) => choice(
+      prec.dynamic(1, prec(PREC.call, seq(
+        field('function', $.effect_choice),
+        field('arguments', $.arguments),
+      ))),
+      prec(PREC.call, seq(
+        field('function', $.effect_choice),
+        field('arguments', $.arguments),
+        $._closure_argument,
+      )),
+    ),
+    _closure_argument: ($) => field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
 
     _trailing_lambda: ($) => seq(alias($._fn_same_line, 'fn'), $._lambda_body),
 
@@ -978,18 +991,32 @@ module.exports = grammar({
       field('member', choice($.identifier, $.type_identifier, $.field_label)),
     )),
 
-    _operand_call: ($) => prec(PREC.call, seq(
-      field('function', $._implementation_operand),
-      field('arguments', $.arguments),
-    )),
+    _operand_call: ($) => choice(
+      prec(PREC.call, seq(
+        field('function', $._implementation_operand),
+        field('arguments', $.arguments),
+      )),
+      prec.dynamic(-1, prec(PREC.call, seq(
+        field('function', $._implementation_operand),
+        field('arguments', $.arguments),
+        $._closure_argument,
+      ))),
+    ),
 
     _operand_effect_choice: ($) => seq(
       field('implementation', choice(installerName($), alias($._operand_member, $.member_expression))),
       $._chosen_effect,
     ),
-    _operand_effect_choice_call: ($) => prec.dynamic(1, prec(PREC.call, seq(
-      field('function', alias($._operand_effect_choice, $.effect_choice)),
-      field('arguments', $.arguments),
-    ))),
+    _operand_effect_choice_call: ($) => choice(
+      prec.dynamic(1, prec(PREC.call, seq(
+        field('function', alias($._operand_effect_choice, $.effect_choice)),
+        field('arguments', $.arguments),
+      ))),
+      prec(PREC.call, seq(
+        field('function', alias($._operand_effect_choice, $.effect_choice)),
+        field('arguments', $.arguments),
+        $._closure_argument,
+      )),
+    ),
   },
 });

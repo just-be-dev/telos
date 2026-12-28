@@ -52,7 +52,7 @@ fn fields(mut out: str, indent: str, what: str, items: Vec<check.Field>) {
 }
 
 fn signature(mut out: str, name: str, s: check.Signature) {
-    let kind = match s.kind { .Function => "Function", .Implementation => "Implementation" }
+    let kind = match s.kind { .Function => "Function", .Implementation => "Implementation", .Constant => "Constant" }
     out.push("$name: $kind ${s.ty}\n")
     out.push("  params ${list(s.params)} result ${opt(s.result)} effect ${opt(s.effect)}\n")
     let declared = if s.declared is .Some(d) { list(d) } else { "-" }

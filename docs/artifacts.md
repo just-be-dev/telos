@@ -128,7 +128,7 @@ the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f296
 
 ```text
 0..8    magic  89 54 45 4C 4F 53 0D 0A  ("\x89TELOS\r\n")
-8..12   format version, u32 LE           (currently 7)
+8..12   format version, u32 LE           (currently 8)
 12..16  payload length, u32 LE
 16..24  FNV-1a 64 of the payload, u64 LE
 24..    payload: the elaborated tree, the checker's completion insertions,
@@ -150,9 +150,9 @@ The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blo
 - The version changes whenever the bytes of some checked program would change
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
-- The version is pinned by `blood/golden/pinned/v7.telosc`. The committed
+- The version is pinned by `blood/golden/pinned/v8.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v7.telos` beside it (`blood/golden/pinned_tests.blood`). When the
+  compiler writes for `v8.telos` beside it (`blood/golden/pinned_tests.blood`). When the
   checker's elaboration of that program changes but the format does not, write it again with
   `telos compile`. When the format changes, bump `FORMAT_VERSION` and pin the new version.
 

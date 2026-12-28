@@ -1,8 +1,8 @@
-// The program behind v6.telosc, the pinned artifact of format version 6
+// The program behind v8.telosc, the pinned artifact of format version 8
 // (pinned_tests.blood). It touches each part of the format: errors, unions,
 // records, effects, an implementation with state, patterns, ranges, lists, an
 // inferred completion, a capturing block, fixed-width integers, list spreads and
-// patterns, and a generic function type.
+// patterns, a generic function type, and constants.
 
 error NotFound(key: String)
 
@@ -48,6 +48,14 @@ fn total(xs: List<Int>) -> Int {
     mut sum = 0
     for x in xs { sum = sum + x }
     sum
+}
+
+let limit = 10
+let edges = [(1, "low"), (limit, "high")]
+let step = fn(n: Int) { n + limit }
+
+fn stepped(n: Int) -> (Int, List<(Int, String)>) {
+    (step(n), edges)
 }
 
 fn person() -> { name: String, age: Int } {

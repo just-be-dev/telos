@@ -234,7 +234,7 @@ for (const [index, { name, text, fixture, parity }] of sources.entries()) {
   const [ri, ti] = [telosImpls(decls), tsImpls(tree.rootNode)];
   if (!sameList(ri, ti)) fail(`${name}: impl bodies differ\n  telos: ${ri.join(" | ")}\n  tree-sitter: ${ti.join(" | ")}`);
   const telosDecls = decls.map((d) => d[1]);
-  const tsDecls = tree.rootNode.namedChildren.filter((n) => n.type !== "comment" && n.type !== "import_declaration").map((n) => n.childForFieldName("name")?.text);
+  const tsDecls = tree.rootNode.namedChildren.filter((n) => !["comment", "import_declaration", "visibility"].includes(n.type)).map((n) => n.childForFieldName("name")?.text);
   if (!sameList(telosDecls, tsDecls)) fail(`${name}: declarations differ: telos ${telosDecls} / tree-sitter ${tsDecls}`);
 }
 

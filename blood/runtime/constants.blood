@@ -1,0 +1,169 @@
+/// The values of top-level `let`s (spec §11.5; check/constants.blood), worked out while the program is loaded.
+///
+/// A constant is a function without parameters whose body only builds a value: nothing in it can fail, ask for anything or go on
+/// for long. So the value is built once, in the part of the heap that belongs to the program, and a use of the name is a constant
+/// of the code like a literal. A run never changes it: only what a `mut` binding made is edited in place (data.blood).
+///
+/// What isn't among the values below, such as an installation of `Nop()`, stays a function that each use calls. So does a
+/// constant to which the checker gave more to do.
+namespace rt
+
+/// The constants of `p` that are built here, each with a place in `m.consts`.
+fn load_constants(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
+    let bodies: Map<str, ast.Expr> = Map.new()
+    for d in p.decls { if d is .Fn(f) && f.constant && initial(f) is .Some(e) { bodies.insert(f.name.name.clone(), e.clone()) } }
+    // One that needs a constant which stays a function stays one too.
+    let more = true
+    while more {
+        more = false
+        for name in bodies.keys() { if bodies.lookup(name) is .Some(e) && !is_built(e, bodies) {
+            let _ = bodies.remove(name)
+            more = true
+        } }
+    }
+    for d in p.decls { if d is .Fn(f) && bodies.contains(f.name.name) { lw.constants.insert(f.name.name.clone(), constant(mut m, HOLE)) } }
+}
+
+/// The value that the constant `f` gives, written with or without a type.
+fn initial(f: ast.FnDecl) -> Option<ast.Expr> {
+    let n = f.body.stmts.len()
+    if n == 0 || n > 2 || !f.params.is_empty() { return .None }
+    let .Expr(e) = f.body.stmts[n - 1].kind else { return .None }
+    if n == 1 { return .Some(e.clone()) }
+    if f.body.stmts[0].kind is .Let { name, init, .. } && e.kind is .Var(v) && v == name.name { .Some(init.clone()) } else { .None }
+}
+
+fn all_built(es: Vec<ast.Expr>, constants: Map<str, ast.Expr>) -> bool { es.all({ e => is_built(e, constants) }) }
+
+/// Whether `build` can make the value of `e`.
+fn is_built(e: ast.Expr, constants: Map<str, ast.Expr>) -> bool {
+    match e.kind {
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Var(_) => true
+        .Negate(x) => is_built(x.view(), constants)
+        .Tuple(items) | .List(items) => all_built(items, constants)
+        .Record(entries) => {
+            for x in entries { match x { .Field { value, .. } | .Spread(value) => if !is_built(value, constants) { return false } } }
+            true
+        }
+        .Binary { op, left, right, .. } => op == ast.BinaryOp.Range && is_built(left.view(), constants) && is_built(right.view(), constants)
+        .Member { object, .. } => object.view().kind is .Var(_) | .TypePath(_, _)
+        .Call { callee, args, .. } => {
+            if args.is_empty() { return if callee.view().kind is .Var(n) { constants.contains(n) } else { false } }
+            for a in args { match a { .Expr(x) => if !is_built(x, constants) { return false }, .Hole(_) => return false } }
+            is_built(callee.view(), constants)
+        }
+        _ => false
+    }
+}
+
+/// Build every constant, each after those that it needs. `functions` has the function of each, by its place in `m.consts`.
+fn build_constants(mut m: Machine, p: ast.Program, lw: Lowerer) fails { core.Diagnostic } {
+    for d in p.decls {
+        if d is .Fn(f) && lw.constants.lookup(f.name.name) is .Some(at_) {
+            m.constants.insert(at_, m.globals[sym(mut m, f.name.name)])
+        }
+    }
+    for d in p.decls {
+        if d is .Fn(f) && lw.constants.lookup(f.name.name) is .Some(at_) {
+            let v = constant_value(mut m, at_)
+            if v == HOLE { fail load_error("unsupported", "The value of ${f.name.name} can't be built", f.span) }
+        }
+    }
+}
+
+/// The value of the constant at `at_`, or `HOLE`.
+fn constant_value(mut m: Machine, at_: u64) -> u64 {
+    if m.consts[at_] != HOLE { return m.consts[at_] }
+    let .Some(f) = m.constants.lookup(at_) else { return HOLE }
+    let body = m.code[fun_of(m, f >> 8) + FN_BODY].to_u64()
+    let v = build(mut m, body)
+    m.consts[at_] = v
+    v
+}
+
+/// The value of `node`, or `HOLE`.
+fn build(mut m: Machine, node: u64) -> u64 {
+    match m.code[node] {
+        N_CONST => constant_value(mut m, arg(m, node, 0))
+        N_VAR => global_value(m, arg(m, node, 0))
+        N_MEMBER => known_value(m, node, { _ => .None })
+        N_LAMBDA => {
+            let u = arg(m, node, 0)
+            let _ = m.constant_functions.insert(u)
+            imm(IMM_FN, u)
+        }
+        N_FIT => build(mut m, arg(m, node, 1))
+        N_BLOCK => {
+            // The value is that of the last statement, or of the `let` that it names.
+            let n = arg(m, node, 0)
+            if n == 0 { return HOLE }
+            let s = arg(m, node, n)
+            if n == 2 { s = arg(m, node, 1) }
+            build(mut m, arg(m, s, 0))
+        }
+        N_COMPLETE => {
+            let v = build(mut m, arg(m, node, 0))
+            if v == HOLE { return HOLE }
+            wrap_value(mut m, arg(m, node, 1), v)
+        }
+        N_NEGATE => {
+            let v = build(mut m, arg(m, node, 0))
+            if is_int(v) { int_neg(mut m, v) } else if is_obj(m, v, O_FLOAT) { float_new(mut m, -float_of(m, v)) } else { HOLE }
+        }
+        N_BINARY => {
+            let a = build(mut m, arg(m, node, 1))
+            let b = build(mut m, arg(m, node, 2))
+            if arg(m, node, 0) == OP_RANGE && is_int(a) && is_int(b) { alloc2(mut m, O_RANGE, 0, a, b) } else { HOLE }
+        }
+        N_TUPLE | N_LIST => {
+            let .Some(vs) = build_all(mut m, [arg(m, node, 1 + i) for i in 0..arg(m, node, 0)]) else { return HOLE }
+            if m.code[node] == N_LIST {
+                let l = list_new(mut m, vs.len())
+                for i in 0..vs.len() { put(mut m, l, i + 1, vs[i]) }
+                return l
+            }
+            if vs.is_empty() { UNIT } else { made_of(mut m, O_TUPLE, 0, vs) }
+        }
+        N_RECORD => {
+            let n = arg(m, node, 0)
+            let .Some(vs) = build_all(mut m, [arg(m, node, 2 + 2 * i) for i in 0..n]) else { return HOLE }
+            let base = m.rec.len()
+            for i in 0..n {
+                let s = arg(m, node, 1 + 2 * i)
+                if s != NO_SYM { m.rec.push((s, vs[i])) } else if is_obj(m, vs[i], O_RECORD) {
+                    for j in 0..record_len(m, vs[i]) { m.rec.push((record_name(m, vs[i], j), record_value(m, vs[i], j))) }
+                } else {
+                    m.rec.truncate(base)
+                    return HOLE
+                }
+            }
+            record_new(mut m, base)
+        }
+        N_CALL => {
+            let f = build(mut m, arg(m, node, 0))
+            let .Some(vs) = build_all(mut m, [arg(m, node, 3 + i) for i in 0..arg(m, node, 1)]) else { return HOLE }
+            if is_imm(f, IMM_CTOR) && m.ctors[f >> 8].arity.to_u64() == vs.len() { return made_of(mut m, O_VARIANT, f >> 8, vs) }
+            if is_imm(f, IMM_HANDLER) && m.defs[f >> 8].params.len() == vs.len() { return made_of(mut m, O_CONFIG, f >> 8, vs) }
+            HOLE
+        }
+        _ => HOLE
+    }
+}
+
+fn build_all(mut m: Machine, nodes: Vec<u64>) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    for n in nodes {
+        // A hole of a call has no node.
+        let v = if n == 0 { HOLE } else { build(mut m, n) }
+        if v == HOLE { return .None }
+        out.push(v)
+    }
+    .Some(move out)
+}
+
+/// An object of `kind` that holds `vs`.
+fn made_of(mut m: Machine, kind: u64, aux: u64, vs: Vec<u64>) -> u64 {
+    let p = alloc(mut m, kind, vs.len(), aux)
+    for i in 0..vs.len() { put(mut m, p, i, vs[i]) }
+    p
+}

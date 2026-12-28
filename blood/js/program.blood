@@ -32,6 +32,8 @@ struct Compiler {
     /// What the `given`s directly inside one another install.
     layers: Map<str, u64>
     floats: Map<u64, u64>
+    /// The values of top-level `let`s that are objects.
+    made: Map<u64, u64>
     sites: Map<u64, u64>
     spans: Vec<core.Span>
     floats_in: Floats
@@ -68,7 +70,7 @@ fn own_code(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { core
 fn own_parts(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> Own fails { core.Diagnostic } {
     let c = Compiler {
         metered: o.metered, delegates: symbol(m, syntax.FINISH) != rt.NO_SYM, names: rt.Names.with_bodies(), units: [], heads: [], out: [], called: Set.new(), todo: [], values: Set.new(), ctors: Set.new(), effects: Set.new()
-        defs: Set.new(), shapes: Map.new(), layers: Map.new(), floats: Map.new(), sites: Map.new(), spans: [], floats_in: floats_of(p.program), slow: false, left: Set.new()
+        defs: Set.new(), shapes: Map.new(), layers: Map.new(), floats: Map.new(), made: Map.new(), sites: Map.new(), spans: [], floats_in: floats_of(p.program), slow: false, left: Set.new()
     }
     for g in m.globals { if rt.is_imm(g, rt.IMM_FN) { rt.walk_function(m, mut c.names, g >> 8, true) } }
     rt.settle_params(mut c.names)
@@ -171,12 +173,16 @@ fn word(m: rt.Machine, mut c: Compiler, w: u64) -> Ex {
             rt.IMM_HANDLER => def_ref(m, mut c, p)
             rt.IMM_CTOR => ctor_ref(m, mut c, p)
             rt.IMM_VAR0 => "${ctor_ref(m, mut c, p)}.none"
-            rt.IMM_FN => function_value(m, mut c, p)
+            rt.IMM_FN => {
+                // Another function without a name is written where it is made.
+                if m.constant_functions.contains(p) { let _ = function_ref(m, mut c, p) }
+                function_value(m, mut c, p)
+            }
             rt.IMM_OP => "$$${if p & 1 == 1 { "build" } else { "op" }}(${effect_ref(m, mut c, (p >> 17) & 0xFF_FFFF)}, ${(p >> 1) & 0xFFFF})"
             _ => "$$U"
         })
     }
-    // A Float.
+    if is_made(m, w) { return name_ex(built(m, mut c, w)) }
     let n = if c.floats.lookup(w) is .Some(i) { i } else {
         let i = c.floats.len()
         c.floats.insert(w, i)
@@ -184,6 +190,60 @@ fn word(m: rt.Machine, mut c: Compiler, w: u64) -> Ex {
         i
     }
     name_ex("F$$$n")
+}
+
+/// The object `w`, the value of a top-level `let` or a part of one (runtime/constants.blood). It is made once.
+fn built(m: rt.Machine, mut c: Compiler, w: u64) -> str {
+    // What it is made of comes first, however deep that goes.
+    let todo: Vec<u64> = [w]
+    while !todo.is_empty() {
+        let next = todo[todo.len() - 1]
+        let before = todo.len()
+        if !c.made.contains(next) { for i in 0..rt.size_of_obj(m, next) {
+            let part = rt.at(m, next, i)
+            // The names in a record and the edit token of a list are no pointers.
+            if is_made(m, part) && !c.made.contains(part) { todo.push(part) }
+        } }
+        if todo.len() > before { continue }
+        todo.truncate(before - 1)
+        if !c.made.contains(next) { make(m, mut c, next) }
+    }
+    "K$$${c.made.lookup(w) ?? 0}"
+}
+
+/// Whether `w` is an object that `make` writes: numbers and text are written where they stand.
+fn is_made(m: rt.Machine, w: u64) -> bool { rt.is_ptr(w) && !rt.is_obj(m, w, rt.O_FLOAT) }
+
+/// Write the object `w`, whose parts are written.
+fn make(m: rt.Machine, mut c: Compiler, w: u64) {
+    let n = rt.size_of_obj(m, w)
+    let aux = rt.aux_of(m, w)
+    let kind = rt.kind_of(m, w)
+    let parts: Vec<str> = []
+    if kind == rt.O_RECORD { for i in 0..rt.record_len(m, w) {
+        let x = word(m, mut c, rt.record_value(m, w, i))
+        parts.push(x.text.clone())
+    } } else {
+        // A list has its edit token in front.
+        let first: u64 = if kind == rt.O_LIST { 1 } else { 0 }
+        for i in first..n {
+            let x = word(m, mut c, rt.at(m, w, i))
+            parts.push(x.text.clone())
+        }
+    }
+    let all = std.text.join(parts, ", ")
+    let text: str = match kind {
+        rt.O_LIST => "new $$List([$all], 0)"
+        rt.O_TUPLE => if n == 2 { "new $$T2($all)" } else if n == 3 { "new $$T3($all)" } else { "new $$TN([$all])" }
+        rt.O_RANGE => "new $$Range($all)"
+        rt.O_RECORD => "new ${shape(mut c, [m.syms[rt.record_name(m, w, i)].clone() for i in 0..rt.record_len(m, w)])}(${if parts.is_empty() { "" } else { "$all, " }}0)"
+        rt.O_VARIANT => construct(m, mut c, aux, [name_ex(p.clone()) for p in parts])
+        rt.O_CONFIG => "new Config(${def_ref(m, mut c, aux)}, [$all])"
+        _ => "$$U"
+    }
+    let i = c.made.len()
+    c.made.insert(w, i)
+    c.heads.push("const K$$$i = $text;\n")
 }
 
 fn builtin_ref(b: u64) -> str {

@@ -222,6 +222,13 @@ fn Renamer.decl(mut r: Renamer, mut d: ast.Decl) {
             r.pop_types()
             .Type(move x)
         }
+        .Let(moved) => {
+            let x = move moved
+            r.rename_decl(mut x.name)
+            r.opt_ty(mut x.ty)
+            r.expr(mut x.init)
+            .Let(move x)
+        }
     }
 }
 

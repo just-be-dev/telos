@@ -1,0 +1,18 @@
+// Constants live through collections.
+let table = [Some([1.5, 2.5]), None]
+let words = { a: "one", b: ["two", "three"] }
+
+fn churn(n: Int) {
+    mut last = [n]
+    for i in 0..n { last = [i, ..[i + 1, i + 2]] }
+    last
+}
+
+fn main() {
+    mut out = []
+    for i in 0..5 {
+        let _ = churn(20000)
+        out = [(table, words, i)]
+    }
+    out
+}

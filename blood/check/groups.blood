@@ -6,6 +6,9 @@ namespace check
 struct Mentions {
     out: Vec<str>
     bound: Vec<str>
+    /// Where these names stand that no local binding hides.
+    wanted: Set<str> = Set.new()
+    places: Set<core.Span> = Set.new()
 }
 
 fn Mentions.bind(mut m: Mentions, name: str) { if name != "_" { m.bound.push(name.clone()) } }
@@ -79,7 +82,11 @@ fn Mentions.if_(mut m: Mentions, i: ast.If) {
 fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
     let depth = m.bound.len()
     match e.kind {
-        .Var(name) => { if !m.bound.contains(name) { let _ = names_add(mut m.out, name) } }
+        .Var(name) => { if !m.bound.contains(name) {
+            let _ = names_add(mut m.out, name)
+            if m.wanted.contains(name) { let _ = m.places.insert(e.span) }
+        } }
+        .Impl(d) => m.impl_(d.view())
         .Block(b) | .Capture(b) => m.stmts(b.stmts)
         .Lambda(l) => {
             m.params(l.view().params)
@@ -118,33 +125,42 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
     m.bound.truncate(depth)
 }
 
-/// Global names a declaration's bodies mention.
-fn mentions(d: ast.Decl) -> Vec<str> {
-    let m = Mentions { out: [], bound: [] }
+fn Mentions.impl_(mut m: Mentions, i: ast.ImplDecl) {
+    // Parameters and setup bindings are in scope in every clause.
+    m.params(i.params)
+    m.stmts_open(i.init)
+    let depth = m.bound.len()
+    for k in i.clauses {
+        m.patterns(k.patterns)
+        if k.resume is .Some(r) { m.bind(r.name) }
+        m.expr(k.body)
+        m.bound.truncate(depth)
+    }
+    if i.completion is .Some(k) {
+        m.pattern(k.pattern)
+        m.expr(k.body)
+        m.bound.truncate(depth)
+    }
+}
+
+fn Mentions.decl(mut m: Mentions, d: ast.Decl) {
+    let depth = m.bound.len()
     match d {
         .Fn(f) => {
             m.params(f.params)
             m.stmts(f.body.stmts)
         }
-        .Impl(i) => {
-            // Parameters and setup bindings are in scope in every clause.
-            m.params(i.params)
-            m.stmts_open(i.init)
-            let depth = m.bound.len()
-            for k in i.clauses {
-                m.patterns(k.patterns)
-                if k.resume is .Some(r) { m.bind(r.name) }
-                m.expr(k.body)
-                m.bound.truncate(depth)
-            }
-            if i.completion is .Some(k) {
-                m.pattern(k.pattern)
-                m.expr(k.body)
-                m.bound.truncate(depth)
-            }
-        }
+        .Impl(i) => m.impl_(i)
+        .Let(x) => m.expr(x.init)
         _ => {}
     }
+    m.bound.truncate(depth)
+}
+
+/// Global names a declaration's bodies mention.
+fn mentions(d: ast.Decl) -> Vec<str> {
+    let m = Mentions { out: [], bound: [] }
+    m.decl(d)
     m.out.clone()
 }
 
@@ -479,13 +495,30 @@ fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
 
 fn span_of(d: core.Diagnostic) -> core.Span { d.owner() ?? core.Span.new(0, 0) }
 
+/// `items` without the errors about constants that have something to work out, where that has an error of its own.
+fn without_doubles(p: ast.Program, items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
+    if !items.any({ d => d.code == CONSTANT }) { return items.clone() }
+    let wrong: Vec<core.Span> = []
+    for d in p.decls {
+        if d is .Fn(f) && f.constant && items.any({ i => i.code != CONSTANT && inside(span_of(i), f.body.span) }) { wrong.push(f.body.span) }
+    }
+    [d.clone() for d in items if d.code != CONSTANT || !wrong.any({ s => inside(span_of(d), s) })]
+}
+
+fn inside(a: core.Span, b: core.Span) -> bool { b.start <= a.start && a.end <= b.end }
+
+/// The type of what the declaration `d`, of type `ty`, stands for: a constant is checked as a function that gives it.
+fn constant_type(d: ast.Decl, ty: Ty) -> Ty {
+    if d is .Fn(f) && f.constant && ty is .Fn(_, ret, _) { ret.view().to_owned() } else { ty.clone() }
+}
+
 /// One run of the checker over a desugared program.
 fn run_checker(lifted: Lifted) -> CheckerRun {
     let c = Checker.new()
     c.members = lifted.members.clone()
     for n in lifted.library { let _ = c.library.insert(n.clone()) }
     for t in lifted.templates { let _ = c.result_effects.insert(t.effect.name.clone()) }
-    for e in lifted.errors { c.error(e.code, e.message.clone(), e.at) }
+    for e in lifted.errors { c.report(e.code, .Error, e.message.clone(), e.at, helped(e)) }
     c.store.includes = lifted.includes.clone()
     let p = lifted.program
     for s in p.shared { c.shared.insert(s.at, s.clone()) }
@@ -510,7 +543,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         let .Some(g) = c.decls.lookup(n) else { continue }
         let .Some(scheme) = c.globals.lookup(n) else { continue }
         if c.store.has_unknown(scheme.ty) && !has_error { c.incomplete("The type of $n is only partly known", p.decls[g.index].span()) }
-        types.push(DeclType { name: n.clone(), ty: c.fmt(scheme.ty) })
+        types.push(DeclType { name: n.clone(), ty: c.fmt(constant_type(p.decls[g.index], scheme.ty)) })
     }
     // Hosts list the signatures in this order.
     types.sort_by { a, b => a.name.cmp(b.name) }
@@ -540,7 +573,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         found.push(move o)
     }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
-    let diagnostics = sort_diagnostics(spoken_findings(found))
+    let diagnostics = sort_diagnostics(spoken_findings(without_doubles(p, found)))
     let elaboration = c.elaboration()
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }

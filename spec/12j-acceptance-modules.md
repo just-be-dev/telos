@@ -30,6 +30,13 @@ fn check() {
 | `import std`, then `std.list.map` and `std.json.Json` | The same functions and types as through `import std/list` and `import std/json`. No other standard module is loaded. |
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
+| Write `let gate = Machine<Gate>(Locked) fn(state, request) { ... }` at module scope, and install `gate` twice | Accept it. Each `given` starts in `Locked`. |
+| Write `let a = [b, 2]` above `let b = 1` at module scope | Accept it: `a` is `[1, 2]`. |
+| Write `let a = b` and `let b = a`, or `let a = [a]`, at module scope | Reject the cycle, naming the way round it. |
+| Write `let a = f()`, `1 + 2`, `"{b}"`, `[..b]`, `b.x`, `{ 1 }` or `Clock.Now` at module scope | Reject it at the first part to work out, and say to write a function. |
+| Write `mut a = 1` or `let (a, b) = (1, 2)` at module scope | Reject it. |
+| Use `let none = None` as an `Option<Int>` and as an `Option<String>` | Accept both. |
+| Import a `pub let`, and one that isn't `pub` | Accept the first. Reject the second as private. |
 | Reverse imports of overlapping canonical implementations | Reject both orders under §5.6. |
 | Import a module with a canonical implementation whose effect and type both belong to other modules | Reject the declaration (§5.6.3), also behind another import. A named one is accepted. |
 | Declare a canonical `Clock` in the main file beside the one in `clock` | The main file's answers in every module, also inside a function that declares `requires {}`. Compiled programs and recorded runs keep it. |

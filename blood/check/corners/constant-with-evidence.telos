@@ -1,0 +1,31 @@
+// Constants for which the checker picks implementations, wherever a constant can stand.
+import std/display {display}
+
+effect Show<T> =
+    | Show(value: T) -> String
+
+impl Show<Int> {
+    Show(n) => "i{n}"
+}
+
+impl Show<String> {
+    Show(s) => "s{s}"
+}
+
+fn sh<T>(value: T) -> String requires s: Show<T> {
+    s.Show(value)
+}
+
+let shown = sh
+let closed = fn(x) { sh(x) }
+let written = display
+let held = { f: shown }
+
+fn ap(f, x) {
+    f(x)
+}
+
+fn main() {
+    let f = shown
+    (List.map([1], shown), List.map(["a"], shown), ap(shown, 2), [3] |> List.map(closed), ap(written, [4]), ap(f, 5), shown(6), ap((held.f), 7))
+}

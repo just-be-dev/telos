@@ -1,0 +1,27 @@
+import std/machine {Machine}
+
+pub effect Gate =
+    | Ticket -> Unit
+    | Pass -> Bool
+
+pub type Phase = Locked | Open(Int)
+
+pub impl Always(answer: Bool) for Gate {
+    Ticket => ()
+    Pass => answer
+}
+
+// Not exported, but `limit` is the same value.
+let hidden = 5
+pub let limit = hidden
+pub let start: Phase = Open(limit)
+pub let gate = Machine<Gate>(false) fn(state, request) {
+    match request {
+        Gate.Ticket => (true, ())
+        Gate.Pass => (false, state)
+    }
+}
+
+pub fn bump(n: Int) -> Int {
+    n + hidden
+}

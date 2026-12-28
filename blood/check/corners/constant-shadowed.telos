@@ -1,0 +1,31 @@
+let x = 1
+let y = x
+
+fn param(x: Int) {
+    x + y
+}
+
+fn bound() {
+    let y = 10
+    let x = y + x
+    x
+}
+
+fn matched(p) {
+    match p {
+        (x, _) => x + y
+    }
+}
+
+fn looped() {
+    mut out = [x]
+    for x in 7..9 { out = [..out, x] }
+    [..out, x]
+}
+
+fn main() {
+    let f = fn(x) { x + y }
+    let { x: z, ..rest } = { x: 5, y: 6 }
+    let field = { x, y: 3 }
+    (param(5), bound(), matched((8, 0)), looped(), f(2), z, rest, field, field.x, "{x}")
+}
