@@ -156,9 +156,8 @@ function splitImports(input: string): {
 /** Split definition source into one chunk per declaration or import, cut at line starts. */
 function splitDeclarations(
   telos: TelosWasm,
-  input: string,
+  { imports, rest }: ReturnType<typeof splitImports>,
 ): Array<Definition & { readonly line: number }> {
-  const { imports, rest } = splitImports(input);
   if (rest.trim() === "") return imports;
   const decls = telos.outline(rest);
   const lines = rest.split("\n");
@@ -398,15 +397,17 @@ export class ReplEngine {
   }
 
   #define(input: string): Outcome {
+    const split = splitImports(input);
     let chunks: ReturnType<typeof splitDeclarations>;
     try {
-      chunks = splitDeclarations(this.#telos, input);
+      chunks = splitDeclarations(this.#telos, split);
     } catch (e) {
-      // Parsed on its own, so positions are already relative to the input.
+      // Parsed on its own, so lines are already those of the input. Offsets are not: they are in the
+      // text without the imports.
       const segments = [
         { start: 1, lines: lineCount(input), owner: null, inputLine: 1, colShift: 0 },
       ];
-      throw new Located(e, { source: input, input, segments });
+      throw new Located(e, { source: split.rest, input, segments });
     }
     if (chunks.some((c) => TAKEN.test(c.name))) {
       const message = `The REPL runs expressions as a function named ${ENTRY}; choose another name`;

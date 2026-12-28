@@ -54,6 +54,24 @@ Error: unknown-name
 `);
   });
 
+  it("find a place below an import", async () => {
+    // An import is taken out before the rest is parsed. Its lines and its characters still count.
+    const first = "// Sorts é.\nimport std/list {\n    sort,\n}\n\nfn top() { sort([2, 1]) }";
+    expect(await drawn(`${first}\n\ntop()`)).toContain(`
+   ╭─[<input>:8:1]
+ 8 │ top()
+   · ───
+   ╰────
+`);
+    expect(await drawn(`${first}\nimport std/option\nfn rest() { 1 + }`)).toContain(`
+   ╭─[<input>:8:17]
+ 7 │ import std/option
+ 8 │ fn rest() { 1 + }
+   ·                 ─
+   ╰────
+`);
+  });
+
   it("show definitions by their names, with the lines of each", async () => {
     const defined = [
       "effect Clock =\n    | Now -> Int",
