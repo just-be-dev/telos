@@ -61,8 +61,9 @@ fn expand_constants(mut out: Lifted) {
     for d in out.program.decls { m.decl(d) }
     let places = std.mem.replace(mut m.places, Set.new())
     syntax.visit_expressions(mut out.program) { e =>
+        // The evidence that a call needs is noted by its span, and by that of what is called, so each has its own.
         let used = if e.kind is .Var(n) { m.wanted.contains(n) && places.contains(e.span) } else { false }
-        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), e.span)), args: [], open: e.span } }
+        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), core.Span.new(e.span.start, e.span.start))), args: [], open: e.span } }
     }
     for i in 0..out.program.decls.len() {
         if out.program.decls[i] is .Let(l) {
@@ -80,12 +81,15 @@ fn endless(at: core.Span) -> ast.Expr { syntax.node(.Loop(Box.new(ast.Loop { kin
 fn constant_function(l: ast.LetDecl) -> ast.FnDecl {
     let at = l.init.span
     let stmts: Vec<ast.Stmt> = []
+    let ret: Option<ast.Type> = .None
     // With a type it is checked as a `let` in a function is.
     if l.ty.is_some() {
         stmts.push(ast.Stmt { kind: .Let { name: l.name.clone(), mutable: false, ty: l.ty.clone(), init: l.init.clone() }, span: at })
         stmts.push(ast.Stmt { kind: .Expr(syntax.var(l.name.name, l.name.span)), span: l.name.span })
+        // A function for every type stays one only as the result that the function declares (spec §5.10).
+        if l.ty is .Some(t) && t.kind is .Generic { .. } { ret = l.ty.clone() }
     } else { stmts.push(ast.Stmt { kind: .Expr(l.init.clone()), span: at }) }
-    ast.FnDecl { name: l.name.clone(), type_params: [], params: [], ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: l.span, constant: true }
+    ast.FnDecl { name: l.name.clone(), type_params: [], params: [], ret: move ret, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: l.span, constant: true }
 }
 
 // --- what a constant is ---------------------------------------------------------------------------
@@ -124,7 +128,7 @@ fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
         // The bodies of functions and implementations run later.
         .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Impl(_) | .TypePath(_, _) => .None
         .Negate(n) if n.view().kind is .Int(_) | .Float(_) => .None
-        .Var(n) => if x.means(n, .Error) { part_to_run("a failure", e.span) } else { .None }
+        .Var(n) => if x.means(n, .Error) { part_to_run("a failure", e.span) } else if x.means(n, .Effect) { part_to_run("the name of an effect", e.span) } else { .None }
         .Tuple(items) | .List(items) => x.any_computed(items)
         .Spread(s) => part_to_run("a list with another list in it", e.span)
         .Record(entries) => {
@@ -145,9 +149,14 @@ fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
     }
 }
 
+/// The name before the dot of `Shape.Box` or `Tree<Int>.Leaf`.
+fn owner_of(object: ast.Expr) -> str {
+    match object.kind { .Var(n) => n.clone(), .TypePath(t, _) => if t.view().kind is .Name { name, .. } { name.name.clone() } else { "" }, _ => "" }
+}
+
 /// `object.name`, for its value: a constructor of a type, or a function that the language has under a type's name.
 fn Constants.computed_member(x: Constants, object: ast.Expr, at: core.Span) -> Option<Computed> {
-    let owner: str = match object.kind { .Var(n) => n.clone(), .TypePath(t, _) => if t.view().kind is .Name { name, .. } { name.name.clone() } else { "" }, _ => "" }
+    let owner = owner_of(object)
     if owner == "Effect" || x.means(owner, .Effect) { return part_to_run("a request", at) }
     if x.types.contains(owner) || !owner.is_empty() && !x.meanings.contains(owner) && !starts_lowercase(owner) { return .None }
     part_to_run("a part of another value", at)
@@ -161,8 +170,6 @@ fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e
             if x.means(n, .Error) { return part_to_run("a failure", e.span) }
             is_err = n == "Err" && x.means(n, .Constructor)
             // `.Case(..)` is a constructor of the type that is expected.
-            // The checker says that there is no such name.
-            if !x.meanings.contains(n) && !starts_lowercase(n) { return .None }
             if !(n.starts_with(".") || x.means(n, .Constructor) || x.is_implementation(n)) { return part_to_run(what, e.anchor()) }
         }
         .TypePath(t, _) => {
@@ -171,8 +178,7 @@ fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e
         }
         .Member { object, name } => {
             if x.computed_member(object.view(), e.span) is .Some(c) { return .Some(move c) }
-            let owner: str = match object.view().kind { .Var(n) => n.clone(), .TypePath(t, _) => if t.view().kind is .Name { name: head, .. } { head.name.clone() } else { "" }, _ => "" }
-            if !x.types.contains(owner) { return part_to_run(what, e.anchor()) }
+            if !x.types.contains(owner_of(object.view())) { return part_to_run(what, e.anchor()) }
             is_err = name.name == "Err"
         }
         _ => return part_to_run(what, e.anchor())
@@ -243,8 +249,9 @@ fn Constants.refuse_cycles(mut x: Constants, decls: Vec<ast.Decl>) {
         if group.len() == 1 && !edges[first].contains(first) { continue }
         for i in group { let _ = x.cyclic.insert(names[i].clone()) }
         let path = [core.plain_name(names[i]) for i in round(edges, first)]
+        let shown: str = if path.len() > 9 { "${std.text.join([path[i].clone() for i in 0..4], " -> ")} -> … -> ${std.text.join([path[i].clone() for i in path.len() - 4..path.len()], " -> ")}" } else { std.text.join(path, " -> ") }
         let .Some(l) = x.lets.lookup(names[first]) else { continue }
-        x.errors.push(LiftError { code: CONSTANT, message: "The value of ${names[first]} needs itself: ${std.text.join(path, " -> ")} (spec §11.5)", at: l.name.span })
+        x.errors.push(LiftError { code: CONSTANT, message: "The value of ${names[first]} needs itself: $shown (spec §11.5)", at: l.name.span })
     }
 }
 

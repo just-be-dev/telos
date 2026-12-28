@@ -495,6 +495,18 @@ fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
 
 fn span_of(d: core.Diagnostic) -> core.Span { d.owner() ?? core.Span.new(0, 0) }
 
+/// `items` without the errors about constants that have something to work out, where that has an error of its own.
+fn without_doubles(p: ast.Program, items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
+    if !items.any({ d => d.code == CONSTANT }) { return items.clone() }
+    let wrong: Vec<core.Span> = []
+    for d in p.decls {
+        if d is .Fn(f) && f.constant && items.any({ i => i.code != CONSTANT && inside(span_of(i), f.body.span) }) { wrong.push(f.body.span) }
+    }
+    [d.clone() for d in items if d.code != CONSTANT || !wrong.any({ s => inside(span_of(d), s) })]
+}
+
+fn inside(a: core.Span, b: core.Span) -> bool { b.start <= a.start && a.end <= b.end }
+
 /// The type of what the declaration `d`, of type `ty`, stands for: a constant is checked as a function that gives it.
 fn constant_type(d: ast.Decl, ty: Ty) -> Ty {
     if d is .Fn(f) && f.constant && ty is .Fn(_, ret, _) { ret.view().to_owned() } else { ty.clone() }
@@ -561,7 +573,7 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
         found.push(move o)
     }
     for d in mut found { if d.span is .Some(at) { d.span = .Some(c.members.restore(at)) } }
-    let diagnostics = sort_diagnostics(spoken_findings(found))
+    let diagnostics = sort_diagnostics(spoken_findings(without_doubles(p, found)))
     let elaboration = c.elaboration()
     elaboration.canonical = c.canonical_wraps.clone()
     elaboration.canonical.sort_by { a, b => a.span.cmp(b.span) }

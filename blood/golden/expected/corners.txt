@@ -2612,13 +2612,45 @@ check: verified
   table: List<Int>
 signatures d930e04970c7
 format same
-artifact v8 1385 bd41f540637f
+artifact v8 1385 f78378d1716a
 contract d98b1b35d996
 bindings 807e5e35158d 9f32b2dec120 93af3f50c1b7
 > {"call":"edited","args":[]}
 < {"tuple":[{"list":[{"int":"9"},{"int":"2"},{"int":"3"}]},{"list":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"7"},{"int":"4"}]}]},{"opaque":"{ at: [6], x: 5 }"},{"int":"50"},{"i... 255 characters c193681ad3ff
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"list":[{"int":"9"},{"int":"2"},{"int":"3"}]},{"list":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"7"},{"int":"4"}]}]},{"opaque":"{ at: [6], x: 5 }"},{"int"... 496 characters 0e10e486326b
+=== blood/check/corners/constant-for-every-type.telos
+parse f7dd1e2e1f82
+check: verified
+  machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
+  both: fn(fn<A>(A) -> A) -> (Int, String)
+  gate: machine.Machine<Gate> for Gate
+  main: fn() -> ((Int, String), Float, (Bool, Bool), (Bool, Bool))
+  named: fn<A>(Bool, Effect<Gate, A>) -> (Bool, A)
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
+  other: machine.Machine<Gate> for Gate
+  same: fn<A>(A) -> A
+  step: fn(Bool, Effect<Gate, 'a>) -> (Bool, 'a)
+  visit: fn() -> (Bool, Bool)
+signatures 27058571d240
+format ecae29ab46ec
+artifact v8 2929 12686936c9b9
+contract 85f8fecca879
+bindings f81ed13839bf f09e588f053e 001d20d6f0b6
+> {"call":"main","args":[]}
+< {"tuple":[{"tuple":[{"int":"1"},{"string":"a"}]},{"float":"2.5"},{"tuple":[{"bool":false},{"bool":true}]},{"tuple":[{"bool":true},{"bool":true}]}]} ((1, \"a\"), 2.5, (false, true), (true, true))
+> {"call":"visit","args":[],"grant":["Gate"]}
+< {"suspended":{"args":[],"effect":"Gate","op":"Pass"}}
+> {"resume":{"bool":false}}
+< {"suspended":{"args":[],"effect":"Gate","op":"Ticket"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Gate","op":"Pass"}}
+> {"resume":{"bool":false}}
+< {"tuple":[{"bool":false},{"bool":false}]} (false, false)
+> {"call":"visit","args":[],"grant":["Gate"]}
+< {"suspended":{"args":[],"effect":"Gate","op":"Pass"}}
+> {"cancel":true}
+< {"cancelled":true}
 === blood/check/corners/constant-functions.telos
 parse 8bb7280efc27 a9fef2c0de7d
 check: verified
@@ -2637,7 +2669,7 @@ check: verified
   table: List<(String, fn(Int, Int) -> Int)>
 signatures a4c002b93d94
 format ce6a0c5fbb8b
-artifact v8 2548 85c9f1b2897b
+artifact v8 2548 6f1959036ced
 contract eb6e6cf8d49e
 bindings 2a0f4c8b5f85 7dba636acb3d fc40af74711a
 > {"call":"main","args":[]}
@@ -2657,7 +2689,7 @@ check: verified
   words: { a: String, b: List<String> }
 signatures 40444ffcb6b2
 format same
-artifact v8 1081 f6f01ddd4340
+artifact v8 1081 0becdd215566
 contract 832792a2738d
 bindings 59cd7908d76c ce9cd744a9d2 b3c97a39a4e7
 > {"call":"churn","args":[{"int":"3"}]}
@@ -2683,7 +2715,7 @@ check: verified
   zero: ones for Counter
 signatures 3e8f0398403a
 format same
-artifact v8 2271 5f4019a18d4d
+artifact v8 2271 0929fa53a0d8
 contract 20c9ec78ef22
 bindings 839a945e6e42 0fbc58e22efa fb56bfcee789
 > {"call":"count","args":[],"grant":["Counter"]}
@@ -2710,7 +2742,7 @@ check: verified
   weights: List<Int>
 signatures 554c951c5daa
 format same
-artifact v8 1081 6bfe7bab618c
+artifact v8 1081 a77143b6a1eb
 contract ac7f75cd064a
 bindings b240e2cbc669 4ed573f69008 6b994ecd1248
 > {"call":"main","args":[]}
@@ -2728,7 +2760,7 @@ check: verified
   visit: fn() -> (Bool, Bool, Bool)
 signatures 7976c98538ec
 format same
-artifact v8 2629 bf6520bf2f80
+artifact v8 2629 0fa79b6b3e1e
 contract b82cc003d328
 bindings 4fadf33f55b2 ba23f494cb04 700d08c47f2f
 > {"call":"main","args":[]}
@@ -2783,7 +2815,7 @@ check: verified
   third: fn(('a, 'b, 'c)) -> 'c
 signatures ee4c1b3158a7
 format d509c745e185
-artifact v8 1393 ee6af9bbd11d
+artifact v8 1393 b10609fce5e3
 contract d00862f76d2e
 bindings e651735cef07 3b672bdc9a0b ec1a8fc98808
 > {"call":"main","args":[]}
@@ -2834,6 +2866,14 @@ check: rejected
   z: Int
 signatures 05903e89c3e2
 format same
+=== blood/check/corners/constant-refused-effect.telos
+parse 201daa85deea 6649b778a1f9
+check: rejected
+:4:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the name of an effect (spec §11.5)
+  main: fn() -> Int
+  x: effect Clock
+signatures 5a8b2eaa6dcf
+format same
 === blood/check/corners/constant-refused-failure.telos
 parse aad1d676daf7 5026189c0927
 check: rejected
@@ -2859,6 +2899,19 @@ format d366d2072d3a
 === blood/check/corners/constant-refused-mut.telos
 check: rejected
 :1:1: error[syntax]: A top-level binding can't change: write let, and keep what changes in an implementation (spec §11.5)
+=== blood/check/corners/constant-refused-once.telos
+parse 77983d4cb8a2 4c23861eb68f
+check: rejected
+:5:13: error[type-mismatch]: Argument 1 of one: expected Int, found String
+:6:9: error[unknown-name]: Unknown name missing
+:7:10: error[unknown-name]: Unknown name missing
+  main: fn() -> Never
+  one: fn(Int) -> Int
+  x: Int
+  y: Never
+  z: List<Int>
+signatures 0210d17a36bc
+format same
 === blood/check/corners/constant-refused-operator.telos
 parse a6b0de1dd993 827d5ed6ca13
 check: rejected
@@ -2906,6 +2959,9 @@ check: rejected
   y: Int
 signatures 2c45a4d92bd5
 format same
+=== blood/check/corners/constant-refused-reserved.telos
+check: rejected
+:1:5: error[syntax]: Expected a name but found 'requires'
 === blood/check/corners/constant-refused-spread.telos
 parse d0048ec2a394 b8227c06e1c4
 check: rejected
@@ -2952,7 +3008,6 @@ check: rejected
 :1:9: error[unknown-name]: Unknown name nope
 :2:10: error[unknown-name]: Unknown name Nope
 :3:9: error[unknown-name]: Unknown name nope
-:3:9: error[constant]: z is a top-level let, which holds a constant, a function or an implementation, and not a part of another value (spec §11.5)
   main: fn() -> Never
   x: Never
   y: List<'a>
@@ -2971,7 +3026,7 @@ check: verified
   y: Int
 signatures 1b7ca2d9ce2d
 format same
-artifact v8 1423 9ceb22195c31
+artifact v8 1423 c35b9d634146
 contract cd197bcd5ee1
 bindings 148e29e5c765 fbddbd22287b baac6d7c2c60
 > {"call":"bound","args":[]}
@@ -2996,7 +3051,7 @@ check: verified
   question: String
 signatures 7cba705b43ca
 format 8c962e429921
-artifact v8 1076 8978dbb791be
+artifact v8 1076 5f83c759f28f
 contract 972f519ec559
 bindings 171c9764e3fa 65584257092f 1ecfab409311
 > {"call":"main","args":[],"grant":["Host"]}
@@ -3030,7 +3085,7 @@ check: verified
   triple: (Int, Int, Int)
 signatures 7b3686839638
 format same
-artifact v8 3570 2719570ebb04
+artifact v8 3570 e7accfccc62a
 contract 0ead0d58e7c1
 bindings 9d2c92a3e920 2118868a7c89 b8aa0cf6b783
 > {"call":"area","args":[{"variant":{"family":"Shape","tag":"Dot","fields":[]}}]}
@@ -3089,11 +3144,54 @@ check: verified
   yes: Bool
 signatures ddf6e610ebee
 format same
-artifact v8 2476 62dca71a72a5
+artifact v8 2476 4f7e6c188684
 contract 6de1bd21d26f
 bindings 76bc9558189b 835c02a0e5d0 ceb6150a4442
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"list":[{"variant":{"family":"Option","fields":[{"tuple":[{"int":"1"},{"string":"a"}]}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]},{"... 1328 characters 525495d3bb3b
+=== blood/check/corners/constant-with-evidence.telos
+parse be5ab39a7980
+check: verified
+  ap: fn(fn('a) -> 'b, 'a) -> 'b
+  closed: fn('a) -> String
+  held: { f: fn('a) -> String }
+  impl Display#1033: impl Display#1033 for display.Display
+  impl Display#1080: impl Display#1080 for display.Display
+  impl Display#1131: impl Display#1131 for display.Display
+  impl Display#1344: impl Display#1344 for display.Display
+  impl Display#1614: impl Display#1614 for display.Display
+  impl Display#1816: impl Display#1816 for display.Display
+  impl Display#2084: impl Display#2084 for display.Display
+  impl Display#3091: impl Display#3091 for display.Display
+  impl Display#3140: impl Display#3140 for display.Display
+  impl Display#3443: impl Display#3443 for display.Display
+  impl Display#3770: impl Display#3770 for display.Display
+  impl Display#3817: impl Display#3817 for display.Display
+  impl Display#3865: impl Display#3865 for display.Display
+  impl Display#3913: impl Display#3913 for display.Display
+  impl Display#3961: impl Display#3961 for display.Display
+  impl Display#4009: impl Display#4009 for display.Display
+  impl Display#4058: impl Display#4058 for display.Display
+  impl Display#4107: impl Display#4107 for display.Display
+  impl Display#894: impl Display#894 for display.Display
+  impl Display#940: impl Display#940 for display.Display
+  impl Display#988: impl Display#988 for display.Display
+  impl Fields#2777: impl Fields#2777 for display.Fields
+  impl Fields#2821: impl Fields#2821 for display.Fields
+  impl Show#168: impl Show#168 for Show
+  impl Show#210: impl Show#210 for Show
+  main: fn() -> (List<String>, List<String>, String, List<String>, String, String, String, String)
+  sh: fn('a) -> String
+  shown: fn('a) -> String
+  written: fn('a) -> String
+  and 2 imported 6c915187cab9
+signatures 1d076e654cc4
+format 8ea1da2566f8
+artifact v8 5055 d23fd9dc03d7
+contract d48062e520dc
+bindings 4e7182a9dac0 2d532862eebd a2b37d2f82d3
+> {"call":"main","args":[]}
+< {"tuple":[{"list":[{"string":"i1"}]},{"list":[{"string":"sa"}]},{"string":"i2"},{"list":[{"string":"i3"}]},{"string":"[4]"},{"string":"i5"},{"string":"i6"},{"string":"i7"}]} ([\"i1\"], [\"sa\"], \"i2\", [\"i3\"], \"[4]\", \"i5\", \"i6\", \"i7\")
 === blood/check/corners/coverage-empty-cases.telos
 parse 3187d45d8a28 9e38898e3d6f
 check: rejected

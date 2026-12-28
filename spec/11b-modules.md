@@ -215,12 +215,14 @@ A module-level `let` has a lowercase name, not a pattern, and may have a type. I
 - an implementation with constant arguments, such as `Machine<Gate>(Locked) fn(state, request) { ... }`
 
 Reject everything else: a call of a function, an operator, an interpolated string, a spread in a list, a field of a record,
-control flow, a block, partial application, a request, a failure and `given`. A function without parameters is the way
+control flow, a block, partial application, the name of an effect, a request, a failure and `given`. A function without parameters is the way
 to name what has to be worked out.
 
 1. Constants, like functions, can be used before their declaration and in every function of the module. A constant whose value
    needs itself is a cycle. A closure can name itself, since its body runs later.
 2. A constant has a generalized type, as a function has: `let first = None` can be used at several types.
+   One that is passed as a generic function (§5.10) needs that type written:
+   `let same: fn<A>(A) -> A = fn(x) { x }`.
 3. `pub let` exports a constant. A host can't call one or read one.
 4. An implementation is installed at each `given`, so two uses of `turnstile` have a state each.
 

@@ -1,0 +1,32 @@
+// A constant with the type of a function for every type (§5.10), and machines whose step has a name.
+import std/machine {Machine}
+
+effect Gate =
+    | Ticket -> Unit
+    | Pass -> Bool
+
+fn step<A>(open: Bool, request: Effect<Gate, A>) -> (Bool, A) {
+    match request {
+        Gate.Ticket => (true, ())
+        Gate.Pass => (false, open)
+    }
+}
+
+let same: fn<A>(A) -> A = fn(x) { x }
+let named: fn<A>(Bool, Effect<Gate, A>) -> (Bool, A) = step
+let gate = Machine<Gate>(false, step)
+let other = Machine<Gate>(true, named)
+
+fn both(f: fn<A>(A) -> A) {
+    (f(1), f("a"))
+}
+
+fn visit() {
+    let first = Gate.Pass
+    Gate.Ticket
+    (first, Gate.Pass)
+}
+
+fn main() {
+    (both(same), same(2.5), visit() given gate, visit() given other)
+}

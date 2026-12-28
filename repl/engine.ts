@@ -420,7 +420,7 @@ export class ReplEngine {
     } catch (e) {
       const inner = e instanceof Located ? e.inner : e;
       const computed =
-        inner instanceof TelosWasmError && inner.diagnostics.every((d) => d.code === "constant");
+        inner instanceof TelosWasmError && inner.diagnostics.some((d) => d.code === "constant");
       if (computed) return undefined;
       throw e;
     }

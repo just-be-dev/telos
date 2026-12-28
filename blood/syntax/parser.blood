@@ -1061,7 +1061,8 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
 /// name of its own (spec §6.1.6).
 fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
     let start = p.expect_kw(.Let)?
-    if !p.is_ident() { fail p.error_here("A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)") }
+    // A reserved word is told as it is anywhere.
+    if !p.is_ident() && !(p.peek().kind is .Keyword(k) && k != .Mut) { fail p.error_here("A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)") }
     let name = p.expect_ident()?
     let ty: Option<ast.Type> = .None
     if p.is_sym(.Colon) {

@@ -321,7 +321,7 @@ fn Session.check(s: Session, c: Composed) -> telos.front.Checked needs { std.sys
         .Ok(l) => {
             let .Checked(k) = telos.front.checked(move l) else { fail Failure { text: "", status: telos.front.INTERNAL } }
             if k.report.status != check.Status.Verified {
-                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d, s.shown) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE }, computed: k.report.diagnostics.all({ d => d.code == check.CONSTANT }) }
+                fail Failure { text: std.text.join([render_linked(c.places, k.linked, d, s.shown) for d in k.report.diagnostics], "\n"), status: if k.report.status == check.Status.Rejected { telos.front.REJECTED } else { telos.front.INCOMPLETE }, computed: k.report.diagnostics.any({ d => d.code == check.CONSTANT }) }
             }
             k
         }

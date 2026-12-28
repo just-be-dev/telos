@@ -128,7 +128,7 @@ the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f296
 
 ```text
 0..8    magic  89 54 45 4C 4F 53 0D 0A  ("\x89TELOS\r\n")
-8..12   format version, u32 LE           (currently 7)
+8..12   format version, u32 LE           (currently 8)
 12..16  payload length, u32 LE
 16..24  FNV-1a 64 of the payload, u64 LE
 24..    payload: the elaborated tree, the checker's completion insertions,
