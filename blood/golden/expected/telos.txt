@@ -501,14 +501,34 @@ check: rejected
 check: rejected
 :1:21: error[syntax]: Separate both sides of `??` with whitespace
 === conditional-7b095377
-check: rejected
-:1:22: error[syntax]: Parenthesize nested `?` or `?>` expressions
+parse 0e2656edfe1c bf2133309aaa
+check: verified
+  main: fn() -> Int??
+signatures d7d08b53cffa
+format cfbc04663c31
+artifact v8 575 5656eed79795
+contract 08005de99b9e
+bindings 3cc60762b3f0 f6fd06a375f0 9518d0701665
+> {"call":"main","args":[]}
+< {"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}} Some(None)
 === conditional-cf40650a
-check: rejected
-:1:26: error[syntax]: Parenthesize nested `?` or `?>` expressions
+parse 0e6bd81c828f e8651d083718
+check: verified
+  main: fn() -> Int??
+signatures d7d08b53cffa
+format 2a175626c720
+artifact v8 573 b3a79ffe3632
+contract 81092509f8b5
+bindings bc1b1829e2b9 9baf0c17c84e b05c0ed2b991
+> {"call":"main","args":[]}
+< {"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}} Some(None)
 === conditional-d165b31b
+parse a1b2140cbc1c f16e367ba003
 check: rejected
-:1:23: error[syntax]: Parenthesize nested `?` or `?>` expressions
+:1:13: error[type-mismatch]: conditional predicate: expected Bool, found Int?
+  main: fn() -> Int?
+signatures a5ff63c90265
+format d23a645bd342
 === conditional-d40b93f3
 check: rejected
 :1:25: error[syntax]: Expected => but found 'when'

@@ -179,7 +179,7 @@ check: rejected
 signatures a056fa62f139
 format 1353089d4ae0
 === conformance/cases/calls/pipes/overfull.telos
-parse 39d92942ec77 73ea010e4a95
+parse beeb03629a71 83a32d87ebe2
 check: rejected
 :34:19: error[arity]: make expects 0 argument(s), got 1
   Count: Count(Int) for Counter
@@ -196,12 +196,12 @@ check: rejected
   skip: fn('a, 'b) -> 'b
   sub: fn(Int, Int) -> Int
   twice: fn(fn() -> 'a) -> ('a, 'a)
-  values: fn() -> (Int, Int, Int, Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int)
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures f268b1798d37
-format 5b02a3e5004c
+signatures 912addd75329
+format 66594478b427
 === conformance/cases/calls/pipes/typed.telos
-parse 809829afb8e5 8333b9958e18
+parse 866048d56a26 a9c83495de01
 check: verified
   Count: Count(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
@@ -216,15 +216,15 @@ check: verified
   skip: fn('a, 'b) -> 'b
   sub: fn(Int, Int) -> Int
   twice: fn(fn() -> 'a) -> ('a, 'a)
-  values: fn() -> (Int, Int, Int, Int, Int)
+  values: fn() -> (Int, Int, Int, Int, Int, Int)
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
-signatures c22d22b55006
-format b4df702b1f35
-artifact v8 2648 f77db22f11cc
-contract 91ad24854260
-bindings refused 07cb6785b424 refused
+signatures 4dddc91daaec
+format a3c2a388b589
+artifact v8 2757 ec25f7113bff
+contract 9a187dd07697
+bindings refused ddb90d7ebf66 refused
 > {"call":"values","args":[]}
-< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"}]} (8, 7, -1, 8, 8)
+< {"tuple":[{"int":"8"},{"int":"7"},{"int":"-1"},{"int":"8"},{"int":"8"},{"int":"6"}]} (8, 7, -1, 8, 8, 6)
 > {"call":"ordered","args":[],"grant":["Counter"]}
 < {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
 > {"resume":{"int":"2"}}
@@ -1601,7 +1601,7 @@ check: rejected
 :3:19: error[syntax]: Expected { but found 'fn'
 === conformance/extensions/cases/callables/trailing-closure-left-pipe.telos
 check: rejected
-:2:22: error[syntax]: A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses
+:2:44: error[syntax]: This call already has a trailing closure as its last argument: put a `_` where this one goes
 === conformance/extensions/cases/callables/trailing-closure-record.telos
 check: rejected
 :2:27: error[syntax]: A block after a call starts a trailing closure, not a record: pass the record inside the parentheses
