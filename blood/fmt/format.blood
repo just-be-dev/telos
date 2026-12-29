@@ -10,14 +10,19 @@ pub enum Problem {
 }
 
 /// The formatted `source`, under its name. The result is checked to have the same tokens, comments and tree, but for
-/// the names of implementations in their older spelling (modules/respell.blood): `neighbours` are the
-/// modules that the source imports, as far as they are known.
+/// the names of implementations in their older spelling (modules/respell.blood) and what shows the grouping of its
+/// pipes (regroup.blood): `neighbours` are the modules that the source imports, as far as they are known.
 pub fn format(source: core.Source, neighbours: Vec<modules.Neighbour>) -> core.Source fails { Problem } {
     if modules.respell(source, neighbours) is .Some(text) {
-        let respelled = try arranged(named(source, text)?)
+        let respelled = try written(named(source, text)?)
         if move respelled is .Ok(done) { return done }
     }
-    arranged(source)?
+    written(source)?
+}
+
+/// `source` with the parentheses that show how its pipes group (regroup.blood) and the layout.
+fn written(source: core.Source) -> core.Source fails { Problem } {
+    if regrouped(source) is .Some(clear) { arranged(clear)? } else { arranged(source)? }
 }
 
 /// `source` with its layout alone changed.

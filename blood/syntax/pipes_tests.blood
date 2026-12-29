@@ -1,0 +1,83 @@
+/// How chains of pipes and of `?` group, and which of them the formatter writes out.
+namespace syntax
+
+fn body(expr: str) -> str { "fn main() { $expr }" }
+
+/// The tree of an expression, in which every `|>` and `<|` puts its value in the call itself.
+fn grouped(expr: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
+    let text = body(expr)
+    let bars: Vec<u32> = []
+    for i in 0..text.len() - 1 { if text[i..i + 2] == "|>" || text[i..i + 2] == "<|" { bars.push(i.to_u32()) } }
+    shape(src(text)?, bars)?
+}
+
+/// Every chain means the expression next to it.
+fn all_mean(cases: [(str, str)]) fails { core.SourceTooLarge, core.Diagnostic } {
+    for c in cases { if grouped(c.0)? != grouped(c.1)? { assert c.0 == "not the same as ${c.1}" } }
+}
+
+test "a pipe's arrow points at the call it feeds, a bar with a value and a dash with a closure" {
+    all_mean([
+        ("x |> f", "f(x)")
+        ("x |> f(a)", "f(x, a)")
+        ("f <| x", "f(x)")
+        ("f(a) <| x", "f(x, a)")
+        ("world <- component(age)", "world(fn { component(age) })")
+        ("component(age) -> world", "world(fn { component(age) })")
+        ("f(a) <- y", "f(a, fn { y })")
+        ("y -> f(a)", "f(a, fn { y })")
+        ("f(a) { z } <| x", "f(x, a) { z }")
+        ("(f(a)) <- y", "(f(a))(fn { y })")
+    ])?
+}
+
+test "right-pointing pipes bind tighter and group from the left, left-pointing ones group from the right" {
+    all_mean([
+        ("x |> f |> g(1)", "g(f(x), 1)")
+        ("a <- b <- c", "a(fn { b(fn { c }) })")
+        ("a <| b <| c", "a(b(c))")
+        ("a <- b(1) <| c", "a(fn { b(c, 1) })")
+        ("a <- x |> f |> g", "a(fn { g(f(x)) })")
+        ("f <- a ?? b |> g", "f(fn { g((a ?? b)) })")
+    ])?
+}
+
+test "a stage between two pipes takes from both" {
+    all_mean([
+        ("x |> f <- y", "f(x, fn { y })")
+        ("x |> f(a) <- y", "f(x, a, fn { y })")
+        ("x |> f <| y", "f(x, y)")
+        ("x -> f <- y", "f(fn { x }, fn { y })")
+        ("x -> f <| y", "f(y, fn { x })")
+        ("x |> f |> g <- y <- z", "g(f(x), fn { y(fn { z }) })")
+    ])?
+}
+
+test "a hole says where an input goes, and they are filled in the order the chain is read" {
+    all_mean([
+        ("x |> f(a, _)", "f(a, x)")
+        ("f(a, _) <| x", "f(a, x)")
+        ("f(_, a) <- y", "f(fn { y }, a)")
+        ("y -> f(_, a)", "f(fn { y }, a)")
+        ("f(_, a) { z } <- y", "f(fn { y }, a) { z }")
+        ("x |> f(_, a, _) <- y", "f(x, a, fn { y })")
+        ("x |> f(a, _) <- y", "f(a, x, fn { y })")
+        ("x |> f(a, _) <| y", "f(y, a, x)")
+    ])?
+    assert_rejected(body("x |> f(_, _)"), "This call has more holes than its pipes have inputs", 1, 15)?
+    assert_rejected(body("f(a) { z } <- y"), "This call already has a trailing closure as its last argument: put a `_` where this one goes", 1, 24)?
+}
+
+test "`?` groups from the right, `?>` binds tighter and groups from the left" {
+    all_mean([
+        ("a ? b ? c", "a ? { b ? c }")
+        ("a ?> b ?> c", "(a ?> b) ?> c")
+        ("a ? b ?> c", "a ? { b ?> c }")
+        ("a ?> b ? c", "(a ?> b) ? c")
+        ("a ? b ? c ?? d", "a ? { b ? c } ?? d")
+        ("a ?> b ?> c ?? d", "(a ?> b) ?> c ?? d")
+        ("f <- a ? b ? c ?? d", "f(fn { a ? { b ? c } ?? d })")
+    ])?
+}
+
+test "`given` covers the whole chain" { all_mean([("f <- x |> g given H", "f(fn { g(x) }) given H")])? }

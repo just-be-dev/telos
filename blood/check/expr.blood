@@ -249,7 +249,7 @@ fn Checker.generic_value(mut c: Checker, e: ast.Expr, ns: Vec<u64>, of: Ty) -> T
     let got = c.expr_in(e, false)
     let errors = c.diags.len()
     let context = "This function"
-    if e.kind is .Var(n) && n != ast.PIPE_INPUT { context = n.clone() }
+    if e.kind is .Var(n) && n != ast.PIPE_INPUT && n != ast.SECOND_INPUT { context = n.clone() }
     let fits = c.flow(TYPE_MISMATCH, e.anchor(), context, got, wanted)
     if c.value_needs.clone() is .Some(v) {
         for i in c.value_instances(v.needs) { if i.args.any({ a => own.values_view().any({ t => t is .Var(w) && c.store.mentions(a, w) }) }) {

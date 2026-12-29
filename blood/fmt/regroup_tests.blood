@@ -1,0 +1,83 @@
+/// What the formatter writes in chains of pipes and of `?`. syntax/pipes_tests.blood has what they mean.
+namespace fmt
+
+/// Each line of a body, formatted, is the line next to it, which stays.
+fn regroups(cases: [(str, str)]) fails { core.SourceTooLarge, Problem } {
+    for c in cases {
+        let expected = "fn main() {\n    ${c.1}\n}\n"
+        assert formatted("fn main() { ${c.0} }")? == expected
+        assert formatted(expected)? == expected
+    }
+}
+
+/// These stay as they are typed.
+fn stay(lines: [str]) fails { core.SourceTooLarge, core.Diagnostic, Problem } { for l in lines { becomes("fn main() {\n    $l\n}\n", "fn main() {\n    $l\n}\n")? } }
+
+test "a chain that goes one way needs no parentheses" {
+    stay([
+        "x |> f |> g(1)"
+        "a <- b <- c"
+        "a <| b <- c(1)"
+        "a ?? b |> f"
+        "x |> f given H"
+        "a ? b"
+        "a ? b ?? c ?? d"
+        "x -> f(_, a)"
+        "f <- (x |> g)"
+        "(f <- x) given H"
+        "a <- b\n        given H"
+    ])?
+}
+
+test "parentheses show what goes together" {
+    regroups([
+        ("f <- x |> g", "f <- (x |> g)")
+        ("a <- b <- x |> g |> h", "a <- b <- (x |> g |> h)")
+        ("f <- a ? x ?? y", "f <- (a ? x ?? y)")
+        ("a ? f ?? g <- x", "(a ? f ?? g) <- x")
+        ("f <- a ?? b |> g", "f <- (a ?? b |> g)")
+        ("retry(3) <- fetch() given Client", "(retry(3) <- fetch()) given Client")
+        ("a ? b ? c", "a ? (b ? c)")
+        ("a ? b ? c ?? d", "a ? (b ? c) ?? d")
+        ("a ?> b ?> c", "(a ?> b) ?> c")
+        ("a ?> b ? c ?> d", "(a ?> b) ? (c ?> d)")
+        ("a <- x |> g // why\n", "a <- (x |> g) // why")
+    ])?
+}
+
+test "a call between two pipes takes the first input in its parentheses" {
+    regroups([
+        ("x |> f <- y", "f(x) <- y")
+        ("x() |> f(a()) <- y", "f(x(), a()) <- y")
+        ("x |> g |> f <- y", "f(x |> g) <- y")
+        ("x |> f(a, _) <- y", "f(a, x) <- y")
+        ("x() |> f(1, _) <- y", "f(1, x()) <- y")
+        ("x |> f(_, _) { z } <- y", "f(x, _) { z } <- y")
+        ("x -> f(a()) <- y", "f(a(), fn { x }) <- y")
+        ("x -> f(a, b,) <- y", "f(a, b, fn { x }) <- y")
+        ("x |> f(a) <| y", "x |> f(y, a)")
+        ("x |> f(1, _, _) <| y()", "x |> f(1, _, y())")
+        ("x -> f <| y", "x -> f(y)")
+        ("x |> f { z } <| y", "x |> f(y) { z }")
+        ("x |> f <- y |> g", "f(x) <- (y |> g)")
+        ("a <- x |> f <- y", "a <- f(x) <- y")
+        ("x |> f <- y given H", "(f(x) <- y) given H")
+    ])?
+}
+
+test "an input that would be evaluated later stays in front" {
+    regroups([
+        ("x() |> f(a(), _) <- y", "x() |> f(a(), _) { y }")
+        ("x |> f(a(), _) <- y", "x |> f(a(), _) { y }")
+        ("x |> f(1)(2) <- y", "x |> f(1)(2) { y }")
+        ("x\n        |> f\n        <- y", "x\n        |> f { y }")
+    ])?
+    stay([
+        // A `{` would start the body of the loop.
+        "while x() |> f(a(), _) <- y {}"
+        // The comment would lose its place.
+        "x |> f // why\n        <- y"
+        "x |> f(1)(2) <| y"
+        "x() |> f(_, a(), _) <| y()"
+    ])?
+}

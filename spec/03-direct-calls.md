@@ -104,20 +104,20 @@ A trailing closure is always the last argument of the call it follows. A call ta
 
 In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) fn(x) { x > 0 }) { ... }`.
 
-Value pipes and `->` insert their input before a trailing closure, which stays last: `xs |> fold(0) fn(s, n) { s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `<|` and `<-` add the last argument, reject them on a stage that has a trailing closure.
+Value pipes put their input before a trailing closure, which stays last: `xs |> fold(0) fn(s, n) { s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `->` and `<-` add the last argument, reject them on a call that has a trailing closure, unless a hole says where their input goes (§3.2).
 
 ### 3.2 Pipelines
 
-**Core.** Every chain reads from left to right. A bar passes a value. A dash passes a zero-argument closure. A right-pointing arrow selects the first argument by default and a left-pointing arrow selects the last.
+**Core.** A pipe calls what its arrow points at. A bar passes a value, which goes first. A dash passes a zero-argument closure, which goes last.
 
-```telos
+```telos nofmt
 x |> f(a, b) // f(x, a, b)
-x <| f(a, b) // f(a, b, x)
-x -> f(a, b) // f(fn { x }, a, b)
-x <- f(a, b) // f(a, b, fn { x })
+f(a, b) <| x // f(x, a, b)
+x -> f(a, b) // f(a, b, fn { x })
+f(a, b) <- x // f(a, b, fn { x })
 ```
 
-These examples show argument positions. Both value pipes evaluate the input before the stage, even when it occupies the last slot (§3.2.1). Both closure pipes delay the input (§3.2.3). With a bare stage or an empty argument list there is only one slot, so either value pipe calls `f(x)` and either closure pipe calls `f(fn { x })`.
+The call that a pipe points at is its _stage_. The two directions of a pipe mean the same. Both value pipes evaluate the input before the stage, wherever it is written (§3.2.1). Both closure pipes delay the input (§3.2.3). A bare stage has no arguments of its own, so either value pipe calls `f(x)` and either closure pipe calls `f(fn { x })`.
 
 ```telos
 fn double(n: Int) -> Int {
@@ -130,7 +130,7 @@ let result = [1, 2, 3]
 // [3, 5, 7]
 ```
 
-For either value pipe, one explicit hole in the stage's immediate argument list overrides the default position. Both `10 |> subtract(3)` and `3 |> subtract(10, _)` compute `subtract(10, 3)`. A nested hole belongs to its own call (§3.1). Reject multiple immediate holes because a pipe supplies just one value. Outside a pipeline, ordinary arity rules still apply.
+An explicit hole in the stage's immediate argument list overrides the default position, for all four pipes. Both `10 |> subtract(3)` and `3 |> subtract(10, _)` compute `subtract(10, 3)`, and `f(_, a) <- x` is `f(fn { x }, a)`. A nested hole belongs to its own call (§3.1). Holes belong to a pipe only in a call that a pipe points at. Outside a pipeline, ordinary arity rules still apply.
 
 A pipeline stage accepts a named or inline callback like any other call.
 
@@ -144,18 +144,26 @@ xs |> List.map(fn(x) {
 Library functions normally put data first and callbacks last. A wrapper such as `retry(attempts, body)` takes a reusable callback. Here the callback returns a result and retry observes failures before any propagation by the caller.
 
 ```telos
-let outcome = Http.Get(url)
+let outcome = retry(3)
     <- timeout(5.seconds)
-    <- retry(3)
+    <- Http.Get(url)
 ```
 
-This calls `retry(3, fn { timeout(5.seconds, fn { Http.Get(url) }) })`. Each attempt gets a separate deadline. Reversing the stages puts one deadline around all attempts. A value pipe into a callback slot requires an actual callable value.
+This calls `retry(3, fn { timeout(5.seconds, fn { Http.Get(url) }) })`, and reads in the order the calls nest. Each attempt gets a separate deadline. Reversing the stages puts one deadline around all attempts. Written from the inside out, the same chain is `Http.Get(url) -> timeout(5.seconds) -> retry(3)`. A value pipe into a callback slot requires an actual callable value.
 
-Choose the expansion syntactically. For an unparenthesized call stage with no immediate holes, `|>` prepends the input and `<|` appends it. Never retry a failed arity check by interpreting the call as a function factory. To invoke a returned unary function, write `x |> (make_stage())` or bind it to a name first. Check arity after filling the selected hole or inserting the input in its default position. Never use argument types to choose a position.
+A stage between two pipes that both point at it takes both inputs. They fill its holes in the order the chain is read, and an input without a hole goes to its default position. Two values, or two closures, that go to the same place keep that order. Reject a stage with more holes than inputs.
+
+```telos nofmt
+x |> f(a) <- y // f(x, a, fn { y })
+x |> f <| y // f(x, y)
+x |> f(_, a, _) <- y // f(x, a, fn { y })
+```
+
+Choose the expansion syntactically. For an unparenthesized call stage with no immediate holes, a value pipe prepends the input and a closure pipe appends it. Never retry a failed arity check by interpreting the call as a function factory. To invoke a returned unary function, write `x |> (make_stage())` or bind it to a name first. Check arity after filling the selected hole or inserting the input in its default position. Never use argument types to choose a position.
 
 #### 3.2.1 Evaluation and typing
 
-For either value pipe, evaluate the input once, then the callee and supplied arguments once in source order, then invoke the completed call. For example, `read() |> combine(suffix())` expands as follows using a fresh internal name.
+For either value pipe, evaluate the input once, then the callee and supplied arguments once in source order, then invoke the completed call. This holds for `combine(suffix()) <| read()` too, where the input is written last. Of two value inputs, the one that comes first in the chain runs first. For example, `read() |> combine(suffix())` expands as follows using a fresh internal name.
 
 ```telos
 let input = read()
@@ -173,25 +181,32 @@ Each line performs one lookup. The first retains the result. The second propagat
 
 #### 3.2.2 Parsing and propagation
 
-In expression position, recognize each contiguous pipe spelling as one token. A line beginning with any of the four continues the preceding expression in the same block. In signatures and types, `->` retains its result-type meaning. Write `x < -y` for comparison with a negative operand. All four associate to the left at the same precedence. Each binds more loosely than arithmetic, comparisons, Boolean operators and `??`, and more tightly than assignment. Thus `total = a + b |> double` assigns `double(a + b)`. A single `|` in a row, pattern or type retains its existing meaning.
+In expression position, recognize each contiguous pipe spelling as one token. A line beginning with any of the four continues the preceding expression in the same block. In signatures and types, `->` retains its result-type meaning. Write `x < -y` for comparison with a negative operand. All four bind more loosely than arithmetic, comparisons, Boolean operators and `??`, and more tightly than assignment. Thus `total = a + b |> double` assigns `double(a + b)`. The right-pointing `|>` and `->` bind more tightly and associate to the left. The left-pointing `<|` and `<-` bind most loosely and associate to the right. A single `|` in a row, pattern or type retains its existing meaning.
+
+```telos nofmt
+x |> f |> g // g(f(x))
+f <- g <- x // f(fn { g(fn { x }) })
+f <- x |> g // f(fn { g(x) })
+x |> f |> g <- y // g(f(x), fn { y })
+```
+
+No chain needs parentheses. A formatter adds them where the grouping is easy to misread, as in `f <- (x |> g)` and `(f <- x) given Handler`, and writes a stage that takes from both sides as a call that takes from one: `x |> f(a) <- y` becomes `f(x, a) <- y`.
 
 Calls, member selection and postfix operators bind more tightly than the four pipes. Write `(x |> f)!` to propagate the call's failure. In `x |> f!`, the `!` applies to `f` itself. A pipeline can be the subject of a `match` that recovers its failure. The pipe never unwraps, propagates or catches a completion implicitly. Postfix `*` requires a symbolic full-row call (§5.8.2).
 
 #### 3.2.3 Closure pipes
 
-**Core.** Expand the chain before evaluating it. At each `->` or `<-`, enclose the accumulated left expression in an ordinary `fn { ... }` and insert it first or last respectively. The body ends at the operator. No subsequent statement enters the closure.
+**Core.** Expand the chain before evaluating it. At each `->` or `<-`, enclose the input in an ordinary `fn { ... }` and insert it at its hole or as the last argument. The input of `->` is the chain to its left, up to a left-pointing pipe. The input of `<-` is the rest of the chain to its right. No subsequent statement enters the closure.
 
-The generated closure always has zero parameters. In `add(_, 10) -> consume(tag)`, the expansion is `consume(fn { add(_, 10) }, tag)`. Calling the body returns a partial application (§3.1). Neither `_ + 1` nor `_.name` becomes legal. To pass a parameterized callback, use a value pipe, as in `add(_, 10) <| List.map(xs)`.
+The generated closure always has zero parameters. In `add(_, 10) -> consume(tag)`, the expansion is `consume(tag, fn { add(_, 10) })`. Calling the body returns a partial application (§3.1). Neither `_ + 1` nor `_.name` becomes legal. To pass a parameterized callback, use a value pipe, as in `add(_, 10) |> List.map(xs, _)`, or write it after the call (§3.1.1). `apply <- fn(x) { x }` passes a closure that returns the function.
 
-Closure stages accept no immediate holes. Nested partial applications keep their ordinary meaning. For another position use an explicit closure with a value pipe, as in `fn { read() } |> f(a, _, b)`.
-
-```telos
-read() |> parse <- twice()
+```telos nofmt
+twice <- read() |> parse
 twice(fn {
     parse(read())
 })
 
-read() <- twice() |> summarize
+summarize <| twice <- read()
 summarize(twice(fn {
     read()
 }))
@@ -201,7 +216,7 @@ Each pair shows equivalent expressions. In the first pair, calling the body twic
 
 Evaluate the expanded call normally. The callee and configuration arguments are evaluated before the body can run. The callee decides whether and when to call the closure. Apply ordinary `fn()` rules for capture, control transfers, lifetime and reuse. No pipe implicitly unwraps a result or invokes a returned closure.
 
-Closure pipes create ordinary callbacks. Use `given` to supply an implementation. For example, `fetch() <- retry(3) given Client(config)` installs one client around the entire retry operation.
+Closure pipes create ordinary callbacks. Use `given` to supply an implementation. For example, `retry(3) <- fetch() given Client(config)` installs one client around the entire retry operation.
 
 ### 3.3 Operations and answers
 
@@ -248,8 +263,8 @@ A provision expression is a primary expression. Immediately after infix `given`,
 `given` binds below all four pipes and above assignment. A leading `given` on the next line continues the preceding expression in the same block when possible. In expression-start position, such as after `=` or at the start of a block, `given { ... }` constructs a provision. A handled expression takes at most one infix `given`. To supply several implementations, write `expression given { a, b }`; reject a second unparenthesized `given`. Explicitly parenthesize an inner handled expression to nest installation scopes. Parenthesize a handled expression before piping its result or applying a suffix to the installation’s outcome. An ordinary block can be the left operand.
 
 ```telos
-fetch() <- retry(3) given Client(config)
-(fetch() given Client(config)) <- retry(3)
+(retry(3) <- fetch()) given Client(config)
+retry(3) <- (fetch() given Client(config))
 
 {
     let first = Counter.Next
@@ -257,7 +272,7 @@ fetch() <- retry(3) given Client(config)
 } given CountingFrom(10)
 ```
 
-The first form installs one client for the retry loop. The second installs a fresh client for each attempt. The block returns `(10, 11)`. A following statement is outside its scope.
+The first form installs one client for the retry loop, with or without its parentheses. The second installs a fresh client for each attempt. The block returns `(10, 11)`. A following statement is outside its scope.
 
 #### 3.4.2 Evaluation, dispatch and exit
 

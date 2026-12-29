@@ -5,7 +5,7 @@
 /// `parse_with` refuse imports; `parse_module*` keeps them, with each declaration's visibility.
 ///
 /// This file: entries, token helpers, declarations, shared helpers. patterns.blood: patterns,
-/// parameters, requirements and types. expressions.blood: statements and expressions.
+/// parameters, requirements and types. expressions.blood: statements and expressions. pipes.blood: chains of pipes.
 namespace syntax
 
 @derive(Copy, Eq)
@@ -44,6 +44,8 @@ pub struct Laid {
     pub tree: ast.Module
     pub tokens: Tokens
     pub roles: Vec<LayoutRole>
+    /// With the roles: what the formatter writes in chains that are easy to misread (pipes.blood).
+    pub regroupings: Vec<Regrouping>
 }
 
 /// Parse once with token roles enabled for source-preserving tooling.
@@ -58,7 +60,7 @@ fn parse_module_inner(source: core.Source, options: ParseOptions, layout: bool) 
     match move lexed {
         .Ok(tokens) => {
             if base != 0 { shift_tokens(mut tokens, base) }
-            parse_tokens(source, options, move tokens, layout)?
+            parse_tokens(source, options, move tokens, layout, [])?
         }
         .Err(d) => {
             let moved = move d
@@ -83,12 +85,12 @@ fn shift_tokens(mut tokens: Tokens, base: u32) {
 
 /// Reparse the same lexemes and spans with different newline flags.
 pub fn reparse(source: core.Source, move tokens: Tokens) -> ast.Module fails { core.Diagnostic } {
-    let laid = parse_tokens(source, ParseOptions {}, move tokens, false)?
+    let laid = parse_tokens(source, ParseOptions {}, move tokens, false, [])?
     let Laid { tree, .. } = move laid
     tree
 }
 
-fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens, layout: bool) -> Laid fails { core.Diagnostic } {
+fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens, layout: bool, move direct: Vec<u32>) -> Laid fails { core.Diagnostic } {
     let roles: Vec<LayoutRole> = []
     if layout { for _ in 0..tokens.list.len() { roles.push(.Plain) } }
     let p = Parser {
@@ -104,10 +106,12 @@ fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens,
         grouped: Set.new()
         header: .Open
         trailing: Set.new()
+        regroupings: []
+        direct: move direct
     }
     let tree = p.module() catch { d => fail p.about_brackets(d) }
-    let Parser { tokens: tokens_back, roles: roles_back, .. } = move p
-    Laid { tree: move tree, tokens: move tokens_back, roles: move roles_back }
+    let Parser { tokens: tokens_back, roles: roles_back, regroupings, .. } = move p
+    Laid { tree: move tree, tokens: move tokens_back, roles: move roles_back, regroupings: move regroupings }
 }
 
 /// `d`, an error at a bracket that does not close the last one opened, at a new line within ( or [, or at the end of the text, with the bracket that is open there.
@@ -169,6 +173,10 @@ pub struct Parser {
     header: Header
     /// Spans of calls written with a trailing closure, which must stay their last argument.
     trailing: Set<core.Span>
+    /// Filled along with `roles`.
+    regroupings: Vec<Regrouping>
+    /// The pipes whose value goes in the call itself, without a name (`shape`).
+    direct: Vec<u32>
     /// The names this module's imports give to other modules.
     modules: Set<str> = Set.new()
 }

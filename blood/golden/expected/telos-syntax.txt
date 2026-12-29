@@ -223,7 +223,7 @@ signatures f2da481b38b3
 format same
 === corpus-4f777dc3
 check: rejected
-:1:15: error[syntax]: A value pipe can fill only one hole
+:1:15: error[syntax]: This call has more holes than its pipes have inputs
 === corpus-4fa0e7e7
 parse ba5bdb202a95 17d06ecdacca
 check: rejected
@@ -395,8 +395,13 @@ bindings 062f797e30f9 b2f64092ee3f dc12afbcfac3
 > {"call":"f","args":[]}
 < {"int":"1"} 1
 === corpus-6c34ecfa
+parse fdef3fb4d6f8 fc58dd51cddf
 check: rejected
-:1:15: error[syntax]: Closure pipe stages cannot have immediate holes
+:1:13: error[unknown-name]: Unknown name x
+:1:18: error[unknown-name]: Unknown name f
+  main: fn() -> Never
+signatures acca2cf5a9ce
+format 91ec435e434d
 === corpus-6db8f9da
 check: rejected
 :1:17: error[syntax]: Expected a name that starts with a capital letter but found 'a'
@@ -728,8 +733,12 @@ check: rejected
 signatures f70b2fc0f726
 format same
 === corpus-d5829782
+parse ed34c122ab10 dce8da64624e
 check: rejected
-:1:12: error[syntax]: Closure pipe stages cannot have immediate holes
+:1:10: error[unknown-name]: Unknown name g
+  f: fn() -> Never
+signatures c9e5aac9b452
+format 5f3813dc9e83
 === corpus-d79bda25
 parse 8dab1ec17a58 bdade689b3d1
 check: verified
@@ -960,19 +969,24 @@ check: rejected
 signatures c9e5aac9b452
 format 5d17627248d4
 === parser-1083739f
-parse 96d78af4085c d1a992d6807e
+parse 07601549f092 7abc6f96abda
 check: rejected
-:1:13: error[unknown-name]: Unknown name x
-:1:19: error[unknown-name]: Unknown name f
+:1:14: error[unknown-name]: Unknown name f
+:1:28: error[unknown-name]: Unknown name x
   main: fn() -> Never
 signatures acca2cf5a9ce
-format f27e61d02e9c
+format 11066a3302e5
 === parser-1107fe92
 check: rejected
 :1:27: error[syntax]: Use given { a, b } to combine implementations, or parentheses for nested installations
 === parser-1156bc3f
+parse 9870fa159698 34dd8d1e6eef
 check: rejected
-:1:15: error[syntax]: A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses
+:1:13: error[unknown-name]: Unknown name f
+:1:24: error[unknown-name]: Unknown name x
+  main: fn() -> Never
+signatures acca2cf5a9ce
+format 58658cc4cf4d
 === parser-119ae98d
 check: rejected
 :2:513: error[nesting-too-deep]: Nesting is deeper than 256 levels
@@ -1206,13 +1220,8 @@ format 4380159a3179
 artifact v8 545 f997d9e9df01
 contract 065dd96bb69c
 === parser-5923e518
-parse 72dd4a0bde42 bc9b851b6036
 check: rejected
-:1:13: error[unknown-name]: Unknown name work
-:1:23: error[unknown-name]: Unknown name retry
-  main: fn() -> Never
-signatures acca2cf5a9ce
-format 579c0188d6cf
+:1:20: error[syntax]: This call already has a trailing closure as its last argument: put a `_` where this one goes
 === parser-5962c61c
 parse 6d56ae9b7c57 66836dc69536
 check: rejected
@@ -1351,7 +1360,7 @@ signatures e343b900272b
 format c43b253d5280
 === parser-829cc8e4
 check: rejected
-:1:15: error[syntax]: A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses
+:1:23: error[syntax]: This call already has a trailing closure as its last argument: put a `_` where this one goes
 === parser-841750c7
 parse a5526ea3639a 41c6cecb059b
 check: verified
@@ -1613,8 +1622,13 @@ contract dc6a8604b331
 check: rejected
 :1:1289: error[nesting-too-deep]: Nesting is deeper than 256 levels
 === parser-aafc9296
+parse 40110edaa5b9 a10e96140c64
 check: rejected
-:1:16: error[syntax]: A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses
+:1:13: error[unknown-name]: Unknown name f
+:1:32: error[unknown-name]: Unknown name xs
+  main: fn() -> Never
+signatures acca2cf5a9ce
+format 4e76cb26b6f2
 === parser-ac826f57
 parse faa992cf82de e3cc29f7ad2b
 check: rejected

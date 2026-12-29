@@ -582,15 +582,18 @@ bindings refused 5be888dfd5a7 refused
 > {"call":"plus","args":[{"tuple":[{"int":"1"},{"int":"12"}]}]}
 < {"int":"13"} 13
 === test/lang/calls.telos
-parse 0f403833c61f
+parse ea217dc9ea1d
 check: verified
   Count: Count(Int) for Counter
   FixedStore: FixedStore(Int) for Store
   Kept: Kept for Out
+  Noting: Noting for Log
   Stop: Stop for Counter
   Wrapped: Wrapped(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
   both: fn('a, 'b, fn('a, 'b) -> String) -> String
+  both_sides: fn() -> (String, Int, String, List<String>)
+  choices: fn(Bool, Bool) -> (Int??, Int??)
   closure_pipes: fn() -> ((Int, Int), (Int, Int), (Int, Int))
   configured_once: fn() -> ((Int, Int), (Int, Int), Int)
   double: fn(Int) -> Int
@@ -598,49 +601,46 @@ check: verified
   generic_operands: fn() -> (String, String, String, List<String>)
   generic_pipes: fn() -> (List<Int>, List<Int>, List<Int>)
   ignored: fn() -> Int
-  impl Assert#13059: impl Assert#13059(String) for test.Assert
-  impl Assert#14283: impl Assert#14283 for test.Assert
-  impl Display#18162: impl Display#18162 for display.Display
-  impl Display#18208: impl Display#18208 for display.Display
-  impl Display#18256: impl Display#18256 for display.Display
-  impl Display#18301: impl Display#18301 for display.Display
-  impl Display#18348: impl Display#18348 for display.Display
-  impl Display#18399: impl Display#18399 for display.Display
-  impl Display#18612: impl Display#18612 for display.Display
-  impl Display#18882: impl Display#18882 for display.Display
-  impl Display#19084: impl Display#19084 for display.Display
-  impl Display#19352: impl Display#19352 for display.Display
-  impl Display#20359: impl Display#20359 for display.Display
-  impl Display#20408: impl Display#20408 for display.Display
-  impl Display#20711: impl Display#20711 for display.Display
-  impl Display#20764#test_0.structStatus: impl Display#20764#test_0.structStatus for display.Display
-  impl Display#20764#test_1.structStatus: impl Display#20764#test_1.structStatus for display.Display
-  impl Display#20764#test_2.structStatus: impl Display#20764#test_2.structStatus for display.Display
-  impl Display#21038: impl Display#21038 for display.Display
-  impl Display#21085: impl Display#21085 for display.Display
-  impl Display#21133: impl Display#21133 for display.Display
-  impl Display#21181: impl Display#21181 for display.Display
-  impl Display#21229: impl Display#21229 for display.Display
-  impl Display#21277: impl Display#21277 for display.Display
-  impl Display#21326: impl Display#21326 for display.Display
-  impl Display#21375: impl Display#21375 for display.Display
-  impl Equal#21793: impl Equal#21793 for equal.Equal
-  impl Equal#21839: impl Equal#21839 for equal.Equal
-  impl Equal#21887: impl Equal#21887 for equal.Equal
-  impl Equal#21936: impl Equal#21936 for equal.Equal
-  impl Equal#21983: impl Equal#21983 for equal.Equal
-  impl Equal#22029: impl Equal#22029 for equal.Equal
-  impl Equal#22211: impl Equal#22211 for equal.Equal
-  impl Equal#22487: impl Equal#22487 for equal.Equal
-  impl Equal#22633: impl Equal#22633 for equal.Equal
-  impl Equal#22829: impl Equal#22829 for equal.Equal
-  and 42 more a16d64690bbd
+  impl Assert#14196: impl Assert#14196(String) for test.Assert
+  impl Assert#15420: impl Assert#15420 for test.Assert
+  impl Display#19299: impl Display#19299 for display.Display
+  impl Display#19345: impl Display#19345 for display.Display
+  impl Display#19393: impl Display#19393 for display.Display
+  impl Display#19438: impl Display#19438 for display.Display
+  impl Display#19485: impl Display#19485 for display.Display
+  impl Display#19536: impl Display#19536 for display.Display
+  impl Display#19749: impl Display#19749 for display.Display
+  impl Display#20019: impl Display#20019 for display.Display
+  impl Display#20221: impl Display#20221 for display.Display
+  impl Display#20489: impl Display#20489 for display.Display
+  impl Display#21496: impl Display#21496 for display.Display
+  impl Display#21545: impl Display#21545 for display.Display
+  impl Display#21848: impl Display#21848 for display.Display
+  impl Display#21901#test_0.structStatus: impl Display#21901#test_0.structStatus for display.Display
+  impl Display#21901#test_1.structStatus: impl Display#21901#test_1.structStatus for display.Display
+  impl Display#21901#test_2.structStatus: impl Display#21901#test_2.structStatus for display.Display
+  impl Display#22175: impl Display#22175 for display.Display
+  impl Display#22222: impl Display#22222 for display.Display
+  impl Display#22270: impl Display#22270 for display.Display
+  impl Display#22318: impl Display#22318 for display.Display
+  impl Display#22366: impl Display#22366 for display.Display
+  impl Display#22414: impl Display#22414 for display.Display
+  impl Display#22463: impl Display#22463 for display.Display
+  impl Display#22512: impl Display#22512 for display.Display
+  impl Equal#22930: impl Equal#22930 for equal.Equal
+  impl Equal#22976: impl Equal#22976 for equal.Equal
+  impl Equal#23024: impl Equal#23024 for equal.Equal
+  impl Equal#23073: impl Equal#23073 for equal.Equal
+  impl Equal#23120: impl Equal#23120 for equal.Equal
+  impl Equal#23166: impl Equal#23166 for equal.Equal
+  impl Equal#23348: impl Equal#23348 for equal.Equal
+  and 47 more b370e709a1fd
   and 30 imported c73561c08f97
-signatures a5392f83fbc9
+signatures 3071f0844f05
 format same
-artifact v8 36946 fd4359139b9f
-contract fc3281d2333f
-bindings refused 67e033125787 refused
+artifact v8 43022 4543bfca648c
+contract 8f5f21fc1d54
+bindings refused 6a9684c12262 refused
 > {"call":"closure_pipes","args":[]}
 < {"tuple":[{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"2"},{"int":"2"}]},{"tuple":[{"int":"1"},{"int":"2"}]}]} ((4, 6), (2, 2), (1, 2))
 > {"call":"configured_once","args":[]}
@@ -656,7 +656,7 @@ bindings refused 67e033125787 refused
 > {"call":"ignored","args":[]}
 < {"int":"5"} 5
 > {"call":"main","args":[]}
-< {"ok":{"string":"11 passed, 0 failed, 0 skipped, 11 total"}} Ok(\"11 passed, 0 failed, 0 skipped, 11 total\")
+< {"ok":{"string":"13 passed, 0 failed, 0 skipped, 13 total"}} Ok(\"13 passed, 0 failed, 0 skipped, 13 total\")
 > {"call":"next","args":[],"grant":["Counter"]}
 < {"suspended":{"args":[],"effect":"Counter","op":"Next"}}
 > {"resume":{"int":"0"}}
@@ -4306,7 +4306,7 @@ check: rejected
 signatures 93f31df0ca39
 format same
 === test/support/conversation/chat.telos
-parse 0399a45fadf2
+parse 60c91e96a513
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module agent: no file test/support/conversation/agent.telos
 :3:8: error[unresolved-module]: cannot resolve module shell: no file test/support/conversation/shell.telos

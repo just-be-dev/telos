@@ -659,9 +659,9 @@ Four pipe operators
 
 fn p() {
     x |> f(a, b)
-    x <| f(a, b)
+    f(a, b) <| x
     x -> f(a, b)
-    x <- f(a, b)
+    f(a, b) <- x
 }
 
 ------------------------------------------------------------
@@ -681,12 +681,12 @@ fn p() {
               (identifier)))))
       (expression_statement
         (pipe_expression
-          (identifier)
           (call_expression
             (identifier)
             (arguments
               (identifier)
-              (identifier)))))
+              (identifier)))
+          (identifier)))
       (expression_statement
         (pipe_expression
           (identifier)
@@ -697,12 +697,12 @@ fn p() {
               (identifier)))))
       (expression_statement
         (pipe_expression
-          (identifier)
           (call_expression
             (identifier)
             (arguments
               (identifier)
-              (identifier))))))))
+              (identifier)))
+          (identifier))))))
 
 ============================================================
 Pipes continue on the next line and bind loosely
@@ -710,9 +710,9 @@ Pipes continue on the next line and bind loosely
 
 fn p() {
     total = a + b |> double
-    let outcome = Http.Get(url)
+    let outcome = retry(3)
         <- timeout(5)
-        <- retry(3)
+        <- Http.Get(url)
     xs
         |> List.map(double)
         |> List.map(add(1, _))
@@ -735,21 +735,21 @@ fn p() {
       (let_declaration
         (identifier)
         (pipe_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))
           (pipe_expression
+            (call_expression
+              (identifier)
+              (arguments
+                (integer)))
             (call_expression
               (member_expression
                 (type_identifier)
                 (type_identifier))
               (arguments
-                (identifier)))
-            (call_expression
-              (identifier)
-              (arguments
-                (integer))))
-          (call_expression
-            (identifier)
-            (arguments
-              (integer)))))
+                (identifier))))))
       (expression_statement
         (pipe_expression
           (pipe_expression
@@ -937,8 +937,8 @@ Given binds below pipes
 ============================================================
 
 fn main() {
-    fetch() <- retry(3) given Client(config)
-    (fetch() given Client(config)) <- retry(3)
+    retry(3) <- fetch() given Client(config)
+    retry(3) <- (fetch() given Client(config))
     {
         let first = Counter.Next
         (first, Counter.Next)
@@ -958,17 +958,21 @@ fn main() {
           (pipe_expression
             (call_expression
               (identifier)
-              (arguments))
+              (arguments
+                (integer)))
             (call_expression
               (identifier)
-              (arguments
-                (integer))))
+              (arguments)))
           (call_expression
             (type_identifier)
             (arguments
               (identifier)))))
       (expression_statement
         (pipe_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))
           (parenthesized_expression
             (given_expression
               (call_expression
@@ -977,11 +981,7 @@ fn main() {
               (call_expression
                 (type_identifier)
                 (arguments
-                  (identifier)))))
-          (call_expression
-            (identifier)
-            (arguments
-              (integer)))))
+                  (identifier)))))))
       (expression_statement
         (given_expression
           (block
@@ -3044,3 +3044,84 @@ fn view() {
           (match_arm
             (wildcard_pattern)
             (integer)))))))
+
+============================================================
+Right-pointing pipes bind tighter, and each direction groups its own way
+============================================================
+
+fn p() {
+    x |> f |> g
+    f <- g <- x
+    f <- x |> g
+    x -> f <| y
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (pipe_expression
+          (pipe_expression
+            (identifier)
+            (identifier))
+          (identifier)))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (pipe_expression
+            (identifier)
+            (identifier))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (pipe_expression
+            (identifier)
+            (identifier))))
+      (expression_statement
+        (pipe_expression
+          (pipe_expression
+            (identifier)
+            (identifier))
+          (identifier))))))
+
+============================================================
+A chain of conditionals groups like pipes
+============================================================
+
+fn p() {
+    a ? b ? c ?? d
+    a ?> b ?> c
+    a ? b ?> c
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (fallback_expression
+          (conditional_expression
+            (identifier)
+            (conditional_expression
+              (identifier)
+              (identifier)))
+          (identifier)))
+      (expression_statement
+        (conditional_expression
+          (conditional_expression
+            (identifier)
+            (identifier))
+          (identifier)))
+      (expression_statement
+        (conditional_expression
+          (identifier)
+          (conditional_expression
+            (identifier)
+            (identifier)))))))

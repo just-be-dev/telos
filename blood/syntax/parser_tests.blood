@@ -168,6 +168,9 @@ fn deep_case(index: u64, n: u64) -> str {
         14 => "${times("match x { _ => ", n)}1${times(" }", n)}"
         17 => "match x {\n ${times("Some(", n)}y${times(")", n)} => 1\n}"
         18 => "match x {\n ${times("(A | ", n)}y${times(")", n)} => 1\n}"
+        19 => "f${times(" <- f", n)}"
+        20 => "a${times(" ? a", n)}"
+        21 => "a${times(" ?> a", n)}"
         _ => return ""
     }
     "fn main() {\n  $body\n}"
@@ -188,10 +191,10 @@ fn deep_parses(index: u64, n: u64) -> bool fails { core.SourceTooLarge } {
     }
 }
 
-test "pathological nesting fails with a diagnostic" { for index in 0..19 { assert !deep_parses(index, 100000)? } }
+test "pathological nesting fails with a diagnostic" { for index in 0..22 { assert !deep_parses(index, 100000)? } }
 
 test "every construct nests at least a quarter of the limit" {
-    for index in 0..19 {
+    for index in 0..22 {
         let good: u64 = 1
         let bad: u64 = 257
         assert deep_parses(index, good)?

@@ -78,10 +78,14 @@ on the same line as its left operand. Attach postfix `?` to the operand.
 `n? > 0` propagates absence before comparison. `n ?> ready` constructs an option.
 `T?`, `List<T?>` and `T??` in type position keep their usual meanings.
 
-Ordinary binary operators bind more tightly than `?` and `?>`. These two
-operators share a precedence and do not associate. Parenthesize a second
-construction, as in `a ? (b ?> c)`. Right-associative `??` binds next, followed
-by pipelines and `given`. Use a block for assignments or multiple statements.
+Ordinary binary operators bind more tightly than `?` and `?>`. As with pipes
+(§3.2.2), the right-pointing `?>` binds more tightly and associates to the left,
+and `?` associates to the right. So `a ? b ? c` is `a ? (b ? c)`, `a ?> b ?> c`
+is `(a ?> b) ?> c`, and `a ? b ?> c` is `a ? (b ?> c)`. A formatter writes these
+parentheses. A `??` after such a chain belongs to its outermost construction:
+`a ? b ? c ?? d` gives `d` when `a` is false. Right-associative `??` binds next,
+followed by pipelines and `given`. Use a block for assignments or multiple
+statements.
 
 ```telos
 fn log_if(enabled: Bool) -> Unit requires Console {

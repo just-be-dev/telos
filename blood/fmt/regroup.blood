@@ -1,0 +1,69 @@
+/// The parentheses and calls that make a chain of pipes easy to read: the parser says which ones it needs
+/// (syntax/pipes.blood). A comment, a name or a literal never changes here.
+namespace fmt
+
+/// `source` with every chain written so that its grouping shows, or `.None` when nothing is easy to misread.
+fn regrouped(source: core.Source) -> Option<core.Source> {
+    let done: Option<core.Source> = .None
+    // One change can sit inside another, and each round makes the outermost ones that are left.
+    for _ in 0..ROUNDS {
+        let now = if done is .Some(d) { d } else { source }
+        let found = try syntax.regroupings(now)
+        let .Ok(all) = found else { break }
+        let chosen = apart(all)
+        if chosen.is_empty() { break }
+        let next = made(now, all, chosen)
+        if next.is_none() {
+            // One of them doesn't hold here: make the first that does alone.
+            for i in 0..all.len() { if next.is_none() { next = made(now, all, [i]) } }
+        }
+        if next.is_none() { break }
+        done = move next
+    }
+    done
+}
+
+const ROUNDS: u64 = 256
+
+/// The indexes of changes that don't touch each other, the outermost first.
+fn apart(all: Vec<syntax.Regrouping>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..all.len() {
+        let (start, end) = reach(all[i])
+        let free = true
+        for j in out {
+            let other = reach(all[j])
+            if start <= other.1 && other.0 <= end { free = false }
+        }
+        if free { out.push(i) }
+    }
+    out
+}
+
+/// From the first to the last place that a change edits.
+fn reach(r: syntax.Regrouping) -> (u32, u32) { (r.edits[0].span.start, r.edits[r.edits.len() - 1].span.end) }
+
+/// `source` with the `chosen` changes, if they keep what it does.
+fn made(source: core.Source, all: Vec<syntax.Regrouping>, chosen: Vec<u64>) -> Option<core.Source> {
+    let edits: Vec<core.Edit> = []
+    let direct: Vec<u32> = []
+    for i in chosen {
+        for e in all[i].edits { edits.push(core.Edit { span: e.span, text: e.text.clone() }) }
+        if all[i].direct is .Some(at) { direct.push(at) }
+    }
+    edits.sort_by { a, b => a.span.start.cmp(b.span.start) }
+    let out = std.text.Builder.new()
+    let at: u64 = 0
+    for e in edits {
+        out.push_str(source.text[at..e.span.start.to_u64()])
+        out.push_str(e.text)
+        at = e.span.end.to_u64()
+    }
+    out.push_str(source.text[at..])
+    let result = try core.Source.new(source.name.clone(), out.finish())
+    let .Ok(changed) = result else { return .None }
+    let before = try syntax.shape(source, direct)
+    let after = try syntax.shape(changed, [])
+    if before is .Ok(a) { if after is .Ok(b) { if a == b { return .Some(changed) } } }
+    .None
+}
