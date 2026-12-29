@@ -6091,6 +6091,47 @@ check: rejected
   B: B(Db) for Db
 signatures ca2d5c3b61c4
 format 64e53f8ce00e
+=== blood/check/corners/loop-requirements-in-callback.telos
+parse 482477592568 f29294101aeb
+check: verified
+  impl Column#854: impl Column#854 for Column
+  impl Column#921: impl Column#921 for Column
+  impl Rows#227: impl Rows#227 for Rows
+  in_a_closure: fn() -> List<String>
+  label: fn(Int, String) -> String
+  loop_over: fn() -> String
+  nested: fn() -> String
+  rows: fn() -> List<'a>
+  stocked: fn(fn() -> 'a) -> 'a
+  through_a_function: fn() -> ()
+  visit: fn('a, fn('b) -> ()) -> ()
+signatures 4eb3b31b410b
+format same
+artifact v8 5338 f3dfc246bb71
+contract 5fcb551af132
+bindings aef62f0a7772 4dda61aaa186 503af7bb4f0e
+> {"call":"in_a_closure","args":[]}
+< {"list":[{"string":"2 pears"},{"string":"3 figs"}]} [\"2 pears\", \"3 figs\"]
+> {"call":"label","args":[{"int":"3"},{"string":""}]}
+< {"string":"3 "} \"3 \"
+> {"call":"label","args":[{"int":"0"},{"string":"a é\n"}]}
+< {"string":"0 a é\n"} \"0 a é\\n\"
+> {"call":"label","args":[{"int":"1"},{"string":"ab"}]}
+< {"string":"1 ab"} \"1 ab\"
+> {"call":"loop_over","args":[]}
+< {"string":"2 pears;3 figs;"} \"2 pears;3 figs;\"
+> {"call":"nested","args":[]}
+< {"string":"2 pears with 2 pears;2 pears with 3 figs;3 figs with 2 pears;3 figs with 3 figs;"} \"2 pears with 2 pears;2 pears with 3 figs;3 figs with 2 pears;3 figs with 3 figs;\"
+> {"call":"rows","args":[],"grant":["Rows"]}
+< {"suspended":{"args":[],"effect":"Rows","op":"All","types":["_"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"rows","args":[],"grant":["Rows"]}
+< {"suspended":{"args":[],"effect":"Rows","op":"All","types":["_"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"through_a_function","args":[]}
+< "unit" ()
 === blood/check/corners/member-bound-cannot-discharge-packed.telos
 parse 060ca7bf242d 11abb3d786db
 check: rejected
