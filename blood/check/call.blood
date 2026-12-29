@@ -231,6 +231,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             let errors = c.diags.len()
             let _ = c.flow(TYPE_MISMATCH, g.at, context, g.ty, params[i])
             c.point_called(errors, callee, .Some(i))
+            if errors < c.diags.len() { if args[i] is .Expr(x) { if wrapped_twice(x) is .Some(message) { c.advise_last(message) } } }
             c.store.reqs.relocate_since(before, Origin { span: g.at, owner: context })
         } else { rest.push(params[i].clone()) }
     }

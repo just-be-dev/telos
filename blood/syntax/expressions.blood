@@ -104,8 +104,7 @@ fn Parser.at_coalesce(p: Parser) -> bool {
     b.kind == TokenKind.Symbol(.Question) && a.span.end == b.span.start && !a.newline_before
 }
 
-/// The two construction operators share a non-associative precedence between ordinary binary
-/// expressions and right-associative fallback.
+/// The two construction operators stand between ordinary binary expressions and right-associative fallback.
 fn Parser.at_conditional(p: Parser) -> bool { p.is_sym(.Question) && !p.peek().newline_before && p.prev_end < p.start() && !p.at_coalesce() }
 
 fn Parser.at_reverse_conditional(p: Parser, offset: u64) -> bool {
@@ -120,22 +119,49 @@ fn Parser.conditional_operator(mut p: Parser) -> bool fails { core.Diagnostic } 
     reverse
 }
 
-fn Parser.conditional_tail(mut p: Parser, start: u32, move left: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
-    p.enter()?
-    let reverse = p.conditional_operator()?
-    let right = p.binary(0)?
-    if p.at_conditional() { fail p.error_here("Parenthesize nested `?` or `?>` expressions") }
-    // Fuse a directly paired fallback into a branch. Both arms then retain tail calls and the
-    // enclosing return conversions.
+fn Parser.conditional_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    // `?>` binds tighter and groups from the left, `?` groups from the right.
+    let operands: Vec<ast.Expr> = [move left]
+    let extents: Vec<Operand> = [Operand { from, to: p.pos, selected: false }]
+    let reversed: Vec<bool> = []
+    while p.at_conditional() {
+        // Each is a level of the tree.
+        p.enter()?
+        reversed.push(p.conditional_operator()?)
+        let from = p.pos
+        operands.push(p.binary(0)?)
+        extents.push(Operand { from, to: p.pos, selected: false })
+    }
+    if p.lays_out() { p.note_conditionals(extents, reversed) }
     let otherwise: Option<ast.Else> = .None
     if p.at_coalesce() {
         let _ = p.fallback_operator()?
         otherwise = .Some(.Block(branch(p.selection()?)))
     }
-    let span = p.span_from(start)
-    p.depth -= 1
-    if reverse { std.mem.swap(mut left, mut right) }
-    ast.Expr { kind: .If(Box.new(ast.If { cond: move left, then: branch(move right), otherwise: move otherwise, span })), span }
+    let span = p.span_from(p.tokens.list[from].span.start)
+    p.depth -= reversed.len().to_u32()
+    let right: Option<ast.Expr> = .None
+    let end = reversed.len()
+    loop {
+        let from = end
+        while from > 0 && reversed[from - 1] { from -= 1 }
+        let run: Vec<ast.Expr> = []
+        for _ in from..end + 1 { if (try operands.pop()).ok() is .Some(e) { run.push(e) } }
+        let .Some(acc) = (try run.pop()).ok() else { fail p.error_here("unreachable: an empty conditional") }
+        for i in from..end {
+            let .Some(cond) = (try run.pop()).ok() else { fail p.error_here("unreachable: a conditional without its condition") }
+            let last = from == 0 && i + 1 == end && right.is_none()
+            let other: Option<ast.Else> = if last { otherwise.take() } else { .None }
+            acc = ast.Expr { kind: .If(Box.new(ast.If { cond: move cond, then: branch(move acc), otherwise: move other, span })), span }
+        }
+        if right.take() is .Some(value) {
+            let other: Option<ast.Else> = if from == 0 { otherwise.take() } else { .None }
+            acc = ast.Expr { kind: .If(Box.new(ast.If { cond: move acc, then: branch(move value), otherwise: move other, span })), span }
+        }
+        if from == 0 { return acc }
+        right = .Some(move acc)
+        end = from - 1
+    }
 }
 
 /// `expr` alone in a block; a block expression is that block.
@@ -166,11 +192,15 @@ fn Parser.fallback_operator(mut p: Parser) -> core.Span fails { core.Diagnostic 
 }
 
 fn Parser.selection(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
-    let start = p.start()
+    let from = p.pos
     let left = p.binary(0)?
-    if !p.is_sym(.Question) { return left }
-    if p.at_conditional() { return p.conditional_tail(start, move left)? }
-    if p.at_coalesce() { return p.coalesce_tail(start, move left)? }
+    if p.is_sym(.Question) { p.selection_tail(from, move left)? } else { left }
+}
+
+/// `?`, `?>` or `??` after the operand before it, if one follows.
+fn Parser.selection_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    if p.at_conditional() { return p.conditional_tail(from, move left)? }
+    if p.at_coalesce() { return p.coalesce_tail(p.tokens.list[from].span.start, move left)? }
     left
 }
 
@@ -293,23 +323,40 @@ fn Parser.compound_assignment(mut p: Parser, op: ast.BinaryOp) -> ast.Stmt fails
 pub fn Parser.expression(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     p.enter()?
     let start = p.start()
-    let left = p.selection()?
-    if p.pipe_operator().is_some() || p.is_kw(.Given) { left = p.expression_tail(start, move left)? }
+    let from = p.pos
+    let left = p.binary(0)?
+    let plain = p.pos
+    if p.is_sym(.Question) { left = p.selection_tail(from, move left)? }
+    if p.pipe_operator().is_some() || p.is_kw(.Given) {
+        let first = Operand { from, to: p.pos, selected: p.pos != plain }
+        left = p.expression_tail(start, move left, first)?
+    }
     p.depth -= 1
     left
 }
 
 /// The pipes and `given`s after the first operand of an expression.
-fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr, extent: Operand) -> ast.Expr fails { core.Diagnostic } {
     let wraps: u32 = 0
-    let left = move first
+    // The operands and operators of the chain, grouped once it is whole.
+    let operands: Vec<ast.Expr> = [move first]
+    let extents: Vec<Operand> = [extent]
+    let ops: Vec<PipeOp> = []
     while p.pipe_operator() is .Some(op) {
         p.enter()?
         wraps += 1
-        let op_span = p.next().span
-        let stage = p.binary(0)?
-        left = p.lower_pipe(op, op_span, move left, move stage)?
+        let at = p.next().span
+        ops.push(PipeOp { op, at })
+        let from = p.pos
+        let operand = p.binary(0)?
+        let plain = p.pos
+        // What a left-pointing pipe passes goes on to the end of the chain.
+        if points_left(op) && p.is_sym(.Question) { operand = p.selection_tail(from, move operand)? }
+        operands.push(move operand)
+        extents.push(Operand { from, to: p.pos, selected: p.pos != plain })
     }
+    if p.lays_out() { p.note_chain(operands, extents, ops) }
+    let left = p.group_pipes(move operands, ops)?
     if p.is_kw(.Given) {
         p.enter()?
         wraps += 1
@@ -378,58 +425,6 @@ fn Parser.pipe_operator(p: Parser) -> Option<Symbol> {
         .Symbol(.ArrowLeft) => .Some(.ArrowLeft)
         _ => .None
     }
-}
-
-/// Lower `left op stage` to a call before evaluation.
-fn Parser.lower_pipe(p: Parser, op: Symbol, at: core.Span, move left: ast.Expr, move stage: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
-    let delayed = op == Symbol.Arrow || op == Symbol.ArrowLeft
-    let first = op == Symbol.PipeRight || op == Symbol.Arrow
-    let grouped = p.grouped.contains(stage.span)
-    if !first && p.trailing.contains(stage.span) && !grouped {
-        fail syntax_error("A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses", at)
-    }
-    let ast.Expr { kind: stage_kind, span: stage_span } = move stage
-    let args: Vec<ast.Arg> = []
-    let callee: Option<Box<ast.Expr>> = .None
-    if stage_kind is .Call { .. } && !grouped {
-        if move stage_kind is .Call { callee: inner, args: given_args, .. } {
-            callee = .Some(move inner)
-            args = move given_args
-        }
-    } else { callee = .Some(Box.new(ast.Expr { kind: move stage_kind, span: stage_span })) }
-    let hole: Option<u64> = .None
-    let holes: u64 = 0
-    for i in 0..args.len() {
-        if args[i] is .Hole(_) {
-            if holes == 0 { hole = .Some(i) }
-            holes += 1
-        }
-    }
-    if holes > 0 && delayed { fail syntax_error("Closure pipe stages cannot have immediate holes", at) }
-    if holes > 1 { fail syntax_error("A value pipe can fill only one hole", at) }
-    // A place of its own: the evidence of a call and that of a function passed to it are found by theirs.
-    let input_at = core.Span.new(at.start, at.start + 1)
-    let input: ast.Expr = ast.Expr { kind: .Var(ast.PIPE_INPUT.clone()), span: input_at }
-    let stmts: Vec<ast.Stmt> = []
-    if delayed {
-        stmts.push(ast.Stmt { kind: .Expr(move left), span: at })
-        let body = ast.Block { stmts: std.mem.take(mut stmts), span: at }
-        input = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: input_at }
-    } else {
-        let name = ident(ast.PIPE_INPUT, at)
-        stmts.push(let_stmt(name, false, move left, at))
-    }
-    if hole is .Some(i) { args[i] = .Expr(move input) } else if first {
-        let shifted: Vec<ast.Arg> = Vec.with_capacity(args.len() + 1)
-        shifted.push(.Expr(move input))
-        shifted.append_move(move args)
-        args = move shifted
-    } else { args.push(.Expr(move input)) }
-    let .Some(target) = callee else { fail syntax_error("unreachable: a pipe stage without a callee", at) }
-    let invoke = ast.Expr { kind: .Call { callee: move target, args: move args, open: at }, span: at }
-    if delayed { return invoke }
-    stmts.push(ast.Stmt { kind: .Expr(move invoke), span: at })
-    ast.Expr { kind: .Block(ast.Block { stmts: move stmts, span: at }), span: at }
 }
 
 fn Parser.binary_operator(p: Parser) -> Option<ast.BinaryOp> {

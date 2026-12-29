@@ -15,6 +15,25 @@ fn Checker.values_here(c: Checker) -> Vec<str> {
 
 fn op_names(sig: EffectSig) -> Vec<str> { [o.name.clone() for o in sig.ops] }
 
+/// `f <- fn(x) { .. }`: a dashed pipe makes a closure of what is a function already. What to write instead.
+fn wrapped_twice(e: ast.Expr) -> Option<str> {
+    let .Lambda(outer) = e.kind else { return .None }
+    let body: view ast.Block = outer.view().body
+    // The pipe is where its closure is (syntax/pipes.blood).
+    if body.stmts.len() != 1 || e.span.start != body.span.start || body.span.end - body.span.start != 2 { return .None }
+    let .Expr(inner) = body.stmts[0].kind else { return .None }
+    if !(inner.kind is .Lambda(_)) { return .None }
+    .Some(if inner.span.start > e.span.start { "`<-` makes a closure itself: write the function after the call without it, `f fn(x) { … }`" } else { "`->` makes a closure itself: `|>` passes the function as it is" })
+}
+
+/// The last error can be put right this way.
+fn Checker.advise_last(mut c: Checker, move message: str) {
+    let last = c.diags.len() - 1
+    let a = c.diags[last].advice()
+    a.help.push(core.Help { message: move message })
+    c.diags[last].advise(move a)
+}
+
 // --- requires clauses -------------------------------------------------------------
 
 /// A `requires` clause and the declaration it bounds. One that isn't written has an empty span where it can be, or at 0.
