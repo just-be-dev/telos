@@ -163,7 +163,7 @@ Choose the expansion syntactically. For an unparenthesized call stage with no im
 
 #### 3.2.1 Evaluation and typing
 
-For either value pipe, evaluate the input once, then the callee and supplied arguments once in source order, then invoke the completed call. This holds for `combine(suffix()) <| read()` too, where the input is written last. Of two value inputs, evaluate the one written first first. For example, `read() |> combine(suffix())` expands as follows using a fresh internal name.
+For either value pipe, evaluate the input once, then the callee and supplied arguments once in source order, then invoke the completed call. This holds for `combine(suffix()) <| read()` too, where the input is written last. Of two value inputs, the one that comes first in the chain runs first. For example, `read() |> combine(suffix())` expands as follows using a fresh internal name.
 
 ```telos
 let input = read()
