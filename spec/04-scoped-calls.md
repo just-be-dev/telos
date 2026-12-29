@@ -21,7 +21,7 @@ Passing a callback adds no propagation. A fallible call returns its full outcome
 
 ```telos
 let attempt = fn {
-    Http.Get(url) <- timeout(5.seconds)
+    timeout(5.seconds) <- Http.Get(url)
 }
 let outcome = retry(3, attempt)
 ```

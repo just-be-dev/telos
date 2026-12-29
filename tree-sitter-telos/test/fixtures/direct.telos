@@ -26,8 +26,8 @@ fn twice<A, E, R>(work: fn() -> Result<A, E> requires R)
 
 fn tolerant(url) requires _ {
     let outcome = Http.Get(url)
-        <- timeout(5.seconds)
-        <- retry(3)
+        -> timeout(5.seconds)
+        -> retry(3)
     outcome ?? 0
 }
 
@@ -47,8 +47,8 @@ fn lookups(id) {
 }
 
 fn clients(config) {
-    fetch() <- retry(3) given Client(config)
-    (fetch() given Client(config)) <- retry(3)
+    fetch() -> retry(3) given Client(config)
+    (fetch() given Client(config)) -> retry(3)
     {
         let first = Counter.Next
         (first, Counter.Next)

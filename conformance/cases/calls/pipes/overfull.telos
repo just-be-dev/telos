@@ -1,4 +1,4 @@
-// Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26.
+// Value pipes (|>, <|) and closure pipes (->, <-), spec §3 and acceptance 12.26. Each arrow points at its call.
 
 effect Counter = | Next -> Int
 impl Count(n) for Counter {
@@ -21,26 +21,26 @@ fn apply(f, n) { f(n) }
 // Value pipes: grouping, holes and nested partials.
 fn values() {
     mut n = 0
-    n = 1 + 2
-      |> sub(1)
-      <| sub(10)
-    (n, 3 |> sub(10, _), 2 <| sub(_, 3), 2 |> (sub(10, _)), 2 <| apply(sub(10, _)))
+    n = sub(10, _)
+      <| sub(_, 1)
+      <| 1 + 2
+    (n, 3 |> sub(10, _), sub(_, 3) <| 2, 2 |> (sub(10, _)), apply(sub(10, _), _) <| 2, 10 |> sub <| 4)
 }
 
 // Evaluation order across suspension: the piped input first.
-fn ordered() { next() <| make()(next()) }
+fn ordered() { make()(next(), _) <| next() }
 
 // Piping into a call that already has all its arguments.
 fn overfull() { 3 |> make() }
 
-// Closure pipes wrap the accumulated input only.
+// Closure pipes wrap their input only.
 fn twice(body) { (body(), body()) }
 fn double(n) { n * 2 }
 fn skip(body, n) { n }
 fn wrap(n, body) { (n, body()) }
-fn flow() { next() |> double <- twice() }
-fn nested() { next() -> twice -> twice }
-fn ignored() requires {} { next() -> skip(5) }
+fn flow() { twice() <- next() |> double }
+fn nested() { twice <- next() -> twice }
+fn ignored() requires {} { skip(_, 5) <- next() }
 fn closures() {
-    (flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
+    (flow() given Count(2), (next() given Count(2)) -> twice, wrap(next()) <- next() given Count(1))
 }

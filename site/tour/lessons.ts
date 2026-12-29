@@ -122,7 +122,7 @@ fn main() {
     explanation:
       "Functions are values, so you can write one without a name and pass it to another. `twice` takes a function and applies it two times. This program calls it in several ways, and the sections below explain each one. A program that only defines functions runs `main()`.",
     challenge:
-      "Change the trailing closure to `fn(x) { x + 10 }`. Then swap `|>` for `<|` in `piped`. What changes?",
+      "Change the trailing closure to `fn(x) { x + 10 }`. Then make `piped` `10 |> minus(3, _)`. What changes?",
     source: `fn minus(a: Int, b: Int) -> Int {
     a - b
 }
@@ -153,10 +153,10 @@ fn main() {
         },
         // Leave an argument open with _.
         partial: twice(10, minus(_, 1)),
-        // Pass a value in from the left.
+        // The arrow points at the call that gets the value.
         piped: 10 |> minus(3),
         // Pass in work that may never run.
-        delayed: greet() <- attempt(false),
+        delayed: attempt(false) <- greet(),
     }
 }`,
     sections: functions,

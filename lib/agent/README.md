@@ -103,11 +103,11 @@ import shell {shell}
 import todo {todo}
 
 pub fn main(turn: Turn) -> Added {
-    step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
-        <- asking(["Deploy"])
-        <- todo
+    open(turn)
         <- shell
-        <- open(turn)
+        <- todo
+        <- asking(["Deploy"])
+        <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
 }
 ```
 

@@ -33,6 +33,13 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
 - Normalize horizontal spaces around operators, arrows, colons and commas.
   Keep calls, indexing, type arguments, paths, range operators, prefix minus
   and postfix propagation tight.
+- Put parentheses where a chain of pipes is easy to misread: `f <- (x |> g)`,
+  `f <- (a ? x ?? y)`, `(f <- x) given Handler` with the `given` on the same line,
+  and `a ? (b ? c)`. A chain that goes one way needs none. A call between two pipes
+  takes the first input in its own parentheses, so `x |> f(a) <- y` becomes
+  `f(x, a) <- y`. Where that would run `x` later than before, as in
+  `x() |> f(a(), _) <- y`, or where `x` is on a line above, the closure moves instead:
+  `x() |> f(a(), _) { y }` (`blood/fmt/regroup.blood`).
 - Indent existing multiline groups, alternatives, pipes and wrapped
   requirements. Preserve existing internal line breaks, cap consecutive blank
   lines at one, and leave literals and line comments intact (apart from line
@@ -50,6 +57,10 @@ formatter configuration before we have more experience using it.
 The parser gives the original token and comment spellings in source order, with roles for
 ambiguous punctuation (such as a generic `<` versus a comparison, or a body brace versus a
 record). Strings and interpolations are opaque slices.
+
+The parser also says what to write in a chain of pipes that is easy to misread
+(`blood/syntax/pipes.blood`). Each change is made on the source, which is parsed again. Its tree has
+to be the same but for positions, with a moved input in its new place, or the change isn't made.
 
 New names are written first. The linker then resolves every name in the program again, and
 the names go back to what they were unless each one still means the same declaration.

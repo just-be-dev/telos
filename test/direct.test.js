@@ -87,7 +87,7 @@ fn make() {
     Counter.Next
     sub
 }
-fn flow() { next() <| make()(next()) }
+fn flow() { make()(next(), _) <| next() }
 `);
   const s = p.start("flow", [], { capabilities: ["Counter"] });
   assert.equal(s.resume(2n).resume(6n).resume(10n).value, 8n);
@@ -102,7 +102,7 @@ test("a closure pipe requires what the input it wraps requires", () => {
   const p = load(`${counter}
 fn twice(body) { (body(), body()) }
 fn double(n) { n * 2 }
-fn flow() { next() |> double <- twice() }
+fn flow() { twice() <- next() |> double }
 fn nested() { next() -> twice -> twice }
 `);
   assert.deepEqual(p.signature("flow").requirements, ["Counter"]);

@@ -1,6 +1,6 @@
 # What the formatter does in unusual places
 
-The tests of the first five are in `fmt/fmt_tests.blood`. A refusal ends the whole command with status 70: files not yet reached are not
+The tests of the first five are in `fmt/fmt_tests.blood`, and of the sixth in `fmt/regroup_tests.blood`. A refusal ends the whole command with status 70: files not yet reached are not
 looked at, and `--write` writes nothing.
 
 | Input                                                                                           | Result                                                             | Why                                                                                                                                                                                      |
@@ -10,5 +10,6 @@ looked at, and `--write` writes nothing.
 | `error E = // why`, then `A \| B` on the next line                                              | Indented by one level at once                                      | A first name that gets a bar is laid out as the alternative it becomes                                                                                                                   |
 | A comment on a line of its own above `\| B`, `requires`, `\|>` and the like                     | At the level of the line below it                                  | It is about that line                                                                                                                                                                    |
 | A field whose value or pattern is a variable of its own name, `{ file: file, from: from }`      | `{ file, from }` (spec §2.3.2)                                     | The name alone says it. `{ file: file }` with nothing else stays, since `{ file }` is a block, except in a pattern                                                                       |
+| A comment between a call and a pipe on either side of it, `x \|> f // why`, then `<- y` | Stays as it is | Written as `f(x) <- y`, the comment would lose its place |
 | `fmt -` with standard input closed (`<&-`)                                                      | `<stdin>: error[read]: Bad file descriptor (os error 9)`, status 1 |                                                                                                                                                                                          |
 | `--write` on a file with a set-user-ID, set-group-ID or sticky bit                              | Keeps only the read, write and execute bits                        | std's `Fs.write` does. The bits mean nothing on a source file. Seen by hand, not in a test                                                                                               |

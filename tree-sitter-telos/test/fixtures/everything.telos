@@ -65,9 +65,9 @@ fn closures() -> Int requires Logger {
 
 fn pipes(xs) requires {} {
     let a = xs |> double
-    let b = xs <| add(1)
+    let b = xs |> add(1, _)
     let c = 3 |> subtract(10, _)
-    let d = read() <- twice() |> summarize
+    let d = read() -> twice() |> summarize
     let e = read() -> twice()
     a + b |> double
 }
