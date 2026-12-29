@@ -119,8 +119,8 @@ fn Parser.conditional_operator(mut p: Parser) -> bool fails { core.Diagnostic } 
     reverse
 }
 
+/// `a ? b`, `b ?> a` and chains of them. `?>` binds tighter and groups from the left, `?` groups from the right.
 fn Parser.conditional_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
-    // `?>` binds tighter and groups from the left, `?` groups from the right.
     let operands: Vec<ast.Expr> = [move left]
     let extents: Vec<Operand> = [Operand { from, to: p.pos, selected: false }]
     let reversed: Vec<bool> = []
@@ -133,6 +133,8 @@ fn Parser.conditional_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast
         extents.push(Operand { from, to: p.pos, selected: false })
     }
     if p.lays_out() { p.note_conditionals(extents, reversed) }
+    // Fuse a directly paired fallback into a branch of the outermost one. Both arms then retain tail calls and the
+    // enclosing return conversions.
     let otherwise: Option<ast.Else> = .None
     if p.at_coalesce() {
         let _ = p.fallback_operator()?
@@ -140,6 +142,7 @@ fn Parser.conditional_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast
     }
     let span = p.span_from(p.tokens.list[from].span.start)
     p.depth -= reversed.len().to_u32()
+    // What the last `?` constructs, then the run of `?>` before it, from the end.
     let right: Option<ast.Expr> = .None
     let end = reversed.len()
     loop {
