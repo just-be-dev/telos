@@ -119,3 +119,14 @@ test "a function with a requires clause can stand beside one that needs more" {
     assert verdict("${text}fn f() -> List<fn() -> Int requires A> { [a, b] }\n").contains("requires B")
     assert verdict("${text}fn f(g: fn() -> Int requires {}) { g() }\nfn main() { f(a) }\n").contains("requires A")
 }
+
+test "what a loop goes through in a callback gets evidence that its pattern decides" {
+    let text = "effect Get<T> = It -> T\neffect Pair<T> = Both -> T\nimpl<A, B> Pair<(A, B)> requires { Get<A>, Get<B> } { Both => (Get<A>.It, Get<B>.It) }\nfn all<T>() -> List<T> requires Pair<T> { [Pair.Both] }\nfn use(n: Int, s: String) { () }\nfn each<S, T, R>(xs: S, f: fn(T) -> () requires R) requires { Iterate<S, T>, R } { for x in xs { f(x) } }\nfn supply<A, R>(body: fn() -> A requires { Get<Int>, Get<String>, R }) -> A requires R { body() given { impl Get<Int> { It => 1 }, impl Get<String> { It => \"a\" } } }\n"
+    for body in ["for (n, s) in all() { use(n, s) }", "let xs = all()\n for x in xs { let (n, s) = x\n use(n, s) }", "each(all()) fn((n, s)) { use(n, s) }", "let f = fn { for (n, s) in all() { use(n, s) } }\n f()"] {
+        assert verdict("${text}fn main() requires {} { supply { $body } }\n").ends_with("; verified")
+        // A callback that says what it gets is still held to it.
+        assert verdict("${text}fn less<A>(body: fn() -> A requires Get<Int>) -> A { body() given impl Get<Int> { It => 1 } }\nfn main() requires {} { less { $body } }\n").contains("needs Get<String>")
+    }
+    // Nothing says what the second part is.
+    assert verdict("${text}fn main() requires {} { supply { for (n, _) in all() { use(n, \"a\") } } }\n").contains("main needs Get")
+}
