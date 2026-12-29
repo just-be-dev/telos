@@ -1,0 +1,88 @@
+// What a loop goes through in a callback can need evidence that only the pattern of the loop decides. The callback still
+// gets it from whoever calls it.
+effect Column<T> = Values -> List<T>
+
+effect Rows<T> = All -> List<T>
+
+impl<A, B> Rows<(A, B)> requires { Column<A>, Column<B> } {
+    All => {
+        let firsts = Column<A>.Values
+        let seconds = Column<B>.Values
+        mut rows = []
+        for i in 0..List.length(firsts) - 1 {
+            rows = [..rows, (firsts[i], seconds[i])]
+        }
+        rows
+    }
+}
+
+fn rows<T>() -> List<T> requires Rows<T> {
+    Rows.All
+}
+
+fn visit<S, T, R>(source: S, see: fn(T) -> () requires R) requires { Iterate<S, T>, R } {
+    for item in source {
+        see(item)
+    }
+}
+
+fn stocked<A, R>(body: fn() -> A requires { Column<Int>, Column<String>, R }) -> A requires R {
+    body() given {
+        impl Column<Int> {
+            Values => [2, 3]
+        },
+        impl Column<String> {
+            Values => ["pears", "figs"]
+        },
+    }
+}
+
+fn label(count: Int, name: String) -> String {
+    "{count} {name}"
+}
+
+pub fn loop_over() -> String requires {} {
+    stocked {
+        mut text = ""
+        for (count, name) in rows() {
+            let next = label(count, name)
+            text = "{text}{next};"
+        }
+        text
+    }
+}
+
+pub fn nested() -> String requires {} {
+    stocked {
+        mut text = ""
+        for (count, name) in rows() {
+            for (more, other) in rows() {
+                let side = label(more, other)
+                let next = label(count, name)
+                text = "{text}{next} with {side};"
+            }
+        }
+        text
+    }
+}
+
+pub fn in_a_closure() -> List<String> requires {} {
+    stocked {
+        let names = fn {
+            mut found = []
+            for (count, name) in rows() {
+                found = [..found, label(count, name)]
+            }
+            found
+        }
+        names()
+    }
+}
+
+pub fn through_a_function() -> () requires {} {
+    stocked {
+        visit(rows()) fn((count, name)) {
+            let _ = label(count, name)
+        }
+    }
+}

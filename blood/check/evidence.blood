@@ -437,10 +437,13 @@ fn Checker.decide_sites(mut c: Checker) {
     c.generic = Set.new()
     for s in c.group_sigs { c.store.free_vars(s, mut c.generic) }
     let undecided: Vec<OperatorSite> = []
+    // The groups that wait for a type that a later one can still say.
+    let waiting: Vec<u64> = []
     for n in 0..pending.len() {
+        c.decide_waiting(mut waiting, groups, pending[n])
         match pending[n] {
             .Operator(o) => { if !c.decide_operator(o, false) { undecided.push(o.clone()) } }
-            .Site(_) => { if opens[n] is .Some(i) { c.decide_group(groups[i], true) } }
+            .Site(_) => { if opens[n] is .Some(i) { if groups[i].any({ s => c.says_nothing(s) }) { waiting.push(i) } else { c.decide_group(groups[i], true) } } }
             .Invoke { needs, req, row, span, env, routed } => {
                 let insts = c.value_instances(needs)
                 c.uses_known(req, insts)
@@ -464,8 +467,39 @@ fn Checker.decide_sites(mut c: Checker) {
             .Configure { kept, span } => c.decide_kept(kept, span)
         }
     }
+    for i in waiting { c.decide_group(groups[i], true) }
     // The evidence chosen above can say more of a type.
     for o in undecided { let _ = c.decide_operator(o, true) }
+}
+
+/// Whether nothing is known yet of a type that the evidence of `s` is chosen by, and nothing around it can say it. In
+/// `for (a, b) in pairs() { .. }` the item's type is only known once the loop has its evidence, after the call.
+fn Checker.says_nothing(c: Checker, s: Site) -> bool {
+    if !c.generic_effect(s.effect) || s.env.projected.contains(s.effect) { return false }
+    if !first_of(s.args, c.keys_of(s.effect, s.args.len())).any({ a => c.store.is_var(a) && c.any_flexible([a.clone()]) }) { return false }
+    if s.env.withs.any({ w => c.offers(w.effect, s.effect) }) || s.env.declared.any({ d => d.name == s.effect }) { return false }
+    if s.env.served is .Some(i) { i.name != s.effect } else { true }
+}
+
+/// Decide the `waiting` groups in the closures whose requirements `next` asks for. An installation can ask for any.
+fn Checker.decide_waiting(mut c: Checker, mut waiting: Vec<u64>, groups: Vec<Vec<Site>>, next: Pending) {
+    let uses: Vec<Needs> = []
+    match next {
+        .Site(_) | .Operator(_) => { return }
+        .Install { deps: _, provides: _, row: _, span: _, env: _ } | .Configure { kept: _, span: _ } => {
+            for i in std.mem.replace(mut waiting, []) { c.decide_group(groups[i], true) }
+            return
+        }
+        .Invoke { needs, req: _, row: _, span: _, env: _, routed: _ } | .Store { needs, slot: _, arity: _, span: _ } => uses.push(needs.clone())
+        .Callbacks { values, stored: _, callee: _, direct, row: _, span: _, env: _ } => {
+            uses.push(direct.clone())
+            for v in values { uses.push(v.value.needs.clone()) }
+        }
+    }
+    for i in std.mem.replace(mut waiting, []) {
+        let inside = groups[i][0].env.closure is .Some(k) && uses.any({ u => u is .Closure(j) && j == k })
+        if inside { c.decide_group(groups[i], true) } else { waiting.push(i) }
+    }
 }
 
 /// The callback bodies have now been checked. Resolve their slots and the callee's own
