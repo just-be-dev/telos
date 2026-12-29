@@ -378,6 +378,33 @@ describe("REPL engine", () => {
     expect(telos.stats()).toEqual({ programs: 0, executions: 0, graphs: 0 });
   });
 
+  it("checks nothing again to call a function of the session", async () => {
+    const telos = TelosWasm.instantiateSync(COMPILER);
+    let loads = 0;
+    const load = telos.load.bind(telos);
+    telos.load = (source) => {
+      loads += 1;
+      return load(source);
+    };
+    const repl = new ReplEngine(() => telos, evaluate);
+    await repl.submit(
+      "effect Ask<T> =\n    | One -> T\n\nfn one() { 1 }\n\nfn ask() { Ask.One }\n\nfn bad() { [1][one()] }\n\nfn same(n: Int) { n }",
+    );
+    expect(loads).toBe(1);
+    expect(text(await repl.submit("one()"))).toBe("1");
+    const e = errorOf(await repl.submit("bad()"));
+    expect(e).toMatchObject({ inDefinition: "bad", line: 1, col: 15 });
+    expect(loads).toBe(1);
+    expect(errorOf(await repl.submit("bad() + 0"))).toEqual(e);
+    // A call decides the type of the answer, or is wrong itself.
+    expect(await repl.submit("ask()")).toMatchObject({ type: "request", effect: "Ask<_>" });
+    expect(errorOf(await repl.submit("same()"))).toMatchObject({ kind: "check", line: 1 });
+    expect(loads).toBe(4);
+    await repl.submit("fn one() { 2 }");
+    expect(text(await repl.submit("one()"))).toBe("2");
+    expect(loads).toBe(5);
+  });
+
   it("starts a fresh instance after a trap and keeps the definitions", async () => {
     const instances: Array<TelosWasm> = [];
     const repl = new ReplEngine(() => {
@@ -392,7 +419,7 @@ describe("REPL engine", () => {
     first.load = () => {
       throw new TelosWasmTrap(new WebAssembly.RuntimeError("unreachable"));
     };
-    const e = errorOf(await repl.submit("one()"));
+    const e = errorOf(await repl.submit("one() + 0"));
     expect(e.kind).toBe("internal");
     expect(e.message).toMatch(/trapped and was restarted; definitions are kept/);
     expect(instances).toHaveLength(2);
@@ -924,6 +951,7 @@ describe("REPL engine: tasks", () => {
       type: "cancelled",
       withdrawn: [{ task: "0.1", effect: "Log", op: "Ev", args: ['"b"'] }],
     });
-    expect(telos.stats()).toEqual({ programs: 0, executions: 0, graphs: 0 });
+    // The definitions, for the next input that only calls one.
+    expect(telos.stats()).toEqual({ programs: 1, executions: 0, graphs: 0 });
   });
 });

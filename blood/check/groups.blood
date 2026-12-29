@@ -212,14 +212,17 @@ fn strongly_connected(edges: Vec<Vec<u64>>) -> Vec<Vec<u64>> {
     s.out.clone()
 }
 
-/// Check functions and handlers in dependency order, generalizing each group.
+/// Check functions and handlers in dependency order, generalizing each group. The implementations that were set aside come last,
+/// and only if the program is complete without them (`asks_for_more`): it is checked again otherwise.
 fn Checker.check_groups(mut c: Checker, p: ast.Program) {
+    let aside: Set<u64> = Set.new()
+    for d in c.asleep.values_view() { let _ = aside.insert(d.index) }
     c.infers_errors = true
     let nodes: Vec<Global> = []
     let index: Map<str, u64> = Map.new()
     for n in c.order {
         if c.decls.lookup(n) is .Some(g) {
-            if g.kind == GlobalKind.Fn || g.kind == GlobalKind.Impl {
+            if (g.kind == GlobalKind.Fn || g.kind == GlobalKind.Impl) && !aside.contains(g.index) {
                 index.insert(n.clone(), nodes.len())
                 nodes.push(g)
             }
@@ -242,10 +245,64 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
     for group in strongly_connected(edges) {
         let members: Vec<u64> = []
         for i in group { members.push(nodes[i].index) }
-        c.check_group(p, members)
+        let derived = if p.decls[members[0]] is .Impl(d) { steps_over_types(d) } else { false }
+        if derived { c.check_derived(p, members[0]) } else { c.check_group(p, members) }
     }
+    c.check_awake(p)
+    if c.asks_for_more() && !c.whole { return }
+    let rest = [d.clone() for d in c.asleep.values_view()]
+    rest.sort_by { a, b => a.index.cmp(b.index) }
+    c.asleep = Map.new()
+    for d in rest {
+        c.awake.push(d.index)
+        c.collect_derived(d)
+    }
+    c.check_decrease()
+    c.check_awake(p)
     c.check_late()
     c.help_clauses()
+    c.order_derived()
+}
+
+/// Check the bodies of the derived implementations that something asked for, and of those that they ask for.
+fn Checker.check_awake(mut c: Checker, p: ast.Program) {
+    while !c.awake.is_empty() {
+        let next = std.mem.replace(mut c.awake, [])
+        next.sort()
+        for i in next { c.check_derived(p, i) }
+    }
+}
+
+fn Checker.check_derived(mut c: Checker, p: ast.Program, index: u64) {
+    let from_ = c.canonical_wraps.len()
+    let sites = c.members.count
+    c.check_group(p, [index])
+    if c.members.count != sites { c.order_shows = true }
+    c.derived_wraps.push(WrapsOf { index, wraps: c.canonical_wraps.slice(from_, c.canonical_wraps.len()), from_ })
+}
+
+/// What checking the derived implementation at `index` added to `canonical_wraps`, from there on.
+struct WrapsOf {
+    index: u64
+    wraps: Vec<CanonicalWrap>
+    from_: u64
+}
+
+/// Put what the derived implementations install in the order of the program. They were checked as something asked for them, and
+/// the copies of one body share spans, so sorting by those does not do it.
+fn Checker.order_derived(mut c: Checker) {
+    let all = std.mem.replace(mut c.derived_wraps, [])
+    if all.is_empty() { return }
+    let out: Vec<CanonicalWrap> = []
+    let next: u64 = 0
+    for w in all {
+        for i in next..w.from_ { out.push(c.canonical_wraps[i].clone()) }
+        next = w.from_ + w.wraps.len()
+    }
+    for i in next..c.canonical_wraps.len() { out.push(c.canonical_wraps[i].clone()) }
+    all.sort_by { a, b => a.index.cmp(b.index) }
+    for w in all { for x in w.wraps { out.push(x.clone()) } }
+    c.canonical_wraps = move out
 }
 
 fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
@@ -512,9 +569,13 @@ fn constant_type(d: ast.Decl, ty: Ty) -> Ty {
     if d is .Fn(f) && f.constant && ty is .Fn(_, ret, _) { ret.view().to_owned() } else { ty.clone() }
 }
 
-/// One run of the checker over a desugared program.
-fn run_checker(lifted: Lifted) -> CheckerRun {
+/// One run of the checker over a desugared program. It ends early where the program has to grow first (`asks_for_more`), and
+/// checks the derived implementations as something asks for them. As a `whole` it does neither, and takes every declaration in
+/// the order of the program. That's for a program where the order shows (`Checker.any_order`).
+fn run_checker(lifted: Lifted, whole: bool) -> Checker {
     let c = Checker.new()
+    c.whole = whole
+    c.present = lifted.modules.clone()
     c.members = lifted.members.clone()
     for n in lifted.library { let _ = c.library.insert(n.clone()) }
     for t in lifted.templates { let _ = c.result_effects.insert(t.effect.name.clone()) }
@@ -534,6 +595,12 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     c.validate_provisions()
     c.check_unnamed_actors()
     c.report_consequential()
+    c
+}
+
+/// The report of a run over `p`, with the ownership pass.
+fn Checker.finish(move checked: Checker, p: ast.Program) -> CheckerRun {
+    let c = move checked
     let types: Vec<DeclType> = []
     let signatures: Map<str, Signature> = Map.new()
     let has_error = Status.of(c.diags) == Status.Rejected
@@ -563,8 +630,8 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     let routes: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
     let installs: Map<core.Span, Vec<EvidenceLayer>> = Map.new()
     for w in c.canonical_wraps { if w.installs.is_some() { installs.insert(w.span, w.layers.clone()) } else if !(w.layers[0] is .Adapter { .. }) { routes.insert(w.span, w.layers.clone()) } }
-    let checked = CheckedTypes { routes: move routes, installs: move installs, open_sites: std.mem.replace(mut c.open_sites, Set.new()), store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), spared: std.mem.replace(mut c.spared_installs, Set.new()), bodies: std.mem.replace(mut c.install_bodies, Map.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
-    let owned = if c.members.is_empty() { analyze_ownership(p, move checked, c.provision_plans) } else { analyze_ownership(c.members.program(p), move checked, c.provision_plans) }
+    let known = CheckedTypes { routes: move routes, installs: move installs, open_sites: std.mem.replace(mut c.open_sites, Set.new()), store: std.mem.replace(mut c.store, Store.new()), exprs: std.mem.replace(mut c.expr_types, Map.new()), forked: std.mem.replace(mut c.forked_installs, Set.new()), spared: std.mem.replace(mut c.spared_installs, Set.new()), bodies: std.mem.replace(mut c.install_bodies, Map.new()), plain_exprs: Map.new(), plain_unions: Map.new() }
+    let owned = if c.members.is_empty() { analyze_ownership(p, move known, c.provision_plans) } else { analyze_ownership(c.members.program(p), move known, c.provision_plans) }
     for d in owned {
         let o = d.clone()
         let a = d.advice()
@@ -582,6 +649,5 @@ fn run_checker(lifted: Lifted) -> CheckerRun {
     elaboration.cell_reads = std.mem.replace(mut c.cell_reads, Set.new())
     elaboration.data_callbacks = std.mem.replace(mut c.data_callbacks, Set.new())
     elaboration.projections = move projections
-    elaboration.modules = std.mem.replace(mut c.wanted_modules, [])
-    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone(), results: c.wanted_results.clone() }
+    CheckerRun { report: CheckReport { status: Status.of(diagnostics), diagnostics, types, signatures, elaboration, interfaces }, plans: c.provision_plans.clone(), members: c.members.clone() }
 }
