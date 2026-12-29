@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { isDefinition, type Outcome } from "../repl/engine.ts";
 import { EXAMPLES } from "../repl/examples.ts";
+import { librarySources } from "../repl/libraries.ts";
 import { TelosWasm, memoryModules } from "../src/wasm/index.ts";
 import { readWasm } from "../src/wasm/node.ts";
 import { LANDING_RESULT, LANDING_SOURCE } from "../site/source.ts";
@@ -15,7 +16,8 @@ const telos = TelosWasm.instantiateSync(module);
 
 const expectVerified = (label: string, source: string) => {
   // Loading refuses what `check` would not verify, and unlike `check` it takes imports.
-  const program = telos.loadModulesSync("main.telos", memoryModules({ "main.telos": source }));
+  const modules = { ...Object.fromEntries(librarySources()), "main.telos": source };
+  const program = telos.loadModulesSync("main.telos", memoryModules(modules));
   expect(program.diagnostics, label).toEqual([]);
 };
 
@@ -75,6 +77,7 @@ describe("language tour", () => {
     handlers: '"Hello, Ada!"',
     state: "((10, 11), (12, 13))",
     machines: "(true, false)",
+    actors: '{ kitchen: ["Soup is ready"], lobby: ["Hello!", "Anyone here?"] }',
     errors: "(Ok(40), Err(Missing))",
     recovery: "(20, 15)",
     testing: 'Ok("2 passed, 0 failed, 0 skipped, 2 total")',

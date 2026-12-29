@@ -13,10 +13,11 @@
 //     split into declarations (the module's `outline`) and imports; each replaces an
 //     earlier one of the same name and the whole session is loaded to validate it (an
 //     invalid input is rejected and the session is unchanged);
-//   - imports name the standard library (`import std/iterate {first}`): a session with
-//     imports loads as a module graph whose only module of its own is the session,
-//     and the Wasm module answers `std/...` from the library compiled into it. Any
-//     other path is refused: the REPL has no files to import.
+//   - imports name the standard library (`import std/iterate {first}`) or one of the
+//     libraries the engine was given (`import actor {Actor}`): a session with imports
+//     loads as a module graph whose only module of its own is the session, and the Wasm
+//     module answers `std/...` from the library compiled into it. Any other path is
+//     refused: the REPL has no files to import.
 //   - anything else is an expression (or a few statements): it is wrapped as the
 //     body of a hidden function, compiled with the definitions it uses, and run.
 //
@@ -65,6 +66,9 @@ export const ENTRY = "__it";
 
 /** Makes a module of the JavaScript that the compiler wrote. */
 export type Evaluate = (javascript: string) => Promise<CompiledModule>;
+
+/** The source of each module that a session can import besides the standard library, by its path. */
+export type Libraries = ReadonlyMap<string, string>;
 
 /**
  * Bounds for one input's run. The runtime's defaults (2^21 frames) take seconds to
@@ -260,6 +264,7 @@ interface Pending {
 export class ReplEngine {
   readonly #instantiate: () => TelosWasm;
   readonly #evaluate: Evaluate;
+  readonly #libraries: Libraries;
   #telos: TelosWasm;
   #defs: Array<Definition> = [];
   #pending: Pending | null = null;
@@ -268,15 +273,20 @@ export class ReplEngine {
    * `instantiate` makes a fresh instance of the module; it is called now and again
    * after a trap (a trapped instance is unusable).
    */
-  constructor(instantiate: () => TelosWasm, evaluate: Evaluate) {
+  constructor(instantiate: () => TelosWasm, evaluate: Evaluate, libraries: Libraries = new Map()) {
     this.#instantiate = instantiate;
     this.#evaluate = evaluate;
+    this.#libraries = libraries;
     this.#telos = instantiate();
   }
 
   /** An engine over a compiled module (instantiated synchronously, as a worker may). */
-  static fromModule(module: WebAssembly.Module, evaluate: Evaluate): ReplEngine {
-    return new ReplEngine(() => TelosWasm.instantiateSync(module), evaluate);
+  static fromModule(
+    module: WebAssembly.Module,
+    evaluate: Evaluate,
+    libraries: Libraries,
+  ): ReplEngine {
+    return new ReplEngine(() => TelosWasm.instantiateSync(module), evaluate, libraries);
   }
 
   definitions(): ReadonlyArray<Definition> {
@@ -361,16 +371,23 @@ export class ReplEngine {
 
   /**
    * Load the composed session: a single source, or with imports a module graph of
-   * the session and the standard modules it imports.
+   * the session and the modules it imports.
    */
   #load(source: string, imports: boolean): Program {
     if (!imports) return this.#telos.load(source);
     return this.#telos.loadModulesSync("repl", {
       resolve: ({ importer, specifier }) =>
-        importer === null
+        importer === null || this.#libraries.has(specifier)
           ? specifier
-          : moduleFailed("the REPL imports only the standard library (std/...): it has no files"),
-      load: () => ({ origin: INPUT, text: source }),
+          : moduleFailed(
+              `the REPL imports only ${["the standard library (std/...)", ...this.#libraries.keys()].join(" and ")}: it has no files`,
+            ),
+      load: ({ module }) => {
+        const library = this.#libraries.get(module);
+        return library === undefined
+          ? { origin: INPUT, text: source }
+          : { origin: `${module}.telos`, text: library };
+      },
     });
   }
 
@@ -671,7 +688,7 @@ function toReplError(e: unknown, segments: ReadonlyArray<Segment>): ReplError {
     const base = { kind: kindOf(e), message: cut(e.reason), ...(hint ? { hint } : {}) } as const;
     if (!e.loc) return base;
     const { loc } = e;
-    // A position inside an imported standard module is that module's, not the session's.
+    // A position inside an imported module is that module's, not the session's.
     if (e instanceof TelosWasmError && e.origin !== undefined && e.origin !== INPUT) {
       return { ...base, message: `${base.message} (${e.origin}:${loc.line}:${loc.col})` };
     }

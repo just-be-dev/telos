@@ -15,6 +15,8 @@ import type { Reply } from "./schema.ts";
 /** Set by repl/build.ts: the module's file name (beside worker.js) and its SHA-256. */
 declare const TELOS_WASM_FILE: string;
 declare const TELOS_WASM_SHA256: string;
+/** Set by repl/build.ts too: the libraries' import paths and sources (libraries.ts). */
+declare const TELOS_LIBRARIES: ReadonlyArray<readonly [path: string, source: string]>;
 
 const hex = (buffer: ArrayBuffer): string =>
   Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -41,7 +43,11 @@ async function loadEngine(): Promise<ReplEngine> {
   if (digest !== TELOS_WASM_SHA256) {
     throw new Error(`${url.pathname} is not the module this page was built with`);
   }
-  return ReplEngine.fromModule(await WebAssembly.compile(bytes), evaluate);
+  return ReplEngine.fromModule(
+    await WebAssembly.compile(bytes),
+    evaluate,
+    new Map(TELOS_LIBRARIES),
+  );
 }
 
 const engine = loadEngine();

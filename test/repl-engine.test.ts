@@ -153,13 +153,24 @@ describe("REPL engine", () => {
     expect(text(await repl.submit("top([3, 1, 2])"))).toBe("Some(1)");
   });
 
+  it("imports the libraries it was given", async () => {
+    const repl = newEngine();
+    await repl.submit("import actor {Letter}");
+    await repl.submit("import std/json {Null}");
+    await repl.submit("fn number(letter: Letter) { letter.id }");
+    const call = 'number({ operation: "Say", arguments: Null, id: 7 })';
+    expect(text(await repl.submit(call))).toBe("7");
+  });
+
   it("refuses imports it cannot load and keeps the session", async () => {
     const repl = newEngine();
     const missing = errorOf(await repl.submit("import std/nothing"));
     expect(missing.message).toContain("std/nothing is not a standard module");
     expect(missing.line).toBe(1);
     const file = errorOf(await repl.submit("import util/strings"));
-    expect(file.message).toContain("the REPL imports only the standard library");
+    expect(file.message).toContain(
+      "the REPL imports only the standard library (std/...) and actor",
+    );
     const url = errorOf(await repl.submit("import https://example.com/geo // the maps"));
     expect(url.message).toContain("cannot resolve module https://example.com/geo:");
     expect(repl.definitions()).toEqual([]);
