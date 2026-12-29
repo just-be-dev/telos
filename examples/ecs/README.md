@@ -54,21 +54,21 @@ Nobody writes down what either touches. Telos infers it:
 requires { Reads<Position>, Writes<Position>, Reads<Velocity> }
 ```
 
-`component` keeps one component and answers those effects for it, and `world` keeps the entities. A program is piped into
-them:
+`component` keeps one component and answers those effects for it, and `world` keeps the entities. The program comes last,
+inside all of them:
 
 ```telos nofmt (a part of bench.telos)
-balls(count, frames)
+world
     <- component(position)
     <- component(velocity)
     <- component(falls)
     <- component(light)
     <- component(age)
-    <- world
+    <- balls(count, frames)
 ```
 
-Their order doesn't matter, but `world` is last, since each component asks it for entities. Leave out the one for
-`Velocity`, and the program doesn't check:
+The order of the components doesn't matter, but `world` is first, since each of them asks it for entities. Leave
+out the one for `Velocity`, and the program doesn't check:
 
 ```text
 error[requirements]: evening needs ecs.Writes, which its signature doesn't list
@@ -127,7 +127,5 @@ reason. Asking for a whole list once and walking it is what matters most.
 ## What would make it better
 
 - **`Float` in machine code.** The same system takes 20 ns with `Int` and 189 ns with `Float`.
-- **`given` lists that spread.** The spec has `given { ..kept(position), ..kept(velocity) }`, where each `kept` is a list of
-  its own. That would name the world first and read from the top. The compiler doesn't have the spread yet.
 - **An effect that includes a generic one.** Then one `Has<T>` could stand for `Reads<T>` and `Writes<T>`.
 - **Type arguments on a call.** `component<Position>()` would replace the `Kind` values.
