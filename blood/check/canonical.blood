@@ -23,6 +23,14 @@ struct Canonical {
     /// The number of arguments of its head.
     arity: u64
     span: core.Span
+    /// Its place among the declarations.
+    index: u64
+}
+
+/// An implementation that was derived for a member of a type or an effect, and that nothing has asked for yet.
+struct Derived {
+    decl: ast.ImplDecl
+    index: u64
 }
 
 // --- signatures of effects --------------------------------------------------------
@@ -202,11 +210,65 @@ fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
 
 // --- declarations -----------------------------------------------------------------
 
-/// Collect the canonical implementations and reject overlapping heads (§5.6.3).
+/// Collect the canonical implementations and reject overlapping heads (§5.6.3). Those derived for one type or effect are only
+/// set aside, since there is one for each constructor and operation of the program, which asks for few of them (`wake`).
 fn Checker.collect_canonicals(mut c: Checker, p: ast.Program) {
-    for d in p.decls { if d is .Impl(i) { if i.kind == ast.ImplKind.Canonical { c.collect_canonical(i) } } }
-    for i in 0..c.canonicals.len() { for j in 0..i { if c.canonicals[i].effect == c.canonicals[j].effect { c.check_overlap(i, j) } } }
-    c.check_decrease()
+    for n in 0..p.decls.len() {
+        let .Impl(d) = p.decls[n] else { continue }
+        if d.kind != ast.ImplKind.Canonical { continue }
+        let asked: Option<str> = if c.whole { .None } else { derived_key(d) }
+        let .Some(key) = asked else {
+            c.collect_canonical(d, n)
+            continue
+        }
+        // A second one for the same overlaps with the first, which shows once that is collected too.
+        if c.asleep.contains(key) {
+            c.collect_canonical(d, n)
+            continue
+        }
+        if c.effects.contains(d.effect.name) { let _ = c.canonical_effects.insert(d.effect.name.clone()) }
+        c.asleep.insert(key, Derived { decl: d.clone(), index: n })
+    }
+    for i in 0..c.canonicals.len() { c.check_overlaps(i, i) }
+}
+
+/// What a request has to ask for to get `d`, if it was derived for one type or effect. The operators' effects have rules that
+/// look at every implementation, and the rest of the check learns from one without a clause.
+fn derived_key(d: ast.ImplDecl) -> Option<str> {
+    if !steps_over_types(d) || effects_of(d.reqs).is_none() || d.effect.name == EQUAL || d.effect.name == DISPLAY || d.effect_args.len() != 1 { return .None }
+    if d.effect_args[0].kind is .Name { name, .. } && name.name != "Result" { .Some(asked_key(d.effect.name, name.name)) } else { .None }
+}
+
+fn asked_key(effect: str, family: str) -> str { "$effect $family" }
+
+/// Collect the implementation that was derived for the request of `effect` for `keys`, if one was set aside.
+fn Checker.wake(mut c: Checker, effect: str, keys: Vec<Ty>) {
+    if keys.len() != 1 || c.asleep.is_empty() { return }
+    let family: str = match c.store.prune(keys[0]) { .Interface(n, _) => n.clone(), .Union(n, _) => n.clone(), _ => { return } }
+    if c.asleep.remove(asked_key(effect, family)) is .Some(d) {
+        c.awake.push(d.index)
+        c.collect_derived(d)
+    }
+}
+
+fn Checker.collect_derived(mut c: Checker, d: Derived) {
+    let level = c.store.level
+    let types = std.mem.replace(mut c.type_params, [])
+    let rows = std.mem.replace(mut c.row_params, [])
+    let before = c.canonicals.len()
+    c.collect_canonical(d.decl, d.index)
+    c.store.level = level
+    c.type_params = move types
+    c.row_params = move rows
+    if c.canonicals.len() > before { c.check_overlaps(before, before) }
+}
+
+/// Compare implementation `i` with the first `n`.
+fn Checker.check_overlaps(mut c: Checker, i: u64, n: u64) {
+    for j in 0..n {
+        if c.canonicals[i].effect != c.canonicals[j].effect { continue }
+        if c.canonicals[i].index > c.canonicals[j].index { c.check_overlap(i, j) } else { c.check_overlap(j, i) }
+    }
 }
 
 fn Checker.row_named(c: Checker, name: str) -> Option<u64> {
@@ -214,7 +276,7 @@ fn Checker.row_named(c: Checker, name: str) -> Option<u64> {
     .None
 }
 
-fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
+fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl, index: u64) {
     c.check_canonical_form(d)
     let effect = d.effect.name.clone()
     if !c.effects.contains(effect) { return }
@@ -281,19 +343,19 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl) {
     c.store.level = 0
     let ty: Ty = .Tuple(parts_)
     if effect == EQUAL && d.row.is_none() && head.len() == 1 { if c.store.prune(head[0]) is .Union(n, _) { let _ = c.store.own_equal.insert(n.clone()) } }
-    c.canonicals.push(Canonical { structural: d.row.is_some(), payloads, name: d.name.name.clone(), effect: effect.clone(), scheme: Scheme { level: 0, ty }, prereqs, row_prereqs, arity: head.len(), span: d.span })
+    c.canonicals.push(Canonical { structural: d.row.is_some(), payloads, name: d.name.name.clone(), effect: effect.clone(), scheme: Scheme { level: 0, ty }, prereqs, row_prereqs, arity: head.len(), span: d.span, index })
     let _ = c.canonical_effects.insert(effect)
 }
 
 fn Checker.check_overlap(mut c: Checker, i: u64, j: u64) {
+    let effect = c.canonicals[i].effect.clone()
+    if c.store.heads_apart(c.canonicals[i].scheme.ty, c.canonicals[j].scheme.ty, c.key_count(effect) ?? std.u64.MAX) { return }
     // A type that does not exist could be any.
     if c.store.has_unknown(c.canonicals[i].scheme.ty) || c.store.has_unknown(c.canonicals[j].scheme.ty) { return }
-    let effect = c.canonicals[i].effect.clone()
     // A type's own implementation goes before one derived from its shape.
     let derived = c.canonicals[i].structural || c.canonicals[j].structural
     let written = if c.canonicals[i].structural { j } else { i }
     if derived && c.implements_type(written) { return }
-    if c.store.heads_apart(c.canonicals[i].scheme.ty, c.canonicals[j].scheme.ty, c.key_count(effect) ?? std.u64.MAX) { return }
     let saved = c.store.trial()
     let left = c.canonicals[i].scheme.clone()
     let right = c.canonicals[j].scheme.clone()
@@ -580,6 +642,7 @@ fn Checker.improve_now(mut c: Checker, env: SiteEnv, effect: str, args: Vec<Ty>,
         let _ = c.try_unify_all(rest_of(d.args, k), rest_of(args, k))
         return
     }
+    c.wake(effect, keys)
     let found = c.canonicals_for(effect, keys)
     if found.len() != 1 { return }
     let only = c.canonicals[found[0]].clone()

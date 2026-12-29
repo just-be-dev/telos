@@ -103,8 +103,6 @@ pub struct Elaboration {
     pub cell_reads: Set<core.Span>
     /// Each `scope` of `Task.scope`, `Fork`, and `bracket` that can fail, whose callback gives data, also when that is an `Err`.
     pub data_callbacks: Set<core.Span>
-    /// The standard modules that these need and the program doesn't have.
-    pub modules: Vec<str>
     /// The interfaces that a body asks a larger one for, by where it starts.
     pub projections: Map<core.Span, Vec<Projection>>
 }
@@ -116,7 +114,7 @@ pub struct Projection {
     pub provider: str
 }
 
-pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), modules: [], projections: Map.new() } }
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), projections: Map.new() } }
 
 /// `declaration: type`, sorted by name.
 @derive(Eq)

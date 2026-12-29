@@ -211,3 +211,10 @@ test "a callback gets its own instance through whatever passes it on" {
     assert of_cells("$open\nfn main() -> Int requires {} { open(Box($reads)) given Cell(1) }").ends_with("verified")
     assert of_cells("$open\nfn main() -> Int requires {} { ((open(Box($reads)) given Cell(1)) given Cell(\"a\")) given Cell(2) }").ends_with("verified")
 }
+
+test "two implementations derived from one shape overlap, also when nothing asks for them" {
+    let text = "effect Show<F> = | show -> String\neffect Db = | get -> Int\nimpl Show<{}> { show => \"\" }\nimpl<k, P, A, R> Show<{ [k](P) -> A, ..R } as F> requires rest: Show<R> { show => \"a\" }\n"
+    let again = "impl<k, P, A, R> Show<{ [k](P) -> A, ..R } as F> requires rest: Show<R> { show => \"b\" }\n"
+    assert routed("${text}fn f() { 1 }\n") == ""
+    assert routed("$text${again}fn f() { 1 }\n") == "This canonical implementation of Show overlaps an earlier one: both can match the same request (spec §5.6.3)"
+}

@@ -20,6 +20,9 @@
 //   - anything else is an expression (or a few statements): it is wrapped as the
 //     body of a hidden function, compiled with the definitions it uses, and run.
 //
+// An input that only calls a function of the session, `main()`, needs no wrapper: it runs the
+// program that the last definition input checked.
+//
 // Consequence: values do not outlive an input. `let` bindings and
 // handler state exist only inside the input that created them.
 //
@@ -29,7 +32,12 @@
 
 import { Option, Schema } from "effect";
 import { compiled, type CompiledModule } from "../src/compiled.ts";
-import { ContractEffect, ContractTypeDecl, type ContractType } from "../src/wasm/contract.ts";
+import {
+  ContractEffect,
+  ContractEntry,
+  ContractTypeDecl,
+  type ContractType,
+} from "../src/wasm/contract.ts";
 import {
   Execution,
   TelosError,
@@ -83,6 +91,8 @@ export const REPL_LIMITS = {
  */
 export const LONGEST_TEXT = 100_000;
 const PREFIX = `fn ${ENTRY}() { `;
+/** An input that is one call without arguments. */
+const CALL = /^\s*([a-z_]\w*)\(\)\s*$/;
 /** The name of a definition, or of an import, that takes `ENTRY`. */
 const TAKEN = new RegExp(`\\b${ENTRY}\\b`);
 
@@ -187,10 +197,20 @@ function splitDeclarations(
 
 /** The parts of the host contract the answers need (docs/host-contract.md). */
 const AnswerContract = Schema.Struct({
+  entries: Schema.Array(ContractEntry),
   effects: Schema.Record(Schema.String, ContractEffect),
   types: Schema.Record(Schema.String, ContractTypeDecl),
 });
 const decodeAnswerContract = Schema.decodeUnknownOption(AnswerContract);
+
+/** What `entry` asks of its host, unless the module cannot describe it. */
+function contractOf(program: Program, entry: string): typeof AnswerContract.Type | undefined {
+  try {
+    return Option.getOrUndefined(decodeAnswerContract(program.contract([entry])));
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * What each operation the entry reaches expects as its answer, by `Effect.Op`. An
@@ -198,15 +218,10 @@ const decodeAnswerContract = Schema.decodeUnknownOption(AnswerContract);
  * answer is read as a plain literal. Empty when the module cannot describe the
  * program.
  */
-function expectationsOf(program: Program): ReadonlyMap<string, Expectation> {
+function expectationsOf(
+  contract: typeof AnswerContract.Type | undefined,
+): ReadonlyMap<string, Expectation> {
   const out = new Map<string, Expectation>();
-  let raw: unknown;
-  try {
-    raw = program.contract([ENTRY]);
-  } catch {
-    return out;
-  }
-  const contract = Option.getOrUndefined(decodeAnswerContract(raw));
   if (contract === undefined) return out;
   const generic = (t: ContractType): boolean => {
     switch (t.kind) {
@@ -262,6 +277,8 @@ export class ReplEngine {
   readonly #evaluate: Evaluate;
   #telos: TelosWasm;
   #defs: Array<Definition> = [];
+  /** `#defs` as a checked program, in the instance that has it. */
+  #checked: { readonly telos: TelosWasm; readonly program: Program } | null = null;
   #pending: Pending | null = null;
 
   /**
@@ -290,6 +307,7 @@ export class ReplEngine {
   /** Replace the session with previously accepted definitions (after a worker restart). */
   restore(defs: ReadonlyArray<Definition>): void {
     this.#drop();
+    this.#keepChecked(null);
     this.#defs = [...defs];
   }
 
@@ -455,7 +473,7 @@ export class ReplEngine {
     );
     try {
       const imports = kept.some(isImport) || chunks.some(isImport);
-      this.#load(composed.source, imports).dispose();
+      this.#keepChecked(this.#load(composed.source, imports));
     } catch (e) {
       throw new Located(e, composed);
     }
@@ -471,22 +489,46 @@ export class ReplEngine {
     return { type: "defined", names: chunks.map((c) => c.name) };
   }
 
+  /** Have `program` stand for the definitions, in place of the one before it. */
+  #keepChecked(program: Program | null): void {
+    const before = this.#checked;
+    this.#checked = program === null ? null : { telos: this.#telos, program };
+    if (before !== null && !before.telos.trapped) before.program.dispose();
+  }
+
+  /**
+   * The program of the session and the function of it that `input` calls, if that is all it does:
+   * then there is nothing to check. One whose types a call decides needs the call.
+   */
+  #called(input: string): { readonly program: Program; readonly name: string } | undefined {
+    const name = CALL.exec(input)?.[1];
+    const checked = this.#checked;
+    if (name === undefined || checked === null || checked.telos !== this.#telos) return undefined;
+    if (!this.#defs.some((d) => d.kind === "fn" && d.name === name)) return undefined;
+    const entry = contractOf(checked.program, name)?.entries[0];
+    if (entry === undefined || entry.params.length > 0) return undefined;
+    if (entry.type_params.length > 0 || entry.instances.length > 0) return undefined;
+    return { program: checked.program, name };
+  }
+
   async #run(input: string): Promise<Outcome> {
-    const wrapper = `${PREFIX}${input}\n}`;
+    const called = this.#called(input);
+    const entry = called?.name ?? ENTRY;
+    const wrapper = called === undefined ? `${PREFIX}${input}\n}` : null;
     const composed = this.#compose(this.#defs, [], wrapper, input);
     try {
-      const checked = this.#load(composed.source, this.#defs.some(isImport));
+      const checked = called?.program ?? this.#load(composed.source, this.#defs.some(isImport));
       let javascript: string;
       let expectations: ReadonlyMap<string, Expectation>;
       try {
-        expectations = expectationsOf(checked);
-        javascript = checked.compile({ entries: [ENTRY] });
+        expectations = expectationsOf(contractOf(checked, entry));
+        javascript = checked.compile({ entries: [entry] });
       } finally {
-        checked.dispose();
+        if (called === undefined) checked.dispose();
       }
       const program = compiled(await this.#evaluate(javascript));
-      const capabilities = program.signature(ENTRY).requirements;
-      const execution = program.open(ENTRY, [], { capabilities, limits: REPL_LIMITS });
+      const capabilities = program.signature(entry).requirements;
+      const execution = program.open(entry, [], { capabilities, limits: REPL_LIMITS });
       return this.#settle(execution, execution.run(), composed, expectations);
     } catch (e) {
       throw new Located(e, composed);

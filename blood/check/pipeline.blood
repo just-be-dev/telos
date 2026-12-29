@@ -6,14 +6,18 @@ struct CheckerRun {
     report: CheckReport
     plans: Map<core.Span, Plan>
     members: MemberExpansion
-    /// The results that need a derived implementation.
-    results: Vec<ResultNeed>
 }
 
-/// A desugared program checked to a fixed point.
-struct CheckedRows {
-    program: ast.Program
-    run: CheckerRun
+/// A desugared program checked to a fixed point, or the standard modules it lacks for that.
+enum CheckedRows {
+    Done(ast.Program, CheckerRun)
+    Lacks(Vec<str>)
+}
+
+/// The same with its verdict.
+enum Checked {
+    Done(Verdict)
+    Lacks(Vec<str>)
 }
 
 /// A program and its report.
@@ -47,11 +51,13 @@ pub fn verify(written: ast.Program) -> Verdict {
     let linked = written.clone()
     let meant = modules.prelude_names(written)
     syntax.link(mut linked, meant)
-    let v = check_lifted(lift(move linked))
-    if !v.report.elaboration.modules.is_empty() {
-        let again = written.clone()
-        syntax.link(mut again, meant)
-        v = with_modules(again, v.report.elaboration.modules)
+    let v = match move check_lifted(lift(move linked)) {
+        .Done(v) => move v
+        .Lacks(wanted) => {
+            let again = written.clone()
+            syntax.link(mut again, meant)
+            with_modules(again, wanted)
+        }
     }
     keep_places(mut v.report.diagnostics, written.past())
     v
@@ -73,58 +79,82 @@ fn keep_places(mut found: Vec<core.Diagnostic>, past: u32) {
 
 /// Check `program` with the standard modules `wanted`, which its operators ask and nothing imports.
 fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
-    let all = wanted.clone()
-    while true {
-        let whole = program.clone()
-        let names: Vec<str> = []
-        for path in all {
-            for d in move modules.std_declarations(path, whole.past()) {
-                names.push(d.name().name.clone())
-                whole.decls.push(move d)
-            }
+    let whole = program.clone()
+    let names: Vec<str> = []
+    for path in wanted {
+        for d in move modules.std_declarations(path, whole.past()) {
+            names.push(d.name().name.clone())
+            whole.decls.push(move d)
         }
-        let lifted = lift(move whole)
-        lifted.library.append_move(move names)
-        let v = check_lifted(move lifted)
-        // The second module can be wanted only once the first is there.
-        let more = false
-        for path in v.report.elaboration.modules { if names_add(mut all, path) { more = true } }
-        if !more { return v }
     }
-    check_lifted(lift(program.clone()))
+    let lifted = lift(move whole)
+    lifted.library.append_move(move names)
+    lifted.modules = wanted.clone()
+    match move check_lifted(move lifted) {
+        .Done(v) => move v
+        // The second module can be wanted only once the first is there.
+        .Lacks(more) => {
+            let all = wanted.clone()
+            for path in more { let _ = names_add(mut all, path) }
+            with_modules(program, all)
+        }
+    }
 }
 
 pub const MAX_EXPANSIONS: u64 = 64
 
 /// The normal case is one pass. Specialization can uncover another direct call, so check to a fixed
-/// point before lowering any evidence.
+/// point before lowering any evidence. Only the last pass is a whole one with a report, since a program that grew is checked
+/// again. As soon as the program lacks a standard module, this ends: with the module the check starts over.
 fn check_rows(move lifted: Lifted) -> CheckedRows {
     let out = move lifted
-    let depth: u64 = 0
-    while true {
-        let run = run_checker(out)
-        if depth == MAX_EXPANSIONS {
-            run.report.status = .Rejected
-            let first = out.program.decls[0].name()
-            run.report.diagnostics.push(check_error(LiftError { code: PATTERN, message: "Member expansion exceeded its depth limit", at: first.span }))
-        } else if out.errors.is_empty() && run.grow(mut out) {
-            if out.errors.is_empty() {
-                depth += 1
-                continue
-            }
+    for _ in 0..MAX_EXPANSIONS {
+        let c = run_checker(out, false)
+        if c.lacks_module() { return .Lacks(c.wanted_modules.clone()) }
+        if !out.errors.is_empty() { break }
+        if !c.asks_for_more() {
+            if !c.any_order() { break }
+            let run = (move c).finish(out.program)
+            let Lifted { program, .. } = move out
+            return .Done(move program, move run)
+        }
+        let before = out.clone()
+        let grew = c.grow(mut out)
+        if grew && out.errors.is_empty() { continue }
+        // It cannot grow, so the report is about the program as it was.
+        let run = run_checker(before, true).finish(before.program)
+        if grew {
             for e in out.errors { run.report.diagnostics.push(check_error(e)) }
             run.report.status = .Rejected
         }
         let Lifted { program, .. } = move out
-        return CheckedRows { program: move program, run: move run }
+        return .Done(move program, move run)
     }
-    CheckedRows { program: out.program.clone(), run: run_checker(out) }
+    let c = run_checker(out, true)
+    let endless = out.errors.is_empty() && c.asks_for_more()
+    let run = (move c).finish(out.program)
+    if endless {
+        run.report.status = .Rejected
+        let first = out.program.decls[0].name()
+        run.report.diagnostics.push(check_error(LiftError { code: PATTERN, message: "Member expansion exceeded its depth limit", at: first.span }))
+    }
+    let Lifted { program, .. } = move out
+    .Done(move program, move run)
 }
 
+/// Whether the run gave what one in the order of the program does. What is found twice is said once, where it comes first.
+fn Checker.any_order(c: Checker) -> bool { c.diags.is_empty() && !c.order_shows }
+
+/// Whether the program needs a standard module that it doesn't have.
+fn Checker.lacks_module(c: Checker) -> bool { c.wanted_modules.any({ m => !c.present.contains(m) }) }
+
+/// Whether the run found something that the program has to get before its last check.
+fn Checker.asks_for_more(c: Checker) -> bool { c.lacks_module() || !c.members.rows.calls.is_empty() || !c.members.rows.inferred.is_empty() || !c.wanted_results.is_empty() }
+
 /// Add what the run asked for to the program it checked. Whether there was anything to add.
-fn CheckerRun.grow(run: CheckerRun, mut out: Lifted) -> bool {
-    let members = run.members.specialize_rows(mut out)
-    derive_results(mut out, run.results) || members
+fn Checker.grow(c: Checker, mut out: Lifted) -> bool {
+    let members = c.members.specialize_rows(mut out)
+    derive_results(mut out, c.wanted_results) || members
 }
 
 fn check_error(e: LiftError) -> core.Diagnostic {
@@ -136,14 +166,17 @@ fn check_error(e: LiftError) -> core.Diagnostic {
 fn helped(e: LiftError) -> Vec<core.Help> { if e.help is .Some(h) { [core.Help { message: h.clone() }] } else { [] } }
 
 /// Check a desugared program; returns it, its member arms and provision lists lowered, with its report.
-fn check_lifted(move lifted: Lifted) -> Verdict {
-    let CheckedRows { program, run } = check_rows(move lifted)
-    let CheckerRun { report, plans, members, .. } = move run
+fn check_lifted(move lifted: Lifted) -> Checked {
+    let (program, run) = match move check_rows(move lifted) {
+        .Done(program, run) => (move program, move run)
+        .Lacks(wanted) => { return .Lacks(move wanted) }
+    }
+    let CheckerRun { report, plans, members } = move run
     members.remove_templates(mut program)
     members.apply(mut program)
     lower_provisions(mut program, plans)
     members.separate_widths(mut program, mut report.elaboration.widths)
-    Verdict { program: move program, report: move report }
+    .Done(Verdict { program: move program, report: move report })
 }
 
 /// A program that passed the gate, elaborated for the runtime, with the report that admitted it.

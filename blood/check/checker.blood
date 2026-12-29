@@ -426,6 +426,12 @@ struct Checker {
     effect_args_here: Vec<Inst> = []
     canonicals: Vec<Canonical> = []
     canonical_effects: Set<str>
+    /// The derived implementations that nothing has asked for yet, by `asked_key`.
+    asleep: Map<str, Derived>
+    /// The places of those that something asked for, whose bodies are to be checked.
+    awake: Vec<u64> = []
+    /// What each checked one added to `canonical_wraps`.
+    derived_wraps: Vec<WrapsOf> = []
     /// The requirement sites of the group and the uses of function values that carry
     /// generic requirements, decided at its end in the order they were checked.
     sites: Vec<Pending> = []
@@ -448,6 +454,12 @@ struct Checker {
     /// The operators that ask an implementation, and the modules they need (operators.blood).
     operators: Map<core.Span, str>
     wanted_modules: Vec<str> = []
+    /// The standard modules that were added for them.
+    present: Vec<str> = []
+    /// Whether a derived implementation got sites of its own while it was checked, which are numbered.
+    order_shows: bool = false
+    /// Whether this run goes by the order of the program (`run_checker`).
+    whole: bool = false
     /// The type parameters of the group being checked.
     generic: Set<u64>
     canonical_wraps: Vec<CanonicalWrap> = []
@@ -508,7 +520,7 @@ fn Checker.new() -> Checker {
         store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
         widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
         kind_params: Set.new(), error_kinds: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
-        canonical_effects: Set.new(), self_users: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
+        canonical_effects: Set.new(), asleep: Map.new(), self_users: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()
         unused_params: Map.new(), operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), kept_refused: Set.new(), generic: Set.new()
         members: MemberExpansion.new(), shared: Map.new(), sealed: Map.new(), opaque: Map.new(), refused_defaults: Set.new(), provision_plans: Map.new(), forked_installs: Set.new(), install_bodies: Map.new(), spared_installs: Set.new(), open_sites: Set.new()
