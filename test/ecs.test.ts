@@ -15,7 +15,7 @@ const example = join(root, "examples/ecs");
 describe("examples/ecs", () => {
   it("passes its own tests", () => {
     expect(execFileSync(TELOS, ["test", example], { encoding: "utf8" })).toContain(
-      "8 passed, 0 failed",
+      "9 passed, 0 failed",
     );
   });
 

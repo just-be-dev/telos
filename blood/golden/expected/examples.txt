@@ -1,15 +1,15 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === examples/approval.telos
-parse 6948bb27eac6 7ec76450a5d8
+parse 6948bb27eac6 0fdf53fb4147
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   main: fn() -> ((Int, Int), (Int, Int))
   pair: fn() -> (Int, Int)
   ticket_review: fn(String) -> ((Int, Int), Bool)
   two_pairs: fn() -> ((Int, Int), (Int, Int))
-signatures ecd38d4cb178
+signatures 42dae79d3597
 format same
-artifact v5 1466 ca60e324721e
+artifact v8 1470 e1aa0db286da
 contract 3a74c86144c0
 bindings 5ea0f1f2f9ff 8fbb06f8d220 3208aca4082a
 > {"call":"main","args":[]}
@@ -35,20 +35,22 @@ bindings 5ea0f1f2f9ff 8fbb06f8d220 3208aca4082a
 > {"cancel":true}
 < {"cancelled":true}
 === examples/atm.telos
-parse fc4172fa2d09 aeec98aa7db0
+parse 6e22b17f363e
 check: verified
-  Atm: Atm for ATM
+  machine.Machine<ATM>: machine.Machine<ATM>('a, fn<A>('a, Effect<ATM, A>) -> ('a, A)) for ATM
   TestBank: TestBank(String) for Bank
+  atm: machine.Machine<ATM> for ATM
   attempt: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
   main: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
   offline: fn() -> (Result<(Int, Int), BankError | NotAuthenticated>, (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>))
+  machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   session: fn() -> Result<(Int, Int), BankError | NotAuthenticated>
   wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
-signatures 29df02b9e82e
+signatures 6e1593299d85
 format same
-artifact v5 2722 abd7dedf4145
-contract e9025a9b64c6
-bindings e781b97d2a93 6224e932d0d8 efaecf26754b
+artifact v8 5080 cf57260679a9
+contract fe440334d70c
+bindings 6c9ddbb1d2ee 7538017fbcbd ff7ac37b1a61
 > {"call":"attempt","args":[],"grant":["Bank"]}
 < {"suspended":{"args":[{"string":"0000"}],"effect":"Bank","op":"Authenticate"}}
 > {"resume":{"err":{"error":{"name":"BankError","fields":[]}}}}
@@ -70,7 +72,7 @@ bindings e781b97d2a93 6224e932d0d8 efaecf26754b
 > {"call":"wrong_pin","args":[],"grant":["ATM"]}
 < {"suspended":{"args":[{"string":"0000"}],"effect":"ATM","op":"Authenticate"}}
 === examples/conditional-rows.telos
-parse 65f29ce6e622 763ce55708b0
+parse 65f29ce6e622 ee28e0eb017b
 check: verified
   FixedFeed: FixedFeed for Feed
   callbacks: fn() -> (List<String>, (String, String))
@@ -85,9 +87,9 @@ check: verified
   impl Show#83: impl Show#83 for Show
   main: fn() -> (String, String)
   perform_and_show: fn(Effect<'a>) -> String
-signatures 343579d3c275
+signatures 8b20418328bb
 format same
-artifact v5 6453 1732b93d9660
+artifact v8 6460 d996954ba744
 contract e279961256e3
 bindings refused 47fa204f9931 refused
 > {"call":"callbacks","args":[]}
@@ -95,25 +97,25 @@ bindings refused 47fa204f9931 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"Message(hello)"},{"string":"2"}]} (\"Message(hello)\", \"2\")
 === examples/consumers.telos
-parse 56a41277e0ca
+parse 278b0082979b
 check: verified
   affordable: fn(List<String>, Int) -> Bool
-  impl Iterate#10309: impl Iterate#10309 for Iterate
-  impl Iterate#11026: impl Iterate#11026 for Iterate
-  impl Iterate#12218: impl Iterate#12218 for Iterate
-  impl Iterate#12949: impl Iterate#12949 for Iterate
-  impl Iterate#13603: impl Iterate#13603 for Iterate
+  impl Iterate#10572: impl Iterate#10572 for Iterate
+  impl Iterate#11293: impl Iterate#11293 for Iterate
+  impl Iterate#12055: impl Iterate#12055 for Iterate
+  impl Iterate#13438: impl Iterate#13438 for Iterate
+  impl Iterate#14296: impl Iterate#14296 for Iterate
+  impl Iterate#15053: impl Iterate#15053 for Iterate
   impl Iterate#472: impl Iterate#472 for Iterate
-  impl Iterate#899: impl Iterate#899 for Iterate
-  impl Iterate#9658: impl Iterate#9658 for Iterate
-  impl Prices#2348: impl Prices#2348 for Prices
+  impl Iterate#882: impl Iterate#882 for Iterate
+  impl Prices#2332: impl Prices#2332 for Prices
   main: fn() -> String
   mean: fn('a) -> Int
   priced: fn(String) -> Int?
   and 32 imported 199c9ecc519f
-signatures a836c1086c92
+signatures 79bff0e9e1f3
 format same
-artifact v5 9462 ac25fcd01aef
+artifact v8 9584 702a5b9c8bb4
 contract c410a9ccd4cf
 bindings 3cc97df257b9 97b04e436a5f 4cc3632fb8d6
 > {"call":"affordable","args":[{"list":[{"string":"ab"},{"string":""}]},{"int":"0"}],"grant":["Prices"]}
@@ -141,7 +143,7 @@ bindings 3cc97df257b9 97b04e436a5f 4cc3632fb8d6
 > {"call":"priced","args":[{"string":"a é\n"}]}
 < {"variant":{"family":"Option","fields":[],"tag":"None"}} None
 === examples/ranges.telos
-parse d48f135e6fd0 a35072014a31
+parse d48f135e6fd0 75090f58f3c6
 check: verified
   describe: fn(Int) -> String
   first_square_over: fn(Int) -> Int
@@ -149,9 +151,9 @@ check: verified
   picked: fn() -> (Range, Int)
   sum: fn(Range) -> Int
   window: fn(Int, Int) -> Range
-signatures 2959e6f513bd
+signatures 9ac5f0d77e0a
 format same
-artifact v5 2185 77dc591708f4
+artifact v8 2191 5b25d8a52b56
 contract d0f15fab87f2
 bindings fead10b8e75b 292ba119a7c2 5409a770d45b
 > {"call":"main","args":[]}
@@ -159,15 +161,15 @@ bindings fead10b8e75b 292ba119a7c2 5409a770d45b
 > {"call":"picked","args":[],"grant":["Pick"]}
 < {"suspended":{"args":[{"range":{"first":"-2","last":"2"}}],"effect":"Pick","op":"Span"}}
 === examples/recovery.telos
-parse b3cf5d173952 24897f870d38
+parse b3cf5d173952 3e9fa75e6101
 check: verified
   find: fn(Int) -> Result<Int, NotFound | Unavailable>
   first_found: fn(Int) -> Int
   io: fn(Bool) -> Result<String, Denied | Missing>
   lookup: fn(Int) -> Result<Int, Gone>
-signatures 016a1886973e
+signatures dc6733f180e2
 format same
-artifact v5 2213 5f37ee61cd87
+artifact v8 2217 607435ae4044
 contract 5a0446083b1f
 bindings 223a1d9f5980 0884f8c99bab d143075a4881
 > {"call":"io","args":[{"bool":true}]}
@@ -205,31 +207,30 @@ bindings 223a1d9f5980 0884f8c99bab d143075a4881
 > {"resume":{"int":"9"}}
 < {"int":"9"} 9
 === examples/agent/calendar.telos
-parse e6fb67da9d60
+parse 0f8b767e037a
 check: rejected
 :1:8: error[unresolved-module]: cannot resolve module agent: no file examples/agent/agent.telos
 format same
 === examples/agent/coding.telos
-parse ddc3d45e7bd6
+parse 847355b49cb0
 check: rejected
 :1:8: error[unresolved-module]: cannot resolve module agent: no file examples/agent/agent.telos
 format same
 === examples/agent/research.telos
-parse e4f373164f9d
+parse ff21a2b175ca
 check: rejected
 :1:8: error[unresolved-module]: cannot resolve module agent: no file examples/agent/agent.telos
 format same
 === examples/agent/team.telos
-parse f00a90c51179
+parse 4eb2412facea
 check: rejected
 :1:8: error[unresolved-module]: cannot resolve module agent: no file examples/agent/agent.telos
 :2:8: error[unresolved-module]: cannot resolve module agent: no file examples/agent/agent.telos
 examples/agent/research.telos:1:8: error[unresolved-module]: cannot resolve module agent: no file examples/agent/agent.telos
 format same
 === examples/checkers/checkers.telos
-parse 6dae9dc3784c e161bb8e0421
+parse e8d8a87e0857
 check: verified
-  Checkers: Checkers(Player, List<List<Piece?>>) for Game
   abs: fn(Int) -> Int
   apply_move: fn(List<List<Piece?>>, Player, { col: Int, row: Int }, { col: Int, row: Int }, Path) -> ((TurnState, List<List<Piece?>>), MoveResult)
   can_move: fn(List<List<Piece?>>, Player, Search) -> Bool
@@ -237,6 +238,7 @@ check: verified
   cell: fn(List<List<Piece?>>, { col: Int, row: Int }) -> Piece?
   check_path: fn(List<List<Piece?>>, Player, { col: Int, row: Int }, { col: Int, row: Int }) -> Result<Path, IllegalMove>
   check_squares: fn({ col: Int, row: Int }, { col: Int, row: Int }) -> Result<(), IllegalMove>
+  checkers: fn(Player, List<List<Piece?>>) -> machine.Machine<Game> for Game
   crown_row: fn(Player) -> Int
   empty_board: fn() -> List<List<Piece?>>
   file: fn(String) -> Int
@@ -262,12 +264,14 @@ check: verified
   starting_piece: fn(Int) -> Piece?
   step: fn(TurnState) -> ()
   symbol: fn(Piece?) -> String
+  turn: fn((TurnState, List<List<Piece?>>), Effect<Game, 'a>) -> ((TurnState, List<List<Piece?>>), 'a)
   unit_step: fn(Int) -> Int
-signatures 205fec2c7ecf
+  and 2 imported c154be993ba6
+signatures 4f5f3d49d6f6
 format same
-artifact v5 19894 5062234eb57a
-contract 2daf1f6a5701
-bindings d9e30b9fade1 8177091204cc f53f09595040
+artifact v8 22866 fcb7d1a44762
+contract 6017d94600d3
+bindings refused dae4da752625 refused
 > {"call":"new_board","args":[]}
 < {"list":[{"list":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Piece","fields":[{"variant":{"family":"Player","fields":[],"tag":"White"}}],"tag":"Man"}}],"tag":"Some"}}... 7101 characters f84123c308e2
 > {"call":"start_turn","args":[{"list":[{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}}]},{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}}]},{"list":[{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}}]},{"list":[{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}},{"variant":{"family":"Option","tag":"None","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"variant":{"family":"Piece","tag":"Man","fields":[{"variant":{"family":"Player","tag":"Black","fields":[]}}]}}]}}]}]},{"variant":{"family":"Player","tag":"Black","fields":[]}}]}
@@ -439,25 +443,25 @@ bindings d9e30b9fade1 8177091204cc f53f09595040
 > {"call":"message","args":[{"variant":{"family":"Outcome","tag":"Won","fields":[{"variant":{"family":"Player","tag":"White","fields":[]}},{"variant":{"family":"EndReason","tag":"Resignation","fields":[]}}]}}]}
 < {"string":"Black quits. White wins."} \"Black quits. White wins.\"
 === examples/cli/calc.telos
-parse 80ef05aff06a
+parse c35ca5e49b3c
 check: verified
   app: fn() -> cli.Command<{ code: Int, stderr: String, stdout: String }>
-  impl Inputs#10713: impl Inputs#10713({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) for cli.Inputs
-  impl Iterate#41471: impl Iterate#41471 for Iterate
-  impl Iterate#42122: impl Iterate#42122 for Iterate
-  impl Iterate#42839: impl Iterate#42839 for Iterate
-  impl Iterate#44031: impl Iterate#44031 for Iterate
-  impl Iterate#44762: impl Iterate#44762 for Iterate
-  impl Iterate#45416: impl Iterate#45416 for Iterate
+  impl Inputs#11630: impl Inputs#11630({ command: List<String>, values: List<{ name: String, value: cli.Value }> }) for cli.Inputs
+  impl Iterate#43705: impl Iterate#43705 for Iterate
+  impl Iterate#44426: impl Iterate#44426 for Iterate
+  impl Iterate#45188: impl Iterate#45188 for Iterate
+  impl Iterate#46571: impl Iterate#46571 for Iterate
+  impl Iterate#47429: impl Iterate#47429 for Iterate
+  impl Iterate#48186: impl Iterate#48186 for Iterate
   main: fn(List<String>) -> { code: Int, stderr: String, stdout: String }
   pow: fn(Int, Int, Bool) -> { code: Int, stderr: String, stdout: String }
   range: fn(Int, Int, Int, String) -> { code: Int, stderr: String, stdout: String }
   sum: fn(List<Int>, Bool) -> { code: Int, stderr: String, stdout: String }
   texts: fn(List<Int>) -> List<String>
   and 152 imported 6fca79cf4242
-signatures 1a19dc5cd422
+signatures 8f4639b68e04
 format same
-artifact v5 59944 979e95edef36
+artifact v8 60345 e65c0a360f43
 contract 2fe9f151cab9
 bindings refused 58cc709f0547 refused
 > {"call":"app","args":[]}
@@ -492,65 +496,90 @@ bindings refused 58cc709f0547 refused
 < {"list":[{"string":"0"},{"string":"1"}]} [\"0\", \"1\"]
 > {"call":"texts","args":[{"list":[]}]}
 < {"list":[]} []
-=== examples/ecs/bench.telos
-parse e88d3bf36153
-check: verified
-  age: fn() -> ()
-  balls: fn(Int, Int) -> Int
-  blow: fn() -> ()
-  bounce: fn() -> ()
-  drift: fn() -> ()
-  fall: fn() -> ()
-  impl Entities#7324: impl Entities#7324(fn(Int) -> 'a) for ecs.Entities
-  impl Reads#6895: impl Reads#6895(fn() -> ecs.Rows<'a>, fn(Int) -> 'a?) for ecs.Reads
-  impl Writes#7013: impl Writes#7013(fn(Int, 'a) -> 'b, fn(Int) -> (), fn(List<'a>) -> ()) for ecs.Writes
-  run: fn(Int, Int) -> Int
-  and 24 imported 2d6032ac301f
-signatures 36e841116a58
+=== examples/conversation/chat.telos
+parse 1585b38993ec
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/agent.telos
+examples/conversation/shell.telos:2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/agent.telos
+examples/conversation/todo.telos:2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/agent.telos
 format same
-artifact v5 22099 190e699de530
-contract 0927a5efbc95
-bindings refused 1290e7272975 a44fa5a791e4
-> {"call":"age","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"age","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+=== examples/conversation/shell.telos
+parse d3e8225eb80d
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/agent.telos
+format same
+=== examples/conversation/todo.telos
+parse 914ae77e1bfd
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/agent.telos
+format same
+=== examples/conversation/v2/todo.telos
+parse b16ccfd8aaee
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/v2/agent.telos
+format same
+=== examples/ecs/bench.telos
+parse 7cee8b85cf5f
+check: verified
+  balls: fn(Int, Int) -> Int
+  blow: fn(Velocity, Light) -> Velocity
+  bounce: fn(Velocity, Position) -> Velocity
+  drift: fn(Position, Velocity) -> Position
+  fall: fn(Velocity, Falls) -> Velocity
+  impl Query#10541: impl Query#10541 for ecs.Query
+  impl Query#9802: impl Query#9802 for ecs.Query
+  impl Reads#9683: impl Reads#9683 for ecs.Reads
+  impl Update#11601: impl Update#11601 for ecs.Update
+  impl Update#11932: impl Update#11932 for ecs.Update
+  impl Update#12727: impl Update#12727 for ecs.Update
+  older: fn(Age) -> Age
+  run: fn(Int, Int) -> Int
+  and 25 imported 71d0d436465a
+signatures 0b2eb10ff378
+format same
+artifact v8 23215 587bddfe3bf3
+contract 965c18718392
+bindings refused e315e8dfb160 0d55cd125a77
+> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
-> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
 > {"cancel":true}
 < {"cancelled":true}
-> {"call":"balls","args":[{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"balls","args":[{"int":"1"},{"int":"12"}],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+> {"call":"balls","args":[{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Velocity"]}}
+> {"call":"balls","args":[{"int":"1"},{"int":"12"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
-> {"call":"blow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"blow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"bounce","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"bounce","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
+> {"call":"blow","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"blow","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"1"}],"tag":"Velocity"}} Velocity(1, 1)
+> {"call":"blow","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"15"},{"int":"12"}],"tag":"Velocity"}} Velocity(15, 12)
+> {"call":"bounce","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Position","tag":"Position","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"bounce","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Position","tag":"Position","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"1"}],"tag":"Velocity"}} Velocity(0, 1)
+> {"call":"bounce","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Position","tag":"Position","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"12"}],"tag":"Velocity"}} Velocity(1, 12)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"3"},{"int":"1"}],"tag":"Position"}} Position(3, 1)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"1"},{"int":"13"}],"tag":"Position"}} Position(1, 13)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"13"},{"int":"15"}],"tag":"Position"}} Position(13, 15)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"2"}],"tag":"Velocity"}} Velocity(0, 2)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"24"}],"tag":"Velocity"}} Velocity(1, 24)
+> {"call":"older","args":[{"variant":{"family":"Age","tag":"Age","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Age","fields":[{"int":"4"}],"tag":"Age"}} Age(4)
+> {"call":"older","args":[{"variant":{"family":"Age","tag":"Age","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Age","fields":[{"int":"1"}],"tag":"Age"}} Age(1)
+> {"call":"older","args":[{"variant":{"family":"Age","tag":"Age","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Age","fields":[{"int":"2"}],"tag":"Age"}} Age(2)
 > {"call":"run","args":[{"int":"3"},{"int":"0"}]}
 < {"int":"16896"} 16896
 > {"call":"run","args":[{"int":"0"},{"int":"1"}]}
@@ -558,29 +587,41 @@ bindings refused 1290e7272975 a44fa5a791e4
 > {"call":"run","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"89"} 89
 === examples/ecs/ecs.telos
-parse fd95ec05c6bc
+parse ff3ac5b4b9f1
 check: verified
+  Asking: Asking for Query
+  Leaving: Leaving for Entities
+  Reading: Reading for Reads
   Slots: Slots for Entities
   SparseSet: SparseSet for Store
+  Writing: Writing for Writes
   component: fn(Kind<'a>, fn() -> 'b) -> 'b
-  each: fn(fn(Entity, 'a) -> ()) -> ()
-  each2: fn(fn(Entity, 'a, 'b) -> ()) -> ()
   fewer: fn(Rows<'a>, Rows<'b>) -> (List<Int>, Int)
-  impl Entities#5301: impl Entities#5301(fn(Int) -> 'a) for Entities
-  impl Reads#4872: impl Reads#4872(fn() -> Rows<'a>, fn(Int) -> 'a?) for Reads
-  impl Writes#4990: impl Writes#4990(fn(Int, 'a) -> 'b, fn(Int) -> (), fn(List<'a>) -> ()) for Writes
+  impl Query#7888: impl Query#7888 for Query
+  impl Query#8627: impl Query#8627 for Query
+  impl Reads#7769: impl Reads#7769 for Reads
+  impl Update#10018: impl Update#10018 for Update
+  impl Update#10813: impl Update#10813 for Update
+  impl Update#9687: impl Update#9687 for Update
+  query: fn() -> List<'a>
   settle: fn(Rows<'a>, List<'a>, List<List<Int>>) -> ()
   slot: fn(Int) -> Int
-  update: fn(fn('a) -> 'a) -> ()
-  update2: fn(fn('a, 'b) -> 'a) -> ()
-  update3: fn(fn('a, 'b, 'c) -> 'a) -> ()
+  update: fn('a) -> ()
   world: fn(fn() -> 'a) -> 'a
   and 12 imported 6301aab44fe1
-signatures b7a856b70144
+signatures 755b223aafa5
 format same
-artifact v5 13662 345032edbb77
-contract 2fa934f1582e
-bindings ead240665e50 465cad393ec5 690f5f8dd2b9
+artifact v8 10660 3f4521235d27
+contract a72bb3a8c924
+bindings fb7842048312 719c0e1caf65 109af297d78e
+> {"call":"query","args":[],"grant":["Query"]}
+< {"suspended":{"args":[],"effect":"Query","op":"All","types":["_"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"query","args":[],"grant":["Query"]}
+< {"suspended":{"args":[],"effect":"Query","op":"All","types":["_"]}}
+> {"cancel":true}
+< {"cancelled":true}
 > {"call":"slot","args":[{"int":"3"}]}
 < {"int":"3"} 3
 > {"call":"slot","args":[{"int":"0"}]}
@@ -588,75 +629,89 @@ bindings ead240665e50 465cad393ec5 690f5f8dd2b9
 > {"call":"slot","args":[{"int":"1"}]}
 < {"int":"1"} 1
 === examples/ecs/ecs_test.telos
-parse d47efb6d9887
+parse 2e1e58d24c80
 check: verified
   Kept: Kept for Screen
   at: fn(ecs.Entity) -> Int?
-  drift: fn() -> ()
-  impl Assert#16283: impl Assert#16283(String) for test.Assert
-  impl Assert#17507: impl Assert#17507 for test.Assert
-  impl Display#21310: impl Display#21310 for display.Display
-  impl Display#21356: impl Display#21356 for display.Display
-  impl Display#21404: impl Display#21404 for display.Display
-  impl Display#21449: impl Display#21449 for display.Display
-  impl Display#21496: impl Display#21496 for display.Display
-  impl Display#21547: impl Display#21547 for display.Display
-  impl Display#21760: impl Display#21760 for display.Display
-  impl Display#22030: impl Display#22030 for display.Display
-  impl Display#22232: impl Display#22232 for display.Display
-  impl Display#22500: impl Display#22500 for display.Display
-  impl Display#23506: impl Display#23506 for display.Display
-  impl Display#23555: impl Display#23555 for display.Display
-  impl Display#23858: impl Display#23858 for display.Display
-  impl Display#23911#ecs_0.structKind: impl Display#23911#ecs_0.structKind for display.Display
-  impl Display#23911#structPlace_0: impl Display#23911#structPlace_0 for display.Display
-  impl Display#23911#structPull_0: impl Display#23911#structPull_0 for display.Display
-  impl Display#23911#structSpeed_0: impl Display#23911#structSpeed_0 for display.Display
-  impl Display#23911#test_0.structStatus: impl Display#23911#test_0.structStatus for display.Display
-  impl Display#23911#test_1.structStatus: impl Display#23911#test_1.structStatus for display.Display
-  impl Display#23911#test_2.structStatus: impl Display#23911#test_2.structStatus for display.Display
-  impl Display#24185: impl Display#24185 for display.Display
-  impl Display#24232: impl Display#24232 for display.Display
-  impl Display#24280: impl Display#24280 for display.Display
-  impl Display#24328: impl Display#24328 for display.Display
-  impl Display#24376: impl Display#24376 for display.Display
-  impl Display#24424: impl Display#24424 for display.Display
-  impl Display#24473: impl Display#24473 for display.Display
-  impl Display#24522: impl Display#24522 for display.Display
-  impl Entities#32585: impl Entities#32585(fn(Int) -> 'a) for ecs.Entities
-  impl Equal#24904: impl Equal#24904 for equal.Equal
-  impl Equal#24950: impl Equal#24950 for equal.Equal
-  impl Equal#24998: impl Equal#24998 for equal.Equal
-  impl Equal#25047: impl Equal#25047 for equal.Equal
-  impl Equal#25094: impl Equal#25094 for equal.Equal
-  impl Equal#25140: impl Equal#25140 for equal.Equal
-  impl Equal#25322: impl Equal#25322 for equal.Equal
-  impl Equal#25598: impl Equal#25598 for equal.Equal
-  impl Equal#25744: impl Equal#25744 for equal.Equal
-  impl Equal#25940: impl Equal#25940 for equal.Equal
-  impl Equal#26188: impl Equal#26188 for equal.Equal
-  impl Equal#26232: impl Equal#26232 for equal.Equal
-  impl Equal#26466: impl Equal#26466 for equal.Equal
-  impl Equal#26513#ecs_0.structKind: impl Equal#26513#ecs_0.structKind for equal.Equal
-  impl Equal#26513#structPlace_0: impl Equal#26513#structPlace_0 for equal.Equal
-  impl Equal#26513#structPull_0: impl Equal#26513#structPull_0 for equal.Equal
-  and 26 more c399992380bf
-  and 93 imported d1f3ccf3de73
-signatures f395586a0611
+  drift: fn(Place, Speed) -> Place
+  impl Assert#17286: impl Assert#17286(String) for test.Assert
+  impl Assert#18510: impl Assert#18510 for test.Assert
+  impl Display#22389: impl Display#22389 for display.Display
+  impl Display#22435: impl Display#22435 for display.Display
+  impl Display#22483: impl Display#22483 for display.Display
+  impl Display#22528: impl Display#22528 for display.Display
+  impl Display#22575: impl Display#22575 for display.Display
+  impl Display#22626: impl Display#22626 for display.Display
+  impl Display#22839: impl Display#22839 for display.Display
+  impl Display#23109: impl Display#23109 for display.Display
+  impl Display#23311: impl Display#23311 for display.Display
+  impl Display#23579: impl Display#23579 for display.Display
+  impl Display#24586: impl Display#24586 for display.Display
+  impl Display#24635: impl Display#24635 for display.Display
+  impl Display#24938: impl Display#24938 for display.Display
+  impl Display#24991#ecs_0.structKind: impl Display#24991#ecs_0.structKind for display.Display
+  impl Display#24991#structPlace_0: impl Display#24991#structPlace_0 for display.Display
+  impl Display#24991#structPull_0: impl Display#24991#structPull_0 for display.Display
+  impl Display#24991#structSpeed_0: impl Display#24991#structSpeed_0 for display.Display
+  impl Display#24991#test_0.structStatus: impl Display#24991#test_0.structStatus for display.Display
+  impl Display#24991#test_1.structStatus: impl Display#24991#test_1.structStatus for display.Display
+  impl Display#24991#test_2.structStatus: impl Display#24991#test_2.structStatus for display.Display
+  impl Display#25265: impl Display#25265 for display.Display
+  impl Display#25312: impl Display#25312 for display.Display
+  impl Display#25360: impl Display#25360 for display.Display
+  impl Display#25408: impl Display#25408 for display.Display
+  impl Display#25456: impl Display#25456 for display.Display
+  impl Display#25504: impl Display#25504 for display.Display
+  impl Display#25553: impl Display#25553 for display.Display
+  impl Display#25602: impl Display#25602 for display.Display
+  impl Equal#26020: impl Equal#26020 for equal.Equal
+  impl Equal#26066: impl Equal#26066 for equal.Equal
+  impl Equal#26114: impl Equal#26114 for equal.Equal
+  impl Equal#26163: impl Equal#26163 for equal.Equal
+  impl Equal#26210: impl Equal#26210 for equal.Equal
+  impl Equal#26256: impl Equal#26256 for equal.Equal
+  impl Equal#26438: impl Equal#26438 for equal.Equal
+  impl Equal#26714: impl Equal#26714 for equal.Equal
+  impl Equal#26860: impl Equal#26860 for equal.Equal
+  impl Equal#27056: impl Equal#27056 for equal.Equal
+  impl Equal#27304: impl Equal#27304 for equal.Equal
+  impl Equal#27348: impl Equal#27348 for equal.Equal
+  impl Equal#27582: impl Equal#27582 for equal.Equal
+  impl Equal#27629#ecs_0.structKind: impl Equal#27629#ecs_0.structKind for equal.Equal
+  impl Equal#27629#structPlace_0: impl Equal#27629#structPlace_0 for equal.Equal
+  impl Equal#27629#structPull_0: impl Equal#27629#structPull_0 for equal.Equal
+  impl Equal#27629#structSpeed_0: impl Equal#27629#structSpeed_0 for equal.Equal
+  and 29 more 4468f7e6304e
+  and 99 imported a84240a43bf1
+signatures ad214c8e8127
 format same
-artifact v5 115256 b8f216a4bf01
-contract 69ea6914dc2a
-bindings refused 150594293268 refused
-> {"call":"drift","args":[],"grant":["Reads@ecs","Time","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"drift","args":[],"grant":["Reads@ecs","Time","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+artifact v8 121028 beb99b84f015
+contract 4c38404b546e
+bindings refused 97e50e43a210 refused
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"3"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"0"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"resume":{"int":"0"}}
+< {"variant":{"family":"Place","fields":[{"int":"3"}],"tag":"Place"}} Place(3)
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"3"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"0"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
 > {"cancel":true}
 < {"cancelled":true}
-> {"call":"places","args":[],"grant":["Reads@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"places","args":[],"grant":["Reads@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"0"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"1"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"resume":{"int":"1"}}
+< {"variant":{"family":"Place","fields":[{"int":"1"}],"tag":"Place"}} Place(1)
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"1"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"12"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"resume":{"int":"12"}}
+< {"variant":{"family":"Place","fields":[{"int":"145"}],"tag":"Place"}} Place(145)
+> {"call":"main","args":[]}
+< {"ok":{"string":"9 passed, 0 failed, 0 skipped, 9 total"}} Ok(\"9 passed, 0 failed, 0 skipped, 9 total\")
+> {"call":"places","args":[],"grant":["Query@ecs"]}
+< {"suspended":{"args":[],"effect":"Query@ecs","op":"All","types":["Place"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"places","args":[],"grant":["Query@ecs"]}
+< {"suspended":{"args":[],"effect":"Query@ecs","op":"All","types":["Place"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"put","args":[{"int":"3"}],"grant":["Entities@ecs","Writes@ecs"]}
@@ -670,7 +725,7 @@ bindings refused 150594293268 refused
 > {"call":"put","args":[{"int":"1"}],"grant":["Entities@ecs","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
 > {"call":"tests","args":[]}
-< {"list":[{"opaque":"{ name: \"entities\", tests: [{ body: <closure>, name: \"an old id never reaches the entity that took its slot\", skip: false }, { body: <closure>, name: \"a despawn... 1737 characters 5a9d12d45cab
+< {"list":[{"opaque":"{ name: \"entities\", tests: [{ body: <closure>, name: \"an old id never reaches the entity that took its slot\", skip: false }, { body: <closure>, name: \"a despawn... 1879 characters 22f2172445fd
 > {"call":"watch","args":[{"int":"3"}]}
 < {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 5002 characters 3f06ad762a73
 > {"call":"watch","args":[{"int":"0"}]}
@@ -678,29 +733,35 @@ bindings refused 150594293268 refused
 > {"call":"watch","args":[{"int":"1"}]}
 < {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 5002 characters 8ca144ca3821
 === examples/ecs/meadow.telos
-parse 16edeeec8fef
+parse c68d8b3d8478
 check: verified
   Breeze: Breeze for Weather
   Rooted: Rooted(List<ecs.Entity>) for Meadow
   Seeded: Seeded(Int) for Random
   apart: fn() -> Int
-  blow: fn() -> ()
-  burn: fn() -> ()
+  blow: fn(Int, Velocity, Light) -> Velocity
+  burn: fn(Burning) -> Burning
   burst: fn() -> ()
+  dim: fn(Look, Fading) -> Look
   dot: fn(Int, Int, Int, Int) -> Int
   dots: fn() -> List<Int>
-  drift: fn() -> ()
+  drift: fn(Position, Velocity) -> Position
   ember: fn(Int) -> ()
   evening: fn(Int) -> ()
-  fade: fn() -> ()
-  fall: fn() -> ()
+  fade: fn(Fading) -> Fading
+  fall: fn(Velocity, Falls) -> Velocity
   frame: fn() -> ()
   ground: fn() -> Int
   grow: fn() -> ()
+  heal: fn(Burnt) -> Burnt
+  hiss: fn(Fuse) -> Fuse
   ignite: fn(ecs.Entity) -> ()
-  impl Entities#15548: impl Entities#15548(fn(Int) -> 'a) for ecs.Entities
-  impl Reads#15119: impl Reads#15119(fn() -> ecs.Rows<'a>, fn(Int) -> 'a?) for ecs.Reads
-  impl Writes#15237: impl Writes#15237(fn(Int, 'a) -> 'b, fn(Int) -> (), fn(List<'a>) -> ()) for ecs.Writes
+  impl Query#18165: impl Query#18165 for ecs.Query
+  impl Query#18904: impl Query#18904 for ecs.Query
+  impl Reads#18046: impl Reads#18046 for ecs.Reads
+  impl Update#19964: impl Update#19964 for ecs.Update
+  impl Update#20295: impl Update#20295 for ecs.Update
+  impl Update#21090: impl Update#21090 for ecs.Update
   land: fn() -> ()
   main: fn() -> ()
   play: fn(Int) -> ()
@@ -708,35 +769,41 @@ check: verified
   rocket: fn(Int, Int) -> ()
   sow: fn() -> List<ecs.Entity>
   spark: fn(Int, Int, Int, Int, Int) -> ()
+  spread: fn() -> ()
+  vanish: fn() -> ()
   width: fn() -> Int
-  and 24 imported 2d6032ac301f
-signatures 0364073e1b9d
+  and 25 imported 71d0d436465a
+signatures b4d38cd67300
 format same
-artifact v5 66859 0cc77f12207a
-contract 70aa1525fdde
-bindings refused 247cc56bba7a bbb4e76e63f2
+artifact v8 68492 1fbc7943e549
+contract 12f26a57db85
+bindings refused ae42e37baf4b 5eefb90dc9ee
 > {"call":"apart","args":[]}
 < {"int":"1024"} 1024
-> {"call":"blow","args":[],"grant":["Reads@ecs","Weather","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Weather","op":"Wind"}}
-> {"resume":{"int":"0"}}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"blow","args":[],"grant":["Reads@ecs","Weather","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Weather","op":"Wind"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"burn","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"burn","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
+> {"call":"blow","args":[{"int":"3"},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"1"}],"tag":"Velocity"}} Velocity(0, 1)
+> {"call":"blow","args":[{"int":"0"},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"12"}],"tag":"Velocity"}} Velocity(1, 12)
+> {"call":"blow","args":[{"int":"1"},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"12"},{"int":"3"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"12"},{"int":"3"}],"tag":"Velocity"}} Velocity(12, 3)
+> {"call":"burn","args":[{"variant":{"family":"Burning","tag":"Burning","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Burning","fields":[{"int":"2"}],"tag":"Burning"}} Burning(2)
+> {"call":"burn","args":[{"variant":{"family":"Burning","tag":"Burning","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Burning","fields":[{"int":"-1"}],"tag":"Burning"}} Burning(-1)
+> {"call":"burn","args":[{"variant":{"family":"Burning","tag":"Burning","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Burning","fields":[{"int":"0"}],"tag":"Burning"}} Burning(0)
 > {"call":"burst","args":[],"grant":["Entities@ecs","Random","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
 > {"call":"burst","args":[],"grant":["Entities@ecs","Random","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
 > {"cancel":true}
 < {"cancelled":true}
+> {"call":"dim","args":[{"variant":{"family":"Look","tag":"Look","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Look","fields":[{"int":"3"},{"int":"0"}],"tag":"Look"}} Look(3, 0)
+> {"call":"dim","args":[{"variant":{"family":"Look","tag":"Look","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Look","fields":[{"int":"0"},{"int":"1"}],"tag":"Look"}} Look(0, 1)
+> {"call":"dim","args":[{"variant":{"family":"Look","tag":"Look","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Look","fields":[{"int":"1"},{"int":"60"}],"tag":"Look"}} Look(1, 60)
 > {"call":"dot","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
 < {"int":"50331648"} 50331648
 > {"call":"dot","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
@@ -744,17 +811,17 @@ bindings refused 247cc56bba7a bbb4e76e63f2
 > {"call":"dot","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
 < {"int":"29360128"} 29360128
 > {"call":"dots","args":[],"grant":["Reads@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Position"]}}
 > {"call":"dots","args":[],"grant":["Reads@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Position"]}}
 > {"cancel":true}
 < {"cancelled":true}
-> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"drift","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"3"},{"int":"1"}],"tag":"Position"}} Position(3, 1)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"1"},{"int":"13"}],"tag":"Position"}} Position(1, 13)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"13"},{"int":"15"}],"tag":"Position"}} Position(13, 15)
 > {"call":"ember","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
 > {"call":"ember","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
@@ -775,38 +842,50 @@ bindings refused 247cc56bba7a bbb4e76e63f2
 < {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
 > {"call":"evening","args":[{"int":"1"}],"grant":["Stage"]}
 < {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
-> {"call":"fade","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"fade","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
-> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"fall","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"cancel":true}
-< {"cancelled":true}
+> {"call":"fade","args":[{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"3"},{"int":"0"}]}}]}
+< {"variant":{"family":"Fading","fields":[{"int":"2"},{"int":"0"}],"tag":"Fading"}} Fading(2, 0)
+> {"call":"fade","args":[{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Fading","fields":[{"int":"-1"},{"int":"1"}],"tag":"Fading"}} Fading(-1, 1)
+> {"call":"fade","args":[{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Fading","fields":[{"int":"0"},{"int":"12"}],"tag":"Fading"}} Fading(0, 12)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"2"}],"tag":"Velocity"}} Velocity(0, 2)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"24"}],"tag":"Velocity"}} Velocity(1, 24)
 > {"call":"frame","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Weather","op":"Turn"}}
 > {"resume":"unit"}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Fuse"]}}
 > {"call":"frame","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Weather","op":"Turn"}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"ground","args":[]}
 < {"int":"86528"} 86528
-> {"call":"grow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
-> {"call":"grow","args":[],"grant":["Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+> {"call":"grow","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"grow","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
 > {"cancel":true}
 < {"cancelled":true}
+> {"call":"heal","args":[{"variant":{"family":"Burnt","tag":"Burnt","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Burnt","fields":[{"int":"2"}],"tag":"Burnt"}} Burnt(2)
+> {"call":"heal","args":[{"variant":{"family":"Burnt","tag":"Burnt","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Burnt","fields":[{"int":"-1"}],"tag":"Burnt"}} Burnt(-1)
+> {"call":"heal","args":[{"variant":{"family":"Burnt","tag":"Burnt","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Burnt","fields":[{"int":"0"}],"tag":"Burnt"}} Burnt(0)
+> {"call":"hiss","args":[{"variant":{"family":"Fuse","tag":"Fuse","fields":[{"int":"3"},{"int":"0"}]}}]}
+< {"variant":{"family":"Fuse","fields":[{"int":"2"},{"int":"0"}],"tag":"Fuse"}} Fuse(2, 0)
+> {"call":"hiss","args":[{"variant":{"family":"Fuse","tag":"Fuse","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Fuse","fields":[{"int":"-1"},{"int":"1"}],"tag":"Fuse"}} Fuse(-1, 1)
+> {"call":"hiss","args":[{"variant":{"family":"Fuse","tag":"Fuse","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Fuse","fields":[{"int":"0"},{"int":"12"}],"tag":"Fuse"}} Fuse(0, 12)
 > {"call":"land","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
 > {"call":"land","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Writes@ecs"]}
-< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows"}}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"main","args":[],"grant":["Stage"]}
@@ -857,16 +936,28 @@ bindings refused 247cc56bba7a bbb4e76e63f2
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
 > {"call":"spark","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
 < {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"spread","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"spread","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"vanish","args":[],"grant":["Entities@ecs","Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"vanish","args":[],"grant":["Entities@ecs","Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
 > {"call":"width","args":[]}
 < {"int":"163840"} 163840
 === examples/engine/rules.telos
-parse 36386cc708ec 4079a3e55050
+parse 36386cc708ec 090a2874c0e6
 check: verified
   bounce: fn(Float) -> Int
   drift: fn({ x: Float, y: Float }, { x: Float, y: Float }, Float) -> { x: Float, y: Float }
-signatures 29b3658da5f0
+signatures ecb07ca388de
 format same
-artifact v5 1757 b089940eb1b9
+artifact v8 1759 647db3a3a5a7
 contract 5c0bfbf994fb
 bindings d707c76cb6be 5501bf4892f4 2bc482b03746
 > {"call":"bounce","args":[{"float":"1.5"}],"grant":["World"]}
@@ -886,7 +977,7 @@ bindings d707c76cb6be 5501bf4892f4 2bc482b03746
 > {"resume":{"int":"12"}}
 < {"suspended":{"args":[{"int":"0"}],"effect":"World","op":"At"}}
 === examples/islands/app.telos
-parse 60ec222636a8
+parse 488e83ca1c17
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module http: no file examples/islands/http.telos
 :3:8: error[unresolved-module]: cannot resolve module http: no file examples/islands/http.telos
@@ -898,13 +989,13 @@ examples/islands/islands/comments.telos:3:8: error[unresolved-module]: cannot re
 examples/islands/islands/likes.telos:2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/ui.telos
 format same
 === examples/islands/posts.telos
-parse 1ae5202f2595 0c09e925075c
+parse 1ae5202f2595 6f7d840d7f73
 check: verified
   all: fn() -> List<{ days: Int, likes: Int, slug: String, summary: String, text: List<String>, title: String }>
   comments: fn() -> List<{ by: String, text: String }>
-signatures a750911aee64
+signatures d89d21f839a2
 format same
-artifact v5 1986 52894ee36fed
+artifact v8 1988 3e38b4e17725
 contract 6152af799c68
 bindings d412d1ebfdc8 1924a0990568 9b4a63a68e22
 > {"call":"all","args":[]}
@@ -912,31 +1003,31 @@ bindings d412d1ebfdc8 1924a0990568 9b4a63a68e22
 > {"call":"comments","args":[]}
 < {"list":[{"opaque":"{ by: \"Mina\", text: \"Mine needed another hour, but my oven is old.\" }"},{"opaque":"{ by: \"Tomás\", text: \"Caraway!\" }"}]} [{ by: \"Mina\", text: \"Mine needed... 265 characters bf95db2fe241
 === examples/islands/islands/choose.telos
-parse 705156d0312b
+parse 361421fa600a
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
 :3:8: error[unresolved-module]: cannot resolve module posts: no file examples/islands/islands/posts.telos
 format same
 === examples/islands/islands/comments.telos
-parse 54020069d405
+parse 6fbab40052f7
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
 :3:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
 :4:8: error[unresolved-module]: cannot resolve module posts: no file examples/islands/islands/posts.telos
 format same
 === examples/islands/islands/likes.telos
-parse fb323505a454
+parse d75485ae69a5
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module ui: no file examples/islands/islands/ui.telos
 format same
 === examples/journal/order.telos
-parse 1aaef5c41a29 2264743c7ba1
+parse 1aaef5c41a29 6c81135db42d
 check: verified
   charge: fn(String, Int) -> Result<String, PaymentFailed>
   place: fn(String, { qty: Int, sku: String }) -> Result<{ approver: String?, order: String, receipt: String?, status: Quote }, OutOfStock | PaymentFailed>
-signatures 768525f6ea29
+signatures 6dc63ea8713d
 format same
-artifact v5 2619 e2dfe6781368
+artifact v8 2621 f1c795af1332
 contract 8ca95eda8e11
 bindings 0fde92d335e4 d8ec757c1743 a632f2fc256b
 > {"call":"charge","args":[{"string":"ab"},{"int":"0"}],"grant":["Payments"]}
@@ -956,14 +1047,14 @@ bindings 0fde92d335e4 d8ec757c1743 a632f2fc256b
 > {"resume":{"ok":{"string":"ab"}}}
 < {"ok":{"string":"ab"}} Ok(\"ab\")
 === examples/journal/release.telos
-parse 1e95d5012b42 9ee142c408bc
+parse 1e95d5012b42 decb42aabf98
 check: verified
   release: fn(String) -> Result<String, Denied | Expired | UnsafeArtifact>
   review: fn(String) -> Result<(), Denied | Expired>
   scan: fn(String) -> Result<(), UnsafeArtifact>
-signatures a01d68c52200
+signatures d90347ec60ec
 format same
-artifact v5 2433 277c0717d823
+artifact v8 2436 fe568b76670d
 contract 1d216c538a9c
 bindings c93308ad17ee a17e8bbdea95 f610132778fd
 > {"call":"release","args":[{"string":"ab"}],"grant":["Scanner","Wait","Registry"]}
@@ -1017,26 +1108,26 @@ bindings c93308ad17ee a17e8bbdea95 f610132778fd
 > {"resume":{"bool":false}}
 < {"err":{"error":{"fields":[],"name":"UnsafeArtifact"}}} Err(UnsafeArtifact)
 === examples/modules/plugin-loading.telos
-parse 7a775d0d415b
+parse 9baf75b0ad8a
 check: verified
   Registry: Registry for Module
   apply: fn(String, String) -> Result<String, LoadError>
   describe: fn(Result<String, LoadError>) -> String
   main: fn() -> (String, String, String)
-signatures 89e929fb0a90
+signatures a9ec513b6d3b
 format same
-artifact v5 2033 ff8568d74e50
+artifact v8 2112 c9c60d2c674a
 contract e278e18885b2
 bindings refused 9e64d33e6418 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"hello"},{"string":"hello!"},{"string":"cannot load absent: missing"}]} (\"hello\", \"hello!\", \"cannot load absent: missing\")
 === examples/modules/counter/counters.telos
-parse 9fb01c0edfed fb2b9ca33284
+parse 9fb01c0edfed f9a1c7536326
 check: verified
   pair: fn() -> (Int, Int)
-signatures 3a6bbdcdc3b0
+signatures adc93031578e
 format same
-artifact v5 654 1145ea190e74
+artifact v8 655 71b3879d0640
 contract 5ddb27d43e94
 bindings ed18ac6580ff fbb46e6cef13 b0eb24b80d7b
 > {"call":"pair","args":[],"grant":["Counter"]}
@@ -1050,37 +1141,37 @@ bindings ed18ac6580ff fbb46e6cef13 b0eb24b80d7b
 > {"cancel":true}
 < {"cancelled":true}
 === examples/modules/counter/main.telos
-parse 28d9b6bf98d0
+parse c3d82065f425
 check: verified
   local.CountingFrom: local.CountingFrom(Int) for counters.Counter
   main: fn() -> (Int, Int)
   counters.pair: fn() -> (Int, Int)
-signatures fd345a564468
+signatures 24797f6eab0d
 format same
-artifact v5 1081 a02595703a42
+artifact v8 1083 1fc729adee47
 contract 46e28c0e6d93
 bindings 115d6540969e dec67427a40b ea0470ca0a85
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"10"},{"int":"11"}]} (10, 11)
 === examples/modules/counter/counters/local.telos
-parse d5b080c12f8b
+parse a9ad6bed134f
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module counters: no file examples/modules/counter/counters/counters.telos
 format same
 === examples/modules/shapes/geometry.telos
-parse ff74f44ad6c4
+parse be71d684fad4
 check: verified
   shapes.area: fn(shapes.Shape) -> Result<Int, shapes.Negative>
   ids.first: fn() -> ids.ShapeId
   ids.next: fn(ids.ShapeId) -> ids.ShapeId
   ids.number: fn(ids.ShapeId) -> Int
   shapes.squared: fn(Int) -> Int
-signatures 800cca31166e
+signatures dcd85edd0527
 format same
-artifact v5 769 b1118e43fcb8
+artifact v8 769 d7adb5525204
 contract 3b161b181200
 === examples/modules/shapes/main.telos
-parse 7d178b521bfd
+parse 6a0354c793a7
 check: verified
   list.append: fn(List<'a>, 'a) -> List<'a>
   shapes.area: fn(shapes.Shape) -> Result<Int, shapes.Negative>
@@ -1102,9 +1193,9 @@ check: verified
   list.sort_by: fn(List<'a>, fn('a, 'a) -> Bool) -> List<'a>
   shapes.squared: fn(Int) -> Int
   total: fn(List<shapes.Shape>) -> Result<Int, shapes.Negative>
-signatures 29496d7df538
+signatures 04a5be5ada8e
 format same
-artifact v5 3422 0b9a8154d593
+artifact v8 3430 022f640339e9
 contract b3679e0af5f6
 bindings 8fb94c5f8489 e6cc3f434d45 3cedc2da90ba
 > {"call":"main","args":[]}
@@ -1116,14 +1207,14 @@ bindings 8fb94c5f8489 e6cc3f434d45 3cedc2da90ba
 > {"call":"total","args":[{"list":[]}]}
 < {"ok":{"int":"0"}} Ok(0)
 === examples/modules/shapes/geometry/ids.telos
-parse be36b39c742a 42311c55f4da
+parse be36b39c742a fc7bc90bed7c
 check: verified
   first: fn() -> ShapeId
   next: fn(ShapeId) -> ShapeId
   number: fn(ShapeId) -> Int
-signatures 01d742f56186
+signatures fbcced2518e5
 format same
-artifact v5 922 c5ca544d8931
+artifact v8 925 cca68c9151d6
 contract d6fde4f6d6fa
 bindings 42aa8527ffe4 55cf105a2abc 02ae9f9737e3
 > {"call":"first","args":[]}
@@ -1141,13 +1232,13 @@ bindings 42aa8527ffe4 55cf105a2abc 02ae9f9737e3
 > {"call":"number","args":[{"variant":{"family":"ShapeId","tag":"ShapeId","fields":[{"int":"1"}]}}]}
 < {"int":"1"} 1
 === examples/modules/shapes/geometry/shapes.telos
-parse b796f4b3c99b a05ce47cf842
+parse b796f4b3c99b abb5e47ef804
 check: verified
   area: fn(Shape) -> Result<Int, Negative>
   squared: fn(Int) -> Int
-signatures ec44ab5ef377
+signatures fe87c8c4c43e
 format same
-artifact v5 1100 eb3f9c06fb8a
+artifact v8 1102 5edf2fc91f80
 contract 3b44b86b81aa
 bindings 2107d44f4c04 52db79f343f6 55e7954be829
 > {"call":"area","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"3"}]}}]}
@@ -1162,59 +1253,66 @@ bindings 2107d44f4c04 52db79f343f6 55e7954be829
 < {"int":"0"} 0
 > {"call":"squared","args":[{"int":"1"}]}
 < {"int":"1"} 1
+=== examples/rooms/app.telos
+parse 6f873c04ced1
+check: rejected
+:2:8: error[unresolved-module]: cannot resolve module actor: no file examples/rooms/actor.telos
+:3:8: error[unresolved-module]: cannot resolve module http: no file examples/rooms/http.telos
+:4:8: error[unresolved-module]: cannot resolve module http: no file examples/rooms/http.telos
+format same
 === examples/std/cache.telos
-parse 812148f442cd
+parse 616c0f433ac5
 check: verified
   Database: Database for Users
-  impl Codec#4173: impl Codec#4173 for codec.Codec
-  impl Codec#4350: impl Codec#4350 for codec.Codec
-  impl Codec#4519: impl Codec#4519 for codec.Codec
-  impl Codec#4703: impl Codec#4703 for codec.Codec
-  impl Codec#4887: impl Codec#4887 for codec.Codec
-  impl Codec#5142: impl Codec#5142 for codec.Codec
-  impl Codec#5541: impl Codec#5541 for codec.Codec
-  impl Codec#6063: impl Codec#6063 for codec.Codec
-  impl Codec#6498: impl Codec#6498 for codec.Codec
-  impl Codec#8855: impl Codec#8855 for codec.Codec
-  impl Codec#9061: impl Codec#9061 for codec.Codec
-  impl Codec#9756: impl Codec#9756 for codec.Codec
-  impl Codec#9937#json_0.structJson: impl Codec#9937#json_0.structJson for codec.Codec
-  impl Codec#9937#json_1.structJson: impl Codec#9937#json_1.structJson for codec.Codec
-  impl Codec#9937#json_2.structJson: impl Codec#9937#json_2.structJson for codec.Codec
-  impl Codec#9937#json_3.structJson: impl Codec#9937#json_3.structJson for codec.Codec
-  impl Codec#9937#json_4.structJson: impl Codec#9937#json_4.structJson for codec.Codec
-  impl Codec#9937#json_5.structJson: impl Codec#9937#json_5.structJson for codec.Codec
-  impl Codec#9937#json_6.structJson: impl Codec#9937#json_6.structJson for codec.Codec
-  impl Codec#9937#codec_0.structSchema: impl Codec#9937#codec_0.structSchema for codec.Codec
-  impl Codec#9937#codec_1.structSchema: impl Codec#9937#codec_1.structSchema for codec.Codec
-  impl Codec#9937#codec_10.structSchema: impl Codec#9937#codec_10.structSchema for codec.Codec
-  impl Codec#9937#codec_11.structSchema: impl Codec#9937#codec_11.structSchema for codec.Codec
-  impl Codec#9937#codec_2.structSchema: impl Codec#9937#codec_2.structSchema for codec.Codec
-  impl Codec#9937#codec_3.structSchema: impl Codec#9937#codec_3.structSchema for codec.Codec
-  impl Codec#9937#codec_4.structSchema: impl Codec#9937#codec_4.structSchema for codec.Codec
-  impl Codec#9937#codec_5.structSchema: impl Codec#9937#codec_5.structSchema for codec.Codec
-  impl Codec#9937#codec_6.structSchema: impl Codec#9937#codec_6.structSchema for codec.Codec
-  impl Codec#9937#codec_7.structSchema: impl Codec#9937#codec_7.structSchema for codec.Codec
-  impl Codec#9937#codec_8.structSchema: impl Codec#9937#codec_8.structSchema for codec.Codec
-  impl Codec#9937#codec_9.structSchema: impl Codec#9937#codec_9.structSchema for codec.Codec
-  impl Fields#8206: impl Fields#8206 for codec.Fields
-  impl Fields#8321: impl Fields#8321 for codec.Fields
-  impl Outgoing#11653: impl Outgoing#11653 for remote.Outgoing
-  impl Outgoing#11714#cache_0.structCache: impl Outgoing#11714#cache_0.structCache for remote.Outgoing
-  impl Outgoing#11714#cache_1.structCache: impl Outgoing#11714#cache_1.structCache for remote.Outgoing
-  impl Outgoing#11714#codec_0.structCodec: impl Outgoing#11714#codec_0.structCodec for remote.Outgoing
-  impl Outgoing#11714#codec_1.structCodec: impl Outgoing#11714#codec_1.structCodec for remote.Outgoing
-  impl Outgoing#11714#codec_2.structCodec: impl Outgoing#11714#codec_2.structCodec for remote.Outgoing
-  impl Outgoing#11714#remote_0.structOutgoing: impl Outgoing#11714#remote_0.structOutgoing for remote.Outgoing
-  impl Outgoing#11714#structUsers_0: impl Outgoing#11714#structUsers_0 for remote.Outgoing
-  impl Outgoing#11714#structUsers_1: impl Outgoing#11714#structUsers_1 for remote.Outgoing
-  impl Outgoing#11714#remote_0.structWire: impl Outgoing#11714#remote_0.structWire for remote.Outgoing
+  impl Codec#10016: impl Codec#10016 for codec.Codec
+  impl Codec#10222: impl Codec#10222 for codec.Codec
+  impl Codec#10946: impl Codec#10946 for codec.Codec
+  impl Codec#11127#json_0.structJson: impl Codec#11127#json_0.structJson for codec.Codec
+  impl Codec#11127#json_1.structJson: impl Codec#11127#json_1.structJson for codec.Codec
+  impl Codec#11127#json_2.structJson: impl Codec#11127#json_2.structJson for codec.Codec
+  impl Codec#11127#json_3.structJson: impl Codec#11127#json_3.structJson for codec.Codec
+  impl Codec#11127#json_4.structJson: impl Codec#11127#json_4.structJson for codec.Codec
+  impl Codec#11127#json_5.structJson: impl Codec#11127#json_5.structJson for codec.Codec
+  impl Codec#11127#json_6.structJson: impl Codec#11127#json_6.structJson for codec.Codec
+  impl Codec#11127#codec_0.structSchema: impl Codec#11127#codec_0.structSchema for codec.Codec
+  impl Codec#11127#codec_1.structSchema: impl Codec#11127#codec_1.structSchema for codec.Codec
+  impl Codec#11127#codec_10.structSchema: impl Codec#11127#codec_10.structSchema for codec.Codec
+  impl Codec#11127#codec_11.structSchema: impl Codec#11127#codec_11.structSchema for codec.Codec
+  impl Codec#11127#codec_2.structSchema: impl Codec#11127#codec_2.structSchema for codec.Codec
+  impl Codec#11127#codec_3.structSchema: impl Codec#11127#codec_3.structSchema for codec.Codec
+  impl Codec#11127#codec_4.structSchema: impl Codec#11127#codec_4.structSchema for codec.Codec
+  impl Codec#11127#codec_5.structSchema: impl Codec#11127#codec_5.structSchema for codec.Codec
+  impl Codec#11127#codec_6.structSchema: impl Codec#11127#codec_6.structSchema for codec.Codec
+  impl Codec#11127#codec_7.structSchema: impl Codec#11127#codec_7.structSchema for codec.Codec
+  impl Codec#11127#codec_8.structSchema: impl Codec#11127#codec_8.structSchema for codec.Codec
+  impl Codec#11127#codec_9.structSchema: impl Codec#11127#codec_9.structSchema for codec.Codec
+  impl Codec#4690: impl Codec#4690 for codec.Codec
+  impl Codec#4867: impl Codec#4867 for codec.Codec
+  impl Codec#5036: impl Codec#5036 for codec.Codec
+  impl Codec#5220: impl Codec#5220 for codec.Codec
+  impl Codec#5506: impl Codec#5506 for codec.Codec
+  impl Codec#6272: impl Codec#6272 for codec.Codec
+  impl Codec#6671: impl Codec#6671 for codec.Codec
+  impl Codec#7193: impl Codec#7193 for codec.Codec
+  impl Codec#7629: impl Codec#7629 for codec.Codec
+  impl Fields#9367: impl Fields#9367 for codec.Fields
+  impl Fields#9482: impl Fields#9482 for codec.Fields
+  impl Outgoing#13009: impl Outgoing#13009 for remote.Outgoing
+  impl Outgoing#13070#cache_0.structCache: impl Outgoing#13070#cache_0.structCache for remote.Outgoing
+  impl Outgoing#13070#cache_1.structCache: impl Outgoing#13070#cache_1.structCache for remote.Outgoing
+  impl Outgoing#13070#codec_0.structCodec: impl Outgoing#13070#codec_0.structCodec for remote.Outgoing
+  impl Outgoing#13070#codec_1.structCodec: impl Outgoing#13070#codec_1.structCodec for remote.Outgoing
+  impl Outgoing#13070#codec_2.structCodec: impl Outgoing#13070#codec_2.structCodec for remote.Outgoing
+  impl Outgoing#13070#remote_0.structOutgoing: impl Outgoing#13070#remote_0.structOutgoing for remote.Outgoing
+  impl Outgoing#13070#structUsers_0: impl Outgoing#13070#structUsers_0 for remote.Outgoing
+  impl Outgoing#13070#structUsers_1: impl Outgoing#13070#structUsers_1 for remote.Outgoing
+  impl Outgoing#13070#remote_0.structWire: impl Outgoing#13070#remote_0.structWire for remote.Outgoing
   main: fn() -> (List<String>, List<String>)
   profile: fn(Int) -> String
-  and 25 imported eec1fbce54ab
-signatures edcb6fe210b0
+  and 26 imported 2e15c0e13f1d
+signatures 0e964b1d9e08
 format same
-artifact v5 17719 656cc9053caa
+artifact v8 18010 3b562c59a83f
 contract 152c8aeef68a
 bindings d35615feff04 e1994e4f4dd1 8ccef358c051
 > {"call":"main","args":[]}
@@ -1242,23 +1340,23 @@ bindings d35615feff04 e1994e4f4dd1 8ccef358c051
 > {"resume":{"string":""}}
 < {"string":" has 2 friends"} \" has 2 friends\"
 === examples/std/checkout.telos
-parse 8076af128947
+parse 80950a5a8c5e
 check: verified
   Shop: Shop for Catalog
   checkout: fn(List<(String, Int)>) -> String
-  impl Iterate#5568: impl Iterate#5568 for Iterate
-  impl Iterate#6219: impl Iterate#6219 for Iterate
-  impl Iterate#6936: impl Iterate#6936 for Iterate
-  impl Iterate#8128: impl Iterate#8128 for Iterate
-  impl Iterate#8859: impl Iterate#8859 for Iterate
-  impl Iterate#9513: impl Iterate#9513 for Iterate
+  impl Iterate#10697: impl Iterate#10697 for Iterate
+  impl Iterate#6216: impl Iterate#6216 for Iterate
+  impl Iterate#6937: impl Iterate#6937 for Iterate
+  impl Iterate#7699: impl Iterate#7699 for Iterate
+  impl Iterate#9082: impl Iterate#9082 for Iterate
+  impl Iterate#9940: impl Iterate#9940 for Iterate
   line_cost: fn((String, Int)) -> Result<Int, BadQuantity | UnknownItem>
   main: fn() -> List<String>
   money: fn(Int) -> String
-  and 91 imported 938d694a0cea
-signatures fe33a2d5b908
+  and 91 imported cca305f73318
+signatures 0fd25807e7fa
 format same
-artifact v5 6909 43bf2753e430
+artifact v8 7116 19c0ce7c28fe
 contract 309fc9c842b0
 bindings 5c73f1bfab04 10db660ef1ff f4c11553b692
 > {"call":"checkout","args":[{"list":[{"tuple":[{"string":"ab"},{"int":"0"}]},{"tuple":[{"string":""},{"int":"1"}]}]}],"grant":["Catalog"]}
@@ -1290,45 +1388,45 @@ bindings 5c73f1bfab04 10db660ef1ff f4c11553b692
 > {"call":"money","args":[{"int":"1"}]}
 < {"string":"0.01"} \"0.01\"
 === examples/std/equal-display.telos
-parse a6c7886306e6
+parse aa2bd9ba31e0
 check: verified
   Redacted: Redacted for display.Display
-  impl Display#1110: impl Display#1110 for display.Display
-  impl Display#1380: impl Display#1380 for display.Display
-  impl Display#1582: impl Display#1582 for display.Display
-  impl Display#1850: impl Display#1850 for display.Display
-  impl Display#2856: impl Display#2856 for display.Display
-  impl Display#2905: impl Display#2905 for display.Display
-  impl Display#3208: impl Display#3208 for display.Display
-  impl Display#3261#structChange_0: impl Display#3261#structChange_0 for display.Display
-  impl Display#3261#structChange_1: impl Display#3261#structChange_1 for display.Display
-  impl Display#3535: impl Display#3535 for display.Display
-  impl Display#3582: impl Display#3582 for display.Display
-  impl Display#3630: impl Display#3630 for display.Display
-  impl Display#3678: impl Display#3678 for display.Display
-  impl Display#3726: impl Display#3726 for display.Display
-  impl Display#3774: impl Display#3774 for display.Display
-  impl Display#3823: impl Display#3823 for display.Display
-  impl Display#3872: impl Display#3872 for display.Display
-  impl Display#660: impl Display#660 for display.Display
-  impl Display#706: impl Display#706 for display.Display
-  impl Display#754: impl Display#754 for display.Display
-  impl Display#799: impl Display#799 for display.Display
-  impl Display#846: impl Display#846 for display.Display
-  impl Display#897: impl Display#897 for display.Display
-  impl Fields#2542: impl Fields#2542 for display.Fields
+  impl Display#1153: impl Display#1153 for display.Display
+  impl Display#1423: impl Display#1423 for display.Display
+  impl Display#1625: impl Display#1625 for display.Display
+  impl Display#1893: impl Display#1893 for display.Display
+  impl Display#2900: impl Display#2900 for display.Display
+  impl Display#2949: impl Display#2949 for display.Display
+  impl Display#3252: impl Display#3252 for display.Display
+  impl Display#3305#structChange_0: impl Display#3305#structChange_0 for display.Display
+  impl Display#3305#structChange_1: impl Display#3305#structChange_1 for display.Display
+  impl Display#3579: impl Display#3579 for display.Display
+  impl Display#3626: impl Display#3626 for display.Display
+  impl Display#3674: impl Display#3674 for display.Display
+  impl Display#3722: impl Display#3722 for display.Display
+  impl Display#3770: impl Display#3770 for display.Display
+  impl Display#3818: impl Display#3818 for display.Display
+  impl Display#3867: impl Display#3867 for display.Display
+  impl Display#3916: impl Display#3916 for display.Display
+  impl Display#703: impl Display#703 for display.Display
+  impl Display#749: impl Display#749 for display.Display
+  impl Display#797: impl Display#797 for display.Display
+  impl Display#842: impl Display#842 for display.Display
+  impl Display#889: impl Display#889 for display.Display
+  impl Display#940: impl Display#940 for display.Display
   impl Fields#2586: impl Fields#2586 for display.Fields
+  impl Fields#2630: impl Fields#2630 for display.Fields
   main: fn() -> (Bool, String)
   and 2 imported 6c915187cab9
-signatures b58fcf85661d
+signatures 0a580906a1af
 format same
-artifact v5 4704 9514a6ae81de
+artifact v8 4705 414d7322e06b
 contract 92e2b2c5cf13
 bindings 34303d39f724 cf95fa7ca9ba 853152fe6ceb
 > {"call":"main","args":[]}
 < {"tuple":[{"bool":false},{"string":"[Added((hidden, Ada)), Removed(hidden)]"}]} (false, \"[Added((hidden, Ada)), Removed(hidden)]\")
 === examples/std/job-queue.telos
-parse d39c77869e8f
+parse 7d8a3a082698
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1340,31 +1438,31 @@ check: verified
   inbox.receive: fn() -> 'a?
   inbox.send: fn('a) -> ()
   inbox.serve: fn(fn(inbox.Inbox<'a>) -> (), fn() -> 'b) -> Result<'b, Never>
-signatures 153434553ed1
+signatures 80623b13782f
 format same
-artifact v5 6501 13dca5f639be
+artifact v8 6510 1d4b809fe96b
 contract 068a6756402d
 bindings 78ff081a56d8 937dade8cf28 bbc0cce3a8f6
 > {"call":"main","args":[]}
 < {"ok":{"tuple":[{"ok":{"string":"resize photo"}},{"ok":{"tuple":[{"ok":{"string":"send mail"}},{"ok":{"string":"make a backup"}}]}}]}} Ok((Ok(\"resize photo\"), Ok((Ok(\"send mail\"), Ok(\"make a backup\")))))
 === examples/std/leaderboard.telos
-parse 3807981a3572
+parse 447cebe51e2e
 check: verified
-  impl Iterate#5110: impl Iterate#5110 for Iterate
-  impl Iterate#5761: impl Iterate#5761 for Iterate
-  impl Iterate#6478: impl Iterate#6478 for Iterate
-  impl Iterate#7670: impl Iterate#7670 for Iterate
-  impl Iterate#8401: impl Iterate#8401 for Iterate
-  impl Iterate#9055: impl Iterate#9055 for Iterate
+  impl Iterate#10239: impl Iterate#10239 for Iterate
+  impl Iterate#5758: impl Iterate#5758 for Iterate
+  impl Iterate#6479: impl Iterate#6479 for Iterate
+  impl Iterate#7241: impl Iterate#7241 for Iterate
+  impl Iterate#8624: impl Iterate#8624 for Iterate
+  impl Iterate#9482: impl Iterate#9482 for Iterate
   line: fn((String, Int)) -> String
   main: fn() -> String
   ranked: fn(List<(String, Int)>) -> List<(String, Int)>
   report: fn(List<(String, Int)>, Int) -> String
   score_of: fn((String, Int)) -> Int
   and 83 imported cdb408969bdd
-signatures a6e265026177
+signatures dc547d0426d0
 format same
-artifact v5 9535 2b95b636afe6
+artifact v8 9799 b7634a341233
 contract 81500de88d7e
 bindings 09b0ececc8f0 ce0bd7248fc0 f7cbc9a235dc
 > {"call":"line","args":[{"tuple":[{"string":"ab"},{"int":"0"}]}]}
@@ -1394,63 +1492,63 @@ bindings 09b0ececc8f0 ce0bd7248fc0 f7cbc9a235dc
 > {"call":"score_of","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}
 < {"int":"12"} 12
 === examples/std/properties.telos
-parse ef4be53c9ce5
+parse cc5f942a751e
 check: verified
   adds_up: fn(fn(Int, Int) -> List<Int>) -> ()
-  impl Assert#48253: impl Assert#48253(String) for test.Assert
-  impl Assert#49477: impl Assert#49477 for test.Assert
-  impl Display#30151: impl Display#30151 for display.Display
-  impl Display#30197: impl Display#30197 for display.Display
-  impl Display#30245: impl Display#30245 for display.Display
-  impl Display#30290: impl Display#30290 for display.Display
-  impl Display#30337: impl Display#30337 for display.Display
-  impl Display#30388: impl Display#30388 for display.Display
-  impl Display#30601: impl Display#30601 for display.Display
-  impl Display#30871: impl Display#30871 for display.Display
-  impl Display#31073: impl Display#31073 for display.Display
-  impl Display#31341: impl Display#31341 for display.Display
-  impl Display#32347: impl Display#32347 for display.Display
-  impl Display#32396: impl Display#32396 for display.Display
-  impl Display#32699: impl Display#32699 for display.Display
-  impl Display#32752#property_0.structSearch: impl Display#32752#property_0.structSearch for display.Display
-  impl Display#32752#property_1.structSearch: impl Display#32752#property_1.structSearch for display.Display
-  impl Display#32752#property_2.structSearch: impl Display#32752#property_2.structSearch for display.Display
-  impl Display#32752#property_0.structSource: impl Display#32752#property_0.structSource for display.Display
-  impl Display#32752#property_1.structSource: impl Display#32752#property_1.structSource for display.Display
-  impl Display#32752#test_0.structStatus: impl Display#32752#test_0.structStatus for display.Display
-  impl Display#32752#test_1.structStatus: impl Display#32752#test_1.structStatus for display.Display
-  impl Display#32752#test_2.structStatus: impl Display#32752#test_2.structStatus for display.Display
-  impl Display#32752#property_0.structVerdict: impl Display#32752#property_0.structVerdict for display.Display
-  impl Display#32752#property_1.structVerdict: impl Display#32752#property_1.structVerdict for display.Display
-  impl Display#32752#property_2.structVerdict: impl Display#32752#property_2.structVerdict for display.Display
-  impl Display#33026: impl Display#33026 for display.Display
-  impl Display#33073: impl Display#33073 for display.Display
-  impl Display#33121: impl Display#33121 for display.Display
-  impl Display#33169: impl Display#33169 for display.Display
-  impl Display#33217: impl Display#33217 for display.Display
-  impl Display#33265: impl Display#33265 for display.Display
-  impl Display#33314: impl Display#33314 for display.Display
-  impl Display#33363: impl Display#33363 for display.Display
-  impl Equal#53383: impl Equal#53383 for equal.Equal
-  impl Equal#53429: impl Equal#53429 for equal.Equal
-  impl Equal#53477: impl Equal#53477 for equal.Equal
-  impl Equal#53526: impl Equal#53526 for equal.Equal
-  impl Equal#53573: impl Equal#53573 for equal.Equal
-  impl Equal#53619: impl Equal#53619 for equal.Equal
-  impl Equal#53801: impl Equal#53801 for equal.Equal
-  impl Equal#54077: impl Equal#54077 for equal.Equal
-  impl Equal#54223: impl Equal#54223 for equal.Equal
-  impl Equal#54419: impl Equal#54419 for equal.Equal
-  impl Equal#54667: impl Equal#54667 for equal.Equal
-  impl Equal#54711: impl Equal#54711 for equal.Equal
-  impl Equal#54945: impl Equal#54945 for equal.Equal
-  impl Equal#54992#property_0.structSearch: impl Equal#54992#property_0.structSearch for equal.Equal
-  impl Equal#54992#property_1.structSearch: impl Equal#54992#property_1.structSearch for equal.Equal
-  and 33 more 4c6b7535b405
-  and 127 imported 48a10593221a
-signatures 195f54cc12cf
+  impl Assert#50329: impl Assert#50329(String) for test.Assert
+  impl Assert#51553: impl Assert#51553 for test.Assert
+  impl Display#32088: impl Display#32088 for display.Display
+  impl Display#32134: impl Display#32134 for display.Display
+  impl Display#32182: impl Display#32182 for display.Display
+  impl Display#32227: impl Display#32227 for display.Display
+  impl Display#32274: impl Display#32274 for display.Display
+  impl Display#32325: impl Display#32325 for display.Display
+  impl Display#32538: impl Display#32538 for display.Display
+  impl Display#32808: impl Display#32808 for display.Display
+  impl Display#33010: impl Display#33010 for display.Display
+  impl Display#33278: impl Display#33278 for display.Display
+  impl Display#34285: impl Display#34285 for display.Display
+  impl Display#34334: impl Display#34334 for display.Display
+  impl Display#34637: impl Display#34637 for display.Display
+  impl Display#34690#property_0.structSearch: impl Display#34690#property_0.structSearch for display.Display
+  impl Display#34690#property_1.structSearch: impl Display#34690#property_1.structSearch for display.Display
+  impl Display#34690#property_2.structSearch: impl Display#34690#property_2.structSearch for display.Display
+  impl Display#34690#property_0.structSource: impl Display#34690#property_0.structSource for display.Display
+  impl Display#34690#property_1.structSource: impl Display#34690#property_1.structSource for display.Display
+  impl Display#34690#test_0.structStatus: impl Display#34690#test_0.structStatus for display.Display
+  impl Display#34690#test_1.structStatus: impl Display#34690#test_1.structStatus for display.Display
+  impl Display#34690#test_2.structStatus: impl Display#34690#test_2.structStatus for display.Display
+  impl Display#34690#property_0.structVerdict: impl Display#34690#property_0.structVerdict for display.Display
+  impl Display#34690#property_1.structVerdict: impl Display#34690#property_1.structVerdict for display.Display
+  impl Display#34690#property_2.structVerdict: impl Display#34690#property_2.structVerdict for display.Display
+  impl Display#34964: impl Display#34964 for display.Display
+  impl Display#35011: impl Display#35011 for display.Display
+  impl Display#35059: impl Display#35059 for display.Display
+  impl Display#35107: impl Display#35107 for display.Display
+  impl Display#35155: impl Display#35155 for display.Display
+  impl Display#35203: impl Display#35203 for display.Display
+  impl Display#35252: impl Display#35252 for display.Display
+  impl Display#35301: impl Display#35301 for display.Display
+  impl Equal#55528: impl Equal#55528 for equal.Equal
+  impl Equal#55574: impl Equal#55574 for equal.Equal
+  impl Equal#55622: impl Equal#55622 for equal.Equal
+  impl Equal#55671: impl Equal#55671 for equal.Equal
+  impl Equal#55718: impl Equal#55718 for equal.Equal
+  impl Equal#55764: impl Equal#55764 for equal.Equal
+  impl Equal#55946: impl Equal#55946 for equal.Equal
+  impl Equal#56222: impl Equal#56222 for equal.Equal
+  impl Equal#56368: impl Equal#56368 for equal.Equal
+  impl Equal#56564: impl Equal#56564 for equal.Equal
+  impl Equal#56812: impl Equal#56812 for equal.Equal
+  impl Equal#56856: impl Equal#56856 for equal.Equal
+  impl Equal#57090: impl Equal#57090 for equal.Equal
+  impl Equal#57137#property_0.structSearch: impl Equal#57137#property_0.structSearch for equal.Equal
+  impl Equal#57137#property_1.structSearch: impl Equal#57137#property_1.structSearch for equal.Equal
+  and 33 more 51fd6757bb33
+  and 127 imported ca4708940e2a
+signatures c90f0c57665c
 format same
-artifact v5 37383 06954a75c3b3
+artifact v8 37575 a61b62ef00f7
 contract 99618444074b
 bindings refused 43c5c4fe31aa refused
 > {"call":"main","args":[]}
@@ -1470,73 +1568,73 @@ bindings refused 43c5c4fe31aa refused
 > {"call":"split_naively","args":[{"int":"1"},{"int":"12"}]}
 < {"list":[{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"},{"int":"0"}]} [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 === examples/std/provider.telos
-parse 1dbcbafe20f1
+parse cedc8c4cc317
 check: verified
   FakeWorkspace: FakeWorkspace for Workspace
   Scripted: Scripted for Provider
   exchange: fn() -> Result<String, codec.DecodeError>
-  impl Codec#2429: impl Codec#2429 for codec.Codec
-  impl Codec#2606: impl Codec#2606 for codec.Codec
-  impl Codec#2775: impl Codec#2775 for codec.Codec
-  impl Codec#2959: impl Codec#2959 for codec.Codec
-  impl Codec#3143: impl Codec#3143 for codec.Codec
-  impl Codec#3398: impl Codec#3398 for codec.Codec
-  impl Codec#3797: impl Codec#3797 for codec.Codec
-  impl Codec#4319: impl Codec#4319 for codec.Codec
-  impl Codec#4754: impl Codec#4754 for codec.Codec
-  impl Codec#7111: impl Codec#7111 for codec.Codec
-  impl Codec#7317: impl Codec#7317 for codec.Codec
-  impl Codec#8012: impl Codec#8012 for codec.Codec
-  impl Codec#8193#json_0.structJson: impl Codec#8193#json_0.structJson for codec.Codec
-  impl Codec#8193#json_1.structJson: impl Codec#8193#json_1.structJson for codec.Codec
-  impl Codec#8193#json_2.structJson: impl Codec#8193#json_2.structJson for codec.Codec
-  impl Codec#8193#json_3.structJson: impl Codec#8193#json_3.structJson for codec.Codec
-  impl Codec#8193#json_4.structJson: impl Codec#8193#json_4.structJson for codec.Codec
-  impl Codec#8193#json_5.structJson: impl Codec#8193#json_5.structJson for codec.Codec
-  impl Codec#8193#json_6.structJson: impl Codec#8193#json_6.structJson for codec.Codec
-  impl Codec#8193#codec_0.structSchema: impl Codec#8193#codec_0.structSchema for codec.Codec
-  impl Codec#8193#codec_1.structSchema: impl Codec#8193#codec_1.structSchema for codec.Codec
-  impl Codec#8193#codec_10.structSchema: impl Codec#8193#codec_10.structSchema for codec.Codec
-  impl Codec#8193#codec_11.structSchema: impl Codec#8193#codec_11.structSchema for codec.Codec
-  impl Codec#8193#codec_2.structSchema: impl Codec#8193#codec_2.structSchema for codec.Codec
-  impl Codec#8193#codec_3.structSchema: impl Codec#8193#codec_3.structSchema for codec.Codec
-  impl Codec#8193#codec_4.structSchema: impl Codec#8193#codec_4.structSchema for codec.Codec
-  impl Codec#8193#codec_5.structSchema: impl Codec#8193#codec_5.structSchema for codec.Codec
-  impl Codec#8193#codec_6.structSchema: impl Codec#8193#codec_6.structSchema for codec.Codec
-  impl Codec#8193#codec_7.structSchema: impl Codec#8193#codec_7.structSchema for codec.Codec
-  impl Codec#8193#codec_8.structSchema: impl Codec#8193#codec_8.structSchema for codec.Codec
-  impl Codec#8193#codec_9.structSchema: impl Codec#8193#codec_9.structSchema for codec.Codec
-  impl Fields#6462: impl Fields#6462 for codec.Fields
-  impl Fields#6577: impl Fields#6577 for codec.Fields
-  impl Protocol#9203: impl Protocol#9203 for protocol.Protocol
-  impl Protocol#9323#codec_0.structCodec: impl Protocol#9323#codec_0.structCodec for protocol.Protocol
-  impl Protocol#9323#codec_1.structCodec: impl Protocol#9323#codec_1.structCodec for protocol.Protocol
-  impl Protocol#9323#codec_2.structCodec: impl Protocol#9323#codec_2.structCodec for protocol.Protocol
-  impl Protocol#9323#protocol_0.structProtocol: impl Protocol#9323#protocol_0.structProtocol for protocol.Protocol
-  impl Protocol#9323#protocol_1.structProtocol: impl Protocol#9323#protocol_1.structProtocol for protocol.Protocol
-  impl Protocol#9323#structProvider_0: impl Protocol#9323#structProvider_0 for protocol.Protocol
-  impl Protocol#9323#structProvider_1: impl Protocol#9323#structProvider_1 for protocol.Protocol
-  impl Protocol#9323#structWorkspace_0: impl Protocol#9323#structWorkspace_0 for protocol.Protocol
-  impl Protocol#9323#structWorkspace_1: impl Protocol#9323#structWorkspace_1 for protocol.Protocol
+  impl Codec#2719: impl Codec#2719 for codec.Codec
+  impl Codec#2896: impl Codec#2896 for codec.Codec
+  impl Codec#3065: impl Codec#3065 for codec.Codec
+  impl Codec#3249: impl Codec#3249 for codec.Codec
+  impl Codec#3535: impl Codec#3535 for codec.Codec
+  impl Codec#4301: impl Codec#4301 for codec.Codec
+  impl Codec#4700: impl Codec#4700 for codec.Codec
+  impl Codec#5222: impl Codec#5222 for codec.Codec
+  impl Codec#5658: impl Codec#5658 for codec.Codec
+  impl Codec#8045: impl Codec#8045 for codec.Codec
+  impl Codec#8251: impl Codec#8251 for codec.Codec
+  impl Codec#8975: impl Codec#8975 for codec.Codec
+  impl Codec#9156#json_0.structJson: impl Codec#9156#json_0.structJson for codec.Codec
+  impl Codec#9156#json_1.structJson: impl Codec#9156#json_1.structJson for codec.Codec
+  impl Codec#9156#json_2.structJson: impl Codec#9156#json_2.structJson for codec.Codec
+  impl Codec#9156#json_3.structJson: impl Codec#9156#json_3.structJson for codec.Codec
+  impl Codec#9156#json_4.structJson: impl Codec#9156#json_4.structJson for codec.Codec
+  impl Codec#9156#json_5.structJson: impl Codec#9156#json_5.structJson for codec.Codec
+  impl Codec#9156#json_6.structJson: impl Codec#9156#json_6.structJson for codec.Codec
+  impl Codec#9156#codec_0.structSchema: impl Codec#9156#codec_0.structSchema for codec.Codec
+  impl Codec#9156#codec_1.structSchema: impl Codec#9156#codec_1.structSchema for codec.Codec
+  impl Codec#9156#codec_10.structSchema: impl Codec#9156#codec_10.structSchema for codec.Codec
+  impl Codec#9156#codec_11.structSchema: impl Codec#9156#codec_11.structSchema for codec.Codec
+  impl Codec#9156#codec_2.structSchema: impl Codec#9156#codec_2.structSchema for codec.Codec
+  impl Codec#9156#codec_3.structSchema: impl Codec#9156#codec_3.structSchema for codec.Codec
+  impl Codec#9156#codec_4.structSchema: impl Codec#9156#codec_4.structSchema for codec.Codec
+  impl Codec#9156#codec_5.structSchema: impl Codec#9156#codec_5.structSchema for codec.Codec
+  impl Codec#9156#codec_6.structSchema: impl Codec#9156#codec_6.structSchema for codec.Codec
+  impl Codec#9156#codec_7.structSchema: impl Codec#9156#codec_7.structSchema for codec.Codec
+  impl Codec#9156#codec_8.structSchema: impl Codec#9156#codec_8.structSchema for codec.Codec
+  impl Codec#9156#codec_9.structSchema: impl Codec#9156#codec_9.structSchema for codec.Codec
+  impl Fields#7396: impl Fields#7396 for codec.Fields
+  impl Fields#7511: impl Fields#7511 for codec.Fields
+  impl Protocol#10434: impl Protocol#10434 for protocol.Protocol
+  impl Protocol#10554#codec_0.structCodec: impl Protocol#10554#codec_0.structCodec for protocol.Protocol
+  impl Protocol#10554#codec_1.structCodec: impl Protocol#10554#codec_1.structCodec for protocol.Protocol
+  impl Protocol#10554#codec_2.structCodec: impl Protocol#10554#codec_2.structCodec for protocol.Protocol
+  impl Protocol#10554#protocol_0.structProtocol: impl Protocol#10554#protocol_0.structProtocol for protocol.Protocol
+  impl Protocol#10554#protocol_1.structProtocol: impl Protocol#10554#protocol_1.structProtocol for protocol.Protocol
+  impl Protocol#10554#structProvider_0: impl Protocol#10554#structProvider_0 for protocol.Protocol
+  impl Protocol#10554#structProvider_1: impl Protocol#10554#structProvider_1 for protocol.Protocol
+  impl Protocol#10554#structWorkspace_0: impl Protocol#10554#structWorkspace_0 for protocol.Protocol
+  impl Protocol#10554#structWorkspace_1: impl Protocol#10554#structWorkspace_1 for protocol.Protocol
   main: fn() -> Result<String, codec.DecodeError>
-  and 19 imported 4efc2fd9c5ab
-signatures 41d4232806da
+  and 20 imported 23300330c931
+signatures 17bcee55ac5f
 format same
-artifact v5 15500 2a1a996fe900
+artifact v8 15627 2b5d592e4190
 contract bad0a1ed71a1
 bindings refused 944d0945ecf2 refused
 > {"call":"exchange","args":[],"grant":["Provider","Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Workspace"]}}
 > {"resume":{"list":[]}}
 < {"suspended":{"args":[{"list":[]}],"effect":"Provider","op":"choose"}}
 > {"call":"exchange","args":[],"grant":["Provider","Protocol@std/protocol"]}
-< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog"}}
+< {"suspended":{"args":[{"int":"3"}],"effect":"Protocol@std/protocol","op":"catalog","types":["Workspace"]}}
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"main","args":[]}
 < {"ok":{"string":"README.md has 42 lines"}} Ok(\"README.md has 42 lines\")
 === examples/std/remote.telos
-parse ed217a4fa7de
+parse 4362a1aa5676
 check: verified
   Answering: Answering(json.Json) for remote.Wire
   Counter: Counter(Int) for Visits
@@ -1546,55 +1644,55 @@ check: verified
   banner: fn() -> String
   client: fn() -> Result<String, remote.Unreachable>
   failures: fn() -> (Result<String, remote.Unreachable>, Result<String, remote.Unreachable>, Result<String, remote.Unreachable>)
-  impl Codec#3825: impl Codec#3825 for codec.Codec
-  impl Codec#4002: impl Codec#4002 for codec.Codec
-  impl Codec#4171: impl Codec#4171 for codec.Codec
-  impl Codec#4355: impl Codec#4355 for codec.Codec
-  impl Codec#4539: impl Codec#4539 for codec.Codec
-  impl Codec#4794: impl Codec#4794 for codec.Codec
-  impl Codec#5193: impl Codec#5193 for codec.Codec
-  impl Codec#5715: impl Codec#5715 for codec.Codec
-  impl Codec#6150: impl Codec#6150 for codec.Codec
-  impl Codec#8507: impl Codec#8507 for codec.Codec
-  impl Codec#8713: impl Codec#8713 for codec.Codec
-  impl Codec#9408: impl Codec#9408 for codec.Codec
-  impl Codec#9589#json_0.structJson: impl Codec#9589#json_0.structJson for codec.Codec
-  impl Codec#9589#json_1.structJson: impl Codec#9589#json_1.structJson for codec.Codec
-  impl Codec#9589#json_2.structJson: impl Codec#9589#json_2.structJson for codec.Codec
-  impl Codec#9589#json_3.structJson: impl Codec#9589#json_3.structJson for codec.Codec
-  impl Codec#9589#json_4.structJson: impl Codec#9589#json_4.structJson for codec.Codec
-  impl Codec#9589#json_5.structJson: impl Codec#9589#json_5.structJson for codec.Codec
-  impl Codec#9589#json_6.structJson: impl Codec#9589#json_6.structJson for codec.Codec
-  impl Codec#9589#codec_0.structSchema: impl Codec#9589#codec_0.structSchema for codec.Codec
-  impl Codec#9589#codec_1.structSchema: impl Codec#9589#codec_1.structSchema for codec.Codec
-  impl Codec#9589#codec_10.structSchema: impl Codec#9589#codec_10.structSchema for codec.Codec
-  impl Codec#9589#codec_11.structSchema: impl Codec#9589#codec_11.structSchema for codec.Codec
-  impl Codec#9589#codec_2.structSchema: impl Codec#9589#codec_2.structSchema for codec.Codec
-  impl Codec#9589#codec_3.structSchema: impl Codec#9589#codec_3.structSchema for codec.Codec
-  impl Codec#9589#codec_4.structSchema: impl Codec#9589#codec_4.structSchema for codec.Codec
-  impl Codec#9589#codec_5.structSchema: impl Codec#9589#codec_5.structSchema for codec.Codec
-  impl Codec#9589#codec_6.structSchema: impl Codec#9589#codec_6.structSchema for codec.Codec
-  impl Codec#9589#codec_7.structSchema: impl Codec#9589#codec_7.structSchema for codec.Codec
-  impl Codec#9589#codec_8.structSchema: impl Codec#9589#codec_8.structSchema for codec.Codec
-  impl Codec#9589#codec_9.structSchema: impl Codec#9589#codec_9.structSchema for codec.Codec
-  impl Fields#7858: impl Fields#7858 for codec.Fields
-  impl Fields#7973: impl Fields#7973 for codec.Fields
-  impl Outgoing#15625: impl Outgoing#15625 for remote.Outgoing
-  impl Outgoing#15686#codec_0.structCodec: impl Outgoing#15686#codec_0.structCodec for remote.Outgoing
-  impl Outgoing#15686#codec_1.structCodec: impl Outgoing#15686#codec_1.structCodec for remote.Outgoing
-  impl Outgoing#15686#codec_2.structCodec: impl Outgoing#15686#codec_2.structCodec for remote.Outgoing
-  impl Outgoing#15686#remote_0.structOutgoing: impl Outgoing#15686#remote_0.structOutgoing for remote.Outgoing
-  impl Outgoing#15686#protocol_0.structProtocol: impl Outgoing#15686#protocol_0.structProtocol for remote.Outgoing
-  impl Outgoing#15686#protocol_1.structProtocol: impl Outgoing#15686#protocol_1.structProtocol for remote.Outgoing
-  impl Outgoing#15686#structVisits_0: impl Outgoing#15686#structVisits_0 for remote.Outgoing
-  impl Outgoing#15686#structVisits_1: impl Outgoing#15686#structVisits_1 for remote.Outgoing
-  and 14 more bb459d0c2da3
-  and 22 imported 3837be39fc69
-signatures a85adf0321d1
+  impl Codec#10033: impl Codec#10033 for codec.Codec
+  impl Codec#10757: impl Codec#10757 for codec.Codec
+  impl Codec#10938#json_0.structJson: impl Codec#10938#json_0.structJson for codec.Codec
+  impl Codec#10938#json_1.structJson: impl Codec#10938#json_1.structJson for codec.Codec
+  impl Codec#10938#json_2.structJson: impl Codec#10938#json_2.structJson for codec.Codec
+  impl Codec#10938#json_3.structJson: impl Codec#10938#json_3.structJson for codec.Codec
+  impl Codec#10938#json_4.structJson: impl Codec#10938#json_4.structJson for codec.Codec
+  impl Codec#10938#json_5.structJson: impl Codec#10938#json_5.structJson for codec.Codec
+  impl Codec#10938#json_6.structJson: impl Codec#10938#json_6.structJson for codec.Codec
+  impl Codec#10938#codec_0.structSchema: impl Codec#10938#codec_0.structSchema for codec.Codec
+  impl Codec#10938#codec_1.structSchema: impl Codec#10938#codec_1.structSchema for codec.Codec
+  impl Codec#10938#codec_10.structSchema: impl Codec#10938#codec_10.structSchema for codec.Codec
+  impl Codec#10938#codec_11.structSchema: impl Codec#10938#codec_11.structSchema for codec.Codec
+  impl Codec#10938#codec_2.structSchema: impl Codec#10938#codec_2.structSchema for codec.Codec
+  impl Codec#10938#codec_3.structSchema: impl Codec#10938#codec_3.structSchema for codec.Codec
+  impl Codec#10938#codec_4.structSchema: impl Codec#10938#codec_4.structSchema for codec.Codec
+  impl Codec#10938#codec_5.structSchema: impl Codec#10938#codec_5.structSchema for codec.Codec
+  impl Codec#10938#codec_6.structSchema: impl Codec#10938#codec_6.structSchema for codec.Codec
+  impl Codec#10938#codec_7.structSchema: impl Codec#10938#codec_7.structSchema for codec.Codec
+  impl Codec#10938#codec_8.structSchema: impl Codec#10938#codec_8.structSchema for codec.Codec
+  impl Codec#10938#codec_9.structSchema: impl Codec#10938#codec_9.structSchema for codec.Codec
+  impl Codec#4501: impl Codec#4501 for codec.Codec
+  impl Codec#4678: impl Codec#4678 for codec.Codec
+  impl Codec#4847: impl Codec#4847 for codec.Codec
+  impl Codec#5031: impl Codec#5031 for codec.Codec
+  impl Codec#5317: impl Codec#5317 for codec.Codec
+  impl Codec#6083: impl Codec#6083 for codec.Codec
+  impl Codec#6482: impl Codec#6482 for codec.Codec
+  impl Codec#7004: impl Codec#7004 for codec.Codec
+  impl Codec#7440: impl Codec#7440 for codec.Codec
+  impl Codec#9827: impl Codec#9827 for codec.Codec
+  impl Fields#9178: impl Fields#9178 for codec.Fields
+  impl Fields#9293: impl Fields#9293 for codec.Fields
+  impl Outgoing#17685: impl Outgoing#17685 for remote.Outgoing
+  impl Outgoing#17746#codec_0.structCodec: impl Outgoing#17746#codec_0.structCodec for remote.Outgoing
+  impl Outgoing#17746#codec_1.structCodec: impl Outgoing#17746#codec_1.structCodec for remote.Outgoing
+  impl Outgoing#17746#codec_2.structCodec: impl Outgoing#17746#codec_2.structCodec for remote.Outgoing
+  impl Outgoing#17746#remote_0.structOutgoing: impl Outgoing#17746#remote_0.structOutgoing for remote.Outgoing
+  impl Outgoing#17746#protocol_0.structProtocol: impl Outgoing#17746#protocol_0.structProtocol for remote.Outgoing
+  impl Outgoing#17746#protocol_1.structProtocol: impl Outgoing#17746#protocol_1.structProtocol for remote.Outgoing
+  impl Outgoing#17746#structVisits_0: impl Outgoing#17746#structVisits_0 for remote.Outgoing
+  impl Outgoing#17746#structVisits_1: impl Outgoing#17746#structVisits_1 for remote.Outgoing
+  and 14 more d4b70111f322
+  and 48 imported 91a5f69797f2
+signatures eca34892dfce
 format same
-artifact v5 23829 7c9ece0a83d7
-contract 95c4a73ef5c8
-bindings d307871b3960 d47c772e324e 2920539f89a8
+artifact v8 26346 3ff91fdef2a9
+contract 7ff52234a4e6
+bindings 6d9ec518e61a 5fc41d23dea3 a2b1495be996
 > {"call":"banner","args":[],"grant":["Visits"]}
 < {"suspended":{"args":[{"string":"home"}],"effect":"Visits","op":"Count"}}
 > {"resume":{"int":"0"}}
@@ -1606,11 +1704,11 @@ bindings d307871b3960 d47c772e324e 2920539f89a8
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"client","args":[],"grant":["Wire@std/remote"]}
-< {"suspended":{"args":[{"string":"Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"string":"ho... 271 characters 0808b832968c
+< {"suspended":{"args":[{"string":"visits.Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"stri... 278 characters 769c275e253c
 > {"resume":{"err":{"error":{"name":"Unreachable@std/remote","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[{"string":""}],"name":"Unreachable@std/remote"}}} Err(Unreachable(\"\"))
 > {"call":"client","args":[],"grant":["Wire@std/remote"]}
-< {"suspended":{"args":[{"string":"Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"string":"ho... 271 characters 0808b832968c
+< {"suspended":{"args":[{"string":"visits.Count"},{"variant":{"family":"Json@std/json","fields":[{"list":[{"tuple":[{"string":"page"},{"variant":{"family":"Json@std/json","fields":[{"stri... 278 characters 769c275e253c
 > {"cancel":true}
 < {"cancelled":true}
 > {"call":"failures","args":[]}
@@ -1618,7 +1716,7 @@ bindings d307871b3960 d47c772e324e 2920539f89a8
 > {"call":"main","args":[]}
 < {"ok":{"string":"40 visits, then 42"}} Ok(\"40 visits, then 42\")
 > {"call":"refused","args":[]}
-< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation Reset"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"missing field page"}],"name":"DecodeEr... 428 characters 831fec893aa2
+< {"tuple":[{"err":{"error":{"fields":[{"string":"unknown operation Reset"}],"name":"DecodeError@std/codec"}}},{"err":{"error":{"fields":[{"string":"unknown operation Count"}],"name":"Dec... 574 characters 4587340be4d2
 > {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Visits"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation ab"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation ab\"))
 > {"call":"serve","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}],"grant":["Visits"]}
@@ -1626,17 +1724,17 @@ bindings d307871b3960 d47c772e324e 2920539f89a8
 > {"call":"serve","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}],"grant":["Visits"]}
 < {"err":{"error":{"fields":[{"string":"unknown operation a é\n"}],"name":"DecodeError@std/codec"}}} Err(DecodeError(\"unknown operation a é\\n\"))
 === examples/std/schedule.telos
-parse 357bfb17de6c
+parse 450fefa488ad
 check: verified
   Instant: Instant for Wait
   Street: Street for Shops
   main: fn() -> List<Result<Int, Busy | schedule.TimedOut>>
   price: fn(String) -> Result<Int, Busy | schedule.TimedOut>
   prices: fn(List<String>) -> List<Result<Int, Busy | schedule.TimedOut>>
-  and 35 imported cbf7fd54c7fa
-signatures 7402b8e7fba0
+  and 35 imported 97b422cc93c0
+signatures 9383d9ce5c5c
 format same
-artifact v5 9015 182b1f03b83b
+artifact v8 9242 4297480ab40e
 contract fa9cb47deb56
 bindings bd73b39754d1 436e750058d5 92f27bca7d93
 > {"call":"main","args":[]}
@@ -1686,63 +1784,63 @@ bindings bd73b39754d1 436e750058d5 92f27bca7d93
 > {"call":"prices","args":[{"list":[]}],"grant":["Shops","Wait"]}
 < {"list":[]} []
 === examples/std/testing.telos
-parse c4a21cac48f0
+parse df9874f417b6
 check: verified
   Shelf: Shelf(Int) for Stock
-  impl Assert#8368: impl Assert#8368(String) for test.Assert
-  impl Assert#9592: impl Assert#9592 for test.Assert
-  impl Display#13395: impl Display#13395 for display.Display
-  impl Display#13441: impl Display#13441 for display.Display
-  impl Display#13489: impl Display#13489 for display.Display
-  impl Display#13534: impl Display#13534 for display.Display
-  impl Display#13581: impl Display#13581 for display.Display
-  impl Display#13632: impl Display#13632 for display.Display
-  impl Display#13845: impl Display#13845 for display.Display
-  impl Display#14115: impl Display#14115 for display.Display
-  impl Display#14317: impl Display#14317 for display.Display
-  impl Display#14585: impl Display#14585 for display.Display
-  impl Display#15591: impl Display#15591 for display.Display
-  impl Display#15640: impl Display#15640 for display.Display
-  impl Display#15943: impl Display#15943 for display.Display
-  impl Display#15996#test_0.structStatus: impl Display#15996#test_0.structStatus for display.Display
-  impl Display#15996#test_1.structStatus: impl Display#15996#test_1.structStatus for display.Display
-  impl Display#15996#test_2.structStatus: impl Display#15996#test_2.structStatus for display.Display
-  impl Display#16270: impl Display#16270 for display.Display
-  impl Display#16317: impl Display#16317 for display.Display
-  impl Display#16365: impl Display#16365 for display.Display
-  impl Display#16413: impl Display#16413 for display.Display
-  impl Display#16461: impl Display#16461 for display.Display
-  impl Display#16509: impl Display#16509 for display.Display
-  impl Display#16558: impl Display#16558 for display.Display
-  impl Display#16607: impl Display#16607 for display.Display
-  impl Equal#16989: impl Equal#16989 for equal.Equal
-  impl Equal#17035: impl Equal#17035 for equal.Equal
-  impl Equal#17083: impl Equal#17083 for equal.Equal
-  impl Equal#17132: impl Equal#17132 for equal.Equal
-  impl Equal#17179: impl Equal#17179 for equal.Equal
-  impl Equal#17225: impl Equal#17225 for equal.Equal
-  impl Equal#17407: impl Equal#17407 for equal.Equal
-  impl Equal#17683: impl Equal#17683 for equal.Equal
-  impl Equal#17829: impl Equal#17829 for equal.Equal
-  impl Equal#18025: impl Equal#18025 for equal.Equal
-  impl Equal#18273: impl Equal#18273 for equal.Equal
-  impl Equal#18317: impl Equal#18317 for equal.Equal
-  impl Equal#18551: impl Equal#18551 for equal.Equal
-  impl Equal#18598#test_0.structStatus: impl Equal#18598#test_0.structStatus for equal.Equal
-  impl Equal#18598#test_1.structStatus: impl Equal#18598#test_1.structStatus for equal.Equal
-  impl Equal#18598#test_2.structStatus: impl Equal#18598#test_2.structStatus for equal.Equal
-  impl Equal#18934: impl Equal#18934 for equal.Equal
-  impl Equal#18982: impl Equal#18982 for equal.Equal
-  impl Equal#19029: impl Equal#19029 for equal.Equal
-  impl Equal#19077: impl Equal#19077 for equal.Equal
-  impl Equal#19125: impl Equal#19125 for equal.Equal
-  impl Equal#19173: impl Equal#19173 for equal.Equal
-  impl Equal#19221: impl Equal#19221 for equal.Equal
-  and 9 more 6667d1518f1d
-  and 30 imported a2e95bf495c5
-signatures 5dc6b5e81e6c
+  impl Assert#8448: impl Assert#8448(String) for test.Assert
+  impl Assert#9672: impl Assert#9672 for test.Assert
+  impl Display#13551: impl Display#13551 for display.Display
+  impl Display#13597: impl Display#13597 for display.Display
+  impl Display#13645: impl Display#13645 for display.Display
+  impl Display#13690: impl Display#13690 for display.Display
+  impl Display#13737: impl Display#13737 for display.Display
+  impl Display#13788: impl Display#13788 for display.Display
+  impl Display#14001: impl Display#14001 for display.Display
+  impl Display#14271: impl Display#14271 for display.Display
+  impl Display#14473: impl Display#14473 for display.Display
+  impl Display#14741: impl Display#14741 for display.Display
+  impl Display#15748: impl Display#15748 for display.Display
+  impl Display#15797: impl Display#15797 for display.Display
+  impl Display#16100: impl Display#16100 for display.Display
+  impl Display#16153#test_0.structStatus: impl Display#16153#test_0.structStatus for display.Display
+  impl Display#16153#test_1.structStatus: impl Display#16153#test_1.structStatus for display.Display
+  impl Display#16153#test_2.structStatus: impl Display#16153#test_2.structStatus for display.Display
+  impl Display#16427: impl Display#16427 for display.Display
+  impl Display#16474: impl Display#16474 for display.Display
+  impl Display#16522: impl Display#16522 for display.Display
+  impl Display#16570: impl Display#16570 for display.Display
+  impl Display#16618: impl Display#16618 for display.Display
+  impl Display#16666: impl Display#16666 for display.Display
+  impl Display#16715: impl Display#16715 for display.Display
+  impl Display#16764: impl Display#16764 for display.Display
+  impl Equal#17182: impl Equal#17182 for equal.Equal
+  impl Equal#17228: impl Equal#17228 for equal.Equal
+  impl Equal#17276: impl Equal#17276 for equal.Equal
+  impl Equal#17325: impl Equal#17325 for equal.Equal
+  impl Equal#17372: impl Equal#17372 for equal.Equal
+  impl Equal#17418: impl Equal#17418 for equal.Equal
+  impl Equal#17600: impl Equal#17600 for equal.Equal
+  impl Equal#17876: impl Equal#17876 for equal.Equal
+  impl Equal#18022: impl Equal#18022 for equal.Equal
+  impl Equal#18218: impl Equal#18218 for equal.Equal
+  impl Equal#18466: impl Equal#18466 for equal.Equal
+  impl Equal#18510: impl Equal#18510 for equal.Equal
+  impl Equal#18744: impl Equal#18744 for equal.Equal
+  impl Equal#18791#test_0.structStatus: impl Equal#18791#test_0.structStatus for equal.Equal
+  impl Equal#18791#test_1.structStatus: impl Equal#18791#test_1.structStatus for equal.Equal
+  impl Equal#18791#test_2.structStatus: impl Equal#18791#test_2.structStatus for equal.Equal
+  impl Equal#19127: impl Equal#19127 for equal.Equal
+  impl Equal#19175: impl Equal#19175 for equal.Equal
+  impl Equal#19222: impl Equal#19222 for equal.Equal
+  impl Equal#19270: impl Equal#19270 for equal.Equal
+  impl Equal#19318: impl Equal#19318 for equal.Equal
+  impl Equal#19366: impl Equal#19366 for equal.Equal
+  impl Equal#19414: impl Equal#19414 for equal.Equal
+  and 9 more 461a1c3184c0
+  and 30 imported c73561c08f97
+signatures f4096e65e0b5
 format same
-artifact v5 19123 ab8750d72b1a
+artifact v8 19157 ae128db9b2ab
 contract 1a7bda229ea8
 bindings refused b52fbd6c5949 refused
 > {"call":"main","args":[]}
@@ -1766,7 +1864,7 @@ bindings refused b52fbd6c5949 refused
 > {"call":"reorder","args":[{"list":[]},{"int":"12"}],"grant":["Stock"]}
 < {"list":[]} []
 === examples/tui/downloads.telos
-parse 96cd75035d42
+parse 2510fc2e6973
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1804,9 +1902,9 @@ check: verified
   update: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }, Message) -> { acts: List<Act... 343 characters 3bbca8f877ea
   view: fn({ at: Int, downloads: List<{ file: { name: String, size: Int }, got: Int, state: State, stop: Resolver<State>? }>, log: List<String>, now: Int }) -> tui.Node
   and 69 imported 53ffae0655b3
-signatures 4a3139c7eeea
+signatures f4067ebaf297
 format same
-artifact v5 29137 e9cf389af598
+artifact v8 29195 37cdf04414e8
 contract 51531f99f7ca
 bindings refused 3e54204ec839 refused
 > {"call":"app","args":[{"list":[]}],"grant":["Terminal@tui","Timer@tui","Network"]}
@@ -1838,9 +1936,9 @@ bindings refused 3e54204ec839 refused
 > {"resume":"unit"}
 < {"suspended":{"args":[],"effect":"Terminal@tui","op":"Key"}}
 > {"resume":{"variant":{"family":"Key@tui","tag":"Escape","fields":[]}}}
-< {"suspended":{"args":[{"variant":{"family":"Message","fields":[],"tag":"Tick"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"Message","fields":[],"tag":"Tick"}}],"effect":"Mail@std/inbox","op":"Send","types":["Message"]}}
 > {"resume":"unit"}
-< {"suspended":{"args":[{"variant":{"family":"Message","fields":[{"variant":{"family":"Key@tui","fields":[],"tag":"Escape"}}],"tag":"Pressed"}}],"effect":"Mail@std/inbox","op":"Send"}}
+< {"suspended":{"args":[{"variant":{"family":"Message","fields":[{"variant":{"family":"Key@tui","fields":[],"tag":"Escape"}}],"tag":"Pressed"}}],"effect":"Mail@std/inbox","op":"Send","types":["Message"]}}
 > {"resume":"unit"}
 < {"suspended":{"args":[{"int":"100"}],"effect":"Timer@tui","op":"After"}}
 > {"resume":"unit"}
@@ -1912,7 +2010,7 @@ bindings refused 3e54204ec839 refused
 > {"call":"two","args":[{"int":"1"}]}
 < {"string":"01"} \"01\"
 === examples/tui/downloads_test.telos
-parse 2080969057de
+parse 4ccd6c450d4b
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1920,55 +2018,55 @@ check: verified
   Script: Script(List<Do>) for Play
   Scripted: Scripted for tui.Terminal
   Watched: Watched for downloads.Network
-  impl Assert#22969: impl Assert#22969(String) for test.Assert
-  impl Assert#24193: impl Assert#24193 for test.Assert
-  impl Display#27996: impl Display#27996 for display.Display
-  impl Display#28042: impl Display#28042 for display.Display
-  impl Display#28090: impl Display#28090 for display.Display
-  impl Display#28135: impl Display#28135 for display.Display
-  impl Display#28182: impl Display#28182 for display.Display
-  impl Display#28233: impl Display#28233 for display.Display
-  impl Display#28446: impl Display#28446 for display.Display
-  impl Display#28716: impl Display#28716 for display.Display
-  impl Display#28918: impl Display#28918 for display.Display
-  impl Display#29186: impl Display#29186 for display.Display
-  impl Display#30192: impl Display#30192 for display.Display
-  impl Display#30241: impl Display#30241 for display.Display
-  impl Display#30544: impl Display#30544 for display.Display
-  impl Display#30597#downloads_0.structAct: impl Display#30597#downloads_0.structAct for display.Display
-  impl Display#30597#downloads_1.structAct: impl Display#30597#downloads_1.structAct for display.Display
-  impl Display#30597#downloads_2.structAct: impl Display#30597#downloads_2.structAct for display.Display
-  impl Display#30597#tui_0.structAlign: impl Display#30597#tui_0.structAlign for display.Display
-  impl Display#30597#tui_1.structAlign: impl Display#30597#tui_1.structAlign for display.Display
-  impl Display#30597#tui_0.structColor: impl Display#30597#tui_0.structColor for display.Display
-  impl Display#30597#tui_1.structColor: impl Display#30597#tui_1.structColor for display.Display
-  impl Display#30597#tui_2.structColor: impl Display#30597#tui_2.structColor for display.Display
-  impl Display#30597#tui_3.structColor: impl Display#30597#tui_3.structColor for display.Display
-  impl Display#30597#tui_4.structColor: impl Display#30597#tui_4.structColor for display.Display
-  impl Display#30597#tui_5.structColor: impl Display#30597#tui_5.structColor for display.Display
-  impl Display#30597#tui_6.structColor: impl Display#30597#tui_6.structColor for display.Display
-  impl Display#30597#structDo_0: impl Display#30597#structDo_0 for display.Display
-  impl Display#30597#structDo_1: impl Display#30597#structDo_1 for display.Display
-  impl Display#30597#inbox_0.structInbox: impl Display#30597#inbox_0.structInbox for display.Display
-  impl Display#30597#tui_0.structKey: impl Display#30597#tui_0.structKey for display.Display
-  impl Display#30597#tui_1.structKey: impl Display#30597#tui_1.structKey for display.Display
-  impl Display#30597#tui_10.structKey: impl Display#30597#tui_10.structKey for display.Display
-  impl Display#30597#tui_2.structKey: impl Display#30597#tui_2.structKey for display.Display
-  impl Display#30597#tui_3.structKey: impl Display#30597#tui_3.structKey for display.Display
-  impl Display#30597#tui_4.structKey: impl Display#30597#tui_4.structKey for display.Display
-  impl Display#30597#tui_5.structKey: impl Display#30597#tui_5.structKey for display.Display
-  impl Display#30597#tui_6.structKey: impl Display#30597#tui_6.structKey for display.Display
-  impl Display#30597#tui_7.structKey: impl Display#30597#tui_7.structKey for display.Display
-  impl Display#30597#tui_8.structKey: impl Display#30597#tui_8.structKey for display.Display
-  impl Display#30597#tui_9.structKey: impl Display#30597#tui_9.structKey for display.Display
-  impl Display#30597#downloads_0.structMessage: impl Display#30597#downloads_0.structMessage for display.Display
-  impl Display#30597#downloads_1.structMessage: impl Display#30597#downloads_1.structMessage for display.Display
-  impl Display#30597#downloads_2.structMessage: impl Display#30597#downloads_2.structMessage for display.Display
-  and 112 more bc4696c36448
-  and 150 imported b2b26a329d49
-signatures 0fb892e36b4f
+  impl Assert#24616: impl Assert#24616(String) for test.Assert
+  impl Assert#25840: impl Assert#25840 for test.Assert
+  impl Display#29719: impl Display#29719 for display.Display
+  impl Display#29765: impl Display#29765 for display.Display
+  impl Display#29813: impl Display#29813 for display.Display
+  impl Display#29858: impl Display#29858 for display.Display
+  impl Display#29905: impl Display#29905 for display.Display
+  impl Display#29956: impl Display#29956 for display.Display
+  impl Display#30169: impl Display#30169 for display.Display
+  impl Display#30439: impl Display#30439 for display.Display
+  impl Display#30641: impl Display#30641 for display.Display
+  impl Display#30909: impl Display#30909 for display.Display
+  impl Display#31916: impl Display#31916 for display.Display
+  impl Display#31965: impl Display#31965 for display.Display
+  impl Display#32268: impl Display#32268 for display.Display
+  impl Display#32321#downloads_0.structAct: impl Display#32321#downloads_0.structAct for display.Display
+  impl Display#32321#downloads_1.structAct: impl Display#32321#downloads_1.structAct for display.Display
+  impl Display#32321#downloads_2.structAct: impl Display#32321#downloads_2.structAct for display.Display
+  impl Display#32321#tui_0.structAlign: impl Display#32321#tui_0.structAlign for display.Display
+  impl Display#32321#tui_1.structAlign: impl Display#32321#tui_1.structAlign for display.Display
+  impl Display#32321#tui_0.structColor: impl Display#32321#tui_0.structColor for display.Display
+  impl Display#32321#tui_1.structColor: impl Display#32321#tui_1.structColor for display.Display
+  impl Display#32321#tui_2.structColor: impl Display#32321#tui_2.structColor for display.Display
+  impl Display#32321#tui_3.structColor: impl Display#32321#tui_3.structColor for display.Display
+  impl Display#32321#tui_4.structColor: impl Display#32321#tui_4.structColor for display.Display
+  impl Display#32321#tui_5.structColor: impl Display#32321#tui_5.structColor for display.Display
+  impl Display#32321#tui_6.structColor: impl Display#32321#tui_6.structColor for display.Display
+  impl Display#32321#structDo_0: impl Display#32321#structDo_0 for display.Display
+  impl Display#32321#structDo_1: impl Display#32321#structDo_1 for display.Display
+  impl Display#32321#inbox_0.structInbox: impl Display#32321#inbox_0.structInbox for display.Display
+  impl Display#32321#tui_0.structKey: impl Display#32321#tui_0.structKey for display.Display
+  impl Display#32321#tui_1.structKey: impl Display#32321#tui_1.structKey for display.Display
+  impl Display#32321#tui_10.structKey: impl Display#32321#tui_10.structKey for display.Display
+  impl Display#32321#tui_2.structKey: impl Display#32321#tui_2.structKey for display.Display
+  impl Display#32321#tui_3.structKey: impl Display#32321#tui_3.structKey for display.Display
+  impl Display#32321#tui_4.structKey: impl Display#32321#tui_4.structKey for display.Display
+  impl Display#32321#tui_5.structKey: impl Display#32321#tui_5.structKey for display.Display
+  impl Display#32321#tui_6.structKey: impl Display#32321#tui_6.structKey for display.Display
+  impl Display#32321#tui_7.structKey: impl Display#32321#tui_7.structKey for display.Display
+  impl Display#32321#tui_8.structKey: impl Display#32321#tui_8.structKey for display.Display
+  impl Display#32321#tui_9.structKey: impl Display#32321#tui_9.structKey for display.Display
+  impl Display#32321#downloads_0.structMessage: impl Display#32321#downloads_0.structMessage for display.Display
+  impl Display#32321#downloads_1.structMessage: impl Display#32321#downloads_1.structMessage for display.Display
+  impl Display#32321#downloads_2.structMessage: impl Display#32321#downloads_2.structMessage for display.Display
+  and 112 more a862851cd315
+  and 150 imported 548e2145a40c
+signatures 5888ca1d131a
 format same
-artifact v5 56401 6d40a9203eb1
+artifact v8 56495 d4960dfba6b3
 contract ef9b4addc4c1
 bindings refused b72c3c290ee0 refused
 > {"call":"main","args":[]}
@@ -1982,7 +2080,7 @@ bindings refused b72c3c290ee0 refused
 > {"call":"tests","args":[]}
 < {"list":[{"opaque":"{ name: \"keys in, screens out\", tests: [{ body: <closure>, name: \"loads the file under the cursor\", skip: false }, { body: <closure>, name: \"goes on where a bro... 1059 characters 4418cee92528
 === examples/tui/tui.telos
-parse 1a332b6337b2
+parse ce0ce8b1245c
 check: verified
   Collect: Collect for Draw
   cell: fn(Size, Align, { bold: Bool, color: Color, dim: Bool }, String) -> ()
@@ -1999,9 +2097,9 @@ check: verified
   styled: fn(String, { bold: Bool, color: Color, dim: Bool }) -> ()
   text: fn(String) -> ()
   and 38 imported 87ceebd81785
-signatures 574cc2233029
+signatures db2c05204e1c
 format same
-artifact v5 6025 46ce954a4c3e
+artifact v8 6039 3a4882b42359
 contract 512d35b77d54
 bindings 007eecb3442e 2786552e1748 a5a7e2686c3f
 > {"call":"meter","args":[{"variant":{"family":"Size","tag":"Fit","fields":[]}},{"variant":{"family":"Color","tag":"Red","fields":[]}},{"int":"1"},{"int":"12"}],"grant":["Draw"]}
@@ -2039,31 +2137,31 @@ bindings 007eecb3442e 2786552e1748 a5a7e2686c3f
 > {"resume":"unit"}
 < "unit" ()
 === examples/worker/app.telos
-parse fa1ee5a113f6
+parse a86454702c62
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module http: no file examples/worker/http.telos
 :3:8: error[unresolved-module]: cannot resolve module http: no file examples/worker/http.telos
 format same
 === examples/workflow/subscription.telos
-parse 96e5939e2803
+parse dcc5085ccb34
 check: verified
   main: fn({ cents: Int, paid: Int }) -> workflow.Generation<{ cents: Int, paid: Int }, Int>
-  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, E>) -> Result<'b, E>
   workflow.receive_within: fn(String, Int) -> String?
-signatures 4d3edecb470f
+signatures cb45b2f80d7c
 format same
-artifact v5 2279 3844a0873f91
+artifact v8 2281 d407bcd970ad
 contract 6cbdea09e61f
 bindings 75062dedb683 83b8f69560c9 46c05aff7844
 === examples/workflow/trip.telos
-parse 629755238e5e
+parse 796e2e7fd39b
 check: verified
   main: fn(String, String) -> Result<String, NotApproved | SoldOut>
-  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, Never>) -> Result<'b, Never>
+  workflow.on_failure: fn(fn() -> 'a, fn() -> Result<'b, E>) -> Result<'b, E>
   workflow.receive_within: fn(String, Int) -> String?
-signatures b09f75beb46f
+signatures 68589df80690
 format same
-artifact v5 3057 dee536749931
+artifact v8 3231 89a7218dbe07
 contract 222e1a194d08
 bindings 079ecc6a22c8 8ee2e4034332 15c282711d35
 > {"call":"main","args":[{"string":"ab"},{"string":""}],"grant":["Flights","Hotels","Payments","Wait"]}

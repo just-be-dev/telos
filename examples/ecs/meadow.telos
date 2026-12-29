@@ -4,7 +4,7 @@
 // Nothing here is a kind of thing with methods. A rocket, a spark, an ember and a raindrop are entities with other
 // components, so one `drift` moves them all, and grass burns because it has `Burning`, for as long as it has it.
 
-import ecs {Entities, Entity, Kind, Reads, Writes, component, each, each2, update, update2, world}
+import ecs {Entities, Entity, Kind, Reads, Writes, component, query, update, world}
 
 // --- components ----------------------------------------------------------------------------------------------------------
 //
@@ -96,38 +96,40 @@ fn apart() -> Int {
 
 // --- systems -------------------------------------------------------------------------------------------------------------
 
-fn blow() {
-    let wind = Weather.Wind
-    update2(fn(Velocity(dx, dy), Light(share)) {
-        Velocity(dx + (wind - dx) * share / 256, dy - dy * share / 256)
-    })
+fn blow(wind: Int, Velocity(dx, dy), Light(share)) {
+    Velocity(dx + (wind - dx) * share / 256, dy - dy * share / 256)
 }
 
-fn fall() {
-    update2(fn(Velocity(dx, dy), Falls(pull)) {
-        Velocity(dx, dy + pull)
-    })
+fn fall(Velocity(dx, dy), Falls(pull)) {
+    Velocity(dx, dy + pull)
 }
 
-fn drift() {
-    update2(fn(Position(x, y), Velocity(dx, dy)) {
-        Position(x + dx, y + dy)
-    })
+fn drift(Position(x, y), Velocity(dx, dy)) {
+    Position(x + dx, y + dy)
 }
 
-fn fade() {
-    update(fn(Fading(left, of)) { Fading(left - 1, of) })
-    update2(fn(Look(picture, _), Fading(left, of)) { Look(picture, left * 15 / of) })
-    each(fn(entity, Fading(left, _)) {
+fn fade(Fading(left, of)) {
+    Fading(left - 1, of)
+}
+
+fn dim(Look(picture, _), Fading(left, of)) {
+    Look(picture, left * 15 / of)
+}
+
+fn vanish() {
+    for (entity, Fading(left, _)) in query() {
         left <= 0 ? {
             Entities.Despawn(entity)
         }
-    })
+    }
+}
+
+fn hiss(Fuse(left, color)) {
+    Fuse(left - 1, color)
 }
 
 fn burst() {
-    update(fn(Fuse(left, color)) { Fuse(left - 1, color) })
-    each2(fn(rocket, Fuse(left, color), Position(x, y)) {
+    for (rocket, Fuse(left, color), Position(x, y)) in query() {
         left <= 0 ? {
             Entities.Despawn(rocket)
             // Each spark flies off a golden angle further around than the one before.
@@ -141,11 +143,11 @@ fn burst() {
                 spark(x, y, dx * far / 256, dy * far / 256, color)
             }
         }
-    })
+    }
 }
 
 fn land() {
-    each2(fn(entity, lands: Lands, Position(x, y)) {
+    for (entity, lands, Position(x, y)) in query() {
         y >= ground() ? {
             Entities.Despawn(entity)
             match Meadow.At(x / apart()) {
@@ -156,12 +158,15 @@ fn land() {
                 None => ()
             }
         }
-    })
+    }
 }
 
-fn burn() {
-    update(fn(Burning(left)) { Burning(left - 1) })
-    each2(fn(grass, Burning(left), Grass(place)) {
+fn burn(Burning(left)) {
+    Burning(left - 1)
+}
+
+fn spread() {
+    for (grass, Burning(left), Grass(place)) in query() {
         Random.Below(20) == 0 ? {
             ember(place)
         }
@@ -177,16 +182,19 @@ fn burn() {
             Writes<Burning>.Remove(grass)
             Writes.Set(grass, Burnt(500 + Random.Below(300)))
         }
-    })
+    }
+}
+
+fn heal(Burnt(left)) {
+    Burnt(left - 1)
 }
 
 fn grow() {
-    update(fn(Burnt(left)) { Burnt(left - 1) })
-    each(fn(grass, Burnt(left)) {
+    for (grass, Burnt(left)) in query() {
         left <= 0 ? {
             Writes<Burnt>.Remove(grass)
         }
-    })
+    }
 }
 
 fn rain() {
@@ -202,14 +210,19 @@ fn rain() {
 // Every system runs in this order, so the same clicks and the same seed give the same evening.
 fn frame() {
     Weather.Turn
+    update(hiss)
     burst()
-    blow()
-    fall()
-    drift()
+    update(blow(Weather.Wind, _, _))
+    update(fall)
+    update(drift)
     land()
-    burn()
+    update(burn)
+    spread()
+    update(heal)
     grow()
-    fade()
+    update(fade)
+    update(dim)
+    vanish()
 }
 
 // --- what they make ------------------------------------------------------------------------------------------------------
@@ -269,18 +282,18 @@ fn dot(picture: Int, bright: Int, x: Int, y: Int) -> Int {
 
 fn dots() {
     mut dots = []
-    each2(fn(_, Position(x, y), Look(picture, bright)) {
+    for (Position(x, y), Look(picture, bright)) in query() {
         x >= 0 && x < width() && y >= 0 ? {
             dots = [..dots, dot(picture, bright, x, y)]
         }
-    })
+    }
     // A flame or ashes on top of the grass that has them.
-    each2(fn(_, Position(x, y), Burnt(_)) {
+    for (Position(x, y), Burnt(_)) in query() {
         dots = [..dots, dot(13, 15, x, y)]
-    })
-    each2(fn(_, Position(x, y), Burning(left)) {
+    }
+    for (Position(x, y), Burning(left)) in query() {
         dots = [..dots, dot(9, left > 60 ? 3 + left % 3 ?? 1 + left / 20, x, y - (3 + left % 7) * 256)]
-    })
+    }
     dots
 }
 

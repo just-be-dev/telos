@@ -4,7 +4,7 @@
 
 import std/list
 import std/test {Suite, TestsFailed, expect, expect_equal, expect_none, run, suite, test}
-import ecs {Entities, Entity, Kind, Reads, Writes, component, each, each2, update, update2, update3, world}
+import ecs {Entities, Entity, Kind, Query, Reads, Writes, component, query, update, world}
 import meadow {Stage, evening}
 
 type Place = Place(Int)
@@ -17,10 +17,13 @@ type Pull = Pull(Int)
 fn three<A, R>(
     body: fn() -> A requires {
         Reads<Place>,
+        Query<Place>,
         Writes<Place>,
         Reads<Speed>,
+        Query<Speed>,
         Writes<Speed>,
         Reads<Pull>,
+        Query<Pull>,
         Writes<Pull>,
         Entities,
         R,
@@ -38,9 +41,9 @@ fn three<A, R>(
 
 fn places() {
     mut found = []
-    each(fn(_, Place(at)) {
+    for Place(at) in query() {
         found = [..found, at]
-    })
+    }
     found
 }
 
@@ -61,8 +64,8 @@ fn put(place: Int) -> Entity {
 effect Time =
     | Step -> Int
 
-fn drift() {
-    update2(fn(Place(at), Speed(by)) { Place(at + by * Time.Step) })
+fn drift(Place(at), Speed(by)) {
+    Place(at + by * Time.Step)
 }
 
 // Plays `frames` of the meadow with a click every 30 frames, and rain from frame 200 on.
@@ -149,12 +152,16 @@ pub fn tests() -> List<Suite> {
                     Writes.Set(three, Speed(3))
                     Writes.Set(three, Pull(5))
                     mut seen = []
-                    each2(fn(_, Place(at), Speed(by)) {
+                    for (Place(at), Speed(by)) in query() {
                         seen = [..seen, (at, by)]
-                    })
-                    expect_equal(list.length(seen), 2)
-                    update2(fn(Place(at), Speed(by)) { Place(at + by) })
-                    update3(fn(Place(at), Speed(by), Pull(pull)) { Place(at + by * pull) })
+                    }
+                    expect_equal(seen, [(10, 2), (100, 3)])
+                    update fn(Place(at), Speed(by)) {
+                        Place(at + by)
+                    }
+                    update fn(Place(at), Speed(by), Pull(pull)) {
+                        Place(at + by * pull)
+                    }
                     expect_equal((at(one), at(two), at(three)), (Some(1), Some(12), Some(118)))
                 }
             },
@@ -164,43 +171,56 @@ pub fn tests() -> List<Suite> {
                     let two = put(2)
                     let three = put(3)
                     let four = put(4)
-                    update(fn(Place(at)) {
+                    update fn(Place(at)) {
                         // The last one moves into the gap that the first one leaves.
                         at == 2 ? {
                             Entities.Despawn(one)
                             Writes<Place>.Remove(three)
                         }
                         Place(at * 10)
-                    })
+                    }
                     expect_equal(places(), [40, 20])
                     expect_equal((at(one), at(two), at(three), at(four)), (None, Some(20), None, Some(40)))
                 }
             },
-            test("let a visit despawn and spawn") {
+            test("let a loop despawn and spawn") {
                 three {
                     for n in 1..6 {
                         put(n)
                     }
                     mut visits = 0
-                    each(fn(entity, Place(at)) {
+                    for (entity, Place(at)) in query() {
                         visits += 1
                         at % 2 == 0 ? {
                             Entities.Despawn(entity)
                             put(at * 100)
                         }
-                    })
+                    }
                     expect_equal(visits, 6)
                     expect_equal(list.sort(places()), [1, 3, 5, 200, 400, 600])
                 }
             },
         ]),
         suite("systems", [
+            test("can ask which entity it is") {
+                three {
+                    let one = put(1)
+                    let two = put(2)
+                    Entities.Despawn(one)
+                    let three = put(3)
+                    update fn(Place(at), entity) {
+                        Entities.Despawn(entity) ?> at == 2
+                        Place(at * 10)
+                    }
+                    expect_equal((at(two), at(three)), (None, Some(30)))
+                }
+            },
             test("ask for time like for anything else") {
                 three {
                     let one = put(0)
                     Writes.Set(one, Speed(3))
                     {
-                        drift()
+                        update(drift)
                     } given impl Time {
                         Step => 16
                     }
