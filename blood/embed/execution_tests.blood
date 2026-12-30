@@ -27,6 +27,9 @@ fn trace(p: Program, entry: str) -> str {
     }
 }
 
+// Errors and what recovers from them, without an import.
+const RECOVERING: str = "../test/lang/capture.telos"
+
 // The program behind the pinned artifact. It touches each part of the format.
 const PINNED: str = "golden/pinned/v8.telos"
 
@@ -35,6 +38,7 @@ test "an artifact runs as its source and re-encodes identically" {
     let ours = texts.len()
     provide { std.sys.Host } {
         texts.push(std.sys.Fs.read_text(PINNED)?)
+        texts.push(std.sys.Fs.read_text(RECOVERING)?)
         for e in std.sys.Fs.list("../examples")? {
             if !e.name.ends_with(".telos") { continue }
             let text = std.sys.Fs.read_text("../examples/${e.name}")?
