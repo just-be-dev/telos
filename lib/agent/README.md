@@ -111,7 +111,7 @@ fn build(turn: Turn) -> Added {
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
 }
 
-pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
     conversing(letter)
 }
 
@@ -170,6 +170,41 @@ pub fn careful<A, R>(body: fn() -> A requires { Agent, R }) {
 | `Allow(call)` | Refuse a call, or ask a person first (`asking`) |
 
 `keep`, `kept` and `change` give a plugin a state of its own, with a version.
+
+### A group of agents
+
+An agent asks another one with `Others`, usually in a tool:
+
+```telos nofmt (part of a program)
+import conversation {Others}
+
+effect Team =
+    | Research(helper: String, question: String) -> String
+
+impl Crew for Team requires Others {
+    Research(helper, question) => Others.Ask("Chat", helper, question)
+}
+
+fn build(turn: Turn) -> Added {
+    {
+        open(turn)
+            <- tools(Protocol<Team>.request)
+            <- step({ instructions: "You lead a team.", turns: 20, at_once: 4 })
+    } given Crew
+}
+```
+
+Each one is a conversation of its own, with a log that outlives its process. The question is a message, and so is the answer: what
+the other one says at the end of its run. So nothing has to stay awake in between, and no question is asked twice after a crash.
+
+- **One question at a time.** An agent answers what it was asked in order, and each asker gets the answer to its own question.
+  A person can still say something in between.
+- **No answer.** If the other one is stopped or its model fails, the answer begins with `No answer:` and says why. If it's `Held` or
+  waits for a person, the asker waits too.
+- **Two that ask each other** both wait until somebody stops one.
+- **Stopping an agent** doesn't stop those that it has asked. Their answers reach nobody then.
+
+### How it works
 
 **A step is one thing:** the model's reply, or the calls it asked for. It's a [job](../actor/README.md#work-that-takes-a-while) beside
 the actor, so the conversation hears you while the model writes. What the step adds goes in the actor's log. A crash loses
@@ -260,5 +295,6 @@ Left out on purpose, to keep the base small:
 mise run telos test lib/agent             # agent_test.telos
 npx vitest run test/agent.test.ts         # the same through WebAssembly, and host.ts
 npx vitest run test/conversation.test.ts  # a process lost at every place in a conversation
+npx vitest run test/agent-team.test.ts    # the same with agents that ask each other
 node --test examples/agent/agent.test.mjs # the examples
 ```
