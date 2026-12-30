@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll } from "vitest";
 import { compiled } from "telos-js/compiled";
-import { TelosWasm, TelosWasmError } from "telos-js/wasm";
+import { TelosWasm, TelosWasmError, Tuple } from "telos-js/wasm";
 import { readWasm } from "telos-js/wasm/node";
 import { TELOS } from "../scripts/telos-command.ts";
 import { COMPILER, evaluate } from "./support/compiler.ts";
@@ -127,6 +127,44 @@ describe("the module that compiles to JavaScript", () => {
     await from("sorted");
     assert.strictEqual(await whole.run("main", [], { Ask: { Name: () => "Ada" } }), "Hello, Ada!");
     assert.deepStrictEqual(whole.call("sorted"), [1n, 2n, 3n]);
+  });
+
+  it("counts edits and steps for all of them in the module they share", async () => {
+    // Only `kept` uses `copied`, which ends the right to edit the rows that it copies.
+    const program = telos.load(`fn kept(n: Int) {
+    mut rows = [[n]]
+    let copy = copied(rows)
+    rows[0] = [n, n]
+    (rows, copy)
+}
+
+fn copied(rows: List<List<Int>>) {
+    mut out = [[0]]
+    for row in rows {
+        out = [..out, row]
+    }
+    out
+}
+
+fn other(n: Int) {
+    n
+}
+`);
+    for (const metered of [false, true]) {
+      const { shared, modules } = program.entrypoints(["kept", "other"], { metered });
+      const work = mkdtempSync(join(folder, "counts-"));
+      writeFileSync(join(work, "shared.telos.js"), shared);
+      writeFileSync(join(work, "kept.telos.js"), modules["kept"] ?? "");
+      const from = (name: string) =>
+        import(/* @vite-ignore */ pathToFileURL(join(work, `${name}.telos.js`)).href);
+      const whole = compiled(await from("shared"));
+      await from("kept");
+      const answer = whole.call("kept", 5n);
+      assert.deepStrictEqual(answer instanceof Tuple ? answer.items : [], [
+        [[5n, 5n]],
+        [[0n], [5n]],
+      ]);
+    }
   });
 
   it("checks as the full module does, and has nothing to run a program with", () => {

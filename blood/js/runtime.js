@@ -859,6 +859,12 @@ const $token = (t) => (t > $loans ? t : ++$tokens);
 /** The last edit token given, and the last that no longer counts. */
 let $tokens = 0;
 let $loans = 0;
+// Only this module can assign them, and an entry can have one of its own (entrypoints.blood). So the program calls these.
+const $newToken = () => ++$tokens;
+/** Ends the right to edit in place for every token given so far. */
+const $lend = () => {
+  $loans = $tokens;
+};
 /** The most items that the run lets a list have. */
 let $most = Infinity;
 /**
@@ -1077,6 +1083,8 @@ const DEEP = 600;
 let $D = DEEP;
 /** The steps left before the run pauses, where the program counts them: a call or a turn of a loop is one. */
 let $F = Infinity;
+/** Takes one, and says whether none was left. */
+const $spent = () => --$F < 0;
 
 /** A runtime defect. */
 class Trap {
