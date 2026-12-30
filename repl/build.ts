@@ -3,9 +3,11 @@
 // The compiler is the generated module, artifacts/telos-compiler.wasm, checked fresh
 // against the Blood sources first (scripts/wasm-artifact.ts; the Projects runner has
 // no Blood). It is copied in by name, as telos-compiler.<sha>.wasm, and the worker is built
-// with that name and SHA-256: nothing else from artifacts/ or target/wasm/ is published.
+// with that name and SHA-256: nothing else from artifacts/ or target/wasm/ is published. The worker
+// also gets the sources of the libraries that a session can import (libraries.ts).
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { verifiedArtifact } from "../scripts/wasm-artifact.ts";
+import { librarySources } from "./libraries.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const out = new URL("../dist/repl/", import.meta.url).pathname;
@@ -26,6 +28,7 @@ export async function build(): Promise<string> {
     define: {
       TELOS_WASM_FILE: JSON.stringify(wasmFile),
       TELOS_WASM_SHA256: JSON.stringify(manifest.sha256),
+      TELOS_LIBRARIES: JSON.stringify([...librarySources()]),
     },
   });
   await writeFile(`${out}${wasmFile}`, bytes);

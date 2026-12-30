@@ -284,7 +284,7 @@ Nothing here is stored, so everything is gone when it ends, with the messages th
 [chat rooms](../../examples/rooms/README.md).
 
 The `telos` command looks for imports only below the file it runs, so it finds `import actor` when `actor.telos` is beside
-yours.
+yours. The [REPL](../../repl/README.md) and the tour, which has a lesson on actors, have it already.
 
 ## Limits
 

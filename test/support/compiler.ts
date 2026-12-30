@@ -3,6 +3,7 @@
 import type { CompiledModule } from "../../src/compiled.ts";
 import { readFileSync } from "node:fs";
 import { ReplEngine } from "../../repl/engine.ts";
+import { librarySources } from "../../repl/libraries.ts";
 
 export const COMPILER_PATH: string | URL =
   process.env["TELOS_COMPILER_WASM"] ??
@@ -15,4 +16,7 @@ export const evaluate = (javascript: string): Promise<CompiledModule> =>
   import(/* @vite-ignore */ `data:text/javascript;n=${made++},${encodeURIComponent(javascript)}`);
 let made = 0;
 
-export const newEngine = (): ReplEngine => ReplEngine.fromModule(COMPILER, evaluate);
+/** What `repl/build.ts` gives the worker. */
+const LIBRARIES = librarySources();
+
+export const newEngine = (): ReplEngine => ReplEngine.fromModule(COMPILER, evaluate, LIBRARIES);

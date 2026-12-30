@@ -430,6 +430,49 @@ fn main() {
 }`,
   },
   {
+    slug: "actors",
+    group: "Effects",
+    title: "Actors",
+    intro:
+      "A machine starts over at every `given`. An actor has a name, and picks up where it left off the next time you use that name. `Actor` from the `actor` library takes the same function as `Machine`: the state and a message in, the next state and the answer out.",
+    explanation:
+      "`rooms` says what every room does, and that it starts with no lines. `At` picks one room by name, so `lobby` and `kitchen` each keep their own lines, and both messages to the lobby end up together. A room takes one message at a time, even when several callers write to it at once. Something has to run the actors and hand each message to `room`. Here that’s `memory`, which keeps the rooms until its block is done. On Cloudflare each room can be a Durable Object that saves its lines, and `rooms` doesn’t change.",
+    challenge:
+      'Change `"kitchen"` to `"lobby"` in the second `At`. Who sees the soup now? Then add a third room and ask for its `History` before anyone writes there.',
+    source: `import actor {Actor, ActorContext, At, Letter, memory, receive}
+import std/protocol {Protocol}
+
+effect Room =
+    | Say(line: String)
+    | History -> List<String>
+
+let rooms = Actor<Room>([]) fn(lines, message) {
+    match message {
+        Room.Say(line) => ([..lines, line], ())
+        Room.History => (lines, lines)
+    }
+}
+
+fn room(letter: Letter) requires ActorContext {
+    receive(Protocol<Room>.request, letter) given rooms
+}
+
+let lobby = At<Room>("Room", "lobby")
+let kitchen = At<Room>("Room", "kitchen")
+
+fn main() {
+    memory([("Room", room)]) {
+        Room.Say("Hello!") given lobby
+        Room.Say("Soup is ready") given kitchen
+        Room.Say("Anyone here?") given lobby
+        {
+            lobby: Room.History given lobby,
+            kitchen: Room.History given kitchen,
+        }
+    }
+}`,
+  },
+  {
     slug: "errors",
     group: "Errors",
     title: "Passing errors on",

@@ -51,6 +51,8 @@ changing the language:
   [top-level `let`](../spec/11b-modules.md) can hold. One with something to work out,
   such as `let x = f()`, lives inside its input. Handler state (`mut`) lives inside one evaluation too;
   `CountingFrom(10)` starts at 10 every time. There is no `it`/`_` for the previous result.
+- `import` takes the standard library, and `import actor` takes [lib/actor](../lib/actor/README.md), whose source the
+  build puts in the worker (`libraries.ts`). There are no other files to import.
 - An input is either all definitions or an expression, not both. The first
   token decides (`effect`, `error`, `impl`, `type`, `import`, `pub` or `fn NAME`
   means definitions). An input of nothing but `let`s means definitions too. The runtime's `outline` splits a definitions input into its
@@ -146,6 +148,7 @@ and `mise run wasm:check --rebuild` compares them with a fresh build.
 engine.ts    session logic over the compiler: classify input, re-load, compile, run,
              answers, error positions (no DOM; test/repl-engine.test.ts)
 worker.ts    web worker: fetches, verifies and compiles the module, runs the engine
+libraries.ts the libraries besides std/ that a session can import
 headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)
 protocol.ts  page <-> worker messages
 model.ts     what the page holds, and what a step's outcome makes of it (test/repl-model.test.ts)
