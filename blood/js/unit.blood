@@ -387,7 +387,7 @@ fn unit_text(u: Unit, metered: bool, delegates: bool) -> str {
         if u.points > 0 {
             let args: Vec<str> = if u.carries { ["$$s"] } else { [] }
             for p in u.params { args.push(p.clone()) }
-            out.push("if ($$d > $$D${if metered { " || --$$F < 0" } else { "" }}) return $$deep($kind, ${u.name}r, [${std.text.join(args, ", ")}]);\n")
+            out.push("if ($$d > $$D${if metered { " || $$spent()" } else { "" }}) return $$deep($kind, ${u.name}r, [${std.text.join(args, ", ")}]);\n")
             own.push("$$pc = 0")
             if u.anchored { own.push("$$an = null") }
         }
