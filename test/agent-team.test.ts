@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { afterAll, afterEach } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 import type { ModelReply, ModelRequest } from "telos-js/agent";
 import { CONVERSATION, conversationHost, type Entry } from "telos-js/agent/conversation";
 import type { CompiledModule } from "telos-js/compiled";
@@ -26,6 +26,7 @@ const team: CompiledModule = await import(pathToFileURL(join(folder, "team.telos
 const worlds: Array<World> = [];
 afterEach(() => {
   for (const world of worlds.splice(0)) world.stop();
+  vi.restoreAllMocks();
 });
 
 type Model = (request: ModelRequest) => ModelReply | Promise<ModelReply>;
@@ -157,6 +158,93 @@ describe("agents that ask each other", () => {
       assert.strictEqual(said(world, name), `about What of ${name}`);
     }
   });
+
+  /** What the clock says from now on, in minutes from what it really is. */
+  const clock = (minutes: number): void => {
+    vi.restoreAllMocks();
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => now() + minutes * 60_000);
+  };
+
+  /** The lead asks sam and says what it got. Sam's model needs `thinking`. */
+  const waiting = (thinking: () => Promise<unknown>): World =>
+    teamOf(async (request) => {
+      const { text, answers } = asked(request);
+      if (text.startsWith("What")) {
+        await thinking();
+        return { text: `about ${text}` };
+      }
+      return answers.length === 0
+        ? { calls: [research(text, "sam", `What of ${text}`)] }
+        : { text: `It says: ${String(answers[0])}` };
+    });
+
+  it("wait an hour at most, also if the process is lost in between, and go on without an answer", async () => {
+    let answer = (): void => undefined;
+    const there = new Promise<void>((resolve) => (answer = resolve));
+    let asks = 0;
+    const world = waiting(() => {
+      asks++;
+      return there;
+    });
+    const askedTimes = async (times: number) => {
+      // oxlint-disable-next-line no-await-in-loop, no-unmodified-loop-condition -- until it's asked
+      while (asks < times) await sleep(2);
+    };
+    await say(world, "lead", "m1", "it");
+    await askedTimes(1);
+    clock(59);
+    world.lose();
+    await askedTimes(2);
+    await until(world, "lead", "Working");
+    clock(61);
+    world.lose();
+    await until(world, "lead", "Resting");
+    assert.strictEqual(
+      said(world, "lead"),
+      "It says: No answer: sam took longer than 60 minutes, and may still be working on it",
+    );
+
+    // The other one finishes. Its answer comes too late for that question, and the next one gets its own.
+    await until(world, "sam", "Working");
+    const before = world.log("Chat/lead");
+    answer();
+    await until(world, "sam", "Resting");
+    assert.strictEqual(said(world, "sam"), "about What of it");
+    await until(world, "lead", "Resting");
+    assert.deepStrictEqual(world.log("Chat/lead"), before);
+    await say(world, "lead", "m2", "that");
+    await until(world, "lead", "Resting");
+    assert.strictEqual(said(world, "lead"), "It says: about What of that");
+  });
+
+  it("wait as long as they say, wherever their process is lost", async () => {
+    const quickly: Model = (request) => {
+      const { text, answers } = asked(request);
+      if (text !== "it") return new Promise(() => undefined);
+      return answers.length === 0
+        ? { calls: [{ ...research("1", "sam", "What?"), tool: "Quickly" }] }
+        : { text: String(answers[0]) };
+    };
+    const calm = teamOf(quickly);
+    const began = Date.now();
+    await run(calm, "lead", "it");
+    assert.isAtLeast(Date.now() - began, 1000);
+    assert.strictEqual(
+      said(calm, "lead"),
+      "No answer: sam took longer than a second, and may still be working on it",
+    );
+    const expected = calm.log("Chat/lead");
+    assert.isAbove(calm.places, 15);
+    // All at once, because each waits a second.
+    const lost = async (left: number) => {
+      const world = teamOf(quickly);
+      world.left = left;
+      await run(world, "lead", "it", `at ${left}`);
+      assert.deepStrictEqual(world.log("Chat/lead"), expected, `lost at ${left}`);
+    };
+    await Promise.all(Array.from({ length: calm.places }, (_, place) => lost(place + 1)));
+  }, 120_000);
 
   it("hear why there's no answer, and one that's stopped waits for none", async () => {
     let asks = 0;

@@ -199,9 +199,15 @@ the other one says at the end of its run. So nothing has to stay awake in betwee
 
 - **One question at a time.** An agent answers what it was asked in order, and each asker gets the answer to its own question.
   A person can still say something in between.
-- **No answer.** If the other one is stopped or its model fails, the answer begins with `No answer:` and says why. If it's `Held` or
-  waits for a person, the asker waits too.
-- **Two that ask each other** both wait until somebody stops one.
+- **No answer.** If the other one is stopped or its model fails, the answer begins with `No answer:` and says why.
+- **A time limit.** `Ask` waits an hour at most, and `Others.AskWithin(600, "Chat", helper, question)` as many seconds as you say. Then
+  the answer is `No answer: ada took longer than 10 minutes, and may still be working on it`, and the agent goes on with that. A
+  restart doesn't stop the clock.
+- **After the limit** the one that was asked still finishes. What it says is in its own log, but it doesn't reach the asker any
+  more. If you ask it again, it knows what it found out.
+- **What counts as waiting.** Everything from the question on: other questions that come first, a person who has to say yes, and a
+  conversation that's `Held`. If an agent asks others while it's asked something itself, give those less time.
+- **Two that ask each other** both wait until the time is up.
 - **Stopping an agent** doesn't stop those that it has asked. Their answers reach nobody then.
 
 ### How it works

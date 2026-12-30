@@ -16,6 +16,7 @@ import std/codec {Codec}
 import std/json {Json}
 import std/list
 import std/protocol {Protocol}
+import std/schedule {TimedOut, timeout}
 
 // --- what it hears
 
@@ -265,9 +266,14 @@ type Step = { me: String, step: Int, from: Int, to: Int, heard: List<{ id: Strin
 pub effect Draft =
     | Written -> String
 
-// Asks other agents. A tool can answer with it, and waits until the other one has.
+// Asks other agents. A tool can answer with it, and waits until the other one has. That's for an hour at most, or for as many
+// seconds as you say. If there's no answer by then, what it gives begins with "No answer:".
 pub effect Others =
     | Ask(actor: String, name: String, question: String) -> String
+    | AskWithin(limit: Int, actor: String, name: String, question: String) -> String
+
+// Long enough for a run of many steps, and two that ask each other don't wait forever.
+let an_hour = 3600
 
 // Counts what a step asks. Its calls run at the same time.
 effect Count = Next -> Int
@@ -281,12 +287,36 @@ impl Counting for Count {
 }
 
 impl Asking_others(actor: String, job: Step) for Others requires { Actors, Wait, Count } {
-    Ask(kind, name, question) => {
-        let number = Count.Next
-        let back = { actor, name: job.me, step: job.step, question: "question {number}" }
-        let id = "{actor} {job.me}, step {job.step}, question {number}"
-        send(kind, name, Effect<Conversation>.Ask(id, question, back))
-        Wait.Receive(back.question)
+    Ask(kind, name, question) => ask_other(actor, job, an_hour, (kind, name), question)
+    AskWithin(limit, kind, name, question) => ask_other(actor, job, limit, (kind, name), question)
+}
+
+fn ask_other(
+    actor: String,
+    job: Step,
+    limit: Int,
+    other: (String, String),
+    question: String
+) -> String requires { Actors, Wait, Count } {
+    let (kind, name) = other
+    let number = Count.Next
+    let back = { actor, name: job.me, step: job.step, question: "question {number}" }
+    let id = "{actor} {job.me}, step {job.step}, question {number}"
+    send(kind, name, Effect<Conversation>.Ask(id, question, back))
+    // The clock goes on while the process is gone. A late answer comes to a step that doesn't wait for it any more.
+    let time = in_words(limit)
+    match timeout(limit, fn { Wait.Receive(back.question) }) {
+        Ok(answer) => answer
+        Err(TimedOut(_)) => "No answer: {name} took longer than {time}, and may still be working on it"
+    }
+}
+
+fn in_words(limit: Int) -> String {
+    let minutes = limit / 60
+    match limit {
+        1 => "a second"
+        _ ?> limit >= 120 && limit % 60 == 0 => "{minutes} minutes"
+        _ => "{limit} seconds"
     }
 }
 

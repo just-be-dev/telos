@@ -6,9 +6,11 @@ import std/protocol {Protocol}
 
 effect Team =
     | Research(helper: String, question: String) -> String
+    | Quickly(helper: String, question: String) -> String
 
 impl Crew for Team requires Others {
     Research(helper, question) => Others.Ask("Chat", helper, question)
+    Quickly(helper, question) => Others.AskWithin(1, "Chat", helper, question)
 }
 
 fn build(turn: Turn) -> Added {
