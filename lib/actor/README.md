@@ -130,6 +130,73 @@ pub fn jobs_object(letter: Letter) requires ActorContext {
 
 A `reply` that is no longer in the state after a message was forgotten, and its caller hears that no answer will come.
 
+## Work that takes a while
+
+An actor does one message at a time. If it waited for a slow request, nobody else would get in. So start a job, which runs beside
+it. What the job gives is the next message for the actor:
+
+```telos
+import actor {Actor, ActorContext, Interrupted, Letter, Work, cancel, perform, receive, start}
+import std/protocol {Protocol}
+
+effect Printer = Print(file: String) -> Result<(), Interrupted>
+
+// A job is data, like a message.
+type Job = { file: String, copies: Int }
+
+effect Shop =
+    | Order(id: String, job: Job)
+    | Ready(file: String)
+    | Failed(file: String)
+    | Cancel(id: String)
+    | Shelf -> List<String>
+
+let shops = Actor<Shop>([]) fn(shelf, message) {
+    match message {
+        Shop.Order(id, job) => (shelf, start(id, job))
+        Shop.Ready(file) => ([..shelf, file], ())
+        Shop.Failed(file) => ([..shelf, "{file}, please check"], ())
+        Shop.Cancel(id) => (shelf, cancel(id))
+        Shop.Shelf => (shelf, shelf)
+    }
+}
+
+// `lost`: an earlier try was given up, and may have done some of it.
+fn print(job: Job, lost: Bool) -> Effect<Shop> requires Printer {
+    lost ? return Effect<Shop>.Failed(job.file)
+    for _ in 1..job.copies {
+        match Printer.Print(job.file) {
+            Ok(()) => ()
+            Err(Interrupted) => return Effect<Shop>.Failed(job.file)
+        }
+    }
+    Effect<Shop>.Ready(job.file)
+}
+
+pub fn shop_object(letter: Letter) requires ActorContext {
+    receive(Protocol<Shop>.request, letter) given shops
+}
+
+// The host calls this for each job.
+pub fn shop_work(work: Work) requires Printer {
+    perform(print, work)
+}
+```
+
+- **It begins once the state is stored.** If the step crashes, there is no job.
+- **After a crash it goes on where it was.** Every answer that it got is stored, so nothing that's done is asked again. That's a
+  [durable run](../../docs/compiled-js.md#durable-runs).
+- **A request that was under way** when that happened may have been done. A question, such as one to a model, is asked again. A
+  command isn't, and the job gets `Interrupted`. The host says which is which.
+- **With a new program it begins anew,** with `lost` as `true`, because what's stored only fits the old one.
+- **A job can wait.** `Wait.Receive("approval")` gives the text of `notify(id, "approval", text)`, now or in a month, and
+  `Wait.Sleep` takes as long as it says. Neither keeps anything running.
+- **A job can `send`,** also once, and read the actor's log. `At` works too, also to its own actor.
+- **An id is there once.** `start` with the id of another job of the actor cancels that one.
+
+A job that crashes would crash again on the same answers, so it's put aside at once, with its error. The actor doesn't hear of
+that. If it has to, have it set a timer with `after`.
+
 ## A log
 
 The state is saved whole, every time it changes. That's fine for a counter or a seat, and too much for a chat with ten thousand
@@ -263,9 +330,12 @@ program, as it does anywhere else in Telos.
 | `receive(decode, letter)` | Does one message, `given` the actor |
 | `answer(reply, value)` | Gives a message its answer. `Delivered`, or `Cancelled` when nobody waits any more. |
 | `after(seconds, message)` | Sends the actor a message later: `after(60, Effect<Room>.Close)`. The same message again replaces the first. |
+| `start(id, job)`, `cancel(id)` | Has a job done beside the actor, and ends it |
+| `notify(id, source, text)` | Gives a job what it waits for with `Wait.Receive(source)` |
+| `perform(do_job, work)` | Does one job |
 | `append(entry)`, `entries(from, to)` | Adds to the actor's log, and reads those from one number up to and without another |
-| `stop()` | Ends the actor after this message, with its state, its log and its timers. The next message starts it anew. |
-| `memory(actors, use)` | Runs `use` with its actors in the same program |
+| `stop()` | Ends the actor after this message, with its state, its log, its timers and its jobs. The next message starts it anew. |
+| `memory(actors, use)`, `memory_with_jobs(actors, jobs, use)` | Runs `use` with its actors in the same program |
 | `ActorContext`, `History`, `Actors` | What a host answers: `ActorContext` and `History`, its log, for the actor, and `Actors` for the caller |
 
 ## Running one
@@ -278,6 +348,8 @@ memory([("Room", room_object), ("Jobs", jobs_object)], fn {
 })
 ```
 
+`memory_with_jobs` also takes who does the jobs of each: `[("Shop", shop_work)]`.
+
 Nothing here is stored, so everything is gone when it ends, with the messages that are still under way. Its timers need `Wait`, so a test can answer that and not wait at all.
 
 **On Cloudflare,** as a Durable Object for each name: [lib/worker](../worker/README.md#actors), with
@@ -288,6 +360,8 @@ yours. The [REPL](../../repl/README.md) and the tour, which has a lesson on acto
 
 ## Limits
 
+- **A job in `memory` can't choose between waits.** `Effect<Wait>.Choose` with a `Receive` works in a Durable Object, and not
+  there.
 - **An actor's name is text.** `At<Room>("Rom", "lobby")` passes the checker, and there's no answer when it runs.
 - **A message with `At` waits until it's done,** also one that has no answer. `send` doesn't.
 - **`memory` is slow.** A message takes about 30 µs as compiled JavaScript, because it goes through JSON as it would to another

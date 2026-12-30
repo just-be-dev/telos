@@ -5,6 +5,7 @@
 // Any bundler takes it from there, alchemy's too. It needs artifacts/telos-compiler.wasm
 // (`bun scripts/ensure-wasm.ts`) and not Blood, so a deploy can run it.
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,10 +67,22 @@ const compile = async (
 ): Promise<Omit<CompiledFile, "files"> & { readonly sources: ReadonlyMap<string, string> }> => {
   const selected = options.entries === undefined ? {} : { entries: options.entries };
   const { value, sources } = await loadFile(file, options, (program) => ({
-    code: program.compile(selected),
+    code: named(program.compile(selected)),
     types: program.declarations(selected),
   }));
   return { ...value, sources };
+};
+
+/**
+ * `code` with a name for its program, which the journal of a job is tied to (jobs.ts). `telos compile` writes the SHA-256 of the
+ * artifact there. The WebAssembly module makes none, so here it's that of the code.
+ */
+const named = (code: string): string => {
+  const none = '\nartifact: "",\n';
+  const at = code.indexOf(none);
+  if (at < 0) throw new Error("The compiled module has no place for its name");
+  const name = createHash("sha256").update(code).digest("hex");
+  return `${code.slice(0, at)}\nartifact: "${name}",\n${code.slice(at + none.length)}`;
 };
 
 /** Checks the program in `file` as `compileFile` does, and gives what `use` makes of it. */
