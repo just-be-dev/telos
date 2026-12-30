@@ -19,7 +19,7 @@ and of the docs. golden/expected/ has one file for each group:
                                           out (cli/doc_tests.blood)
     format same | DIGEST                  `telos fmt`; `same` when it is formatted already, nothing when it does not parse
     artifact vFORMAT BYTES DIGEST         `telos compile`, or its refusal when that says more than `check`
-    contract DIGEST                       `telos inspect`, without its line "compatibility"
+    contract DIGEST                       `telos inspect --json`, without its line "compatibility"
     bindings DIGEST...                    the files of `telos bind` for each target, or `refused`
     > COMMAND                             of tools/RUN-PROTOCOL.md or golden/session.blood, to the program read back from
                                           its artifact

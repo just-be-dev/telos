@@ -1,5 +1,5 @@
 // Host contracts through the Wasm module (docs/host-contract.md): byte parity with
-// the native `telos inspect` (the recorded test/fixtures/contract/*/contract.json),
+// the native `telos inspect --json` (the recorded test/fixtures/contract/*/contract.json),
 // schema validation, the Effect API's scoped lifecycle and driving a host from a
 // contract with same-name imported effects.
 

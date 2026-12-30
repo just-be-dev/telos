@@ -1,0 +1,108 @@
+/// What a host has to implement for a program: the effects that are still open in the functions a host calls. `telos inspect`
+/// prints it, and `contract` has all of it as data.
+namespace contract
+
+pub struct Needs {
+    /// The functions that a host calls, sorted by name.
+    pub functions: Vec<Need>
+    /// The effects that those need, and what is mentioned in the operations of these and in the functions that need them,
+    /// each sorted by key.
+    pub effects: Vec<str>
+    pub mentioned: Vec<str>
+    /// The effects that only other functions of the program need: whoever calls those handles them.
+    pub handled: Vec<Handled>
+    /// The functions that no host can start, with the reason.
+    pub closed: Vec<Closed>
+}
+
+pub struct Need {
+    pub name: str
+    pub effects: Vec<str>
+}
+
+pub struct Handled {
+    pub effect: str
+    pub functions: Vec<str>
+}
+
+pub struct Closed {
+    pub name: str
+    pub why: str
+}
+
+/// What the functions `entries` names need. When it names none, those are `main`, the public functions, and the private
+/// ones that nothing else uses in the entry module `m`, which is as it was parsed: a helper below a `given` is no function
+/// that a host calls.
+pub fn host_needs(report: check.CheckReport, m: ast.Module, origins: Origins, entries: Vec<str>) -> Needs fails { ContractError } {
+    if report.status != check.Status.Verified { fail ContractError.NotVerified(report.status) }
+    let selected = selected_entries(report, origins, entries)?
+    let helpers = if entries.is_empty() { helpers(m, origins) } else { Set.new() }
+    let out = Needs { functions: [], effects: [], mentioned: [], handled: [], closed: [] }
+    let r = Reach { effects: [], types: [], errors: [], work: [] }
+    // The effects that a function without a user needs, whether a host can start it or not.
+    let open: Set<str> = Set.new()
+    let inside: Map<str, Vec<str>> = Map.new()
+    for n in selected {
+        let .Some(s) = report.signatures.lookup(n) else { continue }
+        let row = check.host_requirements(s)
+        let why = unsupported(s, report.interfaces, origins)
+        for e in row { if never_granted(e, report.interfaces) is .Some(w) { why.push(w.clone()) } }
+        if helpers.contains(n) {
+            if why.is_empty() { for e in row {
+                let users: Vec<str> = inside.lookup(e) ?? []
+                users.push(n.clone())
+                inside.insert(e.clone(), users)
+            } }
+            continue
+        }
+        for e in row {
+            let _ = open.insert(e.clone())
+            // Whoever has an effect has those that it includes.
+            if report.interfaces.effects.lookup(e) is .Some(d) { for i in d.includes { let _ = open.insert(i.clone()) } }
+        }
+        if !why.is_empty() {
+            out.closed.push(Closed { name: n.clone(), why: std.text.join(why, "; ") })
+            continue
+        }
+        for e in row { check.names_add(mut out.effects, e) }
+        if !row.is_empty() { r.signature(report.interfaces, s) }
+        out.functions.push(Need { name: n.clone(), effects: row })
+    }
+    r.close(report.interfaces, origins)
+    for all in [r.effects, r.types, r.errors] { for n in all { if !out.effects.contains(n) { out.mentioned.push(n.clone()) } } }
+    for e in inside.keys_view() { if !open.contains(e) { out.handled.push(Handled { effect: e.clone(), functions: inside.lookup(e) ?? [] }) } }
+    out.handled.sort_by { a, b => a.effect.cmp(b.effect) }
+    out
+}
+
+/// Why no host can provide `effect`, if so.
+fn never_granted(effect: str, all: check.Interfaces) -> Option<str> {
+    // The prelude's traversal effects are answered by evidence, as in `grantable`.
+    if effect == "Iterate" || effect == "Reverse" { return .Some("$effect comes from the type of what it goes through") }
+    if all.effects.lookup(effect).is_none() { return .Some("the caller chooses the effect $effect") }
+    .None
+}
+
+/// The private functions of the entry module `m` that something else in it uses. Of functions that only use each other none is
+/// a helper, and `main` never is.
+fn helpers(m: ast.Module, origins: Origins) -> Set<str> {
+    let decls = m.program.decls
+    let at: Map<str, u64> = Map.new()
+    for i in 0..decls.len() { if decls[i] is .Fn(_) | .Let(_) | .Impl(_) { at.insert(decls[i].name().name.clone(), i) } }
+    let uses: Vec<Vec<u64>> = [[at.lookup(n) ?? 0 for n in check.mentions(d) if at.contains(n)] for d in decls]
+    let reached = [reached_from(i, uses) for i in 0..decls.len()]
+    let out: Set<str> = Set.new()
+    for i in 0..decls.len() {
+        let name = decls[i].name().name
+        if name == "main" || m.visibility[i].is_public() { continue }
+        for j in 0..decls.len() { if j != i && reached[j].contains(i) && !reached[i].contains(j) { let _ = out.insert(origins.linked_name(name)) } }
+    }
+    out
+}
+
+fn reached_from(start: u64, uses: Vec<Vec<u64>>) -> Set<u64> {
+    let out: Set<u64> = Set.new()
+    let work: Vec<u64> = [start]
+    while (try work.pop()).ok() is .Some(i) { for j in uses[i] { if out.insert(j) { work.push(j) } } }
+    out
+}

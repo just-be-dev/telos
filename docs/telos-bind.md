@@ -3,7 +3,7 @@
 `telos bind` turns a checked Telos program into code a host application compiles
 against: one function per entry, an interface per effect the host implements, and the
 types and errors that cross the boundary. It reads the program's
-[host contract](host-contract.md) (the document `telos inspect` prints) and hands it to
+[host contract](host-contract.md) (the document `telos inspect --json` prints) and hands it to
 a **target**, a code generator compiled into the `telos` binary. This page covers the
 command, the output directory it manages, and the interface a target implements.
 
@@ -443,7 +443,7 @@ vitest run test/bind.test.ts   # typescript and effect-ts bindings, executed
 Three contracts and an outline are recorded in `test/fixtures/contract/`: the inventory
 fixture (generic and included effects, an imported opaque type, aliases, errors and an
 unsupported entry), the same-name fixture and the checkers example. `test/bind.test.ts`
-compares `telos inspect` and the outline target with them. A new target should bind
+compares `telos inspect --json` and the outline target with them. A new target should bind
 the fixtures and compile (or type-check) what it writes. The
 `typescript` and `effect-ts` bindings of checkers, the inventory and same-name
 fixtures and `test/fixtures/bind/shapes` are committed, type-checked by

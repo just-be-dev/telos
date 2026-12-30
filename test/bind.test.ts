@@ -680,13 +680,13 @@ describe("stale bindings", () => {
   );
 });
 
-describe("telos inspect and the outline target", { timeout: 60_000 }, () => {
+describe("telos inspect --json and the outline target", { timeout: 60_000 }, () => {
   it.each([
     ["examples/checkers/checkers.telos", "checkers.contract.json"],
     [`${CONTRACTS}inventory/main.telos`, "inventory/contract.json"],
     [`${CONTRACTS}same-name/main.telos`, "same-name/contract.json"],
-  ])("inspect prints the recorded contract of %s", (program, recorded) => {
-    const r = telosCli(["inspect", program]);
+  ])("inspect --json prints the recorded contract of %s", (program, recorded) => {
+    const r = telosCli(["inspect", "--json", program]);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stdout, text(CONTRACTS + recorded));
   });

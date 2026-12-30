@@ -8,9 +8,11 @@ checker's report without running anything, and the input for host bindings
 [telos-bind.md](telos-bind.md)) and for dynamic inspection from JS.
 
 ```sh
-mise run telos:inspect app/main.telos                 # every function of main.telos
-mise run telos:inspect --entry checkout app/main.telos
+mise run telos:inspect --json app/main.telos                 # every function of main.telos
+mise run telos:inspect --json --entry checkout app/main.telos
 ```
+
+Without `--json`, `telos inspect` prints [what a host has to implement](cli.md#what-a-host-has-to-implement), for people.
 
 `telos inspect` loads the program as `telos run` does (module graph, checker gate).
 Only a verified program (warnings allowed) has a contract; a rejected one prints its
@@ -21,7 +23,7 @@ returns the same document (the `contract` operation of the [Wasm protocol](wasm-
 
 ## From JavaScript and Effect
 
-The Wasm module sends the document compactly; `telos inspect` pretty-prints the same
+The Wasm module sends the document compactly; `telos inspect --json` pretty-prints the same
 keys in the same order (test/wasm-contract.test.ts checks the recorded fixtures under
 `test/fixtures/contract/*/contract.json` byte for byte).
 
@@ -41,7 +43,7 @@ const contract = Effect.gen(function* () {
   `TelosHostError` for a name that is not a function of the entry module or a
   program whose scope has closed.
 - `decodeHostContract(json)` validates a document from elsewhere (a saved
-  `telos inspect` output). The schemas (`HostContract`, `ContractEntry`,
+  `telos inspect --json` output). The schemas (`HostContract`, `ContractEntry`,
   `ContractEffect`, `ContractType`, ...) ignore fields they do not know.
 
 The keys of `effects` are the capability names a host grants and handles: for an

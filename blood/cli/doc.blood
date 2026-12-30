@@ -24,8 +24,9 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     o
 }
 
-/// The pages of the modules `wanted` of the linked program `l`, with what the checker found out.
-fn pages_of(l: modules.Linked, report: check.CheckReport, wanted: Vec<str>) -> Vec<doc.Page> {
+/// The pages of the modules `wanted` of the linked program `l`, with what the checker found out. `inside`: the opaque types of
+/// the program's own module are whole.
+pub fn pages_of(l: modules.Linked, report: check.CheckReport, wanted: Vec<str>, inside: bool = false) -> Vec<doc.Page> {
     // Each declaration that has a signature, by its module and the name it has there.
     let linked: Map<str, str> = Map.new()
     for d in l.declarations { if report.signatures.get_view(d.linked).is_some() { linked.insert("${d.name}@${d.owner}", d.linked.clone()) } }
@@ -35,6 +36,7 @@ fn pages_of(l: modules.Linked, report: check.CheckReport, wanted: Vec<str>) -> V
         if !wanted.is_empty() && !wanted.contains(id) { continue }
         let source = l.sources.files[i].source
         let m = syntax.parse_module(source) ?? { continue }
+        if inside && i == 0 { m.visibility = [if v is .Opaque { span } { .Public { span } } else { v.clone() } for v in m.visibility] }
         out.push(doc.page(id, source, m, { name =>
             let key = linked.lookup("$name@$id") ?? name.clone()
             if report.signatures.get_view(key) is .Some(s) { .Some(s.inferred.clone()) } else { .None }
@@ -63,7 +65,7 @@ fn imported(text: str, m: ast.Module) -> str {
 }
 
 /// The standard modules as they are written, which takes no checker.
-fn written_library() -> Vec<doc.Page> {
+pub fn written_library() -> Vec<doc.Page> {
     let out: Vec<doc.Page> = []
     for path in modules.std_paths() {
         let source = core.Source.new(path.clone(), modules.std_text(path) ?? "") ?? { continue }

@@ -1,0 +1,162 @@
+/// `telos inspect FILE`: what a host has to implement.
+namespace telos
+
+const OPEN_SHOP: str = """
+effect Catalog =
+    // The price in cents, and `None` for what the shop doesn't have.
+    | Price(item: String) -> Int?
+
+effect Payments =
+    // Takes the money once, also when it's asked again for the same order.
+    | Charge(order: String, cents: Int) -> Result<Receipt, Declined>
+
+effect Basket =
+    | Items -> List<String>
+
+type Receipt = { id: String, cents: Int }
+
+error Declined(reason: String)
+
+fn total() {
+    mut cents = 0
+    for item in Basket.Items {
+        cents += Catalog.Price(item) ?? 0
+    }
+    cents
+}
+
+fn main(order: String, items: List<String>) {
+    let basket = impl Basket {
+        Items => items
+    }
+    Payments.Charge(order, total() given basket)
+}
+
+fn quote(item: String) {
+    Catalog.Price(item)
+}
+"""
+
+/// What `telos inspect ARGS d/a.telos` prints for the program `text`, which imports `lib`.
+fn inspected(text: str, args: Vec<str>, lib: str = "") -> str needs { std.os.Libc } {
+    let all: Vec<str> = ["inspect"]
+    for a in args { all.push(a.clone()) }
+    all.push("d/a.telos")
+    let r = play([("d/a.telos", text.clone()), ("d/kit/lib.telos", lib.clone())], all, "")
+    if r.status == 0 && r.err == "" { r.out } else { "${r.status} ${r.err}${r.out}" }
+}
+
+// docs/cli.md shows this one.
+test "the effects come first, then the functions that need them, then the types" {
+    provide { std.os.Libc } {
+        assert inspected(OPEN_SHOP, []) == """
+The host implements Catalog and Payments.
+
+effect Catalog =
+    // The price in cents, and `None` for what the shop doesn't have.
+    | Price(item: String) -> Int?
+
+effect Payments =
+    // Takes the money once, also when it's asked again for the same order.
+    | Charge(order: String, cents: Int) -> Result<Receipt, Declined>
+
+Needed by:
+
+fn main(order: String, items: List<String>) -> Result<{ cents: Int, id: String }, Declined> requires { Catalog, Payments }
+fn quote(item: String) -> Int? requires Catalog
+
+The program handles Basket itself. Only a host that calls total has to implement it.
+
+Types and errors in these:
+
+type Receipt = { id: String, cents: Int }
+
+error Declined(reason: String)
+
+"""
+    }
+}
+
+test "one entry needs less than the file, and a helper by itself can need more" {
+    provide { std.os.Libc } {
+        let quote = inspected(OPEN_SHOP, ["--entry", "quote"])
+        assert quote.starts_with("The host implements Catalog.\n\neffect Catalog =\n") && !quote.contains("Payments") && !quote.contains("Basket") && !quote.contains("Types")
+        assert inspected(OPEN_SHOP, ["--entry", "total"]).starts_with("The host implements Basket and Catalog.\n")
+        assert inspected(OPEN_SHOP, ["--entry", "nope"]) == "64 d/a.telos: error[host-call]: no function nope in the entry module\n"
+        assert inspected("fn main() { 1 }\nfn other() { main() }\n", []) == "The host has nothing to implement.\n\nNeed nothing: main and other.\n"
+    }
+}
+
+test "a name of another module says which, and an opaque type stays closed outside of it" {
+    let lib = "// Keeps secrets.\npub effect Vault = Take -> Secret | Lock(why: Why) -> ()\npub opaque type Secret = Secret(Int)\npub type Why = Late | Asked(by: String)\npub error Io {\n    Missing(path: String)\n    Denied\n}\n"
+    provide { std.os.Libc } {
+        assert inspected("import kit/lib\nfn main() -> Result<lib.Secret, lib.Missing | lib.Denied> requires lib.Vault { Ok(lib.Vault.Take) }\n", [], lib) == """
+The host implements Vault@kit/lib.
+
+// Keeps secrets.
+effect Vault@kit/lib = Take -> Secret | Lock(why: Why) -> ()
+
+Needed by:
+
+fn main() -> Result<lib.Secret, lib.Missing | lib.Denied> requires lib.Vault
+
+Types and errors in these:
+
+opaque type Secret@kit/lib
+
+type Why@kit/lib = Late | Asked(by: String)
+
+error Io@kit/lib {
+    Missing(path: String)
+    Denied
+}
+
+"""
+        assert inspected("${lib}fn main() { Vault.Take }\n", []).contains("\n\ntype Secret = Secret(Int)\n\n")
+    }
+}
+
+test "what the language or the library declares is there too" {
+    provide { std.os.Libc } {
+        let waits = inspected("fn main() { Wait.Sleep(1) }\n", [])
+        assert waits.starts_with("The host implements Wait.\n\n// What a host implements.") && waits.contains("\neffect Wait =\n    | Sleep(seconds: Int) -> Unit\n    | Receive(source: String) -> String\n\nNeeded by:\n")
+        // The checker asks std/equal for `==`, without an import.
+        let same = inspected("fn same<T>(a: T, b: T) -> Bool { a == b }\n", [])
+        assert same.starts_with("The host implements Equal@std/equal.\n\n// What `==`") && same.contains("\neffect Equal@std/equal<T> = equal(a: T, b: T) -> Bool\n")
+        assert inspected("fn main() { [1] == [1] }\n", []) == "The host has nothing to implement.\n\nNeed nothing: main.\n"
+    }
+}
+
+test "a function that no host can call is no reason to implement anything" {
+    let text = "effect Log = Say(text: String) -> ()\nfn twice(f: fn() -> Int) -> Int requires Log {\n    Log.Say(\"x\")\n    f() + f()\n}\npub fn sum<S>(source: S) -> Int requires Iterate<S, Int> {\n    mut n = 0\n    for x in source {\n        n += x\n    }\n    n\n}\n"
+    provide { std.os.Libc } {
+        assert inspected(text, []) == "The host has nothing to implement.\n\nNo host can call:\n  sum: Iterate comes from the type of what it goes through\n  twice: parameter f: a function has no host value\n"
+        assert inspected(text, ["--entry", "twice"]) == "69 d/a.telos: error[host-call]: no host can call twice: parameter f: a function has no host value\n"
+    }
+}
+
+test "helpers are found in any shape, and functions that only call each other are no helpers" {
+    let log = "effect Log = Say(text: String) -> ()\nimpl Quiet for Log { Say(_) => () }\n"
+    provide { std.os.Libc } {
+        // `show` works on any union, so the program that runs has a copy of it with another name.
+        let show = "effect Show<T> = show(value: T) -> String\nimpl Show<Int> { show(n) => \"{n}\" }\ntype Event = Count(Int) | Other(Int)\nfn show<T>(value: T) -> String {\n    match value {\n        [k](x) => Show.show(x)\n    }\n}\nfn main() requires {} { show(Count(1)) }\n"
+        assert inspected(show, []) == "The host has nothing to implement.\n\nNeed nothing: main.\n\nThe program handles Show itself. Only a host that calls show has to implement it.\n"
+        let pair = "${log}fn even(n: Int) -> Bool requires Log { n == 0 || odd(n - 1) }\nfn odd(n: Int) -> Bool requires Log {\n    Log.Say(\"odd\")\n    n != 0 && even(n - 1)\n}\n"
+        assert inspected(pair, []).contains("Needed by:\n\nfn even(n: Int) -> Bool requires Log\nfn odd(n: Int) -> Bool requires Log\n")
+        assert inspected("${pair}fn main() { even(4) given Quiet }\n", []).ends_with("Need nothing: main.\n\nThe program handles Log itself. Only a host that calls even or odd has to implement it.\n")
+        // Half of an effect that the host implements isn't handled by the program.
+        let half = "effect Dom = Show(text: String) -> ()\neffect Clock = Now -> Int\neffect Page = ..Dom | ..Clock\nfn draw() { Dom.Show(\"x\") }\nfn main() requires Page {\n    draw()\n    Page.Now\n}\n"
+        let page = inspected(half, [])
+        assert page.starts_with("The host implements Page.\n") && page.contains("\neffect Dom = Show(text: String) -> ()\n") && !page.contains("handles")
+        // A parameter of the same name is no use of the function.
+        assert inspected("${log}fn say() { Log.Say(\"x\") }\nfn main(say: Int) { say }\n", []).starts_with("The host implements Log.\n")
+    }
+}
+
+test "the contract for tools is what it was" {
+    provide { std.os.Libc } {
+        let json = inspected(OPEN_SHOP, ["--json"])
+        assert json.starts_with("{\n  \"contract\": \"telos.host-contract\",\n  \"version\": 1,\n") && json.contains("\"name\": \"total\"")
+        assert inspected(OPEN_SHOP, ["--json", "--entry=quote"]).contains("\"effects\": {\n    \"Catalog\": {")
+    }
+}

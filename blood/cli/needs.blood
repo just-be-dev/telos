@@ -1,0 +1,90 @@
+/// `telos inspect FILE`: what a host has to implement for a program to work, as Telos that a person reads. The effects come
+/// first, as they are declared, with their comments, then the functions that need them, then the types and errors of both.
+///
+/// A name of another module has the module after it, as in `Actors@actor`: that is how a host names it.
+namespace telos.needs
+
+/// What the command prints, and its status.
+pub struct Answer {
+    pub out: str
+    pub err: str
+    pub status: u8
+}
+
+/// What the verified program `c` needs of its host, for the functions `asked` or for all that a host calls. As for
+/// `--host`, a function that no host can call is refused when `asked` names it.
+pub fn answer(c: telos.front.Checked, asked: Vec<str>) -> Answer fails { telos.front.Stop } {
+    // It was checked, so it parses.
+    let m = syntax.parse_module(c.linked.sources.files[0].source) ?? ast.Module { imports: [], program: ast.Program { decls: [] }, visibility: [] }
+    let n = contract.host_needs(c.report, m, c.origins, asked) catch { e => fail telos.inspect.refusal(c.name, e) }
+    if !asked.is_empty() && !n.closed.is_empty() {
+        return Answer { out: "", err: std.text.join(["${c.name}: error[host-call]: no host can call ${x.name}: ${x.why}\n" for x in n.closed], ""), status: telos.front.UNSUPPORTED }
+    }
+    Answer { out: std.text.join(parts(c, n), "\n"), err: "", status: telos.front.OK }
+}
+
+fn parts(c: telos.front.Checked, n: contract.Needs) -> Vec<str> {
+    let pages = telos.doc.pages_of(c.linked, c.report, [], true)
+    pages.append_move(doc.builtins())
+    // `==` and text ask library modules that the program doesn't import.
+    let asked = [c.origins.of(e).owner.clone() for e in n.effects]
+    if asked.any({ id => id != contract.BUILTIN_MODULE && !pages.any({ p => p.id == id }) }) { pages.append_move(telos.doc.written_library()) }
+    let out: Vec<str> = []
+    if n.effects.is_empty() { out.push("The host has nothing to implement.\n") } else {
+        out.push("The host implements ${listed(n.effects, "and")}.\n")
+        out.append_move(declarations(c, pages, n.effects))
+        let needing = [f.name.clone() for f in n.functions if !f.effects.is_empty()]
+        let lines = ["${e.header}\n" for e in pages[0].entries if needing.contains(e.name)]
+        out.push("Needed by:\n\n${std.text.join(lines, "")}")
+    }
+    let free = [f.name.clone() for f in n.functions if f.effects.is_empty()]
+    if !free.is_empty() { out.push("Need nothing: ${listed(free, "and")}.\n") }
+    let told: Vec<str> = []
+    for h in n.handled {
+        let users = listed(h.functions, "or")
+        if told.contains(users) { continue }
+        let effects = [x.effect.clone() for x in n.handled if listed(x.functions, "or") == users]
+        out.push("The program handles ${listed(effects, "and")} itself. Only a host that calls $users has to implement ${if effects.len() == 1 { "it" } else { "them" }}.\n")
+        told.push(users)
+    }
+    if !n.closed.is_empty() { out.push("No host can call:\n${std.text.join(["  ${x.name}: ${x.why}\n" for x in n.closed], "")}") }
+    if !n.mentioned.is_empty() {
+        out.push("Types and errors in these:\n")
+        out.append_move(declarations(c, pages, n.mentioned))
+    }
+    out
+}
+
+/// `a, b and c`.
+fn listed(names: Vec<str>, word: str) -> str {
+    let last = names.len() - 1
+    if last == 0 { names[0].clone() } else { "${std.text.join(names[..last].to_vec(), ", ")} $word ${names[last]}" }
+}
+
+/// The declarations `keys`, each once, with their comments.
+fn declarations(c: telos.front.Checked, pages: Vec<doc.Page>, keys: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for key in keys {
+        let text = declaration(c, pages, key)
+        if !out.contains(text) { out.push(text) }
+    }
+    out
+}
+
+/// The declaration of `key`, or that of the group which the error `key` is in.
+fn declaration(c: telos.front.Checked, pages: Vec<doc.Page>, key: str) -> str {
+    let o = c.origins.of(key)
+    for p in pages {
+        if if p.home == doc.Home.Builtin { o.owner != contract.BUILTIN_MODULE } else { p.id != o.owner } { continue }
+        for e in p.entries {
+            if e.name != o.name && !(e.header.starts_with("error ") && e.members.contains(o.name)) { continue }
+            let text = e.text()
+            if key == o.name { return text }
+            // The name behind `effect `, `type `, `opaque type ` or `error `, below the comment.
+            let head = text.len() - e.header.len() - 1
+            let end = head + (e.header.find(e.name) ?? 0) + e.name.len()
+            return "${text[..end]}@${o.owner}${text[end..]}"
+        }
+    }
+    "$key\n"
+}

@@ -1,6 +1,6 @@
 /**
  * The host contract a loaded program describes (`Program#contract`, the `contract`
- * operation, `telos inspect`): format `telos.host-contract` version 1, documented in
+ * operation, `telos inspect --json`): format `telos.host-contract` version 1, documented in
  * docs/host-contract.md. The module builds the document; these schemas validate one
  * (`contract` and `decodeHostContract` in "telos-js/effect") and give its types.
  * Unknown fields are ignored, as the format's versioning asks of readers.

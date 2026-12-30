@@ -5,7 +5,7 @@ pub const USAGE_TEXT: str = """
 usage: telos check [--types] [--allow-incomplete] [--watch] FILE...
        telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
        telos compile [--standalone | --js [--metered]] [--out PATH] FILE
-       telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
+       telos inspect [--entry NAME]... [--json | --host NAME=EFFECT,...]... FILE
        telos doc [FILE] [NAME... | -k TEXT]
        telos fmt [--check | --write] FILE...
        telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
@@ -68,11 +68,14 @@ doc    Print what there is and how to use it: every declaration with its type, w
        of TEXT in its name, type or comment. With FILE they are about FILE and what
        it imports. Without anything it lists the modules.
 inspect
-       Load FILE through the checker, as run does, and print its host contract as
-       JSON (format telos.host-contract version 1, docs/host-contract.md): the
-       entries (every function of FILE, or each --entry NAME) with their
-       parameter and result types and required effects, and the effects, types
-       and errors they reach, by module. Nothing runs.
+       Load FILE through the checker, as run does, and print what a host has to
+       implement for it to work: the effects, the functions that need them (those
+       that a host calls, or each --entry NAME), and the types and errors of both.
+       An effect that FILE handles itself is not among them. Nothing runs.
+       --json prints the host contract instead (format telos.host-contract version
+       1, docs/host-contract.md): the entries (every function of FILE, or each
+       --entry NAME) with their parameter and result types and required effects,
+       and the effects, types and errors they reach, by module.
        With --host NAME=EFFECT,... for each host and the effects it provides, print
        where each entry can run instead, and what the other hosts lack.
 fmt    Format syntax. Print one
