@@ -1,0 +1,293 @@
+// A conversation with an agent that lasts, as an actor. See the README.md.
+//
+// The actor hears what people say, and its log is the conversation. Each step of the agent is a job beside it, so it hears a
+// message while the model writes.
+//
+//     pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+//         conversing(letter)
+//     }
+//
+//     pub fn chat_work(work: Work) {
+//         stepping("Chat", main, work)
+//     }
+import actor {Actor, ActorContext, Actors, History, Letter, Work, notify, perform, receive, send, start}
+import agent {Added, Again, Call, Hold, Person, Rest, Signals, Turn}
+import std/json {Json}
+import std/list
+import std/protocol {Protocol}
+
+// --- what it hears
+
+pub effect Conversation =
+    // Somebody says something. The agent hears it at its next step, or with `later` once it has answered. A message whose
+    // `id` was there before is dropped.
+    | Say(id: String, text: String, later: Bool)
+    // Ends the run that is under way, also in the middle of a step. Calls without an answer count as interrupted, and what
+    // was said before waits until somebody says something new. At rest this does nothing.
+    | Stop(id: String)
+    // What a person says to a call that `asking` asks them about.
+    | Approve(call: String, yes: Bool)
+    // Whether to wait before the next step.
+    | Pause(on: Bool)
+    // The log of another conversation, or the first part of it, for one that hasn't begun.
+    | Begin(log: List<Json>)
+    | Standing -> Standing
+    // The log from entry number `from` on. The first one is 0. Each is an `Entry` of lib/agent.
+    | Read(from: Int) -> List<Json>
+    // From the step that is under way: it asks a person, and it's done.
+    | Asked(step: Int, call: Call)
+    | Stepped(step: Int, added: Added)
+
+pub type Standing =
+    // It has answered, or given up, and the next message goes on.
+    | Resting
+    | Working
+    // The step waits for `Approve`.
+    | Asking(calls: List<Call>)
+    | Paused
+    // This program can't go on with the log. The next message tries it again.
+    | Held(reason: String)
+
+// --- the actor
+
+type Said = { id: String, text: String, later: Bool }
+
+type State = {
+    // What the agent hasn't heard yet.
+    waiting: List<Said>,
+    // The same from before a stop. It waits until somebody says something new.
+    before: List<Said>,
+    // The ids of the last messages and stops, so that one doesn't count twice.
+    known: List<String>,
+    // The number of the last step. While it's under way, `heard` has what it got.
+    step: Int,
+    busy: Bool,
+    heard: List<Said>,
+    // Whether the run goes on after the last step.
+    again: Bool,
+    // A person has stopped the run, and it doesn't have that in the log yet.
+    stop: String?,
+    asks: List<Call>,
+    paused: Bool,
+    held: String?,
+    // Where the part of the log begins that a step needs.
+    from: Int
+}
+
+let conversations = Actor<Conversation>({
+    waiting: [],
+    before: [],
+    known: [],
+    step: 0,
+    busy: false,
+    heard: [],
+    again: false,
+    stop: None,
+    asks: [],
+    paused: false,
+    held: None,
+    from: 0,
+}) fn(state: State, message) {
+    match message {
+        Conversation.Say(id, text, later) => (say(state, { id, text, later }), ())
+        Conversation.Stop(id) => (stopped(state, id), ())
+        Conversation.Approve(call, yes) => (approved(state, call, yes), ())
+        Conversation.Pause(on) => (go_on({ ..state, paused: on }), ())
+        Conversation.Begin(log) => {
+            History.Length == 0 && state.busy == false ? {
+                for entry in log {
+                    ActorContext.Append(entry)
+                }
+            }
+            (state, ())
+        }
+        Conversation.Standing => (state, standing(state))
+        Conversation.Read(from) => (state, History.Entries(from, History.Length))
+        Conversation.Asked(step, call) => match state.busy && step == state.step {
+            true => ({ ..state, asks: [..state.asks, call] }, ())
+            false => (state, ())
+        }
+        Conversation.Stepped(step, added) => match state.busy && step == state.step {
+            true => (go_on(after_step(state, added)), ())
+            false => (state, ())
+        }
+    }
+}
+
+fn say(state: State, said: Said) -> State requires { ActorContext, History } {
+    has(state.known, said.id) ? return state
+    // It takes back a question that waits for a yes or no.
+    let asks = match state.busy && said.later == false {
+        true => {
+            notify(job_of(state.step), "spoken", said.id)
+            []
+        }
+        false => state.asks
+    }
+    go_on({ ..state, waiting: [..state.waiting, said], known: also(state.known, said.id), asks, held: None })
+}
+
+fn stopped(state: State, id: String) -> State requires { ActorContext, History } {
+    has(state.known, id) ? return state
+    let state = { ..state, known: also(state.known, id) }
+    state.busy ? notify(job_of(state.step), "stop", id)
+    match state.busy || state.again {
+        true => { ..state, stop: Some(id), before: [..state.before, ..state.waiting], waiting: [], asks: [] }
+        false => state
+    }
+}
+
+fn approved(state: State, call: String, yes: Bool) -> State requires ActorContext {
+    let (asked, others) = list.partition(state.asks, fn(ask: Call) { ask.id == call })
+    match asked {
+        [] => state
+        _ => {
+            notify(job_of(state.step), "approve {call}", yes ? "yes" ?? "no")
+            { ..state, asks: others }
+        }
+    }
+}
+
+fn after_step(state: State, added: Added) -> State requires { ActorContext, History } {
+    let from = added.whole ? History.Length ?? state.from
+    for entry in added.entries {
+        ActorContext.Append(entry)
+    }
+    let state = { ..state, busy: false, asks: [], from }
+    match added.next {
+        Again => { ..state, heard: [], again: true }
+        // A stop that came too late has nothing left to stop.
+        Rest => { ..state, heard: [], again: false, stop: None }
+        Hold(reason) => { ..state, waiting: [..state.heard, ..state.waiting], heard: [], held: Some(reason) }
+    }
+}
+
+// Starts the next step, if there is one.
+fn go_on(state: State) -> State requires { ActorContext, History } {
+    state.busy || state.paused || state.held != None ? return state
+    let state = next_heard(state)
+    state.heard == [] && state.again == false ? return state
+    let step = state.step + 1
+    let messages = List.map(state.heard, fn({ id, text, .._ }: Said) { { id, text } })
+    start(job_of(step), { me: ActorContext.Name, step, from: state.from, to: History.Length, heard: messages })
+    // The calls that are open are cut short before anything is heard.
+    match state.stop {
+        Some(id) => notify(job_of(step), "stop", id)
+        None => ()
+    }
+    { ..state, step, busy: true }
+}
+
+// Puts what the next step hears in `heard`. In the middle of a run that's all that was said, but for what is for later. At
+// rest it's that too if some of it is new since a stop, or else the first one for later.
+fn next_heard(state: State) -> State {
+    state.stop != None ? return state
+    let all = [..state.before, ..state.waiting]
+    let (later, now) = list.partition(all, fn(said: Said) { said.later })
+    let (_, new) = list.partition(state.waiting, fn(said: Said) { said.later })
+    match (state.again || new != [], state.waiting) {
+        (true, _) => { ..state, heard: now, waiting: later, before: [] }
+        (false, [first, ..others]) => { ..state, heard: [first], waiting: [..state.before, ..others], before: [] }
+        (false, []) => state
+    }
+}
+
+fn standing(state: State) -> Standing {
+    match state {
+        { held: Some(reason), .._ } => Held(reason)
+        { asks: [_, .._], .._ } => Asking(state.asks)
+        { busy: true, .._ } => Working
+        { paused: true, .._ } => Paused
+        _ => Resting
+    }
+}
+
+fn also(known: List<String>, id: String) -> List<String> {
+    match known {
+        [_, ..newer] ?> list.length(newer) >= 200 => [..newer, id]
+        _ => [..known, id]
+    }
+}
+
+fn has(ids: List<String>, id: String) -> Bool {
+    for known in ids {
+        known == id ? return true
+    }
+    false
+}
+
+fn job_of(step: Int) -> String {
+    "step {step}"
+}
+
+// Hears one message. The host calls it for each.
+pub fn conversing(letter: Letter) requires { ActorContext, History } {
+    receive(Protocol<Conversation>.request, letter) given conversations
+}
+
+// --- a step
+
+type Step = { me: String, step: Int, from: Int, to: Int, heard: List<{ id: String, text: String }> }
+
+// What the model has written of the reply that is under way. The host answers it.
+pub effect Draft =
+    | Written -> String
+
+// Does one step: `turn` is what `open` of lib/agent gives. `actor` is what the conversation's actor is bound as.
+pub fn stepping<R>(actor: String, turn: fn(Turn) -> Added requires { Person, Signals, R }, work: Work) requires { R, History, Wait, Actors, Draft } {
+    perform(fn(job: Step, lost: Bool) -> Effect<Conversation> {
+        let log = History.Entries(job.from, job.to)
+        let added = listening(fn {
+            turn({ log, heard: job.heard, lost }) given Told(actor, job)
+        })
+        Effect<Conversation>.Stepped(job.step, added)
+    }, work)
+}
+
+impl Told(actor: String, job: Step) for Person requires { Actors, Wait } {
+    Approve(call) => {
+        send(actor, job.me, Effect<Conversation>.Asked(job.step, call))
+        Wait.Receive("approve {call.id}") == "yes"
+    }
+}
+
+// Runs `body`, which can wait for a stop or a message in more than one place. All of them hear of it.
+fn listening<A, R>(body: fn() -> A requires { Signals, R }) -> A requires { Wait, Draft, R } {
+    let heard: Result<A, Never> = boundary(fn(exit) {
+        Task.scope(fn(tasks) {
+            let (stop, tell_stop) = tasks.Delegate
+            let (spoken, tell_spoken) = tasks.Delegate
+            tasks.Fork(fn {
+                let id = Wait.Receive("stop")
+                let _ = tell_stop((id, Draft.Written))
+            })
+            tasks.Fork(fn {
+                let _ = Wait.Receive("spoken")
+                let _ = tell_spoken(())
+            })
+            let done = tasks.Fork(fn {
+                body() given Listening(fn { said_to(stop.Join) }, fn { said_to(spoken.Join) })
+            })
+            exit(Ok(done.Join))
+        })
+    })
+    match heard {
+        Ok(answer) => answer
+    }
+}
+
+impl Listening(stop: fn() -> (String, String), spoken: fn() -> ()) for Signals {
+    Halted => stop()
+    Spoken => spoken()
+}
+
+// Whoever tells it does that before it ends, so there's always an answer.
+fn said_to<A>(answer: Result<A, Abandoned>) -> A {
+    match answer {
+        Ok(what) => what
+        Err(Abandoned) => {
+            let nothing: List<A> = []
+            nothing[0]
+        }
+    }
+}

@@ -1,12 +1,52 @@
 // A conversation with two plugins that don't know about each other, and a person who is asked first.
-import agent {Added, Turn, asking, open, step}
+import actor {ActorContext, Actors, At, History, Letter, Work}
+import agent {Added, Call, Turn, asking, open, step}
+import conversation {Asking, Conversation, Held, Paused, Resting, Standing, Working, conversing, stepping}
+import http
+import http {Request, Response}
 import shell {shell}
+import std/protocol {Protocol}
 import todo {todo}
 
-pub fn main(turn: Turn) -> Added {
+fn build(turn: Turn) -> Added {
     open(turn)
         <- shell
         <- todo
         <- asking(["Deploy"])
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
+}
+
+// The host calls this for each message to a conversation.
+pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+    conversing(letter)
+}
+
+// And this for each of its steps.
+pub fn chat_work(work: Work) {
+    stepping("Chat", build, work)
+}
+
+// Every path is a conversation: `/tuesday?say=m1` with what you say as the body.
+pub fn fetch(request: Request) -> Response {
+    let asked = fn(name: String) { http.find(request.query, name) }
+    {
+        match (asked("say"), asked("stop"), asked("approve"), asked("refuse")) {
+            (Some(id), _, _, _) => Conversation.Say(id, request.body, false)
+            (_, Some(id), _, _) => Conversation.Stop(id)
+            (_, _, Some(call), _) => Conversation.Approve(call, true)
+            (_, _, _, Some(call)) => Conversation.Approve(call, false)
+            _ => ()
+        }
+        http.text(told(Conversation.Standing))
+    } given At<Conversation>("Chat", request.path)
+}
+
+fn told(standing: Standing) -> String {
+    match standing {
+        Resting => "It's your turn."
+        Working => "It's working."
+        Paused => "It's paused."
+        Asking(calls) => String.join(List.map(calls, fn(call: Call) { "May it {call.tool}? That's call {call.id}." }), "\n")
+        Held(reason) => "It can't go on: {reason}"
+    }
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { agentModules, MODEL, modelHost } from "../../lib/agent/host.ts";
+import { agentModules, MODEL, modelHost } from "../../lib/agent/index.ts";
 import { durable, DurableRun, MemoryStore } from "../../src/journal/index.ts";
 import { memoryModules } from "../../src/wasm/index.ts";
 import { loadTelosWasm } from "../../src/wasm/node.ts";
