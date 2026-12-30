@@ -36,6 +36,8 @@ interface Mail {
 
 const STATE = "state";
 const TIMER = "timer:";
+/** How often Cloudflare tries an alarm again that failed. */
+const RETRIES = 6;
 
 const has = (
   env: unknown,
@@ -43,9 +45,9 @@ const has = (
 ): env is Record<string, { getByName(name: string): Actor }> =>
   typeof env === "object" && env !== null && name in env;
 
-/** Answers `Places`: a message to an actor goes to the object that is bound under its name. */
+/** Answers `Actors`: a message to an actor goes to the object that is bound under its name. */
 export const places = (env: unknown): HostFunctions => ({
-  "Places@actor": {
+  "Actors@actor": {
     Call: async (actor: string, name: string, operation: string, args: Value) => {
       try {
         if (!has(env, actor)) throw new TelosError("host", `nothing is bound as ${actor}`);
@@ -82,7 +84,7 @@ export const actor = <Env = unknown>(
       return new Promise((answer, fail) => this.#enter({ operation, args, answer, fail }));
     }
 
-    async alarm(): Promise<void> {
+    async alarm(info?: AlarmInfo): Promise<void> {
       const { kv } = this.ctx.storage;
       const now = Date.now();
       const failed: Array<unknown> = [];
@@ -93,9 +95,11 @@ export const actor = <Env = unknown>(
           this.#enter({ operation, args, timer: [key, due], answer, fail }),
         ).catch((error: unknown) => failed.push(error));
       }
-      // Cloudflare tries an alarm that failed again, later and later.
-      if (failed.length > 0) throw failed[0];
-      this.#setAlarm();
+      // Cloudflare tries an alarm that failed again, later and later. After the last time it's up to us to go on with the
+      // timers that aren't due yet.
+      if (failed.length > 0 && (info?.retryCount ?? 0) < RETRIES) throw failed[0];
+      for (const error of failed) console.error(`${entry} gave up on a timer:`, error);
+      this.#setAlarm(failed.length > 0 ? now : 0);
     }
 
     async #enter(mail: Mail): Promise<void> {
@@ -127,25 +131,25 @@ export const actor = <Env = unknown>(
         if (waits) answers.set(to, printJson(json));
         return new Variant("Resolution", waits ? "Delivered" : "Cancelled", []);
       };
-      const desk = {
-        Id: () => id,
+      const context = {
+        MessageId: () => id,
         Load: () => (kept === undefined ? none : some(parseJson(kept))),
         Save: (json: Value) => {
           state = printJson(json);
           return UNIT;
         },
-        Unreadable: (reason: string) => {
+        RejectState: (reason: string) => {
           throw new TelosError(
             "host",
             `${mail.operation} or the state that is kept doesn't fit ${entry}: ${reason}`,
           );
         },
-        Answer: answer,
-        Waiting: (ids: ReadonlyArray<bigint>) => {
+        Reply: answer,
+        PendingReplies: (ids: ReadonlyArray<bigint>) => {
           expected = ids;
           return UNIT;
         },
-        After: (seconds: bigint, operation: string, args: Value) => {
+        Schedule: (seconds: bigint, operation: string, args: Value) => {
           const key = TIMER + JSON.stringify([operation, printJson(args)]);
           timers.push([key, Date.now() + Number(seconds) * 1000]);
           return UNIT;
@@ -163,7 +167,7 @@ export const actor = <Env = unknown>(
       const now = await program.run(entry, [letter], {
         ...places(this.env),
         ...effects(this.env, this.ctx),
-        "Desk@actor": desk,
+        "ActorContext@actor": context,
       });
       if (now instanceof Variant && now.tag === "Some") answer(id, now.fields[0] ?? UNIT);
 
@@ -183,10 +187,11 @@ export const actor = <Env = unknown>(
       }
     }
 
-    /** One alarm, for the first timer. */
-    #setAlarm(): void {
+    /** One alarm, for the first timer that's due after `past`. */
+    #setAlarm(past = 0): void {
       const { storage } = this.ctx;
-      const dues = Array.from(storage.kv.list<number>({ prefix: TIMER }), ([, due]) => due);
+      const timers = Array.from(storage.kv.list<number>({ prefix: TIMER }), ([, due]) => due);
+      const dues = timers.filter((due) => due > past);
       void (dues.length > 0 ? storage.setAlarm(Math.min(...dues)) : storage.deleteAlarm());
     }
   };

@@ -246,3 +246,11 @@ test "a guard changes nothing and goes nowhere" {
     assert guarded(own).ends_with("; verified")
     assert guarded("n > k").ends_with("; verified")
 }
+
+test "a function piped with a dash gets a second closure, and the error says so" {
+    let apply = "fn apply(f: fn(Int) -> Int) { f(1) }\n"
+    assert explained("${apply}fn main() { apply <- fn(x) { x + 1 } }\n").contains("help: `<-` makes a closure itself: write the function after the call without it, `f fn(x) { … }`")
+    assert explained("${apply}fn main() { fn(x) { x + 1 } -> apply }\n").contains("help: `->` makes a closure itself: `|>` passes the function as it is")
+    // A closure that isn't written there needs no such advice.
+    assert !explained("${apply}fn main() { apply <- 1 }\n").contains("help")
+}

@@ -38,6 +38,12 @@ Blood 0.0.19 on Linux x86-64, clang-20.
 10. A module is parsed for its imports and for the program at once, at the place it will most likely
     get in the linked text. Only a module that ends up elsewhere is parsed a second time.
 
+11. A program that needs copies of functions over members, or derived implementations for a `Result`, is checked until it has
+    them all. Only the last run is a whole one: the others end once they know what to add, without the ownership pass.
+12. A structural implementation makes one for each constructor and operation of the program. A run collects and checks those
+    that something asks for, and the last run the rest too (`Checker.wake`). What it reports can depend on the order, so a
+    program with findings gets one more run in the order of the program.
+
 ## Blood limits met, each with a repro that was run
 
 **A struct holding a view of a tree cannot be passed `mut` beside a node of a tree.**

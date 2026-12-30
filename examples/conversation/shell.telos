@@ -12,7 +12,7 @@ pub effect Shell =
     | Deploy(version: String) -> Result<String, Interrupted>
 
 pub fn shell<A, R>(body: fn() -> A requires { Agent, R }) {
-    body()
+    tools(Protocol<Shell>.request)
         <- tools(Protocol<Files>.request)
-        <- tools(Protocol<Shell>.request)
+        <- body()
 }

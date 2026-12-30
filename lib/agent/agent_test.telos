@@ -168,8 +168,9 @@ fn never() {
 }
 
 fn turn(log: List<Json>, heard: List<{ id: String, text: String }>) -> Added {
-    agent.step({ instructions: "You chat.", turns: 5, at_once: 2 })
-        <- agent.open({ log, heard, lost: false }) given Undisturbed
+    agent.open({ log, heard, lost: false })
+        <- agent.step({ instructions: "You chat.", turns: 5, at_once: 2 })
+        given Undisturbed
 }
 
 // Answers with how many entries its log has.
@@ -216,9 +217,10 @@ fn forgetful<A, R>(name: String, body: fn() -> A requires { Agent, R }) {
 }
 
 fn forgets(name: String, log: List<Json>, heard: List<{ id: String, text: String }>) -> Added requires Model {
-    agent.step({ instructions: "You chat.", turns: 5, at_once: 2 })
+    agent.open({ log, heard, lost: false })
         <- forgetful(name)
-        <- agent.open({ log, heard, lost: false }) given Undisturbed
+        <- agent.step({ instructions: "You chat.", turns: 5, at_once: 2 })
+        given Undisturbed
 }
 
 // Reads twice, whatever it's asked.

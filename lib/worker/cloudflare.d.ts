@@ -14,6 +14,11 @@ interface ObjectStorage {
   deleteAlarm(): Promise<void>;
 }
 
+/** How often this alarm was tried again. */
+interface AlarmInfo {
+  readonly retryCount: number;
+}
+
 interface ObjectState {
   readonly storage: ObjectStorage;
   waitUntil(promise: Promise<unknown>): void;

@@ -104,36 +104,36 @@ pair(‹$price›)`,
   {
     form: "value |> f(a)",
     title: "Pipe a value into a call",
-    text: "A pipe evaluates the value on its left, then passes it to the call on its right. `|>` makes it the first argument and `<|` makes it the last. So `x |> f(a)` is `f(x, a)`, and `x <| f(a)` is `f(a, x)`.",
+    text: "The arrow points at the call it feeds. The value is evaluated first and becomes the first argument, so `x |> f(a)` is `f(x, a)`, and so is `f(a) <| x`. A `_` puts it somewhere else: `x |> f(a, _)` is `f(a, x)`.",
     example: {
-      inputs: [{ name: "pipe", values: ["|>", "<|"] }],
+      inputs: [{ name: "call", values: ["minus(3)", "minus(3, _)"] }],
       code: `fn minus(a: Int, b: Int) -> Int {
     ‹a - b›
 }
 
-‹5 * 2› $pipe minus(‹3›)`,
+‹5 * 2› |> $call`,
     },
   },
   {
-    form: "body <- f(a)",
-    title: "Pipe in work to do later, as the last argument",
-    text: "A pipe drawn with a dash wraps its left side in a function instead of evaluating it. `body <- f(a)` means `f(a, fn { body })`, the same call as `f(a) { body }`. It reads well when the work matters more than what surrounds it. The body runs only if `f` calls it.",
+    form: "f(a) <- body",
+    title: "Pass in work to do later",
+    text: "A pipe drawn with a dash wraps what it passes in a function instead of evaluating it, and makes it the last argument. `f(a) <- body` means `f(a, fn { body })`, the same call as `f(a) { body }`. The body runs only if `f` calls it.",
     example: {
       inputs: [{ name: "ready", values: ["true", "false"] }],
       code: `fn attempt(ready: Bool, body: fn() -> String) -> String {
     ready ? body() ?? ‹"skipped"›
 }
 
-‹"sent"› <- attempt(‹$ready›)`,
+attempt(‹$ready›) <- ‹"sent"›`,
     },
   },
   {
     form: "body -> f(a)",
-    title: "Pipe in work to do later, as the first argument",
-    text: "`->` also wraps its left side, but passes it first: `body -> f(a)` means `f(fn { body }, a)`. If `f` calls the body twice, the work happens twice. The generated function never takes arguments. In a signature, `->` still introduces the return type.",
+    title: "Write the work first",
+    text: "`body -> f(a)` is the same call from the other side, for when the work matters more than what surrounds it. If `f` calls the body twice, the work happens twice. The generated function never takes arguments. In a signature, `->` still introduces the return type.",
     example: {
       inputs: [{ name: "extra", values: ["1", "10"] }],
-      code: `fn both(body: fn() -> Int, extra: Int) -> Int {
+      code: `fn both(extra: Int, body: fn() -> Int) -> Int {
     body() + body() + extra
 }
 
@@ -141,9 +141,9 @@ pair(‹$price›)`,
     },
   },
   {
-    form: "value |> f <- g",
+    form: "f <- (value |> g)",
     title: "Chain pipes",
-    text: "Chains group from the left, and `<-` or `->` wraps everything before it. Here that is `twice(fn { double(n + 1) })`, so both steps on the left run again on each call. With only an input to pass, you can leave the parentheses off a stage.",
+    text: "A chain of `<-` reads from the outside in: `a <- b <- c` is `a(fn { b(fn { c }) })`. `|>` and `->` read from the left and bind tighter, so here `twice` gets `fn { double(n + 1) }`, and both steps run again on each call. You can leave the parentheses out, and `telos fmt` adds them. With only an input to pass, a call needs none of its own.",
     example: {
       inputs: [{ name: "n", values: ["3", "8"] }],
       code: `fn double(n: Int) -> Int {
@@ -154,7 +154,7 @@ fn twice(body: fn() -> Int) -> Int {
     body() + body()
 }
 
-‹$n + 1› |> double <- twice`,
+twice <- (‹$n + 1› |> double)`,
     },
   },
 ];

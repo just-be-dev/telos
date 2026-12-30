@@ -11,24 +11,31 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
-// `given` binds below the four pipes, which bind below every binary operator
-// (spec 3.2.2, 3.4.1).
+// `given` binds below the four pipes, which bind below every binary operator. A pipe
+// or conditional that points right binds tighter than its mirror image
+// (spec 2.2, 3.2.2, 3.4.1).
 const PREC = {
   given: 1,
-  pipe: 2,
-  coalesce: 3,
-  or: 4,
-  and: 5,
-  equality: 6,
-  comparison: 7,
-  range: 8,
-  additive: 9,
-  multiplicative: 10,
-  unary: 11,
-  postfix: 12,
-  call: 13,
-  member: 14,
+  pipe_left: 2,
+  pipe_right: 3,
+  coalesce: 4,
+  conditional: 5,
+  reverse_conditional: 6,
+  or: 7,
+  and: 8,
+  equality: 9,
+  comparison: 10,
+  range: 11,
+  additive: 12,
+  multiplicative: 13,
+  unary: 14,
+  postfix: 15,
+  call: 16,
+  member: 17,
 };
+
+/** What a conditional constructs: a transfer is an operand too, as in `done ? return x` and `skip ? continue`. */
+const constructed = ($) => choice($._construction, $.return_expression, $.break_expression, $.continue_expression);
 
 const commaSep1 = (rule) => seq(rule, repeat(seq(',', rule)));
 const commaSep = (rule) => optional(commaSep1(rule));
@@ -650,11 +657,18 @@ module.exports = grammar({
     _selection: ($) => choice($._construction, $.fallback_expression),
     _construction: ($) => choice($._predicate, $.conditional_expression),
 
-    conditional_expression: ($) => seq(
-      field('left', $._predicate),
-      field('operator', choice(alias($._conditional, '?'), alias($._reverse_conditional, '?>'))),
-      // `done ? return x` and `skip ? continue`: a transfer is an operand too.
-      field('right', choice($._predicate, $.return_expression, $.break_expression, $.continue_expression)),
+    // a ? b ? c   a ? (b ? c)      a ?> b ?> c   (a ?> b) ?> c
+    conditional_expression: ($) => choice(
+      prec.right(PREC.conditional, seq(
+        field('left', $._construction),
+        field('operator', alias($._conditional, '?')),
+        field('right', constructed($)),
+      )),
+      prec.left(PREC.reverse_conditional, seq(
+        field('left', $._construction),
+        field('operator', alias($._reverse_conditional, '?>')),
+        field('right', constructed($)),
+      )),
     ),
 
     fallback_expression: ($) => prec.right(PREC.coalesce, seq(
@@ -936,13 +950,20 @@ module.exports = grammar({
       field('end', $._tight_expression),
     )),
 
-    // x |> f(a)   f(x, a)         x <| f(a)   f(a, x)
-    // x -> f(a)   f(fn { x }, a)   x <- f(a)   f(a, fn { x })
-    pipe_expression: ($) => prec.left(PREC.pipe, seq(
-      field('left', $._unhandled_expression),
-      field('operator', choice('|>', '<|', '->', '<-')),
-      field('right', $._unhandled_expression),
-    )),
+    // x |> f(a)   f(a) <| x   f(x, a)      x |> f |> g   (x |> f) |> g
+    // x -> f(a)   f(a) <- x   f(a, fn { x })      f <- g <- x   f <- (g <- x)
+    pipe_expression: ($) => choice(
+      prec.left(PREC.pipe_right, seq(
+        field('left', $._unhandled_expression),
+        field('operator', choice('|>', '->')),
+        field('right', $._unhandled_expression),
+      )),
+      prec.right(PREC.pipe_left, seq(
+        field('left', $._unhandled_expression),
+        field('operator', choice('<|', '<-')),
+        field('right', $._unhandled_expression),
+      )),
+    ),
 
     // e given impl      e given impl(config) as name      e given { i, j }
     // No unparenthesized chain: use a list or explicitly nested expressions.

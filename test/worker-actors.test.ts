@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildWorker } from "telos-js/worker/build";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, Answering, At, Desk, Letter, Reaching, Reply, after, answer, receive, stop}
+const SOURCE = `import actor {Actor, ActorContext, Answering, At, Letter, Reaching, Reply, after, answer, receive, stop}
 import http
 import http {Request, Response}
 import std/machine {or_stay}
@@ -29,7 +29,7 @@ let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, re
     }
 }
 
-fn hand_out(queue: Queue) -> Queue requires Desk {
+fn hand_out(queue: Queue) -> Queue requires ActorContext {
     match (queue.jobs, queue.waiting) {
         ([job, ..left], [reply, ..rest]) => match answer(reply, job) {
             Delivered => hand_out({ jobs: left, waiting: rest })
@@ -39,7 +39,7 @@ fn hand_out(queue: Queue) -> Queue requires Desk {
     }
 }
 
-pub fn jobs_object(letter: Letter) requires Desk {
+pub fn jobs_object(letter: Letter) requires ActorContext {
     receive(Protocol<Jobs>.request, letter) given job_queue
 }
 
@@ -70,6 +70,7 @@ effect Seat =
     | Lapse
     | Forget
     | Break -> Int
+    | Trip
 
 let seats = Actor<Seat>({ place: Open, times: 0 }) fn(seat, message) {
     match message {
@@ -90,10 +91,15 @@ let seats = Actor<Seat>({ place: Open, times: 0 }) fn(seat, message) {
         }
         Seat.Forget => (seat, stop())
         Seat.Break => ({ place: Open, times: 0 }, 1 / 0)
+        Seat.Trip => {
+            after(1, Effect<Seat>.Break)
+            after(3, Effect<Seat>.Lapse)
+            (seat, ())
+        }
     }
 }
 
-pub fn seat_object(letter: Letter) requires Desk {
+pub fn seat_object(letter: Letter) requires ActorContext {
     receive(Protocol<Seat>.request, letter) given seats
 }
 
@@ -140,6 +146,12 @@ fn respond(request: Request) -> Response {
             let who = Seat.Holder
             http.text("{who} {times}")
         } given At<Seat>("Old", "")
+        "/trip" => {
+            let _ = Seat.Hold("ada")
+            Seat.Trip
+            http.text("sent")
+        } given At<Seat>("Tired", "")
+        "/tired" => http.text(Seat.Holder) given At<Seat>("Tired", "")
         "/break" => {
             let half = Seat.Break
             http.text("{half}")
@@ -176,8 +188,14 @@ export class Old extends actor(app, "seat_object") {
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '{"place":{"Held":"ada"}}');
   }
 }
+// Cloudflare gives up on an alarm after a few minutes. Here it does so at once.
+export class Tired extends actor(app, "seat_object") {
+  async alarm() {
+    await super.alarm({ retryCount: 6 }).catch(() => undefined);
+  }
+}
 export default worker(app, places);`,
-      ["Jobs", "Seat", "Old"],
+      ["Jobs", "Seat", "Old", "Tired"],
     );
   }, 30_000);
   afterAll(async () => {
@@ -203,7 +221,8 @@ export default worker(app, places);`,
     await ask("/drop");
     expect(await waits).toBe("abandoned");
     expect(await ask("/lost")).toBe("abandoned");
-    expect(served.log()).toMatch(/nothing is bound as Job\n/);
+    // The log comes by another way than the answer, so it may be later.
+    await expect.poll(served.log).toMatch(/nothing is bound as Job\n/);
   });
 
   it("don't give a job to someone who waited before a crash", async () => {
@@ -229,11 +248,18 @@ export default worker(app, places);`,
     expect(await ask("/held?id=D")).toBe("1");
   }, 20_000);
 
+  it("go on with their other timers after one that always crashes", async () => {
+    await ask("/trip");
+    expect(await ask("/tired")).toBe("ada");
+    await expect.poll(() => ask("/tired"), { timeout: 10_000 }).toBe("nobody");
+    expect(served.log()).toMatch(/seat_object gave up on a timer/);
+  }, 20_000);
+
   it("lose what a message did when it crashes, and nothing that was saved", async () => {
     expect(await ask("/hold?id=E", "ada")).toBe("held");
     expect(await ask("/break?id=E")).toBe("Internal error");
     expect(await ask("/held?id=E")).toBe("1");
-    expect(served.log()).toMatch(/zero/);
+    await expect.poll(served.log).toMatch(/zero/);
   });
 
   it("get the fields that their state didn't have when it was stored", async () => {

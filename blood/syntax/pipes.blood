@@ -1,0 +1,299 @@
+/// Pipes: how a chain groups into calls (spec §3.2), and the parentheses and calls that `telos fmt` writes where
+/// a chain is easy to misread.
+namespace syntax
+
+@derive(Copy)
+struct PipeOp {
+    op: Symbol
+    at: core.Span
+}
+
+/// What a pipe passes to a stage.
+struct PipeInput {
+    delayed: bool
+    at: core.Span
+    value: ast.Expr
+}
+
+fn points_left(op: Symbol) -> bool { op == Symbol.PipeLeft || op == Symbol.ArrowLeft }
+
+/// Right-pointing pipes bind tighter and group from the left. Left-pointing ones are loosest and group from the right.
+fn Parser.group_pipes(p: Parser, move operands: Vec<ast.Expr>, ops: Vec<PipeOp>) -> ast.Expr fails { core.Diagnostic } {
+    // What the last left-pointing pipe passes to the stage before it.
+    let from_right: Option<PipeInput> = .None
+    let end = ops.len()
+    loop {
+        let start = end
+        while start > 0 && !points_left(ops[start - 1].op) { start -= 1 }
+        // operands[start..=end] is one run of right-pointing pipes.
+        let run: Vec<ast.Expr> = []
+        for _ in start..end + 1 { if (try operands.pop()).ok() is .Some(e) { run.push(e) } }
+        let .Some(acc) = (try run.pop()).ok() else { fail syntax_error("unreachable: an empty chain", ops[0].at) }
+        for i in start..end {
+            let .Some(stage) = (try run.pop()).ok() else { fail syntax_error("unreachable: a pipe without a stage", ops[i].at) }
+            let inputs: Vec<PipeInput> = []
+            inputs.push(PipeInput { delayed: ops[i].op == Symbol.Arrow, at: ops[i].at, value: move acc })
+            if i + 1 == end { if from_right.take() is .Some(input) { inputs.push(input) } }
+            acc = p.fill_stage(move stage, move inputs)?
+        }
+        if from_right.take() is .Some(input) {
+            let inputs: Vec<PipeInput> = []
+            inputs.push(input)
+            acc = p.fill_stage(move acc, move inputs)?
+        }
+        if start == 0 { return acc }
+        from_right = .Some(PipeInput { delayed: ops[start - 1].op == Symbol.ArrowLeft, at: ops[start - 1].at, value: move acc })
+        end = start - 1
+    }
+}
+
+/// The call of `stage` with its inputs, in the order they are read. They fill its holes, and those that find none go
+/// first (values) or last (closures).
+fn Parser.fill_stage(p: Parser, move stage: ast.Expr, move inputs: Vec<PipeInput>) -> ast.Expr fails { core.Diagnostic } {
+    let grouped = p.grouped.contains(stage.span)
+    let trailing = p.trailing.contains(stage.span) && !grouped
+    let at = inputs[0].at
+    let ast.Expr { kind: stage_kind, span: stage_span } = move stage
+    let args: Vec<ast.Arg> = []
+    let callee: Option<Box<ast.Expr>> = .None
+    if stage_kind is .Call { .. } && !grouped {
+        if move stage_kind is .Call { callee: inner, args: given_args, .. } {
+            callee = .Some(move inner)
+            args = move given_args
+        }
+    } else { callee = .Some(Box.new(ast.Expr { kind: move stage_kind, span: stage_span })) }
+    let holes: Vec<u64> = []
+    for i in 0..args.len() { if args[i] is .Hole(_) { holes.push(i) } }
+    if holes.len() > inputs.len() { fail syntax_error("This call has more holes than its pipes have inputs", at) }
+    let front: Vec<ast.Arg> = []
+    let back: Vec<ast.Arg> = []
+    let bindings: Vec<ast.Stmt> = []
+    let i: u64 = 0
+    for input in move inputs {
+        let PipeInput { delayed, at: op_at, value } = move input
+        let input_at = core.Span.new(op_at.start, op_at.start + 1)
+        let name: str = if i == 0 { ast.PIPE_INPUT.clone() } else { ast.SECOND_INPUT.clone() }
+        let filled: ast.Expr = ast.Expr { kind: .Var(name.clone()), span: input_at }
+        if delayed {
+            let stmts: Vec<ast.Stmt> = []
+            stmts.push(ast.Stmt { kind: .Expr(move value), span: op_at })
+            let body = ast.Block { stmts: move stmts, span: op_at }
+            filled = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: input_at }
+        } else if p.direct.contains(op_at.start) { filled = move value } else { bindings.push(let_stmt(ident(name, op_at), false, move value, op_at)) }
+        if i < holes.len() { args[holes[i]] = .Expr(move filled) } else if delayed {
+            if trailing { fail syntax_error("This call already has a trailing closure as its last argument: put a `_` where this one goes", op_at) }
+            back.push(.Expr(move filled))
+        } else { front.push(.Expr(move filled)) }
+        i += 1
+    }
+    front.append_move(move args)
+    front.append_move(move back)
+    let .Some(target) = callee else { fail syntax_error("unreachable: a pipe stage without a callee", at) }
+    let invoke = ast.Expr { kind: .Call { callee: move target, args: move front, open: at }, span: at }
+    if bindings.is_empty() { return invoke }
+    bindings.push(ast.Stmt { kind: .Expr(move invoke), span: at })
+    ast.Expr { kind: .Block(ast.Block { stmts: move bindings, span: at }), span: at }
+}
+
+
+// --- what the formatter writes -----------------------------------------------------------
+
+/// The tokens of one operand of a chain, `from..to`. `selected` when `?`, `?>` or `??` stands in it outside any bracket.
+@derive(Copy)
+struct Operand {
+    from: u64
+    to: u64
+    selected: bool
+}
+
+/// One change to a chain that keeps what it does, whose edits belong together.
+pub struct Regrouping {
+    pub edits: Vec<core.Edit>
+    /// The pipe whose value the edits write in its call: `parse_direct` reads the original the same way.
+    pub direct: Option<u32>
+}
+
+fn empty_at(at: u32) -> core.Span { core.Span { start: at, end: at } }
+
+fn parenthesized(start: u32, end: u32) -> Regrouping {
+    Regrouping { edits: [core.Edit { span: empty_at(start), text: "(" }, core.Edit { span: empty_at(end), text: ")" }], direct: .None }
+}
+
+/// Whether the parser notes what the formatter needs.
+fn Parser.lays_out(p: Parser) -> bool { !p.roles.is_empty() }
+
+fn Parser.starts_at(p: Parser, token: u64) -> u32 { p.tokens.list[token].span.start }
+
+/// Where the token before `token` ends.
+fn Parser.ends_before(p: Parser, token: u64) -> u32 { p.tokens.list[token - 1].span.end }
+
+fn Parser.is_on_one_line(p: Parser, from: u64, to: u64) -> bool {
+    for i in from + 1..to { if p.tokens.list[i].newline_before { return false } }
+    true
+}
+
+/// Note the parentheses of a chain of `?` and `?>`: `a ? (b ? c)`, `(a ?> b) ?> c`, `(a ?> b) ? (c ?> d)`.
+fn Parser.note_conditionals(mut p: Parser, operands: Vec<Operand>, reversed: Vec<bool>) {
+    if reversed.len() < 2 { return }
+    let first: Option<u64> = .None
+    for i in 0..reversed.len() { if !reversed[i] && first.is_none() { first = .Some(i) } }
+    if first is .Some(i) {
+        if i > 0 { p.regroupings.push(parenthesized(p.starts_at(operands[0].from), p.ends_before(operands[i].to))) }
+        if i + 1 < reversed.len() { p.regroupings.push(parenthesized(p.starts_at(operands[i + 1].from), p.ends_before(operands[reversed.len()].to))) }
+    } else { p.regroupings.push(parenthesized(p.starts_at(operands[0].from), p.ends_before(operands[reversed.len() - 1].to))) }
+}
+
+/// Note what to write in a chain that is easy to misread.
+fn Parser.note_chain(mut p: Parser, operands: Vec<ast.Expr>, extents: Vec<Operand>, ops: Vec<PipeOp>) {
+    let last = ops.len()
+    let left = false
+    for op in ops { if points_left(op.op) { left = true } }
+    if !left { return }
+    for i in 0..last + 1 {
+        let before = i > 0 && points_left(ops[i - 1].op)
+        let after = i < last && points_left(ops[i].op)
+        // `(a ? f ?? g) <- x`, `f <- (a ? x ?? y)`.
+        if extents[i].selected && (after && (i == 0 || before) || before && i == last) {
+            p.regroupings.push(parenthesized(p.starts_at(extents[i].from), p.ends_before(extents[i].to)))
+        }
+        // `f <- (x |> g)`.
+        if before && i < last {
+            let to_right = true
+            for j in i..last { if points_left(ops[j].op) { to_right = false } }
+            if to_right { p.regroupings.push(parenthesized(p.starts_at(extents[i].from), p.ends_before(extents[last].to))) }
+        }
+        if i > 0 && !before && after { p.note_two_sided(operands, extents, ops, i) }
+    }
+    // `(f <- x) given Handler`.
+    if p.is_kw(.Given) && !p.peek().newline_before { p.regroupings.push(parenthesized(p.starts_at(extents[0].from), p.prev_end)) }
+}
+
+/// How much evaluating an expression can do.
+@derive(Copy, Eq)
+enum Effort {
+    /// It is the same whenever it is evaluated.
+    Constant
+    /// It reads names.
+    Reads
+    Runs
+}
+
+fn effort(e: ast.Expr) -> Effort {
+    match e.kind {
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) => .Constant
+        .Var(_) | .TypePath(_, _) | .Interp(_) => .Reads
+        .Member { object, .. } => effort(object.view())
+        _ => .Runs
+    }
+}
+
+fn most(a: Effort, b: Effort) -> Effort { if a == .Runs || b == .Constant { a } else { b } }
+
+/// Whether two expressions may be evaluated in either order.
+fn swaps(a: Effort, b: Effort) -> bool { a == .Constant || b == .Constant || a == .Reads && b == .Reads }
+
+/// The source of a stage, and where its inputs go in it.
+struct Stage {
+    text: str
+    callee: Effort
+    /// Where the arguments start, after the `(`. Without parentheses, where the callee ends.
+    open: u64
+    parentheses: bool
+    empty: bool
+    /// Where the arguments end, for a stage without a trailing closure.
+    close: u64
+    /// Where each `_` is, and the effort of the arguments before it.
+    holes: Vec<(u64, Effort)>
+}
+
+/// The stage's source before and after an input: at hole `k`, or before (`first`) or after the arguments.
+fn Stage.around(s: Stage, k: u64, first: bool) -> (str, str) {
+    if k < s.holes.len() { return (s.text[..s.holes[k].0].clone(), s.text[s.holes[k].0 + 1..].clone()) }
+    if !s.parentheses { return ("${s.text[..s.open]}(", ")${s.text[s.open..]}") }
+    let at = if first { s.open } else { s.close }
+    let before: str = s.text[..at].clone()
+    let after: str = s.text[at..].clone()
+    if !s.empty { if first { after = ", $after" } else { before = if before.ends_with(",") { "$before " } else { "$before, " } } }
+    (move before, move after)
+}
+
+fn Parser.stage(p: Parser, e: ast.Expr, at: Operand) -> Stage {
+    let start = p.starts_at(at.from)
+    let end = p.ends_before(at.to)
+    let text: str = p.source.text[start.to_u64()..end.to_u64()].clone()
+    let whole = text.len()
+    let s = Stage { text: move text, callee: .Runs, open: whole, parentheses: false, empty: true, close: whole, holes: [] }
+    if p.grouped.contains(e.span) { return s }
+    if e.kind is .Call { callee, args, open } {
+        s.callee = effort(callee.view())
+        s.empty = args.is_empty()
+        s.parentheses = p.source.text.byte(open.start.to_u64()) == '('
+        s.open = if s.parentheses { (open.end - start).to_u64() } else { p.source.text[start.to_u64()..open.start.to_u64()].trim_end().len() }
+        if s.parentheses { s.close = (p.ends_before(at.to - 1) - start).to_u64() }
+        let so_far: Effort = .Constant
+        for a in args {
+            match a {
+                .Hole(span) => s.holes.push(((span.start - start).to_u64(), so_far))
+                .Expr(value) => { so_far = most(so_far, effort(value)) }
+            }
+        }
+    } else { s.callee = effort(e) }
+    s
+}
+
+/// `x |> f(a) <- y`, whose stage takes from both sides, as a call with one of the two in it: `f(x, a) <- y`.
+fn Parser.note_two_sided(mut p: Parser, operands: Vec<ast.Expr>, extents: Vec<Operand>, ops: Vec<PipeOp>, at: u64) {
+    let (to_right, to_left) = (ops[at - 1], ops[at])
+    let run = at - 1
+    while run > 0 && !points_left(ops[run - 1].op) { run -= 1 }
+    let left = core.Span { start: p.starts_at(extents[run].from), end: p.ends_before(extents[at - 1].to) }
+    let stage = core.Span { start: p.starts_at(extents[at].from), end: p.ends_before(extents[at].to) }
+    let right = core.Span { start: p.starts_at(extents[at + 1].from), end: p.ends_before(extents[ops.len()].to) }
+    // Only the operators stand between them: a comment keeps the chain as it is.
+    let bare = p.blank_between(left.end, to_right.at.start) && p.blank_between(to_right.at.end, stage.start)
+    if !bare || !p.blank_between(stage.end, to_left.at.start) || !p.blank_between(to_left.at.end, right.start) { return }
+    let s = p.stage(operands[at], extents[at])
+    let plain = s.callee != .Runs
+    if to_left.op == Symbol.PipeLeft {
+        // `x |> f(y, a)`.
+        let own: Effort = if at + 1 == ops.len() && !extents[at + 1].selected { effort(operands[at + 1]) } else { .Runs }
+        if !plain || s.holes.len() > 1 && !swaps(own, s.holes[1].1) { return }
+        let (before, after) = s.around(1, true)
+        p.regroupings.push(Regrouping {
+            edits: [core.Edit { span: core.Span { start: stage.start, end: right.start }, text: move before }, core.Edit { span: empty_at(right.end), text: move after }]
+            direct: .Some(to_left.at.start)
+        })
+        return
+    }
+    let delayed = to_right.op == Symbol.Arrow
+    let own: Effort = if at - 1 == run && !extents[run].selected { effort(operands[run]) } else { .Runs }
+    // Nothing to put it after, or what comes before it can as well come after it.
+    let moves = plain && (s.holes.is_empty() || swaps(own, s.holes[0].1)) && p.is_on_one_line(extents[run].from, extents[at].from + 1)
+    if delayed || moves {
+        // `f(x, a) <- y`, or `f(a, fn { x }) <- y`.
+        let (before, after) = s.around(0, !delayed)
+        if delayed {
+            before.push("fn { ")
+            after = " }$after"
+        }
+        p.regroupings.push(Regrouping {
+            edits: [core.Edit { span: empty_at(left.start), text: move before }, core.Edit { span: core.Span { start: left.end, end: stage.end }, text: move after }]
+            direct: if delayed { .None } else { .Some(to_right.at.start) }
+        })
+    } else if p.header == .Open && s.holes.len() < 2 {
+        // `x |> f(a) { y }`, where `x` has to stay in front.
+        p.regroupings.push(Regrouping {
+            edits: [core.Edit { span: core.Span { start: stage.end, end: right.start }, text: " { " }, core.Edit { span: empty_at(right.end), text: " }" }]
+            direct: .None
+        })
+    }
+}
+
+/// What to change so that no chain of a source is easy to misread.
+pub fn regroupings(source: core.Source) -> Vec<Regrouping> fails { core.Diagnostic } { parse_layout(source)?.regroupings }
+
+/// The tree of `source` without its positions. The pipes at `direct` put their value in the call itself.
+pub fn shape(source: core.Source, direct: Vec<u32>) -> str fails { core.Diagnostic } {
+    let laid = parse_tokens(source, ParseOptions {}, tokenize(source)?, false, direct.clone())?
+    printed(laid.tree.program, source, false)
+}

@@ -97,10 +97,10 @@ fn apply(f, n) {
 
 fn value_pipes() {
     mut n = 0
-    n = 1 + 2
-        |> sub(1)
-        <| sub(10)
-    (n, 3 |> sub(10, _), 2 <| sub(_, 3), 2 |> (sub(10, _)), 2 <| apply(sub(10, _)))
+    n = sub(10, _)
+        <| sub(_, 1)
+        <| 1 + 2
+    (n, 3 |> sub(10, _), sub(_, 3) <| 2, 2 |> (sub(10, _)), apply(sub(10, _), _) <| 2)
 }
 
 fn twice(body) {
@@ -120,15 +120,50 @@ fn wrap(n, body) {
 }
 
 fn piped_flow() {
-    next() |> double <- twice()
+    twice() <- (next() |> double)
 }
 
 fn ignored() requires {} {
-    next() -> skip(5)
+    skip(_, 5) <- next()
 }
 
 fn closure_pipes() {
-    (piped_flow() given Count(2), (next() given Count(2)) -> twice, next() <- wrap(next()) given Count(1))
+    (piped_flow() given Count(2), (next() given Count(2)) -> twice, (wrap(next()) <- next()) given Count(1))
+}
+
+/// Notes when it runs.
+fn noted(name: String) -> String requires Log {
+    Log.Add(name)
+    name
+}
+
+effect Log =
+    | Add(name: String) -> ()
+    | All -> List<String>
+
+impl Noting for Log {
+    mut names: List<String> = []
+    Add(name) => {
+        names = [..names, name]
+    }
+    All => names
+}
+
+fn three(a: String, b: String, c: fn() -> String) {
+    let last = c()
+    "{a}{b}{last}"
+}
+
+fn both_sides() {
+    let mixed = noted("x")
+        |> three(noted("a"), _) { "y" }
+    let bars = 10 |> sub(4)
+    let from_right = three(noted("b"), _) { "z" } <| noted("w")
+    (mixed, bars, from_right, Log.All)
+}
+
+fn choices(a: Bool, b: Bool) {
+    (a ? (b ? 1), (1 ?> b) ?> a)
 }
 
 // --- generic requirements --------------------------------------------------------------
@@ -202,12 +237,12 @@ fn generic_pipes() {
     } -> keep()
     let left = {
         put(0)
-        let inner = {
+        let inner = keep() <- {
             put(1)
             put(2)
-        } <- keep()
+        }
         put(List.length(inner))
-    } <- keep()
+    } -> keep()
     let body = fn {
         put(3)
         put(4)
@@ -269,11 +304,18 @@ pub fn tests() -> List<Suite> {
                 expect_equal((a, b), (7, -1))
                 expect_equal((c, d), (8, 8))
             },
-            test("closure pipes wrap the accumulated input only, given inside or outside the call") {
+            test("closure pipes wrap their input only, given inside or outside the call") {
                 expect_equal(closure_pipes(), ((4, 6), (2, 2), (1, 2)))
             },
             test("a closure pipe into a function that ignores the body does not run it") {
                 expect_equal(ignored(), 5)
+            },
+            test("`?` groups from the right and `?>` from the left") {
+                expect_equal(choices(true, false), (Some(None), Some(None)))
+                expect_equal(choices(false, true), (None, None))
+            },
+            test("a call between two pipes takes from both, and a piped value runs before the arguments") {
+                expect_equal(both_sides() given Noting, ("axy", 6, "bwz", ["x", "a", "w", "b"]))
             },
         ]),
         suite("generic requirements", [
@@ -290,7 +332,7 @@ pub fn tests() -> List<Suite> {
     ]
 }
 
-// expect: Ok("11 passed, 0 failed, 0 skipped, 11 total")
+// expect: Ok("13 passed, 0 failed, 0 skipped, 13 total")
 fn main() -> Result<String, TestsFailed> {
     run(tests())
 }

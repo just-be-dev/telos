@@ -166,7 +166,7 @@ fn Store.apart(s: Store, a: Ty, b: Ty) -> bool {
     if b is .Var(v) { return s.vars.at(v).bound is .Some(x) && s.apart(a, x) }
     match (a, b) {
         (.Option(x), .Option(y)) | (.List(x), .List(y)) => s.apart(x.view(), y.view())
-        (.Union(x, _), .Union(y, _)) => x != y
+        (.Union(x, _), .Union(y, _)) | (.Interface(x, _), .Interface(y, _)) => x != y
         (.Fixed(x), .Fixed(y)) => x != y
         (.Tuple(xs), .Tuple(ys)) => xs.len() != ys.len()
         _ => {
@@ -182,6 +182,7 @@ fn shape_of(t: Ty) -> u64 {
     match t {
         .Int => 1, .Fixed(_) => 2, .Float => 3, .Str => 4, .Bool => 5, .Unit => 6, .Tuple(_) => 7, .Result(_, _) => 8
         .Option(_) => 9, .List(_) => 10, .Range => 11, .View(_) => 12, .Fn(_, _, _) => 13, .Record(_, _) => 14, .Union(_, _) => 15, .Generic(_, _) => 16
+        .Interface(_, _) => 17
         _ => 0
     }
 }

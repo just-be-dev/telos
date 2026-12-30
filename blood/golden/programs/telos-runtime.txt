@@ -1118,7 +1118,7 @@ fn main() { (f(), g()) }
 
 === corpus-73088dbf
 fn sub(a, b) { a - b }
-fn main() { (10 |> sub(3), 3 |> sub(10, _), 10 <| sub(3), 3 <| sub(_, 10)) }
+fn main() { (10 |> sub(3), 3 |> sub(10, _), sub(3) <| 10, sub(_, 10) <| 3) }
 
 === corpus-74d9273d
 effect Counter =
@@ -1335,7 +1335,7 @@ fn main() {
 
 === corpus-a23ffd89
 fn pair(f, a) { (f(), a) }
-fn main() { 5 -> pair(1) }
+fn main() { 5 -> pair(_, 1) }
 
 === corpus-a2510104
 fn boom() { 1 + true }
@@ -1478,8 +1478,8 @@ fn f(a, b) { (a, b) }
 fn main() {
   mut trace = 0
   let r = { trace = trace * 10 + 1
- 1 } <| f({ trace = trace * 10 + 2
- 2 })
+ 1 } |> f({ trace = trace * 10 + 2
+ 2 }, _)
   (r, trace)
 }
 
@@ -1671,7 +1671,7 @@ fn main() { outer() }
 
 === corpus-dbe25786
 fn pair(a, f) { (a, f()) }
-fn main() { 5 <- pair(1) }
+fn main() { pair(1) <- 5 }
 
 === corpus-dc19f275
 

@@ -11,27 +11,27 @@ pub type Reply<A> = Reply(Int)
 pub type Letter = { operation: String, arguments: Json, id: Int }
 
 // What an actor asks of whoever runs it, during one message.
-pub effect Desk =
+pub effect ActorContext =
     // The message's id, which a `Reply` to it holds.
-    | Id -> Int
+    | MessageId -> Int
     | Load -> Json?
     | Save(state: Json) -> ()
-    // The state that is kept no longer fits its type.
-    | Unreadable(reason: String) -> Never
-    | Answer(id: Int, answer: Json) -> Resolution
+    // The state that is kept, or the message, doesn't fit its type.
+    | RejectState(reason: String) -> Never
+    | Reply(id: Int, answer: Json) -> Resolution
     // Who the actor still means to answer. Nobody else that waits for it will hear anything.
-    | Waiting(ids: List<Int>) -> ()
-    | After(seconds: Int, operation: String, arguments: Json) -> ()
+    | PendingReplies(ids: List<Int>) -> ()
+    | Schedule(seconds: Int, operation: String, arguments: Json) -> ()
     | Stop -> ()
 
 // Has a message done by the actor `name`, and gives its answer. `Abandoned`: there won't be one.
-pub effect Places =
+pub effect Actors =
     | Call(actor: String, name: String, operation: String, arguments: Json) -> Result<Json, Abandoned>
 
 // --- for whoever sends messages
 
 // `Room.History given At<Room>("Room", "lobby")`. A caller that can't get an answer any more stops too.
-pub impl At<F>(actor: String, name: String) for F requires Places {
+pub impl At<F>(actor: String, name: String) for F requires Actors {
     [k](args) => {
         let (operation, arguments) = described(Effect<F>.[k](args))
         match asked(actor, name, operation, arguments) {
@@ -48,7 +48,7 @@ fn ended<A>() -> A {
 }
 
 // `At` for a caller that wants to know: the handled code gives `Err(Abandoned)` then.
-pub impl Reaching<F>(actor: String, name: String) for F requires Places {
+pub impl Reaching<F>(actor: String, name: String) for F requires Actors {
     [k](args), resume => {
         let (operation, arguments) = described(Effect<F>.[k](args))
         match asked(actor, name, operation, arguments) {
@@ -64,8 +64,8 @@ fn asked<A>(
     name: String,
     operation: String,
     arguments: Json
-) -> Result<A, Abandoned> requires { Places, codec: Codec<A> } {
-    match codec.decode(Places.Call(actor, name, operation, arguments)!) {
+) -> Result<A, Abandoned> requires { Actors, codec: Codec<A> } {
+    match codec.decode(Actors.Call(actor, name, operation, arguments)!) {
         Ok(answer) => answer
         Err(DecodeError(_)) => Abandoned
     }
@@ -74,7 +74,7 @@ fn asked<A>(
 // --- for whoever runs actors
 
 // An actor: answers each message by calling `step` with the state that is kept, and keeps the state that `step` gives back.
-pub impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for F requires { R, Desk, codec: Codec<S> } {
+pub impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for F requires { R, ActorContext, codec: Codec<S> } {
     [k](args) => {
         let (next, answer) = step(kept_or(first), Effect<F>.[k](args))
         keep(next)
@@ -86,10 +86,10 @@ pub impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) require
 pub impl Answering<F, S, R>(
     first: S,
     step: fn<A>(S, Effect<F, A>, Reply<A>) -> (S, A?) requires R
-) for F requires { R, Desk, codec: Codec<S> } {
+) for F requires { R, ActorContext, codec: Codec<S> } {
     [k](args), resume => {
-        let (next, answer) = step(kept_or(first), Effect<F>.[k](args), Reply(Desk.Id))
-        Desk.Waiting(replies(keep(next)))
+        let (next, answer) = step(kept_or(first), Effect<F>.[k](args), Reply(ActorContext.MessageId))
+        ActorContext.PendingReplies(replies(keep(next)))
         match answer {
             Some(answer) => resume(answer)
             None => None
@@ -98,13 +98,13 @@ pub impl Answering<F, S, R>(
     return(answer) => answer
 }
 
-fn kept_or<S>(first: S) -> S requires { Desk, codec: Codec<S> } {
-    match Desk.Load {
+fn kept_or<S>(first: S) -> S requires { ActorContext, codec: Codec<S> } {
+    match ActorContext.Load {
         Some(kept) => match codec.decode(kept) {
             Ok(state) => state
-            Err(DecodeError(reason)) => match codec.decode(with_new_fields(kept, first) ?? Desk.Unreadable(reason)) {
+            Err(DecodeError(reason)) => match codec.decode(with_new_fields(kept, first) ?? ActorContext.RejectState(reason)) {
                 Ok(state) => state
-                Err(DecodeError(reason)) => Desk.Unreadable(reason)
+                Err(DecodeError(reason)) => ActorContext.RejectState(reason)
             }
         }
         None => first
@@ -135,9 +135,9 @@ fn with_new_fields<S>(kept: Json, first: S) -> Json? requires codec: Codec<S> {
     }
 }
 
-fn keep<S>(state: S) -> Json requires { Desk, codec: Codec<S> } {
+fn keep<S>(state: S) -> Json requires { ActorContext, codec: Codec<S> } {
     let json = codec.encode(state)
-    Desk.Save(json)
+    ActorContext.Save(json)
     json
 }
 
@@ -179,28 +179,28 @@ pub fn receive<F, R>(
 ) {
     match decode(letter.operation, letter.arguments) {
         Ok(message) => Some(perform_encoded(message))
-        Err(DecodeError(reason)) => Desk.Unreadable(reason)
+        Err(DecodeError(reason)) => ActorContext.RejectState(reason)
     }
 }
 
 // --- for an actor's steps
 
 // Gives a message its answer. `Cancelled` when nobody waits for it any more.
-pub fn answer<A>(reply: Reply<A>, value: A) -> Resolution requires { Desk, codec: Codec<A> } {
+pub fn answer<A>(reply: Reply<A>, value: A) -> Resolution requires { ActorContext, codec: Codec<A> } {
     match reply {
-        Reply(id) => Desk.Answer(id, codec.encode(value))
+        Reply(id) => ActorContext.Reply(id, codec.encode(value))
     }
 }
 
 // Sends the actor `message` in `seconds` seconds. The same message again replaces the first.
-pub fn after<F>(seconds: Int, message: Effect<F>) requires { Desk, outgoing: Outgoing<F> } {
+pub fn after<F>(seconds: Int, message: Effect<F>) requires { ActorContext, outgoing: Outgoing<F> } {
     let (operation, arguments) = outgoing.pack(message)
-    Desk.After(seconds, operation, arguments)
+    ActorContext.Schedule(seconds, operation, arguments)
 }
 
 // Ends the actor after this message, and forgets its state and its timers.
-pub fn stop() requires Desk {
-    Desk.Stop
+pub fn stop() requires ActorContext {
+    ActorContext.Stop
 }
 
 // --- in the program
@@ -407,27 +407,28 @@ fn enter(key: Key) -> Result<(Int, Json?), Abandoned> requires Shelf {
     }
 }
 
-// The desk of one message. When the message is done, it gives the answer there is by then.
-impl DeskOf(key: Key, id: Int, state: Json?) for Desk requires Shelf {
+// The context of one message. When the message is done, it gives the answer there is by then.
+impl ContextOf(key: Key, id: Int, state: Json?) for ActorContext requires Shelf {
     mut next = state
     mut stopped = false
     mut own: Json? = None
     mut waiting: List<Int> = []
-    Id => id
+    MessageId => id
     Load => state
     Save(json) => {
         next = Some(json)
     }
-    Unreadable(_) => ended()
-    Answer(to, json) => to == id ? {
+    // Whoever sent the message hears that there will be no answer, and the state stays.
+    RejectState(_), _ => Err(Abandoned)
+    Reply(to, json) => to == id ? {
         own = Some(json)
         Delivered
     } ?? Shelf.Settle(to, Ok(json))
-    Waiting(ids) => {
+    PendingReplies(ids) => {
         waiting = ids
         Shelf.Only(key, ids)
     }
-    After(seconds, operation, arguments) => Shelf.Set({ to: key, operation, arguments }, seconds)
+    Schedule(seconds, operation, arguments) => Shelf.Set({ to: key, operation, arguments }, seconds)
     Stop => {
         stopped = true
     }
@@ -438,29 +439,26 @@ impl DeskOf(key: Key, id: Int, state: Json?) for Desk requires Shelf {
             Shelf.Only(key, [])
         } ?? next == state ? () ?? Shelf.Put(key, next)
         match answer {
-            Some(_) => answer
+            Some(json) => Ok(Now(json))
             None => match own {
-                Some(_) => own
+                Some(json) => Ok(Now(json))
                 None => {
                     among(waiting, id) ? Shelf.Promise(key, id)
-                    None
+                    Ok(Not_yet(id))
                 }
             }
         }
     }
 }
 
-impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { Desk, Places, R })>) for Places requires { R, Shelf } {
+impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>) for Actors requires { R, Shelf } {
     Call(actor_name, name, operation, arguments) => {
         let run = find(actors, actor_name) ?? Abandoned
         let key = (actor_name, name)
         let done = bracket(fn { enter(key) }, fn(_) { Shelf.Leave(key) }, fn(turn) {
             let (id, state) = turn
             // The actor may send messages too.
-            match (run({ operation, arguments, id }) given InProgram(actors)) given DeskOf(key, id, state) {
-                Some(answer) => Now(answer)
-                None => Not_yet(id)
-            }
+            (run({ operation, arguments, id }) given InProgram(actors)) given ContextOf(key, id, state)
         })!
         match done {
             Now(answer) => answer
@@ -476,8 +474,8 @@ impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { Desk, Pla
 // Runs `use` beside its actors, which `actors` has by the name that `At` gives. One message to a name at a time, on the
 // task of whoever sent it. The states and the timers that are still set go when `use` is done.
 pub fn memory<A, R, U>(
-    actors: List<(String, fn(Letter) -> Json? requires { Desk, Places, R })>,
-    use: fn() -> A requires { Places, U }
+    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>,
+    use: fn() -> A requires { Actors, U }
 ) -> A requires { R, U, Wait } {
     let done: Result<A, Never> = actor(Shelves, fn {
         boundary(fn(exit) {
@@ -492,7 +490,7 @@ pub fn memory<A, R, U>(
     }
 }
 
-fn ring() requires { Shelf, Places, Wait } {
+fn ring() requires { Shelf, Actors, Wait } {
     let _ = Task.scope(fn(tasks) {
         loop {
             let (timer, wait, number) = next_timer()
@@ -500,7 +498,7 @@ fn ring() requires { Shelf, Places, Wait } {
                 Wait.Sleep(seconds(wait))
                 let { to: (actor_name, name), operation, arguments } = timer
                 Shelf.Due(timer, number) ? {
-                    let _ = Places.Call(actor_name, name, operation, arguments)
+                    let _ = Actors.Call(actor_name, name, operation, arguments)
                 }
             })
         }

@@ -402,7 +402,7 @@ fn lend(m: rt.Machine, mut c: Compiler, node: u64, later: Vec<u64>) -> Read {
             return Read { v: Ex { fixed: true, ..load(l, true) }, ends: if l.boxed { "${l.var_}.t = 0" } else { "${l.var_}$$t = 0" } }
         }
         let v = value(m, mut c, node, .Fails)
-        return Read { v: move v, ends: if l.lent { "$$loans = $$tokens" } else { "" } }
+        return Read { v: move v, ends: if l.lent { "$$lend()" } else { "" } }
     }
     if op == rt.N_INDEX || op == rt.N_FIELD { return read(m, mut c, node, later) }
     Read { v: value(m, mut c, node, .Fails), ends: "" }
@@ -1176,7 +1176,7 @@ fn grow(m: rt.Machine, mut c: Compiler, s: u64, l: Local) {
         had = temp(mut c)
         kept = temp(mut c)
         whole = temp(mut c)
-        line(mut c, "$had = $token; $kept = $token = ++$$tokens; $whole = $root;")
+        line(mut c, "$had = $token; $kept = $token = $$newToken(); $whole = $root;")
     }
     let first: Vec<Ex> = [lend(m, mut c, old_id, []).v]
     if m.code[old_id] != rt.N_VAR { sound(m, mut c, [old_id], mut first) }
@@ -1249,7 +1249,7 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
     }
     if c.metered {
         let t = temp(mut c)
-        point(mut c, t, "(--$$F < 0 ? $$tick() : $$U)", .Fails)
+        point(mut c, t, "($$spent() ? $$tick() : $$U)", .Fails)
     }
     let ends = if dst == "" { "break $$B$n;" } else { "{ $dst = $$U; break $$B$n; }" }
     let item: str = ""
@@ -1266,7 +1266,7 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
         item = temp(mut c)
         if start == 0 {
             line(mut c, "if (($item = $$next($walk)) === $$S) $ends")
-            if m.code[over] == rt.N_VAR && find(c, arg(m, over, 0)) is .Some(l) && l.lent { line(mut c, "if (typeof $item === \"object\" && $$keeps($item)) $$loans = $$tokens;") }
+            if m.code[over] == rt.N_VAR && find(c, arg(m, over, 0)) is .Some(l) && l.lent { line(mut c, "if (typeof $item === \"object\" && $$keeps($item)) $$lend();") }
         } else {
             let answer = value(m, mut c, arg(m, node, 5), .Fails)
             line(mut c, "if (($item = $$stepped(${answer.text}, ${site(m, mut c, node)})) === null) $ends")

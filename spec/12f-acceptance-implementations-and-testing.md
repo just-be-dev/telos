@@ -34,10 +34,10 @@
 | Evaluate `(Counter.Next given CountingFrom(1)) given CountingFrom(8)` | Initialize 8 first, then 1. Return 1 and release the inner installation first. |
 | Evaluate `(Counter.Next given CountingFrom(Counter.Next)) given CountingFrom(8)` | The outer instance supplies the configuration argument once. The inner counter returns 8. |
 | Evaluate `checkout(true) given Cafe` at a closed entry with no host providers | Report the remaining `Payments` parameter. |
-| Evaluate `fetch() <- retry(3) given Client(config)` across three attempts | Use one client for all three attempts. |
+| Evaluate `retry(3) <- fetch() given Client(config)` across three attempts | Use one client for all three attempts. |
 | Return from a block on the left of `given` | Exit the enclosing function after cleanup. Do not continue after the handled expression. |
 | Evaluate `pair given CountingFrom(1)` and call the returned function elsewhere | Calling the function still requires a counter. |
-| Evaluate `pair() <- CountingFrom(1)` | Reject the extra closure argument. Closure pipes do not supply implementations. |
+| Evaluate `CountingFrom(1) <- pair()` | Reject the extra closure argument. Closure pipes do not supply implementations. |
 | Return a projected reader from a caller-owned store | Keep the original lifetime and restrict access to reader operations. |
 | Return a method of an expired decorator over a live base | Reject the escape even if that method forwards directly. |
 | Retain an installer that captures a scoped base beyond its lifetime | Reject it before any possible use of the stale evidence. |

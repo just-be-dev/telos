@@ -13,7 +13,7 @@ import { compileFile } from "telos-js/worker/build";
 
 const suite = fileURLToPath(new URL("../lib/actor/actor_test.telos", import.meta.url));
 const library = new URL("../lib/actor/actor.telos", import.meta.url);
-const PASSED = 'Ok("14 passed, 0 failed, 0 skipped, 14 total")';
+const PASSED = 'Ok("15 passed, 0 failed, 0 skipped, 15 total")';
 
 it("passes its own tests", async () => {
   const telos = await loadTelosWasm();

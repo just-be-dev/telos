@@ -3,8 +3,11 @@
 namespace syntax
 
 /// Render `program`, parsed from `source`, one declaration per line.
-pub fn dump(program: ast.Program, source: core.Source) -> str {
-    let d = Printer { source, out: std.text.Builder.new() }
+pub fn dump(program: ast.Program, source: core.Source) -> str { printed(program, source, true) }
+
+/// `dump`, without the positions unless `places`.
+pub fn printed(program: ast.Program, source: core.Source, places: bool) -> str {
+    let d = Printer { source, places, out: std.text.Builder.new() }
     for i in 0..program.decls.len() {
         if i > 0 { d.w("\n") }
         d.decl(program.decls[i])
@@ -49,12 +52,14 @@ pub fn push_json(mut out: str, value: str) {
 
 struct Printer {
     source: view core.Source
+    places: bool
     out: std.text.Builder
 }
 
 fn Printer.w(mut d: Printer, text: str) { d.out.push_str(text) }
 
 fn Printer.at(mut d: Printer, span: core.Span) {
+    if !d.places { return }
     let p = d.source.position(span.start)
     d.w(" @")
     d.out.push_u64(p.line.to_u64())

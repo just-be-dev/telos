@@ -45,7 +45,8 @@ changing the language:
 - The session is a list of definition sources. **Every input re-loads the whole
   program** (all definitions, plus your expression wrapped as the body of a
   hidden function), compiles what the expression uses and runs it from scratch. Cost
-  grows with the session size.
+  grows with the session size. Only a plain call, such as `main()`, runs the program that the
+  last definition loaded.
 - So **only definitions persist.** A `let` persists when its value is what a
   [top-level `let`](../spec/11b-modules.md) can hold. One with something to work out,
   such as `let x = f()`, lives inside its input. Handler state (`mut`) lives inside one evaluation too;

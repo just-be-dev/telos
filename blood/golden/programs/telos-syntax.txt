@@ -711,7 +711,7 @@ fn city(user: User?) -> String? {
 
 
 === corpus-d5829782
-fn f() { 1 <- g(_) }
+fn f() { g(_) <- 1 }
 
 === corpus-d79bda25
 let x = 1
@@ -937,13 +937,13 @@ fn main() {
 fn f() { work() given { (choose() given a()), b() } }
 
 === parser-1083739f
-fn main() { x <| (f() { 1 }) }
+fn main() { (f() { 1 }) <| x }
 
 === parser-1107fe92
 fn f() { work() given a() given b() }
 
 === parser-1156bc3f
-fn main() { x <| f { 1 } }
+fn main() { f { 1 } <| x }
 
 === parser-119ae98d
 fn main() {
@@ -1215,7 +1215,7 @@ fn get(x: Int, y) -> Result<Int, E1 | E2> requires { Ask, Log } {
 
 
 === parser-829cc8e4
-fn main() { x <- f() { 1 } }
+fn main() { f() { 1 } <- x }
 
 === parser-841750c7
 fn main() { ({ 1 } + 1) }
@@ -1329,7 +1329,7 @@ effect E =   A -> Int | B
 fn f(x: List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<Int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>) { 1 }
 
 === parser-aafc9296
-fn main() { xs <| f() fn(n) { n } }
+fn main() { f() fn(n) { n } <| xs }
 
 === parser-ac826f57
 fn main() {

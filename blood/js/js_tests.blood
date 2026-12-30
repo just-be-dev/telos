@@ -151,6 +151,10 @@ test "a module for each entry has what only that entry uses" {
     // An entry is there once its module is.
     assert p.shared.contains("entries: {\n},") && a.contains("Object.assign(P.entries, { \"a\": { f: ") && !a.contains("\"b\": ")
     for module in [a, b] { assert module.starts_with("import { ") && module.contains("$$isErr") }
+    // Only the runtime's own module can count edits and steps.
+    let edits = "fn a(n: Int) {\n    mut rows = [[n]]\n    let kept = copied(rows)\n    rows = [..rows, [1]]\n    (rows, kept)\n}\nfn b(n: Int) { n }\nfn copied(rows: List<List<Int>>) {\n    mut out = [[0]]\n    for row in rows {\n        out = [..out, row]\n    }\n    out\n}\n"
+    let c = cut(edits, ["a", "b"]).modules[0].1.clone()
+    assert c.contains("$$lend()") && !c.contains("$$loans = ") && !c.contains("++$$tokens")
     // One entry alone shares only the runtime.
     let alone = cut(text, ["a"])
     assert alone.modules.len() == 1 && !alone.shared.contains("function shared$$")

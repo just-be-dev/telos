@@ -14,6 +14,7 @@ mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
 npx vitest run test/ui-pages.test.ts   # pages as HTML
+npx vitest run test/ui-renderer.test.ts   # what the renderer does to the focus, if there is a Chrome
 npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
 blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 ```
@@ -323,8 +324,12 @@ before the port sees them, and a malformed tree fails the run with
   attributes (plus `aria-*`) and events are drawn: no `script`, no `on*`, no `style`.
   Any other tree is refused whole (`UnsafeTree`) before the document changes. An
   address that isn't a path or for one of a few schemes is left out.
-- **reconciles by key, then by position and tag.** `value` and `checked` are written
+- **reconciles by key, then by tag and position**, counted from both ends, so a line that
+  comes or goes above a field leaves the field alone. `value` and `checked` are written
   only when they differ, so typing is never interrupted.
+- **keeps the focus.** The element that has it is never moved when a list gets another
+  order: its siblings move around it. Keys that go to an input method, as for Japanese,
+  aren't reported.
 - **delegates events.** There is one capture listener per event type on the root.
   The nearest drawn element with a handler for the type answers. `submit` and
   `Escape` have their default prevented.
@@ -373,64 +378,9 @@ those types inside each instance and leaves its lifetime to the caller.
 
 ## Language notes
 
-The prototype needed no runtime or language changes. It ran into the following
-(repros are minimal files that reproduce with `blood/out/telos run`):
-
-1. **A closure pipe body can lose its handler (a bug).** `body <- f()` should mean
-   `f(fn { body })` (spec §3.2.3), and the views would read best as
-   `{ ... } <- ui.li()`. But a `<-` body inside a conditional or `for` that is itself inside
-   another `<-` body fails at run time with "Unhandled operation". In the repro below
-   this happens when the inner body makes three requests through a generic helper.
-   With two, or with `Build.Add` called directly, it works, and writing `fn { ... }`
-   works too, as does a trailing closure (`el() { ... }`, spec §3.1.1), whose
-   closure and call get distinct spans. The views use those for that reason. Repro (prints 1 with
-   `el(fn { ... })` in place of the inner `<-`):
-
-   ```telos
-   effect Build<M> =
-       | Add(node: Int) -> Unit
-       | Built -> List<Int>
-   impl Collecting<M> for Build<M> {
-       mut out: List<Int> = []
-       Add(n) => {
-           out = [..out, n]
-       }
-       Built => out
-   }
-   fn group<M>(body: fn() -> Unit requires Build<M>) -> List<Int> {
-       {
-           body()
-           Build.Built
-       } given Collecting
-   }
-   fn el<M>(body: fn() -> Unit requires Build<M>) -> Unit requires Build<M> {
-       Build.Add(List.length(group(body)))
-   }
-   fn add<M>(n: Int) -> Unit requires Build<M> {
-       Build.Add(n)
-   }
-   fn main() -> Int {
-       let out = group(fn -> Unit requires Build<Int> {
-           {
-               Build.Add(0)
-               true ? {
-                   {
-                       add(1)
-                       add(2)
-                       add(3)
-                   } <- el()
-               }
-           } <- el()
-       })
-       List.length(out)
-   }
-   ```
-
-   The parser gives the generated closure and its call the same span, the `<-`
-   operator's (`lower_pipe` in `blood/syntax/expressions.blood`). That may be
-   the cause, but I have not confirmed it.
-2. **A view's escaping closures cannot capture local mutable bindings** (§5.2). Copy it
-   into a `let` first, as `ui.mount` does with the model.
+The prototype needed no runtime or language changes. It ran into one limit: a view's
+escaping closures cannot capture local mutable bindings (§5.2). Copy it into a `let`
+first, as `ui.mount` does with the model.
 
 Capabilities that would make the library closer to Effect UI:
 
@@ -438,8 +388,8 @@ Capabilities that would make the library closer to Effect UI:
   props. The independent example can already hold heterogeneous children
   through closures, but the caller still creates and disconnects each one.
 - **`ui.map` over `Node<M>`** (Elm's `Html.map`). Nothing stops it, it isn't written.
-- **Closure pipes in views** need (1) fixed. Trailing closures (`ui.li { ... }`)
-  already give views that shape. A custom grammar (spec §11 defers these) could go further,
+- **Markup of its own.** Trailing closures (`ui.li { ... }`) already give views
+  their shape. A custom grammar (spec §11 defers these) could go further,
   toward JSX-like markup.
 - **Host commands with answers.** A `Command` today returns nothing to `update`. A
   `Dom.Perform` that answers with a message, or update running Telos effects directly
