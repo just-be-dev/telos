@@ -10,16 +10,15 @@ interface SyncStorage {
 interface ObjectStorage {
   readonly kv: SyncStorage;
   transactionSync<A>(run: () => A): A;
+  /** Waits until all that was put is on disk. */
+  sync(): Promise<void>;
   setAlarm(at: number): Promise<void>;
   deleteAlarm(): Promise<void>;
 }
 
-/** How often this alarm was tried again. */
-interface AlarmInfo {
-  readonly retryCount: number;
-}
-
 interface ObjectState {
+  /** `name`: what `getByName` got. */
+  readonly id: { readonly name?: string; toString(): string };
   readonly storage: ObjectStorage;
   waitUntil(promise: Promise<unknown>): void;
 }

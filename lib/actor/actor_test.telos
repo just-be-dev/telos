@@ -3,7 +3,7 @@ import std/json {Array, Integer, Json, Null, Object, Text}
 import std/machine {Machine}
 import std/protocol {Protocol}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
-import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, memory, receive, stop}
+import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, memory, receive, send, stop}
 
 // --- a room for each name
 
@@ -104,6 +104,27 @@ fn greeter_object(letter: Letter) requires { ActorContext, Actors } {
     receive(Protocol<Greeter>.request, letter) given greeter
 }
 
+// --- two that send each other messages
+
+effect Player =
+    // Passes the ball on, `left` more times.
+    | Ball(from: String, left: Int)
+    | Seen -> Int
+
+let players = Actor<Player>(0) fn(seen, message) {
+    match message {
+        Player.Ball(from, left) => {
+            left > 0 ? send("Player", from, Effect<Player>.Ball(ActorContext.Name, left - 1))
+            (seen + 1, ())
+        }
+        Player.Seen => (seen, seen)
+    }
+}
+
+fn player_object(letter: Letter) requires { ActorContext, Actors } {
+    receive(Protocol<Player>.request, letter) given players
+}
+
 // --- one that does what a machine does
 
 effect Gate =
@@ -156,6 +177,7 @@ fn here(use) {
         ("Jobs", jobs_object),
         ("Slow", slow_object),
         ("Greeter", greeter_object),
+        ("Player", player_object),
         ("Gate", gate_object),
         ("Tally", tally_object),
     ]
@@ -240,7 +262,9 @@ impl Kept_as(state: Json?) for ActorContext requires Asked {
     MessageId => 1
     Load => state
     Save(_) => Asked.Did("save")
+    Name => "one"
     RejectState(reason), _ => Err(Broken(reason))
+    RejectMessage(reason), _ => Err(Broken(reason))
     Reply(id, _) => {
         Asked.Did("answer {id}")
         Delivered
@@ -278,6 +302,24 @@ pub fn tests() -> List<Suite> {
                     (greeted, Room.History given room("lobby"))
                 }) given Instant
                 expect_equal(said, (2, ["greeter: hi ada", "greeter: hi bob"]))
+            },
+            test("a message that was sent comes before those after it") {
+                let lines = here(fn {
+                    send("Room", "lobby", Effect<Room>.Say("ada", "hi"))
+                    send("Room", "lobby", Effect<Room>.Say("ada", "bye"))
+                    send("Nobody", "lobby", Effect<Room>.Say("ada", "hello?"))
+                    Room.History given room("lobby")
+                }) given Instant
+                expect_equal(lines, ["ada: hi", "ada: bye"])
+            },
+            test("two can send each other messages, and neither waits for the other") {
+                let seen = here(fn {
+                    send("Player", "ada", Effect<Player>.Ball("bob", 7))
+                    waited()
+                    waited()
+                    (Player.Seen given At<Player>("Player", "ada"), Player.Seen given At<Player>("Player", "bob"))
+                }) given Instant
+                expect_equal(seen, (4, 4))
             },
             test("take the function of a machine, and keep its state") {
                 let passed = here(fn {
