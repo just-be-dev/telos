@@ -13,6 +13,7 @@ mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
 mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
+npx vitest run test/ui-work.test.ts   # work beside the view
 npx vitest run test/ui-pages.test.ts   # pages as HTML
 npx vitest run test/ui-renderer.test.ts   # what the renderer does to the focus, if there is a Chrome
 npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
@@ -136,6 +137,64 @@ fn main() {
 
 Reach for `ui.mount` once an event has a rule to it (a blank title is refused), or a parent wants to know.
 
+### Work that takes a while
+
+`update` is a function of the model and a message, so it can't ask a server for something itself. It emits an event that says
+what it wants, as a child does for its parent. The root of a component has no parent, and `ui.mount_with` takes one more function
+for its events. That one may need any effect. It runs in a task of its own and gives the message that `update` gets once it's
+done:
+
+```telos
+import ui
+import ui {Step, View}
+
+effect Prices =
+    | Of(name: String) -> Int
+
+type Model = { name: String, price: Int? }
+
+type Message =
+    | Typed(String)
+    | Found(name: String, price: Int)
+
+type Job =
+    | Ask(String)
+
+fn update(model: Model, message: Message) -> Step<Model, Job> {
+    match message {
+        Typed(name) => ui.set({ name, price: None }) |> ui.emit(Ask(name))
+        Found(name, price) => ui.set(name == model.name ? { ..model, price: Some(price) } ?? model)
+    }
+}
+
+fn work(job: Job) -> Message requires Prices {
+    match job {
+        Ask(name) => Found(name, Prices.Of(name))
+    }
+}
+
+fn view(model: Model) -> Unit requires View<Message> {
+    ui.input {
+        ui.value(model.name)
+        ui.on_input(Typed)
+    }
+    ui.text(match model.price {
+        Some(price) => "{price}"
+        None => "Looking"
+    })
+}
+
+fn main() {
+    ui.mount_with(ui.set({ name: "", price: None }), update, view, work)
+}
+```
+
+The component goes on meanwhile, and several can be under way at once. The answers come in the order that they're done, which
+needn't be the order they were asked for. So `Found` says which name it's for, and `update` leaves out one that comes too late.
+
+An error has to become a message too, because `work` gives a `Message` and nothing else. And a test needs no server: what
+`update` asks for is in the `events` of the step that it gives.
+
 ## Pages
 
 The same views draw a whole page on a server. A page sends no messages, so its body is a `View<Never>` and a handler in it is a
@@ -170,7 +229,7 @@ rest is drawn.
 ## Islands
 
 An island is a component in a page that comes alive in the browser. The rest of the page stays HTML, and only the islands bring
-code. [`examples/islands`](../../examples/islands/README.md) is a small site with three.
+code. [`examples/islands`](../../examples/islands/README.md) is a small site with four.
 
 An island is a file in `islands/`. Its `main` takes what it starts with:
 
@@ -218,6 +277,38 @@ const html = await program.run("home", [posts], pages(manifest));
 It runs `bun build`. The islands are one program, checked together, and each gets a file with what only it uses. What they share
 is in a file of its own. The names have a hash in them, so they can be cached for good.
 
+### Asking the server
+
+An island can ask the server that it came from, with [`std/remote`](../std/README.md) and `ui.mount_with`:
+
+```telos nofmt (part of islands/search.telos)
+fn ask(question: Question) -> Message requires Wire {
+    match question {
+        Find(words) => Answered(words, receive(send("finding", Effect<Finding>.Find(words))))
+    }
+}
+```
+
+`Finding` is an effect that the page's program answers, so both sides have the same types. `buildIslands` gets the address where it
+does:
+
+```ts
+await buildIslands("site", { out: "site/public/islands", wire: "/ask" });
+```
+
+and the server passes what comes there to an entry that performs it, by [`wireHandler`](../../src/remote.ts):
+
+```ts
+const ask = wireHandler((operation, args) => program.run("answer", [operation, args], {}));
+```
+
+[`app.telos`](../../examples/islands/app.telos) has such an entry. Anybody can send a request there, so it has to decide what a visitor
+may ask. On the server the island only draws, so nothing that it would ask for is asked. The type of the page still says that it
+may, and an `impl` for `Wire` around the island settles that.
+
+The browser also answers the prelude's `Wait.Sleep`, so [`std/schedule`](../std/README.md) can try again after a while or give up in
+time.
+
 ### When an island loads
 
 `ui.island` loads the code of an island once it's within 200 pixels of what the visitor sees. `ui.island_when(load, ...)` takes
@@ -232,7 +323,8 @@ another moment:
 What a visitor does before the code is there isn't lost, whichever it is: clicks, a sent form and what they typed reach the
 program in order once it runs.
 
-Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 times slower), for a page with a button and a form:
+Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 times slower), for a page with a button and a form,
+on a site without `search`:
 
 | | `Now` | `Seen` | `Used` |
 | --- | --- | --- | --- |
@@ -243,20 +335,24 @@ Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 
 
 ### What it weighs
 
-Minified and gzipped, for the example. A page has the first two rows only if there's an island on it:
+Minified and gzipped, for the example, whose islands share a file. A page has the first two rows only if there's an island on it:
 
 | | KB |
 | --- | --- |
 | What wakes them | 0.6 |
-| What they share: the Telos runtime, `ui`, the renderer | 30.7 |
-| `likes`, a button that counts | 1.4 |
-| `choose`, a list with a filter | 3.3 |
-| `comments`, a form with rules | 4.9 |
+| What they share: the Telos runtime, `ui`, the renderer | 38.1 |
+| `likes`, a button that counts | 1.5 |
+| `choose`, a list with a filter | 3.2 |
+| `comments`, a form with rules | 4.7 |
+| `search`, which asks the server | 13.5 |
+
+`ui.mount_with` runs tasks, which is 7.5 KB of what they share. Without `search` it's 30.6 KB, because the build leaves out what no
+island of the site uses.
 
 ### Limits
 
-- The browser answers only `Dom`. An island that needs another effect is refused when it's built, so it can't ask a server for
-  anything yet.
+- The browser answers `Dom`, `Wire` and `Wait.Sleep`. An island that needs another effect is refused when it's built.
+- What's under way can't be stopped, only ignored when it's done.
 - Two islands can't talk to each other, and one can't have another in it.
 - The name in `ui.island("likes", ...)` is a string, and a wrong one is an error when the page is drawn.
 - Tried in Chromium only.
@@ -296,8 +392,8 @@ This prototype redraws the whole tree. Each frame, here and in `ui.mount`, gets
 fresh listener numbers, so queued events from *any* earlier frame are ignored,
 even for an unchanged child. Lifetimes are explicit. There is no automatic
 reconciliation of component instances by key. The only command is synchronous
-`Focus`. A future asynchronous command or subscription would need its own
-task scope and cancellation followed by a join (§9).
+`Focus`. Work that takes a while belongs to the root (`ui.mount_with`), so an instance
+can't have any that ends with it.
 
 ## The host boundary
 
@@ -306,18 +402,21 @@ pub effect Dom =
     | Render(nodes: List<HostNode>) -> Unit
     | Next -> DomEvent
     | Perform(command: Command) -> Unit
+    | Finished(work: Int) -> Unit
 ```
 
 `render` lowers a `Node<M>` to `HostNode`s, which hold no functions. Each handler
 becomes a number (its position in a list that stays inside Telos), and the host sends
 that number back in `DomEvent`. The host never sees a closure or a message.
 A number outside the current range and a key the handler ignores do nothing.
+`Finished` is asked by a task of `ui.mount_with` when its work is done. The host gives an event
+for the handler `0 - work` in its turn, which is how the loop hears of it between two clicks.
 A render never uses the numbers of an earlier one again. So the browser port looks a number up when
 the program asks for the event, and several things that happen at once all arrive. The program
 links with `Dom@ui` as its only capability (checked in the tests).
 
 On the TypeScript side, `mount(program, entry, port)` (`host/mount.ts`) answers the
-three operations with an Effect `DomPort`. Trees and commands are decoded with Schema
+four operations with an Effect `DomPort`. Trees and commands are decoded with Schema
 before the port sees them, and a malformed tree fails the run with
 `HostProtocolError`. The browser port (`host/renderer.ts`):
 
@@ -370,7 +469,8 @@ and nothing about reduced motion (there is no motion).
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
 | `Mount` + `BrowserHost`                                | `ui.mount` + the `Dom` effect, answered by `host/mount.ts` and the Renderer           |
 | `@effect/ui/testing`                                   | `host/testing.ts` (`Page`): fire events, read trees and commands, without a DOM       |
-| `Command.Service` run in the instance's Scope          | Only `Focus`, performed by the host after the render                                 |
+| `Command.Service` run in the instance's Scope          | The root's events, each done by `work` in a task of its own (`ui.mount_with`). `Focus` is performed by the host after the render |
+| `UiRpc`                                                | An effect that the page's program answers, asked with `std/remote`                   |
 | `Subscription`, `Query`, `Router`, `Head`              | Not built                                                                            |
 
 The task list uses one Model field or `List<Child<S>>` and a message case per
@@ -392,10 +492,8 @@ Capabilities that would make the library closer to Effect UI:
 - **Markup of its own.** Trailing closures (`ui.li { ... }`) already give views
   their shape. A custom grammar (spec §11 defers these) could go further,
   toward JSX-like markup.
-- **Host commands with answers.** A `Command` today returns nothing to `update`. A
-  `Dom.Perform` that answers with a message, or update running Telos effects directly
-  and returning their results as messages, would cover fetches and timers
-  (`Subscription`).
+- **Subscriptions.** `ui.mount_with` does one piece of work for one message. Something that
+  sends many, like a clock or a socket, has to ask for the next one with each.
 - **Preemption or a step budget.** The demo runs the runtime on the page's thread,
   as `Program.run` is synchronous between host requests. A long `update` blocks the
   page. The REPL moves the runtime to a worker for this reason; the same would work

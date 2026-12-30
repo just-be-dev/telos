@@ -1,6 +1,7 @@
 // Islands (lib/ui): what the build makes of them, what a page has of them, and how they wake up in a browser.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { text as textOf } from "node:stream/consumers";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -193,7 +194,15 @@ describe("the islands of a site", () => {
         "islands/a.telos":
           "effect Clock =\n    | Now -> Int\n\npub fn main(n: Int) {\n    let _ = Clock.Now + n\n}\n",
       },
-      /islands\/a\.telos needs Clock, and the browser only answers ui's Dom/,
+      /islands\/a\.telos needs Clock, and the browser only answers Dom, Wire and Wait/,
+    ],
+    [
+      "a question without an address for it",
+      {
+        "islands/a.telos":
+          'import std/json {Null}\nimport std/remote {Wire}\n\npub fn main(n: Int) {\n    let _ = Wire.Call("a.B", Null)\n    let _ = n + 1\n}\n',
+      },
+      /islands\/a\.telos asks its server, so buildIslands needs to know where/,
     ],
   ])("can't have %s", async (what, files, message) => {
     const folder = folderOf(what.replaceAll(" ", "-"), files);
@@ -312,6 +321,8 @@ describe("the example", () => {
   let origin: string;
   /** How long a script takes to come. */
   let delay = 0;
+  /** What the browser has asked, each with what lets the answer go. Without it they go at once. */
+  let held: Array<readonly [string, () => void]> | undefined;
 
   beforeAll(async () => {
     const { build } = await import("../examples/islands/build.ts");
@@ -319,6 +330,15 @@ describe("the example", () => {
     site = await serveWorker(`export { default } from "./examples/islands/worker.ts";`);
     server = createServer(async (request, response) => {
       const path = request.url ?? "/";
+      if (path === "/ask") {
+        const body = await textOf(request);
+        await new Promise<void>((go) => (held === undefined ? go() : held.push([body, go])));
+        const headers = { "content-type": request.headers["content-type"] ?? "" };
+        const answer = await site.fetch(path, { method: "POST", headers, body });
+        response.writeHead(answer.status, headers);
+        response.end(await answer.text());
+        return;
+      }
       const type = { js: "text/javascript", css: "text/css" }[path.split(".").at(-1) ?? ""];
       if (type === undefined) {
         const page = await site.fetch(path);
@@ -346,6 +366,18 @@ describe("the example", () => {
     expect(post).toContain("<strong>Tomás</strong>");
     expect(await (await site.fetch("/about")).text()).not.toContain("<script");
     expect((await site.fetch("/posts/none")).status).toBe(404);
+    const search = await (await site.fetch("/search?words=%22rye%22")).text();
+    expect(search).toContain(`props="&quot;\\&quot;rye\\&quot;&quot;"`);
+    const ask = (operation: string) =>
+      site.fetch("/ask", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ operation, arguments: { words: "RYE" } }),
+      });
+    expect(await (await ask("finding.Find")).json()).toEqual([
+      { slug: "rye", title: "A rye loaf for the weekend" },
+    ]);
+    expect((await ask("finding.Drop")).status).toBe(400);
   });
 
   // Only some of the machines that run the checks have a browser.
@@ -443,6 +475,44 @@ describe("the example", () => {
       expect(await chrome.page(`window.before === ${beans}`)).toBe(true);
       await chrome.click("a[href$=beans]");
       await chrome.until("location.pathname === '/posts/beans'", "the post");
+    });
+
+    it("asks the server while somebody types, and shows the answer to what is there now", async () => {
+      const hits = "Array.from(document.querySelectorAll('li a'), (a) => a.textContent).join()";
+      await chrome.goto(`${origin}/search`);
+      await chrome.click("#search");
+      await chrome.type("oven");
+      await chrome.until(`${hits} === 'Beans without soaking'`, "the post with an oven in it");
+      expect(await text("[role=status]")).toBe("");
+      await chrome.type("s");
+      await chrome.until(
+        "document.querySelector('[role=status]').textContent.startsWith('Nothing')",
+        "no posts",
+      );
+      held = [];
+      try {
+        // The address says what to look for, which the island asks before anybody touches it.
+        await chrome.goto(`${origin}/search?words=vinegar`);
+        await expect.poll(() => held?.length).toBe(1);
+        await chrome.click("#search");
+        await chrome.key("End", "End", 35);
+        await chrome.type("!");
+        await expect.poll(() => held?.length).toBe(2);
+        expect(held.map(([body]) => JSON.parse(body))).toEqual([
+          { operation: "finding.Find", arguments: { words: "vinegar" } },
+          { operation: "finding.Find", arguments: { words: "vinegar!" } },
+        ]);
+        // The second answer is there first.
+        for (const [, go] of held.toReversed()) {
+          go();
+          await sleep(100);
+        }
+        expect(await text("[role=status]")).toBe("Nothing has that in it.");
+        expect(await chrome.page(hits)).toBe("");
+      } finally {
+        held = undefined;
+      }
+      expect(chrome.problems).toEqual([]);
     });
 
     it("has no code on a page without islands", async () => {

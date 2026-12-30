@@ -51,6 +51,14 @@ export interface DomEvent {
   readonly checked: boolean;
 }
 
+/** What `Dom.Next` gives once the work of this number is done (`Dom.Finished`). */
+export const finished = (work: unknown): DomEvent => ({
+  handler: -Number(work),
+  value: "",
+  key: "",
+  checked: false,
+});
+
 /** A tree that breaks one of the rules below. It's refused whole. */
 export class UnsafeTree extends Error {
   readonly _tag = "TelosUi.UnsafeTree";

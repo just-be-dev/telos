@@ -12,6 +12,8 @@
 // (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
 // update and view all stay inside Telos; only data crosses. See ../README.md.
 //
+// Work that takes a while, like asking a server, is done beside the loop: see `mount_with`.
+//
 // On a server the same views make HTML: `page` draws a whole document, and `island`
 // puts a component in it that the browser wakes up by itself.
 
@@ -429,6 +431,8 @@ pub effect Dom =
     | Render(nodes: List<HostNode>) -> Unit
     | Next -> DomEvent
     | Perform(command: Command) -> Unit
+    // The work of this number (from 1) is done: one `Next` gives an event for `handler: 0 - work`.
+    | Finished(work: Int) -> Unit
 
 // The host's nodes for `node` and the handlers it numbers, after the `handlers` numbered before.
 pub type Lowered<M> = { nodes: List<HostNode>, handlers: List<Handler<M>> }
@@ -527,6 +531,75 @@ pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw
     }
 }
 
+// `mount` for a component that has work done which takes a while. The root has no parent to report to, so its events are
+// that work: `ui.set(model) |> ui.emit(Save(text))`. `work` does each in a task of its own and gives the message that
+// `update` gets when it's done. Until then the component goes on, so an older answer can come after a newer one. Put
+// into the message what it answers, and let `update` compare.
+pub fn mount_with<S, M, E, R>(
+    first: Step<S, E>,
+    step_with: fn(S, M) -> Step<S, E>,
+    draw: fn(S) -> Unit requires View<M>,
+    work: fn(E) -> M requires R,
+) -> Unit requires { Dom, R } {
+    let _ = Task.scope(fn(tasks) {
+        mut step = first
+        mut next_id = 0
+        mut started = 0
+        mut running = []
+        loop {
+            let model = step.model
+            let tree = build(fn -> Unit requires View<M> {
+                draw(model)
+            })
+            let drawn = lower([tree], [], next_id)
+            Dom.Render(drawn.nodes)
+            for c in step.commands {
+                Dom.Perform(c)
+            }
+            for asked in step.events {
+                started += 1
+                let number = started
+                let task = tasks.Fork(fn {
+                    let message = work(asked)
+                    Dom.Finished(number)
+                    message
+                })
+                running = [..running, (number, task)]
+            }
+            step = loop {
+                let event = Dom.Next
+                mut message = None
+                match {
+                    event.handler < 0 => {
+                        mut left = []
+                        for (number, task) in running {
+                            match {
+                                number + event.handler == 0 => {
+                                    message = Some(task.Join)
+                                }
+                                _ => {
+                                    left = [..left, (number, task)]
+                                }
+                            }
+                        }
+                        running = left
+                    }
+                    _ => {
+                        message = dispatch(drawn.handlers, { ..event, handler: event.handler - next_id })
+                    }
+                }
+                match message {
+                    Some(message) => break step_with(model, message)
+                    None => ()
+                }
+            }
+            next_id += List.length(drawn.handlers)
+        }
+        ()
+    })
+    ()
+}
+
 // A component whose messages are its next state: `on_click(count + 1)`. Enough for state that
 // nobody else needs to know of, and `mount` is there for the rest.
 pub fn local<S>(start: S, draw: fn(S) -> Unit requires View<S>) -> Unit requires Dom {
@@ -562,16 +635,13 @@ pub type Head = { title: String, description: String, language: String, styles: 
 pub effect Page =
     | Html(head: Head, body: List<HostNode>) -> String
 
-// Stands in for the browser until a program waits for the first event, and gives what it drew.
+// Stands in for the browser until a program draws, and gives that. Nothing waits for an event or for work after it.
 impl FirstDrawing for Dom {
-    mut drawn: List<HostNode> = []
-
-    Render(nodes) => {
-        drawn = nodes
-    }
+    Render(nodes), _ => nodes
     Perform(_) => ()
-    Next, _ => drawn
-    return(_) => drawn
+    Finished(_) => ()
+    Next => { handler: 0, value: "", key: "", checked: false }
+    return(_) => []
 }
 
 // What `start` draws first. It doesn't go on from there.

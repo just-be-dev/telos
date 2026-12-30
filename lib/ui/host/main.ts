@@ -49,6 +49,7 @@ const app = (root: HTMLElement) =>
     return yield* mount(program, "main", {
       render: (nodes) => Effect.sync(() => renderer.render(nodes)),
       next: Queue.take(events),
+      report: (event) => Queue.offer(events, event),
       perform: (command) => Effect.sync(() => renderer.focus(command.value)),
     });
   }).pipe(Effect.scoped);

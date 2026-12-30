@@ -17,7 +17,7 @@
 // in front of the handler. A browser sends whatever its user makes it send.
 
 import { TelosError } from "./errors.ts";
-import { Tuple, Variant, err, errorValue, ok, type Value } from "./values.ts";
+import { ERROR_FAMILY, RESULT_FAMILY, Tuple, Variant, type Value } from "./values.ts";
 import { formatFloat, type HostFunctions } from "./wasm/runtime.ts";
 
 const JSON_FAMILY = "Json@std/json";
@@ -25,8 +25,13 @@ const JSON_FAMILY = "Json@std/json";
 /** The linked name of the effect a host answers, as `capabilities` and handlers name it. */
 export const WIRE = "Wire@std/remote";
 
-const node = (tag: string, ...fields: Array<Value>): Variant =>
-  new Variant(JSON_FAMILY, tag, fields);
+/** The classes of the values to make. A compiled module that runs without `telos-js` has its own. */
+export interface ValueClasses {
+  readonly Tuple: new (items: ReadonlyArray<Value>) => Value;
+  readonly Variant: new (family: string, tag: string, fields?: ReadonlyArray<Value>) => Value;
+}
+
+const OWN: ValueClasses = { Tuple, Variant };
 
 const SPACE = /[ \t\n\r]*/y;
 // JSON refuses raw control characters in a string.
@@ -37,9 +42,9 @@ const HALF_PAIR = /\p{Surrogate}/u;
 /** The module reads 1,000 levels of its own JSON (blood/wasm/json.blood), and an object of ours is six of them. */
 const MAX_DEPTH = 160;
 const WORDS = [
-  ["null", node("Null")],
-  ["true", node("Boolean", true)],
-  ["false", node("Boolean", false)],
+  ["null", "Null", []],
+  ["true", "Boolean", [true]],
+  ["false", "Boolean", [false]],
 ] as const;
 
 /**
@@ -48,7 +53,9 @@ const WORDS = [
  * `SyntaxError`, also for half a surrogate pair, which a Telos String can't hold, or a
  * `RangeError` when arrays and objects are nested more than 160 deep.
  */
-export function parseJson(text: string): Value {
+export function parseJson(text: string, classes: ValueClasses = OWN): Value {
+  const node = (tag: string, ...fields: ReadonlyArray<Value>): Value =>
+    new classes.Variant(JSON_FAMILY, tag, fields);
   let at = 0;
   let depth = 0;
   const fail = (): never => {
@@ -87,16 +94,16 @@ export function parseJson(text: string): Value {
   };
   const member = (): Value => {
     const name = string();
-    return next(":") ? new Tuple([name, value()]) : fail();
+    return next(":") ? new classes.Tuple([name, value()]) : fail();
   };
   const value = (): Value => {
     if (next("{")) return node("Object", items("}", member));
     if (next("[")) return node("Array", items("]", value));
     if (text[at] === '"') return node("Text", string());
-    for (const [word, constant] of WORDS) {
+    for (const [word, tag, fields] of WORDS) {
       if (text.startsWith(word, at)) {
         at += word.length;
-        return constant;
+        return node(tag, ...fields);
       }
     }
     const number = take(NUMBER);
@@ -112,9 +119,16 @@ export function parseJson(text: string): Value {
   return at === text.length ? whole : fail();
 }
 
+/** Whether `value` is a union's, whichever class it has. */
+const isVariant = (value: unknown): value is Variant =>
+  typeof value === "object" && value !== null && "family" in value && "fields" in value;
+
+const isTuple = (value: unknown): value is Tuple =>
+  typeof value === "object" && value !== null && "items" in value;
+
 /** A `Json` of std/json as text that `parseJson` reads back as the same value. */
 export function printJson(value: Value): string {
-  if (value instanceof Variant && value.family === JSON_FAMILY) {
+  if (isVariant(value) && value.family === JSON_FAMILY) {
     const [item] = value.fields;
     if (value.tag === "Null") return "null";
     if (value.tag === "Text" && typeof item === "string") return JSON.stringify(item);
@@ -128,7 +142,7 @@ export function printJson(value: Value): string {
 }
 
 const printMember = (member: Value): string => {
-  const [name, value] = member instanceof Tuple ? member.items : [];
+  const [name, value] = isTuple(member) ? member.items : [];
   if (typeof name !== "string") throw new TelosError("host", "Expected a member of a Json object");
   return `${JSON.stringify(name)}:${printJson(value)}`;
 };
@@ -141,6 +155,8 @@ export interface FetchWireOptions {
   readonly fetch?: (url: string | URL, init: RequestInit) => Promise<Response>;
   /** For every call: headers, credentials, an abort signal. Method and body are the call's. */
   readonly init?: RequestInit;
+  /** The compiled module that asks, if it isn't run through `telos-js`. */
+  readonly classes?: ValueClasses;
 }
 
 /**
@@ -148,15 +164,20 @@ export interface FetchWireOptions {
  * `program.run("main", [], { ...fetchWire(url), Console })`.
  */
 export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): HostFunctions => {
+  const { classes = OWN } = options;
+  const answer = (tag: string, value: Value): Value =>
+    new classes.Variant(RESULT_FAMILY, tag, [value]);
+  const unreachable = (reason: string): Value =>
+    answer("Err", new classes.Variant(ERROR_FAMILY, "Unreachable@std/remote", [reason]));
   const send = options.fetch ?? ((to, init) => globalThis.fetch(to, init));
   const headers = new Headers(options.init?.headers);
   headers.set("content-type", "application/json");
-  const call = async (operation: string, args: Value): Promise<Variant> => {
+  const call = async (operation: string, args: Value): Promise<Value> => {
     const body = `{"operation":${JSON.stringify(operation)},"arguments":${printJson(args)}}`;
     try {
       const response = await send(url, { ...options.init, method: "POST", headers, body });
       const text = await response.text();
-      if (response.ok) return ok(parseJson(text));
+      if (response.ok) return answer("Ok", parseJson(text, classes));
       // 400 is wireHandler's: the program there refused the operation or its arguments.
       const start = text.slice(0, 200).replace(HALF_PAIR, "");
       const detail = response.status === 400 ? `: ${start}` : "";
@@ -167,8 +188,6 @@ export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): Ho
   };
   return { [WIRE]: { Call: call } };
 };
-
-const unreachable = (reason: string): Variant => err(errorValue("Unreachable@std/remote", reason));
 
 /** The operation and arguments of a call's body. */
 const readCall = (body: string): readonly [string, Value] | null => {
