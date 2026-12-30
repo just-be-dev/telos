@@ -10,14 +10,17 @@ pub type Reply<A> = Reply(Int)
 // A message on its way to an actor. `id` is what a `Reply` to it holds.
 pub type Letter = { operation: String, arguments: Json, id: Int }
 
+// A state that is kept, and the version of its shape. It's 0 without an `Upgrading`.
+pub type Saved = { version: Int, state: Json }
+
 // What an actor asks of whoever runs it, during one message.
 pub effect ActorContext =
     // The message's id, which a `Reply` to it holds.
     | MessageId -> Int
     // What `At` calls the actor.
     | Name -> String
-    | Load -> Json?
-    | Save(state: Json) -> ()
+    | Load -> Saved?
+    | Save(saved: Saved) -> ()
     // The state that is kept doesn't fit its type, so no message can be done.
     | RejectState(reason: String) -> Never
     // The actor has no message like this one.
@@ -114,13 +117,14 @@ pub impl Answering<F, S, R>(
 
 fn kept_or<S>(first: S) -> S requires { ActorContext, codec: Codec<S> } {
     match ActorContext.Load {
-        Some(kept) => match codec.decode(kept) {
+        Some({ version: 0, state: kept }) => match codec.decode(kept) {
             Ok(state) => state
             Err(DecodeError(reason)) => match codec.decode(with_new_fields(kept, first) ?? ActorContext.RejectState(reason)) {
                 Ok(state) => state
                 Err(DecodeError(reason)) => ActorContext.RejectState(reason)
             }
         }
+        Some({ version, .._ }) => ActorContext.RejectState("version {version} is newer than this program")
         None => first
     }
 }
@@ -151,8 +155,30 @@ fn with_new_fields<S>(kept: Json, first: S) -> Json? requires codec: Codec<S> {
 
 fn keep<S>(state: S) -> Json requires { ActorContext, codec: Codec<S> } {
     let json = codec.encode(state)
-    ActorContext.Save(json)
+    ActorContext.Save({ version: 0, state: json })
     json
+}
+
+// Around an actor whose state has had another shape: `receive(read, letter) given { rooms, Upgrading(2, upgrade) }`. States are
+// kept as `version`, and `upgrade` turns one of an older version into what it is now.
+pub impl Upgrading<S, R>(
+    version: Int,
+    upgrade: fn(Int, Json) -> Result<S, DecodeError> requires R
+) for ActorContext requires { ActorContext, R, codec: Codec<S> } {
+    ..ActorContext
+    // To the actor, a state is always one of its own.
+    Load => match ActorContext.Load {
+        Some(saved) => match {
+            saved.version == version => Some({ version: 0, state: saved.state })
+            saved.version > version => ActorContext.RejectState("version {saved.version} is newer than this program")
+            _ => match upgrade(saved.version, saved.state) {
+                Ok(state) => Some({ version: 0, state: codec.encode(state) })
+                Err(DecodeError(reason)) => ActorContext.RejectState("version {saved.version}: {reason}")
+            }
+        }
+        None => None
+    }
+    Save(saved) => ActorContext.Save({ version, state: saved.state })
 }
 
 // The ids of the replies in a state. Whoever waits and isn't there was forgotten.
@@ -231,7 +257,7 @@ type Later =
 
 // Who waits for an actor to be free: somebody who called it, or a message that was left.
 type Waiter =
-    | Caller(Resolver<(Int, Json?)>)
+    | Caller(Resolver<(Int, Saved?)>)
     | Left(operation: String, arguments: Json)
 
 // What's left for `ring` to do.
@@ -239,16 +265,16 @@ type Errand =
     // How long the timer takes, and its number.
     | Ring(timer: Timer, seconds: Int, number: Int)
     // It's the message's turn. `state` is the one that is kept.
-    | Do(key: Key, letter: Letter, state: Json?)
+    | Do(key: Key, letter: Letter, state: Saved?)
 
 // What the callers share.
 effect Shelf =
     // A message's id and the state that is kept, unless the actor is busy.
-    | Enter(key: Key) -> (Int, Json?)?
-    | Queue(key: Key, go: Resolver<(Int, Json?)>) -> ()
+    | Enter(key: Key) -> (Int, Saved?)?
+    | Queue(key: Key, go: Resolver<(Int, Saved?)>) -> ()
     // Leaves a message, in line with those who called.
     | Post(key: Key, operation: String, arguments: Json) -> ()
-    | Put(key: Key, state: Json?) -> ()
+    | Put(key: Key, state: Saved?) -> ()
     | Promise(key: Key, id: Int) -> ()
     | Leave(key: Key) -> ()
     | Expect(id: Int, give: Resolver<Result<Json, Abandoned>>) -> ()
@@ -262,7 +288,7 @@ effect Shelf =
 
 impl Shelves for Shelf {
     mut last = 0
-    mut kept: List<(Key, Json)> = []
+    mut kept: List<(Key, Saved)> = []
     mut busy: List<(Key, List<Waiter>)> = []
     mut later: List<(Int, (Key, Later))> = []
     mut timers: List<(Timer, Int)> = []
@@ -448,7 +474,7 @@ fn settled(later: Waits, id: Int, answer: Result<Json, Abandoned>) -> (Resolutio
 type Done = Now(Json) | Not_yet(Int)
 
 // Waits for the actor to be free. Whoever comes first goes first.
-fn enter(key: Key) -> Result<(Int, Json?), Abandoned> requires Shelf {
+fn enter(key: Key) -> Result<(Int, Saved?), Abandoned> requires Shelf {
     match Shelf.Enter(key) {
         Some(turn) => turn
         None => Task.scope(fn {
@@ -460,7 +486,7 @@ fn enter(key: Key) -> Result<(Int, Json?), Abandoned> requires Shelf {
 }
 
 // The context of one message. When the message is done, it gives the answer there is by then.
-impl ContextOf(key: Key, id: Int, state: Json?) for ActorContext requires Shelf {
+impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires Shelf {
     mut next = state
     mut stopped = false
     mut own: Json? = None
@@ -471,8 +497,8 @@ impl ContextOf(key: Key, id: Int, state: Json?) for ActorContext requires Shelf 
         name
     }
     Load => state
-    Save(json) => {
-        next = Some(json)
+    Save(saved) => {
+        next = Some(saved)
     }
     // Whoever sent the message hears that there will be no answer, and the state stays.
     RejectState(_), _ => Err(Abandoned)
@@ -528,7 +554,7 @@ fn take_turn<R>(
     actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>,
     key: Key,
     letter: Letter,
-    state: Json?
+    state: Saved?
 ) -> Result<Done, Abandoned> requires { R, Shelf } {
     let (actor_name, _) = key
     let run = find(actors, actor_name) ?? Abandoned

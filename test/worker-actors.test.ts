@@ -9,9 +9,11 @@ import { buildWorker } from "telos-js/worker/build";
 import type { Failed } from "telos-js/worker/actors";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, receive, send, stop}
+const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, receive, send, stop, Upgrading}
 import http
 import http {Request, Response}
+import std/codec {Codec, DecodeError}
+import std/json {Json}
 import std/machine {or_stay}
 import std/protocol {Protocol}
 
@@ -133,6 +135,27 @@ pub fn purse_object(letter: Letter) requires { ActorContext, Actors } {
     receive(Protocol<Purse>.request, letter) given purses
 }
 
+effect Note =
+    | Line(by: String, text: String)
+    | Lines -> List<{ by: String, text: String }>
+
+let notes = Actor<Note>([]) fn(lines, message) {
+    match message {
+        Note.Line(by, text) => ([..lines, { by, text }], ())
+        Note.Lines => (lines, lines)
+    }
+}
+
+// The lines had no names at first.
+fn upgrade(_: Int, state: Json) {
+    let lines: List<String> = Codec.decode(state)!
+    Ok(List.map(lines, fn(text) { { by: "somebody", text } }))
+}
+
+pub fn note_object(letter: Letter) requires ActorContext {
+    receive(Protocol<Note>.request, letter) given { notes, Upgrading(1, upgrade) }
+}
+
 pub fn fetch(request: Request) {
     let id = http.find(request.query, "id") ?? "A"
     respond(request) given { At<Seat>("Seat", id), At<Jobs>("Jobs", "") }
@@ -203,6 +226,14 @@ fn respond(request: Request) -> Response {
             let who = Seat.Holder
             http.text("{who} {times}")
         } given At<Seat>("Old", "")
+        "/line" => {
+            Note.Line("ada", who)
+            http.text("sent")
+        } given At<Note>("Note", "")
+        "/lines" => {
+            let lines = Note.Lines given At<Note>("Note", "")
+            http.text(String.join(List.map(lines, fn(line) { "{line.by}: {line.text}" }), ", "))
+        }
         "/trip" => {
             let _ = Seat.Hold("ada")
             Seat.Trip
@@ -232,7 +263,9 @@ describe("actors in workerd", () => {
   beforeAll(async () => {
     const file = join(folder, "app.telos");
     writeFileSync(file, SOURCE);
-    await buildWorker(file, { entries: ["fetch", "jobs_object", "seat_object", "purse_object"] });
+    await buildWorker(file, {
+      entries: ["fetch", "jobs_object", "seat_object", "purse_object", "note_object"],
+    });
     served = await serveWorker(
       `import { worker } from "telos-js/worker";
 import { actor, places } from "telos-js/worker/actors";
@@ -243,6 +276,12 @@ export class Old extends actor(app, "seat_object") {
   constructor(ctx: ConstructorParameters<typeof Seat>[0], env: unknown) {
     super(ctx, env);
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '{"place":{"Held":"ada"}}');
+  }
+}
+export class Note extends actor(app, "note_object") {
+  constructor(ctx: ConstructorParameters<typeof Seat>[0], env: unknown) {
+    super(ctx, env);
+    if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '["hi"]');
   }
 }
 export class Tired extends actor(app, "seat_object") {}
@@ -273,7 +312,7 @@ export default {
         ? env.Stuck.getByName("").fetch(request)
         : program.fetch(request, env, context),
 };`,
-      ["Jobs", "Seat", "Old", "Tired", "Purse", "Stuck"],
+      ["Jobs", "Seat", "Old", "Note", "Tired", "Purse", "Stuck"],
     );
   }, 30_000);
   afterAll(async () => {
@@ -403,6 +442,13 @@ export default {
     expect(await ask("/old")).toBe("ada 0");
     await served.restart();
     expect(await ask("/old")).toBe("ada 0");
+  });
+
+  it("upgrade a state of an older shape once", async () => {
+    expect(await ask("/lines")).toBe("somebody: hi");
+    await ask("/line", "hello");
+    await served.restart();
+    expect(await ask("/lines")).toBe("somebody: hi, ada: hello");
   });
 
   it("start anew after they stop", async () => {
