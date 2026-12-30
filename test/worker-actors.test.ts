@@ -203,7 +203,8 @@ export default worker(app, places);`,
     await ask("/drop");
     expect(await waits).toBe("abandoned");
     expect(await ask("/lost")).toBe("abandoned");
-    expect(served.log()).toMatch(/nothing is bound as Job\n/);
+    // The log comes by another way than the answer, so it may be later.
+    await expect.poll(served.log).toMatch(/nothing is bound as Job\n/);
   });
 
   it("don't give a job to someone who waited before a crash", async () => {
@@ -233,7 +234,7 @@ export default worker(app, places);`,
     expect(await ask("/hold?id=E", "ada")).toBe("held");
     expect(await ask("/break?id=E")).toBe("Internal error");
     expect(await ask("/held?id=E")).toBe("1");
-    expect(served.log()).toMatch(/zero/);
+    await expect.poll(served.log).toMatch(/zero/);
   });
 
   it("get the fields that their state didn't have when it was stored", async () => {
