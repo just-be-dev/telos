@@ -135,3 +135,14 @@ test "the expected union decides the type of a constructor whose arguments diffe
         assert verdict("${text}fn f() -> Shape<Shape<Shape<Int>>> { $value }\n").contains("error[type-mismatch]")
     }
 }
+
+test "a closure's record is known by an argument before it, also when nothing is known about a part of it" {
+    let text = "type S = { a: Int, b: Int? }\nfn same(s: S) -> S { s }\nfn run<T>(first: T, step: fn(T) -> T) -> T { step(first) }\n"
+    for body in ["same({ ..s, b: Some(2) })", "same({ ..s, a: 2, b: s.b })", "{ ..s, b: Some(s.a) }"] {
+        assert verdict("${text}fn main() -> Int { run({ a: 1, b: None }) fn(s) { $body }.a }\n").ends_with("; verified")
+        assert verdict("${text}fn main() -> Int { let s = run({ a: 1, b: None }) fn(s) { $body }\n s.a }\n").ends_with("; verified")
+    }
+    assert verdict("${text}fn main() -> S { run({ a: 1, b: None }) fn(s) { { ..s, b: Some(\"\") } } }\n").contains("error[type-mismatch]")
+    // The item of the empty list is what the closure makes of it, here one that can fail.
+    assert verdict("error E\nfn run<T>(first: T, step: fn(T) -> T) -> T { step(first) }\nfn main() -> List<Result<Int, E>> { run([]) fn(xs) { [..xs, Ok(1), Err(E)] } }\n").ends_with("; verified")
+}
