@@ -65,15 +65,23 @@ Bind the class under the name that the program has in `At<Room>("Room", ..)`:
 Cloudflare.Worker("App", { main: "worker.ts", env: { Room: Cloudflare.DurableObject("Room") } });
 ```
 
-There's one object for each name that the program uses, and it takes one message at a time. The state and the timers are stored
-together when a message is done, and its answers leave after that. If a message fails, nothing that it did is stored.
-[examples/rooms](../../examples/rooms/README.md) is a whole Worker.
+There's one object for each name that the program uses, and it takes one message at a time. The state, the timers and the
+messages it sent are stored together when a message is done, and its answers leave after that. If a message fails, nothing that it
+did is stored. [examples/rooms](../../examples/rooms/README.md) is a whole Worker.
 
 - `actor(module, entry, effects)`: `effects(env, state)` gives what the actor needs besides other actors, as in `worker`.
 - A Worker with more effects adds them: `worker(app, (env) => ({ ...places(env), Clock: { .. } }))`.
-- A timer whose message fails is tried again, a few times. The actor's other timers go on after that.
+- **What was sent is stored on both sides:** the sender forgets a message once the other object has it. It keeps trying, from a
+  second up to an hour apart, also if nothing is bound under that name yet. An alarm wakes an object that was lost in between.
+- **A message or timer that fails** is tried again after 2 and after 10 seconds, and then put aside. The others go on meanwhile.
+  Losing the object in the middle of one counts too.
+  `failed()` of the object lists those, with the reason, and `retry(id)` tries one again. Both are for your own Worker:
+  `await env.Room.getByName("lobby").failed()`.
+- **An object that can't read its state** keeps everything that is sent to it, and looks again every hour or when it starts on a
+  new version.
+- **An object remembers everyone that ever sent it something,** with the number of their last message.
 - An object isn't told when a caller leaves, so a late answer can go to nobody and still count as `Delivered`.
-- The state is saved whole, as one value, and Cloudflare allows 2 MB for it.
+- The state is saved whole, as one value, and Cloudflare allows 8 MB for it.
 
 ## `http`
 

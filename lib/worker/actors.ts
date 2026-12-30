@@ -7,8 +7,11 @@
 //   export class Room extends actor(app, "room_object") {} // bound as `Room`
 //   export default worker(app, places);
 //
-// An object takes one message at a time. The state that a message leaves and the timers it set are stored together once it
-// is done, and only then do its answers leave.
+// An object takes one message at a time. What a message leaves is stored together once it is done: the state, the timers it
+// set and the messages it sent. Only then do its answers and those messages leave.
+//
+// A message that was sent is stored by whoever gets it before the sender forgets it. It can come twice, so a sender numbers
+// its messages, and an object keeps the last number that it took from each.
 
 import { DurableObject } from "cloudflare:workers";
 import { compiled, type CompiledModule } from "../../src/compiled.ts";
@@ -17,27 +20,94 @@ import { parseJson, printJson } from "../../src/remote.ts";
 import { UNIT, Variant, err, errorValue, ok, type Value } from "../../src/values.ts";
 import { RecordValue, none, some, type HostFunctions } from "../../src/wasm/runtime.ts";
 
-/** What an object of `actor` does for others: a message, and its answer as JSON. `null`: there won't be one. */
+/** What an object of `actor` does for others. */
 interface Actor {
+  /** Does a message, and gives its answer as JSON. `null`: there won't be one. */
   send(operation: string, args: string): Promise<string | null>;
+  /** Stores a message, and does it after this. `from`: the object that sent it, and which of its messages this is. */
+  leave(
+    operation: string,
+    args: string,
+    from?: readonly [id: string, number: number],
+  ): Promise<void> | void;
 }
 
 /** A stored timer: its key, and when it goes off. */
 type Timer = readonly [key: string, due: number];
 
-/** A message that waits for its turn or its answer, and whoever sent it. */
+/** A message that was sent, as it's stored. `tries`: how often it has failed. */
+interface Stored {
+  readonly operation: string;
+  readonly args: string;
+  readonly tries: number;
+  /** Not before then. */
+  readonly due: number;
+}
+
+/** One that an actor sent and that hasn't arrived yet. */
+interface Parcel {
+  readonly actor: string;
+  readonly name: string;
+  readonly operation: string;
+  readonly args: string;
+}
+
+/** A message that waits for its turn or its answer. */
 interface Mail {
   readonly operation: string;
   readonly args: string;
-  readonly answer: (text: string | null) => void;
-  readonly fail: (error: unknown) => void;
+  /** Whoever waits for the answer. */
+  readonly caller?: {
+    readonly answer: (text: string | null) => void;
+    readonly fail: (error: unknown) => void;
+  };
   readonly timer?: Timer;
+  /** The key that it's stored under. */
+  readonly stored?: string;
+}
+
+/** A message that was tried too often, or that the actor can't read. */
+export interface Failed {
+  readonly id: string;
+  readonly operation: string;
+  readonly args: string;
+  readonly reason: string;
 }
 
 const STATE = "state";
 const TIMER = "timer:";
-/** How often Cloudflare tries an alarm again that failed. */
-const RETRIES = 6;
+/** Messages that came and aren't done, in the order they came. */
+const IN = "in:";
+/** Messages that are on their way to others, in the order they were sent. */
+const OUT = "out:";
+/** How many messages the object has sent. */
+const SENT = "sent";
+/** The last number that came from an object. */
+const SEEN = "seen:";
+const FAILED = "failed:";
+/** The key of the message or timer that is being done. Found when the object starts, it was lost in the middle of that. */
+const DOING = "doing";
+
+/** How often a message is tried, and how many seconds after it failed the first and the second time. */
+const PAUSES = [2, 10];
+/** An object that's lost in the middle of something is woken again after this. */
+const RESCUE = 30_000;
+const HOUR = 3_600_000;
+
+/** The actor can't go on with its state, whatever the message. */
+class Held extends TelosError {}
+/** The actor doesn't have such a message. */
+class Unknown extends TelosError {}
+
+const numbered = (prefix: string, n: number | bigint): string =>
+  prefix + String(n).padStart(16, "0");
+/** The message that a timer sends. */
+const fromTimer = (key: string): Stored => {
+  const [operation, args]: [string, string] = JSON.parse(key.slice(TIMER.length));
+  return { operation, args, tries: 0, due: 0 };
+};
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 const has = (
   env: unknown,
@@ -45,18 +115,27 @@ const has = (
 ): env is Record<string, { getByName(name: string): Actor }> =>
   typeof env === "object" && env !== null && name in env;
 
+const object = (env: unknown, actor: string, name: string): Actor => {
+  const found = has(env, actor) ? env[actor]?.getByName(name) : undefined;
+  if (found === undefined) throw new TelosError("host", `nothing is bound as ${actor}`);
+  return found;
+};
+
 /** Answers `Actors`: a message to an actor goes to the object that is bound under its name. */
 export const places = (env: unknown): HostFunctions => ({
   "Actors@actor": {
     Call: async (actor: string, name: string, operation: string, args: Value) => {
       try {
-        if (!has(env, actor)) throw new TelosError("host", `nothing is bound as ${actor}`);
-        const answer = await env[actor]?.getByName(name).send(operation, printJson(args));
+        const answer = await object(env, actor, name).send(operation, printJson(args));
         if (typeof answer === "string") return ok(parseJson(answer));
       } catch (error) {
         console.error(`${actor} ${JSON.stringify(name)}, ${operation}:`, error);
       }
       return err(errorValue("Abandoned"));
+    },
+    Send: async (actor: string, name: string, operation: string, args: Value) => {
+      await object(env, actor, name).leave(operation, printJson(args));
+      return UNIT;
     },
   },
 });
@@ -79,52 +158,193 @@ export const actor = <Env = unknown>(
     readonly #waiting = new Map<bigint, Mail>();
     /** Never one that a state kept from an earlier life of this object. */
     #last = BigInt(Date.now()) * 1000n;
+    /** The stored messages and timers that are in `#line`, or under way. */
+    readonly #lined = new Set<string>();
+    /** No stored message is tried before then, because the actor can't read its state. */
+    #held = 0;
+    /** The number of the last message that was there when the object started. */
+    readonly #old: bigint;
+    /** The actors that something is on its way to. */
+    readonly #sending = new Set<string>();
+    /** Those that couldn't be reached: when to try again, and how long to wait after that. */
+    readonly #resend = new Map<string, { readonly at: number; readonly pause: number }>();
+    /** When the alarm goes off, as far as this life of the object knows. */
+    #alarm = Infinity;
+
+    constructor(ctx: ObjectState, env: Env) {
+      super(ctx, env);
+      const { kv } = ctx.storage;
+      for (const [key] of kv.list({ prefix: IN })) {
+        const id = BigInt(key.slice(IN.length));
+        if (id > this.#last) this.#last = id;
+      }
+      this.#old = this.#last;
+      // It may be what ended the object. It keeps its place.
+      const doing = kv.get<string>(DOING);
+      if (doing !== undefined) this.#stumbled(doing, "its object was lost", 0);
+      this.#next();
+    }
 
     send(operation: string, args: string): Promise<string | null> {
-      return new Promise((answer, fail) => this.#enter({ operation, args, answer, fail }));
+      return new Promise((answer, fail) => {
+        this.#line.push({ operation, args, caller: { answer, fail } });
+        void this.#work();
+      });
     }
 
-    async alarm(info?: AlarmInfo): Promise<void> {
+    leave(operation: string, args: string, from?: readonly [id: string, number: number]): void {
+      const { storage } = this.ctx;
+      const { kv } = storage;
+      if (from !== undefined && (kv.get<number>(SEEN + from[0]) ?? 0) >= from[1]) return;
+      storage.transactionSync(() => {
+        const letter: Stored = { operation, args, tries: 0, due: 0 };
+        kv.put(numbered(IN, ++this.#last), letter);
+        if (from !== undefined) kv.put(SEEN + from[0], from[1]);
+      });
+      this.#next();
+    }
+
+    alarm(): void {
+      this.#alarm = Infinity;
+      this.#next();
+    }
+
+    /** The messages that were given up. */
+    failed(): ReadonlyArray<Failed> {
+      return Array.from(
+        this.ctx.storage.kv.list<Omit<Failed, "id">>({ prefix: FAILED }),
+        ([key, left]) => ({
+          id: key.slice(FAILED.length),
+          ...left,
+        }),
+      );
+    }
+
+    /** Tries one of them again. False if it isn't there any more. */
+    retry(id: string): boolean {
+      const { storage } = this.ctx;
+      const left = storage.kv.get<Failed>(FAILED + id);
+      if (left === undefined) return false;
+      storage.transactionSync(() => {
+        storage.kv.delete(FAILED + id);
+        const letter: Stored = { operation: left.operation, args: left.args, tries: 0, due: 0 };
+        storage.kv.put(IN + id, letter);
+      });
+      this.#next();
+      return true;
+    }
+
+    /** Goes on with everything that's stored, and sees to it that the object is woken for the rest. */
+    #next(): void {
       const { kv } = this.ctx.storage;
       const now = Date.now();
-      const failed: Array<unknown> = [];
-      for (const [key, due] of Array.from(kv.list<number>({ prefix: TIMER }))) {
-        if (due > now) continue;
-        const [operation, args]: [string, string] = JSON.parse(key.slice(TIMER.length));
-        await new Promise((answer, fail) =>
-          this.#enter({ operation, args, timer: [key, due], answer, fail }),
-        ).catch((error: unknown) => failed.push(error));
+      let wake = Infinity;
+      const later = (key: string, due: number): boolean => {
+        const at = Math.max(due, this.#held);
+        // It's in line, so only a crash would leave it there.
+        wake = Math.min(wake, at > now ? at : now + RESCUE);
+        return at > now || this.#lined.has(key);
+      };
+      for (const [key, { operation, args, due }] of kv.list<Stored>({ prefix: IN })) {
+        if (later(key, due)) continue;
+        this.#lined.add(key);
+        this.#line.push({ operation, args, stored: key });
       }
-      // Cloudflare tries an alarm that failed again, later and later. After the last time it's up to us to go on with the
-      // timers that aren't due yet.
-      if (failed.length > 0 && (info?.retryCount ?? 0) < RETRIES) throw failed[0];
-      for (const error of failed) console.error(`${entry} gave up on a timer:`, error);
-      this.#setAlarm(failed.length > 0 ? now : 0);
+      for (const [key, due] of kv.list<number>({ prefix: TIMER })) {
+        if (later(key, due)) continue;
+        const { operation, args } = fromTimer(key);
+        this.#lined.add(key);
+        this.#line.push({ operation, args, timer: [key, due] });
+      }
+      for (const [, { actor, name }] of Array.from(kv.list<Parcel>({ prefix: OUT }))) {
+        const at = this.#resend.get(JSON.stringify([actor, name]))?.at ?? 0;
+        wake = Math.min(wake, at > now ? at : now + RESCUE);
+        if (at <= now) this.#send(actor, name);
+      }
+      if (wake < this.#alarm) {
+        this.#alarm = wake;
+        void this.ctx.storage.setAlarm(wake);
+      }
+      void this.#work();
     }
 
-    async #enter(mail: Mail): Promise<void> {
-      this.#line.push(mail);
-      if (this.#busy) return;
+    /** Does what's in line, one after the other. */
+    async #work(): Promise<void> {
+      if (this.#busy || this.#line.length === 0) return;
       this.#busy = true;
-      for (let next = this.#line.shift(); next !== undefined; next = this.#line.shift())
-        await this.#deliver(next).catch(next.fail);
+      let next = false;
+      for (let mail = this.#line.shift(); mail !== undefined; mail = this.#line.shift()) {
+        const { stored, timer, caller } = mail;
+        const key = stored ?? timer?.[0];
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one after the other
+          if (key === undefined || this.#held <= Date.now()) await this.#deliver(mail, key);
+        } catch (error) {
+          if (caller !== undefined) caller.fail(error);
+          else if (error instanceof Held) {
+            this.#held = Date.now() + HOUR;
+            this.ctx.storage.kv.delete(DOING);
+            console.error(`${entry} can't go on:`, error);
+          } else if (key !== undefined) this.#stumbled(key, error);
+        }
+        if (key === undefined) continue;
+        this.#lined.delete(key);
+        next = true;
+      }
       this.#busy = false;
+      if (next) this.#next();
     }
 
-    async #deliver(mail: Mail): Promise<void> {
+    /**
+     * A stored message or timer has failed. It's tried again in a while, `wait` seconds if that's given, and those behind it go
+     * first. Or it's put aside, if it was tried often enough or can't be read.
+     */
+    #stumbled(key: string, error: unknown, wait?: number): void {
+      const { storage } = this.ctx;
+      const { kv } = storage;
+      storage.transactionSync(() => {
+        kv.delete(DOING);
+        const kept = kv.get<Stored | number>(key);
+        if (kept === undefined) return;
+        const letter = typeof kept === "number" ? fromTimer(key) : kept;
+        // From here on a timer is a message like any other.
+        const id = typeof kept === "number" ? numbered("", ++this.#last) : key.slice(IN.length);
+        kv.delete(key);
+        const { operation, args, tries } = letter;
+        const pause = error instanceof Unknown ? undefined : PAUSES[tries];
+        console.error(`${entry}, ${operation}:`, error);
+        if (pause === undefined) {
+          console.error(`${entry} gave up on ${operation}`);
+          kv.put(FAILED + id, { operation, args, reason: reasonOf(error) });
+        } else {
+          const due = Date.now() + (wait ?? pause) * 1000;
+          kv.put(IN + id, { operation, args, tries: tries + 1, due });
+        }
+      });
+    }
+
+    /** `key`: where the message is stored, if it is. */
+    async #deliver(mail: Mail, key?: string): Promise<void> {
       const { storage } = this.ctx;
       const { kv } = storage;
       // Set again, or the actor stopped, while this one was in line.
-      if (mail.timer !== undefined && kv.get(mail.timer[0]) !== mail.timer[1])
-        return mail.answer(null);
+      if (mail.timer !== undefined && kv.get(mail.timer[0]) !== mail.timer[1]) return;
+      if (key !== undefined) {
+        kv.put(DOING, key);
+        // One that may have ended the object before is only done once that's on disk. Nothing else has to wait for it.
+        if (mail.stored === undefined || BigInt(mail.stored.slice(IN.length)) <= this.#old)
+          await storage.sync();
+      }
       const kept = kv.get<string>(STATE);
       let state = kept;
       let stopped = false;
       let expected: ReadonlyArray<bigint> = [];
       const timers: Array<Timer> = [];
+      const parcels: Array<Parcel> = [];
       const answers = new Map<bigint, string>();
       const id = ++this.#last;
-      const waiting = new Map(this.#waiting).set(id, mail);
+      const waiting = new Map(this.#waiting);
+      if (mail.caller !== undefined) waiting.set(id, mail);
 
       const answer = (to: bigint, json: Value): Value => {
         const waits = waiting.has(to) && !answers.has(to);
@@ -133,16 +353,17 @@ export const actor = <Env = unknown>(
       };
       const context = {
         MessageId: () => id,
+        Name: () => this.ctx.id.name ?? "",
         Load: () => (kept === undefined ? none : some(parseJson(kept))),
         Save: (json: Value) => {
           state = printJson(json);
           return UNIT;
         },
         RejectState: (reason: string) => {
-          throw new TelosError(
-            "host",
-            `${mail.operation} or the state that is kept doesn't fit ${entry}: ${reason}`,
-          );
+          throw new Held("host", `the state that is kept doesn't fit ${entry}: ${reason}`);
+        },
+        RejectMessage: (reason: string) => {
+          throw new Unknown("host", `${mail.operation} doesn't fit ${entry}: ${reason}`);
         },
         Reply: answer,
         PendingReplies: (ids: ReadonlyArray<bigint>) => {
@@ -165,7 +386,13 @@ export const actor = <Env = unknown>(
         id,
       });
       const now = await program.run(entry, [letter], {
-        ...places(this.env),
+        "Actors@actor": {
+          ...places(this.env)["Actors@actor"],
+          Send: (actor: string, name: string, operation: string, args: Value) => {
+            parcels.push({ actor, name, operation, args: printJson(args) });
+            return UNIT;
+          },
+        },
         ...effects(this.env, this.ctx),
         "ActorContext@actor": context,
       });
@@ -174,25 +401,65 @@ export const actor = <Env = unknown>(
       storage.transactionSync(() => {
         if (state !== undefined && state !== kept) kv.put(STATE, state);
         if (mail.timer !== undefined) kv.delete(mail.timer[0]);
+        if (mail.stored !== undefined) kv.delete(mail.stored);
         for (const [key, due] of timers) kv.put(key, due);
-        if (stopped) for (const [key] of Array.from(kv.list())) kv.delete(key);
+        // What was sent to it or by it isn't its own to forget.
+        if (stopped) {
+          kv.delete(STATE);
+          for (const [key] of Array.from(kv.list({ prefix: TIMER }))) kv.delete(key);
+        }
+        if (parcels.length > 0) {
+          let sent = kv.get<number>(SENT) ?? 0;
+          for (const parcel of parcels) kv.put(numbered(OUT, ++sent), parcel);
+          kv.put(SENT, sent);
+        }
       });
-      if (stopped || timers.length > 0 || mail.timer !== undefined) this.#setAlarm();
+      if (timers.length > 0 || parcels.length > 0) this.#next();
       this.#waiting.clear();
       for (const [to, waits] of waiting) {
         const text = answers.get(to);
-        if (text !== undefined) waits.answer(text);
-        else if (stopped || waits.timer !== undefined || !expected.includes(to)) waits.answer(null);
+        if (text !== undefined) waits.caller?.answer(text);
+        else if (stopped || !expected.includes(to)) waits.caller?.answer(null);
         else this.#waiting.set(to, waits);
       }
     }
 
-    /** One alarm, for the first timer that's due after `past`. */
-    #setAlarm(past = 0): void {
-      const { storage } = this.ctx;
-      const timers = Array.from(storage.kv.list<number>({ prefix: TIMER }), ([, due]) => due);
-      const dues = timers.filter((due) => due > past);
-      void (dues.length > 0 ? storage.setAlarm(Math.min(...dues)) : storage.deleteAlarm());
+    /** Sends what is stored for an actor, one after the other, so that it comes in order. */
+    #send(actor: string, name: string): void {
+      const to = JSON.stringify([actor, name]);
+      if (this.#sending.has(to)) return;
+      this.#sending.add(to);
+      void this.#sendTo(actor, name)
+        .then(
+          () => this.#resend.delete(to),
+          (error: unknown) => {
+            console.error(`${entry} can't reach ${actor} ${JSON.stringify(name)} yet:`, error);
+            const pause = this.#resend.get(to)?.pause ?? 1000;
+            this.#resend.set(to, { at: Date.now() + pause, pause: Math.min(pause * 2, HOUR) });
+          },
+        )
+        .then(() => {
+          this.#sending.delete(to);
+          this.#next();
+        });
+    }
+
+    async #sendTo(actor: string, name: string): Promise<void> {
+      const { kv } = this.ctx.storage;
+      const me = this.ctx.id.toString();
+      for (;;) {
+        const next = Array.from(kv.list<Parcel>({ prefix: OUT })).find(
+          ([, parcel]) => parcel.actor === actor && parcel.name === name,
+        );
+        if (next === undefined) return;
+        const [key, { operation, args }] = next;
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await object(this.env, actor, name).leave(operation, args, [
+          me,
+          Number(key.slice(OUT.length)),
+        ]);
+        kv.delete(key);
+      }
     }
   };
 };

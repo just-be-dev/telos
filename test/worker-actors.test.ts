@@ -6,9 +6,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildWorker } from "telos-js/worker/build";
+import type { Failed } from "telos-js/worker/actors";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, ActorContext, Answering, At, Letter, Reaching, Reply, after, answer, receive, stop}
+const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, receive, send, stop}
 import http
 import http {Request, Response}
 import std/machine {or_stay}
@@ -103,6 +104,35 @@ pub fn seat_object(letter: Letter) requires ActorContext {
     receive(Protocol<Seat>.request, letter) given seats
 }
 
+effect Purse =
+    | Add(n: Int)
+    // Takes a coin, and has another purse do the same until nothing is left.
+    | Pass(left: Int)
+    | Tear(n: Int)
+    | Coins -> Int
+    | WhoAmI -> String
+
+let purses = Actor<Purse>(0) fn(coins, message) {
+    match message {
+        Purse.Add(n) => (coins + n, ())
+        Purse.Pass(left) => {
+            let other = ActorContext.Name == "ada" ? "bob" ?? "ada"
+            left > 1 ? send("Purse", other, Effect<Purse>.Pass(left - 1))
+            (coins + 1, ())
+        }
+        Purse.Tear(n) => {
+            send("Purse", "left", Effect<Purse>.Add(100))
+            (coins + 1 / n, ())
+        }
+        Purse.Coins => (coins, coins)
+        Purse.WhoAmI => (coins, ActorContext.Name)
+    }
+}
+
+pub fn purse_object(letter: Letter) requires { ActorContext, Actors } {
+    receive(Protocol<Purse>.request, letter) given purses
+}
+
 pub fn fetch(request: Request) {
     let id = http.find(request.query, "id") ?? "A"
     respond(request) given { At<Seat>("Seat", id), At<Jobs>("Jobs", "") }
@@ -123,6 +153,33 @@ fn respond(request: Request) -> Response {
             Jobs.Drop
             http.text("dropped")
         }
+        "/pass" => {
+            send("Purse", "ada", Effect<Purse>.Pass(4000))
+            http.text("sent")
+        }
+        "/tear" => {
+            send("Purse", who, Effect<Purse>.Tear(0))
+            send("Purse", who, Effect<Purse>.Add(5))
+            http.text("sent")
+        }
+        "/stuck" => {
+            send("Stuck", "", Effect<Purse>.Add(5))
+            http.text("sent")
+        }
+        "/unstuck" => {
+            let coins = Purse.Coins given At<Purse>("Stuck", "")
+            http.text("{coins}")
+        }
+        // The actor has no such message.
+        "/unknown" => {
+            send("Purse", who, Effect<Seat>.Forget)
+            http.text("sent")
+        }
+        "/coins" => {
+            let coins = Purse.Coins given At<Purse>("Purse", who)
+            http.text("{coins}")
+        }
+        "/name" => http.text(Purse.WhoAmI) given At<Purse>("Purse", who)
         "/lost" => match http.text(Jobs.Take) given Reaching<Jobs>("Job", "") {
             Ok(answer) => answer
             Err(Abandoned) => http.text("abandoned")
@@ -175,7 +232,7 @@ describe("actors in workerd", () => {
   beforeAll(async () => {
     const file = join(folder, "app.telos");
     writeFileSync(file, SOURCE);
-    await buildWorker(file, { entries: ["fetch", "jobs_object", "seat_object"] });
+    await buildWorker(file, { entries: ["fetch", "jobs_object", "seat_object", "purse_object"] });
     served = await serveWorker(
       `import { worker } from "telos-js/worker";
 import { actor, places } from "telos-js/worker/actors";
@@ -188,14 +245,35 @@ export class Old extends actor(app, "seat_object") {
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '{"place":{"Held":"ada"}}');
   }
 }
-// Cloudflare gives up on an alarm after a few minutes. Here it does so at once.
-export class Tired extends actor(app, "seat_object") {
-  async alarm() {
-    await super.alarm({ retryCount: 6 }).catch(() => undefined);
+export class Tired extends actor(app, "seat_object") {}
+export class Purse extends actor(app, "purse_object") {
+  // For the test, which gets JSON.
+  async fetch(request: Request) {
+    const id = new URL(request.url).searchParams.get("retry");
+    return Response.json(id === null ? this.failed() : this.retry(id));
   }
 }
-export default worker(app, places);`,
-      ["Jobs", "Seat", "Old", "Tired"],
+// Its state is from another program, until the test mends it.
+export class Stuck extends actor(app, "purse_object") {
+  constructor(ctx: ConstructorParameters<typeof Purse>[0], env: unknown) {
+    super(ctx, env);
+    if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '"rags"');
+  }
+  async fetch(request: Request) {
+    if (request.url.endsWith("mend")) this.ctx.storage.kv.put("state", "1");
+    return Response.json(this.failed());
+  }
+}
+const program = worker(app, places);
+export default {
+  fetch: (request: Request, env: any, context: any) =>
+    request.url.includes("/failed")
+      ? env.Purse.getByName("torn").fetch(request)
+      : request.url.includes("/held-up")
+        ? env.Stuck.getByName("").fetch(request)
+        : program.fetch(request, env, context),
+};`,
+      ["Jobs", "Seat", "Old", "Tired", "Purse", "Stuck"],
     );
   }, 30_000);
   afterAll(async () => {
@@ -252,7 +330,66 @@ export default worker(app, places);`,
     await ask("/trip");
     expect(await ask("/tired")).toBe("ada");
     await expect.poll(() => ask("/tired"), { timeout: 10_000 }).toBe("nobody");
-    expect(served.log()).toMatch(/seat_object gave up on a timer/);
+    await expect.poll(served.log, { timeout: 20_000 }).toMatch(/seat_object gave up on Break/);
+  }, 40_000);
+
+  it("know their name", async () => {
+    expect(await ask("/name", "ada")).toBe("ada");
+  });
+
+  it("do each message that was sent once, however often the runtime is killed", async () => {
+    // In the meantime nobody hears what they asked, because the runtime is busy or gone.
+    const poke = (path: string, body: string) => void ask(path, body).catch(() => undefined);
+    poke("/pass", "");
+    for (const wait of [150, 60, 90, 70, 120]) {
+      // oxlint-disable no-await-in-loop -- one crash after the other
+      await sleep(wait);
+      await served.restart();
+      // oxlint-enable no-await-in-loop
+      poke("/coins", "ada");
+      poke("/coins", "bob");
+    }
+    const coins = async () => [await ask("/coins", "ada"), await ask("/coins", "bob")];
+    await expect.poll(coins, { timeout: 40_000 }).toEqual(["2000", "2000"]);
+    await sleep(500);
+    expect(await coins()).toEqual(["2000", "2000"]);
+  }, 60_000);
+
+  it("put a message aside that always crashes, and send nothing of it", async () => {
+    const left = await ask("/coins", "left");
+    await ask("/tear", "torn");
+    await expect.poll(() => ask("/coins", "torn")).toBe("5");
+    // How often it was tried is stored too.
+    await served.restart();
+    const failed = async (): Promise<ReadonlyArray<Failed>> => JSON.parse(await ask("/failed"));
+    await expect.poll(async () => (await failed()).length, { timeout: 20_000 }).toBe(1);
+    const [tear] = await failed();
+    expect(tear).toMatchObject({ operation: "Tear", args: '{"n":0}' });
+    expect(tear?.reason).toMatch(/zero/);
+    expect(await ask("/coins", "torn")).toBe("5");
+    expect(await ask("/coins", "left")).toBe(left);
+    expect(await ask(`/failed?retry=${tear?.id}`)).toBe("true");
+    expect(await failed()).toEqual([]);
+  }, 40_000);
+
+  it("put a message aside at once that they can't read", async () => {
+    await ask("/unknown", "torn");
+    await expect.poll(() => ask("/failed")).toMatch(/"operation":"Forget"/);
+  });
+
+  it("keep what is sent to them until they can read their state again", async () => {
+    await ask("/stuck");
+    await expect.poll(served.log).toMatch(/purse_object can't go on/);
+    for (let start = 0; start < 4; start++) {
+      // oxlint-disable no-await-in-loop -- one start after the other
+      await served.restart();
+      expect(await ask("/held-up")).toBe("[]");
+      await sleep(200);
+      // oxlint-enable no-await-in-loop
+    }
+    await ask("/held-up?mend");
+    await served.restart();
+    await expect.poll(() => ask("/unstuck")).toBe("6");
   }, 20_000);
 
   it("lose what a message did when it crashes, and nothing that was saved", async () => {
