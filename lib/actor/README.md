@@ -45,6 +45,52 @@ fn greet(name: String) {
 - **A top-level `let` takes constants.** For a first state that has to be worked out, or an actor with settings, write a
   function that gives the actor: `fn rooms(welcome: String) { Actor<Room>([welcome], step) }`.
 
+## Sending without waiting
+
+`At` waits until the message is done. `send` leaves one and goes on:
+
+```telos
+import actor {Actor, ActorContext, Actors, Letter, receive, send}
+import std/protocol {Protocol}
+
+effect Search =
+    | Add(room: String, line: String)
+
+effect Room =
+    | Say(line: String)
+    | History -> List<String>
+
+let rooms = Actor<Room>([]) fn(lines, message) {
+    match message {
+        Room.Say(line) => {
+            send("Search", "all", Effect<Search>.Add(ActorContext.Name, line))
+            ([..lines, line], ())
+        }
+        Room.History => (lines, lines)
+    }
+}
+
+pub fn room_object(letter: Letter) requires { ActorContext, Actors } {
+    receive(Protocol<Room>.request, letter) given rooms
+}
+```
+
+- **It leaves with the state.** What an actor sends is stored together with its next state. If the step crashes, neither is there,
+  and nothing was sent.
+- **It counts once.** After a crash a message can come again, but the actor that gets it knows it by its number.
+- **In order.** Messages from one actor to another come in the order they were sent. One that crashed and is tried again loses
+  its place.
+- **Only a message without an answer** can be sent. The compiler checks that. For an answer, the other actor sends one back, and
+  `ActorContext.Name` is where to. Two that do so never wait for each other.
+- **Outside of an actor** `send` goes on once the message is stored. If the program is then run again, it sends another one, so
+  put an id in the message if that matters.
+
+A message that was sent and crashes is tried three times, and then put aside with its error. One that the actor can't read is
+put aside at once. If the actor can't read its own state, they all wait until there's a program that can.
+
+Only the state is safe from being changed twice. If a step makes a request somewhere else and crashes after that, the next try
+makes it again.
+
 ## Answering later
 
 A queue has no answer until there's a job. `Answering` is `Actor` with a `reply` to keep, and `None` in place of an answer:
@@ -94,9 +140,58 @@ before gets the new ones from the first state:
 let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) { .. }
 ```
 
-Every other change of the type is an error for what's saved: the message fails, and the state stays as it was. That goes for a
-field that is renamed, gone or has another type, and for a new field in a record inside the state. Going back to the program
-from before a new field is one too.
+For every other change, put `Upgrading` around the actor, with a version and a function that turns an older state into what it
+is now:
+
+```telos
+import actor {Actor, ActorContext, Letter, Upgrading, receive}
+import std/codec {Codec, DecodeError}
+import std/json {Json}
+import std/protocol {Protocol}
+
+type Line = { by: String, text: String }
+
+type State = { lines: List<Line>, topic: String }
+
+effect Room =
+    | Say(by: String, text: String)
+    | History -> List<Line>
+
+let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) {
+    match message {
+        Room.Say(by, text) => ({ ..room, lines: [..room.lines, { by, text }] }, ())
+        Room.History => (room, room.lines)
+    }
+}
+
+// Version 0 was a list of texts. Version 1 had a topic.
+fn upgrade(version: Int, state: Json) -> Result<State, DecodeError> {
+    match version {
+        0 => Ok(signed({ lines: Codec.decode(state)!, topic: "anything" }))
+        1 => Ok(signed(Codec.decode(state)!))
+        _ => DecodeError("there was no version {version}")
+    }
+}
+
+fn signed(room: { lines: List<String>, topic: String }) -> State {
+    { lines: List.map(room.lines, fn(text) { { by: "somebody", text } }), topic: room.topic }
+}
+
+pub fn room_object(letter: Letter) requires ActorContext {
+    receive(Protocol<Room>.request, letter) given { rooms, Upgrading(2, upgrade) }
+}
+```
+
+- **It happens at the next message.** Until then the old state stays as it is, so there's no moment when all actors are moved.
+- **A state from before the first `Upgrading`** is of version 0.
+- **There's no way back.** A program doesn't touch a state of a newer version, and neither does one without `Upgrading`. Such a
+  message waits or fails until the newer program is there again.
+- **Messages can be old too:** those that were sent and the timers that were set before the change. The first argument of `receive`
+  is the function that reads them, so write one that knows the old ones, and gives the rest to `Protocol<Room>.request`.
+
+Without that, any change but a new field is an error for what's saved: the message fails, and the state stays as it was. That
+goes for a field that is renamed, gone or has another type, and for a new field in a record inside the state. Going back to the
+program from before a new field is one too.
 
 ## A caller that gets no answer
 
@@ -120,6 +215,8 @@ program, as it does anywhere else in Telos.
 | `Actor<F>(first, step)` | An actor for the messages `F`: the state it starts in, and what each message does to it |
 | `Answering<F>(first, step)` | The same for one that can answer later |
 | `At<F>(actor, name)`, `Reaching<F>(actor, name)` | Send the messages in a block to one actor |
+| `send(actor, name, message)` | Leaves a message for an actor and goes on |
+| `Upgrading(version, upgrade)` | Around an actor whose state has had another shape |
 | `receive(decode, letter)` | Does one message, `given` the actor |
 | `answer(reply, value)` | Gives a message its answer. `Delivered`, or `Cancelled` when nobody waits any more. |
 | `after(seconds, message)` | Sends the actor a message later: `after(60, Effect<Room>.Close)`. The same message again replaces the first. |
@@ -137,7 +234,7 @@ memory([("Room", room_object), ("Jobs", jobs_object)], fn {
 })
 ```
 
-Everything is gone when it ends. Its timers need `Wait`, so a test can answer that and not wait at all.
+Nothing here is stored, so everything is gone when it ends, with the messages that are still under way. Its timers need `Wait`, so a test can answer that and not wait at all.
 
 **On Cloudflare,** as a Durable Object for each name: [lib/worker](../worker/README.md#actors), with
 [chat rooms](../../examples/rooms/README.md).
@@ -148,7 +245,7 @@ yours. The [REPL](../../repl/README.md) and the tour, which has a lesson on acto
 ## Limits
 
 - **An actor's name is text.** `At<Room>("Rom", "lobby")` passes the checker, and there's no answer when it runs.
-- **Every message waits until it's done,** also one that has no answer.
+- **A message with `At` waits until it's done,** also one that has no answer. `send` doesn't.
 - **`memory` is slow.** A message takes about 30 µs as compiled JavaScript, because it goes through JSON as it would to another
   machine. It's there for tests and small programs.
 

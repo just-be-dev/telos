@@ -1,9 +1,26 @@
 // `mise run telos test lib/actor`
+import std/codec {Codec, DecodeError}
 import std/json {Array, Integer, Json, Null, Object, Text}
 import std/machine {Machine}
 import std/protocol {Protocol}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
-import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, memory, receive, stop}
+import actor {
+    Actor,
+    ActorContext,
+    Actors,
+    Answering,
+    At,
+    Letter,
+    Reaching,
+    Reply,
+    Upgrading,
+    after,
+    answer,
+    memory,
+    receive,
+    send,
+    stop
+}
 
 // --- a room for each name
 
@@ -104,6 +121,27 @@ fn greeter_object(letter: Letter) requires { ActorContext, Actors } {
     receive(Protocol<Greeter>.request, letter) given greeter
 }
 
+// --- two that send each other messages
+
+effect Player =
+    // Passes the ball on, `left` more times.
+    | Ball(from: String, left: Int)
+    | Seen -> Int
+
+let players = Actor<Player>(0) fn(seen, message) {
+    match message {
+        Player.Ball(from, left) => {
+            left > 0 ? send("Player", from, Effect<Player>.Ball(ActorContext.Name, left - 1))
+            (seen + 1, ())
+        }
+        Player.Seen => (seen, seen)
+    }
+}
+
+fn player_object(letter: Letter) requires { ActorContext, Actors } {
+    receive(Protocol<Player>.request, letter) given players
+}
+
 // --- one that does what a machine does
 
 effect Gate =
@@ -156,6 +194,7 @@ fn here(use) {
         ("Jobs", jobs_object),
         ("Slow", slow_object),
         ("Greeter", greeter_object),
+        ("Player", player_object),
         ("Gate", gate_object),
         ("Tally", tally_object),
     ]
@@ -202,7 +241,7 @@ fn desks() {
 fn sit(who: String, kept: Json) {
     let letter = { operation: "Sit", arguments: Object([("who", Text(who))]), id: 1 }
     {
-        let answer = receive(Protocol<Desks>.request, letter) given { desks(), Kept_as(Some(kept)) }
+        let answer = receive(Protocol<Desks>.request, letter) given { desks(), Kept_as(0, kept) }
         (answer, Asked.All)
     } given Listing
 }
@@ -218,6 +257,47 @@ let phases = Actor<Phases>(Idle) fn(phase, message) {
         (Idle, Phases.Who) => (phase, "nobody")
         (Busy(by), Phases.Who) => (phase, by)
     }
+}
+
+// --- one whose state has had another shape
+
+effect Board =
+    | Write(by: String, text: String)
+    | Read -> Notes
+
+type Notes = { notes: List<{ by: String, text: String }>, topic: String }
+
+let boards = Actor<Board>({ notes: [], topic: "anything" }) fn(board, message) {
+    match message {
+        Board.Write(by, text) => ({ ..board, notes: [..board.notes, { by, text }] }, ())
+        Board.Read => (board, board)
+    }
+}
+
+// Version 0 was a list of texts. In version 1 the board had a topic, and in version 2 the notes have an author.
+fn upgrade(version: Int, state: Json) -> Result<Notes, DecodeError> {
+    match version {
+        0 => signed({ notes: Codec.decode(state)!, topic: "anything" })
+        1 => signed(Codec.decode(state)!)
+        _ => DecodeError("there was no version {version}")
+    }
+}
+
+fn signed(board: { notes: List<String>, topic: String }) -> Notes {
+    { notes: List.map(board.notes, fn(text) { { by: "somebody", text } }), topic: board.topic }
+}
+
+fn board_object(letter: Letter) requires ActorContext {
+    receive(Protocol<Board>.request, letter) given { boards, Upgrading(2, upgrade) }
+}
+
+// What the board answers when `state` is kept as `version`, and what the host was asked.
+fn look(version: Int, state: Json) {
+    let read = { operation: "Read", arguments: Object([]), id: 1 }
+    {
+        let answer = board_object(read) given Kept_as(version, state)
+        (answer, Asked.All)
+    } given Listing
 }
 
 // --- a host that says what it was asked to do
@@ -236,11 +316,13 @@ impl Listing for Asked {
     All => all
 }
 
-impl Kept_as(state: Json?) for ActorContext requires Asked {
+impl Kept_as(version: Int, state: Json) for ActorContext requires Asked {
     MessageId => 1
-    Load => state
-    Save(_) => Asked.Did("save")
+    Load => Some({ version, state })
+    Save(saved) => Asked.Did("save {saved.version}")
+    Name => "one"
     RejectState(reason), _ => Err(Broken(reason))
+    RejectMessage(reason), _ => Err(Broken(reason))
     Reply(id, _) => {
         Asked.Did("answer {id}")
         Delivered
@@ -278,6 +360,24 @@ pub fn tests() -> List<Suite> {
                     (greeted, Room.History given room("lobby"))
                 }) given Instant
                 expect_equal(said, (2, ["greeter: hi ada", "greeter: hi bob"]))
+            },
+            test("a message that was sent comes before those after it") {
+                let lines = here(fn {
+                    send("Room", "lobby", Effect<Room>.Say("ada", "hi"))
+                    send("Room", "lobby", Effect<Room>.Say("ada", "bye"))
+                    send("Nobody", "lobby", Effect<Room>.Say("ada", "hello?"))
+                    Room.History given room("lobby")
+                }) given Instant
+                expect_equal(lines, ["ada: hi", "ada: bye"])
+            },
+            test("two can send each other messages, and neither waits for the other") {
+                let seen = here(fn {
+                    send("Player", "ada", Effect<Player>.Ball("bob", 7))
+                    waited()
+                    waited()
+                    (Player.Seen given At<Player>("Player", "ada"), Player.Seen given At<Player>("Player", "bob"))
+                }) given Instant
+                expect_equal(seen, (4, 4))
             },
             test("take the function of a machine, and keep its state") {
                 let passed = here(fn {
@@ -378,7 +478,7 @@ pub fn tests() -> List<Suite> {
             test("a state that no longer fits its type is an error, and stays as it is") {
                 let say = { operation: "Say", arguments: Object([("who", Text("ada")), ("text", Text("hi"))]), id: 1 }
                 let out = {
-                    let answer = room_object(say) given Kept_as(Some(Array([Text("old"), Array([])])))
+                    let answer = room_object(say) given Kept_as(0, Array([Text("old"), Array([])]))
                     (answer, Asked.All)
                 } given Listing
                 expect(out == (Err(Broken("expected string")), []), "the message fails and nothing is saved")
@@ -386,10 +486,10 @@ pub fn tests() -> List<Suite> {
             test("a record that is kept from before it had a field gets that of the first state") {
                 let old = Object([("who", Text("ada"))])
                 let seen = Object([("note", Array([])), ("times", Integer(1)), ("who", Text("ada"))])
-                expect(sit("", old) == (Ok(Some(seen)), ["save"]), "`who` is what was kept, and the others are new")
+                expect(sit("", old) == (Ok(Some(seen)), ["save 0"]), "`who` is what was kept, and the others are new")
                 let next = Object([("note", Array([])), ("times", Integer(5)), ("who", Text("bob"))])
                 let newer = Object([("times", Integer(4)), ("who", Text("ada"))])
-                expect(sit("bob", newer) == (Ok(Some(next)), ["save"]), "a field that was kept isn't replaced")
+                expect(sit("bob", newer) == (Ok(Some(next)), ["save 0"]), "a field that was kept isn't replaced")
             },
             test("nothing else about a kept state is filled in or left out") {
                 let renamed = Object([("person", Text("ada"))])
@@ -400,11 +500,33 @@ pub fn tests() -> List<Suite> {
                 let gone = {
                     let answer = receive(Protocol<Phases>.request, who) given {
                         phases,
-                        Kept_as(Some(Object([("Away", Null)]))),
+                        Kept_as(0, Object([("Away", Null)])),
                     }
                     (answer, Asked.All)
                 } given Listing
                 expect(gone == (Err(Broken("unknown tag")), []), "a tag that is gone doesn't start the actor anew")
+            },
+            test("a state of an older version is upgraded, and kept as the new one") {
+                let note = Object([("by", Text("somebody")), ("text", Text("hi"))])
+                let texts = Array([Text("hi")])
+                let zero = Object([("notes", Array([note])), ("topic", Text("anything"))])
+                expect(look(0, texts) == (Ok(Some(zero)), ["save 2"]), "from version 0")
+                let one = Object([("notes", Array([note])), ("topic", Text("tea"))])
+                let kept = Object([("notes", texts), ("topic", Text("tea"))])
+                expect(look(1, kept) == (Ok(Some(one)), ["save 2"]), "from version 1")
+                expect(look(2, one) == (Ok(Some(one)), ["save 2"]), "one of this version stays as it is")
+            },
+            test("a state that can't be upgraded is an error, and stays as it is") {
+                let texts = Array([Integer(1)])
+                expect(look(0, texts) == (Err(Broken("version 0: expected string")), []), "the version doesn't fit")
+                let newer = Err(Broken("version 3 is newer than this program"))
+                expect(look(3, texts) == (newer, []), "nor does one from a newer program")
+                let letter = { operation: "History", arguments: Object([]), id: 1 }
+                let plain = {
+                    room_object(letter) given Kept_as(1, Array([]))
+                } given Listing
+                let newer = Err(Broken("version 1 is newer than this program"))
+                expect(plain == newer, "also to an actor that never had an upgrade")
             },
         ]),
     ]

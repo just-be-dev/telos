@@ -423,33 +423,39 @@ fn Store.incomparable_errors(s: Store, row: u64, mut seen: Set<str>) -> Option<T
 /// Whether every value of `t` is owned data (§5.2).
 pub fn Store.owned_data(s: Store, t: Ty) -> bool {
     let seen: Set<str> = Set.new()
-    s.owned_in(t, mut seen)
+    s.owned_in(t, false, mut seen)
 }
 
-fn Store.owned_all(s: Store, items: Vec<Ty>, mut seen: Set<str>) -> bool { items.all({ i => s.owned_in(i, mut seen) }) }
+/// The same, but nothing may be known yet about some of its parts, like the item of `[]`.
+pub fn Store.open_data(s: Store, t: Ty) -> bool {
+    let seen: Set<str> = Set.new()
+    !s.is_var(t) && s.owned_in(t, true, mut seen)
+}
 
-fn Store.owned_in(s: Store, t: Ty, mut seen: Set<str>) -> bool {
-    if s.made(t) is .Some(p) { return s.owned_in(p, mut seen) }
-    if t is .Var(v) && s.vars.at(v).bound is .Some(b) { return s.owned_in(b, mut seen) }
+fn Store.owned_all(s: Store, items: Vec<Ty>, open: bool, mut seen: Set<str>) -> bool { items.all({ i => s.owned_in(i, open, mut seen) }) }
+
+fn Store.owned_in(s: Store, t: Ty, open: bool, mut seen: Set<str>) -> bool {
+    if s.made(t) is .Some(p) { return s.owned_in(p, open, mut seen) }
+    if t is .Var(v) { return if s.vars.at(v).bound is .Some(b) { s.owned_in(b, open, mut seen) } else { open } }
     match t {
         .Int | .Fixed(_) | .Float | .Str | .Bool | .Unit | .Never | .Range | .View(_) => true
-        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => s.owned_all(parts(t), mut seen)
-        .Result(ok, row) => s.owned_in(ok.view(), mut seen) && s.owned_errors(row, mut seen)
-        .Error(row) => s.owned_errors(row, mut seen)
+        .Tuple(_) | .Option(_) | .List(_) | .Record(_, _) => s.owned_all(parts(t), open, mut seen)
+        .Result(ok, row) => s.owned_in(ok.view(), open, mut seen) && s.owned_errors(row, open, mut seen)
+        .Error(row) => s.owned_errors(row, open, mut seen)
         .Union(name, args) if s.unions.contains(name) => {
             if s.endless(t, seen) { return false }
             if !seen.insert(s.comparison_key(t)) { return true }
-            s.owned_all(s.alt_fields(name, args), mut seen)
+            s.owned_all(s.alt_fields(name, args), open, mut seen)
         }
         _ => false
     }
 }
 
-fn Store.owned_errors(s: Store, row: u64, mut seen: Set<str>) -> bool {
+fn Store.owned_errors(s: Store, row: u64, open: bool, mut seen: Set<str>) -> bool {
     if !s.row_fixed(row) { return false }
     for name in s.row_names(row) {
         if !seen.insert("error $name") { continue }
-        if !s.errors.contains(name) || !s.owned_all(s.error_fields(name), mut seen) { return false }
+        if !s.errors.contains(name) || !s.owned_all(s.error_fields(name), open, mut seen) { return false }
     }
     true
 }
