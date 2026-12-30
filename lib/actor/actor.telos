@@ -1,6 +1,7 @@
 // Actors: something that keeps a state under a name and takes one message at a time. See the README.md.
 import std/codec {Codec, DecodeError, SObject}
 import std/json {Array, Integer, Json, Object}
+import std/list
 import std/protocol {perform_encoded}
 import std/remote {Outgoing, described}
 
@@ -29,7 +30,15 @@ pub effect ActorContext =
     // Who the actor still means to answer. Nobody else that waits for it will hear anything.
     | PendingReplies(ids: List<Int>) -> ()
     | Schedule(seconds: Int, operation: String, arguments: Json) -> ()
+    // Adds an entry to the actor's log.
+    | Append(entry: Json) -> ()
     | Stop -> ()
+
+// The actor's log. It only grows.
+pub effect History =
+    | Length -> Int
+    // Those from number `from` up to and without number `to`. The first one is 0.
+    | Entries(from: Int, to: Int) -> List<Json>
 
 // The way to the actor `name`.
 pub effect Actors =
@@ -238,7 +247,17 @@ pub fn after<F>(seconds: Int, message: Effect<F>) requires { ActorContext, outgo
     ActorContext.Schedule(seconds, operation, arguments)
 }
 
-// Ends the actor after this message, and forgets its state and its timers.
+// Adds `entry` to the actor's log, which is stored beside the state.
+pub fn append<E>(entry: E) requires { ActorContext, codec: Codec<E> } {
+    ActorContext.Append(codec.encode(entry))
+}
+
+// The entries from number `from` up to and without number `to`. The first one is 0.
+pub fn entries<E>(from: Int, to: Int) -> Result<List<E>, DecodeError> requires { History, codec: Codec<List<E>> } {
+    codec.decode(Array(History.Entries(from, to)))
+}
+
+// Ends the actor after this message, and forgets its state, its log and its timers.
 pub fn stop() requires ActorContext {
     ActorContext.Stop
 }
@@ -275,6 +294,8 @@ effect Shelf =
     // Leaves a message, in line with those who called.
     | Post(key: Key, operation: String, arguments: Json) -> ()
     | Put(key: Key, state: Saved?) -> ()
+    | Add(key: Key, entry: Json) -> ()
+    | Log(key: Key) -> List<Json>
     | Promise(key: Key, id: Int) -> ()
     | Leave(key: Key) -> ()
     | Expect(id: Int, give: Resolver<Result<Json, Abandoned>>) -> ()
@@ -284,11 +305,13 @@ effect Shelf =
     | Next(give: Resolver<Errand>) -> ()
     // Whether a timer still counts. Setting it again or stopping the actor takes that away.
     | Due(timer: Timer, number: Int) -> Bool
+    // Its timers and its log.
     | Forget(key: Key) -> ()
 
 impl Shelves for Shelf {
     mut last = 0
     mut kept: List<(Key, Saved)> = []
+    mut logs: List<(Key, List<Json>)> = []
     mut busy: List<(Key, List<Waiter>)> = []
     mut later: List<(Int, (Key, Later))> = []
     mut timers: List<(Timer, Int)> = []
@@ -333,6 +356,10 @@ impl Shelves for Shelf {
             None => ()
         }
     }
+    Add(key, entry) => {
+        logs = [(key, [..find(logs, key) ?? [], entry]), ..without(logs, key)]
+    }
+    Log(key) => find(logs, key) ?? []
     Promise(key, id) => {
         later = [(id, (key, Soon)), ..later]
     }
@@ -420,6 +447,7 @@ impl Shelves for Shelf {
             }
         }
         timers = rest
+        logs = without(logs, key)
     }
 }
 
@@ -512,6 +540,7 @@ impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires Shelf
         Shelf.Only(key, ids)
     }
     Schedule(seconds, operation, arguments) => Shelf.Set({ to: key, operation, arguments }, seconds)
+    Append(entry) => Shelf.Add(key, entry)
     Stop => {
         stopped = true
     }
@@ -534,6 +563,21 @@ impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires Shelf
     }
 }
 
+impl LogOf(key: Key) for History requires Shelf {
+    Length => list.length(Shelf.Log(key))
+    Entries(from, to) => {
+        mut some: List<Json> = []
+        mut number = 0
+        for entry in Shelf.Log(key) {
+            number >= from && number < to ? {
+                some = [..some, entry]
+            }
+            number += 1
+        }
+        some
+    }
+}
+
 // What an actor sends leaves when its message is done.
 impl Holding for Actors requires { Actors, Shelf } {
     mut held: List<(Key, String, Json)> = []
@@ -551,17 +595,17 @@ impl Holding for Actors requires { Actors, Shelf } {
 
 // Has `run` do its message, when it's the actor's turn. Gives the turn to the next one after that.
 fn take_turn<R>(
-    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>,
+    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>,
     key: Key,
     letter: Letter,
     state: Saved?
 ) -> Result<Done, Abandoned> requires { R, Shelf } {
     let (actor_name, _) = key
     let run = find(actors, actor_name) ?? Abandoned
-    run(letter) given { Holding, InProgram(actors), ContextOf(key, letter.id, state) }
+    run(letter) given { Holding, InProgram(actors), ContextOf(key, letter.id, state), LogOf(key) }
 }
 
-impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>) for Actors requires { R, Shelf } {
+impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>) for Actors requires { R, Shelf } {
     Send(actor, name, operation, arguments) => Shelf.Post((actor, name), operation, arguments)
     Call(actor_name, name, operation, arguments) => {
         let key = (actor_name, name)
@@ -583,7 +627,7 @@ impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { ActorCont
 // Runs `use` beside its actors, which `actors` has by the name that `At` gives. One message to a name at a time. The states,
 // the timers that are still set and the messages that are still under way go when `use` is done.
 pub fn memory<A, R, U>(
-    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>,
+    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>,
     use: fn() -> A requires { Actors, U }
 ) -> A requires { R, U, Wait } {
     let done: Result<A, Never> = actor(Shelves, fn {
@@ -600,7 +644,7 @@ pub fn memory<A, R, U>(
 }
 
 fn run_errands<R>(
-    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, R })>
+    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>
 ) requires { R, Shelf, Actors, Wait } {
     let _ = Task.scope(fn(tasks) {
         loop {

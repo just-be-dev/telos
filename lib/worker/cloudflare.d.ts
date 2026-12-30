@@ -4,7 +4,12 @@ interface SyncStorage {
   get<A>(key: string): A | undefined;
   put(key: string, value: unknown): void;
   delete(key: string): boolean;
-  list<A>(options?: { readonly prefix?: string }): Iterable<[string, A]>;
+  list<A>(options?: {
+    readonly prefix?: string;
+    readonly start?: string;
+    /** Not included. */
+    readonly end?: string;
+  }): Iterable<[string, A]>;
 }
 
 interface ObjectStorage {

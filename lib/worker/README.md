@@ -81,7 +81,7 @@ did is stored. [examples/rooms](../../examples/rooms/README.md) is a whole Worke
   new version.
 - **An object remembers everyone that ever sent it something,** with the number of their last message.
 - An object isn't told when a caller leaves, so a late answer can go to nobody and still count as `Delivered`.
-- The state is saved whole, as one value, and Cloudflare allows 8 MB for it.
+- The state is saved whole, as one value, and Cloudflare allows 8 MB for it. An entry of the log is a value of its own.
 
 ## `http`
 

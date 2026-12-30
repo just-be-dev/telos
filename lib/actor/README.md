@@ -130,6 +130,49 @@ pub fn jobs_object(letter: Letter) requires ActorContext {
 
 A `reply` that is no longer in the state after a message was forgotten, and its caller hears that no answer will come.
 
+## A log
+
+The state is saved whole, every time it changes. That's fine for a counter or a seat, and too much for a chat with ten thousand
+lines. Put those in the actor's log, which only grows. `append` stores the one entry:
+
+```telos
+import actor {Actor, ActorContext, History, Letter, append, entries, receive}
+import std/codec {DecodeError}
+import std/protocol {Protocol}
+
+type Line = { by: String, text: String }
+
+effect Room =
+    | Say(by: String, text: String)
+    | Last(count: Int) -> List<Line>
+
+let rooms = Actor<Room>({ topic: "anything" }) fn(room, message) {
+    match message {
+        Room.Say(by, text) => {
+            let line: Line = { by, text }
+            (room, append(line))
+        }
+        Room.Last(count) => (room, last(count))
+    }
+}
+
+fn last(count: Int) -> List<Line> requires History {
+    let length = History.Length
+    match entries(length - count, length) {
+        Ok(lines) => lines
+        Err(DecodeError(_)) => []
+    }
+}
+
+pub fn room_object(letter: Letter) requires { ActorContext, History } {
+    receive(Protocol<Room>.request, letter) given rooms
+}
+```
+
+- **It's stored together with the state,** so a step that crashes adds nothing.
+- **Entries have no version.** `Upgrading` is for the state. If their type changes, `entries` gives an `Err` for the older ones.
+  Let the type be one of several cases and add to those, or read the JSON of `History.Entries` yourself.
+
 ## Changing the state
 
 A saved state outlives the program that saved it. When the state is a record, you can add fields to it. An actor that was saved
@@ -220,9 +263,10 @@ program, as it does anywhere else in Telos.
 | `receive(decode, letter)` | Does one message, `given` the actor |
 | `answer(reply, value)` | Gives a message its answer. `Delivered`, or `Cancelled` when nobody waits any more. |
 | `after(seconds, message)` | Sends the actor a message later: `after(60, Effect<Room>.Close)`. The same message again replaces the first. |
-| `stop()` | Ends the actor after this message, with its state and its timers. The next message starts it anew. |
+| `append(entry)`, `entries(from, to)` | Adds to the actor's log, and reads those from one number up to and without another |
+| `stop()` | Ends the actor after this message, with its state, its log and its timers. The next message starts it anew. |
 | `memory(actors, use)` | Runs `use` with its actors in the same program |
-| `ActorContext`, `Actors` | What a host answers: `ActorContext` for the actor and `Actors` for the caller |
+| `ActorContext`, `History`, `Actors` | What a host answers: `ActorContext` and `History`, its log, for the actor, and `Actors` for the caller |
 
 ## Running one
 
