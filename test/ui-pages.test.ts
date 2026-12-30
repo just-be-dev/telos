@@ -47,6 +47,21 @@ fn form() -> String requires Page {
     }
 }
 
+fn choosing(chosen: String, note: String) -> String requires Page {
+    ui.page({ title: "", description: "", language: "en", styles: [] }) {
+        ui.select {
+            ui.value(chosen)
+            ui.option("a", "A")
+            ui.option("b\\"", "B")
+            ui.option("b\\"", "B again")
+        }
+        ui.textarea {
+            ui.attr("rows", "2")
+            ui.value(note)
+        }
+    }
+}
+
 fn wrong() -> String requires Page {
     ui.page({ title: "", description: "", language: "en", styles: [] }) {
         ui.el("script") {
@@ -93,6 +108,17 @@ describe.each([
       `<body><input type="checkbox" checked><input value="a &quot;b&quot;" disabled><input>` +
         `<pre>\n\n x</pre></body>`,
     );
+  });
+
+  it("has the option that is chosen, and the text of a text area", async () => {
+    const options = (a: string, b: string) =>
+      `<select><option value="a"${a}>A</option><option value="b&quot;"${b}>B</option>` +
+      `<option value="b&quot;">B again</option></select>`;
+    // The parser drops the first line break of a text area.
+    expect(await run(program(), "choosing", 'b"', "\n</textarea>")).toContain(
+      `<body>${options("", ' selected=""')}<textarea rows="2">\n\n&lt;/textarea&gt;</textarea></body>`,
+    );
+    expect(await run(program(), "choosing", "c", "")).toContain(options("", ""));
   });
 
   it("isn't given if it has something that the browser wouldn't draw", async () => {

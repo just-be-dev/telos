@@ -97,7 +97,7 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   with `ui.build` and lowers the `Node<M>` it returns. The program needs only `Dom`
   from the host (checked in the tests).
 - **Handlers are typed.** `on_click(m: M)`, `on_input(fn(String) -> M)`,
-  `on_toggle(fn(Bool) -> M)`, `on_key(fn(String) -> M?)` (return `None` to ignore a
+  `on_toggle(fn(Bool) -> M)`, `on_choose(fn(String) -> M)`, `on_key(fn(String) -> M?)` (return `None` to ignore a
   key), `on_submit`, `on_blur`, or `on(event, fn(Event) -> M?)`. A handler with the
   wrong message type makes the program fail to check when it loads. The error
   is at the call that is wrong.
@@ -118,6 +118,42 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
 
 `ui.mount(init, update, view)` runs the root: render, perform commands, wait for an
 event, dispatch it to a message, update, repeat.
+
+### Fields and dialogs
+
+What a field shows is in the model: `ui.value` for an `input`, a `textarea` and a `select`, and `ui.checked` for a checkbox and
+a radio button. `on_choose` gives the value of what somebody chose. It goes on the `select`, or once around the radio buttons:
+
+```telos nofmt (part of a view)
+ui.select {
+    ui.value(attempt.people)
+    ui.on_choose(ChosePeople)
+    ui.option("1", "Only me")
+    ui.option("2", "Two of us")
+}
+ui.fieldset {
+    ui.on_choose(ChoseAgain)
+    ui.legend {
+        ui.text("Would you make it again?")
+    }
+    again("yes", "Yes", attempt)
+    again("no", "No", attempt)
+}
+```
+
+A dialog is open for as long as the view draws it, so there's nothing to open or close:
+
+```telos nofmt (part of a view)
+ui.dialog(.Closed) {
+    ui.aria("labelledby", "title")
+    form(attempt)
+} ?> model.asking
+```
+
+It's the browser's own `<dialog>`: the rest of the page can't be used meanwhile, the focus goes in and stays in, and it returns
+to where it was when the dialog goes. Escape, and the back button of an Android phone, send the message, here `Closed`. The dialog goes
+once `update` leaves it out. `ui.attr("closedby", "any")` has a click next to it do the same, in the browsers that know that.
+[islands/attempt.telos](../../examples/islands/islands/attempt.telos) has both.
 
 ### State that is only a value
 
@@ -431,13 +467,14 @@ Minified and gzipped, for the example, whose islands share a file. A page has th
 | | KB |
 | --- | --- |
 | What wakes them | 0.6 |
-| What they share: the Telos runtime, `ui`, the renderer | 39.3 |
-| `likes`, a button that counts | 1.5 |
-| `choose`, a list with a filter | 3.2 |
-| `comments`, a form with rules | 4.7 |
+| What they share: the Telos runtime, `ui`, the renderer | 40.7 |
+| `likes`, a button that counts | 1.4 |
+| `choose`, a list with a filter | 3.1 |
+| `comments`, a form with rules | 4.6 |
+| `attempt`, a dialog with a form | 8.5 |
 | `search`, which asks the server | 16.6 |
 
-`ui.mount_with` runs tasks, which is 8.2 KB of what they share. Without `search` it's 31.2 KB, because the build leaves out what no
+`ui.mount_with` runs tasks, which is 7.7 KB of what they share. Without `search` it's 33 KB, because the build leaves out what no
 island of the site uses.
 
 ### Limits
@@ -523,7 +560,10 @@ before the port sees them, and a malformed tree fails the run with
   address that isn't a path or for one of a few schemes is left out.
 - **reconciles by key, then by tag and position**, counted from both ends, so a line that
   comes or goes above a field leaves the field alone. `value` and `checked` are written
-  only when they differ, so typing is never interrupted.
+  only when they differ, so typing is never interrupted. A `select` gets its value after its
+  options, since it can only hold one that it has.
+- **opens a `dialog` that is drawn**, with `showModal`, and closes it before it goes, which is
+  what gives the focus back. `cancel` is prevented and reported as `close`.
 - **keeps the focus.** The element that has it is never moved when a list gets another
   order: its siblings move around it. Keys that go to an input method, as for Japanese,
   aren't reported.
