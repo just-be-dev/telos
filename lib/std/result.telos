@@ -1,13 +1,28 @@
 // std/result: working with results, `Result<A, E>` (spec §8.2).
 //
 // Prefer the language for errors: `r!` propagates, `match` recovers, and a function
-// that may fail just says so in its result type. These functions are for results
-// held as values: asking which case it is, converting to an option, transforming
-// the success without touching the error.
+// that may fail just says so in its result type. `try` recovers from several steps at
+// once. The other functions are for results held as values: asking which case it is,
+// converting to an option, transforming the success without touching the error.
 //
 // The error set `E` passes through unchanged; `and_then` unions the two sets. An
 // error occurrence is never passed to a callback (an occurrence used alone re-raises
 // it, §8.1), so there is no `map_err` here: match `r` with an arm such as `Err(NotFound(id)) => ...`.
+
+// Runs `body` and gives its outcome as a value: an error raised in the block, or passed on
+// with `!`, becomes `Err` instead of leaving the function around it. Match what it gives:
+//
+//     let sum = try {
+//         let a = price(first)!
+//         let b = price(second)!
+//         a + b
+//     }
+//
+// The block is an ordinary closure. A `return` in it, and a `?` that finds `None`, end the
+// block and not the function; `break` and `continue` can't leave it.
+pub fn try<A, E, R>(body: fn() -> Result<A, E> requires R) -> Result<A, E> requires R {
+    body()
+}
 
 // Whether `r` is `Ok`.
 pub fn is_ok<A, E>(r: Result<A, E>) -> Bool {

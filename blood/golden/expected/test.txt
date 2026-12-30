@@ -1655,10 +1655,10 @@ check: verified
   test_generic: fn() -> (Int?, Int?, 'a??, 'b??, Int?)
   test_mixed: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>)
   test_propagation: fn() -> (Result<Int?, Negative>, Result<Int?, Negative>, Result<Int?, Negative>, Result<Int, Negative>, Result<Int, Negative>)
-  and 22 imported 38a1f0913388
-signatures 7d68c0051d75
+  and 23 imported c708bc8e7bcf
+signatures 2e3b570df6a3
 format same
-artifact v8 5392 8b7d8b548f2a
+artifact v8 5392 84c362001be5
 contract 6dd71ccb540e
 bindings d194c9800c90 a9ff420d64a2 d9f79994d394
 > {"call":"checked","args":[{"int":"3"}]}
@@ -1914,12 +1914,12 @@ bindings b39dad8c166b b6b4dfaea140 0760e82f22d0
 === test/std/imports.telos
 parse 18b9a953faed
 check: verified
-  impl Iterate#14888: impl Iterate#14888 for Iterate
-  impl Iterate#15609: impl Iterate#15609 for Iterate
-  impl Iterate#16371: impl Iterate#16371 for Iterate
-  impl Iterate#17754: impl Iterate#17754 for Iterate
-  impl Iterate#18612: impl Iterate#18612 for Iterate
-  impl Iterate#19369: impl Iterate#19369 for Iterate
+  impl Iterate#15504: impl Iterate#15504 for Iterate
+  impl Iterate#16225: impl Iterate#16225 for Iterate
+  impl Iterate#16987: impl Iterate#16987 for Iterate
+  impl Iterate#18370: impl Iterate#18370 for Iterate
+  impl Iterate#19228: impl Iterate#19228 for Iterate
+  impl Iterate#19985: impl Iterate#19985 for Iterate
   map: fn(Int) -> Int
   square_root_free: fn(Int) -> Result<Int, int.NegativeExponent>
   test_function_values: fn() -> (List<(String, Int)>, List<Bool>)
@@ -1927,10 +1927,10 @@ check: verified
   test_readme_example: fn() -> Int
   test_renamed: fn() -> (Int, Int?)
   test_same_names: fn() -> (Int?, Result<Int, Missing>, Int, Int)
-  and 72 imported 69cfc6ad9832
-signatures 488301474230
+  and 73 imported 89a5c1430513
+signatures 875e33432163
 format same
-artifact v8 7872 4308fbe080b9
+artifact v8 7884 cf54e56a156b
 contract af27d49c6695
 bindings 56120cb36c3d e00398ab283a 278c643c9c1d
 > {"call":"map","args":[{"int":"3"}]}
@@ -3241,9 +3241,11 @@ bindings a4fdcc82b44a e846f3db3048 f08441e5ab3d
 > {"call":"test_two_effects","args":[]}
 < {"tuple":[{"ok":{"int":"80"}},{"ok":{"int":"3"}}]} (Ok(80), Ok(3))
 === test/std/result.telos
-parse 7454c0577c29
+parse b0d155c03680
 check: verified
   Counting: Counting(Int) for Counter
+  at_least_zero: fn(Int, Int) -> Result<Int, TooBig>
+  both: fn(Int, Int) -> Result<Int, Negative | TooBig>
   bounded: fn(Int) -> Result<Int, Negative | TooBig>
   describe_twice: fn(Int) -> Result<String, Negative>
   non_negative: fn(Int) -> Result<Int, Negative>
@@ -3258,15 +3260,21 @@ check: verified
   test_traverse: fn() -> (Result<List<Int>, Negative>, Result<List<Int>, Negative>, Result<List<Int>, Negative>)
   test_traverse_propagates: fn() -> (Result<Int, Negative>, Result<Int, Negative>)
   test_traverse_stops_early: fn() -> (Result<List<Int>, Negative>, Int)
+  test_try: fn() -> (Result<Int, Negative | TooBig>, Result<Int, Negative | TooBig>, Result<Int, Negative | TooBig>)
+  test_try_in_a_loop_and_in_try: fn() -> (List<Result<Int, TooBig>>, Result<Int, TooBig>)
+  test_try_keeps_what_was_done: fn() -> (Int, Result<Int, Negative>, Int)
+  test_try_last_value: fn() -> (Result<Int, Negative | TooBig>, Result<Int, Negative | TooBig>, Result<Int, Negative | TooBig>, Result<Int?, Negative>, Result<(), Negative>)
+  test_try_leaves_only_the_block: fn() -> (Result<Int, Negative>, Result<Int?, Negative>, Result<Int?, Negative>)
+  test_try_then_pass_on: fn() -> (Result<Int, TooBig>, Result<Int, TooBig>, Result<Int, TooBig>)
   test_unwrap_or: fn() -> (Int, Int)
   test_values: fn() -> (List<Int>, List<Int>, List<Int>)
   total: fn(List<Int>) -> Result<Int, Negative>
-  and 21 imported 317b0d135f7a
-signatures 6ff5252848cb
+  and 22 imported e7c551af9483
+signatures 50597fc450b6
 format same
-artifact v8 9297 83f25585c8a5
-contract 6a849e4b4804
-bindings 68fbc40256aa 4a49a78fa27a 3f992c458505
+artifact v8 12780 5241d28f4ebc
+contract c0d78b30906e
+bindings 26bb8354135a 8f9762f70c51 851329d2f50d
 > {"call":"bounded","args":[{"int":"3"}]}
 < {"ok":{"int":"3"}} Ok(3)
 > {"call":"bounded","args":[{"int":"0"}]}

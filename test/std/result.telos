@@ -49,6 +49,106 @@ fn test_unwrap_or() {
     (result.unwrap_or(non_negative(3), 0), result.unwrap_or(non_negative(-3), 0))
 }
 
+// Every kind of step passes its error on, and the type has all of them.
+fn both(n: Int, m: Int) -> Result<Int, Negative | TooBig> {
+    result.try {
+        let a = non_negative(n)!
+        let b = small(m)!
+        a + b
+    }
+}
+
+// expect: (Ok(3), Err(Negative(-1)), Err(TooBig(11)))
+fn test_try() {
+    (both(1, 2), both(-1, 11), both(1, 11))
+}
+
+// A result at the end is the block's own, with the errors before it. An option is a value.
+// expect: (Ok(5), Err(TooBig(20)), Err(Negative(-1)), Ok(Some(5)), Ok(()))
+fn test_try_last_value() {
+    let sent = fn(n: Int) {
+        result.try {
+            small(non_negative(n)! + 5)
+        }
+    }
+    let kept = result.try {
+        Some(non_negative(5)!)
+    }
+    let nothing = result.try {
+        let _ = non_negative(1)!
+    }
+    (sent(0), sent(15), sent(-1), kept, nothing)
+}
+
+// The errors that the arms don't handle are the ones left.
+fn at_least_zero(n: Int, m: Int) -> Result<Int, TooBig> {
+    let sum = result.try {
+        non_negative(n)! + small(m)!
+    }
+    match sum {
+        Ok(value) => value
+        Err(Negative(_)) => 0
+        Err(other) => other
+    }
+}
+
+// expect: (Ok(3), Ok(0), Err(TooBig(11)))
+fn test_try_then_pass_on() {
+    (at_least_zero(1, 2), at_least_zero(-1, 2), at_least_zero(1, 11))
+}
+
+// What the block did before the error stays, and its effects are the caller's.
+// expect: (2, Err(Negative(-1)), 11)
+fn test_try_keeps_what_was_done() {
+    mut steps = 0
+    {
+        let r = result.try {
+            steps += 1
+            let next = Counter.Next
+            steps += 1
+            let n = non_negative(-1)!
+            steps += 1
+            next + n
+        }
+        (steps, r, Counter.Next)
+    } given Counting(10)
+}
+
+// The block is a closure: `return` and `?` end the block, and the function goes on.
+// expect: (Ok(100), Ok(None), Ok(Some(4)))
+fn test_try_leaves_only_the_block() {
+    let early = fn(n: Int) {
+        result.try {
+            n > 5 ? {
+                return 100
+            }
+            non_negative(n)!
+        }
+    }
+    let absent = fn(n: Int?) {
+        result.try {
+            non_negative(n?)!
+        }
+    }
+    (early(6), absent(None), absent(Some(4)))
+}
+
+// expect: ([Ok(1), Err(TooBig(20))], Ok(-1))
+fn test_try_in_a_loop_and_in_try() {
+    mut seen = []
+    for n in [1, 20] {
+        seen = [..seen, result.try { small(n)! }]
+    }
+    let outer = result.try {
+        let inner = result.try { non_negative(-3)! }
+        match inner {
+            Ok(value) => small(value)!
+            Err(Negative(_)) => -1
+        }
+    }
+    (seen, outer)
+}
+
 // The ordinary fallback argument runs even on success. An `Err` arm waits for failure.
 // expect: (3, 3, 11, 12)
 fn test_fallback_evaluation() {

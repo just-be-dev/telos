@@ -504,7 +504,9 @@ fn main() {
       "`price` can fail in two ways, and `SoldOut` carries the day the ticket is back. `quote` and `sign` deal with both errors, so they return a plain `Int` and `String` and their callers have nothing left to handle. `deposit` only deals with `SoldOut`, and its type says that `Missing` can still come out. The sections below take the program’s four kinds of recovery one at a time, and add two more.",
     challenge:
       "Call `sign` with ticket `1`, then `3`. Then delete its `Err(Missing)` arm. What does Telos say?",
-    source: `error Missing
+    source: `import std/result {try}
+
+error Missing
 error SoldOut(until: String)
 
 fn price(id: Int) -> Result<Int, Missing | SoldOut> {
@@ -541,13 +543,12 @@ fn deposit(id: Int) -> Result<Int, Missing> {
     }
 }
 
-fn pair(first: Int, second: Int) -> Result<Int, Missing | SoldOut> {
-    price(first)! + price(second)!
-}
-
 fn offer(first: Int, second: Int) -> String {
     // Recover once from several steps.
-    match pair(first, second) {
+    let total = try {
+        price(first)! + price(second)!
+    }
+    match total {
         Ok(sum) => "{sum} for both"
         Err(_) => "not together"
     }
