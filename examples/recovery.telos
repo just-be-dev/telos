@@ -1,9 +1,11 @@
 // Error sets, recovery and guards (spec §8.4, §8.5, §2.3.4).
 //   node examples/run-recovery.js
-// `Lookup` names a set of errors; `Io` declares its errors as a group. A
-// capturing block `({ ... })` holds what its body raises as `Err`, including
-// failures after host requests; an arm of the `match` on it may `return`, `break` or raise a replacement `caused_by`
-// the original. Guarded arms never count toward coverage.
+// `Lookup` names a set of errors; `Io` declares its errors as a group. `try` holds
+// what its block raises as `Err`, including failures after host requests; an arm of
+// the `match` on it may `return`, `break` or raise a replacement `caused_by` the
+// original. Guarded arms never count toward coverage.
+import std/result {try}
+
 error NotFound(id: Int)
 error Unavailable
 error Gone
@@ -26,11 +28,12 @@ fn find(id: Int) -> Result<Int, Lookup> requires Users {
 }
 
 fn lookup(id: Int) -> Result<Int, Gone> requires Users {
-    match ({
+    let sum = try {
         let a = find(id)!
         let b = find(id + 1)!
         a + b
-    }) {
+    }
+    match sum {
         Ok(value) => value
         Err(NotFound(n)) ?> n > 10 => return 1000
         Err(NotFound(n)) => n

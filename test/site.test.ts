@@ -340,7 +340,7 @@ describe("tour sections", () => {
         [["7"], [], "Err(UnknownTicket(7))"],
         [["1"], [0], "Ok(20)"],
       ],
-      "fn steps() { first()! + second()! }": [
+      "try { first()! + second()! }": [
         [['"tea"', '"cake"'], [0, 1, 2], '"that comes to 8"'],
         [['"tea"', '"jam"'], [0, 1, 3], '"we don\'t sell jam"'],
         [['"soup"', '"cake"'], [0, 3], '"we don\'t sell soup"'],

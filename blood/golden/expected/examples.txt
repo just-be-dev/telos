@@ -161,17 +161,26 @@ bindings fead10b8e75b 292ba119a7c2 5409a770d45b
 > {"call":"picked","args":[],"grant":["Pick"]}
 < {"suspended":{"args":[{"range":{"first":"-2","last":"2"}}],"effect":"Pick","op":"Span"}}
 === examples/recovery.telos
-parse b3cf5d173952 3e9fa75e6101
+parse 1e9d4239b0c1
 check: verified
+  result.and_then: fn(Result<'a, E>, fn('a) -> Result<'b, F>) -> Result<'b, E | F>
   find: fn(Int) -> Result<Int, NotFound | Unavailable>
   first_found: fn(Int) -> Int
   io: fn(Bool) -> Result<String, Denied | Missing>
+  result.is_err: fn(Result<'a, E>) -> Bool
+  result.is_ok: fn(Result<'a, E>) -> Bool
   lookup: fn(Int) -> Result<Int, Gone>
-signatures dc6733f180e2
+  result.map: fn(Result<'a, E>, fn('a) -> 'b) -> Result<'b, E>
+  result.ok: fn(Result<'a, E>) -> 'a?
+  result.traverse: fn('a, fn('b) -> Result<'c, E>) -> Result<List<'c>, E>
+  result.try: fn(fn() -> Result<'a, E>) -> Result<'a, E>
+  result.unwrap_or: fn(Result<'a, E>, 'a) -> 'a
+  result.values: fn('a) -> List<'b>
+signatures f49fa386b773
 format same
-artifact v8 2217 607435ae4044
-contract 5a0446083b1f
-bindings 223a1d9f5980 0884f8c99bab d143075a4881
+artifact v8 2491 bb5844091fcd
+contract 0391fbbb11b2
+bindings 2db9493fc823 89122f5b1624 1e5dc164331d
 > {"call":"io","args":[{"bool":true}]}
 < {"err":{"error":{"fields":[{"string":"a"}],"name":"Missing"}}} Err(Missing(\"a\"))
 > {"call":"lookup","args":[{"int":"3"}],"grant":["Users"]}
@@ -925,10 +934,10 @@ check: verified
   line_cost: fn((String, Int)) -> Result<Int, BadQuantity | UnknownItem>
   main: fn() -> List<String>
   money: fn(Int) -> String
-  and 91 imported cca305f73318
-signatures 0fd25807e7fa
+  and 92 imported 428dfc6d6c59
+signatures 790eaa6bc2ec
 format same
-artifact v8 7116 19c0ce7c28fe
+artifact v8 7116 94f8c9939606
 contract 309fc9c842b0
 bindings 5c73f1bfab04 10db660ef1ff f4c11553b692
 > {"call":"checkout","args":[{"list":[{"tuple":[{"string":"ab"},{"int":"0"}]},{"tuple":[{"string":""},{"int":"1"}]}]}],"grant":["Catalog"]}

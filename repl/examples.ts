@@ -279,7 +279,7 @@ fn locked() {
   {
     id: "recovery",
     title: "Error sets and recovery",
-    blurb: "Name a set of errors, propagate with !, recover by matching the result.",
+    blurb: "Name a set of errors, propagate with !, recover from a whole block with try.",
     steps: [
       `error Io {
     Missing(path: String)
@@ -295,12 +295,15 @@ error Lookup = ..Io | Gone`,
         _ => n
     }
 }`,
-      `// A guarded arm never counts toward coverage; the unguarded one does.
+      `import std/result {try}
+
+// A guarded arm never counts toward coverage; the unguarded one does.
 fn safe(n: Int) -> Result<Int, Gone> {
-    match ({
+    let tenfold = try {
         let v = open(n)!
         v * 10
-    }) {
+    }
+    match tenfold {
         Ok(value) => value
         Err(Missing(p)) ?> p == "notes.txt" => -1
         Err(Missing(_)) => -2

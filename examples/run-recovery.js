@@ -2,10 +2,11 @@
 // the embedding API, on the Telos runtime compiled to Wasm (telos-js).
 //   node examples/run-recovery.js
 import { readFileSync } from "node:fs";
-import { formatValue, load } from "telos-js";
+import { formatValue, memoryModules, sharedTelosWasm } from "telos-js";
 
 const source = readFileSync(new URL("./recovery.telos", import.meta.url), "utf8");
-const program = load(source);
+// It imports std/result, so it loads as a module.
+const program = sharedTelosWasm().loadModulesSync("recovery", memoryModules({ recovery: source }));
 const show = (request) =>
   `${request.effect}.${request.op}(${request.args.map(formatValue).join(", ")})`;
 

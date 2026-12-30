@@ -630,6 +630,24 @@ fn Parser.named_callee(p: Parser, expr: ast.Expr) -> bool { (expr.kind is .Var(_
 /// `match`: a trailing closure (spec §3.1.1).
 fn Parser.at_trailing_closure(p: Parser) -> bool { p.header == Header.Open && (p.is_sym(.LBrace) || p.is_kw(.Fn)) && !p.peek().newline_before }
 
+/// Whether this `{` starts a block without arms, and another `{` follows it on its last line: `match f { x } { ... }`, where
+/// the first was meant as a trailing closure.
+fn Parser.at_closure_then_arms(p: Parser) -> bool {
+    if !p.is_sym(.LBrace) || p.has_top_level_arrow() { return false }
+    let depth: u64 = 0
+    for i in p.pos..p.tokens.list.len() {
+        match p.tokens.list[i].kind {
+            .Symbol(.LBrace) => depth += 1
+            .Symbol(.RBrace) => {
+                depth -= 1
+                if depth == 0 { return i + 1 < p.tokens.list.len() && p.tokens.list[i + 1].kind == TokenKind.Symbol(.LBrace) && !p.tokens.list[i + 1].newline_before }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Only a top-level arrow starts the body. Arrows inside a match, a record or another closure
 /// belong to that nested expression.
 fn Parser.has_top_level_arrow(p: Parser) -> bool {
@@ -953,6 +971,10 @@ fn Parser.match_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         return lowered
     }
     let scrutinee = p.header_expression(.Match)?
+    if scrutinee.kind is .Var(_) | .Member { .. } | .Call { .. } && p.at_closure_then_arms() {
+        let f = if scrutinee.kind is .Var(name) { name.clone() } else { "f" }
+        fail p.error_here("The first { after match starts its arms: name the value of `$f { ... }` with let first, or put it in parentheses, `match ($f { ... }) { ... }`")
+    }
     let saved = p.set_header(.Open)
     let arms = p.arm_list()?
     p.header = saved

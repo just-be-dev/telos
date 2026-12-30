@@ -608,8 +608,30 @@ Use these helpers for results held as values. To propagate write `r!`. To recove
 occurrence used alone re-raises, §8.1), so there is no `map_err`: translate errors
 with `Err` arms.
 
+To recover from several steps at once, put them in a `try` block. An error inside ends the
+block, and the function goes on with a result to match:
+
+```telos
+import std/result {try}
+
+let sum = try {
+    let a = price(first)!
+    let b = price(second)!
+    a + b
+}
+match sum {
+    Ok(value) => value
+    Err(Missing) => 0
+}
+```
+
+The block is an ordinary closure. A `return` in it, and a `?` that finds `None`, end the block
+with that value, and `break` and `continue` can't reach a loop around it. It has to have
+something that can fail.
+
 | Function | Type | Notes |
 | --- | --- | --- |
+| `try(body)` | `fn(fn() -> Result<A, E> requires R) -> Result<A, E> requires R` | an error in `body` becomes `Err` |
 | `is_ok(r)` / `is_err(r)` | `fn(Result<A, E>) -> Bool` | |
 | `ok(r)` | `fn(Result<A, E>) -> A?` | drops the error |
 | `unwrap_or(r, fallback)` | `fn(Result<A, E>, A) -> A` | `fallback` evaluated even for `Ok` |

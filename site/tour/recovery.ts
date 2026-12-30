@@ -119,15 +119,17 @@ seats_left($id)`,
     },
   },
   {
-    form: "fn steps() { first()! + second()! }",
+    form: "try { first()! + second()! }",
     title: "Recover once from several steps",
-    text: "When any of several steps can fail and the answer is the same, you don’t need a `match` for each one. Put the steps in a function and use `!` on every call. The first error skips the rest and becomes the function’s result, and one `match` on that result handles them all.",
+    text: "When any of several steps can fail and the answer is the same, you don’t need a `match` for each one. `try` from `std/result` runs a block and gives you its outcome as a `Result`. An error inside skips the rest of the block, but it stops there and doesn’t leave the function. The block is a closure, so a `return` in it ends the block and not the function.",
     example: {
       inputs: [
         { name: "first", values: ['"tea"', '"soup"'] },
         { name: "second", values: ['"cake"', '"jam"'] },
       ],
-      code: `error NotSold(item: String)
+      code: `import std/result {try}
+
+error NotSold(item: String)
 
 fn cost(item: String) -> Result<Int, NotSold> {
     match item {
@@ -137,13 +139,12 @@ fn cost(item: String) -> Result<Int, NotSold> {
     }
 }
 
-fn order(first: String, second: String) -> Result<Int, NotSold> {
-    let one = ‹cost(first)›!
-    let two = ‹cost(second)›!
+let order = try {
+    let one = ‹cost($first)›!
+    let two = ‹cost($second)›!
     one + two
 }
-
-match order($first, $second) {
+match order {
     ‹Ok(total) => "that comes to {total}"›
     ‹Err(NotSold(item)) => "we don't sell {item}"›
 }`,
