@@ -140,9 +140,58 @@ before gets the new ones from the first state:
 let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) { .. }
 ```
 
-Every other change of the type is an error for what's saved: the message fails, and the state stays as it was. That goes for a
-field that is renamed, gone or has another type, and for a new field in a record inside the state. Going back to the program
-from before a new field is one too.
+For every other change, put `Upgrading` around the actor, with a version and a function that turns an older state into what it
+is now:
+
+```telos
+import actor {Actor, ActorContext, Letter, Upgrading, receive}
+import std/codec {Codec, DecodeError}
+import std/json {Json}
+import std/protocol {Protocol}
+
+type Line = { by: String, text: String }
+
+type State = { lines: List<Line>, topic: String }
+
+effect Room =
+    | Say(by: String, text: String)
+    | History -> List<Line>
+
+let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) {
+    match message {
+        Room.Say(by, text) => ({ ..room, lines: [..room.lines, { by, text }] }, ())
+        Room.History => (room, room.lines)
+    }
+}
+
+// Version 0 was a list of texts. Version 1 had a topic.
+fn upgrade(version: Int, state: Json) -> Result<State, DecodeError> {
+    match version {
+        0 => Ok(signed({ lines: Codec.decode(state)!, topic: "anything" }))
+        1 => Ok(signed(Codec.decode(state)!))
+        _ => DecodeError("there was no version {version}")
+    }
+}
+
+fn signed(room: { lines: List<String>, topic: String }) -> State {
+    { lines: List.map(room.lines, fn(text) { { by: "somebody", text } }), topic: room.topic }
+}
+
+pub fn room_object(letter: Letter) requires ActorContext {
+    receive(Protocol<Room>.request, letter) given { rooms, Upgrading(2, upgrade) }
+}
+```
+
+- **It happens at the next message.** Until then the old state stays as it is, so there's no moment when all actors are moved.
+- **A state from before the first `Upgrading`** is of version 0.
+- **There's no way back.** A program doesn't touch a state of a newer version, and neither does one without `Upgrading`. Such a
+  message waits or fails until the newer program is there again.
+- **Messages can be old too:** those that were sent and the timers that were set before the change. The first argument of `receive`
+  is the function that reads them, so write one that knows the old ones, and gives the rest to `Protocol<Room>.request`.
+
+Without that, any change but a new field is an error for what's saved: the message fails, and the state stays as it was. That
+goes for a field that is renamed, gone or has another type, and for a new field in a record inside the state. Going back to the
+program from before a new field is one too.
 
 ## A caller that gets no answer
 
@@ -167,6 +216,7 @@ program, as it does anywhere else in Telos.
 | `Answering<F>(first, step)` | The same for one that can answer later |
 | `At<F>(actor, name)`, `Reaching<F>(actor, name)` | Send the messages in a block to one actor |
 | `send(actor, name, message)` | Leaves a message for an actor and goes on |
+| `Upgrading(version, upgrade)` | Around an actor whose state has had another shape |
 | `receive(decode, letter)` | Does one message, `given` the actor |
 | `answer(reply, value)` | Gives a message its answer. `Delivered`, or `Cancelled` when nobody waits any more. |
 | `after(seconds, message)` | Sends the actor a message later: `after(60, Effect<Room>.Close)`. The same message again replaces the first. |

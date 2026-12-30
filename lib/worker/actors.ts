@@ -75,6 +75,8 @@ export interface Failed {
 }
 
 const STATE = "state";
+/** The version of the state's shape, unless it's 0. */
+const VERSION = "version";
 const TIMER = "timer:";
 /** Messages that came and aren't done, in the order they came. */
 const IN = "in:";
@@ -336,7 +338,9 @@ export const actor = <Env = unknown>(
           await storage.sync();
       }
       const kept = kv.get<string>(STATE);
+      const keptVersion = kv.get<number>(VERSION) ?? 0;
       let state = kept;
+      let version = keptVersion;
       let stopped = false;
       let expected: ReadonlyArray<bigint> = [];
       const timers: Array<Timer> = [];
@@ -354,9 +358,13 @@ export const actor = <Env = unknown>(
       const context = {
         MessageId: () => id,
         Name: () => this.ctx.id.name ?? "",
-        Load: () => (kept === undefined ? none : some(parseJson(kept))),
-        Save: (json: Value) => {
-          state = printJson(json);
+        Load: () =>
+          kept === undefined
+            ? none
+            : some(new RecordValue({ version: BigInt(keptVersion), state: parseJson(kept) })),
+        Save: (saved: RecordValue) => {
+          state = printJson(saved.fields.state ?? UNIT);
+          version = Number(saved.fields.version);
           return UNIT;
         },
         RejectState: (reason: string) => {
@@ -400,12 +408,14 @@ export const actor = <Env = unknown>(
 
       storage.transactionSync(() => {
         if (state !== undefined && state !== kept) kv.put(STATE, state);
+        if (version !== keptVersion) kv.put(VERSION, version);
         if (mail.timer !== undefined) kv.delete(mail.timer[0]);
         if (mail.stored !== undefined) kv.delete(mail.stored);
         for (const [key, due] of timers) kv.put(key, due);
         // What was sent to it or by it isn't its own to forget.
         if (stopped) {
           kv.delete(STATE);
+          kv.delete(VERSION);
           for (const [key] of Array.from(kv.list({ prefix: TIMER }))) kv.delete(key);
         }
         if (parcels.length > 0) {
