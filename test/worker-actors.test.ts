@@ -9,7 +9,7 @@ import { buildWorker } from "telos-js/worker/build";
 import type { Failed } from "telos-js/worker/actors";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, receive, send, stop, Upgrading}
+const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, History, Letter, Reaching, Reply, after, answer, append, entries, receive, send, stop, Upgrading}
 import http
 import http {Request, Response}
 import std/codec {Codec, DecodeError}
@@ -156,6 +156,52 @@ pub fn note_object(letter: Letter) requires ActorContext {
     receive(Protocol<Note>.request, letter) given { notes, Upgrading(1, upgrade) }
 }
 
+effect Diary =
+    | Write(text: String)
+    // Adds an entry, and then divides by n.
+    | Smudge(n: Int) -> Int
+    | Page(from: Int, to: Int) -> List<String>
+    | Burn
+
+let diaries = Actor<Diary>(()) fn(_, message) {
+    match message {
+        Diary.Write(text) => ((), append(text))
+        Diary.Smudge(n) => {
+            append("a smudge")
+            ((), 1 / n)
+        }
+        Diary.Page(from, to) => ((), page(from, to))
+        Diary.Burn => ((), stop())
+    }
+}
+
+fn page(from: Int, to: Int) -> List<String> requires { ActorContext, History } {
+    // It sees its own entries.
+    append("read")
+    match entries(from, to) {
+        Ok(lines) => lines
+        Err(DecodeError(reason)) => [reason]
+    }
+}
+
+pub fn diary_object(letter: Letter) requires { ActorContext, History } {
+    receive(Protocol<Diary>.request, letter) given diaries
+}
+
+fn diary(path: String, text: String) {
+    {
+        match path {
+            "/write" => Diary.Write(text)
+            "/smudge" => {
+                let _ = Diary.Smudge(0)
+            }
+            "/burn" => Diary.Burn
+            _ => ()
+        }
+        http.text(String.join([..Diary.Page(0, 2), "..", ..Diary.Page(2, 1000000000000000000000000)], " "))
+    } given At<Diary>("Diary", "")
+}
+
 pub fn fetch(request: Request) {
     let id = http.find(request.query, "id") ?? "A"
     respond(request) given { At<Seat>("Seat", id), At<Jobs>("Jobs", "") }
@@ -193,6 +239,7 @@ fn respond(request: Request) -> Response {
             let coins = Purse.Coins given At<Purse>("Stuck", "")
             http.text("{coins}")
         }
+        "/write" | "/smudge" | "/burn" => diary(request.path, who)
         // The actor has no such message.
         "/unknown" => {
             send("Purse", who, Effect<Seat>.Forget)
@@ -264,7 +311,14 @@ describe("actors in workerd", () => {
     const file = join(folder, "app.telos");
     writeFileSync(file, SOURCE);
     await buildWorker(file, {
-      entries: ["fetch", "jobs_object", "seat_object", "purse_object", "note_object"],
+      entries: [
+        "fetch",
+        "jobs_object",
+        "seat_object",
+        "purse_object",
+        "note_object",
+        "diary_object",
+      ],
     });
     served = await serveWorker(
       `import { worker } from "telos-js/worker";
@@ -284,6 +338,7 @@ export class Note extends actor(app, "note_object") {
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '["hi"]');
   }
 }
+export class Diary extends actor(app, "diary_object") {}
 export class Tired extends actor(app, "seat_object") {}
 export class Purse extends actor(app, "purse_object") {
   // For the test, which gets JSON.
@@ -312,7 +367,7 @@ export default {
         ? env.Stuck.getByName("").fetch(request)
         : program.fetch(request, env, context),
 };`,
-      ["Jobs", "Seat", "Old", "Note", "Tired", "Purse", "Stuck"],
+      ["Jobs", "Seat", "Old", "Note", "Diary", "Tired", "Purse", "Stuck"],
     );
   }, 30_000);
   afterAll(async () => {
@@ -449,6 +504,14 @@ export default {
     await ask("/line", "hello");
     await served.restart();
     expect(await ask("/lines")).toBe("somebody: hi, ada: hello");
+  });
+
+  it("keep a log beside their state", async () => {
+    expect(await ask("/write", "one")).toBe("one read .. read");
+    expect(await ask("/smudge")).toBe("Internal error");
+    await served.restart();
+    expect(await ask("/write", "two")).toBe("one read .. read two read read");
+    expect(await ask("/burn")).toBe("read ..");
   });
 
   it("start anew after they stop", async () => {

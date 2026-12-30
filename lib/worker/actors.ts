@@ -78,6 +78,10 @@ const STATE = "state";
 /** The version of the state's shape, unless it's 0. */
 const VERSION = "version";
 const TIMER = "timer:";
+/** The entries of the actor's log, from 0. */
+const LOG = "log:";
+/** How many there are. */
+const LOGGED = "logged";
 /** Messages that came and aren't done, in the order they came. */
 const IN = "in:";
 /** Messages that are on their way to others, in the order they were sent. */
@@ -107,6 +111,18 @@ const numbered = (prefix: string, n: number | bigint): string =>
 const fromTimer = (key: string): Stored => {
   const [operation, args]: [string, string] = JSON.parse(key.slice(TIMER.length));
   return { operation, args, tries: 0, due: 0 };
+};
+/** Two places in a list, whatever a program asks for. */
+const within = (from: bigint | number, to: bigint | number): [number, number] => {
+  const place = (n: bigint | number) => Math.min(Math.max(Number(n), 0), Number.MAX_SAFE_INTEGER);
+  return [place(from), place(to)];
+};
+/** The entries of the log that are stored, from number `from` up to and without `to`. */
+const entriesOf = (kv: ObjectState["storage"]["kv"], from: bigint, to: bigint): Array<Value> => {
+  const [start, end] = within(from, to);
+  if (start >= end) return [];
+  const some = kv.list<string>({ start: numbered(LOG, start), end: numbered(LOG, end) });
+  return Array.from(some, ([, entry]) => parseJson(entry));
 };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -345,6 +361,8 @@ export const actor = <Env = unknown>(
       let expected: ReadonlyArray<bigint> = [];
       const timers: Array<Timer> = [];
       const parcels: Array<Parcel> = [];
+      const logged = kv.get<number>(LOGGED) ?? 0;
+      const entries: Array<string> = [];
       const answers = new Map<bigint, string>();
       const id = ++this.#last;
       const waiting = new Map(this.#waiting);
@@ -383,10 +401,21 @@ export const actor = <Env = unknown>(
           timers.push([key, Date.now() + Number(seconds) * 1000]);
           return UNIT;
         },
+        Append: (entry: Value) => {
+          entries.push(printJson(entry));
+          return UNIT;
+        },
         Stop: () => {
           stopped = true;
           return UNIT;
         },
+      };
+      const history = {
+        Length: () => BigInt(logged + entries.length),
+        Entries: (from: bigint, to: bigint) => [
+          ...entriesOf(kv, from, to),
+          ...entries.slice(...within(Number(from) - logged, Number(to) - logged)).map(parseJson),
+        ],
       };
       const letter = new RecordValue({
         operation: mail.operation,
@@ -403,6 +432,7 @@ export const actor = <Env = unknown>(
         },
         ...effects(this.env, this.ctx),
         "ActorContext@actor": context,
+        "History@actor": history,
       });
       if (now instanceof Variant && now.tag === "Some") answer(id, now.fields[0] ?? UNIT);
 
@@ -412,11 +442,16 @@ export const actor = <Env = unknown>(
         if (mail.timer !== undefined) kv.delete(mail.timer[0]);
         if (mail.stored !== undefined) kv.delete(mail.stored);
         for (const [key, due] of timers) kv.put(key, due);
+        for (const [n, entry] of entries.entries()) kv.put(numbered(LOG, logged + n), entry);
+        if (entries.length > 0) kv.put(LOGGED, logged + entries.length);
         // What was sent to it or by it isn't its own to forget.
         if (stopped) {
           kv.delete(STATE);
           kv.delete(VERSION);
-          for (const [key] of Array.from(kv.list({ prefix: TIMER }))) kv.delete(key);
+          kv.delete(LOGGED);
+          for (const prefix of [TIMER, LOG]) {
+            for (const [key] of Array.from(kv.list({ prefix }))) kv.delete(key);
+          }
         }
         if (parcels.length > 0) {
           let sent = kv.get<number>(SENT) ?? 0;

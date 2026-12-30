@@ -10,12 +10,15 @@ import actor {
     Actors,
     Answering,
     At,
+    History,
     Letter,
     Reaching,
     Reply,
     Upgrading,
     after,
     answer,
+    append,
+    entries,
     memory,
     receive,
     send,
@@ -121,6 +124,36 @@ fn greeter_object(letter: Letter) requires { ActorContext, Actors } {
     receive(Protocol<Greeter>.request, letter) given greeter
 }
 
+// --- one that keeps a log
+
+effect Diary =
+    | Write(text: String) -> Int
+    | Page(from: Int, to: Int) -> List<String>
+    | Burn
+
+// The state is how often somebody looked.
+let diaries = Actor<Diary>(0) fn(looks, message) {
+    match message {
+        Diary.Write(text) => {
+            append(text)
+            (looks, History.Length)
+        }
+        Diary.Page(from, to) => (looks + 1, page(from, to))
+        Diary.Burn => (looks, stop())
+    }
+}
+
+fn page(from: Int, to: Int) -> List<String> requires History {
+    match entries(from, to) {
+        Ok(lines) => lines
+        Err(DecodeError(reason)) => [reason]
+    }
+}
+
+fn diary_object(letter: Letter) requires { ActorContext, History } {
+    receive(Protocol<Diary>.request, letter) given diaries
+}
+
 // --- two that send each other messages
 
 effect Player =
@@ -194,6 +227,7 @@ fn here(use) {
         ("Jobs", jobs_object),
         ("Slow", slow_object),
         ("Greeter", greeter_object),
+        ("Diary", diary_object),
         ("Player", player_object),
         ("Gate", gate_object),
         ("Tally", tally_object),
@@ -328,6 +362,7 @@ impl Kept_as(version: Int, state: Json) for ActorContext requires Asked {
         Delivered
     }
     PendingReplies(_) => ()
+    Append(_) => Asked.Did("append")
     Schedule(seconds, operation, _) => Asked.Did("after {seconds} {operation}")
     Stop => Asked.Did("stop")
     return(answer) => Ok(answer)
@@ -391,6 +426,19 @@ pub fn tests() -> List<Suite> {
             test("start with a setting") {
                 let sums = here(fn { (Tally.Add(1), Tally.Add(1)) given At<Tally>("Tally", "") }) given Instant
                 expect_equal(sums, (41, 42))
+            },
+            test("keep a log beside the state, one for each name") {
+                let pages = here(fn {
+                    {
+                        let lengths = (Diary.Write("one"), Diary.Write("two"), Diary.Write("three"))
+                        let pages = [Diary.Page(0, 9), Diary.Page(1, 2), Diary.Page(-1, 1), Diary.Page(3, 9), Diary.Page(2, 1)]
+                        let other = Diary.Page(0, 9) given At<Diary>("Diary", "other")
+                        Diary.Burn
+                        (lengths, pages, other, Diary.Page(0, 9))
+                    } given At<Diary>("Diary", "mine")
+                }) given Instant
+                let all = ["one", "two", "three"]
+                expect_equal(pages, ((1, 2, 3), [all, ["two"], ["one"], [], []], [], []))
             },
             test("answer later, to whoever asked first") {
                 let taken = here(fn {
