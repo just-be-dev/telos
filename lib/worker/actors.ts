@@ -126,15 +126,15 @@ const within = (from: bigint | number, to: bigint | number): [number, number] =>
   return [place(from), place(to)];
 };
 /** The entries of the log that are stored, from number `from` up to and without `to`. */
-const entriesOf = (
+const logOf = (
   kv: ObjectState["storage"]["kv"],
   from: bigint | number,
   to: bigint | number,
-): Array<Value> => {
+): Array<string> => {
   const [start, end] = within(from, to);
   if (start >= end) return [];
   const some = kv.list<string>({ start: numbered(LOG, start), end: numbered(LOG, end) });
-  return Array.from(some, ([, entry]) => parseJson(entry));
+  return Array.from(some, ([, entry]) => entry);
 };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -270,6 +270,11 @@ export const actor = <Env = unknown>(
     alarm(): void {
       this.#alarm = Infinity;
       this.#next();
+    }
+
+    /** What's in the actor's log, as JSON, from number `from` up to and without `to`. */
+    log(from = 0, to = Infinity): ReadonlyArray<unknown> {
+      return logOf(this.ctx.storage.kv, from, to).map((entry): unknown => JSON.parse(entry));
     }
 
     /** The messages that were given up. */
@@ -540,7 +545,7 @@ export const actor = <Env = unknown>(
         Entries: (from: bigint | number, to: bigint | number) => {
           const [start, end] = [from, to].map((n) => Number(n) - stored());
           return [
-            ...entriesOf(kv, from, to),
+            ...logOf(kv, from, to).map(parseJson),
             ...fresh.slice(...within(start ?? 0, end ?? 0)).map(parseJson),
           ];
         },

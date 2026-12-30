@@ -33,7 +33,8 @@ export interface JobOptions {
   readonly work: string;
   /**
    * What to do about a request that a crash left without an answer. An `observation` is sent again, three times at most. A
-   * `command` isn't, and the job gets an `Interrupted` if that's one of its answers. That's what an effect is that isn't here.
+   * `command` isn't, and the job gets an `Interrupted` if that's one of its answers. That's what an effect is that isn't here. A
+   * `wait` is for what the object itself knows: it's answered at once, before anything else is sent.
    */
   readonly bindings?: Bindings;
   /** Finds out what became of such a command. `undefined`: nobody can tell. */
@@ -268,7 +269,7 @@ export class Jobs {
       while (run.status.status === "waiting" && !stop.signal.aborted) {
         const nudged = new Promise<void>((resolve) => (running.nudge = resolve));
         // oxlint-disable no-await-in-loop -- an answer can bring new requests
-        if (await this.#answerAtOnce(run, journal)) continue;
+        if (await this.#answerAtOnce(id, run, journal, stop.signal)) continue;
         let until = Infinity;
         for (const operation of run.pending) {
           if (operation.effect === WAIT) {
@@ -348,9 +349,14 @@ export class Jobs {
   }
 
   /** Answers the first request that only needs what's stored. */
-  async #answerAtOnce(run: DurableRun, journal: Journal): Promise<boolean> {
+  async #answerAtOnce(
+    job: string,
+    run: DurableRun,
+    journal: Journal,
+    signal: AbortSignal,
+  ): Promise<boolean> {
     const { storage, send } = this.#home;
-    for (const { id, effect, op, args, correlation } of run.pending) {
+    for (const { id, effect, op, args, binding, correlation } of run.pending) {
       let answer: Value | undefined;
       let also = (): void => undefined;
       if (effect === WAIT && op === "Sleep") {
@@ -366,6 +372,13 @@ export class Jobs {
       } else if (effect === HISTORY) {
         const { Length, Entries } = this.#home.history;
         answer = op === "Length" ? Length() : Entries(Number(args[0]), Number(args[1]));
+      } else if (binding.class === "wait") {
+        const sent: Sent = { job, id, attempt: 1, signal };
+        const handler = this.#host[effect]?.[op];
+        if (typeof handler === "function") {
+          // oxlint-disable-next-line no-await-in-loop -- only the first
+          answer = await Reflect.apply(handler, undefined, [...args, sent]);
+        }
       }
       if (answer === undefined) continue;
       // oxlint-disable-next-line no-await-in-loop -- only the first

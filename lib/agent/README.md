@@ -26,7 +26,7 @@ pub fn editor(question: String) {
 
 ## Running one
 
-The host has to find the module and answer the model. In Node or Bun, `telos-js/agent` ([host.ts](host.ts)) has both:
+The host has to find the module and answer the model. In Node or Bun, `telos-js/agent` ([index.ts](index.ts)) has both:
 
 ```js
 import { readFileSync } from "node:fs";
@@ -94,28 +94,57 @@ changed, and a prompt cache needs the same. Only a summary starts over, and drop
 
 ## A conversation that lasts
 
-The host for it is [conversation.ts](conversation.ts), `telos-js/agent/conversation`. The conversation goes on after a
-crash, for as long as you like, and its plugins can change in between.
+A conversation is an [actor](../actor/README.md), which [conversation.telos](conversation.telos) has. It goes on after a crash, for as
+long as you like, and its plugins can change in between. On Cloudflare each one is a Durable Object.
 
-```telos
+```telos nofmt (part of a program)
 import agent {Added, Turn, asking, open, step}
+import conversation {conversing, stepping}
 import shell {shell}
 import todo {todo}
 
-pub fn main(turn: Turn) -> Added {
+fn build(turn: Turn) -> Added {
     open(turn)
         <- shell
         <- todo
         <- asking(["Deploy"])
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
 }
+
+pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+    conversing(letter)
+}
+
+// "Chat" is what the actor is bound as.
+pub fn chat_work(work: Work) {
+    stepping("Chat", build, work)
+}
 ```
 
-```js
-const conversation = new Conversation({ stores, program, host, watch });
-await conversation.tell({ id: "m1", text: "Build it" });
-await conversation.go(); // { status: "rest" }, or what it waits for
+```ts
+import { CONVERSATION, conversationHost } from "telos-js/agent/conversation";
+
+const jobs = { work: "chat_work", bindings: CONVERSATION };
+export class Chat extends actor(app, "chat_object", () => conversationHost(generate), jobs) {}
 ```
+
+`generate` is the same as [above](#running-one). Build it with `buildWorker(file, { modules: conversationModules })`.
+[examples/conversation](../../examples/conversation) is a whole Worker, and `node examples/conversation/demo.mjs` runs it on your
+machine, kills it during a call and changes a plugin between two messages.
+
+A person or another program sends it messages, `given At<Conversation>("Chat", name)`:
+
+| Message | What it does |
+| --- | --- |
+| `Say(id, text, later)` | Says something. The agent hears it at its next step, or with `later` once it has answered. |
+| `Stop(id)` | Ends the run that is under way |
+| `Approve(call, yes)` | Answers a question of `asking` |
+| `Standing` | `Resting`, `Working`, `Asking(calls)`, `Paused` or `Held(reason)` |
+| `Read(from)` | The log from an entry on. A Worker can also call `log(from)` of the object, which gives plain JSON. |
+| `Pause(on)` | Whether to wait before the next step |
+| `Begin(log)` | The log of another conversation, or a part of it, for one that hasn't begun |
+
+A message or a stop with an `id` that was there before is dropped, so whoever got no answer can send it again.
 
 **A plugin is a function around the step.** It answers the operations of `Agent` that it cares about and leaves the
 rest to the plugins below it with `..Agent`:
@@ -142,31 +171,30 @@ pub fn careful<A, R>(body: fn() -> A requires { Agent, R }) {
 
 `keep`, `kept` and `change` give a plugin a state of its own, with a version.
 
-**A step is one thing:** the model's reply, or the calls it asked for. The host keeps a log with what each step added,
-and a [journal](../../docs/compiled-js.md#durable-runs) for the step under way. A crash loses nothing that was
-answered. A new version of a plugin counts from the next step on, and the step under way ends on the version it began with.
+**A step is one thing:** the model's reply, or the calls it asked for. It's a [job](../actor/README.md#work-that-takes-a-while) beside
+the actor, so the conversation hears you while the model writes. What the step adds goes in the actor's log. A crash loses
+nothing that was answered.
+
+**A new version of a plugin** counts from the next step on. The step under way can't go on with it, so it begins again, and the
+model hears that its calls were interrupted.
 
 **What happens to a call that was under way** is up to its effect. If the host binds the effect as an `observation`,
 it's asked again. A `command` isn't, and the model hears `Interrupted` if that's one of the answers that the operation
-declares. If it isn't, the conversation is held until somebody says what became of it.
+declares. If it isn't, the step is put aside until somebody has looked: `failed()` of the object has it, and `retry(id)` goes on
+with that step's calls as interrupted.
 
-**Text as it's written.** After its arguments each handler gets `{ id, attempt, signal, write }`, and so does `generate`
-after the request. What it gives to `write` goes to the `watch` of the conversation at once. It isn't stored. After a
-crash the same `id` is sent again, and what it wrote starts over.
+**Text as it's written.** `generate` also gets `{ job, id, attempt, signal, write }`. What it gives to `write` goes to the second
+argument of `conversationHost` at once, for whoever is watching. It isn't stored. After a crash the same `id` is sent again, and
+what it wrote starts over.
 
-**Stopping.** `conversation.stop(id)` ends the run that is under way, also in the middle of a step:
+**Stopping.** `Stop` works in the middle of a step too:
 
 - What the model had written stays, as a reply without calls.
 - A call that has an answer keeps it. The others count as `Interrupted`, and their `signal` is aborted.
 - Messages from before the stop wait until somebody says something new.
 
-**Changing your mind.** A new message is heard at the next step. One for `later` waits for the answer. If a question of
-`asking` is open, a new message withdraws it, and the model hears that the person said something else.
-
-If another process called `tell` or `stop`, call `wake()` or `go()` here.
-
-`node examples/conversation/demo.mjs` kills a worker during a call and changes a plugin between two messages. It needs
-the `telos` command (`mise run build:telos`).
+**Changing your mind.** A new message is heard at the next step. If a question of `asking` is open, it withdraws that, and the
+model hears that the person said something else.
 
 ## What Telos already does
 
@@ -224,7 +252,6 @@ Left out on purpose, to keep the base small:
 - **A provider.** `modelHost` takes any function, and there's none for a real API yet.
 - **Descriptions of tools.** The model sees names and types. Telos has no way to read a doc comment, so say the rest in
   the instructions.
-- **Durable Objects** as the store of a conversation.
 - **Tasks, profiles and routing.** Those go on top.
 
 ## Tests
@@ -232,6 +259,6 @@ Left out on purpose, to keep the base small:
 ```sh
 mise run telos test lib/agent             # agent_test.telos
 npx vitest run test/agent.test.ts         # the same through WebAssembly, and host.ts
-npx vitest run test/conversation.test.ts  # a worker lost at every place in a conversation
+npx vitest run test/conversation.test.ts  # a process lost at every place in a conversation
 node --test examples/agent/agent.test.mjs # the examples
 ```

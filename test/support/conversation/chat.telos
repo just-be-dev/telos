@@ -1,12 +1,22 @@
 // The program of examples/conversation, but it sums up early.
+import actor {ActorContext, History, Letter, Work}
 import agent {Added, Turn, open, shortening, step}
+import conversation {conversing, stepping}
 import shell {shell}
 import todo {todo}
 
-pub fn main(turn: Turn) -> Added {
+fn build(turn: Turn) -> Added {
     open(turn)
         <- shell
         <- todo
         <- shortening(4)
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
+}
+
+pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+    conversing(letter)
+}
+
+pub fn chat_work(work: Work) {
+    stepping("Chat", build, work)
 }

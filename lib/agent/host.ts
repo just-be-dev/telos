@@ -1,16 +1,17 @@
-// The host side of lib/agent ("telos-js/agent"): the library's source for a module loader, and
-// its Model effect answered in plain JSON.
+// The host side of lib/agent: its Model effect answered in plain JSON.
 //
 //   const program = telos.loadModulesSync("main", memoryModules({ main: source, ...agentModules }));
 //   await program.run("editor", ["Fix the typo"], { ...modelHost(generate), Files: { Read, Write } });
 //
 // `generate` gets a ModelRequest and gives a ModelReply. Calling a provider is its job.
 
-import { readFileSync } from "node:fs";
 import { TelosError } from "../../src/errors.ts";
 import { parseJson } from "../../src/remote.ts";
 import { Tuple, Variant, err, errorValue, ok, type Value } from "../../src/values.ts";
 import { RecordValue, type HostFunctions } from "../../src/wasm/runtime.ts";
+import type { Sent } from "../worker/jobs.ts";
+
+export type { Sent } from "../worker/jobs.ts";
 
 declare global {
   interface JSON {
@@ -18,11 +19,6 @@ declare global {
     rawJSON(text: string): unknown;
   }
 }
-
-/** What `import agent` finds. Spread it into `memoryModules`, or serve it from a loader of yours. */
-export const agentModules: Readonly<Record<string, string>> = Object.freeze({
-  agent: readFileSync(new URL("agent.telos", import.meta.url), "utf8"),
-});
 
 /** The linked name of the effect a host answers, as `capabilities` and handlers name it. */
 export const MODEL = "Model@agent";
@@ -93,24 +89,12 @@ export interface ModelUsage {
   readonly dollars?: number;
 }
 
-/** One time that an operation is sent. `Conversation` gives it to each handler, after the arguments. */
-export interface Sent {
-  /** The same one if it's sent again after a crash. */
-  readonly id: string;
-  /** From 1. */
-  readonly attempt: number;
-  /** Aborted when the answer isn't wanted any more. */
-  readonly signal: AbortSignal;
-  /** Shows a piece of the answer while it's being made. */
-  readonly write: (piece: string) => void;
-}
-
-/** For a program that runs without a `Conversation`. */
+/** For a program that isn't a job of an actor. */
 const ALONE: Sent = {
+  job: "",
   id: "",
   attempt: 1,
   signal: new AbortController().signal,
-  write: () => undefined,
 };
 
 /**
