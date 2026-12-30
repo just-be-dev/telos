@@ -486,11 +486,12 @@ fn Store.hold(s: Store, t: Ty, mut out: Vec<u64>) { if s.callable(t) is .Fn(_, _
 
 /// Decide the parameters' types by the arguments before a closure, which then knows those that it shares with them:
 /// `twice(1.5, fn(x) { x + x })`. Only for plain values, and not for a result, which may fail in fewer ways than its
-/// parameter says. Whatever doesn't fit is left to the call's own check.
+/// parameter says. A part that nothing is known about yet, like the item of a `None`, stays open: `{ ..x, b: Some(1) }` in the
+/// closure may be what decides it. Whatever doesn't fit is left to the call's own check.
 fn Checker.share_types(mut c: Checker, args: Vec<ast.Arg>, given: Vec<Option<ArgTy>>, params: Vec<Ty>) {
     for i in 0..given.len() {
         let .Some(g) = given[i] else { continue }
-        if is_literal_arg(args[i]) || c.never(g.ty) || !c.store.owned_data(g.ty) || is_result(c.store.prune(g.ty)) { continue }
+        if is_literal_arg(args[i]) || c.never(g.ty) || !c.store.open_data(g.ty) || is_result(c.store.prune(g.ty)) { continue }
         let _ = c.try_unify_all([params[i].clone()], [g.ty.clone()])
     }
 }
