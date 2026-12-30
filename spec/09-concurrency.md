@@ -85,7 +85,7 @@ fn beside<A>(use: fn() -> A) -> Result<A, Never> {
 
 For a `use` that returns `Err(Late)`, `beside(use)` is `Ok(Err(Late))`, and the scope hasn't failed.
 
-For coincident failures, preserve all occurrences in a structured cause with separate concurrent and sequential branches. Ordinary recovery can inspect a primary expected error. A host-level exit report also preserves defects, cancellation and cleanup failures. Selecting a primary error and handling mixed causes remain open. Matching a result or a capturing block (§8.4) must never suppress a defect or cancellation.
+For coincident failures, preserve all occurrences in a structured cause with separate concurrent and sequential branches. Ordinary recovery can inspect a primary expected error. A host-level exit report also preserves defects, cancellation and cleanup failures. Selecting a primary error and handling mixed causes remain open. Matching a result (§8.4) must never suppress a defect or cancellation.
 
 ### 9.2 Mutation across fibers
 

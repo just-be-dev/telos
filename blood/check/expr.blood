@@ -358,7 +358,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .With(w) => c.with_(w.view(), e.span)
         .Match(m) => c.match_(m.view(), e.span, false, hint)
-        .Capture(b) => c.capture(b, hint)
         .CausedBy { error, cause, .. } => {
             let t = c.caused_by(error.view(), cause.view())
             c.raise_if_error(t, e.anchor(), capture)
@@ -530,16 +529,8 @@ fn Checker.break_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span)
     .Never
 }
 
-/// Where a `return` or the absence exit of `expr?` goes: the innermost boundary that is
-/// not a capturing block (§8.4).
-fn Checker.transfer_boundary(c: Checker) -> Option<u64> {
-    let i = c.boundaries.len()
-    while i > 0 {
-        i -= 1
-        if !c.boundaries[i].capture { return .Some(i) }
-    }
-    .None
-}
+/// Where a `return` or the absence exit of `expr?` goes: the innermost boundary.
+fn Checker.transfer_boundary(c: Checker) -> Option<u64> { if c.boundaries.is_empty() { .None } else { .Some(c.boundaries.len() - 1) } }
 
 /// In a match guard: how many bindings are in scope where it starts.
 fn Checker.guard_start(c: Checker) -> Option<u64> { if c.transfer_boundary() is .Some(i) { c.boundaries[i].guard } else { .None } }
@@ -1004,6 +995,7 @@ fn Checker.propagate(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
         }
         _ => {
             c.error(PROPAGATE_NON_RESULT, "! expects a Result, got ${c.fmt(q)}", at)
+            if operand.kind is .Block(_) { c.advise_last("the errors of a block leave it already: write it without the `!`") }
             .Unknown
         }
     }
@@ -1179,7 +1171,14 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
         c.scope.enter()
         let mark = c.store.assumptions()
         let matched = c.row_subject(m, arm, subject)
-        if !open || !c.bind_member(arm, matched) { if !c.pattern_refining(arm.pattern, matched) { patterns_ok = false } }
+        if !open || !c.bind_member(arm, matched) {
+            let errors = c.diags.len()
+            if !c.pattern_refining(arm.pattern, matched) {
+                // Once a match is enough.
+                if patterns_ok && c.diags.len() == errors + 1 && result_pattern(arm.pattern) && c.never_result(subject) { c.advise_last("only a Result has Ok and Err: `try { … }`, from std/result, gives the Result of a block") }
+                patterns_ok = false
+            }
+        }
         if raised is .Some(row) { c.narrow_errors(arm, rows, guarded, row, raised_names, columns) }
         let _ = c.check_binders(PATTERN, [arm.pattern.clone()], arm.span)
         if arm.guard is .Some(g) { c.guard(g) }
@@ -1222,18 +1221,6 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
         }
     }
     if tail { .Never } else { result }
-}
-
-/// `({ ... })` (§8.4): a local failure boundary whose value is always a result.
-fn Checker.capture(mut c: Checker, b: ast.Block, hint: Option<Ty>) -> Ty {
-    let row = c.store.open_row()
-    let expected: Option<Ty> = .None
-    if hint is .Some(h) { if is_result(h) { expected = .Some(h.clone()) } }
-    c.boundaries.push(Boundary { row, capture: true, expected })
-    let sites = std.mem.replace(mut c.tail_sites, [])
-    let _ = c.block(b, true)
-    c.tail_sites = move sites
-    c.complete(c.pop_boundary(), .None, "This block", .Value, .Some(b.span))
 }
 
 /// §8.4: the names an arm binds to the whole error of a result get the errors that no

@@ -39,10 +39,10 @@ fn parse(text: String) -> Result<Int, ParseError> {
 }
 
 fn label(path: String) -> String {
-    match ({
+    match (fn {
         let n = parse(read(path)!)!
         n == 1 ? { "one" } ?? { "other" }
-    }) {
+    })() {
         Ok(value) => value
         Err(FileNotFound(_)) => "Missing file"
         Err(_) => "Unparseable"
@@ -53,19 +53,19 @@ error A
 error B
 
 fn raised_in_arm() -> Result<Int, B> {
-    match ({ A }) {
+    match (fn { A })() {
         Ok(value) => value
         Err(A) => B
     }
 }
 
 fn outer_catches_arm_failure() -> Int {
-    match ({
-        match ({ A }) {
+    match (fn {
+        match (fn { A })() {
             Ok(value) => value
             Err(A) => B
         }
-    }) {
+    })() {
         Ok(value) => value
         Err(B) => 7
     }

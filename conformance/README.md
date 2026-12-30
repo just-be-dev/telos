@@ -211,7 +211,7 @@ records behavior that the spec leaves open; a conforming implementation may diff
 ## Known gaps
 
 - The core cases have nothing on types and type
-  aliases, capturing blocks, concurrency, durability, string interpolation, generic effects and rows beyond
+  aliases, concurrency, durability, string interpolation, generic effects and rows beyond
   `requires`. Spec-derived acceptance cases for these live in
   `extensions/` (see `extensions/README.md`).
 - The checkers example is not captured yet.

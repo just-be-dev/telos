@@ -188,7 +188,7 @@ struct Step {
     kept: bool = false
     /// Whether it goes through a call or a cell, where the checker loses who may still use a continuation or an exit.
     moves: bool = false
-    /// Whether a `Result` joins the one that the step makes (§8.4, §9.1), so that it isn't what the step says.
+    /// Whether a `Result` joins the one that the step makes (§9.1), so that it isn't what the step says.
     joins: bool = false
     /// A declaration it needs.
     decl: str = ""
@@ -202,8 +202,8 @@ fn steps() -> Vec<Step> {
         Step { name: "in a list", text: "[@x]", does: .Holds, out: "@x[0]", ty: "List<@t>" }
         Step { name: "in Some", text: "Some(@x)", does: .Holds, out: "match @x {\n    Some(z) => z\n    None => @d\n}", ty: "Option<@t>" }
         Step { name: "in a case", text: "Full(@x)", does: .Holds, out: "match @x {\n    Full(z) => z\n    Empty => @d\n}", ty: "Box<@t>" }
-        Step { name: "in Ok", joins: true, text: "({ @x })", does: .Holds, out: "match @x {\n    Ok(z) => z\n    Err(_) => @d\n}", ty: "Result<@t, Never>" }
-        Step { name: "in an error", text: "({\n    1 > 0 ?> Low@n(@x)\n    1\n})", does: .Holds, out: "match @x {\n    Err(Low@n(z)) => z\n    Ok(_) => @d\n}", ty: "Result<Int, Low@n>", decl: "error Low@n(z: @t)\n" }
+        Step { name: "in Ok", text: "Ok(@x)", does: .Holds, out: "match @x {\n    Ok(z) => z\n    Err(_) => @d\n}", ty: "Result<@t, Never>" }
+        Step { name: "in an error", moves: true, text: "(fn {\n    1 > 0 ?> Low@n(@x)\n    1\n})()", does: .Holds, out: "match @x {\n    Err(Low@n(z)) => z\n    Ok(_) => @d\n}", ty: "Result<Int, Low@n>", decl: "error Low@n(z: @t)\n" }
         Step { name: "in a description", text: "Effect<Store<@t>>.Put(@x)", does: .Holds, out: "match @x {\n    Store.Put(z) => z\n    _ => @d\n}", ty: "Effect<Store<@t>, Unit>" }
         Step { name: "in a partial application", moves: true, text: "pick(@x, _)", does: .Holds, out: "@x(1)", ty: "fn(Int) -> @t" }
         Step { name: "in a closure made by a function", moves: true, text: "make(@x)", does: .Holds, out: "@x()", ty: "fn() -> @t" }
@@ -283,7 +283,7 @@ fn sinks() -> Vec<Sink> {
         Sink { name: "nowhere", inside: "@u", crosses: false, clause: true }
         Sink { name: "as the result", inside: "@x", result: true, clause: true }
         Sink { name: "by return", before: "(fn {\n", inside: "return @x", after: "\n})()", result: true }
-        Sink { name: "as an error", before: "match ({\n", inside: "1 > 0 ?> Out(@x)\n7", after: "\n}) {\n    Err(Out(z)) => z\n    Ok(_) => @d\n}", raises: true }
+        Sink { name: "as an error", before: "match (fn {\n", inside: "1 > 0 ?> Out(@x)\n7", after: "\n})() {\n    Err(Out(z)) => z\n    Ok(_) => @d\n}", raises: true }
         Sink { name: "into a cell", before: "mut out = @d\nlet z = ", inside: "out = @x\n7", out: "out" }
         Sink { name: "into an item", before: "mut out = [@d]\nlet z = ", inside: "out[0] = @x\n7", out: "out[0]" }
         Sink { name: "into a cell by a callback", before: "mut out = @d\nlet z = ", inside: "run(fn(z) { out = z }, @x)\n7", out: "out" }

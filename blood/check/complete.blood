@@ -77,15 +77,14 @@ fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: ir.T
             if !is_option(t) { any_bare = true }
         }
     }
-    let result_layer = b.capture || b.fallible || any_result && (any_plain || absent)
+    let result_layer = b.fallible || any_result && (any_plain || absent)
     // A forwarded Result<T?, E> supplies the option layer for plain siblings.
     let any_option = false
     for t in tails {
         if is_option(t) { any_option = true }
         if t is .Result(ok, _) { if result_layer && is_option(c.store.prune(ok.view())) { any_option = true } }
     }
-    // A capturing block has only the result layer (§8.4): an option is a payload.
-    let option_layer = !b.capture && (absent || any_option && any_bare)
+    let option_layer = absent || any_option && any_bare
     if result_layer { for s in b.absence_sites { c.insert(s, .Ok, .Absence) } }
     let payload: Ty = .Never
     // The sites of the last tail that contributed to `payload`.
@@ -132,8 +131,6 @@ fn Checker.infer_completion(mut c: Checker, b: Boundary, what: str, target: ir.T
         previous = .Some(b.tails[i].sites.clone())
     }
     if option_layer && c.store.is_never(payload) { payload = ty_option(c.store.fresh()) }
-    // Nothing reaches this boundary: `Result<T, Never>`.
-    if b.capture && !b.fallible && !any_result { c.store.fix_row(b.row) }
     if result_layer { ty_result(payload, b.row) } else { payload }
 }
 

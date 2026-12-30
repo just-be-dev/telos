@@ -2,10 +2,10 @@ error Low(f: fn() -> Int)
 effect Counter = | Next -> Int
 impl From(n: Int) for Counter { Next => n }
 fn a() {
-    ({
+    (fn {
         c.Next > 1 ?> Low(fn { c.Next })
         1
-    }) given From(1) as c
+    })() given From(1) as c
 }
 fn b() -> Result<Int, Low> {
     let r = c.Next > 1 ? { Low(fn { c.Next }) } ?? { 3 } given From(1) as c

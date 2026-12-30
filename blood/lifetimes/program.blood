@@ -73,7 +73,7 @@ fn written(l: Language, way: Way) -> Option<str> {
         decls.push(w.fill(s.decl, v, "", at))
         let made = if step.1 {
             // Some forms need to know the type.
-            let known = t.starts_with("Result") || t.starts_with("Option") || std.text.contains(s.text, "bracket(") || std.text.contains(s.text, "({ @x })")
+            let known = t.starts_with("Result") || t.starts_with("Option") || std.text.contains(s.text, "bracket(")
             if t == "" && holds_thing(v) && (known || v is .Around(k, _, _) && l.steps[k].ty.starts_with("Result")) { return .None }
             let more = if source.dummy == "d" { ", d" } else { "" }
             let typed = if more == "" { "" } else { ", d: Counter" }

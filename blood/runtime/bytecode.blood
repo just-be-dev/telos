@@ -184,22 +184,9 @@ pub fn ins(op: u64, a: u64, b: u64, c: u64) -> u64 { op | (a << 8) | ((b & 0xFFF
 
 pub fn is_jump(op: u64) -> bool { op >= I_JUMP && op <= I_LAST_JUMP && op != I_BOOL }
 
-/// A `(...)` block: an expected error raised by the instructions `start..end` gives
-/// `Err(error)` in register `dst` and goes on at `end`.
-@derive(Copy)
-pub struct Region {
-    pub start: u64
-    pub end: u64
-    pub dst: u64
-    /// The region directly around this one, or `NO_REGION`.
-    pub around: u64
-}
-
 /// The code of a `given` body, which has the frames of `depth` units around it.
 @derive(Copy)
 pub struct GivenBody { pub start: u64, pub end: u64, pub depth: u64 }
-
-pub const NO_REGION: u64 = 0xFFFF_FFFF
 
 /// An operation performed where the program names its effect.
 @derive(Copy)

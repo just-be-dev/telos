@@ -18,11 +18,11 @@ fn d(b: Bool, x: Result<Int, C>) { let r = s(1)
     z }
 fn e(b: Bool) { let r = s(1)
     r == r
-    let q = ({ C(fn(x) { x })
-    1 })
+    let q = (fn { C(fn(x) { x })
+    1 })()
     let z = b ? { q } ?? { r }
     z }
-fn f(p: fn(Result<Int, C>) -> Int) { let r = ({ 1 })
+fn f(p: fn(Result<Int, C>) -> Int) { let r: Result<Int, Never> = Ok(1)
     r == r
     p(r) }
 fn g(p: fn(Result<Int, C>) -> Int) { let r = Ok(1)

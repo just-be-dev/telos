@@ -288,19 +288,6 @@ fn liveness(m: Machine, start: u64, end: u64, regs: u64) -> Live {
                 }
                 for r in e.reads { set[r / 64] = set[r / 64] | (1u64 << (r % 64)) }
             }
-            // An expected error raised in a `(...)` block goes on at its end.
-            let q = region_at(m, start + i)
-            while q != NO_REGION {
-                let z = m.regions[q]
-                if z.end > start && z.end < end {
-                    for j in 0..words {
-                        let w = l.bits[(z.end - start) * words + j]
-                        if z.dst / 64 == j { w = w & ~(1u64 << (z.dst % 64)) }
-                        set[j] = set[j] | w
-                    }
-                }
-                q = z.around
-            }
             if depth != 0 { set[(depth - 1) / 64] = set[(depth - 1) / 64] | (1u64 << ((depth - 1) % 64)) }
             for j in 0..words {
                 if l.bits[i * words + j] != set[j] {

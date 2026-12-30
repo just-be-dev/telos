@@ -28,9 +28,9 @@ those, written from the comments in `bytecode.blood`. Its first test runs 60 who
 interpreter, steps included. Two machines are compared by `rt.difference` (`jit/compare.blood`). After each instruction comes one that may read any
 register, so no register escapes the comparison.
 
-`instructions.telos` has every instruction that a verified program can hold. Each becomes a unit of its own, once in a `(...)` block and once not,
-and its registers get values of every kind: small and big integers at the edges, texts, lists and records with and without an edit token,
-errors, functions, and what has the wrong type.
+`instructions.telos` has every instruction that a verified program can hold. Each becomes a unit of its own, and its registers
+get values of every kind: small and big integers at the edges, texts, lists and records with and without an edit token, errors,
+functions, and what has the wrong type.
 
 ## What is tried
 
@@ -39,7 +39,7 @@ errors, functions, and what has the wrong type.
 | operators, both operands next to 0 or a power of two | 343,396 pairs |
 | functions of `Int8` and `UInt8` | all values: 131,072 pairs, and 73 counts for a shift |
 | functions of the other types | the same edges, all counts from -3 to 69 |
-| each instruction | 1,170 cases, 1,956,266 states |
+| each instruction | 588 cases, 978,484 states |
 | each program of one or two instructions, out of 60 with their jumps | 13,272, from 20 to 80 states of 576 |
 | each program of three | 1,317,006, from 20 states |
 | programs of 4 to 9 instructions | 4,000 random ones |
@@ -50,7 +50,7 @@ errors, functions, and what has the wrong type.
     BLOOD_TEST_TIMEOUT_MS=600000 blood test engines -k "three instructions" --seeds 0:1024 --release
     BLOOD_TEST_TIMEOUT_MS=600000 blood test engines -k "longer programs" --seeds 0:2000 --release
 
-A smaller set of these passed on 24 December 2026, in about 1, 5 and 7 minutes.
+A smaller set of these passed on 24 December 2026, in about 1, 5 and 7 minutes, and the first once more on 30 December 2026.
 
 Only the row of `Int8` and `UInt8` covers all inputs. For 64 bits this is a search, not a proof: Blood 0.0.20 has no prover for all inputs of a function.
 

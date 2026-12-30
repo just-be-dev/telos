@@ -84,7 +84,6 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .Tuple(items) => .Tuple(walked_all(move items, f))
         .Provision(items) => .Provision(walked_all(move items, f))
         .Block(b) => .Block(walked_block(move b, f))
-        .Capture(b) => .Capture(walked_block(move b, f))
         .If(i) => .If(walked_if(move i, f))
         .Negate(x) => .Negate(boxed(move x, f))
         .Spread(x) => .Spread(boxed(move x, f))

@@ -33,22 +33,22 @@ with every condition going either way, whatever its value.
 ## What is tried
 
 A program is one function without parameters. It has effects `A` and `B` with an operation each, answered by implementations or by the
-host, and `H.Put`, which only the host answers and which shows when something runs. The size counts constructs (`Op` in
-`language.blood`).
+host, and `H.Put`, which only the host answers and which shows when something runs. `Try` is a closure
+called at once, with a `match` on its errors. The size counts constructs (`Op` in `language.blood`).
 
 | Test | Programs | Size | How many | Larger | How many |
 |---|---|---|---|---|---|
-| `clauses` | what a clause does with its `k`: calls it, gives it to a function or operation, keeps it in a closure or a `mut`, in branches, loops, guards and `({ })` blocks | 4 | 5,349 | 5 | 133,151 |
-| `helpers` | the same in a function that gets `k`, with `return` | 5 | 2,926 | 6 | 30,773 |
-| `blocks` | ways out of a `({ })` block in a loop | 5 | 852 | 7 | 22,140 |
+| `clauses` | what a clause does with its `k`: calls it, gives it to a function or operation, keeps it in a closure or a `mut`, in branches, loops, guards and `Try` | 4 | 5,316 | 5 | 132,053 |
+| `helpers` | the same in a function that gets `k`, with `return` | 5 | 2,833 | 6 | 30,616 |
+| `blocks` | ways out of a `Try` in a loop | 5 | 411 | 7 | 8,427 |
 | `routes` | which implementation a request reaches: nested `given`, `as`, closures called inside and outside, callbacks | 5 | 5,349 | 7 | 449,043 |
 | `installers` | parameters, state, an installer used twice, `given c` | 6 | 2,834 | 7 | 54,006 |
-| `leaving` | brackets, errors, `return` and `break` out of a `given`, with clauses that resume, wait or drop | 5 | 4,949 | 6 | 42,136 |
-| `dropped` | those inside a `given` whose clause never resumes | 4 | 616 | 6 | 42,136 |
-| `awaited` | those inside a `given` whose clause waits for its body | 4 | 912 | 6 | 64,404 |
+| `leaving` | brackets, errors, `return` and `break` out of a `given`, with clauses that resume, wait or drop | 5 | 5,053 | 6 | 43,643 |
+| `dropped` | those inside a `given` whose clause never resumes | 4 | 627 | 6 | 43,643 |
+| `awaited` | those inside a `given` whose clause waits for its body | 4 | 797 | 6 | 56,300 |
 
 The seeds 0 to 7 cover the first size, and the seeds 8 to 207 the larger one, with a few more constructs in `clauses` and `helpers`. All
-837,789 of those passed on 23 December 2026, in 35 minutes of processor time, 16 of them for `routes`.
+817,731 of those passed on 30 December 2026. They take about 35 minutes of processor time, 16 of them for `routes`.
 
 Tasks, actors, cancellation, `..forwarding`, canonical implementations, completion clauses, generic effects, more than one
 operation in an effect, a cleanup that performs a handled operation, and values other than `Int` and closures aren't tried.
@@ -59,7 +59,7 @@ The checker refuses these though they go well, so they are left out of the compa
 
 - some calls of a closure over a continuation that a function returned, and calling a continuation held by a `mut`
 - giving a continuation to an operation, or to a clause of an implementation, which may run any number of times
-- a `({ })` block that neither ends nor fails counts as one that may fail
+- a `Try` that never ends counts as one that may
 - what one closure given to `R.Run` requires counts for every use of `R.Run`, so such a row can be too wide
 - a part that no run comes to, when the checker finds something wrong in it. Only such a program without another reason counts here.
 
@@ -67,5 +67,5 @@ A closure that keeps `k` and is never called doesn't stop a later `k(1)`, althou
 
 ## Seeded bugs
 
-Each patch in `seeded/` puts one small bug into the checker or the runtime, and `tools/seeded_bugs.py` requires the tests to find it. `m1` to
-`m4`, `m7` and `m8` were in Telos before this search.
+Each patch in `seeded/` puts one small bug into the checker or the runtime, and `tools/seeded_bugs.py` requires the tests to find it. `m1`, `m2`, `m4`,
+`m7` and `m8` were in Telos before this search.

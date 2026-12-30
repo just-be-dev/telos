@@ -24,7 +24,6 @@ Everything the Rust runtime does for a checked artifact is ported, tasks and act
 - Defects are raised only in `step`, with the node of `bc_node[pc]` for their span.
 - The body of a `given` runs above the installation's frames, so it is a unit of its own. It reaches the variables
   of its function through a pointer to that frame.
-- A `(...)` block is a region of instructions, looked up only when an error unwinds.
 - Anything that performs an operation, answers one or drops a continuation has to tell `trace.blood` when `Trace.on` is set,
   or leave the run to code that does.
 - Steps of a budget are calls and backward jumps, not nodes, so a run pauses elsewhere than in Rust.

@@ -254,21 +254,6 @@ fn into(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
         }
         rt.N_MATCH => match_expr(m, mut c, node, dst, false)
         rt.N_LOOP => loop_expr(m, mut c, node, dst)
-        rt.N_CAPTURE => {
-            // An error inside gives `Err(error)` in `dst` and goes on after the block.
-            let to: str = if dst == "" { temp(mut c) } else { dst.clone() }
-            let n = label(mut c)
-            let u = c.units.len() - 1
-            c.units[u].regions.push(Region { label: n, dst: to.clone() })
-            let k = mark(c)
-            open_block(mut c)
-            into(m, mut c, arg(m, node, 0), to)
-            let items = close_block(mut c)
-            restore(mut c, k)
-            let left = c.units[u].regions.len() - 1
-            c.units[u].regions.truncate(left)
-            push_item(mut c, "$$R$n: {\n${joined(items, top(c).resumed)}}", last_of(items))
-        }
         rt.N_COALESCE => {
             let v = value(m, mut c, arg(m, node, 0), .Fails)
             v = held(mut c, move v)
@@ -1007,7 +992,6 @@ fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
         let i = c.units[u].points
         let get: str = if top(c).resumed { "$$pc === 0 ? $what : ($$pc = 0, $$v)" } else { move what }
         let keep = "{ $$pc = $i; break $$L; }"
-        if top(c).regions.len() > 0 { keep = "{ if ($$caught()) ${raise(c, "$$val()")} $$pc = $i; break $$L; }" }
         // On the way back from a frame nothing gives way any more.
         let first: str = if top(c).resumed { "const $$was = $$pc; " } else { "" }
         let gives: str = if top(c).resumed { "$$was === 0 && $$isUnit($callee)" } else { "$$isUnit($callee)" }

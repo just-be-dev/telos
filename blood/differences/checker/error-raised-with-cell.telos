@@ -11,12 +11,12 @@ fn raised() {
 
 fn in_a_block() {
     mut n = 1
-    let result = ({
+    let result = (fn {
         n > 0 ? {
             Low(fn { n })
         }
         3
-    })
+    })()
     result
 }
 
@@ -34,12 +34,12 @@ fn through_a_function() {
 // Accepted: the block's result does not leave the function.
 fn handled() {
     mut n = 1
-    match ({
+    match (fn {
         n > 0 ? {
             Low(fn { n })
         }
         3
-    }) {
+    })() {
         Ok(m) => m
         Err(Low(read)) => read()
     }

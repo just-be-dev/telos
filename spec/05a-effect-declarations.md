@@ -309,7 +309,7 @@ fn replaced<T>(xs: List<T>, i: Int, v: T) -> List<T> {
 }
 ```
 
-**Failure.** An index out of range, in a read or at a commit, and a negative count are defects. They signal a program error, as a zero divisor does. They are not expected errors (§8.1). They add nothing to error sets or result types, and no `match` or capturing block (§8.4) can recover them. A defect runs the applicable cleanup and ends the run with a runtime failure at its location. It is deterministic, so replay reproduces it (§2.4, §10.1). Indexing adds no journal records. A program that cannot rule out a bad index uses `List.get`. An implementation must not clamp or wrap an index, return a default element or expose a host exception. A checker need not prove indices in range. It must not reject a program because a constant index is out of range, so all implementations report the same runtime defect.
+**Failure.** An index out of range, in a read or at a commit, and a negative count are defects. They signal a program error, as a zero divisor does. They are not expected errors (§8.1). They add nothing to error sets or result types, and no `match` (§8.4) can recover them. A defect runs the applicable cleanup and ends the run with a runtime failure at its location. It is deterministic, so replay reproduces it (§2.4, §10.1). Indexing adds no journal records. A program that cannot rule out a bad index uses `List.get`. An implementation must not clamp or wrap an index, return a default element or expose a host exception. A checker need not prove indices in range. It must not reject a program because a constant index is out of range, so all implementations report the same runtime defect.
 
 **Proposed diagnostics.**
 

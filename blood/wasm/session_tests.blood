@@ -458,10 +458,10 @@ fn partial(n: Int) -> Result<Int, Unavailable> {
     }
 }
 fn block(n: Int) -> Result<Int, Gone> {
-    match ({
+    match (fn {
         let x = find(n)!
         x * 2
-    }) {
+    })() {
         Ok(v) => v
         Err(NotFound(_)) => 0
         Err(Unavailable as e) => Gone caused_by e

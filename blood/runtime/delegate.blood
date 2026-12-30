@@ -150,17 +150,10 @@ fn waiting_registers(mut m: Machine, pc: u64) -> Vec<u64> {
     let out: Vec<u64> = []
     if m.sched.live is .Some(l) {
         let e = effects_at(m, pc - 1)
-        let q = region_at(m, pc - 1)
         for r in 0..regs {
             let read = l.has(pc, r) && !e.writes.contains(r)
             // A body may leave for a loop around it.
             if ins_op(m.bc[pc - 1]) == I_WITH { for i in 1..e.next.len() { if l.has(e.next[i], r) { read = true } } }
-            // An error goes on after the `(...)` around.
-            let z = q
-            while z != NO_REGION && !read {
-                read = m.regions[z].dst != r && l.has(m.regions[z].end, r)
-                z = m.regions[z].around
-            }
             if read { out.push(r) }
         }
     }

@@ -158,18 +158,18 @@ test "what a stored callback requires reaches every use of it" {
 }
 
 /// What the checker says of a clause `Get, k => BODY`.
-fn clause(body: str) -> str { verdict("error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nimpl FixedA() for A { Get, k => h(k) }\nfn h(k: fn(Int) -> Int) -> Int { $body }\nimpl Setup() for A { let n = bad()!\n Get => n }\n") }
+fn clause(body: str) -> str { verdict("error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nimpl FixedA() for A { Get, k => h(k) }\nfn h(k: fn(Int) -> Int) -> Int { $body }\n") }
 
 test "a continuation used on a path that is left early was used" {
     let again = "`h` may use the one-shot continuation `k` more than once"
-    // An error leaves the block after `k(1)`, and the rest of it never ends.
-    assert clause("let r = ({ let a = k(1)\n let b = bad()!\n return a + b })\n k(2)").contains(again)
-    // Its setup fails in `given`.
-    assert clause("let r = ({ let a = k(1)\n return A.Get + a given Setup() })\n k(2)").contains(again)
+    // `break` leaves the loop after `k(1)`, and the rest of it never ends.
+    assert clause("loop { let a = k(1)\n 0 == 1 ? { break }\n return a }\n k(2)").contains(again)
     assert clause("match 0 { _ ?> k(1) == 0 => 1\n _ => k(2) }").contains(again)
     assert clause("while (k(1) == 0) { return 1 }\n k(2)").contains(again)
     assert clause("for i in 0..1 { k(1)\n while (0 == { continue }) { () }\n return 1 }\n 2").contains(again)
-    assert clause("let r = ({ let b = bad()!\n return k(b) })\n k(2)").ends_with("; verified")
+    assert clause("loop { 0 == 1 ? { break }\n return k(1) }\n k(2)").ends_with("; verified")
+    // A closure takes `k` with it, however it ends.
+    assert clause("let r = (fn { let b = bad()!\n k(b) })()\n k(2)").contains(again)
     assert clause("match 0 { 1 => k(1)\n _ ?> 0 == 0 => k(2)\n _ => k(3) }").ends_with("; verified")
     assert clause("while (0 == 1) { return k(1) }\n k(2)").ends_with("; verified")
 }
@@ -250,6 +250,8 @@ test "a guard changes nothing and goes nowhere" {
 test "a function piped with a dash gets a second closure, and the error says so" {
     let apply = "fn apply(f: fn(Int) -> Int) { f(1) }\n"
     assert explained("${apply}fn main() { apply <- fn(x) { x + 1 } }\n").contains("help: `<-` makes a closure itself: write the function after the call without it, `f fn(x) { … }`")
+    assert explained("error Bad\nfn bad() -> Result<Int, Bad> { Bad }\nfn main() { match ({ bad()! }) { Ok(n) => n\n Err(Bad) => 0 } }\n").contains("help: only a Result has Ok and Err: `try { … }`, from std/result, gives the Result of a block")
+    assert explained("error Bad\nfn bad() -> Result<Int, Bad> { Bad }\nfn main() { ({ bad()! })! }\n").contains("help: the errors of a block leave it already: write it without the `!`")
     assert explained("${apply}fn main() { fn(x) { x + 1 } -> apply }\n").contains("help: `->` makes a closure itself: `|>` passes the function as it is")
     // A closure that isn't written there needs no such advice.
     assert !explained("${apply}fn main() { apply <- 1 }\n").contains("help")

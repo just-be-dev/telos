@@ -278,7 +278,7 @@ fn both() requires { Store<Int>, Store<String> } { (Store<Int>.Load, Store<Strin
 fn never(f: fn(Int) -> Int) -> Int { 5 }
 
 === machine-returns
-// `return` in a step gives the next state and the answer, also out of a loop, a `(...)` block and the body of a `given`.
+// `return` in a step gives the next state and the answer, also out of a loop, a block in parentheses and the body of a `given`.
 import std/machine {Machine}
 error Nope
 effect Log = | Say(s: String) -> Unit
@@ -298,8 +298,8 @@ fn gate<A>(s: Int, request: Effect<Gate, A>) -> (Int, A) {
             let t = List.map([1, 2]) fn(x) { x > 1 ? { return 5 }
               x }
             let c = ({ a == 4 ? { return (0, Ok(44)) }
-              a > 7 ? { Nope }
-              6 })
+              (fn { a > 7 ? { Nope }
+              6 })() })
             match c { Ok(v) => (s + r, Ok(v + List.length(t)))
               Err(Nope) => return (s, Ok(-1)) }
         }
