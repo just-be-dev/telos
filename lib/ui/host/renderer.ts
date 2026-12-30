@@ -8,8 +8,10 @@
 //
 // Reconciliation is plain and keyed: a child with a `key` keeps its DOM element
 // (and so its focus and caret) wherever it moves; an unkeyed child is matched by
-// position and tag. Form state the user owns (`value`, `checked`) is written only
-// when it differs, so typing is never interrupted.
+// tag and position, counted from both ends, so a line that comes or goes above a field
+// leaves the field alone. The element with the focus is never moved, because that would
+// take the focus away: its siblings move around it. Form state the user owns (`value`,
+// `checked`) is written only when it differs, so typing is never interrupted.
 //
 // Asked to `adopt`, the first render goes on from HTML that the server drew from the same view: elements that fit are
 // kept as they are, with what the visitor has typed in them by then, and only what differs is changed.
@@ -31,6 +33,9 @@ export interface RendererOptions {
 /** What the server prints as attributes and a view sets as properties. */
 const PROPERTIES = new Set(["value", "checked", "disabled"]);
 
+/** The `keyCode` of a key that went to an input method. */
+const COMPOSING = 229;
+
 /** What the renderer remembers about an element it drew. */
 interface Drawn {
   readonly tag: string;
@@ -45,6 +50,8 @@ export class Renderer {
   readonly #drawn = new WeakMap<Node, Drawn>();
   readonly #report: (event: DomEvent) => void;
   #adopting: boolean;
+  /** What has the focus while a tree is drawn. */
+  #focused: Element | null = null;
   readonly #edited = new Map<HTMLInputElement, string>();
 
   constructor(
@@ -65,6 +72,7 @@ export class Renderer {
 
   render(nodes: ReadonlyArray<HostNode>): void {
     audit(nodes);
+    this.#focused = this.#doc.activeElement;
     this.#patchChildren(this.#root, nodes);
     this.#adopting = false;
   }
@@ -88,6 +96,10 @@ export class Renderer {
   }
 
   #deliver(type: string, event: Event): void {
+    // Enter and Escape while text is composed, as for Japanese, are for the composition. Safari sends the Enter that
+    // ends one after it, with the code that all of them had.
+    if (event instanceof KeyboardEvent && (event.isComposing || event.keyCode === COMPOSING))
+      return;
     const key = event instanceof KeyboardEvent ? event.key : "";
     if (!this.tell(type, event.target, key)) return;
     // The program owns submit and Escape; every other default stays (Tab still
@@ -120,61 +132,80 @@ export class Renderer {
 
   #patchChildren(parent: Node, nodes: ReadonlyArray<HostNode>): void {
     const existing = Array.from(parent.childNodes);
-    const keyed = new Map<string, Node>();
-    for (const child of existing) {
-      const d = this.#drawn.get(child);
-      if (d !== undefined && d.key !== "") keyed.set(d.key, child);
-    }
-    const used = new Set<Node>();
-    let cursor = 0;
-    const nextUnkeyed = (fits: (n: Node) => boolean): Node | undefined => {
-      while (cursor < existing.length) {
-        const candidate = existing[cursor++];
-        if (candidate === undefined || used.has(candidate)) continue;
-        const d = this.#drawn.get(candidate);
-        if (d !== undefined && d.key !== "") continue;
-        if (fits(candidate)) return candidate;
-      }
-      return undefined;
-    };
-    const wanted: Array<Node> = [];
-    const place = (dom: Node): void => {
-      used.add(dom);
-      wanted.push(dom);
-    };
-    for (const node of nodes) {
-      if (node._tag === "HostText") {
-        // In HTML an empty text is nothing, and two in a row are one.
-        const nothing = this.#adopting && node.value === "";
-        const dom = nothing ? undefined : nextUnkeyed((n) => n.nodeType === Node.TEXT_NODE);
-        if (this.#adopting && dom instanceof Text && dom.data.startsWith(node.value)) {
-          if (dom.length > node.value.length)
-            existing.splice(cursor, 0, dom.splitText(node.value.length));
-        }
-        if (dom === undefined) place(this.#doc.createTextNode(node.value));
-        else {
-          if (dom.textContent !== node.value) dom.textContent = node.value;
-          place(dom);
-        }
-      } else {
-        const e = node.value;
-        const fits = (n: Node): n is HTMLElement =>
-          n instanceof HTMLElement &&
-          (this.#drawn.get(n)?.tag ?? (this.#adopting ? n.localName : "")) === e.tag;
-        const found = e.key !== "" && !this.#adopting ? keyed.get(e.key) : nextUnkeyed(fits);
-        const el = found !== undefined && fits(found) ? found : this.#create(e);
-        this.#patchElement(el, e);
-        place(el);
-      }
-    }
+    const found = this.#adopting ? served(existing, nodes) : this.#match(existing, nodes);
+    const wanted = nodes.map((node, i) => this.#patchChild(found[i], node));
+    const used = new Set(wanted);
     for (const child of existing) if (!used.has(child)) parent.removeChild(child);
-    // Move nodes into order, touching only those out of place (a focused input
-    // that stays in place keeps its focus).
+    // Move nodes into order, touching only those out of place.
     let at: Node | null = parent.firstChild;
     for (const dom of wanted) {
+      // What is in the way of the focus goes to the end, and gets its place from there.
+      if (dom !== at && this.#focused !== null && dom.contains(this.#focused)) {
+        while (at !== null && at !== dom) {
+          const next: Node | null = at.nextSibling;
+          parent.appendChild(at);
+          at = next;
+        }
+      }
       if (dom === at) at = at.nextSibling;
       else parent.insertBefore(dom, at);
     }
+  }
+
+  #patchChild(found: Node | undefined, node: HostNode): Node {
+    if (node._tag === "HostText") {
+      if (found === undefined) return this.#doc.createTextNode(node.value);
+      if (found.textContent !== node.value) found.textContent = node.value;
+      return found;
+    }
+    const el = found instanceof HTMLElement ? found : this.#create(node.value);
+    this.#patchElement(el, node.value);
+    return el;
+  }
+
+  /** Whether `node` can go on as the DOM node `at`. */
+  #fits(at: Node | undefined, node: HostNode | undefined): boolean {
+    if (at === undefined || node === undefined) return false;
+    if (node._tag === "HostText") return at.nodeType === Node.TEXT_NODE;
+    const drawn = this.#drawn.get(at);
+    return drawn?.tag === node.value.tag && drawn.key === node.value.key;
+  }
+
+  /**
+   * What each of `nodes` goes on as. First come those that fit at the start and at the end, so what's drawn in between,
+   * or no longer is, doesn't shift the rest. In the middle a key finds its element anywhere, and the others take the first one left that fits.
+   */
+  #match(
+    existing: ReadonlyArray<Node>,
+    nodes: ReadonlyArray<HostNode>,
+  ): ReadonlyArray<Node | undefined> {
+    const found = Array.from<Node | undefined>({ length: nodes.length });
+    let [from, end, last] = [0, existing.length, nodes.length];
+    while (from < end && from < last && this.#fits(existing[from], nodes[from])) {
+      found[from] = existing[from];
+      from++;
+    }
+    while (from < end && from < last && this.#fits(existing[end - 1], nodes[last - 1]))
+      found[--last] = existing[--end];
+    const keyed = new Map<string, Node>();
+    const others: Array<Node> = [];
+    for (const child of existing.slice(from, end)) {
+      const key = this.#drawn.get(child)?.key ?? "";
+      if (key === "") others.push(child);
+      else keyed.set(key, child);
+    }
+    for (let i = from; i < last; i++) {
+      const node = nodes[i];
+      const key = node?._tag === "HostEl" ? node.value.key : "";
+      if (key === "") {
+        const at = others.findIndex((child) => this.#fits(child, node));
+        if (at >= 0) [found[i]] = others.splice(at, 1);
+      } else if (this.#fits(keyed.get(key), node)) {
+        found[i] = keyed.get(key);
+        keyed.delete(key);
+      }
+    }
+    return found;
   }
 
   #create(e: HostElement): HTMLElement {
@@ -227,3 +258,26 @@ export class Renderer {
     }
   }
 }
+
+/** What each of `nodes` goes on as in `existing`, HTML that the server printed from the same view. */
+const served = (
+  existing: Array<Node>,
+  nodes: ReadonlyArray<HostNode>,
+): ReadonlyArray<Node | undefined> => {
+  let cursor = 0;
+  const next = (fits: (n: Node) => boolean): Node | undefined => {
+    const at = existing.findIndex((n, i) => i >= cursor && fits(n));
+    if (at >= 0) cursor = at + 1;
+    return existing[at];
+  };
+  return nodes.map((node) => {
+    if (node._tag === "HostEl")
+      return next((n) => n instanceof HTMLElement && n.localName === node.value.tag);
+    // In HTML an empty text is nothing, and two in a row are one.
+    if (node.value === "") return undefined;
+    const text = next((n) => n.nodeType === Node.TEXT_NODE);
+    if (text instanceof Text && text.data.startsWith(node.value) && text.length > node.value.length)
+      existing.splice(cursor, 0, text.splitText(node.value.length));
+    return text;
+  });
+};

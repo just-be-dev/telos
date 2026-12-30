@@ -14,6 +14,7 @@ mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
 npx vitest run test/ui-pages.test.ts   # pages as HTML
+npx vitest run test/ui-renderer.test.ts   # what the renderer does to the focus, if there is a Chrome
 npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
 blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 ```
@@ -323,8 +324,12 @@ before the port sees them, and a malformed tree fails the run with
   attributes (plus `aria-*`) and events are drawn: no `script`, no `on*`, no `style`.
   Any other tree is refused whole (`UnsafeTree`) before the document changes. An
   address that isn't a path or for one of a few schemes is left out.
-- **reconciles by key, then by position and tag.** `value` and `checked` are written
+- **reconciles by key, then by tag and position**, counted from both ends, so a line that
+  comes or goes above a field leaves the field alone. `value` and `checked` are written
   only when they differ, so typing is never interrupted.
+- **keeps the focus.** The element that has it is never moved when a list gets another
+  order: its siblings move around it. Keys that go to an input method, as for Japanese,
+  aren't reported.
 - **delegates events.** There is one capture listener per event type on the root.
   The nearest drawn element with a handler for the type answers. `submit` and
   `Escape` have their default prevented.
