@@ -77,6 +77,16 @@ did is stored. [examples/rooms](../../examples/rooms/README.md) is a whole Worke
   Losing the object in the middle of one counts too.
   `failed()` of the object lists those, with the reason, and `retry(id)` tries one again. Both are for your own Worker:
   `await env.Room.getByName("lobby").failed()`.
+- **Jobs** need the function that does them, and which of their effects can be asked again:
+  `actor(app, "shop_object", effects, { work: "shop_work", bindings: { Model: { version: "v1", class: "observation" } } })`.
+  - `effects` answers for the actor and its jobs. After its arguments a handler for a job gets `{ job, id, attempt, signal }`. Give
+    the `id` to a provider that knows a request again by it. `signal` is aborted when nobody wants the answer any more. All jobs
+    of an object get the same handlers for as long as it lives.
+  - An effect that isn't in `bindings` is a command. If one was under way in a crash, the job gets `Interrupted`, if that's one of
+    its answers. Otherwise the job is put aside. `find` can look up what became of it.
+  - A question that fails is asked three times in all. Then the job is put aside.
+  - `failed()` lists these jobs too, and `retry(id)` starts one again, with `lost`.
+  - Cloudflare may end an object while it waits for one request for more than 15 minutes.
 - **An object that can't read its state** keeps everything that is sent to it, and looks again every hour or when it starts on a
   new version.
 - **An object remembers everyone that ever sent it something,** with the number of their last message.

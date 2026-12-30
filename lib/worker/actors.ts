@@ -16,9 +16,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { compiled, type CompiledModule } from "../../src/compiled.ts";
 import { TelosError } from "../../src/errors.ts";
+import { durable } from "../../src/journal/index.ts";
 import { parseJson, printJson } from "../../src/remote.ts";
 import { UNIT, Variant, err, errorValue, ok, type Value } from "../../src/values.ts";
 import { RecordValue, none, some, type HostFunctions } from "../../src/wasm/runtime.ts";
+import { Jobs, type JobOptions, type Order } from "./jobs.ts";
+
+export type { JobOptions, Sent } from "./jobs.ts";
 
 /** What an object of `actor` does for others. */
 interface Actor {
@@ -66,10 +70,14 @@ interface Mail {
   readonly stored?: string;
 }
 
-/** A message that was tried too often, or that the actor can't read. */
+/** A message that was tried too often, or that the actor can't read. Or a job that can't go on. */
 export interface Failed {
   readonly id: string;
-  readonly operation: string;
+  /** The operation of a message. */
+  readonly operation?: string;
+  /** The id that a job was started with. */
+  readonly job?: string;
+  /** The arguments of the message, or the job. */
   readonly args: string;
   readonly reason: string;
 }
@@ -118,7 +126,11 @@ const within = (from: bigint | number, to: bigint | number): [number, number] =>
   return [place(from), place(to)];
 };
 /** The entries of the log that are stored, from number `from` up to and without `to`. */
-const entriesOf = (kv: ObjectState["storage"]["kv"], from: bigint, to: bigint): Array<Value> => {
+const entriesOf = (
+  kv: ObjectState["storage"]["kv"],
+  from: bigint | number,
+  to: bigint | number,
+): Array<Value> => {
   const [start, end] = within(from, to);
   if (start >= end) return [];
   const some = kv.list<string>({ start: numbered(LOG, start), end: numbered(LOG, end) });
@@ -160,14 +172,17 @@ export const places = (env: unknown): HostFunctions => ({
 
 /**
  * The class of a Durable Object that does its messages with the function `entry` of `module`, which takes a `Letter`.
- * `effects` answers what the actor asks of its host besides messages to other actors.
+ * `effects` answers what the actor and its jobs ask of their host besides messages to other actors. `jobs` says how to do its
+ * jobs, if it starts any.
  */
 export const actor = <Env = unknown>(
   module: CompiledModule,
   entry: string,
   effects: (env: Env, state: ObjectState) => HostFunctions = () => ({}),
+  jobs?: JobOptions,
 ) => {
   const program = compiled(module);
+  const work = jobs === undefined ? undefined : { options: jobs, program: durable(module) };
 
   return class extends DurableObject<Env> implements Actor {
     readonly #line: Array<Mail> = [];
@@ -186,6 +201,7 @@ export const actor = <Env = unknown>(
     readonly #sending = new Set<string>();
     /** Those that couldn't be reached: when to try again, and how long to wait after that. */
     readonly #resend = new Map<string, { readonly at: number; readonly pause: number }>();
+    readonly #jobs: Jobs | undefined;
     /** When the alarm goes off, as far as this life of the object knows. */
     #alarm = Infinity;
 
@@ -197,6 +213,21 @@ export const actor = <Env = unknown>(
         if (id > this.#last) this.#last = id;
       }
       this.#old = this.#last;
+      if (work !== undefined) {
+        this.#jobs = new Jobs({
+          storage: ctx.storage,
+          id: ctx.id.toString(),
+          ...work,
+          effects: () => ({ ...places(env), ...effects(env, ctx) }),
+          history: this.#history([]),
+          done: (operation, args) => this.#put({ operation, args }),
+          send: (actor, name, operation, args) => this.#post([{ actor, name, operation, args }]),
+          failed: (job, args, reason) => {
+            kv.put(FAILED + numbered("", ++this.#last), { job, args, reason });
+          },
+          next: () => this.#next(),
+        });
+      }
       // It may be what ended the object. It keeps its place.
       const doing = kv.get<string>(DOING);
       if (doing !== undefined) this.#stumbled(doing, "its object was lost", 0);
@@ -215,11 +246,25 @@ export const actor = <Env = unknown>(
       const { kv } = storage;
       if (from !== undefined && (kv.get<number>(SEEN + from[0]) ?? 0) >= from[1]) return;
       storage.transactionSync(() => {
-        const letter: Stored = { operation, args, tries: 0, due: 0 };
-        kv.put(numbered(IN, ++this.#last), letter);
+        this.#put({ operation, args });
         if (from !== undefined) kv.put(SEEN + from[0], from[1]);
       });
       this.#next();
+    }
+
+    /** Stores a message, behind the others. */
+    #put(message: { readonly operation: string; readonly args: string }): void {
+      const letter: Stored = { ...message, tries: 0, due: 0 };
+      this.ctx.storage.kv.put(numbered(IN, ++this.#last), letter);
+    }
+
+    /** Stores messages for others. */
+    #post(parcels: ReadonlyArray<Parcel>): void {
+      if (parcels.length === 0) return;
+      const { kv } = this.ctx.storage;
+      let sent = kv.get<number>(SENT) ?? 0;
+      for (const parcel of parcels) kv.put(numbered(OUT, ++sent), parcel);
+      kv.put(SENT, sent);
     }
 
     alarm(): void {
@@ -243,13 +288,19 @@ export const actor = <Env = unknown>(
       const { storage } = this.ctx;
       const left = storage.kv.get<Failed>(FAILED + id);
       if (left === undefined) return false;
-      storage.transactionSync(() => {
-        storage.kv.delete(FAILED + id);
-        const letter: Stored = { operation: left.operation, args: left.args, tries: 0, due: 0 };
-        storage.kv.put(IN + id, letter);
+      const { operation, job, args } = left;
+      const again = storage.transactionSync(() => {
+        if (operation === undefined) {
+          // Not if another one was started under that id.
+          if (this.#jobs?.again(job ?? "", args) !== true) return false;
+        } else {
+          const letter: Stored = { operation, args, tries: 0, due: 0 };
+          storage.kv.put(IN + id, letter);
+        }
+        return storage.kv.delete(FAILED + id);
       });
       this.#next();
-      return true;
+      return again;
     }
 
     /** Goes on with everything that's stored, and sees to it that the object is woken for the rest. */
@@ -279,6 +330,7 @@ export const actor = <Env = unknown>(
         wake = Math.min(wake, at > now ? at : now + RESCUE);
         if (at <= now) this.#send(actor, name);
       }
+      wake = Math.min(wake, this.#jobs?.next(now + RESCUE) ?? Infinity);
       if (wake < this.#alarm) {
         this.#alarm = wake;
         void this.ctx.storage.setAlarm(wake);
@@ -361,8 +413,8 @@ export const actor = <Env = unknown>(
       let expected: ReadonlyArray<bigint> = [];
       const timers: Array<Timer> = [];
       const parcels: Array<Parcel> = [];
-      const logged = kv.get<number>(LOGGED) ?? 0;
       const entries: Array<string> = [];
+      const orders: Array<Order> = [];
       const answers = new Map<bigint, string>();
       const id = ++this.#last;
       const waiting = new Map(this.#waiting);
@@ -405,17 +457,28 @@ export const actor = <Env = unknown>(
           entries.push(printJson(entry));
           return UNIT;
         },
+        Start: (job: string, json: Value) => {
+          if (this.#jobs === undefined) {
+            throw new TelosError(
+              "host",
+              `nothing does the jobs of ${entry}: give \`actor\` its \`work\``,
+            );
+          }
+          orders.push({ start: job, job: printJson(json) });
+          return UNIT;
+        },
+        Cancel: (job: string) => {
+          orders.push({ cancel: job });
+          return UNIT;
+        },
+        Notify: (job: string, source: string, text: string) => {
+          orders.push({ notify: job, source, text });
+          return UNIT;
+        },
         Stop: () => {
           stopped = true;
           return UNIT;
         },
-      };
-      const history = {
-        Length: () => BigInt(logged + entries.length),
-        Entries: (from: bigint, to: bigint) => [
-          ...entriesOf(kv, from, to),
-          ...entries.slice(...within(Number(from) - logged, Number(to) - logged)).map(parseJson),
-        ],
       };
       const letter = new RecordValue({
         operation: mail.operation,
@@ -432,7 +495,7 @@ export const actor = <Env = unknown>(
         },
         ...effects(this.env, this.ctx),
         "ActorContext@actor": context,
-        "History@actor": history,
+        "History@actor": this.#history(entries),
       });
       if (now instanceof Variant && now.tag === "Some") answer(id, now.fields[0] ?? UNIT);
 
@@ -442,24 +505,23 @@ export const actor = <Env = unknown>(
         if (mail.timer !== undefined) kv.delete(mail.timer[0]);
         if (mail.stored !== undefined) kv.delete(mail.stored);
         for (const [key, due] of timers) kv.put(key, due);
-        for (const [n, entry] of entries.entries()) kv.put(numbered(LOG, logged + n), entry);
-        if (entries.length > 0) kv.put(LOGGED, logged + entries.length);
+        let logged = kv.get<number>(LOGGED) ?? 0;
+        for (const entry of entries) kv.put(numbered(LOG, logged++), entry);
+        if (entries.length > 0) kv.put(LOGGED, logged);
+        this.#jobs?.store(orders);
         // What was sent to it or by it isn't its own to forget.
         if (stopped) {
           kv.delete(STATE);
           kv.delete(VERSION);
           kv.delete(LOGGED);
+          this.#jobs?.forgetAll();
           for (const prefix of [TIMER, LOG]) {
             for (const [key] of Array.from(kv.list({ prefix }))) kv.delete(key);
           }
         }
-        if (parcels.length > 0) {
-          let sent = kv.get<number>(SENT) ?? 0;
-          for (const parcel of parcels) kv.put(numbered(OUT, ++sent), parcel);
-          kv.put(SENT, sent);
-        }
+        this.#post(parcels);
       });
-      if (timers.length > 0 || parcels.length > 0) this.#next();
+      if (timers.length + parcels.length + orders.length > 0 || stopped) this.#next();
       this.#waiting.clear();
       for (const [to, waits] of waiting) {
         const text = answers.get(to);
@@ -467,6 +529,22 @@ export const actor = <Env = unknown>(
         else if (stopped || !expected.includes(to)) waits.caller?.answer(null);
         else this.#waiting.set(to, waits);
       }
+    }
+
+    /** Answers `History`: the entries that are stored, and after them the `fresh` ones. */
+    #history(fresh: ReadonlyArray<string>) {
+      const { kv } = this.ctx.storage;
+      const stored = (): number => kv.get<number>(LOGGED) ?? 0;
+      return {
+        Length: () => BigInt(stored() + fresh.length),
+        Entries: (from: bigint | number, to: bigint | number) => {
+          const [start, end] = [from, to].map((n) => Number(n) - stored());
+          return [
+            ...entriesOf(kv, from, to),
+            ...fresh.slice(...within(start ?? 0, end ?? 0)).map(parseJson),
+          ];
+        },
+      };
     }
 
     /** Sends what is stored for an actor, one after the other, so that it comes in order. */

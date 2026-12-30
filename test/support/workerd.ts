@@ -26,8 +26,11 @@ export interface LocalWorker {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** What it wrote to its log so far. */
   log(): string;
-  /** Ends it at once, as a crash would, and starts it again. What its objects stored is still there. */
-  restart(): Promise<void>;
+  /**
+   * Ends it at once, as a crash would, and starts it again, or a Worker with another `entry`. What its objects stored is
+   * still there.
+   */
+  restart(entry?: string): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -40,18 +43,21 @@ export const serveWorker = async (
   objects: ReadonlyArray<string> = [],
 ): Promise<LocalWorker> => {
   const folder = mkdtempSync(join(tmpdir(), "telos-workerd-"));
-  const root = fileURLToPath(new URL("../..", import.meta.url));
-  const source = join(root, `.worker-${process.pid}-${made++}.ts`);
-  writeFileSync(source, entry);
-  try {
-    const flags = ["--target", "browser", "--format", "esm", "--external", "cloudflare:*"];
-    execFileSync("bun", ["build", source, ...flags, "--outfile", join(folder, "worker.js")], {
-      cwd: root,
-      stdio: ["ignore", "ignore", "inherit"],
-    });
-  } finally {
-    rmSync(source);
-  }
+  const bundle = (text: string): void => {
+    const root = fileURLToPath(new URL("../..", import.meta.url));
+    const source = join(root, `.worker-${process.pid}-${made++}.ts`);
+    writeFileSync(source, text);
+    try {
+      const flags = ["--target", "browser", "--format", "esm", "--external", "cloudflare:*"];
+      execFileSync("bun", ["build", source, ...flags, "--outfile", join(folder, "worker.js")], {
+        cwd: root,
+        stdio: ["ignore", "ignore", "inherit"],
+      });
+    } finally {
+      rmSync(source);
+    }
+  };
+  bundle(entry);
   const port = await freePort();
   writeFileSync(
     join(folder, "config.capnp"),
@@ -106,8 +112,9 @@ const worker :Workerd.Worker = (
   return {
     fetch: (path, init) => fetch(url(path), init),
     log: () => log,
-    restart: async () => {
+    restart: async (text) => {
       await end("SIGKILL");
+      if (text !== undefined) bundle(text);
       await start();
     },
     stop,

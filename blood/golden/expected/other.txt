@@ -1652,13 +1652,15 @@ bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
 === lib/actor/actor.telos
-parse 7fb59283ebdd
+parse 2c4d059f4a83
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
   ContextOf: ContextOf((String, String), Int, { state: json.Json, version: Int }?) for ActorContext
+  HeardBy: HeardBy({ id: String, number: Int, of: (String, String) }) for Wait
   Holding: Holding for Actors
   InProgram: InProgram(List<(String, fn({ arguments: json.Json, id: Int, operation: String }) -> json.Json?)>) for Actors
+  JobShelves: JobShelves for Jobs
   LogOf: LogOf((String, String)) for History
   Shelves: Shelves for Shelf
   Upgrading: Upgrading(Int, fn(Int, json.Json) -> Result<'a, codec.DecodeError>) for ActorContext
@@ -1667,50 +1669,48 @@ check: verified
   answer: fn(Reply<'a>, 'a) -> Resolution
   append: fn('a) -> ()
   asked: fn(String, String, String, json.Json) -> Result<'a, Abandoned>
+  cancel: fn(String) -> ()
   ended: fn() -> 'a
+  ended_early: fn({ asks: List<(String, Resolver<String>)>, number: Int, stop: Resolver<Result<(String, json.Json), Abandoned>>?, told: List<(String, String)> }?) -> ()
   enter: fn((String, String)) -> Result<(Int, { state: json.Json, version: Int }?), Abandoned>
   entries: fn(Int, Int) -> Result<List<'a>, codec.DecodeError>
   find: fn(List<('a, 'b)>, 'a) -> 'b?
   handed: fn(Errand, List<Errand>, Resolver<Errand>?) -> (List<Errand>, Resolver<Errand>?)
-  impl Codec#24662: impl Codec#24662 for codec.Codec
-  impl Codec#24839: impl Codec#24839 for codec.Codec
-  impl Codec#25008: impl Codec#25008 for codec.Codec
-  impl Codec#25192: impl Codec#25192 for codec.Codec
-  impl Codec#25478: impl Codec#25478 for codec.Codec
-  impl Codec#26244: impl Codec#26244 for codec.Codec
-  impl Codec#26643: impl Codec#26643 for codec.Codec
-  impl Codec#27165: impl Codec#27165 for codec.Codec
-  impl Codec#27601: impl Codec#27601 for codec.Codec
-  impl Codec#29988: impl Codec#29988 for codec.Codec
-  impl Codec#30194: impl Codec#30194 for codec.Codec
-  impl Codec#30918: impl Codec#30918 for codec.Codec
-  impl Codec#31099#structDone_0: impl Codec#31099#structDone_0 for codec.Codec
-  impl Codec#31099#structDone_1: impl Codec#31099#structDone_1 for codec.Codec
-  impl Codec#31099#structErrand_0: impl Codec#31099#structErrand_0 for codec.Codec
-  impl Codec#31099#structErrand_1: impl Codec#31099#structErrand_1 for codec.Codec
-  impl Codec#31099#json_0.structJson: impl Codec#31099#json_0.structJson for codec.Codec
-  impl Codec#31099#json_1.structJson: impl Codec#31099#json_1.structJson for codec.Codec
-  impl Codec#31099#json_2.structJson: impl Codec#31099#json_2.structJson for codec.Codec
-  impl Codec#31099#json_3.structJson: impl Codec#31099#json_3.structJson for codec.Codec
-  impl Codec#31099#json_4.structJson: impl Codec#31099#json_4.structJson for codec.Codec
-  impl Codec#31099#json_5.structJson: impl Codec#31099#json_5.structJson for codec.Codec
-  impl Codec#31099#json_6.structJson: impl Codec#31099#json_6.structJson for codec.Codec
-  impl Codec#31099#structLater_0: impl Codec#31099#structLater_0 for codec.Codec
-  impl Codec#31099#structLater_1: impl Codec#31099#structLater_1 for codec.Codec
-  impl Codec#31099#structLater_2: impl Codec#31099#structLater_2 for codec.Codec
-  impl Codec#31099#structReply_0: impl Codec#31099#structReply_0 for codec.Codec
-  impl Codec#31099#structResolution_0: impl Codec#31099#structResolution_0 for codec.Codec
-  impl Codec#31099#structResolution_1: impl Codec#31099#structResolution_1 for codec.Codec
-  impl Codec#31099#structResolver_0: impl Codec#31099#structResolver_0 for codec.Codec
-  impl Codec#31099#codec_0.structSchema: impl Codec#31099#codec_0.structSchema for codec.Codec
-  impl Codec#31099#codec_1.structSchema: impl Codec#31099#codec_1.structSchema for codec.Codec
-  and 138 more 1e707dd5efed
+  impl Codec#33307: impl Codec#33307 for codec.Codec
+  impl Codec#33484: impl Codec#33484 for codec.Codec
+  impl Codec#33653: impl Codec#33653 for codec.Codec
+  impl Codec#33837: impl Codec#33837 for codec.Codec
+  impl Codec#34123: impl Codec#34123 for codec.Codec
+  impl Codec#34889: impl Codec#34889 for codec.Codec
+  impl Codec#35288: impl Codec#35288 for codec.Codec
+  impl Codec#35810: impl Codec#35810 for codec.Codec
+  impl Codec#36246: impl Codec#36246 for codec.Codec
+  impl Codec#38633: impl Codec#38633 for codec.Codec
+  impl Codec#38839: impl Codec#38839 for codec.Codec
+  impl Codec#39563: impl Codec#39563 for codec.Codec
+  impl Codec#39744#structDone_0: impl Codec#39744#structDone_0 for codec.Codec
+  impl Codec#39744#structDone_1: impl Codec#39744#structDone_1 for codec.Codec
+  impl Codec#39744#structErrand_0: impl Codec#39744#structErrand_0 for codec.Codec
+  impl Codec#39744#structErrand_1: impl Codec#39744#structErrand_1 for codec.Codec
+  impl Codec#39744#structErrand_2: impl Codec#39744#structErrand_2 for codec.Codec
+  impl Codec#39744#json_0.structJson: impl Codec#39744#json_0.structJson for codec.Codec
+  impl Codec#39744#json_1.structJson: impl Codec#39744#json_1.structJson for codec.Codec
+  impl Codec#39744#json_2.structJson: impl Codec#39744#json_2.structJson for codec.Codec
+  impl Codec#39744#json_3.structJson: impl Codec#39744#json_3.structJson for codec.Codec
+  impl Codec#39744#json_4.structJson: impl Codec#39744#json_4.structJson for codec.Codec
+  impl Codec#39744#json_5.structJson: impl Codec#39744#json_5.structJson for codec.Codec
+  impl Codec#39744#json_6.structJson: impl Codec#39744#json_6.structJson for codec.Codec
+  impl Codec#39744#structLater_0: impl Codec#39744#structLater_0 for codec.Codec
+  impl Codec#39744#structLater_1: impl Codec#39744#structLater_1 for codec.Codec
+  impl Codec#39744#structLater_2: impl Codec#39744#structLater_2 for codec.Codec
+  impl Codec#39744#structReply_0: impl Codec#39744#structReply_0 for codec.Codec
+  and 174 more cc2f225c0956
   and 23 imported 049704d78add
-signatures 7d9c784a9ab0
+signatures 62325813a1d0
 format same
-artifact v8 71214 9cbb5f209e7e
-contract 0ecefd297a58
-bindings refused 07d7dc34faa0 refused
+artifact v8 97277 1c3f2744c588
+contract dad8b34b38fc
+bindings refused 5fe48d1ead9f refused
 > {"call":"among","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
 < {"bool":true} true
 > {"call":"among","args":[{"list":[{"int":"0"},{"int":"1"}]},{"int":"1"}]}
@@ -1737,8 +1737,24 @@ bindings refused 07d7dc34faa0 refused
 < {"suspended":{"args":[{"variant":{"family":"Json@std/json","fields":[{"float":"1.5"}],"tag":"Real"}}],"effect":"Codec@std/codec","op":"decode","types":["_"]}}
 > {"resume":{"err":{"error":{"name":"DecodeError@std/codec","fields":[{"string":""}]}}}}
 < {"err":{"error":{"fields":[],"name":"Abandoned"}}} Err(Abandoned)
+> {"call":"cancel","args":[{"string":"ab"}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"ActorContext","op":"Cancel"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"cancel","args":[{"string":"ab"}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"ActorContext","op":"Cancel"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"cancel","args":[{"string":""}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":""}],"effect":"ActorContext","op":"Cancel"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"cancel","args":[{"string":"a é\n"}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"ActorContext","op":"Cancel"}}
+> {"resume":"unit"}
+< "unit" ()
 > {"call":"ended","args":[]}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[2792,2793]}}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[3440,3441]}}
 > {"call":"enter","args":[{"tuple":[{"string":"ab"},{"string":""}]}],"grant":["Shelf"]}
 < {"suspended":{"args":[{"tuple":[{"string":"ab"},{"string":""}]}],"effect":"Shelf","op":"Enter"}}
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
@@ -1789,6 +1805,22 @@ bindings refused 07d7dc34faa0 refused
 < {"suspended":{"args":[{"opaque":"<fn resolve>"}],"effect":"Shelf","op":"Next"}}
 > {"cancel":true}
 < {"cancelled":true}
+> {"call":"notify","args":[{"string":"ab"},{"string":""},{"string":"a é\n"}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":"ab"},{"string":""},{"string":"a é\n"}],"effect":"ActorContext","op":"Notify"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"notify","args":[{"string":"ab"},{"string":""},{"string":"a é\n"}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":"ab"},{"string":""},{"string":"a é\n"}],"effect":"ActorContext","op":"Notify"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"notify","args":[{"string":""},{"string":"a é\n"},{"string":"ab"}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":""},{"string":"a é\n"},{"string":"ab"}],"effect":"ActorContext","op":"Notify"}}
+> {"resume":"unit"}
+< "unit" ()
+> {"call":"notify","args":[{"string":"a é\n"},{"string":"ab"},{"string":""}],"grant":["ActorContext"]}
+< {"suspended":{"args":[{"string":"a é\n"},{"string":"ab"},{"string":""}],"effect":"ActorContext","op":"Notify"}}
+> {"resume":"unit"}
+< "unit" ()
 > {"call":"replies","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
 < {"list":[]} []
 > {"call":"replies","args":[{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
@@ -1803,16 +1835,25 @@ bindings refused 07d7dc34faa0 refused
 < {"suspended":{"args":[],"effect":"ActorContext","op":"Stop"}}
 > {"cancel":true}
 < {"cancelled":true}
+> {"call":"without_first","args":[{"list":[{"tuple":[{"string":"ab"},{"string":""}]},{"tuple":[{"string":""},{"string":"a é\n"}]}]},{"string":""}]}
+< {"list":[{"tuple":[{"string":"ab"},{"string":""}]}]} [(\"ab\", \"\")]
+> {"call":"without_first","args":[{"list":[{"tuple":[{"string":""},{"string":"a é\n"}]},{"tuple":[{"string":"a é\n"},{"string":"ab"}]}]},{"string":"a é\n"}]}
+< {"list":[{"tuple":[{"string":""},{"string":"a é\n"}]}]} [(\"\", \"a é\\n\")]
+> {"call":"without_first","args":[{"list":[]},{"string":"ab"}]}
+< {"list":[]} []
 === lib/actor/actor_test.telos
-parse ad1794e11e84
+parse aad6a97ba519
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
   Instant: Instant for Wait
   Kept_as: Kept_as(Int, json.Json) for actor.ActorContext
   Listing: Listing for Asked
+  bake: fn(Cake, Bool) -> Effect<Oven>
+  baking: fn(fn() -> 'a) -> 'a
   board_object: fn({ arguments: json.Json, id: Int, operation: String }) -> json.Json?
   boards: actor.Actor<Board> for Board
+  cakes: fn() -> List<String>
   desks: fn() -> actor.Actor<Desks> for Desks
   diaries: actor.Actor<Diary> for Diary
   diary_object: fn({ arguments: json.Json, id: Int, operation: String }) -> json.Json?
@@ -1824,45 +1865,42 @@ check: verified
   greeter_object: fn({ arguments: json.Json, id: Int, operation: String }) -> json.Json?
   hand_out: fn({ jobs: List<String>, waiting: List<actor.Reply<String>> }) -> { jobs: List<String>, waiting: List<actor.Reply<String>> }
   here: fn(fn() -> 'a) -> 'a
-  impl Assert#41596: impl Assert#41596(String) for test.Assert
-  impl Assert#42820: impl Assert#42820 for test.Assert
-  impl Codec#22160: impl Codec#22160 for codec.Codec
-  impl Codec#22337: impl Codec#22337 for codec.Codec
-  impl Codec#22506: impl Codec#22506 for codec.Codec
-  impl Codec#22690: impl Codec#22690 for codec.Codec
-  impl Codec#22976: impl Codec#22976 for codec.Codec
-  impl Codec#23742: impl Codec#23742 for codec.Codec
-  impl Codec#24141: impl Codec#24141 for codec.Codec
-  impl Codec#24663: impl Codec#24663 for codec.Codec
-  impl Codec#25099: impl Codec#25099 for codec.Codec
-  impl Codec#27486: impl Codec#27486 for codec.Codec
-  impl Codec#27692: impl Codec#27692 for codec.Codec
-  impl Codec#28416: impl Codec#28416 for codec.Codec
-  impl Codec#28597#structBar_0: impl Codec#28597#structBar_0 for codec.Codec
-  impl Codec#28597#structBar_1: impl Codec#28597#structBar_1 for codec.Codec
-  impl Codec#28597#actor_0.structDone: impl Codec#28597#actor_0.structDone for codec.Codec
-  impl Codec#28597#actor_1.structDone: impl Codec#28597#actor_1.structDone for codec.Codec
-  impl Codec#28597#actor_0.structErrand: impl Codec#28597#actor_0.structErrand for codec.Codec
-  impl Codec#28597#actor_1.structErrand: impl Codec#28597#actor_1.structErrand for codec.Codec
-  impl Codec#28597#json_0.structJson: impl Codec#28597#json_0.structJson for codec.Codec
-  impl Codec#28597#json_1.structJson: impl Codec#28597#json_1.structJson for codec.Codec
-  impl Codec#28597#json_2.structJson: impl Codec#28597#json_2.structJson for codec.Codec
-  impl Codec#28597#json_3.structJson: impl Codec#28597#json_3.structJson for codec.Codec
-  impl Codec#28597#json_4.structJson: impl Codec#28597#json_4.structJson for codec.Codec
-  impl Codec#28597#json_5.structJson: impl Codec#28597#json_5.structJson for codec.Codec
-  impl Codec#28597#json_6.structJson: impl Codec#28597#json_6.structJson for codec.Codec
-  impl Codec#28597#actor_0.structLater: impl Codec#28597#actor_0.structLater for codec.Codec
-  impl Codec#28597#actor_1.structLater: impl Codec#28597#actor_1.structLater for codec.Codec
-  impl Codec#28597#actor_2.structLater: impl Codec#28597#actor_2.structLater for codec.Codec
-  impl Codec#28597#structPhase_0: impl Codec#28597#structPhase_0 for codec.Codec
-  impl Codec#28597#structPhase_1: impl Codec#28597#structPhase_1 for codec.Codec
-  and 288 more bb3791c6bbef
-  and 106 imported cee0a8cae2c0
-signatures 5479ea202b02
+  impl Assert#45082: impl Assert#45082(String) for test.Assert
+  impl Assert#46306: impl Assert#46306 for test.Assert
+  impl Codec#25646: impl Codec#25646 for codec.Codec
+  impl Codec#25823: impl Codec#25823 for codec.Codec
+  impl Codec#25992: impl Codec#25992 for codec.Codec
+  impl Codec#26176: impl Codec#26176 for codec.Codec
+  impl Codec#26462: impl Codec#26462 for codec.Codec
+  impl Codec#27228: impl Codec#27228 for codec.Codec
+  impl Codec#27627: impl Codec#27627 for codec.Codec
+  impl Codec#28149: impl Codec#28149 for codec.Codec
+  impl Codec#28585: impl Codec#28585 for codec.Codec
+  impl Codec#30972: impl Codec#30972 for codec.Codec
+  impl Codec#31178: impl Codec#31178 for codec.Codec
+  impl Codec#31902: impl Codec#31902 for codec.Codec
+  impl Codec#32083#structBar_0: impl Codec#32083#structBar_0 for codec.Codec
+  impl Codec#32083#structBar_1: impl Codec#32083#structBar_1 for codec.Codec
+  impl Codec#32083#structCake_0: impl Codec#32083#structCake_0 for codec.Codec
+  impl Codec#32083#structCake_1: impl Codec#32083#structCake_1 for codec.Codec
+  impl Codec#32083#actor_0.structDone: impl Codec#32083#actor_0.structDone for codec.Codec
+  impl Codec#32083#actor_1.structDone: impl Codec#32083#actor_1.structDone for codec.Codec
+  impl Codec#32083#actor_0.structErrand: impl Codec#32083#actor_0.structErrand for codec.Codec
+  impl Codec#32083#actor_1.structErrand: impl Codec#32083#actor_1.structErrand for codec.Codec
+  impl Codec#32083#actor_2.structErrand: impl Codec#32083#actor_2.structErrand for codec.Codec
+  impl Codec#32083#json_0.structJson: impl Codec#32083#json_0.structJson for codec.Codec
+  impl Codec#32083#json_1.structJson: impl Codec#32083#json_1.structJson for codec.Codec
+  impl Codec#32083#json_2.structJson: impl Codec#32083#json_2.structJson for codec.Codec
+  impl Codec#32083#json_3.structJson: impl Codec#32083#json_3.structJson for codec.Codec
+  impl Codec#32083#json_4.structJson: impl Codec#32083#json_4.structJson for codec.Codec
+  impl Codec#32083#json_5.structJson: impl Codec#32083#json_5.structJson for codec.Codec
+  and 333 more a2fa0c5ea7a9
+  and 120 imported 0fe7059671b2
+signatures b4f70cdf98f1
 format same
-artifact v8 405941 da00aed6afdb
-contract 6fb241db4eff
-bindings refused 848f6a65750c refused
+artifact v8 517019 79b1876932d0
+contract 79406aa6b67b
+bindings refused 7cda22b3b479 refused
 > {"call":"greet","args":[],"grant":["Room"]}
 < {"suspended":{"args":[{"string":"ada"},{"string":"hi"}],"effect":"Room","op":"Say"}}
 > {"resume":"unit"}
@@ -1878,7 +1916,7 @@ bindings refused 848f6a65750c refused
 > {"call":"jobs","args":[]}
 < {"opaque":"<impl At@actor<Jobs>>"} <impl At@actor<Jobs>>
 > {"call":"main","args":[]}
-< {"ok":{"string":"20 passed, 0 failed, 0 skipped, 20 total"}} Ok(\"20 passed, 0 failed, 0 skipped, 20 total\")
+< {"ok":{"string":"23 passed, 0 failed, 0 skipped, 23 total"}} Ok(\"23 passed, 0 failed, 0 skipped, 23 total\")
 > {"call":"room","args":[{"string":"ab"}]}
 < {"opaque":"<impl At@actor<Room>>"} <impl At@actor<Room>>
 > {"call":"room","args":[{"string":""}]}
@@ -1892,7 +1930,7 @@ bindings refused 848f6a65750c refused
 > {"call":"tallies","args":[{"int":"1"}]}
 < {"opaque":"<impl Actor@actor<Tally>>"} <impl Actor@actor<Tally>>
 > {"call":"tests","args":[]}
-< {"list":[{"opaque":"{ name: \"actors\", tests: [{ body: <closure>, name: \"each name has its own state\", skip: false }, { body: <closure>, name: \"take one message at a time\", skip: f... 3835 characters 297dbf0f2708
+< {"list":[{"opaque":"{ name: \"actors\", tests: [{ body: <closure>, name: \"each name has its own state\", skip: false }, { body: <closure>, name: \"take one message at a time\", skip: f... 4449 characters 17a3372041fc
 > {"call":"visit","args":[],"grant":["Gate"]}
 < {"suspended":{"args":[],"effect":"Gate","op":"Ticket"}}
 > {"resume":"unit"}
@@ -1908,7 +1946,7 @@ bindings refused 848f6a65750c refused
 > {"call":"waited","args":[],"grant":["Actors@actor"]}
 < {"suspended":{"args":[{"string":"Room"},{"string":"clock"},{"string":"History"},{"variant":{"family":"Json@std/json","fields":[{"list":[]}],"tag":"Object"}}],"effect":"Actors@actor","op":"Call"}}
 > {"resume":{"err":{"error":{"name":"Abandoned","fields":[]}}}}
-< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[55502,55503]}}
+< {"failed":{"code":"index-out-of-range","kind":"runtime","message":"Index 0 is out of range for a list of length 0","span":[59636,59637]}}
 > {"call":"waited","args":[],"grant":["Actors@actor"]}
 < {"suspended":{"args":[{"string":"Room"},{"string":"clock"},{"string":"History"},{"variant":{"family":"Json@std/json","fields":[{"list":[]}],"tag":"Object"}}],"effect":"Actors@actor","op":"Call"}}
 > {"cancel":true}

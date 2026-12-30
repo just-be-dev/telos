@@ -14,6 +14,12 @@ pub type Letter = { operation: String, arguments: Json, id: Int }
 // A state that is kept, and the version of its shape. It's 0 without an `Upgrading`.
 pub type Saved = { version: Int, state: Json }
 
+// A job, on its way to whoever does it. `lost`: a try before this one was given up, and may have done some of it.
+pub type Work = { job: Json, lost: Bool }
+
+// The answer to a request of a job that was under way when the job was lost. It may have been done, so it isn't sent again.
+pub error Interrupted
+
 // What an actor asks of whoever runs it, during one message.
 pub effect ActorContext =
     // The message's id, which a `Reply` to it holds.
@@ -32,6 +38,11 @@ pub effect ActorContext =
     | Schedule(seconds: Int, operation: String, arguments: Json) -> ()
     // Adds an entry to the actor's log.
     | Append(entry: Json) -> ()
+    // Has a job done beside the actor, once its state is saved. It takes the place of one with the same id.
+    | Start(id: String, job: Json) -> ()
+    | Cancel(id: String) -> ()
+    // What the job gets from `Wait.Receive(source)`. A job that isn't there any more gets nothing.
+    | Notify(id: String, source: String, text: String) -> ()
     | Stop -> ()
 
 // The actor's log. It only grows.
@@ -232,6 +243,15 @@ pub fn receive<F, R>(
     }
 }
 
+// Does the job in `work`: `perform(do_job, work)`. `do_job` also gets whether some of it may be done already, and gives the
+// message that the actor hears then.
+pub fn perform<J, F, R>(
+    do_job: fn(J, Bool) -> Effect<F> requires R,
+    work: Work
+) -> Result<(String, Json), DecodeError> requires { R, codec: Codec<J>, outgoing: Outgoing<F> } {
+    Ok(outgoing.pack(do_job(codec.decode(work.job)!, work.lost)))
+}
+
 // --- for an actor's steps
 
 // Gives a message its answer. `Cancelled` when nobody waits for it any more.
@@ -257,7 +277,22 @@ pub fn entries<E>(from: Int, to: Int) -> Result<List<E>, DecodeError> requires {
     codec.decode(Array(History.Entries(from, to)))
 }
 
-// Ends the actor after this message, and forgets its state, its log and its timers.
+// Has `job` done beside the actor, which goes on with its messages. One that was started with the same id is cancelled.
+pub fn start<J>(id: String, job: J) requires { ActorContext, codec: Codec<J> } {
+    ActorContext.Start(id, codec.encode(job))
+}
+
+// Ends a job. The actor hears nothing of it.
+pub fn cancel(id: String) requires ActorContext {
+    ActorContext.Cancel(id)
+}
+
+// Gives a job the `text` that it waits for with `Wait.Receive(source)`, or will wait for.
+pub fn notify(id: String, source: String, text: String) requires ActorContext {
+    ActorContext.Notify(id, source, text)
+}
+
+// Ends the actor after this message, and forgets its state, its log, its timers and its jobs.
 pub fn stop() requires ActorContext {
     ActorContext.Stop
 }
@@ -267,6 +302,9 @@ pub fn stop() requires ActorContext {
 type Key = (String, String)
 
 type Timer = { to: Key, operation: String, arguments: Json }
+
+// A job of an actor. The number tells it from others with the same id.
+type Started = { of: Key, id: String, number: Int }
 
 // Somebody whose answer comes later: who has the message, and where the answer goes. It can be there first.
 type Later =
@@ -283,6 +321,7 @@ type Waiter =
 type Errand =
     // How long the timer takes, and its number.
     | Ring(timer: Timer, seconds: Int, number: Int)
+    | Work(started: Started, job: Json)
     // It's the message's turn. `state` is the one that is kept.
     | Do(key: Key, letter: Letter, state: Saved?)
 
@@ -305,6 +344,7 @@ effect Shelf =
     | Next(give: Resolver<Errand>) -> ()
     // Whether a timer still counts. Setting it again or stopping the actor takes that away.
     | Due(timer: Timer, number: Int) -> Bool
+    | Begin(started: Started, job: Json) -> ()
     // Its timers and its log.
     | Forget(key: Key) -> ()
 
@@ -423,6 +463,11 @@ impl Shelves for Shelf {
         errands = left
         ringer = waits
     }
+    Begin(started, job) => {
+        let (left, waits) = handed(Work(started, job), errands, ringer)
+        errands = left
+        ringer = waits
+    }
     Next(give) => match errands {
         [errand, ..rest] => {
             errands = rest
@@ -449,6 +494,129 @@ impl Shelves for Shelf {
         timers = rest
         logs = without(logs, key)
     }
+}
+
+// What the jobs and their actors share.
+effect Jobs =
+    // The job's number. One with the same id ends.
+    | Add(of: Key, id: String) -> Int
+    | Cancel(of: Key, id: String) -> ()
+    | CancelAll(of: Key) -> ()
+    // Settles `stop` with an `Abandoned` once the job is cancelled.
+    | Watch(started: Started, stop: Resolver<Outcome>) -> ()
+    | Notify(of: Key, id: String, source: String, text: String) -> ()
+    | Receive(started: Started, source: String, give: Resolver<String>) -> ()
+    // Whether the job wasn't cancelled. It's over after this.
+    | Finish(started: Started) -> Bool
+
+// The message that a job gives.
+type Outcome = Result<(String, Json), Abandoned>
+
+// `told`: what nobody has asked for yet, by its source. `asks`: who waits for it.
+type Running = {
+    number: Int,
+    stop: Resolver<Outcome>?,
+    told: List<(String, String)>,
+    asks: List<(String, Resolver<String>)>
+}
+
+impl JobShelves for Jobs {
+    mut last = 0
+    mut running: List<((Key, String), Running)> = []
+    Add(of, id) => {
+        ended_early(find(running, (of, id)))
+        last += 1
+        running = [((of, id), { number: last, stop: None, told: [], asks: [] }), ..without(running, (of, id))]
+        last
+    }
+    Cancel(of, id) => {
+        ended_early(find(running, (of, id)))
+        running = without(running, (of, id))
+    }
+    CancelAll(of) => {
+        for (job, how) in running {
+            let (key, _) = job
+            key == of ? {
+                ended_early(Some(how))
+                running = without(running, job)
+            }
+        }
+    }
+    Watch(started, stop) => match still(running, started) {
+        Some(job) => {
+            running = [((started.of, started.id), { ..job, stop: Some(stop) }), ..without(running, (started.of, started.id))]
+        }
+        None => {
+            let _ = stop(Err(Abandoned))
+        }
+    }
+    Notify(of, id, source, text) => match find(running, (of, id)) {
+        Some(job) => {
+            let next = match find(job.asks, source) {
+                Some(give) => match give(text) {
+                    Ok(Delivered) => { ..job, asks: without(job.asks, source) }
+                    // Whoever asked has stopped waiting.
+                    _ => { ..job, asks: without(job.asks, source), told: [..job.told, (source, text)] }
+                }
+                None => { ..job, told: [..job.told, (source, text)] }
+            }
+            running = [((of, id), next), ..without(running, (of, id))]
+        }
+        None => ()
+    }
+    Receive(started, source, give) => match still(running, started) {
+        Some(job) => {
+            let next = match find(job.told, source) {
+                Some(text) => {
+                    let _ = give(text)
+                    { ..job, told: without_first(job.told, source) }
+                }
+                None => { ..job, asks: [(source, give), ..without(job.asks, source)] }
+            }
+            running = [((started.of, started.id), next), ..without(running, (started.of, started.id))]
+        }
+        // It's about to be stopped.
+        None => ()
+    }
+    Finish(started) => match still(running, started) {
+        Some(_) => {
+            running = without(running, (started.of, started.id))
+            true
+        }
+        None => false
+    }
+}
+
+fn still(running: List<((Key, String), Running)>, started: Started) -> Running? {
+    match find(running, (started.of, started.id)) {
+        Some(job) ?> job.number == started.number => Some(job)
+        _ => None
+    }
+}
+
+fn ended_early(job: Running?) {
+    match job {
+        Some({ stop: Some(stop), .._ }) => {
+            let _ = stop(Err(Abandoned))
+        }
+        _ => ()
+    }
+}
+
+fn without_first(told: List<(String, String)>, source: String) -> List<(String, String)> {
+    mut rest: List<(String, String)> = []
+    mut gone = false
+    for (from, text) in told {
+        match gone == false && from == source {
+            true => {
+                gone = true
+            }
+            false => {
+                rest = [..rest, (from, text)]
+            }
+        }
+    }
+    rest
 }
 
 // Gives `errand` to whoever waits for one, or else keeps it.
@@ -514,7 +682,7 @@ fn enter(key: Key) -> Result<(Int, Saved?), Abandoned> requires Shelf {
 }
 
 // The context of one message. When the message is done, it gives the answer there is by then.
-impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires Shelf {
+impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires { Shelf, Jobs } {
     mut next = state
     mut stopped = false
     mut own: Json? = None
@@ -541,6 +709,9 @@ impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires Shelf
     }
     Schedule(seconds, operation, arguments) => Shelf.Set({ to: key, operation, arguments }, seconds)
     Append(entry) => Shelf.Add(key, entry)
+    Start(id, job) => Shelf.Begin({ of: key, id, number: Jobs.Add(key, id) }, job)
+    Cancel(id) => Jobs.Cancel(key, id)
+    Notify(id, source, text) => Jobs.Notify(key, id, source, text)
     Stop => {
         stopped = true
     }
@@ -548,6 +719,7 @@ impl ContextOf(key: Key, id: Int, state: Saved?) for ActorContext requires Shelf
         stopped ? {
             Shelf.Put(key, None)
             Shelf.Forget(key)
+            Jobs.CancelAll(key)
             Shelf.Only(key, [])
         } ?? next == state ? () ?? Shelf.Put(key, next)
         match answer {
@@ -599,13 +771,13 @@ fn take_turn<R>(
     key: Key,
     letter: Letter,
     state: Saved?
-) -> Result<Done, Abandoned> requires { R, Shelf } {
+) -> Result<Done, Abandoned> requires { R, Shelf, Jobs } {
     let (actor_name, _) = key
     let run = find(actors, actor_name) ?? Abandoned
     run(letter) given { Holding, InProgram(actors), ContextOf(key, letter.id, state), LogOf(key) }
 }
 
-impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>) for Actors requires { R, Shelf } {
+impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>) for Actors requires { R, Shelf, Jobs } {
     Send(actor, name, operation, arguments) => Shelf.Post((actor, name), operation, arguments)
     Call(actor_name, name, operation, arguments) => {
         let key = (actor_name, name)
@@ -630,28 +802,41 @@ pub fn memory<A, R, U>(
     actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>,
     use: fn() -> A requires { Actors, U }
 ) -> A requires { R, U, Wait } {
+    memory_with_jobs(actors, [], use)
+}
+
+// `memory` for actors that start jobs. `jobs` has who does them, also by the actor's name.
+pub fn memory_with_jobs<A, R, J, U>(
+    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>,
+    jobs: List<(String, fn(Work) -> Result<(String, Json), DecodeError> requires { Actors, History, Wait, J })>,
+    use: fn() -> A requires { Actors, U }
+) -> A requires { R, J, U, Wait } {
     let done: Result<A, Never> = actor(Shelves, fn {
-        boundary(fn(exit) {
-            Task.scope(fn(tasks) {
-                tasks.Fork(fn { run_errands(actors) })
-                exit(Ok(use()))
-            })
-        }) given InProgram(actors)
+        actor(JobShelves, fn {
+            boundary(fn(exit) {
+                Task.scope(fn(tasks) {
+                    tasks.Fork(fn { run_errands(actors, jobs) })
+                    exit(Ok(use()))
+                })
+            }) given InProgram(actors)
+        })
     })
     match done {
         Ok(out) => out
     }
 }
 
-fn run_errands<R>(
-    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>
-) requires { R, Shelf, Actors, Wait } {
+fn run_errands<R, J>(
+    actors: List<(String, fn(Letter) -> Json? requires { ActorContext, Actors, History, R })>,
+    jobs: List<(String, fn(Work) -> Result<(String, Json), DecodeError> requires { Actors, History, Wait, J })>
+) requires { R, J, Shelf, Jobs, Actors, Wait } {
     let _ = Task.scope(fn(tasks) {
         loop {
             let errand = next_errand()
             tasks.Fork(fn {
                 match errand {
                     Ring(timer, wait, number) => ring(timer, wait, number)
+                    Work(started, job) => work_beside(jobs, started, job)
                     Do(key, letter, state) => {
                         let _ = bracket(fn { Ok(()) }, fn(_) { Shelf.Leave(key) }, fn(_) {
                             take_turn(actors, key, letter, state)
@@ -661,6 +846,50 @@ fn run_errands<R>(
             })
         }
     })
+}
+
+// Does a job, unless it's cancelled before it's done.
+fn work_beside<J>(
+    jobs: List<(String, fn(Work) -> Result<(String, Json), DecodeError> requires { Actors, History, Wait, J })>,
+    started: Started,
+    job: Json
+) requires { J, Shelf, Jobs, Actors, Wait } {
+    let (actor_name, name) = started.of
+    let run = find(jobs, actor_name) ?? return ()
+    let done = Task.scope(fn(tasks) {
+        // What comes first: it's done, or it's cancelled. Leaving the scope then ends the rest of it.
+        let (outcome, settle) = tasks.Delegate
+        Jobs.Watch(started, settle)
+        tasks.Fork(fn {
+            let message = run({ job, lost: false }) given { HeardBy(started), LogOf(started.of) }
+            let _ = settle(match message {
+                Ok(message) => Ok(message)
+                Err(DecodeError(_)) => Abandoned
+            })
+        })
+        outcome.Join!!
+    })
+    match (Jobs.Finish(started), done) {
+        (true, Ok((operation, arguments))) => Actors.Send(actor_name, name, operation, arguments)
+        _ => ()
+    }
+}
+
+impl HeardBy(started: Started) for Wait requires { Jobs, Wait } {
+    Sleep(seconds) => Wait.Sleep(seconds)
+    Receive(source) => receive_from(started, source)
+}
+
+fn receive_from(started: Started, source: String) -> String requires Jobs {
+    let text = Task.scope(fn {
+        let (text, give) = Task.Delegate
+        Jobs.Receive(started, source, give)
+        text.Join!
+    })
+    match text {
+        Ok(text) => text
+        Err(Abandoned) => receive_from(started, source)
+    }
 }
 
 fn ring(timer: Timer, wait: Int, number: Int) requires { Shelf, Actors, Wait } {

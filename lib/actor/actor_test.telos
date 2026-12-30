@@ -4,26 +4,7 @@ import std/json {Array, Integer, Json, Null, Object, Text}
 import std/machine {Machine}
 import std/protocol {Protocol}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
-import actor {
-    Actor,
-    ActorContext,
-    Actors,
-    Answering,
-    At,
-    History,
-    Letter,
-    Reaching,
-    Reply,
-    Upgrading,
-    after,
-    answer,
-    append,
-    entries,
-    memory,
-    receive,
-    send,
-    stop
-}
+import actor {Actor, ActorContext, Actors, Answering, At, History, Letter, Reaching, Reply, Upgrading, Work, after, answer, append, cancel, entries, memory, memory_with_jobs, notify, perform, receive, send, start, stop}
 
 // --- a room for each name
 
@@ -152,6 +133,68 @@ fn page(from: Int, to: Int) -> List<String> requires History {
 
 fn diary_object(letter: Letter) requires { ActorContext, History } {
     receive(Protocol<Diary>.request, letter) given diaries
+}
+
+// --- one that has jobs done beside it
+
+effect Oven =
+    | Bake(id: String, cake: Cake)
+    | Baked(cake: String)
+    | Add(id: String, what: String)
+    | TakeOut(id: String)
+    | Cakes -> List<String>
+
+// One is done at once, and one waits for the icing.
+type Cake = Plain(name: String) | Iced(name: String)
+
+let ovens = Actor<Oven>([]) fn(cakes, message) {
+    match message {
+        Oven.Bake(id, cake) => {
+            append("started {id}")
+            (cakes, start(id, cake))
+        }
+        Oven.Baked(cake) => ([..cakes, cake], ())
+        Oven.Add(id, what) => (cakes, notify(id, "icing", what))
+        Oven.TakeOut(id) => (cakes, cancel(id))
+        Oven.Cakes => (cakes, cakes)
+    }
+}
+
+fn oven_object(letter: Letter) requires ActorContext {
+    receive(Protocol<Oven>.request, letter) given ovens
+}
+
+fn bake(cake: Cake, lost: Bool) -> Effect<Oven> requires { Actors, History, Wait } {
+    match cake {
+        Plain(name) => {
+            Wait.Sleep(seconds(60))
+            let started = History.Length
+            send("Room", "kitchen", Effect<Room>.Say(name, "done, {started} started"))
+            Effect<Oven>.Baked(name)
+        }
+        Iced(name) => {
+            let icing = Wait.Receive("icing")
+            Effect<Oven>.Baked("{name} with {icing}")
+        }
+    }
+}
+
+fn oven_work(work: Work) requires { Actors, History, Wait } {
+    perform(bake, work)
+}
+
+fn baking(use) {
+    memory_with_jobs([("Oven", oven_object), ("Room", room_object)], [("Oven", oven_work)], fn {
+        use() given At<Oven>("Oven", "")
+    }) given Instant
+}
+
+fn cakes() -> List<String> requires Oven {
+    // Until the jobs that can be done are.
+    for _ in 1..9 {
+        let _ = Oven.Cakes
+    }
+    Oven.Cakes
 }
 
 // --- two that send each other messages
@@ -363,6 +406,9 @@ impl Kept_as(version: Int, state: Json) for ActorContext requires Asked {
     }
     PendingReplies(_) => ()
     Append(_) => Asked.Did("append")
+    Start(id, _) => Asked.Did("start {id}")
+    Cancel(id) => Asked.Did("cancel {id}")
+    Notify(id, source, _) => Asked.Did("notify {id} {source}")
     Schedule(seconds, operation, _) => Asked.Did("after {seconds} {operation}")
     Stop => Asked.Did("stop")
     return(answer) => Ok(answer)
@@ -439,6 +485,42 @@ pub fn tests() -> List<Suite> {
                 }) given Instant
                 let all = ["one", "two", "three"]
                 expect_equal(pages, ((1, 2, 3), [all, ["two"], ["one"], [], []], [], []))
+            },
+            test("have a job done beside them, and hear what came of it") {
+                let seen = baking(fn {
+                    Oven.Bake("a", Iced("sponge"))
+                    Oven.Bake("b", Plain("tart"))
+                    let first = cakes()
+                    Oven.Add("a", "lemon")
+                    (first, cakes(), Room.History given room("kitchen"))
+                })
+                expect_equal(seen, (["tart"], ["tart", "sponge with lemon"], ["tart: done, 2 started"]))
+            },
+            test("a job gets what it was told before it asked, in that order") {
+                let seen = baking(fn {
+                    Oven.Bake("a", Iced("one"))
+                    Oven.Add("a", "lemon")
+                    Oven.Add("a", "sugar")
+                    Oven.Add("nobody", "salt")
+                    Oven.Bake("b", Iced("two"))
+                    Oven.Add("b", "cream")
+                    cakes()
+                })
+                expect_equal(seen, ["one with lemon", "two with cream"])
+            },
+            test("a job that is cancelled or started again is never heard of") {
+                let seen = baking(fn {
+                    Oven.Bake("a", Iced("one"))
+                    Oven.Bake("b", Iced("two"))
+                    Oven.TakeOut("a")
+                    Oven.Bake("b", Iced("three"))
+                    let _ = cakes()
+                    Oven.Add("a", "lemon")
+                    Oven.Add("b", "cream")
+                    Oven.TakeOut("nobody")
+                    cakes()
+                })
+                expect_equal(seen, ["three with cream"])
             },
             test("answer later, to whoever asked first") {
                 let taken = here(fn {
