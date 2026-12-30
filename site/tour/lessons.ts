@@ -4,6 +4,7 @@ import { functions } from "./functions.ts";
 import { generics } from "./generics.ts";
 import { mutability } from "./mutability.ts";
 import { patterns } from "./patterns.ts";
+import { recovery } from "./recovery.ts";
 import { testing } from "./testing.ts";
 
 export interface Lesson {
@@ -498,25 +499,64 @@ fn main() {
     group: "Errors",
     title: "Recovering from errors",
     intro:
-      "A block in parentheses, `({ ... })`, holds its outcome as a `Result`: `Ok` with its value, or `Err` with the error raised inside it. Match it to turn an error back into a value.",
+      "To deal with an error instead of passing it on, `match` the `Result`. The `Ok` arm gets the value and the `Err` arms get the error. Whatever an arm returns takes the error’s place.",
     explanation:
-      "If `price(id)!` succeeds, the `Ok` arm keeps the block’s value. If it raises `Missing`, the `Err` arm supplies `15` instead. Either way `quote` returns a plain `Int`, so its callers have no error to deal with.",
+      "`price` can fail in two ways, and `SoldOut` carries the day the ticket is back. `quote` and `sign` deal with both errors, so they return a plain `Int` and `String` and their callers have nothing left to handle. `deposit` only deals with `SoldOut`, and its type says that `Missing` can still come out. The sections below take the program’s four kinds of recovery one at a time, and add two more.",
     challenge:
-      "Give `quote` a second parameter for the fallback price. Open it in the REPL and try a few more calls.",
-    source: `${lookup}
+      "Call `sign` with ticket `1`, then `3`. Then delete its `Err(Missing)` arm. What does Telos say?",
+    source: `error Missing
+error SoldOut(until: String)
+
+fn price(id: Int) -> Result<Int, Missing | SoldOut> {
+    match id {
+        1 => 20
+        2 => SoldOut("Friday")
+        _ => Missing
+    }
+}
 
 fn quote(id: Int) -> Int {
-    match ({
-        price(id)!
-    }) {
+    // Any error becomes a value.
+    match price(id) {
         Ok(value) => value
-        Err(Missing) => 15
+        Err(_) => 15
+    }
+}
+
+fn sign(id: Int) -> String {
+    // Each error gets its own answer.
+    match price(id) {
+        Ok(value) => "costs {value}"
+        Err(SoldOut(until)) => "back on {until}"
+        Err(Missing) => "no such ticket"
+    }
+}
+
+fn deposit(id: Int) -> Result<Int, Missing> {
+    // Handle one error and pass on the rest.
+    match price(id) {
+        Ok(value) => value
+        Err(SoldOut(_)) => 0
+        Err(other) => other
+    }
+}
+
+fn pair(first: Int, second: Int) -> Result<Int, Missing | SoldOut> {
+    price(first)! + price(second)!
+}
+
+fn offer(first: Int, second: Int) -> String {
+    // Recover once from several steps.
+    match pair(first, second) {
+        Ok(sum) => "{sum} for both"
+        Err(_) => "not together"
     }
 }
 
 fn main() {
-    (quote(1), quote(2))
+    { quote: quote(3), sign: sign(2), deposit: deposit(3), offer: offer(1, 2) }
 }`,
+    sections: recovery,
   },
   {
     slug: "testing",
