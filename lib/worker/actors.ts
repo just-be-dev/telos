@@ -45,9 +45,9 @@ const has = (
 ): env is Record<string, { getByName(name: string): Actor }> =>
   typeof env === "object" && env !== null && name in env;
 
-/** Answers `Places`: a message to an actor goes to the object that is bound under its name. */
+/** Answers `Actors`: a message to an actor goes to the object that is bound under its name. */
 export const places = (env: unknown): HostFunctions => ({
-  "Places@actor": {
+  "Actors@actor": {
     Call: async (actor: string, name: string, operation: string, args: Value) => {
       try {
         if (!has(env, actor)) throw new TelosError("host", `nothing is bound as ${actor}`);
@@ -131,25 +131,25 @@ export const actor = <Env = unknown>(
         if (waits) answers.set(to, printJson(json));
         return new Variant("Resolution", waits ? "Delivered" : "Cancelled", []);
       };
-      const desk = {
-        Id: () => id,
+      const context = {
+        MessageId: () => id,
         Load: () => (kept === undefined ? none : some(parseJson(kept))),
         Save: (json: Value) => {
           state = printJson(json);
           return UNIT;
         },
-        Unreadable: (reason: string) => {
+        RejectState: (reason: string) => {
           throw new TelosError(
             "host",
             `${mail.operation} or the state that is kept doesn't fit ${entry}: ${reason}`,
           );
         },
-        Answer: answer,
-        Waiting: (ids: ReadonlyArray<bigint>) => {
+        Reply: answer,
+        PendingReplies: (ids: ReadonlyArray<bigint>) => {
           expected = ids;
           return UNIT;
         },
-        After: (seconds: bigint, operation: string, args: Value) => {
+        Schedule: (seconds: bigint, operation: string, args: Value) => {
           const key = TIMER + JSON.stringify([operation, printJson(args)]);
           timers.push([key, Date.now() + Number(seconds) * 1000]);
           return UNIT;
@@ -167,7 +167,7 @@ export const actor = <Env = unknown>(
       const now = await program.run(entry, [letter], {
         ...places(this.env),
         ...effects(this.env, this.ctx),
-        "Desk@actor": desk,
+        "ActorContext@actor": context,
       });
       if (now instanceof Variant && now.tag === "Some") answer(id, now.fields[0] ?? UNIT);
 
