@@ -240,17 +240,23 @@ export default {
       // oxlint-disable no-await-in-loop -- one crash after the other
       await sleep(wait);
       await served.restart();
+      // The object is there again, so the job is too. One that's lost three times before it got going is given up.
+      await ask("/?boss=chain");
       // oxlint-enable no-await-in-loop
-      void ask("/?boss=chain").catch(() => undefined);
     }
     const seen = async () => (await ask("/?boss=chain")).split("\n");
-    await expect.poll(async () => (await seen()).length, { timeout: 30_000 }).toBe(12);
-    const lefts = Array.from({ length: 12 }, (_, i) => 12 - i);
-    for (const [i, line] of (await seen()).entries()) {
-      expect(line).toMatch(new RegExp(`^${i} chain ${12 - i} (ran|interrupted)$`));
-    }
+    await expect
+      .poll(async () => [(await seen()).length, await failed("chain")], { timeout: 30_000 })
+      .toEqual([12, []]);
     const did = await world();
-    expect(lefts.map((n) => did[`command ${n}`])).toEqual(lefts.map(() => 1));
+    for (const [i, line] of (await seen()).entries()) {
+      const times = did[`command ${12 - i}`] ?? 0;
+      // The process may be lost just before a command goes out, and nobody can tell that from just after.
+      if (line !== `${i} chain ${12 - i} interrupted`) {
+        expect([line, times]).toEqual([`${i} chain ${12 - i} ran`, 1]);
+      }
+      expect(times).toBeLessThan(2);
+    }
     // What a job sends is sent once too.
     expect(await ask("/count")).toBe("12");
     expect(await failed("chain")).toEqual([]);
