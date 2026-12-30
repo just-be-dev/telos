@@ -79,7 +79,7 @@ describe("language tour", () => {
     machines: "(true, false)",
     actors: '{ kitchen: ["Soup is ready"], lobby: ["Hello!", "Anyone here?"] }',
     errors: "(Ok(40), Err(Missing))",
-    recovery: "(20, 15)",
+    recovery: '{ deposit: Err(Missing), offer: "not together", quote: 15, sign: "back on Friday" }',
     testing: 'Ok("2 passed, 0 failed, 0 skipped, 2 total")',
   };
   it("gives each lesson its own URL", () => {
@@ -315,6 +315,36 @@ describe("tour sections", () => {
       "fn name<T>(param: T) requires Effect<T>": [
         [["7"], [0], '"[number 7]"'],
         [["true"], [0], '"[on]"'],
+      ],
+    },
+    recovery: {
+      "match result { Ok(value) => ..., Err(error) => ... }": [
+        [['"SPRING"'], [0], "20"],
+        [['"WINTER"'], [1], "0"],
+      ],
+      "unwrap_or(result, fallback)": [
+        [['"SPRING"'], [0, 1], "20"],
+        [['"WINTER"'], [0, 1], "0"],
+      ],
+      "Err(Name(field)) => ...": [
+        [["2"], [1], '"back on Friday"'],
+        [["1"], [0], '"costs 20"'],
+        [["3"], [2], '"no such ticket"'],
+      ],
+      "Err(other) => other": [
+        [["2"], [1], "Ok(0)"],
+        [["1"], [0], "Ok(20)"],
+        [["3"], [], "Err(Missing)"],
+      ],
+      "Err(Name) => OtherName": [
+        [["7"], [], "Err(UnknownTicket(7))"],
+        [["1"], [0], "Ok(20)"],
+      ],
+      "fn steps() { first()! + second()! }": [
+        [['"tea"', '"cake"'], [0, 1, 2], '"that comes to 8"'],
+        [['"tea"', '"jam"'], [0, 1, 3], '"we don\'t sell jam"'],
+        [['"soup"', '"cake"'], [0, 3], '"we don\'t sell soup"'],
+        [['"soup"', '"jam"'], [0, 3], '"we don\'t sell soup"'],
       ],
     },
     testing: {
