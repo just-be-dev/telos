@@ -14,6 +14,7 @@ mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
 npx vitest run test/ui-work.test.ts   # work beside the view
+npx vitest run test/ui-explore.test.ts   # trying everything in a component
 npx vitest run test/ui-pages.test.ts   # pages as HTML
 npx vitest run test/ui-renderer.test.ts   # what the renderer does to the focus, if there is a Chrome
 npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
@@ -25,6 +26,7 @@ blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 | Path                            | What                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------- |
 | `telos/ui.telos`                | The library: views, handlers, `Step`, child wiring, the `Dom` effect, `mount` |
+| `telos/ui/explore.telos`        | Tries everything that can be done in a component                          |
 | `telos/component.telos`         | Independent instances with private state and local delivery                |
 | `telos/independent.telos`       | A headless example with two counters and the existing task composer        |
 | `telos/component_test.telos`    | Lifecycle probes used by `test/ui-components.test.ts`                      |
@@ -209,6 +211,69 @@ never overlap. All of it stops when the component goes, like an island that is t
 
 An error has to become a message too, because `work` gives a `Message` and nothing else. And a test needs no server: what
 `update` asks for is in the `events` of the step that it gives.
+
+### Trying everything
+
+`ui/explore` does what somebody could do in a component, in every order, and looks for a model that breaks a rule. It goes by the
+view: what's drawn says what can be clicked, typed and sent.
+
+```telos
+import std/test {TestsFailed, expect, run, suite, test}
+import ui
+import ui {Step, View}
+import ui/explore
+
+type Message =
+    | Added
+    | Removed
+
+fn update(count: Int, message: Message) -> Step<Int, Never> {
+    match message {
+        Added => ui.set(count + 1)
+        Removed => ui.set(count - 1)
+    }
+}
+
+fn view(count: Int) -> Unit requires View<Message> {
+    ui.button {
+        ui.on_click(.Added)
+        ui.text("More")
+    }
+    ui.button {
+        ui.disabled(count == 0)
+        ui.on_click(.Removed)
+        ui.text("Less")
+    }
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("the counter", [
+            test("never goes below zero") {
+                explore.check(6, ui.set(0), update, view) fn(count) {
+                    expect(count >= 0, "it's {count}")
+                }
+            },
+        ]),
+    ])
+}
+```
+
+This one passes, because a disabled button can't be clicked. Without `ui.disabled` it says
+`click "Less": it's -1`. There's no shorter way to a failure than the one it reports, since it takes the ways by their length.
+
+`check_with` is for a component with `ui.mount_with`, and says what else to try: texts for the fields, keys, and what `work` could
+answer to each job. Answers come in every order that they can, together with everything the visitor does meanwhile, and what was
+stopped has none. So it finds what goes wrong when an old one comes last.
+[`search_test.telos`](../../examples/islands/search_test.telos) does that for the search island. With `Start` in `search.telos` in
+place of `Replace`, it says:
+
+```text
+type "beans" in #search, get the answer Answered(Ok([{slug: rye, title: rye}])): it shows rye for beans
+```
+
+`search` and `search_with` give the same as data, with the number of models and whether that's all of them. Each step more can take many times
+longer: the task list has 135 models within two steps, 732 within three and 2,892 within four, which takes 2 seconds.
 
 ## Pages
 
@@ -501,6 +566,7 @@ and nothing about reduced motion (there is no motion).
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
 | `Mount` + `BrowserHost`                                | `ui.mount` + the `Dom` effect, answered by `host/mount.ts` and the Renderer           |
 | `@effect/ui/testing`                                   | `host/testing.ts` (`Page`): fire events, read trees and commands, without a DOM       |
+| `Story.explore`, `Story.check`                         | `ui/explore`, which takes its steps from the view                                    |
 | `Command.Service` run in the instance's Scope          | The root's events, each done by `work` in a task of its own (`ui.mount_with`). Its modes `concurrent`, `switch` and `queue` are `Start`, `Replace` and `Queue`, and `interrupt` is `Stop`. `Focus` is performed by the host after the render |
 | `UiRpc`                                                | An effect that the page's program answers, asked with `std/remote`                   |
 | `Subscription`, `Query`, `Router`, `Head`              | Not built                                                                            |
