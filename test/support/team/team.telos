@@ -1,0 +1,41 @@
+// Agents that ask each other. Every one of them is a `Chat`, and they all have the same tools.
+import actor {ActorContext, Actors, History, Letter, Work}
+import agent {Added, Turn, open, step, tools}
+import conversation {AnswerWithin, Others, conversing, stepping}
+import std/protocol {Protocol}
+
+effect Team =
+    | Research(helper: String, question: String) -> String
+    | Quickly(helper: String, question: String) -> String
+
+impl Crew for Team requires Others {
+    Research(helper, question) => Others.Ask("Chat", helper, question)
+    Quickly(helper, question) => Others.AskWithin(1, "Chat", helper, question)
+}
+
+fn build_with(turn: Turn) -> Added {
+    open(turn)
+        <- tools(Protocol<Team>.request)
+        <- step({ instructions: "You're one of a team.", turns: 20, at_once: 4 })
+}
+
+fn build(turn: Turn) -> Added {
+    build_with(turn) given Crew
+}
+
+// The same with less time for every answer.
+fn build_hasty(turn: Turn) -> Added {
+    build_with(turn) given { Crew, AnswerWithin(120) }
+}
+
+pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
+    conversing(letter)
+}
+
+pub fn chat_work(work: Work) {
+    stepping("Chat", build, work)
+}
+
+pub fn hasty_work(work: Work) {
+    stepping("Chat", build_hasty, work)
+}

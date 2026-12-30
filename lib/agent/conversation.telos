@@ -3,7 +3,7 @@
 // The actor hears what people say, and its log is the conversation. Each step of the agent is a job beside it, so it hears a
 // message while the model writes.
 //
-//     pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+//     pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
 //         conversing(letter)
 //     }
 //
@@ -11,10 +11,12 @@
 //         stepping("Chat", main, work)
 //     }
 import actor {Actor, ActorContext, Actors, History, Letter, Work, notify, perform, receive, send, start}
-import agent {Added, Again, Call, Hold, Person, Rest, Signals, Turn}
+import agent {Added, Again, Call, Ended, Entry, Hold, Person, Rest, Said, Signals, Stopped, Turn}
+import std/codec {Codec}
 import std/json {Json}
 import std/list
 import std/protocol {Protocol}
+import std/schedule {TimedOut, timeout}
 
 // --- what it hears
 
@@ -34,9 +36,16 @@ pub effect Conversation =
     | Standing -> Standing
     // The log from entry number `from` on. The first one is 0. Each is an `Entry` of lib/agent.
     | Read(from: Int) -> List<Json>
-    // From the step that is under way: it asks a person, and it's done.
+    // Another agent asks something. It's like a `Say` for later, and what this one answers goes `back`.
+    | Ask(id: String, question: String, back: Back)
+    // The answer to what a step of this one has asked.
+    | Told(step: Int, question: String, answer: String)
+    // From the step that is under way: it asks a person, and it's done. `answer`: the last thing that the agent said.
     | Asked(step: Int, call: Call)
-    | Stepped(step: Int, added: Added)
+    | Stepped(step: Int, added: Added, answer: String)
+
+// Where an answer goes: the step of a conversation, and which of its questions it is.
+pub type Back = { actor: String, name: String, step: Int, question: String }
 
 pub type Standing =
     // It has answered, or given up, and the next message goes on.
@@ -68,6 +77,8 @@ type State = {
     // A person has stopped the run, and it doesn't have that in the log yet.
     stop: String?,
     asks: List<Call>,
+    // Who gets the next answer, once the agent has heard the message with that id.
+    owed: List<(String, Back)>,
     paused: Bool,
     held: String?,
     // Where the part of the log begins that a step needs.
@@ -84,12 +95,21 @@ let conversations = Actor<Conversation>({
     again: false,
     stop: None,
     asks: [],
+    owed: [],
     paused: false,
     held: None,
     from: 0,
 }) fn(state: State, message) {
     match message {
         Conversation.Say(id, text, later) => (say(state, { id, text, later }), ())
+        Conversation.Ask(id, question, back) => match has(state.known, id) {
+            true => (state, ())
+            false => {
+                let owed = [..state.owed, (id, back)]
+                (say({ ..state, owed }, { id, text: question, later: true }), ())
+            }
+        }
+        Conversation.Told(step, question, answer) => (state, notify(job_of(step), question, answer))
         Conversation.Stop(id) => (stopped(state, id), ())
         Conversation.Approve(call, yes) => (approved(state, call, yes), ())
         Conversation.Pause(on) => (go_on({ ..state, paused: on }), ())
@@ -107,14 +127,14 @@ let conversations = Actor<Conversation>({
             true => ({ ..state, asks: [..state.asks, call] }, ())
             false => (state, ())
         }
-        Conversation.Stepped(step, added) => match state.busy && step == state.step {
-            true => (go_on(after_step(state, added)), ())
+        Conversation.Stepped(step, added, answer) => match state.busy && step == state.step {
+            true => (go_on(after_step(state, added, answer)), ())
             false => (state, ())
         }
     }
 }
 
-fn say(state: State, said: Said) -> State requires { ActorContext, History } {
+fn say(state: State, said: Said) -> State requires { ActorContext, Actors, History } {
     has(state.known, said.id) ? return state
     // It takes back a question that waits for a yes or no.
     let asks = match state.busy && said.later == false {
@@ -127,7 +147,7 @@ fn say(state: State, said: Said) -> State requires { ActorContext, History } {
     go_on({ ..state, waiting: [..state.waiting, said], known: also(state.known, said.id), asks, held: None })
 }
 
-fn stopped(state: State, id: String) -> State requires { ActorContext, History } {
+fn stopped(state: State, id: String) -> State requires { ActorContext, Actors, History } {
     has(state.known, id) ? return state
     let state = { ..state, known: also(state.known, id) }
     state.busy ? notify(job_of(state.step), "stop", id)
@@ -148,7 +168,7 @@ fn approved(state: State, call: String, yes: Bool) -> State requires ActorContex
     }
 }
 
-fn after_step(state: State, added: Added) -> State requires { ActorContext, History } {
+fn after_step(state: State, added: Added, answer: String) -> State requires { ActorContext, Actors, History } {
     let from = added.whole ? History.Length ?? state.from
     for entry in added.entries {
         ActorContext.Append(entry)
@@ -157,13 +177,26 @@ fn after_step(state: State, added: Added) -> State requires { ActorContext, Hist
     match added.next {
         Again => { ..state, heard: [], again: true }
         // A stop that came too late has nothing left to stop.
-        Rest => { ..state, heard: [], again: false, stop: None }
+        Rest => { ..state, heard: [], again: false, stop: None, owed: answered(state, answer) }
         Hold(reason) => { ..state, waiting: [..state.heard, ..state.waiting], heard: [], held: Some(reason) }
     }
 }
 
+// Gives `answer` to everybody whose question was heard. The others are still owed one.
+fn answered(state: State, answer: String) -> List<(String, Back)> requires Actors {
+    let left = List.map([..state.before, ..state.waiting], fn(said: Said) { said.id })
+    let (owed, due) = list.partition(state.owed, fn(one: (String, Back)) {
+        let (id, _) = one
+        has(left, id)
+    })
+    for (_, { actor, name, step, question }) in due {
+        send(actor, name, Effect<Conversation>.Told(step, question, answer))
+    }
+    owed
+}
+
 // Starts the next step, if there is one.
-fn go_on(state: State) -> State requires { ActorContext, History } {
+fn go_on(state: State) -> State requires { ActorContext, Actors, History } {
     state.busy || state.paused || state.held != None ? return state
     let state = next_heard(state)
     state.heard == [] && state.again == false ? return state
@@ -221,7 +254,7 @@ fn job_of(step: Int) -> String {
 }
 
 // Hears one message. The host calls it for each.
-pub fn conversing(letter: Letter) requires { ActorContext, History } {
+pub fn conversing(letter: Letter) requires { ActorContext, Actors, History } {
     receive(Protocol<Conversation>.request, letter) given conversations
 }
 
@@ -233,14 +266,91 @@ type Step = { me: String, step: Int, from: Int, to: Int, heard: List<{ id: Strin
 pub effect Draft =
     | Written -> String
 
-// Does one step: `turn` is what `open` of lib/agent gives. `actor` is what the conversation's actor is bound as.
-pub fn stepping<R>(actor: String, turn: fn(Turn) -> Added requires { Person, Signals, R }, work: Work) requires { R, History, Wait, Actors, Draft } {
+// Asks other agents. A tool can answer with it, and waits until the other one has. `Ask` does that for an hour at most, or as
+// long as `AnswerWithin` says, and `AskWithin` for `limit` seconds. If there's no answer by then, what it gives begins with
+// "No answer:".
+pub effect Others =
+    | Ask(actor: String, name: String, question: String) -> String
+    | AskWithin(limit: Int, actor: String, name: String, question: String) -> String
+
+// Long enough for a run of many steps, and two that ask each other don't wait forever.
+let an_hour = 3600
+
+// How many seconds `Ask` waits, for every tool of an agent: `given { Crew, AnswerWithin(600) }`.
+pub impl AnswerWithin(limit: Int) for Others requires Others {
+    Ask(kind, name, question) => Others.AskWithin(limit, kind, name, question)
+    AskWithin(own, kind, name, question) => Others.AskWithin(own, kind, name, question)
+}
+
+// Counts what a step asks. Its calls run at the same time.
+effect Count = Next -> Int
+
+impl Counting for Count {
+    mut last = 0
+    Next => {
+        last += 1
+        last
+    }
+}
+
+impl Asking_others(actor: String, job: Step) for Others requires { Actors, Wait, Count } {
+    Ask(kind, name, question) => ask_other(actor, job, an_hour, (kind, name), question)
+    AskWithin(limit, kind, name, question) => ask_other(actor, job, limit, (kind, name), question)
+}
+
+fn ask_other(
+    actor: String,
+    job: Step,
+    limit: Int,
+    other: (String, String),
+    question: String
+) -> String requires { Actors, Wait, Count } {
+    let (kind, name) = other
+    let number = Count.Next
+    let back = { actor, name: job.me, step: job.step, question: "question {number}" }
+    let id = "{actor} {job.me}, step {job.step}, question {number}"
+    send(kind, name, Effect<Conversation>.Ask(id, question, back))
+    // The clock goes on while the process is gone. A late answer comes to a step that doesn't wait for it any more.
+    let time = in_words(limit)
+    match timeout(limit, fn { Wait.Receive(back.question) }) {
+        Ok(answer) => answer
+        Err(TimedOut(_)) => "No answer: {name} took longer than {time}, and may still be working on it"
+    }
+}
+
+fn in_words(limit: Int) -> String {
+    let minutes = limit / 60
+    match limit {
+        1 => "a second"
+        _ ?> limit >= 120 && limit % 60 == 0 => "{minutes} minutes"
+        _ => "{limit} seconds"
+    }
+}
+
+// What the agent said last, for whoever has asked.
+fn last_said(entries: List<Json>) -> String {
+    mut last = ""
+    for entry in entries {
+        last = match Codec.decode(entry) {
+            Ok(Said(reply)) => reply.text
+            Ok(Ended(reason)) => "No answer: {reason}"
+            Ok(Stopped(_)) => "No answer: somebody has stopped it"
+            _ => last
+        }
+    }
+    last
+}
+
+// Does one step: `turn` is what `open` of lib/agent gives. `kind` is what the conversation's actor is bound as.
+pub fn stepping<R>(kind: String, turn: fn(Turn) -> Added requires { Others, Person, Signals, R }, work: Work) requires { R, History, Wait, Actors, Draft } {
     perform(fn(job: Step, lost: Bool) -> Effect<Conversation> {
         let log = History.Entries(job.from, job.to)
         let added = listening(fn {
-            turn({ log, heard: job.heard, lost }) given Told(actor, job)
+            actor(Counting, fn {
+                turn({ log, heard: job.heard, lost }) given { Told(kind, job), Asking_others(kind, job) }
+            })
         })
-        Effect<Conversation>.Stepped(job.step, added)
+        Effect<Conversation>.Stepped(job.step, added, last_said(added.entries))
     }, work)
 }
 

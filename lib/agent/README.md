@@ -111,7 +111,7 @@ fn build(turn: Turn) -> Added {
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
 }
 
-pub fn chat_object(letter: Letter) requires { ActorContext, History } {
+pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
     conversing(letter)
 }
 
@@ -170,6 +170,66 @@ pub fn careful<A, R>(body: fn() -> A requires { Agent, R }) {
 | `Allow(call)` | Refuse a call, or ask a person first (`asking`) |
 
 `keep`, `kept` and `change` give a plugin a state of its own, with a version.
+
+### A group of agents
+
+An agent asks another one with `Others`, usually in a tool:
+
+```telos nofmt (part of a program)
+import conversation {Others}
+
+effect Team =
+    | Research(helper: String, question: String) -> String
+
+impl Crew for Team requires Others {
+    Research(helper, question) => Others.Ask("Chat", helper, question)
+}
+
+fn build(turn: Turn) -> Added {
+    {
+        open(turn)
+            <- tools(Protocol<Team>.request)
+            <- step({ instructions: "You lead a team.", turns: 20, at_once: 4 })
+    } given Crew
+}
+```
+
+Each one is a conversation of its own, with a log that outlives its process. The question is a message, and so is the answer: what
+the other one says at the end of its run. So nothing has to stay awake in between, and no question is asked twice after a crash.
+
+- **One question at a time.** An agent answers what it was asked in order, and each asker gets the answer to its own question.
+  A person can still say something in between.
+- **No answer.** If the other one is stopped or its model fails, the answer begins with `No answer:` and says why.
+- **A time limit.** `Ask` waits an hour at most, and [you can change that](#how-long-to-wait). Then the answer is
+  `No answer: ada took longer than 60 minutes, and may still be working on it`, and the agent goes on with that. A restart
+  doesn't stop the clock.
+- **After the limit** the one that was asked still finishes. What it says is in its own log, but it doesn't reach the asker any
+  more. If you ask it again, it knows what it found out.
+- **What counts as waiting.** Everything from the question on: other questions that come first, a person who has to say yes, and a
+  conversation that's `Held`. If an agent asks others while it's asked something itself, give those less time.
+- **Two that ask each other** both wait until the time is up.
+- **Stopping an agent** doesn't stop those that it has asked. Their answers reach nobody then.
+
+#### How long to wait
+
+All limits are in seconds. `AnswerWithin` sets one for everything that an agent asks with `Ask`:
+
+```telos nofmt (part of a program)
+import conversation {AnswerWithin, Others}
+
+build(turn) given { Crew, AnswerWithin(600) }
+```
+
+`AskWithin` sets it for one question. That one counts, also under an `AnswerWithin`:
+
+```telos nofmt (part of a program)
+impl Crew for Team requires Others {
+    Research(helper, question) => Others.Ask("Chat", helper, question)
+    Weather(city) => Others.AskWithin(30, "Chat", "weather", "How is it in {city}?")
+}
+```
+
+### How it works
 
 **A step is one thing:** the model's reply, or the calls it asked for. It's a [job](../actor/README.md#work-that-takes-a-while) beside
 the actor, so the conversation hears you while the model writes. What the step adds goes in the actor's log. A crash loses
@@ -260,5 +320,6 @@ Left out on purpose, to keep the base small:
 mise run telos test lib/agent             # agent_test.telos
 npx vitest run test/agent.test.ts         # the same through WebAssembly, and host.ts
 npx vitest run test/conversation.test.ts  # a process lost at every place in a conversation
+npx vitest run test/agent-team.test.ts    # the same with agents that ask each other
 node --test examples/agent/agent.test.mjs # the examples
 ```
