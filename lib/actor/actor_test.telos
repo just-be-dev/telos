@@ -368,6 +368,13 @@ pub fn tests() -> List<Suite> {
                 let answer = here(fn { Room.History given Reaching<Room>("Rom", "lobby") }) given Instant
                 expect(answer == Err(Abandoned), "Err(Abandoned)")
             },
+            test("nobody answers a message that the actor doesn't have") {
+                let out = here(fn {
+                    greet() given room("lobby")
+                    (Jobs.Take given Reaching<Jobs>("Room", "lobby"), Room.History given room("lobby"))
+                }) given Instant
+                expect(out == (Err(Abandoned), ["ada: hi", "bob: hello"]), "Err(Abandoned), and the actor goes on as it was")
+            },
             test("a state that no longer fits its type is an error, and stays as it is") {
                 let say = { operation: "Say", arguments: Object([("who", Text("ada")), ("text", Text("hi"))]), id: 1 }
                 let out = {

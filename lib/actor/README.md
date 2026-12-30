@@ -100,8 +100,8 @@ from before a new field is one too.
 
 ## A caller that gets no answer
 
-That happens when the actor forgot the caller, stopped or crashed, or when there's no actor by that name. With `At` the caller
-stops too. With `Reaching` it gets `Err(Abandoned)`:
+That happens when the actor forgot the caller, stopped or can't read the message or its own state, or when there's no actor by
+that name. With `At` the caller stops too. With `Reaching` it gets `Err(Abandoned)`:
 
 ```telos nofmt (part of a program)
 match Jobs.Take given Reaching<Jobs>("Jobs", "") {
@@ -109,6 +109,9 @@ match Jobs.Take given Reaching<Jobs>("Jobs", "") {
     Err(Abandoned) => "nothing to do"
 }
 ```
+
+An actor that crashes, say on an index that isn't there, does the same as a Durable Object. In `memory` a crash ends the whole
+program, as it does anywhere else in Telos.
 
 ## What's in it
 
