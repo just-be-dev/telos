@@ -71,7 +71,7 @@ together when a message is done, and its answers leave after that. If a message 
 
 - `actor(module, entry, effects)`: `effects(env, state)` gives what the actor needs besides other actors, as in `worker`.
 - A Worker with more effects adds them: `worker(app, (env) => ({ ...places(env), Clock: { .. } }))`.
-- A timer whose message fails is tried again, a few times.
+- A timer whose message fails is tried again, a few times. The actor's other timers go on after that.
 - An object isn't told when a caller leaves, so a late answer can go to nobody and still count as `Delivered`.
 - The state is saved whole, as one value, and Cloudflare allows 2 MB for it.
 

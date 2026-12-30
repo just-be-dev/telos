@@ -70,6 +70,7 @@ effect Seat =
     | Lapse
     | Forget
     | Break -> Int
+    | Trip
 
 let seats = Actor<Seat>({ place: Open, times: 0 }) fn(seat, message) {
     match message {
@@ -90,6 +91,11 @@ let seats = Actor<Seat>({ place: Open, times: 0 }) fn(seat, message) {
         }
         Seat.Forget => (seat, stop())
         Seat.Break => ({ place: Open, times: 0 }, 1 / 0)
+        Seat.Trip => {
+            after(1, Effect<Seat>.Break)
+            after(3, Effect<Seat>.Lapse)
+            (seat, ())
+        }
     }
 }
 
@@ -140,6 +146,12 @@ fn respond(request: Request) -> Response {
             let who = Seat.Holder
             http.text("{who} {times}")
         } given At<Seat>("Old", "")
+        "/trip" => {
+            let _ = Seat.Hold("ada")
+            Seat.Trip
+            http.text("sent")
+        } given At<Seat>("Tired", "")
+        "/tired" => http.text(Seat.Holder) given At<Seat>("Tired", "")
         "/break" => {
             let half = Seat.Break
             http.text("{half}")
@@ -176,8 +188,14 @@ export class Old extends actor(app, "seat_object") {
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '{"place":{"Held":"ada"}}');
   }
 }
+// Cloudflare gives up on an alarm after a few minutes. Here it does so at once.
+export class Tired extends actor(app, "seat_object") {
+  async alarm() {
+    await super.alarm({ retryCount: 6 }).catch(() => undefined);
+  }
+}
 export default worker(app, places);`,
-      ["Jobs", "Seat", "Old"],
+      ["Jobs", "Seat", "Old", "Tired"],
     );
   }, 30_000);
   afterAll(async () => {
@@ -227,6 +245,13 @@ export default worker(app, places);`,
     expect(await ask("/holder?id=D")).toBe("ada");
     await expect.poll(() => ask("/holder?id=D"), { timeout: 10_000 }).toBe("nobody");
     expect(await ask("/held?id=D")).toBe("1");
+  }, 20_000);
+
+  it("go on with their other timers after one that always crashes", async () => {
+    await ask("/trip");
+    expect(await ask("/tired")).toBe("ada");
+    await expect.poll(() => ask("/tired"), { timeout: 10_000 }).toBe("nobody");
+    expect(served.log()).toMatch(/seat_object gave up on a timer/);
   }, 20_000);
 
   it("lose what a message did when it crashes, and nothing that was saved", async () => {

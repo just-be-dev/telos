@@ -36,6 +36,8 @@ interface Mail {
 
 const STATE = "state";
 const TIMER = "timer:";
+/** How often Cloudflare tries an alarm again that failed. */
+const RETRIES = 6;
 
 const has = (
   env: unknown,
@@ -82,7 +84,7 @@ export const actor = <Env = unknown>(
       return new Promise((answer, fail) => this.#enter({ operation, args, answer, fail }));
     }
 
-    async alarm(): Promise<void> {
+    async alarm(info?: AlarmInfo): Promise<void> {
       const { kv } = this.ctx.storage;
       const now = Date.now();
       const failed: Array<unknown> = [];
@@ -93,9 +95,11 @@ export const actor = <Env = unknown>(
           this.#enter({ operation, args, timer: [key, due], answer, fail }),
         ).catch((error: unknown) => failed.push(error));
       }
-      // Cloudflare tries an alarm that failed again, later and later.
-      if (failed.length > 0) throw failed[0];
-      this.#setAlarm();
+      // Cloudflare tries an alarm that failed again, later and later. After the last time it's up to us to go on with the
+      // timers that aren't due yet.
+      if (failed.length > 0 && (info?.retryCount ?? 0) < RETRIES) throw failed[0];
+      for (const error of failed) console.error(`${entry} gave up on a timer:`, error);
+      this.#setAlarm(failed.length > 0 ? now : 0);
     }
 
     async #enter(mail: Mail): Promise<void> {
@@ -183,10 +187,11 @@ export const actor = <Env = unknown>(
       }
     }
 
-    /** One alarm, for the first timer. */
-    #setAlarm(): void {
+    /** One alarm, for the first timer that's due after `past`. */
+    #setAlarm(past = 0): void {
       const { storage } = this.ctx;
-      const dues = Array.from(storage.kv.list<number>({ prefix: TIMER }), ([, due]) => due);
+      const timers = Array.from(storage.kv.list<number>({ prefix: TIMER }), ([, due]) => due);
+      const dues = timers.filter((due) => due > past);
       void (dues.length > 0 ? storage.setAlarm(Math.min(...dues)) : storage.deleteAlarm());
     }
   };
