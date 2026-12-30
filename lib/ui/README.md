@@ -295,7 +295,7 @@ fn main() -> Result<String, TestsFailed> {
 }
 ```
 
-This one passes, because a disabled button can't be clicked. Without `ui.disabled` it says
+This one passes, because a disabled button can't be clicked. Nor can what's behind a dialog. Without `ui.disabled` it says
 `click "Less": it's -1`. There's no shorter way to a failure than the one it reports, since it takes the ways by their length.
 
 `check_with` is for a component with `ui.mount_with`, and says what else to try: texts for the fields, keys, and what `work` could

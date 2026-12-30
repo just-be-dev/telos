@@ -131,6 +131,32 @@ describe("trying everything in a component", { timeout: 60_000 }, () => {
     expect(search(5, view, never("a"))).toBe("Held(2, true)");
   });
 
+  it("chooses among radio buttons for what's around them", () => {
+    const view = `ui.fieldset {
+            ui.on_choose fn(value) { value }
+            for value in ["yes", "no"] {
+                ui.input {
+                    ui.attr("type", "radio")
+                    ui.value(value)
+                    ui.checked(model == value)
+                }
+            }
+        }`;
+    expect(search(5, view, never("no"))).toBe('Broken(["choose \\"no\\""], "it is no")');
+    expect(search(5, view, never("x"))).toBe("Held(3, true)");
+  });
+
+  it("does nothing behind a dialog", () => {
+    const view = `${button("Behind", "behind")}
+    ui.dialog("closed") {
+        ${button("In front", "in front")}
+    } ?> model == "behind"`;
+    expect(search(5, view, never("closed"))).toBe(
+      'Broken(["click \\"Behind\\"", "close on the dialog"], "it is closed")',
+    );
+    expect(search(5, view, never("x"))).toBe("Held(4, true)");
+  });
+
   it("answers what is under way in every order", () => {
     const view = button("Ask", "ask");
     const tries = `{ ..explore.usual(), answers: fn(q) { ["yes", "no"] } }`;
