@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 type Model = (request: ModelRequest) => ModelReply | Promise<ModelReply>;
-const teamOf = (generate: Model): World => {
+const teamOf = (generate: Model, work = "chat_work"): World => {
   const world = new World((life) => ({
     Chat: actor(
       team,
@@ -40,7 +40,7 @@ const teamOf = (generate: Model): World => {
           await life.place();
           return generate(request);
         }),
-      { work: "chat_work", bindings: CONVERSATION },
+      { work, bindings: CONVERSATION },
     ),
   }));
   worlds.push(world);
@@ -167,7 +167,7 @@ describe("agents that ask each other", () => {
   };
 
   /** The lead asks sam and says what it got. Sam's model needs `thinking`. */
-  const waiting = (thinking: () => Promise<unknown>): World =>
+  const waiting = (thinking: () => Promise<unknown>, work?: string): World =>
     teamOf(async (request) => {
       const { text, answers } = asked(request);
       if (text.startsWith("What")) {
@@ -177,7 +177,7 @@ describe("agents that ask each other", () => {
       return answers.length === 0
         ? { calls: [research(text, "sam", `What of ${text}`)] }
         : { text: `It says: ${String(answers[0])}` };
-    });
+    }, work);
 
   it("wait an hour at most, also if the process is lost in between, and go on without an answer", async () => {
     let answer = (): void => undefined;
@@ -218,6 +218,29 @@ describe("agents that ask each other", () => {
     assert.strictEqual(said(world, "lead"), "It says: about What of that");
   });
 
+  it("wait as long as their program says for all of them", async () => {
+    let asks = 0;
+    const world = waiting(() => {
+      asks++;
+      return new Promise(() => undefined);
+    }, "hasty_work");
+    await say(world, "lead", "m1", "it");
+    // oxlint-disable-next-line no-await-in-loop, no-unmodified-loop-condition -- until it's asked
+    while (asks === 0) await sleep(2);
+    clock(1);
+    world.lose();
+    // oxlint-disable-next-line no-await-in-loop, no-unmodified-loop-condition -- until it's asked again
+    while (asks === 1) await sleep(2);
+    await until(world, "lead", "Working");
+    clock(3);
+    world.lose();
+    await until(world, "lead", "Resting");
+    assert.strictEqual(
+      said(world, "lead"),
+      "It says: No answer: sam took longer than 2 minutes, and may still be working on it",
+    );
+  });
+
   it("wait as long as they say, wherever their process is lost", async () => {
     const quickly: Model = (request) => {
       const { text, answers } = asked(request);
@@ -226,6 +249,9 @@ describe("agents that ask each other", () => {
         ? { calls: [{ ...research("1", "sam", "What?"), tool: "Quickly" }] }
         : { text: String(answers[0]) };
     };
+    // What one question says counts, also where the program has a limit for all of them.
+    const hasty = teamOf(quickly, "hasty_work");
+    await run(hasty, "lead", "it");
     const calm = teamOf(quickly);
     const began = Date.now();
     await run(calm, "lead", "it");
@@ -235,6 +261,7 @@ describe("agents that ask each other", () => {
       "No answer: sam took longer than a second, and may still be working on it",
     );
     const expected = calm.log("Chat/lead");
+    assert.deepStrictEqual(hasty.log("Chat/lead"), expected);
     assert.isAbove(calm.places, 15);
     // All at once, because each waits a second.
     const lost = async (left: number) => {

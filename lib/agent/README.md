@@ -200,15 +200,34 @@ the other one says at the end of its run. So nothing has to stay awake in betwee
 - **One question at a time.** An agent answers what it was asked in order, and each asker gets the answer to its own question.
   A person can still say something in between.
 - **No answer.** If the other one is stopped or its model fails, the answer begins with `No answer:` and says why.
-- **A time limit.** `Ask` waits an hour at most, and `Others.AskWithin(600, "Chat", helper, question)` as many seconds as you say. Then
-  the answer is `No answer: ada took longer than 10 minutes, and may still be working on it`, and the agent goes on with that. A
-  restart doesn't stop the clock.
+- **A time limit.** `Ask` waits an hour at most, and [you can change that](#how-long-to-wait). Then the answer is
+  `No answer: ada took longer than 60 minutes, and may still be working on it`, and the agent goes on with that. A restart
+  doesn't stop the clock.
 - **After the limit** the one that was asked still finishes. What it says is in its own log, but it doesn't reach the asker any
   more. If you ask it again, it knows what it found out.
 - **What counts as waiting.** Everything from the question on: other questions that come first, a person who has to say yes, and a
   conversation that's `Held`. If an agent asks others while it's asked something itself, give those less time.
 - **Two that ask each other** both wait until the time is up.
 - **Stopping an agent** doesn't stop those that it has asked. Their answers reach nobody then.
+
+#### How long to wait
+
+All limits are in seconds. `AnswerWithin` sets one for everything that an agent asks with `Ask`:
+
+```telos nofmt (part of a program)
+import conversation {AnswerWithin, Others}
+
+build(turn) given { Crew, AnswerWithin(600) }
+```
+
+`AskWithin` sets it for one question. That one counts, also under an `AnswerWithin`:
+
+```telos nofmt (part of a program)
+impl Crew for Team requires Others {
+    Research(helper, question) => Others.Ask("Chat", helper, question)
+    Weather(city) => Others.AskWithin(30, "Chat", "weather", "How is it in {city}?")
+}
+```
 
 ### How it works
 

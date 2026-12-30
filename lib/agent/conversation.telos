@@ -266,14 +266,21 @@ type Step = { me: String, step: Int, from: Int, to: Int, heard: List<{ id: Strin
 pub effect Draft =
     | Written -> String
 
-// Asks other agents. A tool can answer with it, and waits until the other one has. That's for an hour at most, or for as many
-// seconds as you say. If there's no answer by then, what it gives begins with "No answer:".
+// Asks other agents. A tool can answer with it, and waits until the other one has. `Ask` does that for an hour at most, or as
+// long as `AnswerWithin` says, and `AskWithin` for `limit` seconds. If there's no answer by then, what it gives begins with
+// "No answer:".
 pub effect Others =
     | Ask(actor: String, name: String, question: String) -> String
     | AskWithin(limit: Int, actor: String, name: String, question: String) -> String
 
 // Long enough for a run of many steps, and two that ask each other don't wait forever.
 let an_hour = 3600
+
+// How many seconds `Ask` waits, for every tool of an agent: `given { Crew, AnswerWithin(600) }`.
+pub impl AnswerWithin(limit: Int) for Others requires Others {
+    Ask(kind, name, question) => Others.AskWithin(limit, kind, name, question)
+    AskWithin(own, kind, name, question) => Others.AskWithin(own, kind, name, question)
+}
 
 // Counts what a step asks. Its calls run at the same time.
 effect Count = Next -> Int
