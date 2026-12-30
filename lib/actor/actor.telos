@@ -418,7 +418,8 @@ impl DeskOf(key: Key, id: Int, state: Json?) for Desk requires Shelf {
     Save(json) => {
         next = Some(json)
     }
-    Unreadable(_) => ended()
+    // Whoever sent the message hears that there will be no answer, and the state stays.
+    Unreadable(_), _ => Err(Abandoned)
     Answer(to, json) => to == id ? {
         own = Some(json)
         Delivered
@@ -438,12 +439,12 @@ impl DeskOf(key: Key, id: Int, state: Json?) for Desk requires Shelf {
             Shelf.Only(key, [])
         } ?? next == state ? () ?? Shelf.Put(key, next)
         match answer {
-            Some(_) => answer
+            Some(json) => Ok(Now(json))
             None => match own {
-                Some(_) => own
+                Some(json) => Ok(Now(json))
                 None => {
                     among(waiting, id) ? Shelf.Promise(key, id)
-                    None
+                    Ok(Not_yet(id))
                 }
             }
         }
@@ -457,10 +458,7 @@ impl InProgram<R>(actors: List<(String, fn(Letter) -> Json? requires { Desk, Pla
         let done = bracket(fn { enter(key) }, fn(_) { Shelf.Leave(key) }, fn(turn) {
             let (id, state) = turn
             // The actor may send messages too.
-            match (run({ operation, arguments, id }) given InProgram(actors)) given DeskOf(key, id, state) {
-                Some(answer) => Now(answer)
-                None => Not_yet(id)
-            }
+            (run({ operation, arguments, id }) given InProgram(actors)) given DeskOf(key, id, state)
         })!
         match done {
             Now(answer) => answer
