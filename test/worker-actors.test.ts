@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildWorker } from "telos-js/worker/build";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, Answering, At, Desk, Letter, Reaching, Reply, after, answer, receive, stop}
+const SOURCE = `import actor {Actor, ActorContext, Answering, At, Letter, Reaching, Reply, after, answer, receive, stop}
 import http
 import http {Request, Response}
 import std/machine {or_stay}
@@ -29,7 +29,7 @@ let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, re
     }
 }
 
-fn hand_out(queue: Queue) -> Queue requires Desk {
+fn hand_out(queue: Queue) -> Queue requires ActorContext {
     match (queue.jobs, queue.waiting) {
         ([job, ..left], [reply, ..rest]) => match answer(reply, job) {
             Delivered => hand_out({ jobs: left, waiting: rest })
@@ -39,7 +39,7 @@ fn hand_out(queue: Queue) -> Queue requires Desk {
     }
 }
 
-pub fn jobs_object(letter: Letter) requires Desk {
+pub fn jobs_object(letter: Letter) requires ActorContext {
     receive(Protocol<Jobs>.request, letter) given job_queue
 }
 
@@ -93,7 +93,7 @@ let seats = Actor<Seat>({ place: Open, times: 0 }) fn(seat, message) {
     }
 }
 
-pub fn seat_object(letter: Letter) requires Desk {
+pub fn seat_object(letter: Letter) requires ActorContext {
     receive(Protocol<Seat>.request, letter) given seats
 }
 

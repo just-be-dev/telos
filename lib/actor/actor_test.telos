@@ -3,7 +3,7 @@ import std/json {Array, Integer, Json, Null, Object, Text}
 import std/machine {Machine}
 import std/protocol {Protocol}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
-import actor {Actor, Answering, At, Desk, Letter, Places, Reaching, Reply, after, answer, memory, receive, stop}
+import actor {Actor, ActorContext, Actors, Answering, At, Letter, Reaching, Reply, after, answer, memory, receive, stop}
 
 // --- a room for each name
 
@@ -28,7 +28,7 @@ fn room(name: String) {
     At<Room>("Room", name)
 }
 
-fn room_object(letter: Letter) requires Desk {
+fn room_object(letter: Letter) requires ActorContext {
     receive(Protocol<Room>.request, letter) given rooms
 }
 
@@ -50,7 +50,7 @@ let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, re
     }
 }
 
-fn hand_out(queue: Queue) -> Queue requires Desk {
+fn hand_out(queue: Queue) -> Queue requires ActorContext {
     match (queue.jobs, queue.waiting) {
         ([job, ..left], [reply, ..rest]) => match answer(reply, job) {
             Delivered => hand_out({ jobs: left, waiting: rest })
@@ -64,7 +64,7 @@ fn jobs() {
     At<Jobs>("Jobs", "")
 }
 
-fn jobs_object(letter: Letter) requires Desk {
+fn jobs_object(letter: Letter) requires ActorContext {
     receive(Protocol<Jobs>.request, letter) given job_queue
 }
 
@@ -82,7 +82,7 @@ let slow = Actor<Slow>(0) fn(done, message) {
     }
 }
 
-fn slow_object(letter: Letter) requires { Desk, Wait } {
+fn slow_object(letter: Letter) requires { ActorContext, Wait } {
     receive(Protocol<Slow>.request, letter) given slow
 }
 
@@ -100,7 +100,7 @@ let greeter = Actor<Greeter>(0) fn(greeted, message) {
     }
 }
 
-fn greeter_object(letter: Letter) requires { Desk, Places } {
+fn greeter_object(letter: Letter) requires { ActorContext, Actors } {
     receive(Protocol<Greeter>.request, letter) given greeter
 }
 
@@ -124,7 +124,7 @@ let turnstile = Machine<Gate>(Locked, gate_step)
 
 let gates = Actor<Gate>(Locked, gate_step)
 
-fn gate_object(letter: Letter) requires Desk {
+fn gate_object(letter: Letter) requires ActorContext {
     receive(Protocol<Gate>.request, letter) given gates
 }
 
@@ -146,7 +146,7 @@ fn tallies(first: Int) {
     }
 }
 
-fn tally_object(letter: Letter) requires Desk {
+fn tally_object(letter: Letter) requires ActorContext {
     receive(Protocol<Tally>.request, letter) given tallies(40)
 }
 
@@ -236,17 +236,17 @@ impl Listing for Asked {
     All => all
 }
 
-impl Kept_as(state: Json?) for Desk requires Asked {
-    Id => 1
+impl Kept_as(state: Json?) for ActorContext requires Asked {
+    MessageId => 1
     Load => state
     Save(_) => Asked.Did("save")
-    Unreadable(reason), _ => Err(Broken(reason))
-    Answer(id, _) => {
+    RejectState(reason), _ => Err(Broken(reason))
+    Reply(id, _) => {
         Asked.Did("answer {id}")
         Delivered
     }
-    Waiting(_) => ()
-    After(seconds, operation, _) => Asked.Did("after {seconds} {operation}")
+    PendingReplies(_) => ()
+    Schedule(seconds, operation, _) => Asked.Did("after {seconds} {operation}")
     Stop => Asked.Did("stop")
     return(answer) => Ok(answer)
 }

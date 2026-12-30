@@ -1,5 +1,5 @@
 // Chat rooms on Cloudflare Workers. Each room is an actor, which the Worker keeps in a Durable Object of its own.
-import actor {Actor, At, Desk, Letter, after, receive, stop}
+import actor {Actor, ActorContext, At, Letter, after, receive, stop}
 import http
 import http {Request, Response}
 import std/protocol {Protocol}
@@ -24,7 +24,7 @@ let rooms = Actor<Room>([]) fn(lines, message) {
 }
 
 // A room gets its messages here. worker.ts has it called.
-pub fn room_object(letter: Letter) requires Desk {
+pub fn room_object(letter: Letter) requires ActorContext {
     receive(Protocol<Room>.request, letter) given rooms
 }
 
