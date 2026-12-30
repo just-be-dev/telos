@@ -24,6 +24,7 @@ Save a file, and the site changes with it.
 | [islands/comments.telos](islands/comments.telos) | A form with rules: messages and an `update` |
 | [islands/search.telos](islands/search.telos) | A component that asks the server while somebody types, and stops asking for what they typed before: `ui.mount_with` |
 | [finding.telos](finding.telos) | What it asks, as an effect that both sides import |
+| [search_test.telos](search_test.telos) | Tries everything that a visitor and the server can do to the search |
 | [worker.ts](worker.ts) | The Worker that answers with the pages, and what the islands ask |
 | [build.ts](build.ts), [alchemy.run.ts](alchemy.run.ts) | Compile it all, and say what to deploy |
 
