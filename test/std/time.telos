@@ -1,0 +1,392 @@
+import std/time
+import std/time {Clock, Date, Duration, Instant, Resolved, Zone, Zones, BadZoneRules, InvalidDate, InvalidDateText, InvalidInstantText, InvalidTime, NoSuchDay, OutsideRules, RepeatedTime, SkippedTime, UnknownZone, Repeated, Skipped, Unique}
+
+// --- handlers and zones used below ---------------------------------------------------
+
+// A clock that stands still.
+impl Fixed(now: Int) for Clock {
+    Now => Instant(now)
+    Sleep(_) => ()
+}
+
+// New York in 2026, a zone with two clock changes a day apart, and nothing else.
+impl TestZones for Zones {
+    Rules(id) => match id {
+        "America/New_York" => Some({
+            version: "test",
+            first: -18000,
+            transitions: [{ at: 1772953200, offset: -14400 }, { at: 1793512800, offset: -18000 }],
+            until: 1798761600,
+        })
+        // Forward an hour at 2026-06-10T02:00Z, back an hour 24 hours later.
+        "Test/Close" => Some({
+            version: "test",
+            first: 0,
+            transitions: [{ at: 1781056800, offset: 3600 }, { at: 1781143200, offset: 0 }],
+            until: 1798761600,
+        })
+        "Test/Unordered" => Some({
+            version: "test",
+            first: 0,
+            transitions: [{ at: 5, offset: 1 }, { at: 5, offset: 2 }],
+            until: 10,
+        })
+        _ => None
+    }
+    Local => "America/New_York"
+}
+
+// A zone made of `(at, offset)` pairs, at UTC before them.
+fn zone_of(changes: List<(Int, Int)>) -> Result<Zone, BadZoneRules> {
+    let transitions = List.map(changes, fn(c: (Int, Int)) {
+        match c {
+            (at, offset) => { at, offset }
+        }
+    })
+    time.zone("Test", { version: "test", first: 0, transitions, until: 10000000 })
+}
+
+fn shown(r: Resolved) -> (String, String, String) {
+    match r {
+        Unique(i) => ("unique", time.format_instant(i), "")
+        Skipped(a, b) => ("skipped", time.format_instant(a), time.format_instant(b))
+        Repeated(a, b) => ("repeated", time.format_instant(a), time.format_instant(b))
+    }
+}
+
+// What `1970-01-DAY hour:minute` means in a zone of these changes.
+fn meaning(changes: List<(Int, Int)>, day: Int, hour: Int, minute: Int) -> Result<(String, String, String), BadZoneRules | InvalidDate | InvalidTime | OutsideRules> {
+    let local = time.at(time.date(1970, 1, day)!, hour, minute)!
+    Ok(shown(time.resolve(local, zone_of(changes)!)!))
+}
+
+// --- dates ---------------------------------------------------------------------------
+
+fn text(year: Int, month: Int, day: Int) -> Result<String, InvalidDate> {
+    Ok(time.format_date(time.date(year, month, day)!))
+}
+
+// expect: Ok("2024-02-29")
+fn test_leap_day() {
+    text(2024, 2, 29)
+}
+
+// expect: Err(InvalidDate(2026, 2, 29))
+fn test_no_leap_day() {
+    text(2026, 2, 29)
+}
+
+// expect: Err(InvalidDate(1900, 2, 29))
+fn test_century_is_not_leap() {
+    text(1900, 2, 29)
+}
+
+// expect: Ok("2000-02-29")
+fn test_fourth_century_is_leap() {
+    text(2000, 2, 29)
+}
+
+// expect: Err(InvalidDate(2026, 13, 1))
+fn test_month_13() {
+    text(2026, 13, 1)
+}
+
+// expect: Err(InvalidDate(2026, 4, 0))
+fn test_day_0() {
+    text(2026, 4, 0)
+}
+
+// expect: Ok(["0000-01-01", "0987-06-05", "+010000-01-01", "-000001-12-31", "+1234567-01-01"])
+fn test_year_forms() -> Result<List<String>, InvalidDate> {
+    Ok([text(0, 1, 1)!, text(987, 6, 5)!, text(10000, 1, 1)!, text(-1, 12, 31)!, text(1234567, 1, 1)!])
+}
+
+fn moved(year: Int, month: Int, day: Int, days: Int) -> Result<String, InvalidDate> {
+    Ok(time.format_date(time.add_days(time.date(year, month, day)!, days)))
+}
+
+// expect: Ok(["2026-03-01", "2024-02-29", "2025-12-31", "1969-12-31", "-000001-12-31"])
+fn test_add_days() -> Result<List<String>, InvalidDate> {
+    Ok([moved(2026, 2, 28, 1)!, moved(2024, 2, 28, 1)!, moved(2026, 1, 1, -1)!, moved(1970, 1, 1, -1)!, moved(0, 1, 1, -1)!])
+}
+
+// Every day of 800 years, there and back.
+// expect: Ok(true)
+fn test_days_round_trip() -> Result<Bool, InvalidDate> {
+    let start = time.date(1600, 1, 1)!
+    mut days = 0
+    mut same = true
+    while days < 292194 {
+        let d = time.add_days(start, days)
+        same = same && time.days_since(d, start) == days
+        match time.date_parts(d) {
+            (y, m, day) => {
+                same = same && time.date(y, m, day)! == d
+            }
+        }
+        days = days + 97
+    }
+    Ok(same && moved(1600, 1, 1, 292194)! == "2400-01-01")
+}
+
+fn months(year: Int, month: Int, day: Int, count: Int) -> Result<String, InvalidDate | NoSuchDay> {
+    Ok(time.format_date(time.add_months(time.date(year, month, day)!, count)!))
+}
+
+// expect: Err(NoSuchDay(2026, 2, 31))
+fn test_january_31_plus_a_month() {
+    months(2026, 1, 31, 1)
+}
+
+// expect: Ok(["2027-02-15", "2025-12-15", "2025-01-15", "2026-03-31"])
+fn test_add_months() -> Result<List<String>, InvalidDate | NoSuchDay> {
+    Ok([months(2026, 1, 15, 13)!, months(2026, 1, 15, -1)!, months(2026, 1, 15, -12)!, months(2026, 1, 31, 2)!])
+}
+
+fn clamped(year: Int, month: Int, day: Int, count: Int) -> Result<String, InvalidDate> {
+    Ok(time.format_date(time.add_months_clamped(time.date(year, month, day)!, count)))
+}
+
+// expect: Ok(["2026-02-28", "2024-02-29", "2026-04-30", "2025-02-28"])
+fn test_add_months_clamped() -> Result<List<String>, InvalidDate> {
+    Ok([clamped(2026, 1, 31, 1)!, clamped(2024, 1, 31, 1)!, clamped(2026, 3, 31, 1)!, clamped(2024, 2, 29, 12)!])
+}
+
+// expect: Ok((true, false, false))
+fn test_date_order() -> Result<(Bool, Bool, Bool), InvalidDate> {
+    let a = time.date(2025, 12, 31)!
+    let b = time.date(2026, 1, 1)!
+    Ok((time.is_date_before(a, b), time.is_date_before(b, a), time.is_date_before(a, a)))
+}
+
+// --- instants and durations ----------------------------------------------------------
+
+// expect: (Instant(3661001000000), Duration(-1000000000), true, false)
+fn test_instants() {
+    let zero = Instant(0)
+    let later = time.plus(time.plus(time.plus(time.plus(zero, time.hours(1)), time.minutes(1)), time.seconds(1)), time.milliseconds(1))
+    (later, time.since(zero, time.plus(zero, time.seconds(1))), time.is_before(zero, later), time.is_before(zero, zero))
+}
+
+// --- times of day --------------------------------------------------------------------
+
+// expect: Err(InvalidTime(24, 0, 0, 0))
+fn test_hour_24() -> Result<String, InvalidDate | InvalidTime> {
+    let local = time.at(time.date(2026, 3, 8)!, 24, 0)!
+    Ok(time.format_date(time.date_of(local)))
+}
+
+// expect: Ok((23, 59, 58, 999999999))
+fn test_time_parts() -> Result<(Int, Int, Int, Int), InvalidDate | InvalidTime> {
+    Ok(time.time_parts(time.at_exactly(time.date(2026, 3, 8)!, 23, 59, 58, 999999999)!))
+}
+
+// --- zones ---------------------------------------------------------------------------
+
+fn today() -> Result<Date, UnknownZone | BadZoneRules | OutsideRules> requires { Clock, Zones } {
+    let here = time.load_zone(Zones.Local)!
+    Ok(time.date_of(time.to_local(Clock.Now, here)!))
+}
+
+// 2026-03-08T04:59:59Z is still the evening of March 7 in New York.
+// expect: Ok(("2026-03-07", "2026-03-08"))
+fn test_today() -> Result<(String, String), UnknownZone | BadZoneRules | OutsideRules> {
+    let before = (today() given { Fixed(1772945999000000000), TestZones })!
+    let after = (today() given { Fixed(1772946000000000000), TestZones })!
+    Ok((time.format_date(before), time.format_date(after)))
+}
+
+fn new_york(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Result<String, InvalidDate | InvalidTime | UnknownZone | BadZoneRules | OutsideRules | SkippedTime | RepeatedTime> {
+    let zone = (time.load_zone("America/New_York") given TestZones)!
+    Ok(time.format_instant(time.in_zone(time.at(time.date(year, month, day)!, hour, minute)!, zone)!))
+}
+
+// expect: Ok(["2026-03-08T06:59:00Z", "2026-03-08T07:00:00Z", "2026-11-01T04:59:00Z", "2026-11-01T07:00:00Z"])
+fn test_in_zone() {
+    Ok([new_york(2026, 3, 8, 1, 59)!, new_york(2026, 3, 8, 3, 0)!, new_york(2026, 11, 1, 0, 59)!, new_york(2026, 11, 1, 2, 0)!])
+}
+
+// expect: Err(SkippedTime("2026-03-08T02:30:00", "America/New_York"))
+fn test_skipped() {
+    new_york(2026, 3, 8, 2, 30)
+}
+
+// expect: Err(RepeatedTime("2026-11-01T01:30:00", "America/New_York"))
+fn test_repeated() {
+    new_york(2026, 11, 1, 1, 30)
+}
+
+// expect: Err(OutsideRules("America/New_York"))
+fn test_outside_rules() {
+    new_york(2027, 1, 1, 0, 0)
+}
+
+// expect: Err(OutsideRules("America/New_York"))
+fn test_instant_outside_rules() -> Result<Bool, UnknownZone | BadZoneRules | OutsideRules> {
+    let zone = (time.load_zone("America/New_York") given TestZones)!
+    time.to_local(Instant(1798761599999999999), zone)!
+    time.to_local(Instant(1798761600000000000), zone)!
+    Ok(true)
+}
+
+// expect: Err(UnknownZone("Mars/Base"))
+fn test_unknown_zone() -> Result<String, UnknownZone | BadZoneRules> {
+    Ok(time.zone_id((time.load_zone("Mars/Base") given TestZones)!))
+}
+
+// expect: Err(BadZoneRules("Test/Unordered"))
+fn test_bad_rules() -> Result<String, UnknownZone | BadZoneRules> {
+    Ok(time.zone_id((time.load_zone("Test/Unordered") given TestZones)!))
+}
+
+// expect: Err(BadZoneRules("Test"))
+fn test_offset_of_a_day() -> Result<String, BadZoneRules> {
+    Ok(time.zone_id(zone_of([(0, 86400)])!))
+}
+
+// expect: Err(BadZoneRules("Test"))
+fn test_transition_at_the_end() -> Result<String, BadZoneRules> {
+    Ok(time.zone_id(zone_of([(10000000, 0)])!))
+}
+
+// Fractions of a second survive the conversions, before 1970 too.
+// expect: Ok(((23, 59, 59, 999999999), Instant(-1)))
+fn test_fraction_round_trip() -> Result<((Int, Int, Int, Int), Instant), BadZoneRules | OutsideRules | SkippedTime | RepeatedTime> {
+    let utc = zone_of([])!
+    let local = time.to_local(Instant(-1), utc)!
+    Ok((time.time_parts(local), time.in_zone(local, utc)!))
+}
+
+// --- clock changes close together ----------------------------------------------------
+// Checking only the offsets a day either side of a reading would see the same offset
+// twice here, and take these for ordinary times.
+
+fn close(day: Int, hour: Int, minute: Int) -> Result<(String, String, String), InvalidDate | InvalidTime | UnknownZone | BadZoneRules | OutsideRules> {
+    let zone = (time.load_zone("Test/Close") given TestZones)!
+    Ok(shown(time.resolve(time.at(time.date(2026, 6, day)!, hour, minute)!, zone)!))
+}
+
+// expect: Ok(("skipped", "2026-06-10T01:30:00Z", "2026-06-10T02:30:00Z"))
+fn test_close_gap() {
+    close(10, 2, 30)
+}
+
+// expect: Ok(("repeated", "2026-06-11T01:30:00Z", "2026-06-11T02:30:00Z"))
+fn test_close_overlap() -> Result<(String, String, String), InvalidDate | InvalidTime | UnknownZone | BadZoneRules | OutsideRules> {
+    close(11, 2, 30)
+}
+
+// expect: Ok(("unique", "2026-06-10T11:00:00Z", ""))
+fn test_between_close_changes() {
+    close(10, 12, 0)
+}
+
+// Forward an hour at 02:00, back an hour 30 minutes later: 02:00 to 02:30 is skipped,
+// 02:30 to 03:00 happens once, 03:00 to 03:30 twice.
+// expect: Ok([("skipped", "1970-01-02T01:15:00Z", "1970-01-02T02:15:00Z"), ("unique", "1970-01-02T02:45:00Z", ""), ("repeated", "1970-01-02T02:15:00Z", "1970-01-02T03:15:00Z"), ("unique", "1970-01-02T03:45:00Z", "")])
+fn test_changes_within_the_hour() {
+    let changes = [(93600, 3600), (95400, 0)]
+    Ok([meaning(changes, 2, 2, 15)!, meaning(changes, 2, 2, 45)!, meaning(changes, 2, 3, 15)!, meaning(changes, 2, 3, 45)!])
+}
+
+// Back an hour at 02:00 and again at its second 02:00: 01:30 happens three times.
+// expect: Ok(("repeated", "1970-01-02T01:30:00Z", "1970-01-02T03:30:00Z"))
+fn test_three_occurrences() {
+    meaning([(93600, -3600), (97200, -7200)], 2, 1, 30)
+}
+
+// A whole day skipped, as Samoa skipped December 30, 2011.
+// expect: Ok(("skipped", "1970-01-01T22:00:00Z", "1970-01-02T22:00:00Z"))
+fn test_skipped_day() {
+    meaning([(36000, -36000), (122400, 50400)], 2, 12, 0)
+}
+
+// --- text ----------------------------------------------------------------------------
+
+fn date_text(s: String) -> Result<String, InvalidDateText | InvalidDate> {
+    Ok(time.format_date(time.parse_date(s)!))
+}
+
+// Dates that read back as themselves.
+// expect: Ok(true)
+fn test_parse_dates() -> Result<Bool, InvalidDateText | InvalidDate> {
+    mut same = true
+    for s in ["2026-03-08", "0000-02-29", "9999-12-31", "+010000-01-01", "-000001-12-31", "-271821-04-20", "+1234567-01-01"] {
+        same = same && date_text(s)! == s
+    }
+    Ok(same)
+}
+
+// Each of these is refused for its form.
+// expect: []
+fn test_refused_date_texts() {
+    mut accepted: List<String> = []
+    for s in ["", "2026", "2026-03", "2026-3-8", "26-03-08", "20260308", "2026/03/08", "03-08-2026", "2026-03-08T00:00", "2026-03-08Z", "2026-03-08 ", " 2026-03-08", "2026-03-081", "2026-0a-08", "２０２６-03-08", "٢٠٢٦-03-08", "12026-01-01", "+2026-03-08", "+002026-03-08", "-2026-03-08", "-000000-01-01", "+0123456-01-01", "2026-W10-7", "2026-067"] {
+        let refused = match time.parse_date(s) {
+            Err(InvalidDateText(t)) => t == s
+            _ => false
+        }
+        refused == false ? {
+            accepted = [..accepted, s]
+        }
+    }
+    accepted
+}
+
+// expect: Err(InvalidDate(2026, 2, 30))
+fn test_parse_february_30() {
+    date_text("2026-02-30")
+}
+
+fn instant_text(s: String) -> Result<String, InvalidInstantText | InvalidDate | InvalidTime> {
+    Ok(time.format_instant(time.parse_instant(s)!))
+}
+
+// expect: Ok(["2026-03-08T14:00:00Z", "2026-03-08T14:00:00Z", "2026-03-08T14:00:00Z", "2026-03-07T18:30:00Z", "2026-01-01T04:59:59.5Z", "1969-12-31T23:59:59.999999999Z", "2026-03-08T00:00:00.00012Z", "+010000-01-01T00:00:00Z"])
+fn test_parse_instants() {
+    Ok([
+        instant_text("2026-03-08T14:00:00Z")!,
+        instant_text("2026-03-08T14:00Z")!,
+        instant_text("2026-03-08T09:00-05:00")!,
+        instant_text("2026-03-08T00:00:00+05:30")!,
+        instant_text("2025-12-31T23:59:59.500-05:00")!,
+        instant_text("1969-12-31T23:59:59.999999999Z")!,
+        instant_text("2026-03-08T00:00:00.000120000+00:00")!,
+        instant_text("9999-12-31T23:59:00-00:01")!,
+    ])
+}
+
+// expect: Ok((Instant(0), Instant(-1), Instant(1772978400000000000)))
+fn test_instant_counts() -> Result<(Instant, Instant, Instant), InvalidInstantText | InvalidDate | InvalidTime> {
+    Ok((time.parse_instant("1970-01-01T00:00Z")!, time.parse_instant("1969-12-31T23:59:59.999999999Z")!, time.parse_instant("2026-03-08T14:00:00Z")!))
+}
+
+// expect: []
+fn test_refused_instant_texts() {
+    mut accepted: List<String> = []
+    for s in ["", "2026-03-08", "2026-03-08T14:00:00", "2026-03-08T14Z", "2026-03-08T1400Z", "2026-03-08 14:00:00Z", "2026-03-08t14:00:00z", "2026-03-08T14:00:00Z ", "2026-03-08T14:00:0Z", "2026-03-08T14:00:Z", "2026-03-08T14:00:00.Z", "2026-03-08T14:00:00,5Z", "2026-03-08T14:00:00.1234567890Z", "2026-03-08T14:00.5Z", "2026-03-08T14:00:00+05", "2026-03-08T14:00:00+0500", "2026-03-08T14:00:00+24:00", "2026-03-08T14:00:00+05:60", "2026-03-08T14:00:00+05:00:00", "2026-03-08T14:00:00−05:00", "2026-03-08T14:00:00Z[UTC]", "2026-03-08T14:00:00+01:00[Europe/Paris]", "2026-3-08T14:00Z"] {
+        let refused = match time.parse_instant(s) {
+            Err(InvalidInstantText(t)) => t == s
+            _ => false
+        }
+        refused == false ? {
+            accepted = [..accepted, s]
+        }
+    }
+    accepted
+}
+
+// expect: Err(InvalidDate(2026, 2, 30))
+fn test_parse_instant_february_30() {
+    instant_text("2026-02-30T00:00:00Z")
+}
+
+// expect: Err(InvalidTime(24, 0, 0, 0))
+fn test_parse_instant_hour_24() {
+    instant_text("2026-03-08T24:00:00Z")
+}
+
+// expect: Err(InvalidTime(23, 59, 60, 0))
+fn test_parse_instant_leap_second() {
+    instant_text("2016-12-31T23:59:60Z")
+}

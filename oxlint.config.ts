@@ -25,7 +25,7 @@ export default defineConfig({
     {
       // The value and error model is shared by the synchronous API and the
       // Effect API, so it stays free of the effect package.
-      files: ["src/errors.ts", "src/values.ts", "src/wasm/runtime.ts"],
+      files: ["src/errors.ts", "src/time.ts", "src/values.ts", "src/wasm/runtime.ts"],
       rules: {
         "no-restricted-imports": [
           "error",

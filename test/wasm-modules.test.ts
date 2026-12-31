@@ -749,6 +749,7 @@ fn main() {
       "std/string",
       "std/task",
       "std/test",
+      "std/time",
       "std/workflow",
     ]);
     for (const m of library.modules) {

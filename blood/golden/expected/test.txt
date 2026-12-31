@@ -3559,6 +3559,224 @@ bindings refused afde154f81f8 refused
 < {"ok":{"string":"9 passed, 0 failed, 0 skipped, 9 total"}} Ok(\"9 passed, 0 failed, 0 skipped, 9 total\")
 > {"call":"statuses","args":[{"list":[]}]}
 < {"list":[]} []
+=== test/std/time.telos
+parse 19a43e4dd368
+check: verified
+  Fixed: Fixed(Int) for time.Clock
+  TestZones: TestZones for time.Zones
+  clamped: fn(Int, Int, Int, Int) -> Result<String, time.InvalidDate>
+  close: fn(Int, Int, Int) -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.UnknownZone>
+  date_text: fn(String) -> Result<String, time.InvalidDate | time.InvalidDateText>
+  instant_text: fn(String) -> Result<String, time.InvalidDate | time.InvalidInstantText | time.InvalidTime>
+  meaning: fn(List<(Int, Int)>, Int, Int, Int) -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules>
+  months: fn(Int, Int, Int, Int) -> Result<String, time.InvalidDate | time.NoSuchDay>
+  moved: fn(Int, Int, Int, Int) -> Result<String, time.InvalidDate>
+  new_york: fn(Int, Int, Int, Int, Int) -> Result<String, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  shown: fn(time.Resolved) -> (String, String, String)
+  test_add_days: fn() -> Result<List<String>, time.InvalidDate>
+  test_add_months: fn() -> Result<List<String>, time.InvalidDate | time.NoSuchDay>
+  test_add_months_clamped: fn() -> Result<List<String>, time.InvalidDate>
+  test_bad_rules: fn() -> Result<String, time.BadZoneRules | time.UnknownZone>
+  test_between_close_changes: fn() -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.UnknownZone>
+  test_century_is_not_leap: fn() -> Result<String, time.InvalidDate>
+  test_changes_within_the_hour: fn() -> Result<List<(String, String, String)>, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules>
+  test_close_gap: fn() -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.UnknownZone>
+  test_close_overlap: fn() -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.UnknownZone>
+  test_date_order: fn() -> Result<(Bool, Bool, Bool), time.InvalidDate>
+  test_day_0: fn() -> Result<String, time.InvalidDate>
+  test_days_round_trip: fn() -> Result<Bool, time.InvalidDate>
+  test_fourth_century_is_leap: fn() -> Result<String, time.InvalidDate>
+  test_fraction_round_trip: fn() -> Result<((Int, Int, Int, Int), time.Instant), time.BadZoneRules | time.OutsideRules | time.RepeatedTime | time.SkippedTime>
+  test_hour_24: fn() -> Result<String, time.InvalidDate | time.InvalidTime>
+  test_in_zone: fn() -> Result<List<String>, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  test_instant_counts: fn() -> Result<(time.Instant, time.Instant, time.Instant), time.InvalidDate | time.InvalidInstantText | time.InvalidTime>
+  test_instant_outside_rules: fn() -> Result<Bool, time.BadZoneRules | time.OutsideRules | time.UnknownZone>
+  test_instants: fn() -> (time.Instant, time.Duration, Bool, Bool)
+  test_january_31_plus_a_month: fn() -> Result<String, time.InvalidDate | time.NoSuchDay>
+  test_leap_day: fn() -> Result<String, time.InvalidDate>
+  test_month_13: fn() -> Result<String, time.InvalidDate>
+  test_no_leap_day: fn() -> Result<String, time.InvalidDate>
+  test_offset_of_a_day: fn() -> Result<String, time.BadZoneRules>
+  test_outside_rules: fn() -> Result<String, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  test_parse_dates: fn() -> Result<Bool, time.InvalidDate | time.InvalidDateText>
+  test_parse_february_30: fn() -> Result<String, time.InvalidDate | time.InvalidDateText>
+  test_parse_instant_february_30: fn() -> Result<String, time.InvalidDate | time.InvalidInstantText | time.InvalidTime>
+  test_parse_instant_hour_24: fn() -> Result<String, time.InvalidDate | time.InvalidInstantText | time.InvalidTime>
+  test_parse_instant_leap_second: fn() -> Result<String, time.InvalidDate | time.InvalidInstantText | time.InvalidTime>
+  test_parse_instants: fn() -> Result<List<String>, time.InvalidDate | time.InvalidInstantText | time.InvalidTime>
+  test_refused_date_texts: fn() -> List<String>
+  test_refused_instant_texts: fn() -> List<String>
+  test_repeated: fn() -> Result<String, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  test_skipped: fn() -> Result<String, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  test_skipped_day: fn() -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules>
+  test_three_occurrences: fn() -> Result<(String, String, String), time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules>
+  test_time_parts: fn() -> Result<(Int, Int, Int, Int), time.InvalidDate | time.InvalidTime>
+  test_today: fn() -> Result<(String, String), time.BadZoneRules | time.OutsideRules | time.UnknownZone>
+  and 6 more 5135eeb7cd36
+  and 71 imported aaf91fbd40de
+signatures 2e4a8ec31648
+format same
+artifact v10 52228 ad9de5a54d1a
+contract 7c509816894e
+bindings 74e4ea3056fe f3d8a955891c f440eec9372e
+> {"call":"clamped","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[{"int":"3"},{"int":"0"},{"int":"1"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(3, 0, 1))
+> {"call":"clamped","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"string":"0000-04-12"}} Ok(\"0000-04-12\")
+> {"call":"clamped","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"ok":{"string":"0001-12-03"}} Ok(\"0001-12-03\")
+> {"call":"close","args":[{"int":"3"},{"int":"0"},{"int":"1"}]}
+< {"ok":{"tuple":[{"string":"unique"},{"string":"2026-06-03T00:01:00Z"},{"string":""}]}} Ok((\"unique\", \"2026-06-03T00:01:00Z\", \"\"))
+> {"call":"close","args":[{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"6"},{"int":"0"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(2026, 6, 0))
+> {"call":"close","args":[{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"tuple":[{"string":"unique"},{"string":"2026-06-01T12:03:00Z"},{"string":""}]}} Ok((\"unique\", \"2026-06-01T12:03:00Z\", \"\"))
+> {"call":"date_text","args":[{"string":"ab"}]}
+< {"err":{"error":{"fields":[{"string":"ab"}],"name":"InvalidDateText@std/time"}}} Err(InvalidDateText(\"ab\"))
+> {"call":"date_text","args":[{"string":""}]}
+< {"err":{"error":{"fields":[{"string":""}],"name":"InvalidDateText@std/time"}}} Err(InvalidDateText(\"\"))
+> {"call":"date_text","args":[{"string":"a é\n"}]}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"InvalidDateText@std/time"}}} Err(InvalidDateText(\"a é\\n\"))
+> {"call":"instant_text","args":[{"string":"ab"}]}
+< {"err":{"error":{"fields":[{"string":"ab"}],"name":"InvalidInstantText@std/time"}}} Err(InvalidInstantText(\"ab\"))
+> {"call":"instant_text","args":[{"string":""}]}
+< {"err":{"error":{"fields":[{"string":""}],"name":"InvalidInstantText@std/time"}}} Err(InvalidInstantText(\"\"))
+> {"call":"instant_text","args":[{"string":"a é\n"}]}
+< {"err":{"error":{"fields":[{"string":"a é\n"}],"name":"InvalidInstantText@std/time"}}} Err(InvalidInstantText(\"a é\\n\"))
+> {"call":"meaning","args":[{"list":[{"tuple":[{"int":"3"},{"int":"0"}]},{"tuple":[{"int":"0"},{"int":"1"}]}]},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[{"int":"1970"},{"int":"1"},{"int":"0"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(1970, 1, 0))
+> {"call":"meaning","args":[{"list":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"1"},{"int":"12"}]}]},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"tuple":[{"string":"unique"},{"string":"1970-01-01T12:02:48Z"},{"string":""}]}} Ok((\"unique\", \"1970-01-01T12:02:48Z\", \"\"))
+> {"call":"meaning","args":[{"list":[]},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"ok":{"tuple":[{"string":"unique"},{"string":"1970-01-12T03:00:00Z"},{"string":""}]}} Ok((\"unique\", \"1970-01-12T03:00:00Z\", \"\"))
+> {"call":"months","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[{"int":"3"},{"int":"0"},{"int":"1"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(3, 0, 1))
+> {"call":"months","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"string":"0000-04-12"}} Ok(\"0000-04-12\")
+> {"call":"months","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"ok":{"string":"0001-12-03"}} Ok(\"0001-12-03\")
+> {"call":"moved","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"err":{"error":{"fields":[{"int":"3"},{"int":"0"},{"int":"1"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(3, 0, 1))
+> {"call":"moved","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"string":"0000-01-15"}} Ok(\"0000-01-15\")
+> {"call":"moved","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"ok":{"string":"0001-12-03"}} Ok(\"0001-12-03\")
+> {"call":"new_york","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"err":{"error":{"fields":[{"int":"3"},{"int":"0"},{"int":"1"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(3, 0, 1))
+> {"call":"new_york","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"ok":{"string":"0000-01-12T08:00:00Z"}} Ok(\"0000-01-12T08:00:00Z\")
+> {"call":"new_york","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"}]}
+< {"ok":{"string":"0001-12-03T05:01:00Z"}} Ok(\"0001-12-03T05:01:00Z\")
+> {"call":"shown","args":[{"variant":{"family":"Resolved@std/time","tag":"Unique","fields":[{"variant":{"family":"Instant@std/time","tag":"Instant","fields":[{"int":"3"}]}}]}}]}
+< {"tuple":[{"string":"unique"},{"string":"1970-01-01T00:00:00.000000003Z"},{"string":""}]} (\"unique\", \"1970-01-01T00:00:00.000000003Z\", \"\")
+> {"call":"shown","args":[{"variant":{"family":"Resolved@std/time","tag":"Skipped","fields":[{"variant":{"family":"Instant@std/time","tag":"Instant","fields":[{"int":"0"}]}},{"variant":{"family":"Instant@std/time","tag":"Instant","fields":[{"int":"1"}]}}]}}]}
+< {"tuple":[{"string":"skipped"},{"string":"1970-01-01T00:00:00Z"},{"string":"1970-01-01T00:00:00.000000001Z"}]} (\"skipped\", \"1970-01-01T00:00:00Z\", \"1970-01-01T00:00:00.000000001Z\")
+> {"call":"shown","args":[{"variant":{"family":"Resolved@std/time","tag":"Repeated","fields":[{"variant":{"family":"Instant@std/time","tag":"Instant","fields":[{"int":"1"}]}},{"variant":{"family":"Instant@std/time","tag":"Instant","fields":[{"int":"12"}]}}]}}]}
+< {"tuple":[{"string":"repeated"},{"string":"1970-01-01T00:00:00.000000001Z"},{"string":"1970-01-01T00:00:00.000000012Z"}]} (\"repeated\", \"1970-01-01T00:00:00.000000001Z\", \"1970-01-01T00:00:00.000000012Z\")
+> {"call":"test_add_days","args":[]}
+< {"ok":{"list":[{"string":"2026-03-01"},{"string":"2024-02-29"},{"string":"2025-12-31"},{"string":"1969-12-31"},{"string":"-000001-12-31"}]}} Ok([\"2026-03-01\", \"2024-02-29\", \"2025-12-31\", \"1969-12-31\", \"-000001-12-31\"])
+> {"call":"test_add_months","args":[]}
+< {"ok":{"list":[{"string":"2027-02-15"},{"string":"2025-12-15"},{"string":"2025-01-15"},{"string":"2026-03-31"}]}} Ok([\"2027-02-15\", \"2025-12-15\", \"2025-01-15\", \"2026-03-31\"])
+> {"call":"test_add_months_clamped","args":[]}
+< {"ok":{"list":[{"string":"2026-02-28"},{"string":"2024-02-29"},{"string":"2026-04-30"},{"string":"2025-02-28"}]}} Ok([\"2026-02-28\", \"2024-02-29\", \"2026-04-30\", \"2025-02-28\"])
+> {"call":"test_bad_rules","args":[]}
+< {"err":{"error":{"fields":[{"string":"Test/Unordered"}],"name":"BadZoneRules@std/time"}}} Err(BadZoneRules(\"Test/Unordered\"))
+> {"call":"test_between_close_changes","args":[]}
+< {"ok":{"tuple":[{"string":"unique"},{"string":"2026-06-10T11:00:00Z"},{"string":""}]}} Ok((\"unique\", \"2026-06-10T11:00:00Z\", \"\"))
+> {"call":"test_century_is_not_leap","args":[]}
+< {"err":{"error":{"fields":[{"int":"1900"},{"int":"2"},{"int":"29"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(1900, 2, 29))
+> {"call":"test_changes_within_the_hour","args":[]}
+< {"ok":{"list":[{"tuple":[{"string":"skipped"},{"string":"1970-01-02T01:15:00Z"},{"string":"1970-01-02T02:15:00Z"}]},{"tuple":[{"string":"unique"},{"string":"1970-01-02T02:45:00Z"},{"str... 614 characters 63a2e2581a50
+> {"call":"test_close_gap","args":[]}
+< {"ok":{"tuple":[{"string":"skipped"},{"string":"2026-06-10T01:30:00Z"},{"string":"2026-06-10T02:30:00Z"}]}} Ok((\"skipped\", \"2026-06-10T01:30:00Z\", \"2026-06-10T02:30:00Z\"))
+> {"call":"test_close_overlap","args":[]}
+< {"ok":{"tuple":[{"string":"repeated"},{"string":"2026-06-11T01:30:00Z"},{"string":"2026-06-11T02:30:00Z"}]}} Ok((\"repeated\", \"2026-06-11T01:30:00Z\", \"2026-06-11T02:30:00Z\"))
+> {"call":"test_date_order","args":[]}
+< {"ok":{"tuple":[{"bool":true},{"bool":false},{"bool":false}]}} Ok((true, false, false))
+> {"call":"test_day_0","args":[]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"4"},{"int":"0"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(2026, 4, 0))
+> {"call":"test_days_round_trip","args":[]}
+< {"ok":{"bool":true}} Ok(true)
+> {"call":"test_fourth_century_is_leap","args":[]}
+< {"ok":{"string":"2000-02-29"}} Ok(\"2000-02-29\")
+> {"call":"test_fraction_round_trip","args":[]}
+< {"ok":{"tuple":[{"tuple":[{"int":"23"},{"int":"59"},{"int":"59"},{"int":"999999999"}]},{"variant":{"family":"Instant@std/time","fields":[{"int":"-1"}],"tag":"Instant"}}]}} Ok(((23, 59, 59, 999999999), Instant(-1)))
+> {"call":"test_hour_24","args":[]}
+< {"err":{"error":{"fields":[{"int":"24"},{"int":"0"},{"int":"0"},{"int":"0"}],"name":"InvalidTime@std/time"}}} Err(InvalidTime(24, 0, 0, 0))
+> {"call":"test_in_zone","args":[]}
+< {"ok":{"list":[{"string":"2026-03-08T06:59:00Z"},{"string":"2026-03-08T07:00:00Z"},{"string":"2026-11-01T04:59:00Z"},{"string":"2026-11-01T07:00:00Z"}]}} Ok([\"2026-03-08T06:59:00Z\", \... 264 characters 052cb6442b23
+> {"call":"test_instant_counts","args":[]}
+< {"ok":{"tuple":[{"variant":{"family":"Instant@std/time","fields":[{"int":"0"}],"tag":"Instant"}},{"variant":{"family":"Instant@std/time","fields":[{"int":"-1"}],"tag":"Instant"}},{"vari... 342 characters 89182ea807dd
+> {"call":"test_instant_outside_rules","args":[]}
+< {"err":{"error":{"fields":[{"string":"America/New_York"}],"name":"OutsideRules@std/time"}}} Err(OutsideRules(\"America/New_York\"))
+> {"call":"test_instants","args":[]}
+< {"tuple":[{"variant":{"family":"Instant@std/time","fields":[{"int":"3661001000000"}],"tag":"Instant"}},{"variant":{"family":"Duration@std/time","fields":[{"int":"-1000000000"}],"tag":"D... 289 characters f9a30778f4d0
+> {"call":"test_january_31_plus_a_month","args":[]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"2"},{"int":"31"}],"name":"NoSuchDay@std/time"}}} Err(NoSuchDay(2026, 2, 31))
+> {"call":"test_leap_day","args":[]}
+< {"ok":{"string":"2024-02-29"}} Ok(\"2024-02-29\")
+> {"call":"test_month_13","args":[]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"13"},{"int":"1"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(2026, 13, 1))
+> {"call":"test_no_leap_day","args":[]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"2"},{"int":"29"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(2026, 2, 29))
+> {"call":"test_offset_of_a_day","args":[]}
+< {"err":{"error":{"fields":[{"string":"Test"}],"name":"BadZoneRules@std/time"}}} Err(BadZoneRules(\"Test\"))
+> {"call":"test_outside_rules","args":[]}
+< {"err":{"error":{"fields":[{"string":"America/New_York"}],"name":"OutsideRules@std/time"}}} Err(OutsideRules(\"America/New_York\"))
+> {"call":"test_parse_dates","args":[]}
+< {"ok":{"bool":true}} Ok(true)
+> {"call":"test_parse_february_30","args":[]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"2"},{"int":"30"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(2026, 2, 30))
+> {"call":"test_parse_instant_february_30","args":[]}
+< {"err":{"error":{"fields":[{"int":"2026"},{"int":"2"},{"int":"30"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(2026, 2, 30))
+> {"call":"test_parse_instant_hour_24","args":[]}
+< {"err":{"error":{"fields":[{"int":"24"},{"int":"0"},{"int":"0"},{"int":"0"}],"name":"InvalidTime@std/time"}}} Err(InvalidTime(24, 0, 0, 0))
+> {"call":"test_parse_instant_leap_second","args":[]}
+< {"err":{"error":{"fields":[{"int":"23"},{"int":"59"},{"int":"60"},{"int":"0"}],"name":"InvalidTime@std/time"}}} Err(InvalidTime(23, 59, 60, 0))
+> {"call":"test_parse_instants","args":[]}
+< {"ok":{"list":[{"string":"2026-03-08T14:00:00Z"},{"string":"2026-03-08T14:00:00Z"},{"string":"2026-03-08T14:00:00Z"},{"string":"2026-03-07T18:30:00Z"},{"string":"2026-01-01T04:59:59.5Z"... 546 characters f1bd8aed2513
+> {"call":"test_refused_date_texts","args":[]}
+< {"list":[]} []
+> {"call":"test_refused_instant_texts","args":[]}
+< {"list":[]} []
+> {"call":"test_repeated","args":[]}
+< {"err":{"error":{"fields":[{"string":"2026-11-01T01:30:00"},{"string":"America/New_York"}],"name":"RepeatedTime@std/time"}}} Err(RepeatedTime(\"2026-11-01T01:30:00\", \"America/New_York\"))
+> {"call":"test_skipped","args":[]}
+< {"err":{"error":{"fields":[{"string":"2026-03-08T02:30:00"},{"string":"America/New_York"}],"name":"SkippedTime@std/time"}}} Err(SkippedTime(\"2026-03-08T02:30:00\", \"America/New_York\"))
+> {"call":"test_skipped_day","args":[]}
+< {"ok":{"tuple":[{"string":"skipped"},{"string":"1970-01-01T22:00:00Z"},{"string":"1970-01-02T22:00:00Z"}]}} Ok((\"skipped\", \"1970-01-01T22:00:00Z\", \"1970-01-02T22:00:00Z\"))
+> {"call":"test_three_occurrences","args":[]}
+< {"ok":{"tuple":[{"string":"repeated"},{"string":"1970-01-02T01:30:00Z"},{"string":"1970-01-02T03:30:00Z"}]}} Ok((\"repeated\", \"1970-01-02T01:30:00Z\", \"1970-01-02T03:30:00Z\"))
+> {"call":"test_time_parts","args":[]}
+< {"ok":{"tuple":[{"int":"23"},{"int":"59"},{"int":"58"},{"int":"999999999"}]}} Ok((23, 59, 58, 999999999))
+> {"call":"test_today","args":[]}
+< {"ok":{"tuple":[{"string":"2026-03-07"},{"string":"2026-03-08"}]}} Ok((\"2026-03-07\", \"2026-03-08\"))
+> {"call":"test_transition_at_the_end","args":[]}
+< {"err":{"error":{"fields":[{"string":"Test"}],"name":"BadZoneRules@std/time"}}} Err(BadZoneRules(\"Test\"))
+> {"call":"test_unknown_zone","args":[]}
+< {"err":{"error":{"fields":[{"string":"Mars/Base"}],"name":"UnknownZone@std/time"}}} Err(UnknownZone(\"Mars/Base\"))
+> {"call":"test_year_forms","args":[]}
+< {"ok":{"list":[{"string":"0000-01-01"},{"string":"0987-06-05"},{"string":"+010000-01-01"},{"string":"-000001-12-31"},{"string":"+1234567-01-01"}]}} Ok([\"0000-01-01\", \"0987-06-05\", \"+010000-01-01\", \"-000001-12-31\", \"+1234567-01-01\"])
+> {"call":"text","args":[{"int":"3"},{"int":"0"},{"int":"1"}]}
+< {"err":{"error":{"fields":[{"int":"3"},{"int":"0"},{"int":"1"}],"name":"InvalidDate@std/time"}}} Err(InvalidDate(3, 0, 1))
+> {"call":"text","args":[{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"ok":{"string":"0000-01-12"}} Ok(\"0000-01-12\")
+> {"call":"text","args":[{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"ok":{"string":"0001-12-03"}} Ok(\"0001-12-03\")
+> {"call":"today","args":[],"grant":["Clock@std/time","Zones@std/time"]}
+< {"suspended":{"args":[],"effect":"Zones@std/time","op":"Local"}}
+> {"resume":{"string":""}}
+< {"suspended":{"args":[{"string":""}],"effect":"Zones@std/time","op":"Rules"}}
+> {"call":"today","args":[],"grant":["Clock@std/time","Zones@std/time"]}
+< {"suspended":{"args":[],"effect":"Zones@std/time","op":"Local"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"zone_of","args":[{"list":[{"tuple":[{"int":"3"},{"int":"0"}]},{"tuple":[{"int":"0"},{"int":"1"}]}]}]}
+< {"err":{"error":{"fields":[{"string":"Test"}],"name":"BadZoneRules@std/time"}}} Err(BadZoneRules(\"Test\"))
+> {"call":"zone_of","args":[{"list":[{"tuple":[{"int":"0"},{"int":"1"}]},{"tuple":[{"int":"1"},{"int":"12"}]}]}]}
+< {"ok":{"variant":{"family":"Zone@std/time","fields":[{"string":"Test"},{"opaque":"{ first: 0, transitions: [{ at: 0, offset: 1 }, { at: 1, offset: 12 }], until: 10000000, version: \"tes... 340 characters 31b3de3878c5
+> {"call":"zone_of","args":[{"list":[]}]}
+< {"ok":{"variant":{"family":"Zone@std/time","fields":[{"string":"Test"},{"opaque":"{ first: 0, transitions: [], until: 10000000, version: \"test\" }"}],"tag":"Zone"}}} Ok(Zone(\"Test\", ... 254 characters 7f79423a5d2b
 === test/std/workflow.telos
 parse dc2f1b1ecb44
 check: verified
@@ -4216,6 +4434,19 @@ check: rejected
   and 28 imported 8d6844f08085
 signatures ab84cc67f353
 format same
+=== test/std/reject/time-mixed-types.telos
+parse 8a800f0ff96b
+check: rejected
+:7:15: error[type-mismatch]: Argument 1 of time.plus: Date is not a case of time.Instant (expected time.Instant, found time.Date)
+  tomorrow: fn(time.Date) -> time.Instant
+  and 71 imported aaf91fbd40de
+signatures 9a11745f9d08
+format same
+=== test/std/reject/time-opaque-date.telos
+parse 9a719b8feeba
+check: rejected
+:7:5: error[opaque-type]: Date is opaque: only module std/time constructs or matches it
+format same
 === test/std/reject/unhandled-map.telos
 parse a3b831fd86d4
 check: rejected
@@ -4239,7 +4470,7 @@ format same
 === test/std/reject/unknown-module.telos
 parse c2576e796f88
 check: rejected
-:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 431 characters 3e03a69594a3
+:5:8: error[unresolved-module]: cannot resolve module std/strings: std/strings is not a standard module (std/ is reserved for the standard library 0.4.0: std/cache, std/cli, std/codec, st... 441 characters abaa6a0e6c30
 format same
 === test/std/reject/view-capture.telos
 parse 1e4b516ac992

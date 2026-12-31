@@ -78,6 +78,7 @@ WebAssembly SIMD, so a browser has to be Chrome 91, Firefox 89, Safari 16.4 or n
 | `telos-js/agent/conversation`         | What a Worker answers for a [conversation](../lib/agent/README.md#a-conversation-that-lasts): `conversationHost(generate)`, `CONVERSATION`           |
 | `telos-js/check`                      | Checker with the Effect API: `check`, `requireVerified`, `loadChecked`; also the `telos-check` bin                                                   |
 | `telos-js/remote`                     | Host of `std/remote`: `fetchWire(url)` for the caller, `wireHandler(serve)` for the server                                                           |
+| `telos-js/time`                       | Host answers for `std/time`: `timeHost`, `zoneRules` ([below](#dates-and-times))                                                                     |
 | `telos-js/compiled`                   | `compiled(module)`: what `telos compile --js` wrote, as the same `Program`                                                                           |
 | `telos-js/ui`, `telos-js/ui/build`    | Host of [`lib/ui`](../lib/ui/README.md) on a server: `pages(manifest)` draws a page as HTML, `buildIslands(folder, options)` compiles its islands    |
 | `telos-js/journal`                    | Durable runs: `durable(module)`, `DurableRun`, stores; `telos-js/journal/node` has `FolderStore`                                                     |
@@ -184,6 +185,49 @@ refresh the ignored local files.
 rejected, 2 incomplete, 64 usage). It finds the imports of a file as
 [`telos check` does](module-loading.md#the-cli-host). In this repository, run it as
 `mise run telos-check ...`.
+
+### Dates and times
+
+`timeHost()` from `telos-js/time` answers the two effects of
+[`std/time`](../lib/std/README.md#stdtime) for `Program.run`:
+
+```js
+import { formatValue, initTelos } from "telos-js";
+import { timeHost } from "telos-js/time";
+import { memoryModules } from "telos-js/wasm";
+
+const main = `
+import std/time
+import std/time {Clock, Zones}
+
+pub fn today() requires { Clock, Zones } {
+    let here = time.load_zone(Zones.Local)!
+    time.format_date(time.date_of(time.to_local(Clock.Now, here)!))
+}`;
+const telos = await initTelos();
+const program = telos.loadModulesSync("main", memoryModules({ main }));
+formatValue(await program.run("today", [], { ...timeHost() })); // Ok("2026-03-08")
+```
+
+The table's keys are the effects' linked names, `Clock@std/time` and `Zones@std/time`
+([module loading](module-loading.md#linking)); add your own effects beside them, or
+replace one to fix the time in a test. `run` refuses an effect the program does not have,
+so give `timeHost()` only to programs that import `std/time`.
+
+- `Clock.Now` is the machine's wall clock, to the millisecond. `Clock.Sleep` uses
+  `setTimeout`, rounded up to a millisecond, for any length.
+- `Zones.Rules` reads the zone from `Temporal`: every change up to 2100 (`until` sets
+  another end), after which a script gets `OutsideRules`. Node has `Temporal` from
+  version 26. On an older one, pass a polyfill, `timeHost({ temporal })`, or answer
+  `Zones@std/time` with `rulesValue(table)`; without either, `Rules` throws and the
+  other operations work.
+- Only names are zones: `-05:00` is `None`, since an offset does not say when clocks
+  change.
+- `instantValue(date)` makes an `Instant` argument from a JS `Date`. Pass a calendar day as
+  text (`"2026-03-08"`) for the script to `parse_date`, never as a `Date`.
+
+The Effect API (`telos-js/effect`) and generated bindings have their own handler forms;
+there, use `zoneRules(id)`, which returns the table as a plain object.
 
 ## Step budgets and frame limits
 

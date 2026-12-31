@@ -1,0 +1,590 @@
+// std/time: instants, calendar dates, wall-clock times and time zones.
+//
+// Each kind of time is its own type, so the checker refuses to mix them:
+//
+//   Instant        a point on the timeline, counted from 1970-01-01T00:00:00Z
+//   Duration       an exact length
+//   Date           a calendar day, in no zone
+//   LocalDateTime  a wall-clock reading, in no zone
+//   Zone           a named time zone and its rules
+//
+// The module is pure apart from two effects the host (or a handler) answers: `Clock`
+// for the current time and `Zones` for zone rules. Where a question has no single right
+// answer (a local time a clock change skipped or repeated, January 31 plus a month),
+// the plainly named function fails with a typed error and another function lets the
+// caller choose. Nothing guesses.
+//
+// The calendar is the Gregorian one for every year, before its adoption too, with a
+// year 0 before year 1 (ISO 8601). Leap seconds do not exist, as in Unix time.
+
+import std/int
+import std/list
+
+// --- types --------------------------------------------------------------------------
+
+// Nanoseconds since 1970-01-01T00:00:00Z; negative before it. Any `Int` is valid.
+pub type Instant = Instant(Int)
+
+// Nanoseconds; may be negative. Any `Int` is valid.
+pub type Duration = Duration(Int)
+
+// Year, month and day: always a day that exists.
+pub opaque type Date = Date(Int, Int, Int)
+
+// A day and the nanoseconds since its midnight on the wall clock.
+pub opaque type LocalDateTime = LocalDateTime(Date, Int)
+
+// From `at` (seconds since 1970 UTC) on, clocks are `offset` seconds ahead of UTC.
+pub type Transition = { at: Int, offset: Int }
+
+// A zone's rules as the host supplies them: `first` is the offset before the first
+// transition, `until` (seconds since 1970 UTC) is where the table stops being an
+// answer, and `version` names the zone data, e.g. "2026f".
+pub type ZoneRules = { version: String, first: Int, transitions: List<Transition>, until: Int }
+
+// A zone's name and its checked rules.
+pub opaque type Zone = Zone(String, ZoneRules)
+
+// What a wall-clock reading means in a zone: see `resolve`.
+pub type Resolved = Unique(Instant) | Skipped(Instant, Instant) | Repeated(Instant, Instant)
+
+// --- errors -------------------------------------------------------------------------
+
+// No such calendar day, e.g. February 30.
+pub error InvalidDate(year: Int, month: Int, day: Int)
+
+// No such time of day, e.g. 24:00 or 23:59:60.
+pub error InvalidTime(hour: Int, minute: Int, second: Int, nanosecond: Int)
+
+// Month arithmetic reached a month without that day.
+pub error NoSuchDay(year: Int, month: Int, day: Int)
+
+// Text that is not in the form `parse_date` reads.
+pub error InvalidDateText(text: String)
+
+// Text that is not in the form `parse_instant` reads.
+pub error InvalidInstantText(text: String)
+
+// The host has no rules for this zone name.
+pub error UnknownZone(id: String)
+
+// The host's rules make no sense: see `zone`.
+pub error BadZoneRules(id: String)
+
+// The question is about a time the zone's rules do not cover.
+pub error OutsideRules(zone: String)
+
+// The clocks in `zone` went forward past `local`: it never happened.
+pub error SkippedTime(local: String, zone: String)
+
+// The clocks in `zone` went back over `local`: it happened more than once.
+pub error RepeatedTime(local: String, zone: String)
+
+// --- effects ------------------------------------------------------------------------
+
+// The machine's clock.
+pub effect Clock =
+    // The current time.
+    | Now -> Instant
+    // Wait at least `length`; not at all when it is zero or negative.
+    | Sleep(length: Duration) -> ()
+
+// Where time zone rules come from.
+pub effect Zones =
+    // The rules of the zone named `id` (`America/New_York`), or `None` if there is none.
+    | Rules(id: String) -> ZoneRules?
+    // The name of the machine's own zone.
+    | Local -> String
+
+// --- instants and durations ---------------------------------------------------------
+
+// `n` thousandths of a second.
+pub fn milliseconds(n: Int) -> Duration {
+    Duration(n * 1000000)
+}
+
+// `n` seconds, as a `Duration`: the prelude's `seconds` is an `Int`.
+pub fn seconds(n: Int) -> Duration {
+    Duration(n * 1000000000)
+}
+
+// `n` times 60 seconds.
+pub fn minutes(n: Int) -> Duration {
+    seconds(n * 60)
+}
+
+// Exact hours. A calendar day is not always 24 of them: see `add_days`.
+pub fn hours(n: Int) -> Duration {
+    seconds(n * 3600)
+}
+
+// `i` moved by an exact length: back when it is negative.
+pub fn plus(i: Instant, length: Duration) -> Instant {
+    let Instant(a) = i
+    let Duration(b) = length
+    Instant(a + b)
+}
+
+// The exact length from `earlier` to `later`; negative if they are the other way round.
+pub fn since(later: Instant, earlier: Instant) -> Duration {
+    let Instant(a) = later
+    let Instant(b) = earlier
+    Duration(a - b)
+}
+
+// Whether `a` comes strictly before `b`.
+pub fn is_before(a: Instant, b: Instant) -> Bool {
+    let Instant(x) = a
+    let Instant(y) = b
+    x < y
+}
+
+// --- dates --------------------------------------------------------------------------
+
+fn is_leap(year: Int) -> Bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn month_length(year: Int, month: Int) -> Int {
+    match month {
+        2 => is_leap(year) ? 29 ?? 28
+        4 | 6 | 9 | 11 => 30
+        _ => 31
+    }
+}
+
+// The calendar day, if it exists: `date(2026, 2, 30)` is `InvalidDate`.
+pub fn date(year: Int, month: Int, day: Int) -> Result<Date, InvalidDate> {
+    match {
+        month < 1 || month > 12 || day < 1 || day > month_length(year, month) => InvalidDate(year, month, day)
+        _ => Date(year, month, day)
+    }
+}
+
+// `(year, month, day)`.
+pub fn date_parts(d: Date) -> (Int, Int, Int) {
+    let Date(year, month, day) = d
+    (year, month, day)
+}
+
+// Days from 1970-01-01 to `d`. Years are counted from March, so a leap day is the last
+// day of its year, in 400-year eras of 146097 days (Hinnant's days_from_civil).
+fn to_days(d: Date) -> Int {
+    let Date(year, month, day) = d
+    let y = month <= 2 ? year - 1 ?? year
+    let era = int.div_floor(y, 400)
+    let year_of_era = y - era * 400
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year
+    era * 146097 + day_of_era - 719468
+}
+
+// The inverse of `to_days` (civil_from_days).
+fn from_days(days: Int) -> Date {
+    let shifted = days + 719468
+    let era = int.div_floor(shifted, 146097)
+    let day_of_era = shifted - era * 146097
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let from_march = (5 * day_of_year + 2) / 153
+    let month = from_march < 10 ? from_march + 3 ?? from_march - 9
+    let year = year_of_era + era * 400
+    let day = day_of_year - (153 * from_march + 2) / 5 + 1
+    Date(month <= 2 ? year + 1 ?? year, month, day)
+}
+
+// `d` moved by `days` calendar days: back when negative.
+pub fn add_days(d: Date, days: Int) -> Date {
+    from_days(to_days(d) + days)
+}
+
+// The calendar days from `earlier` to `later`; negative if they are the other way round.
+pub fn days_since(later: Date, earlier: Date) -> Int {
+    to_days(later) - to_days(earlier)
+}
+
+// Whether `a` is a strictly earlier day than `b`.
+pub fn is_date_before(a: Date, b: Date) -> Bool {
+    to_days(a) < to_days(b)
+}
+
+// The year and month `months` after the given ones.
+fn shift_month(year: Int, month: Int, months: Int) -> (Int, Int) {
+    let total = year * 12 + month - 1 + months
+    (int.div_floor(total, 12), int.mod_floor(total, 12) + 1)
+}
+
+// The same day of the month `months` later (earlier when negative). `NoSuchDay` names
+// the day that does not exist: January 31 plus 1 month fails with February 31.
+pub fn add_months(d: Date, months: Int) -> Result<Date, NoSuchDay> {
+    let Date(year, month, day) = d
+    let (y, m) = shift_month(year, month, months)
+    match {
+        day > month_length(y, m) => NoSuchDay(y, m, day)
+        _ => Date(y, m, day)
+    }
+}
+
+// As `add_months`, taking the month's last day when the day does not exist: January 31
+// plus 1 month is February 28 or 29.
+pub fn add_months_clamped(d: Date, months: Int) -> Date {
+    let Date(year, month, day) = d
+    let (y, m) = shift_month(year, month, months)
+    Date(y, m, int.min(day, month_length(y, m)))
+}
+
+// --- wall-clock times ---------------------------------------------------------------
+
+// Nanoseconds since midnight.
+fn time_of_day(hour: Int, minute: Int, second: Int, nanosecond: Int) -> Result<Int, InvalidTime> {
+    let fits = hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
+    let exact = second >= 0 && second <= 59 && nanosecond >= 0 && nanosecond <= 999999999
+    match {
+        fits && exact => (hour * 3600 + minute * 60 + second) * 1000000000 + nanosecond
+        _ => InvalidTime(hour, minute, second, nanosecond)
+    }
+}
+
+// `d` at `hour`:`minute` on the wall clock (24 hours, 00:00 to 23:59).
+pub fn at(d: Date, hour: Int, minute: Int) -> Result<LocalDateTime, InvalidTime> {
+    at_exactly(d, hour, minute, 0, 0)
+}
+
+// As `at`, down to the nanosecond.
+pub fn at_exactly(d: Date, hour: Int, minute: Int, second: Int, nanosecond: Int) -> Result<LocalDateTime, InvalidTime> {
+    LocalDateTime(d, time_of_day(hour, minute, second, nanosecond)!)
+}
+
+// The day of a wall-clock reading.
+pub fn date_of(local: LocalDateTime) -> Date {
+    let LocalDateTime(d, _) = local
+    d
+}
+
+// `(hour, minute, second, nanosecond)`.
+pub fn time_parts(local: LocalDateTime) -> (Int, Int, Int, Int) {
+    let LocalDateTime(_, n) = local
+    let s = n / 1000000000
+    (s / 3600, s / 60 % 60, s % 60, n % 1000000000)
+}
+
+// The reading `n` nanoseconds after 1970-01-01T00:00 on a clock that never changes.
+fn local_from(n: Int) -> LocalDateTime {
+    LocalDateTime(from_days(int.div_floor(n, 86400000000000)), int.mod_floor(n, 86400000000000))
+}
+
+// --- zones --------------------------------------------------------------------------
+
+// A zone with these rules. `BadZoneRules` if the transitions are not in strictly
+// ascending order before `until`, or an offset is a day or more.
+pub fn zone(id: String, rules: ZoneRules) -> Result<Zone, BadZoneRules> {
+    int.abs(rules.first) >= 86400 ? return BadZoneRules(id)
+    mut previous: Int? = None
+    for t in rules.transitions {
+        let ordered = match previous {
+            Some(p) => p < t.at
+            None => true
+        }
+        ordered == false || t.at >= rules.until || int.abs(t.offset) >= 86400 ? return BadZoneRules(id)
+        previous = Some(t.at)
+    }
+    Zone(id, rules)
+}
+
+// Ask the host for the zone named `id`. The zone keeps the rules it was loaded with.
+pub fn load_zone(id: String) -> Result<Zone, UnknownZone | BadZoneRules> requires Zones {
+    match Zones.Rules(id) {
+        Some(rules) => zone(id, rules)!
+        None => UnknownZone(id)
+    }
+}
+
+// The name the zone was loaded by.
+pub fn zone_id(z: Zone) -> String {
+    let Zone(id, _) = z
+    id
+}
+
+// How many of `transitions` have happened by second `t`, by binary search.
+fn transitions_by(transitions: List<Transition>, t: Int) -> Int {
+    mut low = 0
+    mut high = List.length(transitions)
+    while low < high {
+        let middle = (low + high) / 2
+        match {
+            transitions[middle].at <= t => {
+                low = middle + 1
+            }
+            _ => {
+                high = middle
+            }
+        }
+    }
+    low
+}
+
+// The offset once `count` transitions have happened.
+fn offset_after(rules: ZoneRules, count: Int) -> Int {
+    count == 0 ? rules.first ?? rules.transitions[count - 1].offset
+}
+
+// What a clock in `z` shows at `i`.
+pub fn to_local(i: Instant, z: Zone) -> Result<LocalDateTime, OutsideRules> {
+    let Instant(n) = i
+    let Zone(id, rules) = z
+    let second = int.div_floor(n, 1000000000)
+    second >= rules.until ? return OutsideRules(id)
+    let offset = offset_after(rules, transitions_by(rules.transitions, second))
+    local_from(n + offset * 1000000000)
+}
+
+// Every meaning `local` can have in `z`:
+//
+//   Unique(i)            the usual case
+//   Skipped(back, on)    a clock change jumped over it: the reading taken with the
+//                        offset after the change, then with the offset before it. For
+//                        2:30 in a gap from 2:00 to 3:00 these are 1:30 and 3:30.
+//   Repeated(one, two)   it happened twice: the first and the second occurrence (the
+//                        last, should changes in quick succession repeat it again)
+//
+// `OutsideRules` if it may lie past the end of the zone's rules, which is already so
+// during the last day before `until`.
+pub fn resolve(local: LocalDateTime, z: Zone) -> Result<Resolved, OutsideRules> {
+    let LocalDateTime(d, time) = local
+    let Zone(id, rules) = z
+    // The reading in seconds, as if at UTC. Offsets are under a day, so its instants and
+    // any gap over it are less than a day from `reading`.
+    let reading = to_days(d) * 86400 + time / 1000000000
+    let rest = time % 1000000000
+    reading + 86400 > rules.until ? return OutsideRules(id)
+    let total = List.length(rules.transitions)
+    mut found: (Int, Int)? = None
+    mut gap: (Int, Int)? = None
+    // Try each period of one offset in that window, however many there are.
+    mut index = transitions_by(rules.transitions, reading - 86400)
+    loop {
+        let second = reading - offset_after(rules, index)
+        let started = index == 0 || rules.transitions[index - 1].at <= second
+        let ended = index < total && rules.transitions[index].at <= second
+        started && ended == false ? {
+            found = match found {
+                Some((one, _)) => Some((one, second))
+                None => Some((second, second))
+            }
+        }
+        index == total || rules.transitions[index].at > reading + 86400 ? break
+        // `ended`: the clock never got to `reading` in this period. It was jumped over if
+        // the next period starts past it.
+        let next = reading - rules.transitions[index].offset
+        ended && next < rules.transitions[index].at && gap == None ? {
+            gap = Some((next, second))
+        }
+        index += 1
+    }
+    let instant = fn(second: Int) {
+        Instant(second * 1000000000 + rest)
+    }
+    match (found, gap) {
+        (Some((one, two)), _) ?> one == two => Unique(instant(one))
+        (Some((one, two)), _) => Repeated(instant(one), instant(two))
+        (None, Some((back, on))) => Skipped(instant(back), instant(on))
+        // Unreachable: a clock that passes a reading shows it or jumps it.
+        (None, None) => OutsideRules(id)
+    }
+}
+
+// The instant a clock in `z` shows `local`, when there is exactly one. Use `resolve` to
+// choose for a skipped or repeated time.
+pub fn in_zone(local: LocalDateTime, z: Zone) -> Result<Instant, SkippedTime | RepeatedTime | OutsideRules> {
+    match resolve(local, z)! {
+        Unique(i) => i
+        Skipped(_, _) => SkippedTime(format_local(local), zone_id(z))
+        Repeated(_, _) => RepeatedTime(format_local(local), zone_id(z))
+    }
+}
+
+// --- ISO 8601 text ------------------------------------------------------------------
+
+// `n` (not negative) with zeros in front, to at least `width` digits.
+fn padded(n: Int, width: Int) -> String {
+    mut text = "{n}"
+    mut limit = 10
+    for _ in 2..width {
+        n < limit ? {
+            text = "0{text}"
+        }
+        limit *= 10
+    }
+    text
+}
+
+// `2026-03-08`. A year outside 0000 to 9999 has a sign and at least six digits:
+// `+012026-03-08`, `-000043-03-15`.
+pub fn format_date(d: Date) -> String {
+    let Date(year, month, day) = d
+    let y = match {
+        year < 0 => {
+            let digits = padded(0 - year, 6)
+            "-{digits}"
+        }
+        year > 9999 => {
+            let digits = padded(year, 6)
+            "+{digits}"
+        }
+        _ => padded(year, 4)
+    }
+    let m = padded(month, 2)
+    let dd = padded(day, 2)
+    "{y}-{m}-{dd}"
+}
+
+fn format_local(local: LocalDateTime) -> String {
+    let (hour, minute, second, nanosecond) = time_parts(local)
+    let d = format_date(date_of(local))
+    let h = padded(hour, 2)
+    let m = padded(minute, 2)
+    let s = padded(second, 2)
+    let f = format_fraction(nanosecond)
+    "{d}T{h}:{m}:{s}{f}"
+}
+
+// `.5` for 500000000 nanoseconds, and nothing for 0.
+fn format_fraction(nanosecond: Int) -> String {
+    nanosecond == 0 ? return ""
+    mut n = nanosecond
+    mut width = 9
+    while n % 10 == 0 {
+        n = n / 10
+        width -= 1
+    }
+    let digits = padded(n, width)
+    ".{digits}"
+}
+
+// `2026-03-08T14:00:00Z`: always in UTC, with as much of a fraction as it needs.
+pub fn format_instant(i: Instant) -> String {
+    let Instant(n) = i
+    let text = format_local(local_from(n))
+    "{text}Z"
+}
+
+fn digit(scalar: String) -> Int? {
+    match scalar {
+        "0" => 0
+        "1" => 1
+        "2" => 2
+        "3" => 3
+        "4" => 4
+        "5" => 5
+        "6" => 6
+        "7" => 7
+        "8" => 8
+        "9" => 9
+        _ => None
+    }
+}
+
+// The scalar at `at`, or "" past the end.
+fn scalar_at(scalars: List<String>, at: Int) -> String {
+    List.get(scalars, at) ?? ""
+}
+
+// The number the digits from `from` on write, and where they end.
+fn read_digits(scalars: List<String>, from: Int) -> (Int, Int) {
+    mut n = 0
+    mut at = from
+    loop {
+        match digit(scalar_at(scalars, at)) {
+            Some(value) => {
+                n = n * 10 + value
+                at += 1
+            }
+            None => break
+        }
+    }
+    (n, at)
+}
+
+// The two digits at `at`, after the scalar `before`.
+fn read_pair(scalars: List<String>, at: Int, before: String) -> Int? {
+    scalar_at(scalars, at - 1) != before ? return None
+    let (n, end) = read_digits(scalars, at)
+    end == at + 2 ? Some(n) ?? None
+}
+
+// The year, month and day at the start, and where they end.
+fn read_date(scalars: List<String>) -> (Int, Int, Int, Int)? {
+    let sign = scalar_at(scalars, 0)
+    let signed = sign == "+" || sign == "-"
+    let from = signed ? 1 ?? 0
+    let (n, end) = read_digits(scalars, from)
+    let width = end - from
+    // One spelling per year, the one `format_date` writes.
+    let canonical = match {
+        signed => width == 6 || (width > 6 && scalar_at(scalars, from) != "0")
+        _ => width == 4
+    }
+    let needs_sign = sign == "-" || n > 9999
+    canonical == false || signed != needs_sign || (sign == "-" && n == 0) ? return None
+    let month = read_pair(scalars, end + 1, "-")?
+    let day = read_pair(scalars, end + 4, "-")?
+    Some((sign == "-" ? 0 - n ?? n, month, day, end + 6))
+}
+
+// Read `2026-03-08`, exactly as `format_date` writes it. Text of another form, with a
+// time for instance, is `InvalidDateText`; a day that does not exist is `InvalidDate`.
+pub fn parse_date(text: String) -> Result<Date, InvalidDateText | InvalidDate> {
+    let scalars = list.collect(String.scalars(text))
+    match read_date(scalars) {
+        Some((year, month, day, end)) ?> end == List.length(scalars) => date(year, month, day)!
+        _ => InvalidDateText(text)
+    }
+}
+
+// The time after the date: hour, minute, second, nanosecond, then the offset from UTC
+// in seconds. `None` unless the text ends there.
+fn read_time(scalars: List<String>, from: Int) -> (Int, Int, Int, Int, Int)? {
+    let hour = read_pair(scalars, from + 1, "T")?
+    let minute = read_pair(scalars, from + 4, ":")?
+    mut at = from + 6
+    mut second = 0
+    mut nanosecond = 0
+    scalar_at(scalars, at) == ":" ? {
+        second = read_pair(scalars, at + 1, ":")?
+        at += 3
+        scalar_at(scalars, at) == "." ? {
+            let (n, end) = read_digits(scalars, at + 1)
+            let width = end - at - 1
+            // Finer than a nanosecond would lose digits.
+            width < 1 || width > 9 ? return None
+            nanosecond = n
+            for _ in 1..(9 - width) {
+                nanosecond *= 10
+            }
+            at = end
+        }
+    }
+    let sign = scalar_at(scalars, at)
+    sign == "Z" ? {
+        return at + 1 == List.length(scalars) ? Some((hour, minute, second, nanosecond, 0)) ?? None
+    }
+    (sign != "+" && sign != "-") || at + 6 != List.length(scalars) ? return None
+    let hours_ahead = read_pair(scalars, at + 1, sign)?
+    let minutes_ahead = read_pair(scalars, at + 4, ":")?
+    hours_ahead > 23 || minutes_ahead > 59 ? return None
+    let ahead = hours_ahead * 3600 + minutes_ahead * 60
+    Some((hour, minute, second, nanosecond, sign == "-" ? 0 - ahead ?? ahead))
+}
+
+// Read `2026-03-08T14:00:00Z` or `2026-03-08T09:00-05:00`: a date, `T`, a time, and `Z`
+// or an offset, which is required. Seconds and up to nine fraction digits are optional.
+// Text of another form is `InvalidInstantText`; a day or time that does not exist
+// (`24:00`, a leap second) is `InvalidDate` or `InvalidTime`.
+pub fn parse_instant(text: String) -> Result<Instant, InvalidInstantText | InvalidDate | InvalidTime> {
+    let scalars = list.collect(String.scalars(text))
+    let (year, month, day, end) = read_date(scalars) ?? return InvalidInstantText(text)
+    let (hour, minute, second, nanosecond, offset) = read_time(scalars, end) ?? return InvalidInstantText(text)
+    let days = to_days(date(year, month, day)!)
+    let time = time_of_day(hour, minute, second, nanosecond)!
+    Instant((days * 86400 - offset) * 1000000000 + time)
+}

@@ -1,0 +1,40 @@
+// A weekly meeting at 9:00 in New York, listed as exact times across a clock change.
+// The meeting is stored as a date, a wall-clock time and a zone name; the instants
+// follow from the zone's rules, here a small table in place of the host's.
+//
+// Run it with `telos run examples/std/meeting.telos`.
+
+import std/string
+import std/time
+import std/time {Zones, InvalidDate, InvalidTime, OutsideRules, UnknownZone, BadZoneRules, SkippedTime, RepeatedTime}
+
+impl NewYork2026 for Zones {
+    Rules(id) => match id {
+        "America/New_York" => {
+            version: "2026e",
+            first: -18000,
+            transitions: [{ at: 1772953200, offset: -14400 }, { at: 1793512800, offset: -18000 }],
+            until: 1798761600,
+        }
+        _ => None
+    }
+    Local => "America/New_York"
+}
+
+fn meetings(count: Int) -> Result<List<String>, InvalidDate | InvalidTime | UnknownZone | BadZoneRules | OutsideRules | SkippedTime | RepeatedTime> requires Zones {
+    let zone = time.load_zone("America/New_York")!
+    mut day = time.date(2026, 3, 2)!
+    mut lines = List.filled(count, "")
+    for i in 0..count - 1 {
+        let start = time.in_zone(time.at(day, 9, 0)!, zone)!
+        lines[i] = time.format_instant(start)
+        // A calendar week, not 168 hours: the meeting stays at 9:00.
+        day = time.add_days(day, 7)
+    }
+    Ok(lines)
+}
+
+// expect: Ok("2026-03-02T14:00:00Z, 2026-03-09T13:00:00Z, 2026-03-16T13:00:00Z")
+fn main() -> Result<String, InvalidDate | InvalidTime | UnknownZone | BadZoneRules | OutsideRules | SkippedTime | RepeatedTime> {
+    Ok(string.join((meetings(3) given NewYork2026)!, ", "))
+}

@@ -62,7 +62,7 @@ The core adds what the host cannot be trusted to do alone:
 - **Built-in modules**: `std` and `std/` belong to the language, not the host. The core answers
   every such import itself, before the host's `Resolve` is asked: `std/module`
   (it declares `Module<T>` and `LoadError`) and the standard library in `lib/std/`
-  (`std/option`, `std/list`, ...), whose sources are compiled into the implementation.
+  (`std/option`, `std/list`, `std/time`, ...), whose sources are compiled into the implementation.
   Their ids are reserved whoever resolves to them, a host's module cannot shadow
   one, and a `std/` path the library lacks is `unresolved-module` without asking
   the host. The CLI and the Wasm module therefore load the same library.
