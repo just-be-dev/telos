@@ -892,10 +892,11 @@ impl Codec for ast.ExprKind {
                 put_uint(mut out, 24)
                 Codec.put(entries, mut out)
             }
-            .Absent { operand, question } => {
+            .Absent { operand, question, ok } => {
                 put_uint(mut out, 25)
                 Codec.put(operand, mut out)
                 Codec.put(question, mut out)
+                Codec.put(ok, mut out)
             }
             .OptionalMember { object, name, question } => {
                 put_uint(mut out, 26)
@@ -945,10 +946,24 @@ impl Codec for ast.ExprKind {
                 put_uint(mut out, 36)
                 Codec.put(e, mut out)
             }
+            .Complete(e, how) => {
+                put_uint(mut out, 37)
+                Codec.put(e, mut out)
+                Codec.put(how, mut out)
+            }
+            .Fit(e, ty) => {
+                put_uint(mut out, 38)
+                Codec.put(e, mut out)
+                Codec.put(ty, mut out)
+            }
+            .Row(row) => {
+                put_uint(mut out, 39)
+                Codec.put(row, mut out)
+            }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.ExprKind fails { ArtifactError } {
-        match r.tag(src, 37)? {
+        match r.tag(src, 40)? {
             0 => .Int(Codec.get(src, mut r)?)
             1 => .Float(Codec.get(src, mut r)?)
             2 => .Str(Codec.get(src, mut r)?)
@@ -974,7 +989,7 @@ impl Codec for ast.ExprKind {
             22 => .Impl(Codec.get(src, mut r)?)
             23 => .Match(Codec.get(src, mut r)?)
             24 => .Record(Codec.get(src, mut r)?)
-            25 => .Absent { operand: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
+            25 => .Absent { operand: Codec.get(src, mut r)?, question: Codec.get(src, mut r)?, ok: Codec.get(src, mut r)? }
             26 => .OptionalMember { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
             27 => .Coalesce { value: Codec.get(src, mut r)?, fallback: Codec.get(src, mut r)?, op_span: Codec.get(src, mut r)? }
             28 => .Loop(Codec.get(src, mut r)?)
@@ -985,7 +1000,10 @@ impl Codec for ast.ExprKind {
             33 => .Request(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
             34 => .Evidence(Codec.get(src, mut r)?)
             35 => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
-            _ => .Spread(Codec.get(src, mut r)?)
+            36 => .Spread(Codec.get(src, mut r)?)
+            37 => .Complete(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            38 => .Fit(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            _ => .Row(Codec.get(src, mut r)?)
         }
     }
 }
@@ -1269,21 +1287,6 @@ impl Codec for Wrap {
     }
 }
 
-impl Codec for Target {
-    fn put(x: Target, mut out: std.bytes.Bytes) {
-        match x {
-            .Value => put_uint(mut out, 0)
-            .Absence => put_uint(mut out, 1)
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> Target fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Value
-            _ => .Absence
-        }
-    }
-}
-
 impl Codec for RowArg {
     fn put(x: RowArg, mut out: std.bytes.Bytes) {
         match x {
@@ -1298,21 +1301,6 @@ impl Codec for RowArg {
         match r.tag(src, 2)? {
             0 => .Known(Codec.get(src, mut r)?)
             _ => .Inherited
-        }
-    }
-}
-
-impl Codec for Insertion {
-    fn put(x: Insertion, mut out: std.bytes.Bytes) {
-        Codec.put(x.span, mut out)
-        Codec.put(x.wrap, mut out)
-        Codec.put(x.target, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> Insertion fails { ArtifactError } {
-        Insertion {
-            span: Codec.get(src, mut r)?
-            wrap: Codec.get(src, mut r)?
-            target: Codec.get(src, mut r)?
         }
     }
 }

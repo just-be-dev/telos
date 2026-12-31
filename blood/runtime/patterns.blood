@@ -127,7 +127,7 @@ pub fn binds_names(p: ast.Pattern) -> bool {
 fn any_binds(ps: Vec<ast.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
 
 /// Lower `match scrutinee { arms }`, the expression at `span`.
-pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span, tail: u64) -> u64 {
+pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) -> u64 {
     let pats: Vec<u64> = []
     for a in x.arms {
         try { pats.push(lower_pattern(mut m, lw, a.pattern)?) } catch { d => {
@@ -141,7 +141,7 @@ pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Spa
     for i in 0..x.arms.len() {
         ids.push(pats[i])
         ids.push(if x.arms[i].guard is .Some(g) { lower_expr(mut m, mut lw, g) } else { 0 })
-        ids.push(if tail == T_NONE { lower_expr(mut m, mut lw, x.arms[i].body) } else { tail_expr(mut m, mut lw, x.arms[i].body, tail) })
+        ids.push(lower_expr(mut m, mut lw, x.arms[i].body))
     }
     let id = emit2(mut m, N_MATCH, span, scrutinee, x.arms.len())
     operands(mut m, ids)

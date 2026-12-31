@@ -559,6 +559,9 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.expr(x.view())
             d.w(")")
         }
+        .Complete(x, _) => d.one("(complete", at, x.view())
+        .Fit(x, _) => d.one("(fit", at, x.view())
+        .Row(_) => d.leaf("(row", at)
         .Loop(l) => d.loop_expr(l.view(), at)
         .Break(value) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)

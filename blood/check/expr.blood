@@ -393,7 +393,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Request(operand, path) => c.request_expr(operand.view(), path, e.anchor())
         // Added by the elaboration after checking.
-        .Evidence(_) => .Unknown
+        .Evidence(_) | .Complete(_, _) | .Fit(_, _) | .Row(_) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
     }
 }

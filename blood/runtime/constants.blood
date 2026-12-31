@@ -38,8 +38,8 @@ fn all_built(es: Vec<ast.Expr>, constants: Map<str, ast.Expr>) -> bool { es.all(
 /// Whether `build` can make the value of `e`.
 fn is_built(e: ast.Expr, constants: Map<str, ast.Expr>) -> bool {
     match e.kind {
-        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Var(_) => true
-        .Negate(x) => is_built(x.view(), constants)
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Var(_) | .Row(_) => true
+        .Negate(x) | .Fit(x, _) | .Complete(x, _) => is_built(x.view(), constants)
         .Tuple(items) | .List(items) => all_built(items, constants)
         .Record(entries) => {
             for x in entries { match x { .Field { value, .. } | .Spread(value) => if !is_built(value, constants) { return false } } }

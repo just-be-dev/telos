@@ -70,7 +70,6 @@ struct Maker {
     env: Vec<(str, Val)>
     depth: u64 = 0
     /// Where the checker completes a tail with `Some` or `Ok`.
-    completed: Set<core.Span>
     operations: Vec<Operation>
     asks: Vec<Ask> = []
     /// What is so where the maker is now: each of these is true, or false.
@@ -216,7 +215,6 @@ fn with_field(at: Val, path: [ast.Selector], v: Val) -> Val fails { No } {
 
 /// What a value has to be for `q` to match, `.None` if it always does. Binds the names in it.
 fn matched(p: ir.CheckedProgram, mut k: Maker, q: ast.Pattern, v: Val) -> Option<u32> fails { No } {
-    if p.widths.contains(q.span) { fail no("it uses integers of a fixed width") }
     match q.kind {
         .Wild => .None
         .Bind(name) => {
@@ -371,7 +369,6 @@ fn built_in(p: ir.CheckedProgram, callee: ast.Expr) -> Option<u8> {
 }
 
 fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
-    if k.completed.contains(e.span) { fail no("it gives a value that may be absent or an error") }
     match e.kind {
         .Int(n) => .Number(whole(mut k, n)?)
         .Float(t) => .Number(k.constant(.Float(std.num.parse_f64(t.replace("_", "")) catch { _ => fail no("it has a number that can't be read") }))?)
@@ -392,7 +389,6 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             .Number(k.emit(NEG, k.kinds[a.to_u64()], a, 0, 0)?)
         }
         .Binary { op, left, right, .. } => {
-            if p.widths.contains(e.anchor()) { fail no("it uses integers of a fixed width") }
             .Number(binary(p, mut k, op, left.view(), right.view())?)
         }
         .Member { object, name } => {
@@ -454,6 +450,8 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             k.env = move outer
             v
         }
+        .Complete(_, _) => fail no("it gives a value that may be absent or an error")
+        .Fit(_, _) => fail no("it uses integers of a fixed width")
         .Loop(_) => fail no("it has a loop")
         .List(_) | .Index { .. } | .Spread(_) => fail no("it uses a list")
         .Str(_) | .Interp(_) => fail no("it uses text")
@@ -511,9 +509,7 @@ fn part(v: Val, name: str) -> u32 fails { No } {
 fn kernel(p: ir.CheckedProgram, shapes: Vec<Shape>, operations: Vec<Operation>, name: str, params: Vec<Param>, gives: Vec<str>) -> Kernel fails { No } {
     let .Some(i) = function_at(p.program, name) else { fail no("the checker made something else of it") }
     let .Fn(f) = p.program.decls[i] else { fail no("the checker made something else of it") }
-    let completed: Set<core.Span> = Set.new()
-    for c in p.completion { let _ = completed.insert(c.span) }
-    let k = Maker { code: [], kinds: [], consts: [], given: [], reads: [], env: [], completed: move completed, operations: operations.clone() }
+    let k = Maker { code: [], kinds: [], consts: [], given: [], reads: [], env: [], operations: operations.clone() }
     let arguments: u64 = 0
     for j in 0..params.len() {
         let v: Val = match params[j].takes {

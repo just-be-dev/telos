@@ -1,0 +1,155 @@
+/// The checker's decisions, written into the tree: what completes a tail (spec §8.3.2), what a call of a full-row function
+/// passes for the row (§5.8.1) and which operators have to fit a fixed-width type (§2.3.9). Whoever reads a checked program
+/// finds each at the expression that it is about.
+///
+/// While it checks, the checker keeps them by the position of that expression.
+namespace check
+
+struct Decisions {
+    wraps: Map<core.Span, ir.Wrap>
+    /// The `?` whose `None` leaves as `Ok(None)`.
+    ok_absent: Set<core.Span>
+    /// The tails that get the layers of the function's own row.
+    row_tails: Set<core.Span>
+    evidence: Map<core.Span, ir.RowArg>
+    widths: Map<core.Span, ir.FixedInt>
+}
+
+fn Decisions.new(e: Elaboration) -> Decisions {
+    let d = Decisions { wraps: Map.new(), ok_absent: Set.new(), row_tails: Set.new(), evidence: Map.new(), widths: e.widths.clone() }
+    for i in e.insertions { if i.target is .Value { d.wraps.insert(i.span, i.wrap) } else { let _ = d.ok_absent.insert(i.span) } }
+    for t in e.row_tails { let _ = d.row_tails.insert(t) }
+    for ev in e.evidence { d.evidence.insert(ev.span, ev.shape) }
+    d
+}
+
+/// Write the decisions `e` into `program`, which is the one that they were made about.
+fn decide(mut program: ast.Program, e: Elaboration) {
+    let d = Decisions.new(e)
+    syntax.visit_expressions(mut program) { x => d.expression(mut x) }
+    for i in 0..program.decls.len() {
+        program.decls[i] = match move std.mem.replace(mut program.decls[i], syntax.nothing()) {
+            .Fn(moved) => {
+                let f = move moved
+                d.block(mut f.body)
+                .Fn(move f)
+            }
+            .Impl(moved) => {
+                let x = move moved
+                for c in mut x.clauses { d.tail(mut c.body) }
+                .Impl(move x)
+            }
+            other => move other
+        }
+    }
+}
+
+/// What was decided about `x` wherever it stands, and about the tails of a function that it makes.
+fn Decisions.expression(d: Decisions, mut x: ast.Expr) {
+    let span = x.span
+    let at = x.anchor()
+    if x.kind is .Binary { .. } | .Negate(_) {
+        if d.widths.lookup(at) is .Some(t) { x = syntax.node(.Fit(Box.new(std.mem.replace(mut x, syntax.node(.Unit, span))), t), span) }
+        return
+    }
+    if !(x.kind is .Call { .. } | .Absent { .. } | .Return(_) | .Lambda(_)) { return }
+    x.kind = match move std.mem.replace(mut x.kind, .Unit) {
+        .Call { callee, args, open } => {
+            let given = move args
+            if d.evidence.lookup(open) is .Some(row) { given.push(.Expr(syntax.node(.Row(row), open))) }
+            .Call { callee: move callee, args: move given, open }
+        }
+        .Absent { operand, question, .. } => .Absent { operand: move operand, question, ok: d.ok_absent.contains(span) }
+        // The returned value is a tail of the function.
+        .Return(value) => .Return(match move value {
+            .Some(v) => .Some(syntax.edited(move v) { y => d.complete(mut y) })
+            .None => if d.completes(span) { .Some(Box.new(d.unit(span))) } else { .None }
+        })
+        .Lambda(l) => .Lambda(syntax.edited(move l) { f => d.block(mut f.body) })
+        other => move other
+    }
+}
+
+// --- tails -----------------------------------------------------------------------------------------
+
+fn Decisions.completes(d: Decisions, at: core.Span) -> bool { d.row_tails.contains(at) || d.wraps.contains(at) }
+
+/// `x` with what completes its value, if anything does.
+fn Decisions.complete(d: Decisions, mut x: ast.Expr) {
+    let span = x.span
+    let how: ir.RowArg = if d.row_tails.contains(span) { .Inherited } else if d.wraps.lookup(span) is .Some(w) { .Known(.Some(w)) } else { return }
+    x = syntax.node(.Complete(Box.new(std.mem.replace(mut x, syntax.node(.Unit, span))), how), span)
+}
+
+/// The `()` that a tail without a value has, completed.
+fn Decisions.unit(d: Decisions, at: core.Span) -> ast.Expr {
+    let x = syntax.node(.Unit, at)
+    d.complete(mut x)
+    x
+}
+
+/// `x` in return position: blocks and the arms of an `if` with `else` and of a `match` pass the position on.
+fn Decisions.tail(d: Decisions, mut x: ast.Expr) {
+    let passes = match x.kind {
+        .Block(_) | .Match(_) => true
+        .If(i) => i.view().otherwise.is_some()
+        // The checker's own `given` around a whole body.
+        .With(w) => w.view().only.is_some() && w.view().body.kind is .Block(_)
+        _ => false
+    }
+    if !passes {
+        d.complete(mut x)
+        return
+    }
+    x.kind = match move std.mem.replace(mut x.kind, .Unit) {
+        .Block(b) => {
+            let inner = move b
+            d.block(mut inner)
+            .Block(move inner)
+        }
+        .If(i) => .If(d.branches(move i))
+        .Match(m) => .Match(syntax.edited(move m) { y => for a in mut y.arms { d.tail(mut a.body) } })
+        .With(w) => .With(syntax.edited(move w) { y => d.tail(mut y.body) })
+        other => move other
+    }
+}
+
+fn Decisions.block(d: Decisions, mut b: ast.Block) {
+    let n = b.stmts.len()
+    if n > 0 && b.stmts[n - 1].kind is .Expr(_) {
+        let span = b.stmts[n - 1].span
+        if move std.mem.replace(mut b.stmts[n - 1].kind, .Expr(syntax.node(.Unit, span))) is .Expr(e) {
+            let x = move e
+            d.tail(mut x)
+            b.stmts[n - 1].kind = .Expr(move x)
+        }
+        return
+    }
+    // A final `let` or assignment, or no statement at all, completes with `()`.
+    let at = if n == 0 { b.span } else { b.stmts[n - 1].span }
+    if d.completes(at) { b.stmts.push(ast.Stmt { kind: .Expr(d.unit(at)), span: at }) }
+}
+
+/// An `if` with `else`, in return position.
+fn Decisions.branches(d: Decisions, move i: Box<ast.If>) -> Box<ast.If> { syntax.edited(move i) { x => d.both(mut x) } }
+
+fn Decisions.both(d: Decisions, mut x: ast.If) {
+    d.block(mut x.then)
+    x.otherwise = match move std.mem.take(mut x.otherwise) {
+        .Some(.Block(b)) => {
+            let inner = move b
+            d.block(mut inner)
+            .Some(.Block(move inner))
+        }
+        .Some(.If(j)) => {
+            let span = j.view().span
+            // `else if` without a further `else` gives a value of its own.
+            if j.view().otherwise.is_some() { .Some(.If(d.branches(move j))) } else if !d.completes(span) { .Some(.If(move j)) } else {
+                let e = syntax.node(.If(move j), span)
+                d.complete(mut e)
+                .Some(.Block(ast.Block { stmts: [ast.Stmt { kind: .Expr(move e), span }], span }))
+            }
+        }
+        .None => .None
+    }
+}

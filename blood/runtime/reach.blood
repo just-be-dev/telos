@@ -45,5 +45,5 @@ pub fn without_unused(m: Machine, p: ir.CheckedProgram, entries: Vec<str>) -> ir
     }
     let requirements: Map<str, Vec<str>> = Map.new()
     for name in p.requirements.keys() { if used.contains(name) { if p.requirements.lookup(name) is .Some(row) { requirements.insert(name.clone(), move row) } } }
-    ir.CheckedProgram { program: ast.Program { decls: move decls }, completion: p.completion.clone(), rows: p.rows.clone(), widths: p.widths.clone(), requirements: move requirements }
+    ir.CheckedProgram { program: ast.Program { decls: move decls }, row_functions: p.row_functions.clone(), requirements: move requirements }
 }

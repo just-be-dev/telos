@@ -250,6 +250,8 @@ pub enum ExprKind {
     Absent {
         operand: Box<Expr>
         question: core.Span
+        /// Whether the `None` that leaves the function goes out as `Ok(None)`. The checker decides that.
+        ok: bool
     }
     OptionalMember {
         object: Box<Expr>
@@ -274,6 +276,13 @@ pub enum ExprKind {
     }
     /// `..xs`, only among the items of a `List`: the items of another list (spec §2.3.10).
     Spread(Box<Expr>)
+    // What the checker decided, only in a checked program (check/decide.blood).
+    /// The value of a tail with the constructors that complete it (spec §8.3.2).
+    Complete(Box<Expr>, ir.RowArg)
+    /// The value of an arithmetic operator, which has to fit the type (spec §2.3.9).
+    Fit(Box<Expr>, ir.FixedInt)
+    /// Only the last argument of a call: what the call of a full-row function passes for the row (spec §5.8.1).
+    Row(ir.RowArg)
 }
 
 @derive(Eq)

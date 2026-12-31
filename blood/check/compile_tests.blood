@@ -7,12 +7,13 @@ fn tree_of(text: str) -> Verdict {
     verify(syntax.parse(source) ?? ast.Program { decls: [] })
 }
 
+fn wrap_name(w: ir.Wrap) -> str { match w { .Ok => "Ok", .Some => "Some", .OkSome => "OkSome", .Discard => "Discard" } }
+
 fn shown_insertions(t: Verdict, text: str) -> str {
     let out: str = ""
     for i in t.report.elaboration.insertions {
-        let wrap = match i.wrap { .Ok => "Ok", .Some => "Some", .OkSome => "OkSome", .Discard => "Discard" }
         let target = match i.target { .Value => "", .Absence => " absence" }
-        out.push("${text[i.span.start.to_u64()..i.span.end.to_u64()]}: $wrap$target; ")
+        out.push("${text[i.span.start.to_u64()..i.span.end.to_u64()]}: ${wrap_name(i.wrap)}$target; ")
     }
     out
 }
@@ -22,6 +23,33 @@ test "completions name each tail once, in source order" {
     let t = tree_of(text)
     assert t.report.status == Status.Verified
     assert shown_insertions(t, text) == "None: Ok; n: OkSome; f(n)!?: Ok absence; f(n)!?: OkSome; 4: Discard; "
+}
+
+/// Each decision in the compiled program of `text`: its node's name and the text that it is about.
+fn decided(text: str) -> str {
+    let t = tree_of(text)
+    let p = compile(t.program, t.report)
+    let out: Vec<str> = []
+    syntax.visit_expressions(mut p.program) { e =>
+        let name = match e.kind {
+            .Complete(_, .Known(w)) => if w is .Some(x) { wrap_name(x) } else { "nothing" }
+            .Complete(_, .Inherited) => "row"
+            .Fit(_, w) => w.name()
+            .Row(.Known(w)) => if w is .Some(x) { "passes ${wrap_name(x)}" } else { "passes nothing" }
+            .Row(.Inherited) => "passes its own"
+            .Absent { ok: true, .. } => "Ok(None)"
+            _ => ""
+        }
+        if name != "" { out.push("${text[e.span.start.to_u64()..e.span.end.to_u64()]}: $name") }
+    }
+    std.text.join(out, "; ")
+}
+
+test "each decision is at its expression" {
+    assert decided("error Zero\nfn f(n: Int) -> Result<Int?, Zero> {\n  n == 0 ? { Zero } ?? { n == 1 ? { None } ?? { n } }\n}\nfn g(n) { f(n)!? }\n") == "None: Ok; n: OkSome; f(n)!?: Ok(None); f(n)!?: OkSome"
+    // A tail without a value has a `()` of its own.
+    assert decided("fn f(go: Bool) -> Int? {\n  while go { return 1 }\n  None\n}\nfn g() -> ()? { let a = 1 }\nfn h() -> ()? {}\n") == "1: Some; let a = 1: Some; {}: Some"
+    assert decided("fn f(a: Int8, b: Int8) -> Int8? { -(a + b) }\nfn g(a: Int) { a + 1 }\n") == "a + b: Int8; -(a + b): Int8; -(a + b): Some"
 }
 
 test "a written row keeps its order, an inferred one is sorted" {

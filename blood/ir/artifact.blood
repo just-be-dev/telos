@@ -5,7 +5,7 @@ namespace ir
 pub const MAGIC: [u8; 8] = b"\x89TELOS\r\n"
 
 /// The format version this package writes and the only one it reads.
-pub const FORMAT_VERSION: u32 = 9
+pub const FORMAT_VERSION: u32 = 10
 
 /// The length of the header before the payload.
 pub const HEADER_LEN: u64 = 24
@@ -59,11 +59,7 @@ pub fn ArtifactError.message(e: ArtifactError) -> str {
 pub fn encode(program: CheckedProgram) -> Vec<u8> fails { EncodeError } {
     let w = std.bytes.Bytes.new()
     program.program.put(mut w)
-    program.completion.put(mut w)
-    program.rows.functions.put(mut w)
-    Codec.put(program.rows.evidence, mut w)
-    program.rows.tails.put(mut w)
-    Codec.put(program.widths, mut w)
+    program.row_functions.put(mut w)
     Codec.put(program.requirements, mut w)
     let len = w.len()
     if len > 0xFFFF_FFFF { fail EncodeError.TooLarge(len) }
@@ -120,18 +116,12 @@ pub fn decode_with(bytes: [u8], limits: Limits) -> CheckedProgram fails { Artifa
 pub fn decode_payload(src: [u8], max_depth: u32) -> CheckedProgram fails { ArtifactError } {
     let r = Reader { pos: 0, depth: 0, max_depth }
     let program: ast.Program = Codec.get(src, mut r)?
-    let insertions: Vec<Insertion> = Codec.get(src, mut r)?
     let functions: Set<str> = Codec.get(src, mut r)?
-    let evidence: Map<core.Span, RowArg> = Codec.get(src, mut r)?
-    let tails: Set<core.Span> = Codec.get(src, mut r)?
-    let widths: Map<core.Span, FixedInt> = Codec.get(src, mut r)?
     let requirements: Map<str, Vec<str>> = Codec.get(src, mut r)?
     if r.pos != src.len() { fail r.malformed("bytes after the checked program") }
     CheckedProgram {
         program: move program
-        completion: move insertions
-        rows: Rows { functions: move functions, evidence: move evidence, tails: move tails }
-        widths: move widths
+        row_functions: move functions
         requirements: move requirements
     }
 }

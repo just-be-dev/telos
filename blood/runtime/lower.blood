@@ -16,20 +16,8 @@ pub struct Named {
     pub info: CtorInfo
 }
 
-/// Where the checker recorded an insertion.
-@derive(Copy, Eq, Hash)
-pub struct Tail {
-    pub span: core.Span
-    pub target: u64
-}
-
 /// Lowers expressions into the machine's code.
 pub struct Lowerer {
-    /// The checker's insertions, as wrap codes.
-    pub completions: Map<Tail, u8>
-    pub rows: ir.Rows
-    /// The fixed-width operators and patterns (§2.3.9).
-    pub widths: Map<core.Span, ir.FixedInt>
     /// The constructors patterns can name, innermost last.
     pub ctors: Vec<Named>
     /// The first load-time error found while lowering.
@@ -44,26 +32,15 @@ pub struct Lowerer {
     pub constants: Map<str, u64>
 }
 
-pub const T_VALUE: u64 = 0
-pub const T_ABSENCE: u64 = 1
-/// `Option<Target>`: not in return position.
-pub const T_NONE: u64 = 2
-
 pub fn load_error(code: str, move message: str, span: core.Span) -> core.Diagnostic {
     core.Diagnostic.error(.Runtime, code.clone(), move message, .Some(span))
 }
 
-fn target_code(t: ir.Target) -> u64 {
-    match t { .Value => T_VALUE, .Absence => T_ABSENCE }
-}
-
 /// Lower the checked program `p` into `m` and build its globals.
 pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
-    let completions: Map<Tail, u8> = Map.new()
-    for i in p.completion { completions.insert(Tail { span: i.span, target: target_code(i.target) }, wrap_code(i.wrap).to_u8()) }
     let program = p.program
     check_duplicates(program)?
-    let lw = Lowerer { completions: move completions, rows: p.rows.clone(), widths: p.widths.clone(), ctors: [], error: .None, unions: Map.new(), effects: Map.new(), receivers: Map.new(), constants: Map.new() }
+    let lw = Lowerer { ctors: [], error: .None, unions: Map.new(), effects: Map.new(), receivers: Map.new(), constants: Map.new() }
     prelude(mut m, mut lw)
     let all = union_ctors(mut m, program)
     for c in all {
@@ -87,7 +64,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
     for decl in program.decls {
         match decl {
             .Fn(f) => {
-                let full = lw.rows.functions.contains(f.name.name)
+                let full = p.row_functions.contains(f.name.name)
                 let name = sym(mut m, f.name.name)
                 let fun = lower_function(mut m, mut lw, f.params, f.body, name, full)
                 m.globals[name] = imm(IMM_FN, fun)
@@ -287,13 +264,9 @@ pub fn take_error(mut lw: Lowerer) fails { core.Diagnostic } {
     if std.mem.take(mut lw.error) is .Some(e) { fail e.clone() }
 }
 
-pub fn completion_at(lw: Lowerer, span: core.Span, target: u64) -> u64 {
-    if lw.completions.get_cloned(Tail { span, target }) is .Some(w) { w.to_u64() } else { WRAP_NONE }
-}
-
 /// Lower a function or lambda; `name` is `NO_SYM` for a lambda. Returns its unit.
 fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ast.Param>, body: ast.Block, name: u64, full: bool) -> u64 {
-    let id = lower_stmts(mut m, mut lw, body.stmts, body.span, T_VALUE, params.len() > 0 || full)
+    let id = lower_stmts(mut m, mut lw, body.stmts, body.span, params.len() > 0 || full)
     let fun = m.code.len()
     operand(mut m, params.len() + (if full { 1 } else { 0 }))
     operand(mut m, name)
@@ -304,31 +277,19 @@ fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ast.Param>, body:
     new_unit(mut m, fun)
 }
 
-/// Lower a block: nothing in its position is completed.
 pub fn lower_block(mut m: Machine, mut lw: Lowerer, b: ast.Block) -> u64 {
-    lower_stmts(mut m, mut lw, b.stmts, b.span, T_NONE, false)
+    lower_stmts(mut m, mut lw, b.stmts, b.span, false)
 }
 
-/// Lower statements; a `target` other than `T_NONE` puts the block in return position.
-/// `owned`: the block starts in a scope of its own (a function body with parameters).
-pub fn lower_stmts(mut m: Machine, mut lw: Lowerer, stmts: Vec<ast.Stmt>, span: core.Span, target: u64, owned: bool) -> u64 {
-    let ids: Vec<u64> = []
+/// Lower statements. `owned`: the block starts in a scope of its own (a function body with parameters).
+pub fn lower_stmts(mut m: Machine, mut lw: Lowerer, stmts: Vec<ast.Stmt>, span: core.Span, owned: bool) -> u64 {
     let open = owned
-    let n = stmts.len()
-    for i in 0..n {
-        if i + 1 == n && target != T_NONE && stmts[i].kind is .Expr(e) {
-            let v = tail_expr(mut m, mut lw, e, target)
-            ids.push(emit1(mut m, S_EXPR, stmts[i].span, v))
-        } else { ids.push(lower_stmt(mut m, mut lw, stmts[i], mut open)) }
-    }
+    let ids: Vec<u64> = []
+    for s in stmts { ids.push(lower_stmt(mut m, mut lw, s, mut open)) }
     let id = emit(mut m, N_BLOCK, span)
-    operand(mut m, n)
+    operand(mut m, stmts.len())
     operands(mut m, ids)
-    if target == T_NONE { return id }
-    // A final `let` or assignment, or no statement at all, completes with `()`.
-    if n == 0 { return complete_tail(mut m, lw, id, span, target) }
-    if stmts[n - 1].kind is .Expr(_) { return id }
-    complete_tail(mut m, lw, id, stmts[n - 1].span, target)
+    id
 }
 
 fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ast.Stmt, mut open: bool) -> u64 {
@@ -397,36 +358,9 @@ fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ast.Pattern) -> u64 {
     } }
 }
 
-/// Lower an expression in return position for `target` (§8.3.2): blocks and the arms of
-/// an `if` with `else` and of a `match` pass the position on.
-pub fn tail_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr, target: u64) -> u64 {
-    match e.kind {
-        .Block(b) => lower_stmts(mut m, mut lw, b.stmts, b.span, target, false)
-        .If(i) if i.view().otherwise.is_some() => lower_if(mut m, mut lw, i.view(), target)
-        .Match(x) => lower_match(mut m, mut lw, x.view(), e.anchor(), target)
-        // The checker's own `given` around a whole body.
-        .With(w) if w.view().only.is_some() && w.view().body.kind is .Block(_) => lower_with(mut m, mut lw, w.view(), e.span, target)
-        _ => completed(mut m, mut lw, e, target)
-    }
-}
-
-/// Lower `e` and complete its value as the checker decided for the tail `e`.
-pub fn completed(mut m: Machine, mut lw: Lowerer, e: ast.Expr, target: u64) -> u64 {
-    let id = lower_expr(mut m, mut lw, e)
-    complete_tail(mut m, lw, id, e.span, target)
-}
-
-fn complete_tail(mut m: Machine, lw: Lowerer, inner: u64, span: core.Span, target: u64) -> u64 {
-    let here = core.Span { start: m.code[inner + 1], end: m.code[inner + 2] }
-    if target == T_VALUE && lw.rows.tails.contains(span) { return emit1(mut m, N_ROW, here, inner) }
-    let wrap = completion_at(lw, span, target)
-    if wrap == WRAP_NONE { return inner }
-    emit2(mut m, N_COMPLETE, here, inner, wrap)
-}
-
-fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If, tail: u64) -> u64 {
+fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If) -> u64 {
     let cond = lower_expr(mut m, mut lw, i.cond)
-    let yes = lower_stmts(mut m, mut lw, i.then.stmts, i.then.span, tail, false)
+    let yes = lower_stmts(mut m, mut lw, i.then.stmts, i.then.span, false)
     match i.otherwise {
         .None => {
             // Without a fallback the selected value gains exactly one layer.
@@ -436,13 +370,8 @@ fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If, tail: u64) -> u64 {
         }
         .Some(other) => {
             let no: u64 = match other {
-                .Block(b) => lower_stmts(mut m, mut lw, b.stmts, b.span, tail, false)
-                .If(inner) => {
-                    if tail != T_NONE && inner.view().otherwise.is_none() {
-                        let id = lower_if(mut m, mut lw, inner.view(), T_NONE)
-                        complete_tail(mut m, lw, id, inner.view().span, tail)
-                    } else { lower_if(mut m, mut lw, inner.view(), tail) }
-                }
+                .Block(b) => lower_block(mut m, mut lw, b)
+                .If(inner) => lower_if(mut m, mut lw, inner.view())
             }
             emit3(mut m, N_IF, i.span, cond, yes, no)
         }
@@ -528,17 +457,31 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let fun = lower_function(mut m, mut lw, f.params, f.body, NO_SYM, false)
             emit1(mut m, N_LAMBDA, span, fun)
         }
-        .If(i) => lower_if(mut m, mut lw, i.view(), T_NONE)
+        .If(i) => lower_if(mut m, mut lw, i.view())
         .Negate(x) => {
             let v = lower_expr(mut m, mut lw, x.view())
-            let id = emit1(mut m, N_NEGATE, span, v)
-            fitted(mut m, lw, id, span)
+            emit1(mut m, N_NEGATE, span, v)
         }
         .Binary { op, left, right, .. } => {
             let a = lower_expr(mut m, mut lw, left.view())
             let b = lower_expr(mut m, mut lw, right.view())
-            let id = emit3(mut m, N_BINARY, span, binary_code(op), a, b)
-            fitted(mut m, lw, id, span)
+            emit3(mut m, N_BINARY, span, binary_code(op), a, b)
+        }
+        .Fit(x, t) => {
+            let v = lower_expr(mut m, mut lw, x.view())
+            emit2(mut m, N_FIT, x.view().anchor(), t.index(), v)
+        }
+        .Complete(x, how) => {
+            let v = lower_expr(mut m, mut lw, x.view())
+            let here = core.Span { start: m.code[v + 1], end: m.code[v + 2] }
+            match how {
+                .Known(w) => emit2(mut m, N_COMPLETE, here, v, row_code(w))
+                .Inherited => emit1(mut m, N_ROW, here, v)
+            }
+        }
+        .Row(row) => match row {
+            .Known(w) => emit_const(mut m, raw(row_code(w)), span)
+            .Inherited => emit1(mut m, N_VAR, span, m.sym_row)
         }
         .Index { object, index, .. } => {
             let a = lower_expr(mut m, mut lw, object.view())
@@ -574,10 +517,9 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             operands(mut m, ids)
             id
         }
-        .Absent { operand: x, .. } => {
-            let wrap = completion_at(lw, e.span, T_ABSENCE)
+        .Absent { operand: x, ok, .. } => {
             let v = lower_expr(mut m, mut lw, x.view())
-            emit2(mut m, N_ABSENT, span, v, wrap)
+            emit2(mut m, N_ABSENT, span, v, if ok { WRAP_OK } else { WRAP_NONE })
         }
         .OptionalMember { object, name, .. } => {
             let v = lower_expr(mut m, mut lw, object.view())
@@ -589,13 +531,13 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let b = lower_expr(mut m, mut lw, fallback.view())
             emit2(mut m, N_COALESCE, span, a, b)
         }
-        .With(w) => lower_with(mut m, mut lw, w.view(), span, T_NONE)
+        .With(w) => lower_with(mut m, mut lw, w.view(), span)
         .Provision(_) => unsupported(mut m, mut lw, "Provision list needs a checked installation plan", span)
         .Request(x, _) => lower_request(mut m, mut lw, x.view(), span)
         .Incoming { effect, slot } => lower_incoming(mut m, lw, effect.name, slot, span)
         .Evidence(name) => lower_evidence(mut m, lw, name, span)
         .Impl(_) => unsupported(mut m, mut lw, "An implementation expression must be lifted by the checker before load", span)
-        .Match(x) => lower_match(mut m, mut lw, x.view(), span, T_NONE)
+        .Match(x) => lower_match(mut m, mut lw, x.view(), span)
         .CausedBy { error, cause, .. } => {
             // The cause is diagnostic only (§8.5): evaluated, then dropped.
             let callee = emit_const(mut m, imm(IMM_BUILTIN, B_CAUSED_BY), span)
@@ -641,20 +583,14 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         }
         .Continue => emit(mut m, N_CONTINUE, span)
         .Return(value) => {
-            // The returned value is a tail of the function (§8.3.2).
-            let v: u64 = if value is .Some(x) { completed(mut m, mut lw, x.view(), T_VALUE) } else if completion_at(lw, e.span, T_VALUE) != WRAP_NONE {
-                let unit = emit_const(mut m, UNIT, span)
-                complete_tail(mut m, lw, unit, e.span, T_VALUE)
-            } else { 0 }
+            let v: u64 = if value is .Some(x) { lower_expr(mut m, mut lw, x.view()) } else { 0 }
             emit1(mut m, N_RETURN, span, v)
         }
     }
 }
 
-/// The operator `id` at `span`, checked against the fixed-width type of its result.
-fn fitted(mut m: Machine, lw: Lowerer, id: u64, span: core.Span) -> u64 {
-    if lw.widths.get_cloned(span) is .Some(t) { emit2(mut m, N_FIT, span, t.index(), id) } else { id }
-}
+/// The constructors `w`, as the runtime counts them.
+fn row_code(w: Option<ir.Wrap>) -> u64 { if w is .Some(x) { wrap_code(x) } else { WRAP_NONE } }
 
 fn binary_code(op: ast.BinaryOp) -> u64 {
     match op {
@@ -682,16 +618,6 @@ fn lower_call(mut m: Machine, mut lw: Lowerer, callee: ast.Expr, args: Vec<ast.A
                 ids.push(0)
             }
         }
-    }
-    // A full-row callee takes the row's evidence last (§5.8.1).
-    if lw.rows.evidence.get_cloned(span) is .Some(row) {
-        ids.push(match row {
-            .Known(w) => {
-                let code: u64 = if w is .Some(x) { wrap_code(x) } else { WRAP_NONE }
-                emit_const(mut m, raw(code), span)
-            }
-            .Inherited => emit1(mut m, N_VAR, span, m.sym_row)
-        })
     }
     let known: u64 = 0
     if simple && m.code[f] == N_CONST {
@@ -790,7 +716,7 @@ fn lower_loop(mut m: Machine, mut lw: Lowerer, l: ast.Loop, span: core.Span) -> 
             }
         }
     }
-    let body = lower_stmts(mut m, mut lw, l.body.stmts, l.body.span, T_NONE, owned)
+    let body = lower_stmts(mut m, mut lw, l.body.stmts, l.body.span, owned)
     let id = emit3(mut m, N_LOOP, span, body, kind, first)
     operand(mut m, pattern)
     operand(mut m, start)
