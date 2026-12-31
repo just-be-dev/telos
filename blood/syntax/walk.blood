@@ -68,7 +68,7 @@ fn walked_if(move b: Box<ast.If>, f: (mut ast.Expr, bool) -> ()) -> Box<ast.If> 
 }
 
 /// Whether there is no expression in `kind`, so that a walk can leave it where it is. Most are.
-pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue }
+pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue | .Row(_) }
 
 /// `kind` after `f` took what is directly in it, in the order it is written: each expression, and each block as an expression,
 /// of which `f` is told. The kinds that bind names stay as they are: a walk has its own way with a lambda, `given`, `match`,
@@ -87,10 +87,12 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .If(i) => .If(walked_if(move i, f))
         .Negate(x) => .Negate(boxed(move x, f))
         .Spread(x) => .Spread(boxed(move x, f))
+        .Complete(x, how) => .Complete(boxed(move x, f), how)
+        .Fit(x, t) => .Fit(boxed(move x, f), t)
         .Member { object, name } => .Member { object: boxed(move object, f), name: move name }
         .Propagate { operand, bang } => .Propagate { operand: boxed(move operand, f), bang }
         .Forward { operand, star } => .Forward { operand: boxed(move operand, f), star }
-        .Absent { operand, question } => .Absent { operand: boxed(move operand, f), question }
+        .Absent { operand, question, ok } => .Absent { operand: boxed(move operand, f), question, ok }
         .OptionalMember { object, name, question } => .OptionalMember { object: boxed(move object, f), name: move name, question }
         .Request(x, t) => .Request(boxed(move x, f), move t)
         .Binary { op, op_span, left, right } => .Binary { op, op_span, left: boxed(move left, f), right: boxed(move right, f) }
@@ -125,7 +127,7 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
     match kind {
         .Tuple(items) | .Provision(items) | .List(items) => for x in items { f(x) }
         .Interp(parts) => for part in parts { if part is .Expr(x) { f(x) } }
-        .Negate(x) | .Spread(x) | .Request(x, _) => f(x.view())
+        .Negate(x) | .Spread(x) | .Request(x, _) | .Complete(x, _) | .Fit(x, _) => f(x.view())
         .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
         .Propagate { operand, .. } | .Forward { operand, .. } | .Absent { operand, .. } => f(operand.view())
         .Binary { left: a, right: b, .. } | .Index { object: a, index: b, .. } | .CausedBy { error: a, cause: b, .. } | .Coalesce { value: a, fallback: b, .. } => {

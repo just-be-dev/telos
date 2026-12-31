@@ -1,5 +1,5 @@
-/// The checker's decisions the runtime executes: tail completion and full computation
-/// rows.
+/// The checker's decisions that the runtime executes: tail completion and full computation rows. In a checked program they
+/// are in the tree (`ExprKind.Complete`, `ExprKind.Row`).
 namespace ir
 
 /// The constructors added around a completing value.
@@ -36,19 +36,4 @@ pub enum RowArg {
     Known(Option<Wrap>)
     /// The calling function's own row, forwarded.
     Inherited
-}
-
-/// The checker's decisions about full computation rows (spec §5.8.1-5.8.2).
-@derive(Eq)
-pub struct Rows {
-    /// The full-row functions, by name.
-    pub functions: Set<str>
-    /// The evidence each call of one passes, by the call's anchor.
-    pub evidence: Map<core.Span, RowArg>
-    /// The tails completed by adding the layers of the function's evidence.
-    pub tails: Set<core.Span>
-}
-
-pub fn Rows.new() -> Rows {
-    Rows { functions: Set.new<str>(), evidence: Map.new<core.Span, RowArg>(), tails: Set.new<core.Span>() }
 }

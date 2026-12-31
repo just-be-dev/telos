@@ -46,7 +46,8 @@ fn visited_pattern(move q: ast.Pattern, p: (mut ast.Pattern) -> ()) -> ast.Patte
     out
 }
 
-fn nothing() -> ast.Decl { .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
+/// What stands in for a declaration that is taken out to be changed.
+pub fn nothing() -> ast.Decl { .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
 
 fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
     if !(d is .Fn(_) | .Impl(_) | .Let(_)) { return }

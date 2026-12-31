@@ -5,16 +5,14 @@ fn name_at(name: str, span: core.Span) -> ast.Ident { ast.Ident { name: name.clo
 fn sample() -> CheckedProgram {
     let span = core.Span.new(0, 3)
     let int = ast.IntLiteral.parse("-42") ?? ast.IntLiteral { negative: false, digits: "bad" }
-    let body = ast.Block { stmts: [ast.Stmt { kind: .Expr(ast.Expr { kind: .Int(move int), span }), span }], span }
+    let fit = ast.Expr { kind: .Fit(Box.new(ast.Expr { kind: .Int(move int), span }), .UInt8), span }
+    let whole = ast.Expr { kind: .Complete(Box.new(move fit), .Known(.Some(.OkSome))), span }
+    let body = ast.Block { stmts: [ast.Stmt { kind: .Expr(ast.Expr { kind: .Row(.Inherited), span }), span }, ast.Stmt { kind: .Expr(move whole), span }], span }
     let main = ast.FnDecl {
         name: name_at("main", span), type_params: [], params: [], ret: .None, reqs: .None, body: move body, span
     }
-    let p = CheckedProgram.new(ast.Program { decls: [.Fn(move main)] }, [Insertion { span, wrap: .Ok, target: .Value }])
-    p.rows.functions.insert("main")
-    p.rows.evidence.insert(core.Span.new(5, 9), .Inherited)
-    p.rows.evidence.insert(span, .Known(.Some(.OkSome)))
-    p.rows.tails.insert(span)
-    p.widths.insert(span, .UInt8)
+    let p = CheckedProgram.new(ast.Program { decls: [.Fn(move main)] })
+    p.row_functions.insert("main")
     p.requirements.insert("main", ["Log"])
     move p
 }
@@ -28,8 +26,7 @@ test "round trips exactly" {
     assert version(bytes) == Option.Some(FORMAT_VERSION)
     let back = decode(bytes)?
     assert back == checked
-    assert back.widths.lookup(core.Span.new(0, 3)) == Option.Some(FixedInt.UInt8)
-    assert back.rows.evidence.lookup(core.Span.new(5, 9)) == Option.Some(RowArg.Inherited)
+    assert back.row_functions.contains("main")
     let main = back.requirements_of("main")
     assert main.len() == 1 && main[0] == "Log"
     assert back.requirements_of("other").is_empty()
@@ -80,9 +77,9 @@ test "the limits are enforced" {
     assert err == Option.Some(ArtifactError.TooLarge { len: n, limit: n - 1 })
     // A header that declares more than the limit is refused before the bytes run out.
     assert refusal(bytes[..HEADER_LEN], Limits { max_bytes: n - 1 }) == Option.Some(ArtifactError.TooLarge { len: n, limit: n - 1 })
-    // main's block, statement and expression nest three deep.
-    assert refusal(bytes, Limits { max_depth: 2 }) == Option.Some(ArtifactError.TooDeep(2))
-    assert refusal(bytes, Limits { max_depth: 3 }).is_none()
+    // main's block, its last statement and the three expressions of that nest five deep.
+    assert refusal(bytes, Limits { max_depth: 4 }) == Option.Some(ArtifactError.TooDeep(4))
+    assert refusal(bytes, Limits { max_depth: 5 }).is_none()
 }
 
 fn refusal(bytes: [u8], limits: Limits) -> Option<ArtifactError> { (try decode_with(bytes, limits)).err() }
