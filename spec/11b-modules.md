@@ -105,6 +105,28 @@ With `app` as the main file, `main` returns `12`. With `report` as the main file
 returns `1000`. A program that imports `app` is rejected, because `app` declares a
 canonical implementation of an effect it doesn't own.
 
+#### The version of a file
+
+**Core.** A comment `// @version N` above the first import and declaration names the version of
+the syntax that a file is written in, a whole number from 1. Version 1 is the syntax of this
+document, and a file without the comment is of version 1 in every later implementation too.
+
+```telos
+// @version 1
+
+import std/list {sort_by}
+```
+
+Only a change that would refuse a valid file, or read it as something else, makes a new version;
+an addition to the syntax doesn't. The version says how one file is read and nothing about what
+it does: the modules of a program can be of different versions, and a value, a type and a
+compiled artifact have none.
+
+An implementation refuses a version it doesn't know, before anything else in the file can be an
+error. A line comment above the first import and declaration whose text starts with `@` is for
+the implementation, so another name than `version`, a second `@version` and a version that isn't
+a whole number are errors as well. Anywhere else such a comment is an ordinary one.
+
 #### Names and visibility
 
 **Proposed syntax.** An import has two forms. A qualified import binds one name for the

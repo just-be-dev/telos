@@ -79,7 +79,7 @@ fn comment_above(text: str, at: u32) -> Vec<str> {
         let above = line_start(text, below - 1)
         let line = text[above..below - 1].trim()
         if !line.starts_with("//") { break }
-        lines.push(line.clone())
+        if !syntax.is_hint(line) { lines.push(line.clone()) }
         below = above
     }
     lines.reverse()
@@ -97,6 +97,7 @@ fn about(text: str) -> Vec<str> {
     let out: Vec<str> = []
     for l in text.lines() {
         let line = l.trim()
+        if syntax.is_hint(line) { continue }
         if line.starts_with("//") { out.push(line.clone()) } else if !out.is_empty() || !line.is_empty() {
             return if line.is_empty() || line.starts_with("import ") || line.starts_with("pub import ") { out } else { [] }
         }

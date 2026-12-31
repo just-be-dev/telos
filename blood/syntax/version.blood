@@ -1,0 +1,38 @@
+/// The hints at the top of a file (spec §11.5), of which `// @version` is the only one so far.
+///
+/// They are read before the tokens, since a newer version may have some that this lexer doesn't know. So the form of a hint is
+/// the same in every version. After the parser nothing knows a version: every one makes the same tree.
+namespace syntax
+
+/// The newest version of the syntax. A breaking change of the syntax raises it, and nothing else does. A file without a hint
+/// is of version 1 for good.
+pub const NEWEST_VERSION: u64 = 1
+
+/// Whether `line` of the comments at the top of a file is a hint, which says how to read the file and nothing about what it does.
+pub fn is_hint(line: str) -> bool { line.starts_with("//") && line[2..].trim().starts_with("@") }
+
+/// Refuses a file whose hints this compiler can't follow. They stand among the comments before the first token.
+fn check_hints(source: core.Source) fails { core.Diagnostic } {
+    let text: view str = source.text
+    let start: u64 = 0
+    let given = false
+    for l in text.lines() {
+        let from = start
+        start += l.len() + 1
+        let line = l.trim()
+        if line.is_empty() { continue }
+        if !line.starts_with("//") { return }
+        if !is_hint(line) { continue }
+        let indent = l.len() - l.trim_start().len()
+        let place = at(from + indent, from + indent + line.len())
+        let words: Vec<str> = []
+        for w in std.text.split_whitespace(line[2..]) { words.push(w.clone()) }
+        if words[0] != "@version" { fail syntax_error("Unknown hint ${words[0]}: a comment that starts with @ before the first declaration is for the compiler, and it knows @version", place) }
+        if given { fail syntax_error("The version is given twice", place) }
+        given = true
+        let number: Option<u64> = if words.len() == 2 { (try std.num.parse_u64(words[1])).ok() } else { .None }
+        let .Some(n) = number else { fail syntax_error("A version is a whole number, as in // @version $NEWEST_VERSION", place) }
+        if n == 0 { fail syntax_error("Versions of Telos start at 1", place) }
+        if n > NEWEST_VERSION { fail syntax_error("This file is written in version $n of Telos, and this compiler reads versions up to $NEWEST_VERSION: update telos to run it", place) }
+    }
+}
