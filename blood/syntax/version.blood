@@ -14,11 +14,13 @@ pub fn is_hint(line: str) -> bool { line.starts_with("//") && line[2..].trim().s
 /// Refuses a file whose hints this compiler can't follow. They stand among the comments before the first token.
 fn check_hints(source: core.Source) fails { core.Diagnostic } {
     let text: view str = source.text
-    let start: u64 = 0
+    let next: u64 = 0
     let given = false
-    for l in text.lines() {
-        let from = start
-        start += l.len() + 1
+    while next < text.len() {
+        let from = next
+        while next < text.len() && text.byte(next) != '\n' { next += 1 }
+        let l: str = text[from..next].clone()
+        next += 1
         let line = l.trim()
         if line.is_empty() { continue }
         if !line.starts_with("//") { return }
