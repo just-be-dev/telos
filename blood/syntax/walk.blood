@@ -52,21 +52,6 @@ pub fn in_block(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
     }
 }
 
-fn walked_if(move b: Box<ast.If>, f: (mut ast.Expr, bool) -> ()) -> Box<ast.If> {
-    let held = move b
-    let i = held.take()
-    f(mut i.cond, false)
-    i.then = walked_block(std.mem.replace(mut i.then, no_block()), f)
-    if move std.mem.take(mut i.otherwise) is .Some(other) {
-        i.otherwise = .Some(match move other {
-            .Block(x) => .Block(walked_block(move x, f))
-            .If(x) => .If(walked_if(move x, f))
-        })
-    }
-    held.set(move i)
-    held
-}
-
 /// Whether there is no expression in `kind`, so that a walk can leave it where it is. Most are.
 pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue | .Row(_) }
 
@@ -84,7 +69,6 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .Tuple(items) => .Tuple(walked_all(move items, f))
         .Provision(items) => .Provision(walked_all(move items, f))
         .Block(b) => .Block(walked_block(move b, f))
-        .If(i) => .If(walked_if(move i, f))
         .Negate(x) => .Negate(boxed(move x, f))
         .Spread(x) => .Spread(boxed(move x, f))
         .Complete(x, how) => .Complete(boxed(move x, f), how)

@@ -88,11 +88,11 @@ fn Decisions.unit(d: Decisions, at: core.Span) -> ast.Expr {
     x
 }
 
-/// `x` in return position: blocks and the arms of an `if` with `else` and of a `match` pass the position on.
+/// `x` in return position: blocks and the arms of a `match`, an `if` with `else` among them, pass the position on.
 fn Decisions.tail(d: Decisions, mut x: ast.Expr) {
     let passes = match x.kind {
-        .Block(_) | .Match(_) => true
-        .If(i) => i.view().otherwise.is_some()
+        .Block(_) => true
+        .Match(m) => m.view().form.passes_on()
         // The checker's own `given` around a whole body.
         .With(w) => w.view().only.is_some() && w.view().body.kind is .Block(_)
         _ => false
@@ -107,7 +107,6 @@ fn Decisions.tail(d: Decisions, mut x: ast.Expr) {
             d.block(mut inner)
             .Block(move inner)
         }
-        .If(i) => .If(d.branches(move i))
         .Match(m) => .Match(syntax.edited(move m) { y => for a in mut y.arms { d.tail(mut a.body) } })
         .With(w) => .With(syntax.edited(move w) { y => d.tail(mut y.body) })
         other => move other
@@ -128,28 +127,4 @@ fn Decisions.block(d: Decisions, mut b: ast.Block) {
     // A final `let` or assignment, or no statement at all, completes with `()`.
     let at = if n == 0 { b.span } else { b.stmts[n - 1].span }
     if d.completes(at) { b.stmts.push(ast.Stmt { kind: .Expr(d.unit(at)), span: at }) }
-}
-
-/// An `if` with `else`, in return position.
-fn Decisions.branches(d: Decisions, move i: Box<ast.If>) -> Box<ast.If> { syntax.edited(move i) { x => d.both(mut x) } }
-
-fn Decisions.both(d: Decisions, mut x: ast.If) {
-    d.block(mut x.then)
-    x.otherwise = match move std.mem.take(mut x.otherwise) {
-        .Some(.Block(b)) => {
-            let inner = move b
-            d.block(mut inner)
-            .Some(.Block(move inner))
-        }
-        .Some(.If(j)) => {
-            let span = j.view().span
-            // `else if` without a further `else` gives a value of its own.
-            if j.view().otherwise.is_some() { .Some(.If(d.branches(move j))) } else if !d.completes(span) { .Some(.If(move j)) } else {
-                let e = syntax.node(.If(move j), span)
-                d.complete(mut e)
-                .Some(.Block(ast.Block { stmts: [ast.Stmt { kind: .Expr(move e), span }], span }))
-            }
-        }
-        .None => .None
-    }
 }

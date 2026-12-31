@@ -242,6 +242,7 @@ fn can_assign(e: ast.Expr) -> bool {
     match e.kind {
         .Lambda(_) | .TypePath(_, _) => false
         .Binary { left, right, .. } => can_assign(left.view()) || can_assign(right.view())
+        .Match(m) => can_assign(m.view().scrutinee) || m.view().arms.any({ a => can_assign(a.body) || (if a.guard is .Some(g) { can_assign(g) } else { false }) })
         .Tuple(items) | .List(items) => {
             for i in items { if can_assign(i) { return true } }
             false

@@ -1,6 +1,6 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === blood/differences/checker/alias-parameters-refused.telos
-parse 217bdf58e409 2d26091f0d85
+parse 217bdf58e409 874445c0f3a0
 check: rejected
 :13:40: error[type-mismatch]: kept returns: expected B, found A (expected { a: B, b: A }, found { a: A, b: B })
 :17:33: error[type-mismatch]: flat returns: expected { a: A }, found A (expected { a: { a: A } }, found { a: A })
@@ -12,7 +12,7 @@ check: rejected
 signatures 7dd0967fd33f
 format same
 === blood/differences/checker/alias-parameters.telos
-parse 037716493658 260ef988af4c
+parse 037716493658 34da2dc7d19e
 check: verified
   Crossing: Crossing for Swapping
   Kept: Kept(Int) for Store
@@ -31,7 +31,7 @@ check: verified
   wrap: fn(List<'a>, fn(List<'a>) -> List<List<'a>>) -> List<List<'a>>
 signatures 52c52af95924
 format same
-artifact v10 4944 546f7261e8af
+artifact v11 4944 af8deaa00ce9
 contract 0d8420b146aa
 bindings refused bdc667329a17 refused
 > {"call":"go","args":[{"int":"3"}],"grant":["Store"]}
@@ -87,7 +87,7 @@ bindings refused bdc667329a17 refused
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/callback-results-that-get-away.telos
-parse 55382e298bee 75c23e40ab6e
+parse 55382e298bee 254c9f73981a
 check: rejected
 :37:20: error[capture]: The result of a callback, which `respond` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :49:19: error[capture]: The result of a callback, which `shelve` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -113,7 +113,7 @@ check: rejected
 signatures 125a407ae58b
 format same
 === blood/differences/checker/callback-results-that-stay.telos
-parse 7cf2fd78b430 0cd8c10c68cd
+parse 7cf2fd78b430 0d4d230b4a3a
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -128,7 +128,7 @@ check: verified
   respond: fn(Resolver<'a>, fn() -> 'a) -> ()
 signatures 6e1a058382cc
 format same
-artifact v10 3427 b3c721c9261f
+artifact v11 3427 bbad0ab376bd
 contract d41e97e52751
 bindings bc1318e5133a 14c3de02f898 9ec14c76db04
 > {"call":"leaves","args":[]}
@@ -138,7 +138,7 @@ bindings bc1318e5133a 14c3de02f898 9ec14c76db04
 > {"call":"numbers","args":[]}
 < {"int":"9"} 9
 === blood/differences/checker/callbacks-given-themselves.telos
-parse a1f522b0e720 1a04c0e49a10
+parse a1f522b0e720 c6f86eac1d25
 check: rejected
 :31:16: error[capture]: What `selfish` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :41:18: error[capture]: What `passes_on` gives a callback, which keeps it, retains `c` (through a closure capturing `k`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -169,7 +169,7 @@ check: rejected
 signatures 3e3cd111f2f4
 format same
 === blood/differences/checker/caller-adds-errors-refused.telos
-parse ad4cd01a942c 8bbbae857cab
+parse ad4cd01a942c 4426f433f6bc
 check: rejected
 :41:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
 :46:14: error[undeclared-error]: Argument 1 of branch: C is not in the declared error set A | B (expected Result<Int, A | B>, found Result<Int, C>)
@@ -182,7 +182,7 @@ check: rejected
 signatures 85253406669c
 format same
 === blood/differences/checker/caller-adds-errors.telos
-parse d185bef50e26 c51163e3e537
+parse d185bef50e26 f74ffa09d753
 check: verified
   a: fn() -> Result<Int, A>
   b: fn() -> Result<Int, B>
@@ -195,7 +195,7 @@ check: verified
   rounds: fn() -> Int
 signatures 617f4d8f5d81
 format same
-artifact v10 2806 61c9bdb3cb19
+artifact v11 2936 0ecd11bc9649
 contract 7c22e825ba71
 bindings adb8d1d5dee2 b80c743b997f 4a55450b75e2
 > {"call":"a","args":[]}
@@ -229,7 +229,7 @@ bindings adb8d1d5dee2 b80c743b997f 4a55450b75e2
 > {"call":"rounds","args":[]}
 < {"int":"14"} 14
 === blood/differences/checker/captures-that-got-away.telos
-parse f1241d15dd8f db32d54667b0
+parse f1241d15dd8f b627fea8612e
 check: rejected
 :31:19: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :38:25: error[capture]: An argument kept by `Holder` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -262,7 +262,7 @@ check: rejected
 signatures d1643244ad29
 format df7bd339e965
 === blood/differences/checker/captures-the-language-gives-away.telos
-parse d58a0f84da6b
+parse f98820434b99
 check: rejected
 :65:15: error[capture]: An argument of `display` retains `c` (through the payload of `Kept`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :75:15: error[capture]: An argument of `display` retains `c` (through an item, then the payload of `Some`, then the payload of `Kept`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -312,7 +312,7 @@ check: rejected
 signatures d52c53a2f26e
 format same
 === blood/differences/checker/cell-called-later.telos
-parse 4e360f02d2e7 b1de68121782
+parse 4e360f02d2e7 fc3a1d2cdff1
 check: rejected
 :11:27: error[capture]: What this callee gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :23:12: error[capture]: What this callee gives a callback, which keeps it, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -324,7 +324,7 @@ check: rejected
 signatures 15b9cebfeca4
 format same
 === blood/differences/checker/cell-leaves-through-exit.telos
-parse 6ee8d7ede09f a44dde0de5fc
+parse 6ee8d7ede09f e6a59b6691e4
 check: rejected
 :5:18: error[capture]: The value given to the exit `exit` retains a local mutable binding `n` (through a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> Int
@@ -332,7 +332,7 @@ check: rejected
 signatures 5279467446e1
 format same
 === blood/differences/checker/closure-parameters-refused.telos
-parse 6dc789ba7d23 84f09bc5f756
+parse 6dc789ba7d23 ef95af7e0a3d
 check: rejected
 :10:31: error[type-mismatch]: Argument 2 of twice: expected List<fn(Int) -> Int>, found String (expected fn(List<fn(Int) -> Int>) -> List<fn(Int) -> Int>, found fn(List<fn(Int) -> Int>) -> String)
 :10:41: error[canonical]: fn(Int) -> Int has no Display, so text can't show it (spec §2.3.11)
@@ -347,7 +347,7 @@ check: rejected
 signatures 3be1e8095e08
 format same
 === blood/differences/checker/closure-parameters.telos
-parse 925c75d996a3 135a74d6d9ea
+parse 925c75d996a3 18e171af7e8e
 check: verified
   by_a_later_argument: fn() -> String
   by_a_later_use: fn() -> String
@@ -361,7 +361,7 @@ check: verified
   twice: fn('a, fn('a) -> 'a) -> 'a
 signatures be3745a4936a
 format same
-artifact v10 2099 1406329ea6a4
+artifact v11 2099 c6576110594c
 contract e8768c9bbd39
 bindings c459fc0af7eb 50302f5725da e9b5451106fa
 > {"call":"by_a_later_argument","args":[]}
@@ -377,7 +377,7 @@ bindings c459fc0af7eb 50302f5725da e9b5451106fa
 > {"call":"text","args":[]}
 < {"string":"hahahaha"} \"hahahaha\"
 === blood/differences/checker/continuation-copied.telos
-parse 48588308c4d6 88a38349a2ce
+parse 48588308c4d6 e25f10401a6d
 check: rejected
 :8:22: error[affine]: This list holds the one-shot continuation `k` twice; a continuation cannot be copied (§7)
 :18:59: error[affine]: `Through` may use the one-shot continuation `k` more than once (§7, §6.4.2)
@@ -388,7 +388,7 @@ check: rejected
 signatures 041c77aa2169
 format f70529737ad6
 === blood/differences/checker/continuation-moved-by-prelude.telos
-parse ecf7aeb6d643 eee8cab5c5d3
+parse ecf7aeb6d643 db8506c6b1ab
 check: rejected
 :7:18: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :14:21: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
@@ -403,13 +403,13 @@ check: rejected
 signatures 7e43692d3ea0
 format c274be5bb2fb
 === blood/differences/checker/error-of-the-importer.telos
-parse a5fede996f43
+parse 92f1cff2d6a5
 check: rejected
 blood/differences/checker/modules/two_cases.telos:11:5: error[type-declaration]: Several types in this module have a case Shut; write Door.Shut (§2.3.3)
 blood/differences/checker/modules/two_cases.telos:15:5: error[unknown-name]: Broken is not declared or imported in module modules/two_cases (it is declared in error-of-the-importer)
 format same
 === blood/differences/checker/error-raised-with-cell.telos
-parse aa9f17b1693c e802f78053a7
+parse aa9f17b1693c 4986e5f85b5e
 check: rejected
 :7:12: error[capture]: The error raised here retains a local mutable binding `n` (through the payload of `Low`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :12:17: error[capture]: The result of this function retains a local mutable binding `n` (through the payload of `Low`, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
@@ -422,7 +422,7 @@ check: rejected
 signatures f0124af75f3a
 format same
 === blood/differences/checker/error-with-a-cases-name.telos
-parse 87941e6d8cb5
+parse e11c2fe63741
 check: verified
   Full: Full for slot.Door
   machine.Machine<slot.Door>: machine.Machine<slot.Door>('a, fn<A>('a, Effect<slot.Door, A>) -> ('a, A)) for slot.Door
@@ -442,7 +442,7 @@ check: verified
   twice: fn() -> (Int, Int)
 signatures 7d620406cb55
 format same
-artifact v10 6316 8450e3d834de
+artifact v11 6342 ac77ddfccd00
 contract 7dd869defa63
 bindings 289d7dbb15e0 c48df5a619e9 adbbe8e4a8f2
 > {"call":"fails","args":[{"int":"3"}]}
@@ -476,7 +476,7 @@ bindings 289d7dbb15e0 c48df5a619e9 adbbe8e4a8f2
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/exit-before-the-first-request.telos
-parse a2d9b9ccfb55 efd4880482b6
+parse a2d9b9ccfb55 4667f850fac6
 check: rejected
 :11:27: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`
   InChild: InChild for Ask
@@ -486,7 +486,7 @@ check: rejected
 signatures c6f1f7fac9bc
 format same
 === blood/differences/checker/exit-outlives-its-boundary.telos
-parse 8aa5b5935394 6ce77acbea4f
+parse 8aa5b5935394 eed3fa759401
 check: rejected
 :4:9: error[capture]: The value stored in `leave` retains the exit `exit` (through a closure capturing `exit`), which is valid only inside its `boundary` (§7.1)
 :11:26: error[capture]: The result of this closure retains the exit `exit` (through a closure capturing `exit`), which is valid only inside its `boundary` (§7.1)
@@ -498,7 +498,7 @@ check: rejected
 signatures a915e378dd92
 format same
 === blood/differences/checker/generic-actor-refused.telos
-parse bae91e770278 017c64b10c18
+parse bae91e770278 c9099eeb13eb
 check: rejected
 :11:10: error[canonical]: The callback of this actor requests another instance of Pile than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
   PileOf: PileOf(List<'a>) for Pile
@@ -506,7 +506,7 @@ check: rejected
 signatures ea3cd394987b
 format same
 === blood/differences/checker/generic-actor.telos
-parse 118c6ea7c098 91119abe83e5
+parse 118c6ea7c098 db63455e4a15
 check: verified
   PileOf: PileOf(List<'a>) for Pile
   Quiet: Quiet for Log
@@ -519,13 +519,13 @@ check: verified
   says_the_type: fn('a) -> Int
 signatures 2fa94ce749d6
 format same
-artifact v10 2979 131dfece5d2c
+artifact v11 2979 aecfaac3607d
 contract 13897dd04c49
 bindings 035f0c84990e c68a01e59acc 755d8658bfb7
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"2"},{"int":"2"},{"int":"2"},{"ok":{"int":"2"}},{"int":"1"},{"int":"5"}]} (2, 2, 2, Ok(2), 1, 5)
 === blood/differences/checker/generic-effect-in-a-callback.telos
-parse 187ee77750da 8493b380c31c
+parse 187ee77750da 5b17a3ada4b9
 check: rejected
 :5:32: error[canonical]: The callback of this actor requests another instance of Store than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
 :9:13: error[requirements]: in_a_scope needs Store, which its signature doesn't list
@@ -537,14 +537,14 @@ check: rejected
 signatures a43a08f13a58
 format 07eb022764cb
 === blood/differences/checker/generic-effects-in-a-task.telos
-parse 4f52b76f6c22 2bd385ba5981
+parse 4f52b76f6c22 7646b8b5d9db
 check: verified
   Holder: Holder('a) for Store
   main: fn() -> (String, Int, Int)
   swapped: fn() -> ('a, 'b)
 signatures 36a1fd0daf63
 format 0dc35f35ed6d
-artifact v10 1990 f26c50eb0d17
+artifact v11 1990 f498091c0d92
 contract c8fbf23f850c
 bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 > {"call":"main","args":[]}
@@ -560,7 +560,7 @@ bindings 3449afda35cc a828167b5acd 34a3b1ffe6dc
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/implementation-assigns-outside.telos
-parse 45a0f8c96243 eae533d37623
+parse 45a0f8c96243 14ddfaa5b417
 check: rejected
 :6:30: error[handler]: impl Mail captures the mutable binding sent; an implementation expression may capture only immutable bindings in this implementation
   impl Mail#143: impl Mail#143(Int) for Mail
@@ -568,7 +568,7 @@ check: rejected
 signatures adbfda0ec77b
 format same
 === blood/differences/checker/implementation-has-what-it-needs.telos
-parse 8b8438b51bd2 f1d889947d2a
+parse 8b8438b51bd2 489cf0c85175
 check: verified
   Mild: Mild for Log
   impl Greet#241: impl Greet#241 for Greet
@@ -579,13 +579,13 @@ check: verified
   main: fn() -> (String, String, String)
 signatures f1ac3c4c9229
 format same
-artifact v10 1895 08772c719f34
+artifact v11 1921 facbd3568bcc
 contract d987c00247ae
 bindings d9739a9f6d16 73f9429d0947 15f1756eff2f
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"hi"},{"string":"1 2"},{"string":"yes"}]} (\"hi\", \"1 2\", \"yes\")
 === blood/differences/checker/implementation-needs-an-effect.telos
-parse 084d90efa7a9 6f879d3a777a
+parse 084d90efa7a9 1d19886b0822
 check: rejected
 :20:9: error[requirements]: This implementation of Greet needs Log, which its signature doesn't list
 :26:9: error[requirements]: This implementation of Show needs Log, which its signature doesn't list
@@ -600,7 +600,7 @@ check: rejected
 signatures cc6579f12441
 format same
 === blood/differences/checker/implementation-uses-an-installation.telos
-parse de1cf0884a1c
+parse 19a940872200
 check: verified
   Fixed: Fixed(Int) for Counter
   machine.Machine<Counter>: machine.Machine<Counter>('a, fn<A>('a, Effect<Counter, A>) -> ('a, A)) for Counter
@@ -622,7 +622,7 @@ check: verified
   use: fn() -> Int
 signatures e36b1ee0aded
 format same
-artifact v10 3751 8574ec74498c
+artifact v11 3751 d588cb34c2be
 contract a0159d0ea268
 bindings 9ccb1b5c6e4b f897d85bf18a c16a0def6499
 > {"call":"asks_it","args":[]}
@@ -646,7 +646,7 @@ bindings 9ccb1b5c6e4b f897d85bf18a c16a0def6499
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/index-equal-to-itself.telos
-parse 23c6dabbcdc6 3be567d3c2b1
+parse 23c6dabbcdc6 8e6fdc55883b
 check: rejected
 :7:21: error[type-mismatch]: answer returns: expected A, found String
 :15:33: error[type-mismatch]: List item: expected B, found String
@@ -655,7 +655,7 @@ check: rejected
 signatures 4367290b61f5
 format same
 === blood/differences/checker/index-inside-itself.telos
-parse 60d85cf60313 262c92b24671
+parse 60d85cf60313 79aa1e6b236e
 check: rejected
 :9:9: error[pattern]: Pattern Cell.All can never match: a value would need an infinite type (expected A, found List<A>)
 :9:21: error[type-mismatch]: answer returns: expected A, found List<A>
@@ -663,7 +663,7 @@ check: rejected
 signatures 120925a6555e
 format same
 === blood/differences/checker/list-items-keep-captures.telos
-parse d2b519316e04 39d62d6d6c80
+parse d2b519316e04 acf8a21e3ec5
 check: rejected
 :1:10: error[capture]: The result of this function retains a local mutable binding `n` (through an item, then an item, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :6:13: error[capture]: The result of this function retains a local mutable binding `n` (through an item, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
@@ -677,7 +677,7 @@ check: rejected
 signatures e7bfadb79c18
 format same
 === blood/differences/checker/numbers-leave.telos
-parse 5912a8b8add9 b9e9d97e4bef
+parse 5912a8b8add9 238293879daa
 check: verified
   Fixed: Fixed(Int) for Counter
   beside_a_closure: fn() -> Int
@@ -687,7 +687,7 @@ check: verified
   second: fn(('a, 'b)) -> 'b
 signatures b9822f7feb98
 format 95f7aef95a26
-artifact v10 1399 f1fb3fb1b40e
+artifact v11 1399 58b8ea3b9f4d
 contract f19d2fd5a5d5
 bindings aadaf1872849 cfec5da588c5 264b2965f035
 > {"call":"beside_a_closure","args":[]}
@@ -697,7 +697,7 @@ bindings aadaf1872849 cfec5da588c5 264b2965f035
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"},{"int":"3"}]} (1, 2, 3)
 === blood/differences/checker/prelude-hidden-elsewhere.telos
-parse b813a2460f4b
+parse 2a68f80d494f
 check: verified
   half: fn(Int) -> Int?
   main: fn() -> (Result<Int, Never>, Int, Int, Int)
@@ -705,7 +705,7 @@ check: verified
   timer.wait: fn(Int) -> Int
 signatures 4b9500960e9d
 format same
-artifact v10 1516 defe771fdd31
+artifact v11 1563 4f05303c660a
 contract dd7cbb7a88b5
 bindings 660dfec1c17a cbcd824e196a cc1dfc588ac8
 > {"call":"half","args":[{"int":"3"}]}
@@ -717,7 +717,7 @@ bindings 660dfec1c17a cbcd824e196a cc1dfc588ac8
 > {"call":"main","args":[]}
 < {"tuple":[{"ok":{"int":"3"}},{"int":"1"},{"int":"120"},{"int":"0"}]} (Ok(3), 1, 120, 0)
 === blood/differences/checker/prelude-types-of-the-entry.telos
-parse 48e0e0e46463
+parse 0e88b94adade
 check: rejected
 :4:6: error[duplicate-declaration]: Duplicate type declaration String
   #opened: #opened(Int) for OpenFile
@@ -732,7 +732,7 @@ check: rejected
 signatures 46db08e71843
 format same
 === blood/differences/checker/prelude_names_of_the_entry.telos
-parse 642eb3bf03f0
+parse 50db803aba44
 check: verified
   #opened: #opened(Int) for OpenFile
   everyday.Hundred: everyday.Hundred for everyday.Tick
@@ -753,7 +753,7 @@ check: verified
   everyday.tasks: fn() -> Int
 signatures 0e7e917c535b
 format same
-artifact v10 6301 05e2f942c868
+artifact v11 6353 86e1e1b42127
 contract 8f87906df2d5
 bindings df15bd154f7c 0b4b04ac13eb b08bd7cd87c9
 > {"call":"actor","args":[{"int":"3"}]}
@@ -811,7 +811,7 @@ bindings df15bd154f7c 0b4b04ac13eb b08bd7cd87c9
 > {"call":"seconds","args":[{"int":"1"}]}
 < {"int":"2"} 2
 === blood/differences/checker/private-types-at-home.telos
-parse bf43a05b1647
+parse 37dff277df6b
 check: verified
   impl Codec#11336: impl Codec#11336 for codec.Codec
   impl Codec#11513: impl Codec#11513 for codec.Codec
@@ -867,13 +867,13 @@ check: verified
   and 21 imported a144dbe9865b
 signatures 7ad2eaa0b4ed
 format same
-artifact v10 65668 32c4cfcdd1ab
+artifact v11 65981 2e2ae386a9fb
 contract 89ac4302a975
 bindings a44280ea248f 91ed64c53870 13dd16fdce72
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"bool":true},{"bool":false},{"bool":false},{"bool":true},{"bool":true}]},{"tuple":[{"string":"Both([Pay(1)])"},{"string":"Held Pay(2)"},{"string":"Take"},{"bool":tr... 304 characters 585428c1f453
 === blood/differences/checker/private-types-elsewhere.telos
-parse b451419691a1
+parse f33060f475d4
 check: rejected
 :11:9: error[canonical]: ledger.Step has no Equal, so == and != don't apply to it (spec §2.3.11)
 :15:9: error[canonical]: ledger.Step has no Equal, so == and != don't apply to it (spec §2.3.11)
@@ -935,22 +935,22 @@ check: rejected
 signatures 1dfacb506325
 format same
 === blood/differences/checker/request-pattern-keeps-captures.telos
-parse 85a1da2238fc 06b831146acb
+parse 85a1da2238fc 50b94a3cf3d2
 check: rejected
 :4:15: error[capture]: The result of this function retains a local mutable binding `n` (through the payload of `Sink.Put`, then a described argument, then a closure capturing `n`), which ... 272 characters 1aea5eb1c8ca
   argument: fn() -> fn() -> Int
 signatures 462bebadd195
 format same
 === blood/differences/checker/summary-counts-each-call.telos
-parse d5b6fe475294 9274b41a5e2f
+parse d5b6fe475294 093ef183bf7b
 check: verified
   log: fn(fn() -> Int, Int) -> ()
 signatures 93b16b6144c1
 format same
-artifact v10 1081 687ab34d9f1b
+artifact v11 1125 f18d70fed3b5
 contract 00b06ecf5c69
 === blood/differences/checker/summary-grows-each-round.telos
-parse 5dee623f287e 306fd9972fe2
+parse 5dee623f287e c2f2ab532f65
 check: rejected
 :6:1: error[type-mismatch]: a value would need an infinite type
   next: fn() -> 'a
@@ -958,7 +958,7 @@ check: rejected
 signatures 4053c85b0d77
 format same
 === blood/differences/checker/summary-of-a-long-chain.telos
-parse acc92f3d582b 643c36608d53
+parse acc92f3d582b d5a064e50eda
 check: rejected
 :55:20: error[affine]: `f01` may use the one-shot continuation `k` more than once (§7, §6.4.2)
   Twice: Twice for Counter
@@ -982,7 +982,7 @@ check: rejected
 signatures 4ab18dfb8594
 format 65f4cea52d37
 === blood/differences/checker/tags-of-two-modules.telos
-parse 0a39d732f8c8
+parse 878721a21113
 check: verified
   main: fn() -> (String, String, Int, Int, Int)
   door.make: fn(Int) -> door.Door
@@ -990,7 +990,7 @@ check: verified
   turn: fn(Valve) -> Int
 signatures 62f0e4df23e4
 format same
-artifact v10 1582 b3eee34eda50
+artifact v11 1608 ab7afcf938f6
 contract e8714c227eb0
 bindings b8ce6bcfa0e0 7d47dcc7ace3 0cb28799c9e7
 > {"call":"main","args":[]}
@@ -1002,7 +1002,7 @@ bindings b8ce6bcfa0e0 7d47dcc7ace3 0cb28799c9e7
 > {"call":"turn","args":[{"variant":{"family":"Valve","tag":"Open","fields":[{"int":"1"},{"int":"12"}]}}]}
 < {"int":"13"} 13
 === blood/differences/checker/tags-shared-with-std.telos
-parse 53d165efc3b6
+parse 723d83ba2735
 check: verified
   impl Assert#71012: impl Assert#71012(String) for test.Assert
   impl Assert#72236: impl Assert#72236 for test.Assert
@@ -1058,7 +1058,7 @@ check: verified
   and 188 imported 483c0dc7abdf
 signatures becdcc22b13b
 format same
-artifact v10 19561 907ba05db27f
+artifact v11 19732 d2510aecd44b
 contract 81d53969b132
 bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"main","args":[]}
@@ -1070,7 +1070,7 @@ bindings 69ef2fa0cc13 03ef7639546a c8e82ddebce2
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/task-forks-into-own-scope.telos
-parse 0efa501ed2d8 cf2767b97f18
+parse 0efa501ed2d8 fed98e75a00e
 check: verified
   Calls: Calls(fn() -> Int) for Counter
   by_a_closure: fn() -> Int
@@ -1081,7 +1081,7 @@ check: verified
   main: fn() -> (Int, Int, Int, Int, Int)
 signatures 5d771f9fd254
 format same
-artifact v10 2518 16a68c774ed4
+artifact v11 2518 a9447879f62a
 contract 0ce92428e68b
 bindings d85806dffc3d 5fc4bcc49e5b 6013a6947cc4
 > {"call":"by_a_closure","args":[]}
@@ -1097,7 +1097,7 @@ bindings d85806dffc3d 5fc4bcc49e5b 6013a6947cc4
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"3"},{"int":"4"},{"int":"12"},{"int":"17"},{"int":"10"}]} (3, 4, 12, 17, 10)
 === blood/differences/checker/task-forks-into-parent.telos
-parse 9fc2ee6b8e1d 86666828b2e5
+parse 9fc2ee6b8e1d 8782fd6ebc59
 check: rejected
 :10:20: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
 :18:19: error[capture]: A forked task cannot fork into the scope of its parent, `Task` (through a closure that calls `Task.Fork`); open a `Task.scope` inside the task (§9)
@@ -1117,7 +1117,7 @@ check: rejected
 signatures 5281a687373d
 format same
 === blood/differences/checker/task-outlives-actor.telos
-parse 43e5d8daf374 948ed30e3597
+parse 43e5d8daf374 bff717dbb65b
 check: rejected
 :23:52: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
 :30:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
@@ -1141,7 +1141,7 @@ check: rejected
 signatures 07978c910054
 format same
 === blood/differences/checker/task-shares-cell.telos
-parse 9a83bed7a45b 18ff070ba13b
+parse 9a83bed7a45b 8a087b262c06
 check: rejected
 :12:26: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
 :21:32: error[capture]: A forked task cannot use `n` (through an item, then a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
@@ -1158,7 +1158,7 @@ check: rejected
 signatures b9b0938d8913
 format same
 === blood/differences/checker/task-shares-installation.telos
-parse c6cb450a529f
+parse d37293c5b903
 check: rejected
 :32:32: error[capture]: machine.Machine<Counter> keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
 :37:19: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
@@ -1180,7 +1180,7 @@ check: rejected
 signatures 31d38966efcf
 format 5ef77c157adf
 === blood/differences/checker/task-shares-through-a-function.telos
-parse 5714909347d2 84c0472cd33a
+parse 5714909347d2 92c68e3a97ba
 check: rejected
 :75:11: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
 :78:22: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
@@ -1247,7 +1247,7 @@ check: rejected
 signatures c27e3b7abce7
 format same
 === blood/differences/checker/task-uses-explicit-clauses.telos
-parse f67aa57c50f8 2a5298eb8475
+parse f67aa57c50f8 22e898a4ee6f
 check: rejected
 :24:34: error[capture]: Takes resumes explicitly, so it can't answer the tasks forked inside this `given`, which perform Ask; install it inside each child (§7, §9)
 :28:10: error[capture]: A forked task cannot use `ask` (through a closure capturing `ask`): its implementation resumes explicitly and can't answer another task; give the child its own installation (§7, §9)
@@ -1268,7 +1268,7 @@ check: rejected
 signatures 10f804d60eb3
 format same
 === blood/differences/checker/type-with-an-effects-name.telos
-parse 0c09e7dd9d80 dbd8884ba1d3
+parse 0c09e7dd9d80 5b03863f12fc
 check: rejected
 :2:6: error[duplicate-declaration]: Log is declared as a type and as an effect; give one of them another name
 :6:6: error[duplicate-declaration]: Lost is declared as a type and as an error; give one of them another name
@@ -1276,13 +1276,13 @@ check: rejected
 signatures 4858e33c05c7
 format cbf652935c47
 === blood/differences/checker/union-case-taken-for-prelude.telos
-parse 7356bc12ae70 df523f0d4360
+parse 7356bc12ae70 5b77b4c988a9
 check: verified
   first: fn() -> Result<Int, Odd>
   main: fn() -> Result<Int, Odd>
 signatures eab071368df6
 format same
-artifact v10 826 fd7d365da05a
+artifact v11 826 3937814d7a16
 contract 32560ed79909
 bindings 14894ac3b114 ff1a5d7cef16 87f0f448f875
 > {"call":"first","args":[]}
@@ -1290,14 +1290,14 @@ bindings 14894ac3b114 ff1a5d7cef16 87f0f448f875
 > {"call":"main","args":[]}
 < {"ok":{"int":"1"}} Ok(1)
 === blood/differences/checker/union-cases-missing.telos
-parse 6a35cc0e9d62 99290b44362d
+parse 6a35cc0e9d62 82629ac76435
 check: rejected
 :9:5: error[non-exhaustive]: This match does not cover Medium(Small); add an arm for it or a catch-all _
   parcel: fn(Parcel) -> Int
 signatures 480db313cd9a
 format same
 === blood/differences/checker/union-cases-with-one-name.telos
-parse 517aecc8e544
+parse 374e0b6a5e52
 check: verified
   machine.Machine<Scale>: machine.Machine<Scale>('a, fn<A>('a, Effect<Scale, A>) -> ('a, A)) for Scale
   main: fn() -> (Int, Int, Int, Int, Int)
@@ -1308,7 +1308,7 @@ check: verified
   weight: fn(Weight) -> Int
 signatures 16350f132af7
 format same
-artifact v10 3366 cbaabd85c9e9
+artifact v11 3366 4d33dd536f37
 contract 42f2331394a1
 bindings 68e7289dc87d 0f47c741bceb 91f099f62d95
 > {"call":"main","args":[]}
@@ -1332,7 +1332,7 @@ bindings 68e7289dc87d 0f47c741bceb 91f099f62d95
 > {"call":"weight","args":[{"variant":{"family":"Weight","tag":"Medium","fields":[{"int":"1"}]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/union-with-prelude-cases.telos
-parse 0952bbe6c47e 04452dc443f9
+parse 0952bbe6c47e f73a41962dc4
 check: verified
   both: fn(Outcome, Result<Int, Odd>) -> Int
   half: fn(Int) -> Result<Int, Odd>
@@ -1341,7 +1341,7 @@ check: verified
   slot: fn(Slot, Int?) -> Int
 signatures 9e5535a5c1fa
 format same
-artifact v10 2172 e6c1d758efd2
+artifact v11 2198 e25bcb2b0a23
 contract bb2f22e378cb
 bindings 3f71f6ea5aaf 7598b42004e2 9d15b9f7d46b
 > {"call":"both","args":[{"variant":{"family":"Outcome","tag":"Ok","fields":[{"int":"3"}]}},{"err":{"error":{"name":"Odd","fields":[]}}}]}
@@ -1371,14 +1371,14 @@ bindings 3f71f6ea5aaf 7598b42004e2 9d15b9f7d46b
 > {"call":"slot","args":[{"variant":{"family":"Slot","tag":"Some","fields":[]}},{"variant":{"family":"Option","tag":"Some","fields":[{"int":"12"}]}}]}
 < {"int":"12"} 12
 === blood/differences/checker/wait-answer-keeps-captures.telos
-parse 89831df70e38 81fce2fba9e4
+parse 89831df70e38 4b193af5edf2
 check: rejected
 :1:11: error[capture]: The result of this function retains a local mutable binding `n` (through the answer of this wait, then a closure capturing `n`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
   main: fn() -> fn() -> Int
 signatures 5a74b904dfdf
 format same
 === blood/differences/checker/wait-map-transform-with-effects.telos
-parse 7e4a54d8ee6e 45e104e0cf8d
+parse 7e4a54d8ee6e 5b9db1cf357e
 check: rejected
 :5:54: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
 :16:54: error[requirements]: The transform of Wait.Map requires Log outside its declared requirements
@@ -1395,13 +1395,13 @@ check: rejected
 signatures c26eea2217db
 format same
 === blood/differences/checker/modules/door.telos
-parse ac647c630bbe 3a3070b06d61
+parse ac647c630bbe 32f90590a573
 check: verified
   make: fn(Int) -> Door
   show: fn(Door) -> String
 signatures f35d54619193
 format same
-artifact v10 820 98b4d52d3f9a
+artifact v11 843 fdd2cb18d2ca
 contract ea1eeaaf9226
 bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 > {"call":"make","args":[{"int":"3"}]}
@@ -1417,7 +1417,7 @@ bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 > {"call":"show","args":[{"variant":{"family":"Door","tag":"Open","fields":[]}}]}
 < {"string":"open"} \"open\"
 === blood/differences/checker/modules/everyday.telos
-parse 470e967630f2
+parse b57948f6f018
 check: verified
   #opened: #opened(Int) for OpenFile
   Hundred: Hundred for Tick
@@ -1429,7 +1429,7 @@ check: verified
   tasks: fn() -> Int
 signatures 9a024b3307f7
 format same
-artifact v10 5173 90be85d15a53
+artifact v11 5199 84c11f6fcae9
 contract 69965818741d
 bindings 9b820f0ca8cc e71bf39272e7 69e74f71c1d2
 > {"call":"functions","args":[]}
@@ -1489,7 +1489,7 @@ bindings 9b820f0ca8cc e71bf39272e7 69e74f71c1d2
 > {"call":"tasks","args":[]}
 < {"int":"7"} 7
 === blood/differences/checker/modules/ledger.telos
-parse a9625c3b1e9f
+parse 905de8d2c2ed
 check: verified
   busy: fn() -> Result<Int, Busy>
   compares: fn() -> (Bool, Bool, Bool, Bool, Bool)
@@ -1545,7 +1545,7 @@ check: verified
   and 12 imported 61824b31e4a7
 signatures 3b80e41e5ce1
 format same
-artifact v10 63444 ea8be0f04eab
+artifact v11 63757 2a41a2e9b218
 contract fdf354a4d7b2
 bindings refused a2a21c44bac9 refused
 > {"call":"busy","args":[]}
@@ -1567,7 +1567,7 @@ bindings refused a2a21c44bac9 refused
 > {"call":"step","args":[]}
 < {"variant":{"family":"Step","fields":[{"int":"1"}],"tag":"Pay"}} Pay(1)
 === blood/differences/checker/modules/slot.telos
-parse a624fd05d386
+parse 0453c4d5a347
 check: verified
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
   all: fn() -> List<Int>
@@ -1581,7 +1581,7 @@ check: verified
   swing: fn(Slot, Effect<Door, 'a>) -> (Slot, 'a)
 signatures 18604da57cf9
 format same
-artifact v10 3461 cd1878805435
+artifact v11 3487 6afff548b13b
 contract f6187d27fdff
 bindings refused 29d833021cc9 refused
 > {"call":"all","args":[]}
@@ -1605,13 +1605,13 @@ bindings refused 29d833021cc9 refused
 > {"call":"look","args":[{"int":"1"}]}
 < {"int":"1"} 1
 === blood/differences/checker/modules/timer.telos
-parse 0e909ce1ec11 3372668ac172
+parse 0e909ce1ec11 c3acee24b2f4
 check: verified
   seconds: fn(Int) -> Int
   wait: fn(Int) -> Int
 signatures b82b244f25b0
 format same
-artifact v10 915 50e7a52c83a9
+artifact v11 941 1a5ddbae9e86
 contract b265415bcdfd
 bindings 1392abc2bba8 9eba05627839 6c5a5c70a8ea
 > {"call":"seconds","args":[{"int":"3"}]}
@@ -1627,7 +1627,7 @@ bindings 1392abc2bba8 9eba05627839 6c5a5c70a8ea
 > {"call":"wait","args":[{"int":"1"}]}
 < {"int":"60"} 60
 === blood/differences/checker/modules/two_cases.telos
-parse 15822378c65b 058de63de35f
+parse 15822378c65b bfe33a284c59
 check: rejected
 :11:5: error[type-declaration]: Shut is declared by Door and Valve (§2.3.3)
 :15:5: error[unknown-name]: Unknown name Broken

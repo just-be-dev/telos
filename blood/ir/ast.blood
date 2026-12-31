@@ -143,20 +143,6 @@ pub struct Lambda {
 }
 
 @derive(Eq)
-pub struct If {
-    pub cond: Expr
-    pub then: Block
-    pub otherwise: Option<Else>
-    pub span: core.Span
-}
-
-@derive(Eq)
-pub enum Else {
-    Block(Block)
-    If(Box<If>)
-}
-
-@derive(Eq)
 pub struct MatchArm {
     pub pattern: Pattern
     pub guard: Option<Expr>
@@ -166,8 +152,6 @@ pub struct MatchArm {
 
 @derive(Copy, Eq)
 pub enum BinaryOp {
-    Or
-    And
     Eq
     NotEq
     Lt
@@ -207,7 +191,6 @@ pub enum ExprKind {
     Var(str)
     Block(Block)
     Lambda(Box<Lambda>)
-    If(Box<If>)
     Negate(Box<Expr>)
     Binary {
         op: BinaryOp
@@ -276,9 +259,10 @@ pub enum ExprKind {
     }
     /// `..xs`, only among the items of a `List`: the items of another list (spec §2.3.10).
     Spread(Box<Expr>)
-    // What the checker decided, only in a checked program (check/decide.blood).
-    /// The value of a tail with the constructors that complete it (spec §8.3.2).
+    /// The value of a tail with the constructors that complete it (spec §8.3.2), which the checker decides
+    /// (check/decide.blood), or the value of an `if` without `else`, which is in `Some`.
     Complete(Box<Expr>, ir.RowArg)
+    // What else the checker decided, only in a checked program.
     /// The value of an arithmetic operator, which has to fit the type (spec §2.3.9).
     Fit(Box<Expr>, ir.FixedInt)
     /// Only the last argument of a call: what the call of a full-row function passes for the row (spec §5.8.1).
@@ -333,8 +317,23 @@ pub struct With {
     pub only: Option<str>
 }
 
+/// What a `Match` is written as. Only messages, and how the checker treats return position, depend on it. All but `Match` have
+/// the two arms `true` and `false`, in this order (`Match.is_branch`).
+@derive(Copy, Eq)
+pub enum MatchForm {
+    Match
+    /// `a ? { b } ?? { c }`, or an arm of a `match` without a subject.
+    If
+    /// `a ? { b }`: `b` in `Some`, or `None`.
+    When
+    /// `a && b`, with the span of the operator.
+    And(core.Span)
+    Or(core.Span)
+}
+
 @derive(Eq)
 pub struct Match {
+    pub form: MatchForm
     pub selected_row: Option<(str, Option<core.Span>)>
     pub impossible_operations: Vec<str>
     pub scrutinee: Expr
@@ -622,8 +621,6 @@ pub struct RowPattern {
 
 pub fn BinaryOp.as_str(op: BinaryOp) -> str {
     match op {
-        .Or => "||"
-        .And => "&&"
         .Eq => "=="
         .NotEq => "!="
         .Lt => "<"
@@ -636,18 +633,6 @@ pub fn BinaryOp.as_str(op: BinaryOp) -> str {
         .Div => "/"
         .Rem => "%"
         .Range => ".."
-    }
-}
-
-pub fn BinaryOp.precedence(op: BinaryOp) -> u8 {
-    match op {
-        .Or => 1
-        .And => 2
-        .Eq | .NotEq => 3
-        .Lt | .LtEq | .Gt | .GtEq => 4
-        .Range => 5
-        .Add | .Sub => 6
-        .Mul | .Div | .Rem => 7
     }
 }
 
@@ -668,9 +653,18 @@ pub fn Expr.anchor(e: Expr) -> core.Span {
         .Call { open, .. } => open
         .Index { open, .. } => open
         .With(w) => w.view().with_span
+        .Match(m) => match m.view().form { .And(at) | .Or(at) => at, _ => e.span }
         _ => e.span
     }
 }
+
+/// Whether its arms are `true` and then `false`, so that one of them runs.
+pub fn Match.is_branch(m: Match) -> bool {
+    m.arms.len() == 2 && m.arms[0].guard.is_none() && m.arms[1].guard.is_none() && m.arms[0].pattern.kind is .Lit(.Bool(true)) && m.arms[1].pattern.kind is .Lit(.Bool(false))
+}
+
+/// Whether what an arm gives is what the whole gives, so that each arm of one in return position is in return position too.
+pub fn MatchForm.passes_on(f: MatchForm) -> bool { f is .Match | .If }
 
 /// Where a declaration that the library adds begins: past those of `p`, so that no place in it is one of theirs.
 pub fn Program.past(p: Program) -> u32 {

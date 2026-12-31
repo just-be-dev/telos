@@ -59,8 +59,7 @@ fn Checker.expected(c: Checker) -> Option<Ty> { c.boundaries[c.boundaries.len() 
 fn Checker.tail(mut c: Checker, e: ast.Expr) {
     match e.kind {
         .Block(b) => { let _ = c.block(b, true) }
-        .If(i) if i.view().otherwise.is_some() => { let _ = c.if_(i.view(), true, .None) }
-        .Match(m) => { let _ = c.match_(m.view(), e.span, true, .None) }
+        .Match(m) if m.view().form.passes_on() => { let _ = c.match_(m.view(), e.span, true, .None) }
         .With(w) if is_empty_list(w.view().implementation) => {
             c.provision_plans.insert(w.view().implementation.span, Plan { order: [], effects: [] })
             c.tail(w.view().body)
@@ -332,7 +331,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             c.block(b, false)
         }
         .Lambda(l) => c.lambda(l.view(), e.span)
-        .If(i) => c.if_(i.view(), false, hint)
         .Negate(x) => c.negate(x.view(), hint, e)
         .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e, hint)
         .Member { object, name } => c.member(object.view(), name.name, e.anchor())
@@ -750,39 +748,44 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
     ty_fn(params, ret, req)
 }
 
-fn Checker.if_(mut c: Checker, i: ast.If, tail: bool, hint: Option<Ty>) -> Ty {
-    let cond = c.expr(i.cond)
-    let _ = c.flow(TYPE_MISMATCH, i.cond.anchor(), "conditional predicate", cond, .Bool)
-    let .Some(otherwise) = i.otherwise else {
+/// A `match` on `true` and `false`, whose messages say what it is written as.
+fn Checker.branch(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hint: Option<Ty>) -> Ty {
+    let cond = c.expr(m.scrutinee)
+    match m.form {
+        .And(_) => {
+            c.logic("&&", m.scrutinee, cond, m.arms[0].body)
+            return .Bool
+        }
+        .Or(_) => {
+            c.logic("||", m.scrutinee, cond, m.arms[1].body)
+            return .Bool
+        }
+        _ => {}
+    }
+    let _ = c.flow(TYPE_MISMATCH, m.scrutinee.anchor(), "conditional predicate", cond, .Bool)
+    if m.form is .When {
         if hint is .Some(h) { if h is .Option(t) { c.context = .Some(t.view().to_owned()) } }
-        return ty_option(c.block(i.then, false))
+        return ty_option(if m.arms[0].body.kind is .Complete(x, _) { c.expr(x.view()) } else { .Unknown })
     }
     if tail {
-        c.tail_sites.push(TailSite { key: i.span, at: i.span, is_if: true })
-        let _ = c.block(i.then, true)
-        match otherwise {
-            .Block(b) => { let _ = c.block(b, true) }
-            .If(inner) => {
-                if inner.view().otherwise.is_some() { let _ = c.if_(inner.view(), true, .None) } else {
-                    let t = c.if_(inner.view(), false, .None)
-                    c.push_tail(inner.view().span, t)
-                }
-            }
-        }
+        c.tail_sites.push(TailSite { key: span, at: span, is_if: true })
+        c.tail(m.arms[0].body)
+        c.tail(m.arms[1].body)
         let _ = try c.tail_sites.pop()
         return .Never
     }
     c.context = hint.clone()
-    let then = c.block(i.then, false)
-    let other: Ty = .Unit
-    match otherwise {
-        .Block(b) => {
-            c.context = hint.clone()
-            other = c.block(b, false)
-        }
-        .If(inner) => { other = c.if_(inner.view(), false, hint) }
-    }
-    c.joined(TYPE_MISMATCH, i.span, "The conditional branches disagree", then, other) ?? .Unknown
+    let then = c.expr(m.arms[0].body)
+    c.context = hint.clone()
+    let other = c.expr(m.arms[1].body)
+    c.joined(TYPE_MISMATCH, span, "The conditional branches disagree", then, other) ?? .Unknown
+}
+
+/// The operands of `&&` and `||`, the first of type `l`.
+fn Checker.logic(mut c: Checker, sym: str, left: ast.Expr, l: Ty, right: ast.Expr) {
+    let r = c.expr(right)
+    let _ = c.flow(TYPE_MISMATCH, left.anchor(), "$sym operand", l, .Bool)
+    let _ = c.flow(TYPE_MISMATCH, right.anchor(), "$sym operand", r, .Bool)
 }
 
 fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, e: ast.Expr, hint: Option<Ty>) -> Ty {
@@ -816,7 +819,7 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
     }
     let operand: Ty = .Int
     let result: Ty = .Bool
-    if op == ast.BinaryOp.And || op == ast.BinaryOp.Or { operand = .Bool } else if op == ast.BinaryOp.Range { result = .Range } else {
+    if op == ast.BinaryOp.Range { result = .Range } else {
         // Both operands have one integer type, or (except for %) both are Float. An
         // undetermined operand defaults to Int.
         operand = c.numeric(op, l, r, hint)
@@ -1106,6 +1109,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
 // --- matches ----------------------------------------------------------------------
 
 fn Checker.match_(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hint: Option<Ty>) -> Ty {
+    if !(m.form is .Match) { return c.branch(m, span, tail, hint) }
     let subject = c.expr(m.scrutinee)
     if c.open_row(m, subject, span) { return c.match_arms(m, subject, span, true, tail, hint) }
     if c.expand_members(m, subject, span) is .Some(expanded) { return c.match_arms(expanded, subject, span, false, tail, hint) }

@@ -20,7 +20,7 @@ struct ExprKey {
 fn expr_key(e: ast.Expr) -> ExprKey {
     let kind: u32 = match e.kind {
         .Int(_) => 0, .Float(_) => 1, .Str(_) => 2, .Interp(_) => 3, .List(_) => 4, .Bool(_) => 5, .Unit => 6, .Tuple(_) => 7
-        .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .If(_) => 11, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
+        .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
         .CausedBy { .. } => 15, .Propagate { .. } => 16, .Forward { .. } => 17, .Call { .. } => 18, .Index { .. } => 19
         .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24, .Absent { .. } => 25
         .OptionalMember { .. } => 26, .Coalesce { .. } => 27, .Loop(_) => 28, .Break(_) => 29, .Continue => 30, .Return(_) => 31
@@ -1568,16 +1568,14 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         .Var(name) => a.var_(name)
         .Block(b) => a.block(b)
         .Lambda(l) => a.lambda(l.view(), e.span)
-        .If(i) => a.if_(i.view())
         .Negate(x) => {
             let _ = a.expr(x.view())
             Val {}
         }
-        .Binary { op, left, right, .. } => {
+        .Complete(x, _) => a.expr(x.view())
+        .Binary { left, right, .. } => {
             let _ = a.expr(left.view())
-            let before = a.state.clone()
             let _ = a.expr(right.view())
-            if op == ast.BinaryOp.And || op == ast.BinaryOp.Or { a.branch(before) }
             Val {}
         }
         .Member { object, name } => a.member(object.view(), name.name)
@@ -1771,23 +1769,6 @@ fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
     a.scopes.truncate(base)
     a.state = move saved
     Val { roots: captures, call: .Some(call), puts: places(puts, a.puts_of(call, captures)) }
-}
-
-fn Analyzer.if_(mut a: Analyzer, i: ast.If) -> Val {
-    let _ = a.expr(i.cond)
-    let entry = a.state.clone()
-    let then = a.block(i.then)
-    let out: Vec<PathVal> = [PathVal { state: a.state.clone(), val: then }]
-    a.state = entry.clone()
-    let other = Val {}
-    if i.otherwise is .Some(o) {
-        match o {
-            .Block(b) => { other = a.block(b) }
-            .If(nested) => { other = a.if_(nested.view()) }
-        }
-    }
-    out.push(PathVal { state: a.state.clone(), val: other })
-    a.join_paths(out)
 }
 
 fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {

@@ -68,17 +68,6 @@ fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ast.Stmt>) {
     }
 }
 
-fn Mentions.if_(mut m: Mentions, i: ast.If) {
-    m.expr(i.cond)
-    m.stmts(i.then.stmts)
-    if i.otherwise is .Some(o) {
-        match o {
-            .Block(b) => m.stmts(b.stmts)
-            .If(inner) => m.if_(inner.view())
-        }
-    }
-}
-
 fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
     let depth = m.bound.len()
     match e.kind {
@@ -92,7 +81,6 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
             m.params(l.view().params)
             m.stmts(l.view().body.stmts)
         }
-        .If(i) => m.if_(i.view())
         .With(w) => {
             m.expr(w.view().implementation)
             // `as alias` names the installation inside the handled body.

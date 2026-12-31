@@ -1,0 +1,34 @@
+/// `&&`, `||`, `if` and `? ??` as what they mean: a `match` on `true` and `false`.
+namespace syntax
+
+/// The prelude's `None`, whatever a program declares.
+pub const NO_VALUE: str = "#none"
+
+fn on_bool(form: ast.MatchForm, move cond: ast.Expr, move yes: ast.Expr, move no: ast.Expr, span: core.Span) -> ast.Expr {
+    let arms: Vec<ast.MatchArm> = [bool_arm(true, move yes, cond.span), bool_arm(false, move no, cond.span)]
+    node(.Match(Box.new(ast.Match { form, scrutinee: move cond, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+}
+
+fn bool_arm(value: bool, move body: ast.Expr, at: core.Span) -> ast.MatchArm {
+    let span = body.span
+    ast.MatchArm { pattern: ast.Pattern { kind: .Lit(.Bool(value)), span: at }, guard: .None, body: move body, span }
+}
+
+/// `cond ? { then } ?? { otherwise }`.
+fn if_else(move cond: ast.Expr, move then: ast.Block, move otherwise: ast.Expr, span: core.Span) -> ast.Expr {
+    let at = then.span
+    on_bool(.If, move cond, node(.Block(move then), at), move otherwise, span)
+}
+
+/// `cond ? { then }`.
+fn when(move cond: ast.Expr, move then: ast.Block, span: core.Span) -> ast.Expr {
+    let at = then.span
+    let some = node(.Complete(Box.new(node(.Block(move then), at)), .Known(.Some(.Some))), at)
+    on_bool(.When, move cond, move some, var(NO_VALUE, span), span)
+}
+
+/// `a && b`, with the operator at `at`.
+fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.And(at), move a, move b, node(.Bool(false), at), span) }
+
+/// `a || b`.
+fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or(at), move a, node(.Bool(true), at), move b, span) }

@@ -739,7 +739,6 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
             s.requirements(l.view().reqs)
             s.stmts(l.view().body.stmts)
         }
-        .If(i) => s.conditional(i.view())
         .With(w) => {
             s.expr(w.view().implementation)
             s.expr(w.view().body)
@@ -761,17 +760,6 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
             s.stmts(l.view().body.stmts)
         }
         _ => syntax.each_operand(e.kind) { x => s.expr(x) }
-    }
-}
-
-fn Seeker.conditional(mut s: Seeker, i: ast.If) {
-    s.expr(i.cond)
-    s.stmts(i.then.stmts)
-    if i.otherwise is .Some(other) {
-        match other {
-            .Block(b) => s.stmts(b.stmts)
-            .If(x) => s.conditional(x.view())
-        }
     }
 }
 
