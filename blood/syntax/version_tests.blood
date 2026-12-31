@@ -1,4 +1,4 @@
-/// What a file's `#version` changes, and that nothing after the parser sees it.
+/// What a file's `@version` changes, and that nothing after the parser sees it.
 namespace syntax
 
 fn as_read(text: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
@@ -22,7 +22,7 @@ fn refusal(text: str) -> str fails { core.SourceTooLarge } {
     match (try parse(core.Source.new("a.telos", text.clone())?)) { .Ok(_) => "accepted", .Err(d) => d.message.clone() }
 }
 
-fn main_of(version: u64, expr: str) -> str { "#version $version\nfn main() { $expr }" }
+fn main_of(version: u64, expr: str) -> str { "// @version $version\nfn main() { $expr }" }
 
 test "the same words read by their version" {
     assert as_read(main_of(1, "x <- f(a)"))? == as_read(main_of(2, "f(a) <- x"))?
@@ -34,15 +34,15 @@ test "the same words read by their version" {
 test "a file without a version is of the unmarked one" { assert as_read("fn main() { f(a) <- x }")? == as_read(main_of(UNMARKED.to_u64(), "f(a) <- x"))? }
 
 test "hints stand among the first comments" {
-    assert as_read("#!/usr/bin/env telos\n// A program.\n\n#version 1\nfn main() { x <- f }")? == as_read(main_of(1, "x <- f"))?
-    assert refusal("fn main() { 1 }\n#version 1")?.starts_with("Unexpected character")
+    assert as_read("// A program.\n\n// @version 1\nfn main() { x <- f }")? == as_read(main_of(1, "x <- f"))?
+    assert as_read("fn main() { f <- x }\n// @version 1")? == as_read(main_of(2, "f <- x"))?
 }
 
-test "a hint that this compiler doesn't know is refused" {
-    assert refusal("#version 9\n??")? == "This program is written in version 9 of Telos, and this compiler reads versions up to 2: update telos to run it"
-    assert refusal("#edition 1\n")? == "Unknown hint: this compiler knows #version"
-    assert refusal("#version two\n")? == "Write the version as a number, as in #version 2"
-    assert refusal("#version 1\n#version 1\n")? == "The version is given twice"
+test "a version that this compiler doesn't know is refused" {
+    assert refusal("// @version 9\n??")? == "This program is written in version 9 of Telos, and this compiler reads versions up to 2: update telos to run it"
+    assert refusal("// @edition 1\n")? == "Unknown hint: this compiler knows @version"
+    assert refusal("// @version two\n")? == "Write the version as a number, as in // @version 2"
+    assert refusal("// @version 1\n// @version 1\n")? == "The version is given twice"
 }
 
 test "version 1 can't leave the function through a block that catches errors" {

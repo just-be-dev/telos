@@ -1,10 +1,10 @@
 /// The hints at the top of a file, and what an older version of the language reads differently.
 ///
-/// A hint is a line `#name value` before the first declaration. This file reads them before anything else is read, so their form
-/// is the same in every version. After the parser nothing knows a version: every one makes the same tree.
+/// A hint is a comment `// @name value` before the first declaration. This file reads them before anything else is read, so
+/// their form is the same in every version. After the parser nothing knows a version: every one makes the same tree.
 namespace syntax
 
-/// The versions that the parser reads. A file without `#version` is of `UNMARKED`.
+/// The versions that the parser reads. A file without `@version` is of `UNMARKED`.
 pub const OLDEST: u32 = 1
 pub const NEWEST: u32 = 2
 pub const UNMARKED: u32 = 2
@@ -15,6 +15,9 @@ pub struct Hints {
     pub at: Option<core.Span> = .None
 }
 
+/// Whether the comment `line` is a hint, which is about how the file is read and not about what it does.
+pub fn is_hint(line: str) -> bool { line.starts_with("//") && line[2..].trim().starts_with("@") }
+
 /// Where the line at `i` ends.
 fn line_end(text: str, i: u64) -> u64 {
     let end = i
@@ -22,7 +25,7 @@ fn line_end(text: str, i: u64) -> u64 {
     if end > i && text.byte(end - 1) == '\r' { end - 1 } else { end }
 }
 
-/// The hints of `source`, which stand among the comments before its first token. A `#!` line is for the shell.
+/// The hints of `source`, which stand among the comments before its first token.
 pub fn hints(source: core.Source) -> Hints fails { core.Diagnostic } {
     let text: view str = source.text
     let out = Hints { version: UNMARKED }
@@ -33,25 +36,22 @@ pub fn hints(source: core.Source) -> Hints fails { core.Diagnostic } {
             i += 1
             continue
         }
+        if b != '/' || byte_or_nul(text, i + 1) != '/' { break }
         let end = line_end(text, i)
-        if b == '/' && byte_or_nul(text, i + 1) == '/' || b == '#' && byte_or_nul(text, i + 1) == '!' && i == 0 {
-            i = end
-            continue
-        }
-        if b != '#' { break }
-        let line: str = text[i + 1..end].clone()
+        let line: str = text[i + 2..end].clone()
         let words: Vec<str> = []
         for w in line.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
         let place = at(i, end)
-        if words.is_empty() || words[0] != "version" { fail syntax_error("Unknown hint: this compiler knows #version", place) }
+        i = end
+        if words.is_empty() || !words[0].starts_with("@") { continue }
+        if words[0] != "@version" { fail syntax_error("Unknown hint: this compiler knows @version", place) }
         if out.at.is_some() { fail syntax_error("The version is given twice", place) }
         let number: Option<u64> = if words.len() == 2 { (try std.num.parse_u64(words[1])).ok() } else { .None }
-        let .Some(n) = number else { fail syntax_error("Write the version as a number, as in #version $NEWEST", place) }
+        let .Some(n) = number else { fail syntax_error("Write the version as a number, as in // @version $NEWEST", place) }
         if n > NEWEST.to_u64() { fail syntax_error("This program is written in version $n of Telos, and this compiler reads versions up to $NEWEST: update telos to run it", place) }
         if n < OLDEST.to_u64() { fail syntax_error("There is no version $n of Telos", place) }
         out.version = n.to_u32()
         out.at = .Some(place)
-        i = end
     }
     out
 }

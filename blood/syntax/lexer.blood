@@ -298,11 +298,6 @@ pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
             while i < n && text.byte(i) != '\n' { i += 1 }
             continue
         }
-        // A hint (version.blood).
-        if b == '#' && out.list.is_empty() {
-            while i < n && text.byte(i) != '\n' { i += 1 }
-            continue
-        }
         let start = i
         let kind: TokenKind = .Eof
         let value: u64 = 0

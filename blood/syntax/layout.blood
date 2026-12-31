@@ -31,7 +31,7 @@ fn lossless(source: core.Source, tokens: Vec<Token>, roles: Vec<LayoutRole>) -> 
         // Lexer trivia consists exclusively of whitespace and // comments.
         let scan = previous
         while scan + 1 < start {
-            if text.byte(scan) != '#' && (text.byte(scan) != '/' || text.byte(scan + 1) != '/') {
+            if text.byte(scan) != '/' || text.byte(scan + 1) != '/' {
                 scan += 1
                 continue
             }
