@@ -60,7 +60,7 @@ These are expected outcomes. Cases involving proposed rules are provisional.
 | Evaluate `let x = NotFound(1)` inside a fallible function | The initializer has type `Never`. Raise `NotFound(1)` without binding `x` or running the body. |
 | Initialize `let r: Result<Int, NotFound> = Err(NotFound(1))` | Bind the result and continue without a transfer. |
 | Evaluate `Err(NotFound(read_id()!))` when `read_id` fails | Propagate the original failure once. Construct no `NotFound`. |
-| Evaluate `NotFound(1)` inside a callback declared to return `Int` within an outer capturing block | Reject the callback. Its failure cannot skip the callback boundary. |
+| Evaluate `NotFound(1)` inside a callback declared to return `Int` within an outer function that handles it | Reject the callback. Its failure cannot skip the callback boundary. |
 | Use `NotFound` as an ordinary return type or construct `Err("missing")` | Reject the kind mismatch. |
 | Match two distinct error declarations with identical fields | Dispatch by nominal identity. |
 | Run `display_name` for a missing user | Return `"Guest"`. An unavailable service still propagates `Unavailable`. |
@@ -83,11 +83,11 @@ These are expected outcomes. Cases involving proposed rules are provisional.
 | Guard the `NotFound` arm above without covering its complement | `err` has both alternatives. |
 | Omit the `Err(err)` arm above | Reject the match as not covering `Err(Unavailable)`. |
 | Match `Result<Int, Never>` with only `Ok(n) => n` | Accept. |
-| Bind `let r = ({ require_user(id)!.name })` for a missing user | Store `Err(NotFound(id))` and continue. |
-| Evaluate `({ 1 })` | `Ok(1)` of type `Result<Int, Never>`. |
-| Evaluate `({ require_user(id) })` | Forward the result with one result layer. |
-| Compare `f({ load()! })`, `({ load()! }, 1)` and `({ load()! } given Files)` | None captures. Each failure propagates to the surrounding boundary. |
-| Evaluate `(NotFound(1))` or `match { load()! } { ... }` | The parentheses or header block capture nothing. The failure propagates. |
+| Bind `let r = try { require_user(id)!.name }` for a missing user, with `try` of §8.4 | Store `Err(NotFound(id))` and continue. |
+| Evaluate `try { Ok(1) }` as a `Result<Int, Never>` | `Ok(1)`. |
+| Evaluate `try { require_user(id) }` | Forward the result with one result layer. |
+| Compare `({ load()! })`, `f({ load()! })`, `({ load()! }, 1)` and `({ load()! } given Files)` | Parentheses only group. Each failure propagates to the surrounding boundary. |
+| Evaluate `(NotFound(1))` or `match { load()! } { ... }` | The parentheses or header block are no boundary. The failure propagates. |
 | Raise in a recovery arm | The failure leaves the match and is not matched by its arms. |
 | Parse `load() catch { ... }` | Reject. Suggest a `match` on the result. |
 | Evaluate `err` in an `Err(err)` match arm | Type as `Never` and re-raise the same occurrence to the surrounding boundary. |

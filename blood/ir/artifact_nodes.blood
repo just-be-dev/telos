@@ -844,115 +844,111 @@ impl Codec for ast.ExprKind {
                 Codec.put(object, mut out)
                 Codec.put(name, mut out)
             }
-            .Capture(b) => {
-                put_uint(mut out, 15)
-                Codec.put(b, mut out)
-            }
             .CausedBy { error, cause, keyword } => {
-                put_uint(mut out, 16)
+                put_uint(mut out, 15)
                 Codec.put(error, mut out)
                 Codec.put(cause, mut out)
                 Codec.put(keyword, mut out)
             }
             .Propagate { operand, bang } => {
-                put_uint(mut out, 17)
+                put_uint(mut out, 16)
                 Codec.put(operand, mut out)
                 Codec.put(bang, mut out)
             }
             .Forward { operand, star } => {
-                put_uint(mut out, 18)
+                put_uint(mut out, 17)
                 Codec.put(operand, mut out)
                 Codec.put(star, mut out)
             }
             .Call { callee, args, open } => {
-                put_uint(mut out, 19)
+                put_uint(mut out, 18)
                 Codec.put(callee, mut out)
                 Codec.put(args, mut out)
                 Codec.put(open, mut out)
             }
             .Index { object, index, open } => {
-                put_uint(mut out, 20)
+                put_uint(mut out, 19)
                 Codec.put(object, mut out)
                 Codec.put(index, mut out)
                 Codec.put(open, mut out)
             }
             .With(with) => {
-                put_uint(mut out, 21)
+                put_uint(mut out, 20)
                 Codec.put(with, mut out)
             }
             .Provision(items) => {
-                put_uint(mut out, 22)
+                put_uint(mut out, 21)
                 Codec.put(items, mut out)
             }
             .Impl(i) => {
-                put_uint(mut out, 23)
+                put_uint(mut out, 22)
                 Codec.put(i, mut out)
             }
             .Match(m) => {
-                put_uint(mut out, 24)
+                put_uint(mut out, 23)
                 Codec.put(m, mut out)
             }
             .Record(entries) => {
-                put_uint(mut out, 25)
+                put_uint(mut out, 24)
                 Codec.put(entries, mut out)
             }
             .Absent { operand, question } => {
-                put_uint(mut out, 26)
+                put_uint(mut out, 25)
                 Codec.put(operand, mut out)
                 Codec.put(question, mut out)
             }
             .OptionalMember { object, name, question } => {
-                put_uint(mut out, 27)
+                put_uint(mut out, 26)
                 Codec.put(object, mut out)
                 Codec.put(name, mut out)
                 Codec.put(question, mut out)
             }
             .Coalesce { value, fallback, op_span } => {
-                put_uint(mut out, 28)
+                put_uint(mut out, 27)
                 Codec.put(value, mut out)
                 Codec.put(fallback, mut out)
                 Codec.put(op_span, mut out)
             }
             .Loop(l) => {
-                put_uint(mut out, 29)
+                put_uint(mut out, 28)
                 Codec.put(l, mut out)
             }
             .Break(e) => {
-                put_uint(mut out, 30)
+                put_uint(mut out, 29)
                 Codec.put(e, mut out)
             }
-            .Continue => put_uint(mut out, 31)
+            .Continue => put_uint(mut out, 30)
             .Return(e) => {
-                put_uint(mut out, 32)
+                put_uint(mut out, 31)
                 Codec.put(e, mut out)
             }
             .TypePath(ty, name) => {
-                put_uint(mut out, 33)
+                put_uint(mut out, 32)
                 Codec.put(ty, mut out)
                 Codec.put(name, mut out)
             }
             .Request(e, ty) => {
-                put_uint(mut out, 34)
+                put_uint(mut out, 33)
                 Codec.put(e, mut out)
                 Codec.put(ty, mut out)
             }
             .Evidence(name) => {
-                put_uint(mut out, 35)
+                put_uint(mut out, 34)
                 Codec.put(name, mut out)
             }
             .Incoming { effect, slot } => {
-                put_uint(mut out, 36)
+                put_uint(mut out, 35)
                 Codec.put(effect, mut out)
                 Codec.put(slot, mut out)
             }
             .Spread(e) => {
-                put_uint(mut out, 37)
+                put_uint(mut out, 36)
                 Codec.put(e, mut out)
             }
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.ExprKind fails { ArtifactError } {
-        match r.tag(src, 38)? {
+        match r.tag(src, 37)? {
             0 => .Int(Codec.get(src, mut r)?)
             1 => .Float(Codec.get(src, mut r)?)
             2 => .Str(Codec.get(src, mut r)?)
@@ -968,28 +964,27 @@ impl Codec for ast.ExprKind {
             12 => .Negate(Codec.get(src, mut r)?)
             13 => .Binary { op: Codec.get(src, mut r)?, op_span: Codec.get(src, mut r)?, left: Codec.get(src, mut r)?, right: Codec.get(src, mut r)? }
             14 => .Member { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)? }
-            15 => .Capture(Codec.get(src, mut r)?)
-            16 => .CausedBy { error: Codec.get(src, mut r)?, cause: Codec.get(src, mut r)?, keyword: Codec.get(src, mut r)? }
-            17 => .Propagate { operand: Codec.get(src, mut r)?, bang: Codec.get(src, mut r)? }
-            18 => .Forward { operand: Codec.get(src, mut r)?, star: Codec.get(src, mut r)? }
-            19 => .Call { callee: Codec.get(src, mut r)?, args: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
-            20 => .Index { object: Codec.get(src, mut r)?, index: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
-            21 => .With(Codec.get(src, mut r)?)
-            22 => .Provision(Codec.get(src, mut r)?)
-            23 => .Impl(Codec.get(src, mut r)?)
-            24 => .Match(Codec.get(src, mut r)?)
-            25 => .Record(Codec.get(src, mut r)?)
-            26 => .Absent { operand: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
-            27 => .OptionalMember { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
-            28 => .Coalesce { value: Codec.get(src, mut r)?, fallback: Codec.get(src, mut r)?, op_span: Codec.get(src, mut r)? }
-            29 => .Loop(Codec.get(src, mut r)?)
-            30 => .Break(Codec.get(src, mut r)?)
-            31 => .Continue
-            32 => .Return(Codec.get(src, mut r)?)
-            33 => .TypePath(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            34 => .Request(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            35 => .Evidence(Codec.get(src, mut r)?)
-            36 => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
+            15 => .CausedBy { error: Codec.get(src, mut r)?, cause: Codec.get(src, mut r)?, keyword: Codec.get(src, mut r)? }
+            16 => .Propagate { operand: Codec.get(src, mut r)?, bang: Codec.get(src, mut r)? }
+            17 => .Forward { operand: Codec.get(src, mut r)?, star: Codec.get(src, mut r)? }
+            18 => .Call { callee: Codec.get(src, mut r)?, args: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
+            19 => .Index { object: Codec.get(src, mut r)?, index: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
+            20 => .With(Codec.get(src, mut r)?)
+            21 => .Provision(Codec.get(src, mut r)?)
+            22 => .Impl(Codec.get(src, mut r)?)
+            23 => .Match(Codec.get(src, mut r)?)
+            24 => .Record(Codec.get(src, mut r)?)
+            25 => .Absent { operand: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
+            26 => .OptionalMember { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
+            27 => .Coalesce { value: Codec.get(src, mut r)?, fallback: Codec.get(src, mut r)?, op_span: Codec.get(src, mut r)? }
+            28 => .Loop(Codec.get(src, mut r)?)
+            29 => .Break(Codec.get(src, mut r)?)
+            30 => .Continue
+            31 => .Return(Codec.get(src, mut r)?)
+            32 => .TypePath(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            33 => .Request(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            34 => .Evidence(Codec.get(src, mut r)?)
+            35 => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
             _ => .Spread(Codec.get(src, mut r)?)
         }
     }

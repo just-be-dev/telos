@@ -138,17 +138,12 @@ fn retype_params(mut params: Vec<ast.Param>, map: Map<str, ast.Type>) { for p in
 
 /// Substitute in the annotations `e` itself holds.
 fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
-    if !(e.kind is .Block(_) | .Capture(_) | .If(_) | .Loop(_) | .TypePath(_, _) | .Lambda(_) | .Impl(_)) { return }
+    if !(e.kind is .Block(_) | .If(_) | .Loop(_) | .TypePath(_, _) | .Lambda(_) | .Impl(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Block(moved) => {
             let b = move moved
             retype_lets(mut b.stmts, map)
             .Block(move b)
-        }
-        .Capture(moved) => {
-            let b = move moved
-            retype_lets(mut b.stmts, map)
-            .Capture(move b)
         }
         .If(boxed) => {
             let held = move boxed

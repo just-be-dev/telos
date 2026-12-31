@@ -20,7 +20,7 @@ struct Env {
     /// The frames that `break` and `continue`, `return` and an error leave to.
     round: u64 = 0
     function: u64 = 0
-    capture: u64 = 0
+    tries: u64 = 0
 }
 
 /// Something to call.
@@ -66,9 +66,9 @@ enum Frame {
     /// A clause owns this continuation (§7), and gives it its answer (`true`) or ends without it.
     Owner(u64, bool)
     Add(i64)
-    /// What a function, loop or capturing block leaves to, by its number.
+    /// What a function, `Try` or loop leaves to, by its number.
     Function(u64)
-    Capture(u64)
+    Try(u64)
     Loop(u64, u64, Env)
     /// The rounds it began, and their sum.
     For(u64, u64, Env, u64, i64)
@@ -233,7 +233,7 @@ fn Run.perform(mut r: Run, p: Program, n: u64, given: u64) -> Next {
     r.suspended.push(Suspended { frames: move frames })
     let c = r.suspended.len() - 1
     let i = r.installed[n - 1]
-    let env = Env { round: 0, function: 0, capture: 0, ..i.env }
+    let env = Env { round: 0, function: 0, tries: 0, ..i.env }
     let .At(place) = i.of else {
         r.frames.push(.Owner(c, true))
         r.installed[n - 1].ran += 1
@@ -274,7 +274,7 @@ fn Run.call(mut r: Run, v: u64, env: Env) -> Next {
     match r.held[v].value {
         .Same => .Give(1)
         .Wrapped(w) => r.call(w, env)
-        .Closure(body, made) => .Eval(body, Env { a: env.a, b: env.b, r: env.r, round: 0, function: 0, capture: 0, ..made })
+        .Closure(body, made) => .Eval(body, Env { a: env.a, b: env.b, r: env.r, round: 0, function: 0, tries: 0, ..made })
         .Continuation(c) => {
             if r.suspended[c].used { return r.stop(.Defect("resumes a continuation twice")) }
             r.resume(c)
@@ -299,7 +299,7 @@ fn Run.eval(mut r: Run, p: Program, i: u64, env: Env) -> Next {
         .ReadA => r.get_a(p, env)
         .GetC => r.perform(p, env.c, 0)
         .Put => .Give(r.host("H.Put($i)", false))
-        .Fail => if r.holds(true) { .Leave(.Fail, env.capture) } else { .Give(1) }
+        .Fail => if r.holds(true) { .Leave(.Fail, env.tries) } else { .Give(1) }
         .Break => .Leave(.Break, env.round)
         .Continue => .Leave(.Continue, env.round)
         .Return => .Leave(.Return, env.function)
@@ -330,11 +330,12 @@ fn Run.eval(mut r: Run, p: Program, i: u64, env: Env) -> Next {
             let inside = Env { round: r.name(), ..env }
             r.next_round(inside.round, n[0], inside, 0, 0)
         }
-        .Capture => {
-            // The checker lets a block fail at its start, also when nothing in it can.
+        .Try => {
+            // The checker takes the closure to end, also when it never does.
             if r.any_way && r.holds(true) { return .Give(7) }
-            let inside = Env { capture: r.name(), ..env }
-            r.frames.push(.Capture(inside.capture))
+            let name = r.name()
+            let inside = Env { tries: name, function: name, ..env }
+            r.frames.push(.Try(name))
             .Eval(n[0], inside)
         }
         .Bracket => {
@@ -359,7 +360,7 @@ fn Run.eval(mut r: Run, p: Program, i: u64, env: Env) -> Next {
             r.frames.push(.Part(i, env, 1, 0))
             .Eval(n[1], Env { a: r.install(.At(i), env), ..env })
         }
-        .Failing => if r.holds(true) { .Leave(.Fail, env.capture) } else { .Eval(n[0], Env { a: r.install(.Five, env), ..env }) }
+        .Failing => if r.holds(true) { .Leave(.Fail, env.tries) } else { .Eval(n[0], Env { a: r.install(.Five, env), ..env }) }
         .Rebind => .Eval(n[0], Env { a: env.c, ..env })
         .Given(form, eff) => {
             // A clause names the outer `k` unless it binds its own.
@@ -401,7 +402,7 @@ fn Run.pass(mut r: Run, p: Program, op: Op, h: u64, owns: bool, env: Env) -> Nex
 /// `v` is the value of what the top frame waited for.
 fn Run.give(mut r: Run, p: Program, f: Frame, v: i64) -> Next {
     match f {
-        .Handler(_) | .Function(_) | .Capture(_) | .Loop(_, _, _) => .Give(v)
+        .Handler(_) | .Function(_) | .Try(_) | .Loop(_, _, _) => .Give(v)
         .Add(n) => .Give(v + n)
         .Release(_) => {
             r.drop_frame(f)
@@ -464,7 +465,7 @@ fn Run.next_round(mut r: Run, name: u64, i: u64, env: Env, rounds: u64, sum: i64
 /// Leave to the frame of this number, dropping those above it (§7.1). `.None`: it isn't this one.
 fn Run.leave(mut r: Run, f: Frame, how: Leave, to: u64) -> Option<Next> {
     match f {
-        .Function(n) | .Capture(n) => if n == to { return .Some(.Give(if how is .Fail { 7 } else { 1 })) }
+        .Function(n) | .Try(n) => if n == to { return .Some(.Give(if how is .Fail { 7 } else { 1 })) }
         .Loop(n, i, env) => if n == to {
             if how is .Break { return .Some(.Give(1)) }
             r.frames.push(f)

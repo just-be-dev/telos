@@ -23,6 +23,19 @@ fn Checker.pattern_refining(mut c: Checker, p: ast.Pattern, ty: Ty) -> bool {
     ok
 }
 
+/// Whether `p` is `Ok(..)` or `Err(..)`.
+fn result_pattern(p: ast.Pattern) -> bool {
+    if p.kind is .Ctor { name, .. } { name.name == "Ok" || name.name == "Err" } else { false }
+}
+
+/// Whether `ty` is known, and no Result.
+fn Checker.never_result(c: Checker, ty: Ty) -> bool {
+    match c.store.prune(ty) {
+        .Var(_) | .Unknown | .Result(_, _) => false
+        _ => true
+    }
+}
+
 fn Checker.expect(mut c: Checker, p: ast.Pattern, ty: Ty, t: Ty) -> bool { c.unify(PATTERN, p.span, "Pattern ${format_pattern(p)} cannot match", ty, t) }
 
 fn Checker.patterns_into(mut c: Checker, items: Vec<ast.Pattern>, types: Vec<Ty>, mut bound: Vec<NamedTy>) -> bool {

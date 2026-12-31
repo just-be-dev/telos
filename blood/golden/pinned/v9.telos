@@ -1,7 +1,7 @@
-// The program behind v8.telosc, the pinned artifact of format version 8
+// The program behind v9.telosc, the pinned artifact of format version 9
 // (pinned_tests.blood). It touches each part of the format: errors, unions,
 // records, effects, an implementation with state, patterns, ranges, lists, an
-// inferred completion, a capturing block, fixed-width integers, list spreads and
+// inferred completion, a called closure, fixed-width integers, list spreads and
 // patterns, a generic function type, and constants.
 
 error NotFound(key: String)
@@ -36,7 +36,7 @@ fn find(key: String) -> Result<Int, NotFound> {
 }
 
 fn count(key: String) -> Int {
-    match ({ find(key)! + 1 }) {
+    match (fn { find(key)! + 1 })() {
         Ok(n) => n
         Err(NotFound(_)) => 0
     }

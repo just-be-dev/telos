@@ -62,7 +62,7 @@ checks every module and runs the tests in `test/std` and the examples in
 - **Expected errors are typed.** `int.pow` returns `Result<Int, NegativeExponent>`.
   Misuse that the prelude already treats as a defect (division by zero, a negative
   count) stays that defect.
-- **Prefer the language.** `?`, `!`, `match` and capturing blocks come first; these functions
+- **Prefer the language.** `?`, `!` and `match` come first; these functions
   name what is awkward to say with them.
 
 ## API

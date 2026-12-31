@@ -897,15 +897,9 @@ fn Parser.parenthesized_inner(mut p: Parser) -> ast.Expr fails { core.Diagnostic
         let _ = p.next()
         return ast.Expr { kind: .Unit, span: p.span_from(open.start) }
     }
-    let braced = p.is_sym(.LBrace)
-    let inner_start = p.start()
     let first = p.expression()?
     if p.is_sym(.RParen) {
         let _ = p.next()
-        if first.kind is .Block(_) && braced && inner_start == first.span.start {
-            // `({ ... })`, exactly a block in grouping parentheses, captures its failures (§8.4).
-            return ast.Expr { kind: .Capture(branch(move first)), span: p.span_from(open.start) }
-        }
         if first.kind is .Call { .. } { let _ = p.grouped.insert(first.span) }
         return first
     }
@@ -988,8 +982,9 @@ fn Parser.at_catch(p: Parser) -> bool { p.is_sym_at(.LBrace, 1) && p.is_word("ca
 
 /// The diagnostic for `operand catch { ... }`: the equivalent `match` (§8.4).
 fn Parser.removed_catch(p: Parser, operand: ast.Expr) -> core.Diagnostic {
-    let subject = if operand.kind is .Block(_) | .Capture(_) { "({ ... })" } else { "result" }
-    p.error_here("catch is not part of Telos: match the result instead, `match $subject { Ok(value) => value, Err(pattern) => ... }` with one arm per line")
+    let subject = if operand.kind is .Block(_) { "(try { ... })" } else { "result" }
+    let try_ = if operand.kind is .Block(_) { ", with `try` from std/result" } else { "" }
+    p.error_here("catch is not part of Telos: match the result instead, `match $subject { Ok(value) => value, Err(pattern) => ... }` with one arm per line$try_")
 }
 
 /// Whether the arm starts with `[k]` as a member label: it is all of the pattern but a payload and an alias. A list pattern of

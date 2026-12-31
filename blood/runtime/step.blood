@@ -155,40 +155,16 @@ fn complete(mut m: Machine, v: u64) {
     give(mut m, v)
 }
 
-/// The expected error `m.val` reached the unit on top of the stack: a `(...)` block it was in, or
-/// the function's end, takes it as `Err(error)`. `false`: it goes on, the frame removed.
+/// The expected error `m.val` reached the unit on top of the stack, which goes. A function gives it as
+/// `Err(error)`. `false`: it goes on.
 fn catch_error(mut m: Machine) -> bool {
-    let i = m.k >> 3
-    let pc = (m.heap[i + 2] >> 3) - 1
-    let r = region_at(m, pc)
-    if r != NO_REGION {
-        let e = err_value(mut m, m.val)
-        m.heap[i + 3 + m.regions[r].dst] = e
-        m.heap[i + 2] = raw(m.regions[r].end)
-        m.mode = M_RUN
-        return true
-    }
-    let boundary = m.heap[i] & 255 == F_FUN
+    let boundary = m.heap[m.k >> 3] & 255 == F_FUN
     pop(mut m)
     if boundary {
         let e = err_value(mut m, m.val)
         give(mut m, e)
     }
     boundary
-}
-
-/// The innermost region that instruction `pc` is in, or `NO_REGION`. Regions are in the order of
-/// their ends, so of those that end after `pc` the first is in it or in one around it.
-fn region_at(m: Machine, pc: u64) -> u64 {
-    let low: u64 = 0
-    let high = m.regions.len()
-    while low < high {
-        let mid = (low + high) / 2
-        if m.regions[mid].end > pc { high = mid } else { low = mid + 1 }
-    }
-    if low == m.regions.len() { return NO_REGION }
-    while low != NO_REGION && m.regions[low].start > pc { low = m.regions[low].around }
-    low
 }
 
 /// `m.args` = the `n` registers from heap index `from`.

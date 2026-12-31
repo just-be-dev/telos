@@ -138,13 +138,13 @@ fn encode_any(value) {
     encode(value)
 }
 
-// Inferred error sets, a capturing block and generic functions.
+// Inferred error sets, a called closure and generic functions.
 // expect: (Object([("Err", Object([("Missing", Integer(-1))]))]), Object([("Err", Object([("Gone", Null)]))]), Object([("Err", Object([("Missing", Integer(-2))]))]), Object([("Ok", Text("x"))]), Object([("Ok", Integer(5))]))
 fn test_inferred() requires {} {
-    let captured = ({
+    let captured = (fn {
         let n = positive(-2)!
         n + 1
-    })
+    })()
     (encode(positive(-1)), encode(positive(0)), encode(captured), encode_missing(Ok("x")), encode_any(positive(5)))
 }
 

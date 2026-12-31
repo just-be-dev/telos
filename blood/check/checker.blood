@@ -140,8 +140,7 @@ struct Tail {
 @derive(Copy, Eq)
 enum Absence { Infer, Unavailable, Option, ResultOption }
 
-/// Where a failure goes: the nearest capturing block, function, closure or returning
-/// operation clause (§8.1).
+/// Where a failure goes: the nearest function, closure or returning operation clause (§8.1).
 struct Boundary {
     expected: Option<Ty> = .None
     row: u64
@@ -158,8 +157,6 @@ struct Boundary {
     tails: Vec<Tail> = []
     /// A `return` here completes the body like a tail.
     returns: bool = false
-    /// A capturing block (§8.4).
-    capture: bool = false
     /// A match guard: how many bindings are in scope where it starts.
     guard: Option<u64> = .None
 }

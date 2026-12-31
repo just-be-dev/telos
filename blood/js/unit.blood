@@ -76,8 +76,6 @@ struct Unit {
     loop_places: Vec<LoopPlaces>
     /// The bodies of `given`s, by name, that leave for a place of this unit.
     left_by: Vec<(str, u64)>
-    /// The `(...)` blocks around: a label and where the error goes.
-    regions: Vec<Region>
     labels: u64
     /// Whether it installs something, whose body may leave to it.
     anchored: bool
@@ -85,15 +83,13 @@ struct Unit {
     again: bool
 }
 
-struct Region { label: u64, dst: str }
-
 /// The places that a `given` body in a loop leaves it for.
 struct LoopPlaces { label: str, breaks: u64, continues: u64 }
 
 fn new_unit(name: str, body: bool, resumed: bool) -> Unit {
     Unit {
         name: name.clone(), body, inner: false, depth: 0, fun: rt.NO_SYM, params: [], carries: true, resumed, locals: [], checked: []
-        taken: Set.new(), vars: [], temps: 0, peak: 0, most: 0, points: 0, blocks: [[]], loops: [], loop_places: [], left_by: [], regions: [], labels: 0, anchored: false, again: false
+        taken: Set.new(), vars: [], temps: 0, peak: 0, most: 0, points: 0, blocks: [[]], loops: [], loop_places: [], left_by: [], labels: 0, anchored: false, again: false
     }
 }
 
@@ -310,14 +306,10 @@ fn label(mut c: Compiler) -> u64 {
 
 // --- leaving, and places to go on from --------------------------------------------------------------------
 
-/// The statement that raises the expected error `e` here (spec §8.2): the nearest `(...)` block takes it, or the
-/// function gives it as its result, or it leaves the body for the code around it.
+/// The statement that raises the expected error `e` here (spec §8.2): the function gives it as its result, or it leaves
+/// the body for the code around it.
 fn raise(c: Compiler, e: str) -> str {
     let u = top(c)
-    if u.regions.len() > 0 {
-        let r = u.regions[u.regions.len() - 1].label
-        return "{ ${u.regions[u.regions.len() - 1].dst} = $$Err($e); break $$R$r; }"
-    }
     if !u.body { return "return $$Err($e);" }
     "return $$fail($e, ${around(u)});"
 }
@@ -342,8 +334,6 @@ fn point(mut c: Compiler, dst: str, call: str, cap: Cap) {
     let n = c.units[u].points
     let get: str = if top(c).resumed { "$$pc === 0 ? $call : ($$pc = 0, $$v)" } else { call.clone() }
     let keep = "{ $$pc = $n; break $$L; }"
-    // Without a region the end of the unit tells an error from a frame to keep (`$keep`).
-    if top(c).regions.len() > 0 { keep = "{ if ($$caught()) ${raise(c, "$$val()")} $$pc = $n; break $$L; }" }
     let taken: str = match cap { .Fails => "", .Kept => "if ($$gave()) $dst = $$val(); else ", .Asked(_) => "if ($$gave()) $dst = $$val(); else " }
     push_item(mut c, "if (($dst = $get) === $$S) $taken$keep", n)
     if cap is .Asked(f) { line(mut c, "if (typeof $dst === \"object\" && $$isErr($dst) && !$$takes($f)) ${raise(c, dst)}") }

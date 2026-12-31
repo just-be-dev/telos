@@ -654,12 +654,6 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.arms(m.arms)
             d.w(")")
         }
-        .Capture(block) => {
-            d.head("(capture", at)
-            d.w(" ")
-            d.block(block)
-            d.w(")")
-        }
         .CausedBy { error, cause, .. } => d.two("(caused_by", at, error.view(), cause.view())
         .Record(entries) => {
             d.head("(record", at)

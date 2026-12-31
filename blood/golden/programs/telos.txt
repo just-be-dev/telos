@@ -4203,7 +4203,7 @@ fn f(n: Int) -> Result<Int, A | B | C> {
         _ => n
     }
 }
-fn g() -> Int { ({ f(1)! })
+fn g() -> Int { (fn { f(1)! })()
  1 }
 
 === recovery-604269d6
@@ -4279,7 +4279,7 @@ Err(_) => 0
 }
 
 === recovery-905dd69c
-fn g() -> Int { ({ 1 }) + 1 }
+fn g() -> Int { (fn { Ok(1) })() + 1 }
 
 === recovery-9577db56
 error A
@@ -4334,7 +4334,7 @@ fn f(n: Int) -> Result<Int, A | B | C> {
         _ => n
     }
 }
-fn g() -> Int { let _ = ({ f(1)! })
+fn g() -> Int { let _ = (fn { f(1)! })()
  1 }
 
 === recovery-a463283b
@@ -4468,7 +4468,7 @@ fn f(n: Int) -> Result<Int, A | B | C> {
         _ => n
     }
 }
-fn g() -> Int { match ({ f(1)! }) {
+fn g() -> Int { match (fn { f(1)! })() {
  Ok(v) => v
  } }
 

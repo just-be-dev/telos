@@ -26,7 +26,7 @@ Executing `Users.Find` returns an option inside a result. Postfix `!` propagates
 
 **Core.** Failure is intrinsic to evaluating a declared error. In ordinary expression position a nullary error such as `DivisionByZero`, a payload construction such as `NotFound(id)` and a bound error occurrence such as `err` all have type `Never`. Evaluate payload arguments once in source order, then raise a fresh occurrence. Evaluating a bound occurrence raises the original instead. Patterns inspect occurrences without raising them.
 
-The transfer targets the nearest enclosing failure boundary: a capturing block (§8.4), a function (including a callback) or a returning operation clause. Infer or check failures there. Reject an unhandled alternative rather than skipping an incompatible boundary to reach an outer one. An ordinary block, binding or `return` creates no failure boundary.
+The transfer targets the nearest enclosing failure boundary: a function (including a callback) or a returning operation clause. Infer or check failures there. Reject an unhandled alternative rather than skipping an incompatible boundary to reach an outer one. An ordinary block, binding or `return` creates no failure boundary.
 
 Reject `fn f() -> NotFound` and `Err("missing")`. A regular type with the same spelling or layout cannot forge the error. A trace, message renderer or causal chain is optional diagnostic information whose precise representation is open.
 
@@ -193,40 +193,34 @@ The `NotFound` arm exits `display_name`. The last arm re-raises the original `Un
 
 Omit an arm for a case that has no values. `Ok(value) => value` alone covers `Result<A, Never>`, and the `Err` arms alone cover `Result<Never, E>`.
 
-**Core. Capturing blocks.** A block that is the whole content of grouping parentheses, `({ ... })`, is a local failure boundary. It evaluates the block immediately and once, and yields a result. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Normal completion becomes `Ok`. Use it to recover from a sequence. Use a nested function when the sequence is delayed or repeated.
+**Library. Failures of a sequence.** A callback is a failure boundary (§8.1), so a function that only calls its callback turns the failures of a block into a result. `std/result` has one, `try`. It is an ordinary function. The language gives no meaning to its name.
 
 ```telos
-let label = match ({
+pub fn try<A, E, R>(body: fn() -> Result<A, E> requires R) -> Result<A, E> requires R {
+    body()
+}
+```
+
+Use it to recover from a sequence:
+
+```telos
+let named = try {
     File.open(path, fn(file) {
         let contents = file.ReadAll!
         let id = parse_int(contents)!
         display_name(id)!
     })!
-}) {
+}
+let label = match named {
     Ok(name) => name
     Err(FileNotFound(_)) => "Missing file"
     Err(_) => "Unavailable"
 }
 ```
 
-The parentheses are significant only directly around a block. Parentheses around any other expression only group: `require_user(id)` and `(require_user(id))` are the same result, and `(NotFound(id))` still raises.
+The block is the body of a closure (§3.1). It runs once, when `try` calls it. A bare error or a propagated `!` in the block becomes `Err` with the same occurrence, including after a scoped call. Complete the block under §8.3 as any other function body. `return` and the absence exit of `?` end the block, and `break` and `continue` cannot leave it. Assignments update enclosing `mut` locations. Leaving the block cleans up the scopes opened within it before any arm of a match on the result runs. The boundary installs no handler, adds no requirement, never resumes the failed work and never captures cancellation or a defect.
 
-| Form | Meaning |
-| --- | --- |
-| `({ load()! })` | Capture. The value is a result. |
-| `{ load()! }` | An ordinary block. The failure leaves it. |
-| `f({ load()! })`, `Some({ load()! })` | Argument parentheses. The block is ordinary. |
-| `f(({ load()! }))` | Pass the captured result. |
-| `({ load()! }, 1)` | A tuple. The block is ordinary. |
-| `({ load()! } given Files)` | Grouped `given`. The block is ordinary. Write `({ { load()! } given Files })` to capture it. |
-| `({ x: 1 })`, `({ x, y })` | A grouped record. |
-| `({ load()! })!` | Capture, then propagate. Equivalent to the ordinary block. |
-
-The type is `Result<T, E>`, where `E` collects the failures that reach the boundary. Complete the block under §8.3 with only the result layer available. A tail that is already a result is forwarded and its errors join `E`; any other normal value is wrapped in `Ok`, including an option. A block that cannot fail has type `Result<T, Never>`.
-
-A capturing block is not a function. `return`, `break`, `continue` and the absence exit of `?` keep the targets they have outside the parentheses and leave the block without producing a result. Assignments update enclosing `mut` locations directly. An explicit `fn` inside the block remains its own boundary. Leaving the block cleans up the scopes opened within it before any arm of a surrounding match runs. The boundary installs no handler, adds no requirement, never resumes the failed work and never captures cancellation or a defect.
-
-In the header of a `match`, `match { ... } { ... }` still matches the value of an ordinary block whose failures propagate.
+**Core. Parentheses.** Parentheses only group. `require_user(id)` and `(require_user(id))` are the same result, and `(NotFound(id))` still raises. A failure leaves each of the blocks `{ load()! }`, `({ load()! })`, `f({ load()! })` and `({ load()! }, 1)`, and the block in the header of `match { load()! } { ... }`.
 
 ### 8.5 Reification, forwarding and diagnostics
 

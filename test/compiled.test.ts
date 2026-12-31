@@ -365,7 +365,7 @@ describe("a compiled program", () => {
 
   it("tells an operation from one whose name has an r more", async () => {
     for (const p of [program, reference]) {
-      assert.strictEqual(formatValue(await p.run("clocks", [], reads(4n))), "Ok((4, 8))");
+      assert.strictEqual(formatValue(await p.run("clocks", [], reads(4n))), "(4, 8)");
     }
   });
 

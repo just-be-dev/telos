@@ -87,7 +87,7 @@ fn renamed(n: Int) -> Result<Int, Bad | Worse> {
 }
 fn passes(n: Int) -> Result<Int, Bad | Worse> { may(n)! + 1 }
 fn takes(n: Int) -> Int {
-    let r = ({ may(n)! + may(n + 1)! })
+    let r = (fn { may(n)! + may(n + 1)! })()
     match r {
         Ok(v) => v
         Err(Bad) => -1

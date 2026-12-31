@@ -87,7 +87,7 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
             if m.wanted.contains(name) { let _ = m.places.insert(e.span) }
         } }
         .Impl(d) => m.impl_(d.view())
-        .Block(b) | .Capture(b) => m.stmts(b.stmts)
+        .Block(b) => m.stmts(b.stmts)
         .Lambda(l) => {
             m.params(l.view().params)
             m.stmts(l.view().body.stmts)

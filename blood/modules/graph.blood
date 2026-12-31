@@ -732,7 +732,7 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
         .Var(name) => s.variable(name, e.span)
         .TypePath(t, _) => s.ty(t.view())
         .Incoming { effect, .. } => s.ident(effect)
-        .Block(b) | .Capture(b) => s.stmts(b.stmts)
+        .Block(b) => s.stmts(b.stmts)
         .Lambda(l) => {
             s.params(l.view().params)
             s.opt_ty(l.view().ret)

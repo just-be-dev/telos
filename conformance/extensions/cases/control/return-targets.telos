@@ -27,24 +27,19 @@ fn taken() {
     take() given CountingFrom(5)
 }
 
-// return NotFound(1) fails before returning, so the capturing block has it as `Err`.
+// return NotFound(1) fails before returning, so the closure has it as `Err`.
 fn raised(flag: Bool) -> Result<Int, NotFound> {
-    let n = match ({
+    let n = match (fn {
         flag ? { return NotFound(1) } ?? { NotFound(2) }
-    }) {
+    })() {
         Ok(value) => value
         Err(NotFound(_)) => 7
     }
     n + 1
 }
 
-// return Err(...) returns a value and bypasses the match.
+// return Err(...) returns a value and skips the rest.
 fn returned(flag: Bool) -> Result<Int, NotFound> {
-    let n = match ({
-        flag ? { return Err(NotFound(1)) } ?? { NotFound(2) }
-    }) {
-        Ok(value) => value
-        Err(NotFound(_)) => 7
-    }
+    let n = flag ? { return Err(NotFound(1)) } ?? { 7 }
     n + 1
 }

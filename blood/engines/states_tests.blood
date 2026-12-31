@@ -54,9 +54,9 @@ test "the three engines agree on every instruction" (seed: u64) { provide { std.
     }
     drop_native(mut r)
     assert std.text.join(bad, "\n") == ""
-    assert b.cases.len() > 1000
+    assert b.cases.len() > 500
     assert !has_native() || units >= tried
-    assert states > 17000 && paused < 40 && failed > 10000 && failed < states - 4000
+    assert states > 8500 && paused < 20 && failed > 5000 && failed < states - 2000
 } } }
 
 test "the loop leaves an instruction whole or not at all" { provide { std.sys.Host } {
@@ -96,5 +96,5 @@ test "the loop leaves an instruction whole or not at all" { provide { std.sys.Ho
     }
     assert std.text.join(only, " ") == "const int move move_out box unbox unbox_lent set_box outer set_outer jump tuple list wrap closure call call_capture tail return is_ctor is_tuple is_int is_list part item"
     assert std.text.join(never, " ") == "fail binary stepped record text opt_field partial complete for join slice hold is_shape rest no_match"
-    assert states > 70000
+    assert states > 40000
 } }

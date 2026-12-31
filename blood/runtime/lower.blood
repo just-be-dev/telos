@@ -596,11 +596,6 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         .Evidence(name) => lower_evidence(mut m, lw, name, span)
         .Impl(_) => unsupported(mut m, mut lw, "An implementation expression must be lifted by the checker before load", span)
         .Match(x) => lower_match(mut m, mut lw, x.view(), span, T_NONE)
-        .Capture(b) => {
-            // The parentheses make the block a completion boundary of its own.
-            let body = lower_stmts(mut m, mut lw, b.stmts, b.span, T_VALUE, false)
-            emit1(mut m, N_CAPTURE, span, body)
-        }
         .CausedBy { error, cause, .. } => {
             // The cause is diagnostic only (§8.5): evaluated, then dropped.
             let callee = emit_const(mut m, imm(IMM_BUILTIN, B_CAUSED_BY), span)

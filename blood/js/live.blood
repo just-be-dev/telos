@@ -139,7 +139,7 @@ fn Reader.expression(mut r: Reader, move s: Stmt) -> Stmt {
         if w == "(" || w == "[" || w == "{" { depth += 1 }
         if w == "$$pc" && r.peek(1) == "=" { s.point = number_in(r.peek(2)) }
         if w == "$$isUnit" { s.direct = true }
-        if w == "$$gave" || w == "$$caught" { s.caught = true }
+        if w == "$$gave" { s.caught = true }
         if w.starts_with("given$$") { s.given = w.clone() }
         if r.at == 0 || r.words[r.at - 1] != "." {
             if r.vars.lookup(w) is .Some(at) { if r.peek(1) == "=" { sets.push((at, depth)) } else { s.uses.push(Use { at, sets: false }) } }

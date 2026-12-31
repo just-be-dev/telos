@@ -29,7 +29,7 @@ fn body(k: u64) -> str {
         1 => "r! + s!"
         2 => "match r { Ok(n) => n\n Err(G) => s!\n Err(e) => e }"
         3 => "match r { Ok(n) => n\n Err(_) => s! }"
-        4 => "match ({ r! + s! }) { Ok(n) => n\n Err(G) => 1\n Err(e) => e }"
+        4 => "match (fn { r! + s! })() { Ok(n) => n\n Err(G) => 1\n Err(e) => e }"
         5 => "{ let both = fn { r! + s! }\n both()! }"
         _ => "pass(r)! + s!"
     }

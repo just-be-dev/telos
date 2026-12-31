@@ -1,4 +1,4 @@
-// Capturing blocks `({ ... })` and matching the errors a result has left (spec §8.4).
+// A block whose errors become a result, and matching the errors a result has left (spec §8.4).
 
 error Missing(id: Int)
 error Closed
@@ -27,6 +27,11 @@ impl Aborting for Ask {
     Question(n), _ => -n
 }
 
+// std/result's `try`, written here so that this program imports nothing.
+fn try<A, E, R>(body: fn() -> Result<A, E> requires R) -> Result<A, E> requires R {
+    body()
+}
+
 fn load(n: Int) -> Result<Int, Missing | Closed | Denied> {
     match n {
         0 => Missing(0)
@@ -39,42 +44,49 @@ fn load(n: Int) -> Result<Int, Missing | Closed | Denied> {
 // expect: (Ok(4), Err(Missing(0)), Err(Closed), Ok(9), Ok(()))
 fn test_outcomes() {
     (
-        ({
+        try {
             load(3)! + 1
-        }),
-        ({
+        },
+        try {
             load(0)! + 1
-        }),
-        ({
+        },
+        try {
             Closed
-        }),
-        ({
-            9
-        }),
-        ({
+        },
+        try {
+            Ok(9)
+        },
+        try {
             let _ = 1
-        })
+            Ok(())
+        }
     )
 }
 
 // A result in the tail is forwarded; an option is data.
 // expect: (Ok(5), Err(Denied), Ok(None), Ok(Some(1)), Ok(Ok(5)))
 fn test_tails() {
-    let none: Result<Int?, Never> = ({
-        None
-    })
-    (({
+    let none: Result<Int?, Never> = try {
+        Ok(None)
+    }
+    (try {
         load(5)
-    }), ({
+    }, try {
         load(2)
-    }), none, ({
-        Some(1)
-    }), ({
+    }, none, try {
+        Ok(Some(1))
+    }, try {
         Ok(load(5))
-    }))
+    })
 }
 
-// Around anything else the parentheses only group.
+// Parentheses only group: an error in a block leaves the function.
+fn grouped() {
+    let n = ({
+        load(1)!
+    })
+    n + 1
+}
 fn argument() {
     let same = fn(x) {
         x
@@ -99,63 +111,66 @@ fn wrapped() {
     })
 }
 
-// expect: (Err(Missing(0)), Err(Closed), Err(Denied), Err(Missing(0)), Some(Err(Closed)))
+// expect: (Err(Closed), Err(Missing(0)), Err(Closed), Err(Denied), Err(Missing(0)), Some(Err(Closed)))
 fn test_ordinary_blocks() {
-    let kept = Some(({
+    let kept = Some(try {
         load(1)!
-    }))
-    (argument(), tuple(), provided(), wrapped(), kept)
+    })
+    (grouped(), argument(), tuple(), provided(), wrapped(), kept)
 }
 
 fn propagated(n: Int) {
-    let x = ({
+    let x = try {
         load(n)!
-    })!
+    }!
     x + 1
 }
 
 // expect: (Ok(4), Err(Denied))
-fn test_capture_then_propagate() {
+fn test_try_then_propagate() {
     (propagated(3), propagated(2))
 }
 
+// `return` ends the block with a value.
 fn returning(n: Int) -> Int {
-    let r = ({
+    let r = try {
         n > 5 ? {
             return 100
         }
         load(n)!
-    })
+    }
     match r {
-        Ok(v) => v
+        Ok(v) => v + 1
         Err(_) => -1
     }
 }
 
+// So does `?`, with None.
 fn absent(x: Int?) -> Int? {
-    let r = ({
-        load(x?)!
-    })
+    let r = try {
+        Some(load(x?)!)
+    }
     match r {
-        Ok(v) => Some(v)
+        Ok(v) => v
         Err(_) => Some(-1)
     }
 }
 
-// A returned error value leaves the function; it is not captured.
-fn returned_error() -> Result<Int, Closed> {
-    let r = ({
+// A returned error value is the block's error.
+fn returned_error() -> Int {
+    let r = try {
         true ? {
             return Err(Closed)
         }
         1
-    })
+    }
     match r {
         Ok(v) => v + 1
+        Err(Closed) => 7
     }
 }
 
-// expect: (100, 4, -1, None, Some(3), Some(-1), Err(Closed))
+// expect: (101, 5, -1, None, Some(3), Some(-1), 7)
 fn test_return_and_absence() {
     (returning(6), returning(4), returning(1), absent(None), absent(Some(3)), absent(Some(0)), returned_error())
 }
@@ -165,16 +180,16 @@ fn test_loops() {
     mut sum = 0
     mut errors = 0
     for i in [0, 3, 1, 4, 5, 6, 7] {
-        let r = ({
-            i == 6 ? {
-                break
-            }
-            i == 3 ? {
-                sum += 3
-                continue
-            }
+        i == 6 ? {
+            break
+        }
+        i == 3 ? {
+            sum += 3
+            continue
+        }
+        let r = try {
             load(i)!
-        })
+        }
         match r {
             Ok(v) => {
                 sum += v
@@ -187,12 +202,12 @@ fn test_loops() {
     mut n = 0
     let found = loop {
         n += 1
-        let r = ({
-            match {
-                n == 7 => break n
-                _ => load(0)!
-            }
-        })
+        n == 7 ? {
+            break n
+        }
+        let r = try {
+            load(0)!
+        }
         match r {
             Ok(_) => ()
             Err(_) => ()
@@ -205,15 +220,16 @@ fn test_loops() {
 // expect: (3, Err(Closed), 4)
 fn test_mutable_captures() {
     mut n = 1
-    let r = ({
+    let r = try {
         n = 3
         load(1)!
         n = 50
-    })
+    }
     let before = n
-    let _ = ({
+    let _ = try {
         n += 1
-    })
+        Ok(())
+    }
     (before, r, n)
 }
 
@@ -232,7 +248,7 @@ fn scoped(n: Int) requires Log {
 fn test_cleanup() {
     let run = fn(n: Int) {
         {
-            match ({
+            match (try {
                 scoped(n)!
             }) {
                 Ok(v) => (v, Log.Total)
@@ -247,16 +263,16 @@ fn test_cleanup() {
 // expect: (Err(Missing(0)), 5)
 fn test_handler_state() {
     {
-        let r = ({
+        let r = try {
             Log.Add(5)
             load(0)!
-        })
+        }
         (r, Log.Total)
     } given Adding
 }
 
 fn asked(n: Int) requires Ask {
-    match ({
+    match (try {
         let a = Ask.Question(n)
         let b = load(a)!
         Ask.Question(b)
@@ -275,45 +291,47 @@ fn test_resumption() {
 
 // expect: (Ok(Err(Missing(0))), Err(Closed), Ok(7))
 fn test_nested() {
-    let kept: Result<Result<Int, Missing | Closed | Denied>, Never> = ({
-        Ok(({
+    let kept: Result<Result<Int, Missing | Closed | Denied>, Never> = try {
+        Ok(try {
             load(0)!
-        }))
-    })
-    let rethrown = ({
-        match ({
+        })
+    }
+    let rethrown = try {
+        match (try {
             load(0)!
         }) {
             Ok(v) => v
             Err(Missing(_)) => Closed
             Err(_) => 0
         }
-    })
-    let inner = ({
-        match ({
+    }
+    let inner = try {
+        let n = match (try {
             load(1)!
         }) {
             Ok(v) => v
             Err(_) => 7
         }
-    })
+        Ok(n)
+    }
     (kept, rethrown, inner)
 }
 
 // A closure in the block keeps its own boundary.
 // expect: (Ok(-1), 8)
 fn test_closure_in_block() {
-    let r = ({
+    let r = try {
         let f = fn(n: Int) {
             load(n)!
         }
-        match f(0) {
+        let n = match f(0) {
             Ok(v) => v
             Err(_) => -1
         }
-    })
+        Ok(n)
+    }
     let later = fn(n: Int) {
-        match ({
+        match (try {
             load(n)!
         }) {
             Ok(v) => v
@@ -372,9 +390,10 @@ fn test_impossible_cases() {
     let a = match sure() {
         Ok(v) => v
     }
-    let b = match ({
-        4
-    }) {
+    let whole: Result<Int, Never> = try {
+        Ok(4)
+    }
+    let b = match whole {
         Ok(v) => v
     }
     let c = match never_ok() {
@@ -384,9 +403,10 @@ fn test_impossible_cases() {
 }
 
 fn generic<T>(x: T) {
-    match ({
-        x
-    }) {
+    let whole: Result<T, Never> = try {
+        Ok(x)
+    }
+    match whole {
         Ok(v) => v
     }
 }

@@ -80,20 +80,21 @@ fn matched(result: str, arms: str) -> str { "$RECOVERY\nfn g(n: Int) -> $result 
 test "a result case with a value needs an arm" {
     rejected(matched("Int", "Ok(v) => v"), "does not cover Err")
     rejected(matched("Int", "Err(_) => 0"), "does not cover Ok")
-    rejected("$RECOVERY\nfn g() -> Int { match ({ f(1)! }) {\n Ok(v) => v\n } }", "does not cover Err")
+    rejected("$RECOVERY\nfn g() -> Int { match (fn { f(1)! })() {\n Ok(v) => v\n } }", "does not cover Err")
     // Only the empty case may be left out, at any depth and any success type.
     assert rejection("$RECOVERY\nfn s() -> Result<List<Int>, Never> { [1] }\nfn g() -> List<Int> { match s() {\n Ok(v) => v\n } }") == ""
     rejected("$RECOVERY\nfn s() -> Result<Result<Int, A>, Never> { Ok(Ok(1)) }\nfn g() -> Int { match s() {\n Ok(Ok(v)) => v\n } }", "does not cover")
 }
 
-test "only a block that fills the parentheses captures" {
+test "parentheses around a block only group" {
     // The failure leaves each of these, so `g` has to declare it.
-    let bodies: Vec<str> = ["h({ f(1)! })", "let _ = ({ f(1)! }, 1)\n 1", "{ f(1)! }", "(f(1)!)"]
+    let bodies: Vec<str> = ["({ f(1)! })", "let _ = ({ f(1)! })\n 1", "h({ f(1)! })", "let _ = ({ f(1)! }, 1)\n 1", "{ f(1)! }", "(f(1)!)"]
     for body in bodies { rejected("$RECOVERY\nfn h(n: Int) -> Int { n }\nfn g() -> Int { $body }", "no-error-layer") }
-    assert rejection("$RECOVERY\nfn g() -> Int { let _ = ({ f(1)! })\n 1 }") == ""
-    // A captured result is a value: dropping it is an error, using it as an Int too.
-    rejected("$RECOVERY\nfn g() -> Int { ({ f(1)! })\n 1 }", "is discarded")
-    rejected("$RECOVERY\nfn g() -> Int { ({ 1 }) + 1 }", "Int")
+    assert rejection("$RECOVERY\nfn g() -> Int { ({ 1 }) + 1 }") == ""
+    // A closure keeps it, and its result is a value: dropping it is an error, using it as an Int too.
+    assert rejection("$RECOVERY\nfn g() -> Int { let _ = (fn { f(1)! })()\n 1 }") == ""
+    rejected("$RECOVERY\nfn g() -> Int { (fn { f(1)! })()\n 1 }", "is discarded")
+    rejected("$RECOVERY\nfn g() -> Int { (fn { f(1)! })() + 1 }", "Int")
 }
 
 const GENERIC_EFFECT: str = """

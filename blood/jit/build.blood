@@ -129,11 +129,6 @@ fn Builder.find_labels(mut b: Builder, m: Machine) {
             }
             b.mark(pc + 1)
         }
-        if (op == I_FAIL || op == I_UNWRAP) && region_at(m, pc) != NO_REGION {
-            let z = m.regions[region_at(m, pc)].end
-            b.mark(z)
-            if z < b.end { b.entry[z - b.start] = true }
-        }
         // Where a request goes on once its cell is filled.
         if op == I_PERFORM || op == I_MEMBER {
             b.mark(pc)
@@ -1708,25 +1703,17 @@ fn Builder.is_ctor(mut b: Builder, m: Machine, a: u64, c: u64) -> bool {
 
 // --- calls ----------------------------------------------------------------------------------
 
-/// Fail with the error `e`: the `(...)` block around it, or the function, takes it as an `Err`.
+/// Fail with the error `e`: the function takes it as an `Err`.
 fn Builder.raise(mut b: Builder, m: Machine, e: u32) {
-    let q = region_at(m, b.pc)
-    if (q == NO_REGION && b.u.body) || (q != NO_REGION && m.regions[q].end >= b.end) { return b.step_out() }
+    if b.u.body { return b.step_out() }
     let o = b.alloc(2)
     let t = b.new_exit(Z_STEP, b.pc, 0)
-    // The steps that raise it, unwind to there and, from a function, go back to the caller.
-    if q == NO_REGION {
-        // Whoever takes the value may be no function.
-        b.put(Low { op: L_INNER, t })
-        b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t })
-    } else { b.put(Low { op: L_SPEND, k: (3 << 8) | (SPEND_0 + 2), t }) }
+    // The steps that raise it, unwind to there and go back to the caller, who may be no function.
+    b.put(Low { op: L_INNER, t })
+    b.put(Low { op: L_SPEND, k: (4 << 8) | (SPEND_0 + 3), t })
     b.fill_word(o, 0, O_VARIANT | (1 << 8) | (C_ERR << 40))
     b.put(Low { op: L_STORE, x: o, y: e, k: 8 })
-    if q == NO_REGION { return b.put(Low { op: L_RETURN, x: o }) }
-    let z = m.regions[q]
-    b.set(z.dst, o, object(O_VARIANT, C_ERR))
-    b.flow(m, z.end)
-    b.jump(b.label[z.end - b.start])
+    b.put(Low { op: L_RETURN, x: o })
 }
 
 /// Count the step and the frame of a call.

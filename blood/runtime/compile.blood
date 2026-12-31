@@ -55,7 +55,6 @@ struct UnitFrame {
     loops: Vec<LoopFrame>
     code: Vec<u64>
     nodes: Vec<u32>
-    regions: Vec<Region>
     labels: Vec<(u64, u64)>
     /// For a debugger: every binding the unit had, and the instructions where it's in view.
     vars: Vec<DebugVar>
@@ -120,7 +119,7 @@ fn too_large(m: Machine, name: str, node: u64) -> core.Diagnostic {
 fn open_unit(mut c: Compiler, unit: u64, inner: bool) {
     let depth: u64 = if inner { top(c).depth + 1 } else { 0 }
     if c.units.is_empty() { c.stops.clear() }
-    c.units.push(UnitFrame { unit, inner, depth, locals: [], next: depth, max: depth, loops: [], code: [], nodes: [], regions: [], labels: [], vars: [] })
+    c.units.push(UnitFrame { unit, inner, depth, locals: [], next: depth, max: depth, loops: [], code: [], nodes: [], labels: [], vars: [] })
 }
 
 /// Append the finished unit's code to the program's.
@@ -131,11 +130,6 @@ fn close_unit(mut m: Machine, mut c: Compiler, params: u64, captured: u64) {
         let w = c.units[i].code[j]
         m.bc.push(if is_jump(ins_op(w)) { w + (base << 40) } else { w })
         m.bc_node.push(c.units[i].nodes[j])
-    }
-    let first = m.regions.len()
-    for r in c.units[i].regions {
-        let around = if r.around == NO_REGION { NO_REGION } else { r.around + first }
-        m.regions.push(Region { start: r.start + base, end: r.end + base, dst: r.dst, around })
     }
     for v in c.units[i].vars { m.debug.vars.push(DebugVar { from: v.from + base, to: (if v.to == OPEN { c.units[i].code.len() } else { v.to }) + base, ..v }) }
     for l in c.units[i].labels { m.labels[l.0] = l.1 + base }
@@ -224,7 +218,7 @@ fn as_it_was(m: Machine, node: u64) -> u64 {
     let inner = node
     loop {
         let made = m.code[inner] == N_WITH && m.code[inner + 1] == m.code[inner + 2]
-        if made || m.code[inner] == N_COMPLETE || m.code[inner] == N_CAPTURE { inner = m.code[inner + 3].to_u64() } else if is_wrapper(m, inner) {
+        if made || m.code[inner] == N_COMPLETE { inner = m.code[inner + 3].to_u64() } else if is_wrapper(m, inner) {
             inner = m.code[m.code[inner + 3 + m.code[inner + 3].to_u64()].to_u64() + 3].to_u64()
         } else { return inner }
     }
@@ -522,7 +516,7 @@ pub fn may_hold(m: Machine, node: u64, name: |u64| -> bool) -> bool {
     let a = node + 3
     match m.code[node] {
         N_VAR => name(m.code[a].to_u64())
-        N_INDEX | N_FIELD | N_COALESCE | N_ABSENT | N_PROPAGATE | N_FORWARD | N_ROW | N_CAPTURE | N_LOOP | N_WITH => true
+        N_INDEX | N_FIELD | N_COALESCE | N_ABSENT | N_PROPAGATE | N_FORWARD | N_ROW | N_LOOP | N_WITH => true
         N_BLOCK => {
             let n = m.code[a].to_u64()
             if n == 0 { return false }
@@ -720,12 +714,6 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
             add(mut c, if m.code[node] == N_ROW { I_ROW } else { I_FORWARD }, dst, r, row, node)
         }
         N_CALL => call(mut m, mut c, node, dst, cap, false)
-        N_CAPTURE => {
-            // An error inside gives `Err(error)` in `dst` and goes on after the block.
-            let start = here(c)
-            expr(mut m, mut c, m.code[a].to_u64(), dst, NO_CAP)
-            add_region(mut c, start, dst)
-        }
         N_MATCH => match_expr(mut m, mut c, node, dst, false)
         N_RECORD => {
             let ids: Vec<u64> = []
@@ -781,19 +769,6 @@ fn expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64) {
         _ => add(mut c, I_NO_ROW, 0, 0, 0, node)
     }
     restore(mut c, k)
-}
-
-fn add_region(mut c: Compiler, start: u64, dst: u64) {
-    let i = c.units.len() - 1
-    let end = c.units[i].code.len()
-    // The regions inside this one closed just before it.
-    let n = c.units[i].regions.len()
-    let j = n
-    while j > 0 && c.units[i].regions[j - 1].start >= start {
-        j -= 1
-        if c.units[i].regions[j].around == NO_REGION { c.units[i].regions[j].around = n }
-    }
-    c.units[i].regions.push(Region { start, end, dst, around: NO_REGION })
 }
 
 fn check(mut c: Compiler, r: u64, cap: u64, node: u64) { if cap != CAP { add(mut c, I_CHECK, r, cap, 0, node) } }

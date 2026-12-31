@@ -248,8 +248,8 @@ fn packed(w: u64, e: Effects) -> u64 {
     ins(op, packed_register(used, ins_a(w)), if b_is_word { ins_b(w) } else { packed_register(used, ins_b(w)) }, if c_is_register { packed_register(used, ins_c(w)) } else { ins_c(w) })
 }
 
-/// Make the unit of an instruction, in a `(...)` block or not.
-fn add_case(mut b: Bench, w: u64, node: u64, e: Effects, block: bool, most: u64) {
+/// Make the unit of an instruction.
+fn add_case(mut b: Bench, w: u64, node: u64, e: Effects, most: u64) {
     let reads = roles(b.m, w, node, e)
     let regs: u64 = 12
     for x in reads { if x.0 + 4 > regs { regs = x.0 + 4 } }
@@ -262,7 +262,6 @@ fn add_case(mut b: Bench, w: u64, node: u64, e: Effects, block: bool, most: u64)
     add_word(mut b.m, ins(I_JUMP, 0, 0, start + 3), node)
     add_word(mut b.m, ins(I_JUMP, 0, 0, start + 5), node)
     for _ in 0..3 { end_unit(mut b, 1, regs - 1) }
-    if block { b.m.regions.push(Region { start, end: start + 7, dst: regs - 2, around: NO_REGION }) }
     let states: u64 = 1
     for x in reads { if states <= most { states = states * choices(x.1) } }
     b.cases.push(Case { word, unit: u, reads: move reads, states: if states > most { most } else { states }, whole: states <= most })
@@ -461,7 +460,7 @@ fn add_cases(mut b: Bench, most: u64) {
         }
         for o in others { all.push((o.0, o.1, e.clone())) }
     }
-    for x in all { for block in [false, true] { add_case(mut b, x.0, x.1, x.2, block, most) } }
+    for x in all { add_case(mut b, x.0, x.1, x.2, most) }
 }
 
 // --- fast alone ----------------------------------------------------------------------------------------------------------

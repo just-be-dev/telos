@@ -81,14 +81,6 @@ test "tail calls take no frames" {
     assert(finish(mut d, std.u64.MAX) == "Recursion too deep: the run exceeded its limit of 10 frames")
 }
 
-test "the innermost block takes an error" {
-    let m = Machine.new()
-    // One inside another, then one after both, as `add_region` leaves them.
-    m.regions = [Region { start: 4, end: 6, dst: 0, around: 1 }, Region { start: 2, end: 8, dst: 1, around: NO_REGION }, Region { start: 9, end: 12, dst: 2, around: NO_REGION }]
-    assert(region_at(m, 5) == 0 && region_at(m, 3) == 1 && region_at(m, 7) == 1)
-    assert(region_at(m, 8) == NO_REGION && region_at(m, 9) == 2 && region_at(m, 12) == NO_REGION)
-}
-
 test "a limit on scopes counts the closures a run holds" {
     let text = "fn main() {\n    let kept = List.map(List.filled(50, 1), fn(n) { fn { n } })\n    let made = List.map(List.filled(5000, 1), fn(n) { let f = fn { n }\n f() })\n    (List.length(kept), List.length(made))\n}\n"
     let m = loaded(text)
@@ -115,9 +107,9 @@ test "a named continuation that is dropped cleans up what an inner clause still 
 
 test "what leaves a given body skips the clause that resumed it" {
     // `h` waits for the body, and is no target of what the body does.
-    let head = "error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nfn h(k: fn(Int) -> Int) { k(1) + 0 }\nimpl Helped() for A { Get, k => h(k) }\nimpl Caught() for A { Get, k => match ({ k(1) + 0 }) { Ok(n) => n } }\n"
-    for i in ["Helped", "Caught"] {
-        let text = "${head}fn fails() -> Int { match ({ ({ A.Get + bad()! } given $i) + 1 }) { Ok(n) => n\n Err(_) => 7 } }\nfn returns() -> Int { ({ A.Get + { return 5 } } given $i) + 100 }\nfn none(n: Int?) -> Int? { Some(({ A.Get + n? } given $i) + 100) }\nfn breaks() -> Int { loop { let n = ({ A.Get + { break 5 } } given $i)\n break n + 100 } }\nfn goes_on() -> Int {\n mut n = 0\n loop {\n n += 1\n n > 3 ? { break n }\n let _ = ({ A.Get + { continue } } given $i)\n }\n}\nfn main() { (fails(), returns(), none(None), breaks(), goes_on()) }\n"
+    let head = "error Bad\neffect A = Get -> Int\nfn bad() -> Result<Int, Bad> { Bad }\nfn h(k: fn(Int) -> Int) { k(1) + 0 }\nimpl Helped() for A { Get, k => h(k) }\nimpl Within() for A { Get, k => (fn { k(1) + 0 })() }\n"
+    for i in ["Helped", "Within"] {
+        let text = "${head}fn fails() -> Int { match (fn { ({ A.Get + bad()! } given $i) + 1 })() { Ok(n) => n\n Err(_) => 7 } }\nfn returns() -> Int { ({ A.Get + { return 5 } } given $i) + 100 }\nfn none(n: Int?) -> Int? { Some(({ A.Get + n? } given $i) + 100) }\nfn breaks() -> Int { loop { let n = ({ A.Get + { break 5 } } given $i)\n break n + 100 } }\nfn goes_on() -> Int {\n mut n = 0\n loop {\n n += 1\n n > 3 ? { break n }\n let _ = ({ A.Get + { continue } } given $i)\n }\n}\nfn main() { (fails(), returns(), none(None), breaks(), goes_on()) }\n"
         assert(answer_of(text) == "(7, 5, None, 5, 4)")
     }
 }
@@ -145,7 +137,7 @@ test "a list pattern looks at the length and both ends" {
 
 test "a list grows only when all of its new items are there" {
     let head = "error Bad\nfn bad() -> Result<Int, Bad> { Bad }\nfn small(n: Int) -> Int? { n < 3 ? n }\n"
-    let text = "${head}fn stops(n: Int) -> Int? {\n    mut xs = [0]\n    for i in 1..n { xs = [..xs, i, small(i)?] }\n    Some(List.length(xs))\n}\nfn fails() {\n    mut xs = [0]\n    for i in 1..5 { xs = [..xs, i] }\n    let r = ({ xs = [..xs, 6, bad()!] })\n    let kept = xs\n    xs = [..xs, 7]\n    (kept, xs)\n}\nfn leaves() {\n    mut xs = [0]\n    for i in 1..5 { xs = [..xs, i == 3 ? { continue } ?? { i }] }\n    xs\n}\nfn main() { (stops(2), stops(3), fails(), leaves()) }\n"
+    let text = "${head}fn stops(n: Int) -> Int? {\n    mut xs = [0]\n    for i in 1..n { xs = [..xs, i, small(i)?] }\n    Some(List.length(xs))\n}\nfn fails() {\n    mut xs = [0]\n    for i in 1..5 { xs = [..xs, i] }\n    let r = (fn { xs = [..xs, 6, bad()!] })()\n    let kept = xs\n    xs = [..xs, 7]\n    (kept, xs)\n}\nfn leaves() {\n    mut xs = [0]\n    for i in 1..5 { xs = [..xs, i == 3 ? { continue } ?? { i }] }\n    xs\n}\nfn main() { (stops(2), stops(3), fails(), leaves()) }\n"
     assert(answer_of(text) == "(Some(5), None, ([0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 7]), [0, 1, 2, 4, 5])")
 }
 

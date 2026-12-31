@@ -31,7 +31,7 @@ fn control() -> Kind {
             "{\n    let held = [..a, i]\n    let g = f\n    f = fn { List.length(held) + g() }\n    }", "f = fn { 0 }"
             "n += {\n    let held = a\n    Task.scope(fn {\n    let ts = List.map(List.filled(20, i), fn(x) { Task.Fork(fn { List.length([..held, x]) }) })\n    ts[7].Join\n    })!\n    }"
             "n += within(12, a)", "for j in 1..2 { t = Two(t, t) }", "s = \"{t}\""
-            "a = (({\n    let first = Keep.Of(900)\n    let _ = Keep.Of(900)\n    [..first, ..Keep.Of(1)]\n    }) given Shelf)!"
+            "a = {\n    let first = Keep.Of(900)\n    let _ = Keep.Of(900)\n    [..first, ..Keep.Of(1)]\n    } given Shelf"
             "match tell(s) {\n      Ok(k) => { n += k }\n      Err(Told(text)) => { s = \"{text}!\" }\n    }"
         ]
     }

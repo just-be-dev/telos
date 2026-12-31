@@ -10,7 +10,7 @@
 
 **Core.** Every executable construct is an expression. Normal completion produces a value, including `Unit` (written `()`). An expression that cannot complete normally has type `Never`. Named functions, handlers, types and effects are declarations.
 
-A block evaluates expressions in order and yields its final result. Intermediate expressions are subject to the unused-result check (§8.2). An empty block yields `()`. Braces in expression position enclose an immediately evaluated block. Use an explicit `fn` to delay execution (§3). A block directly inside grouping parentheses, `({ ... })`, also captures its failures as a result (§8.4).
+A block evaluates expressions in order and yields its final result. Intermediate expressions are subject to the unused-result check (§8.2). An empty block yields `()`. Braces in expression position enclose an immediately evaluated block. Use an explicit `fn` to delay execution (§3). Parentheses around a block only group.
 
 `let` and `mut` take the remainder of the nearest enclosing block as their body. Their lexical scope ends at that block’s closing brace.
 
@@ -600,7 +600,7 @@ A minus sign directly before a literal belongs to it, so `-128` is an `Int8` lit
 
 **Arithmetic.** `+`, `-`, `*`, `/`, `%` and prefix `-` on a fixed-width type compute the exact mathematical result, as for `Int`. If the type cannot hold that result, report an integer-overflow defect at the operator. A result never wraps or saturates, in any build or on any target. `/` truncates toward zero and `%` takes the sign of the dividend. A zero divisor is a defect at the operator. For `Int8`, `-128 / -1` overflows and `-128 % -1` is `0`. Reject prefix `-` on an unsigned operand other than a literal.
 
-An overflow is a program error, like an index out of range (§5.3.1). It adds nothing to error sets or result types, and no `match` or capturing block (§8.4) can recover it.
+An overflow is a program error, like an index out of range (§5.3.1). It adds nothing to error sets or result types, and no `match` (§8.4) can recover it.
 
 **Functions.** Each fixed-width type `T` has the following pure functions, called through its name, as in `UInt8.wrapping_add(a, b)`. `T.min_value` and `T.max_value` are its limits.
 
