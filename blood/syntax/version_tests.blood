@@ -1,0 +1,52 @@
+/// What a file's `#version` changes, and that nothing after the parser sees it.
+namespace syntax
+
+fn as_read(text: str) -> str fails { core.SourceTooLarge, core.Diagnostic } {
+    let source = core.Source.new("a.telos", text.clone())?
+    unplaced(dump(parse(source)?, source))
+}
+
+/// `tree` without the `@line:column` of each node.
+fn unplaced(tree: str) -> str {
+    let out: str = ""
+    let placed = false
+    for i in 0..tree.len() {
+        let b = tree.byte(i)
+        if b == '@' { placed = true } else if placed && !is_digit(b) && b != ':' { placed = false }
+        if !placed { out.push(tree[i..i + 1]) }
+    }
+    out
+}
+
+fn refusal(text: str) -> str fails { core.SourceTooLarge } {
+    match (try parse(core.Source.new("a.telos", text.clone())?)) { .Ok(_) => "accepted", .Err(d) => d.message.clone() }
+}
+
+fn main_of(version: u64, expr: str) -> str { "#version $version\nfn main() { $expr }" }
+
+test "the same words read by their version" {
+    assert as_read(main_of(1, "x <- f(a)"))? == as_read(main_of(2, "f(a) <- x"))?
+    assert as_read(main_of(1, "x <- f(a) <- g"))? == as_read(main_of(2, "g <- f(a) <- x"))?
+    assert as_read(main_of(1, "x |> f(a)"))? == as_read(main_of(2, "x |> f(a)"))?
+    assert as_read(main_of(1, "x <- f(a)"))? != as_read(main_of(2, "x <- f(a)"))?
+}
+
+test "a file without a version is of the unmarked one" { assert as_read("fn main() { f(a) <- x }")? == as_read(main_of(UNMARKED.to_u64(), "f(a) <- x"))? }
+
+test "hints stand among the first comments" {
+    assert as_read("#!/usr/bin/env telos\n// A program.\n\n#version 1\nfn main() { x <- f }")? == as_read(main_of(1, "x <- f"))?
+    assert refusal("fn main() { 1 }\n#version 1")?.starts_with("Unexpected character")
+}
+
+test "a hint that this compiler doesn't know is refused" {
+    assert refusal("#version 9\n??")? == "This program is written in version 9 of Telos, and this compiler reads versions up to 2: update telos to run it"
+    assert refusal("#edition 1\n")? == "Unknown hint: this compiler knows #version"
+    assert refusal("#version two\n")? == "Write the version as a number, as in #version 2"
+    assert refusal("#version 1\n#version 1\n")? == "The version is given twice"
+}
+
+test "version 1 can't leave the function through a block that catches errors" {
+    assert refusal(main_of(1, "({ return 1 })"))?.starts_with("This leaves the function")
+    assert refusal(main_of(1, "({ loop { break } })"))? == "accepted"
+    assert refusal(main_of(1, "({ fn { return 1 } })"))? == "accepted"
+}

@@ -91,10 +91,15 @@ pub fn reparse(source: core.Source, move tokens: Tokens) -> ast.Module fails { c
 }
 
 fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens, layout: bool, move direct: Vec<u32>) -> Laid fails { core.Diagnostic } {
+    let version = match (try hints(source)) {
+        .Ok(h) => h.version
+        .Err(d) => fail core.Diagnostic { span: if d.span is .Some(s) { .Some(shift(s, options.base)) } else { .None }, ..d.clone() }
+    }
     let roles: Vec<LayoutRole> = []
     if layout { for _ in 0..tokens.list.len() { roles.push(.Plain) } }
     let p = Parser {
         source
+        version
         base: options.base
         tokens: move tokens
         roles: move roles
@@ -155,6 +160,8 @@ pub enum Header {
 
 pub struct Parser {
     source: view core.Source
+    /// The version of the language that the source is written in.
+    version: u32
     /// `ParseOptions.base`: token spans are shifted by it.
     base: u32
     tokens: Tokens

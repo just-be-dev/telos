@@ -358,8 +358,8 @@ fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr, exten
         operands.push(move operand)
         extents.push(Operand { from, to: p.pos, selected: p.pos != plain })
     }
-    if p.lays_out() { p.note_chain(operands, extents, ops) }
-    let left = p.group_pipes(move operands, ops)?
+    if p.lays_out() && p.version > 1 { p.note_chain(operands, extents, ops) }
+    let left = if p.version == 1 && !ops.is_empty() { p.pipes_1(move operands, ops)? } else { p.group_pipes(move operands, ops)? }
     if p.is_kw(.Given) {
         p.enter()?
         wraps += 1
@@ -897,9 +897,12 @@ fn Parser.parenthesized_inner(mut p: Parser) -> ast.Expr fails { core.Diagnostic
         let _ = p.next()
         return ast.Expr { kind: .Unit, span: p.span_from(open.start) }
     }
+    let braced = p.version == 1 && p.is_sym(.LBrace)
+    let inner = p.start()
     let first = p.expression()?
     if p.is_sym(.RParen) {
         let _ = p.next()
+        if first.kind is .Block(_) && braced && inner == first.span.start { return p.capture_1(branch(move first), p.span_from(open.start))? }
         if first.kind is .Call { .. } { let _ = p.grouped.insert(first.span) }
         return first
     }

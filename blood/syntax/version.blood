@@ -1,0 +1,180 @@
+/// The hints at the top of a file, and what an older version of the language reads differently.
+///
+/// A hint is a line `#name value` before the first declaration. This file reads them before anything else is read, so their form
+/// is the same in every version. After the parser nothing knows a version: every one makes the same tree.
+namespace syntax
+
+/// The versions that the parser reads. A file without `#version` is of `UNMARKED`.
+pub const OLDEST: u32 = 1
+pub const NEWEST: u32 = 2
+pub const UNMARKED: u32 = 2
+
+pub struct Hints {
+    pub version: u32
+    /// Where the version is written.
+    pub at: Option<core.Span> = .None
+}
+
+/// Where the line at `i` ends.
+fn line_end(text: str, i: u64) -> u64 {
+    let end = i
+    while end < text.len() && text.byte(end) != '\n' { end += 1 }
+    if end > i && text.byte(end - 1) == '\r' { end - 1 } else { end }
+}
+
+/// The hints of `source`, which stand among the comments before its first token. A `#!` line is for the shell.
+pub fn hints(source: core.Source) -> Hints fails { core.Diagnostic } {
+    let text: view str = source.text
+    let out = Hints { version: UNMARKED }
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+            i += 1
+            continue
+        }
+        let end = line_end(text, i)
+        if b == '/' && byte_or_nul(text, i + 1) == '/' || b == '#' && byte_or_nul(text, i + 1) == '!' && i == 0 {
+            i = end
+            continue
+        }
+        if b != '#' { break }
+        let line: str = text[i + 1..end].clone()
+        let words: Vec<str> = []
+        for w in line.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        let place = at(i, end)
+        if words.is_empty() || words[0] != "version" { fail syntax_error("Unknown hint: this compiler knows #version", place) }
+        if out.at.is_some() { fail syntax_error("The version is given twice", place) }
+        let number: Option<u64> = if words.len() == 2 { (try std.num.parse_u64(words[1])).ok() } else { .None }
+        let .Some(n) = number else { fail syntax_error("Write the version as a number, as in #version $NEWEST", place) }
+        if n > NEWEST.to_u64() { fail syntax_error("This program is written in version $n of Telos, and this compiler reads versions up to $NEWEST: update telos to run it", place) }
+        if n < OLDEST.to_u64() { fail syntax_error("There is no version $n of Telos", place) }
+        out.version = n.to_u32()
+        out.at = .Some(place)
+        i = end
+    }
+    out
+}
+
+// --- version 1 ---------------------------------------------------------------------------
+
+/// `left op stage` as version 1 has it: every pipe groups from the left, and the left one goes into the call on the right.
+fn Parser.pipe_1(p: Parser, op: Symbol, at: core.Span, move left: ast.Expr, move stage: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
+    let delayed = op == Symbol.Arrow || op == Symbol.ArrowLeft
+    let first = op == Symbol.PipeRight || op == Symbol.Arrow
+    let grouped = p.grouped.contains(stage.span)
+    if !first && p.trailing.contains(stage.span) && !grouped { fail syntax_error("A trailing closure is its call's last argument, so a `<|` or `<-` stage cannot add one after it: pass the closure inside the parentheses", at) }
+    let ast.Expr { kind: stage_kind, span: stage_span } = move stage
+    let args: Vec<ast.Arg> = []
+    let callee: Option<Box<ast.Expr>> = .None
+    if stage_kind is .Call { .. } && !grouped {
+        if move stage_kind is .Call { callee: inner, args: given_args, .. } {
+            callee = .Some(move inner)
+            args = move given_args
+        }
+    } else { callee = .Some(Box.new(ast.Expr { kind: move stage_kind, span: stage_span })) }
+    let hole: Option<u64> = .None
+    let holes: u64 = 0
+    for i in 0..args.len() {
+        if args[i] is .Hole(_) {
+            if holes == 0 { hole = .Some(i) }
+            holes += 1
+        }
+    }
+    if holes > 0 && delayed { fail syntax_error("Closure pipe stages cannot have immediate holes", at) }
+    if holes > 1 { fail syntax_error("A value pipe can fill only one hole", at) }
+    let input_at = core.Span.new(at.start, at.start + 1)
+    let input: ast.Expr = ast.Expr { kind: .Var(ast.PIPE_INPUT.clone()), span: input_at }
+    let stmts: Vec<ast.Stmt> = []
+    if delayed {
+        stmts.push(ast.Stmt { kind: .Expr(move left), span: at })
+        let body = ast.Block { stmts: std.mem.take(mut stmts), span: at }
+        input = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: input_at }
+    } else { stmts.push(let_stmt(ident(ast.PIPE_INPUT, at), false, move left, at)) }
+    if hole is .Some(i) { args[i] = .Expr(move input) } else if first {
+        let shifted: Vec<ast.Arg> = [.Expr(move input)]
+        shifted.append_move(move args)
+        args = move shifted
+    } else { args.push(.Expr(move input)) }
+    let .Some(target) = callee else { fail syntax_error("unreachable: a pipe stage without a callee", at) }
+    let invoke = ast.Expr { kind: .Call { callee: move target, args: move args, open: at }, span: at }
+    if delayed { return invoke }
+    stmts.push(ast.Stmt { kind: .Expr(move invoke), span: at })
+    ast.Expr { kind: .Block(ast.Block { stmts: move stmts, span: at }), span: at }
+}
+
+fn Parser.pipes_1(p: Parser, move operands: Vec<ast.Expr>, ops: Vec<PipeOp>) -> ast.Expr fails { core.Diagnostic } {
+    let left: Option<ast.Expr> = .None
+    let i: u64 = 0
+    for stage in move operands {
+        if left.take() is .Some(input) {
+            left = .Some(p.pipe_1(ops[i].op, ops[i].at, move input, move stage)?)
+            i += 1
+        } else { left = .Some(move stage) }
+    }
+    left ?? { fail syntax_error("unreachable: an empty chain", ops[0].at) }
+}
+
+/// `({ ... })` of version 1, a block whose errors become a `Result`: `(fn() -> Result<_, _> { ... })()`.
+fn Parser.capture_1(p: Parser, move block: ast.Block, span: core.Span) -> ast.Expr fails { core.Diagnostic } {
+    if leaves(block) is .Some(at) { fail syntax_error("This leaves the function through a `({ ... })` block, which this compiler can't do any more: use `try` from std/result, or match", at) }
+    let hole = ast.Type { kind: .Hole, span }
+    let ret = ast.Type { kind: .Name { name: ident("Result", span), args: [hole.clone(), hole] }, span }
+    let body = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .Some(ret), reqs: .None, body: move block })), span: core.Span.empty(span.start) }
+    ast.Expr { kind: .Call { callee: Box.new(move body), args: [], open: core.Span.empty(span.end) }, span }
+}
+
+/// Looks for a way out of a block.
+struct Leaving {
+    at: Option<core.Span> = .None
+    /// How many loops are around, inside the block.
+    loops: u64 = 0
+}
+
+/// Where `b` leaves the code around it, but for errors.
+fn leaves(b: ast.Block) -> Option<core.Span> {
+    let out = Leaving {}
+    out.block(b)
+    out.at
+}
+
+fn Leaving.block(mut out: Leaving, b: ast.Block) {
+    for s in b.stmts {
+        match s.kind {
+            .Let { init, .. } | .LetPattern { init, .. } => out.expr(init)
+            .Assign { value, .. } | .SetField { value, .. } => out.expr(value)
+            .Expr(e) => out.expr(e)
+        }
+    }
+}
+
+fn Leaving.expr(mut out: Leaving, e: ast.Expr) {
+    if out.at.is_some() { return }
+    match e.kind {
+        .Return(_) | .Absent { .. } => { out.at = .Some(e.anchor()) }
+        .Break(_) | .Continue if out.loops == 0 => { out.at = .Some(e.span) }
+        .Block(b) => out.block(b)
+        .If(i) => out.if_(i.view())
+        .Match(m) => {
+            out.expr(m.view().scrutinee)
+            for a in m.view().arms { out.expr(a.body) }
+        }
+        .With(w) => out.expr(w.view().body)
+        .Loop(l) => {
+            out.loops += 1
+            out.block(l.view().body)
+            out.loops -= 1
+        }
+        _ => each_operand(e.kind) { x => out.expr(x) }
+    }
+}
+
+fn Leaving.if_(mut out: Leaving, i: ast.If) {
+    out.expr(i.cond)
+    out.block(i.then)
+    match i.otherwise {
+        .Some(.Block(b)) => out.block(b)
+        .Some(.If(x)) => out.if_(x.view())
+        .None => {}
+    }
+}
