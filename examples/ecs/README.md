@@ -90,9 +90,9 @@ Four things to know when you write one:
 ## Which systems could run at the same time
 
 The types of a step say it: `hiss`, `drift`, `burn`, `heal` and `fade` in the meadow each write a component that none of the
-others touch, so they could all run at once. For a loop, `telos inspect` lists the effects with their types, so a tool can
-compare what two of them read and write. Most loops here spawn or despawn, so they have to take turns. The library does nothing
-with this yet. It runs the systems in the order you call them.
+others touch, so they could all run at once. For a loop, `telos inspect --entry grow meadow.telos` lists what it reads and
+writes, and with `--json` a tool can compare two of them. Most loops here spawn or despawn, so they have to take turns. The
+library does nothing with this yet. It runs the systems in the order you call them.
 
 ## How fast it is
 
