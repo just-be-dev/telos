@@ -143,6 +143,8 @@ test("Json text keeps integers, floats and repeated members", () => {
     assert.throws(() => parseJson(text), SyntaxError, text);
   }
   assert.throws(() => parseJson("[".repeat(1e6)), RangeError);
+  // The journal of an actor is read like this, so it takes a text and nothing else.
+  assert.deepEqual(["1", '"a"'].map(parseJson).map(printJson), ["1", '"a"']);
   assert.throws(() => printJson(1n), /Expected a Json value/);
 });
 

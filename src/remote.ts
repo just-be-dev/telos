@@ -53,7 +53,9 @@ const WORDS = [
  * `SyntaxError`, also for half a surrogate pair, which a Telos String can't hold, or a
  * `RangeError` when arrays and objects are nested more than 160 deep.
  */
-export function parseJson(text: string, classes: ValueClasses = OWN): Value {
+export const parseJson = (text: string): Value => readJson(text, OWN);
+
+function readJson(text: string, classes: ValueClasses): Value {
   const node = (tag: string, ...fields: ReadonlyArray<Value>): Value =>
     new classes.Variant(JSON_FAMILY, tag, fields);
   let at = 0;
@@ -177,7 +179,7 @@ export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): Ho
     try {
       const response = await send(url, { ...options.init, method: "POST", headers, body });
       const text = await response.text();
-      if (response.ok) return answer("Ok", parseJson(text, classes));
+      if (response.ok) return answer("Ok", readJson(text, classes));
       // 400 is wireHandler's: the program there refused the operation or its arguments.
       const start = text.slice(0, 200).replace(HALF_PAIR, "");
       const detail = response.status === 400 ? `: ${start}` : "";
