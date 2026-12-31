@@ -55,7 +55,8 @@ const button = (text: string, message: string): string => `ui.button {
     }`;
 const never = (text: string) => `expect(model != "${text}", "it is ${text}")`;
 
-describe("trying everything in a component", () => {
+// Each search compiles `lib/ui` again, which takes a second or two.
+describe("trying everything in a component", { timeout: 60_000 }, () => {
   it("takes the shortest way to a failure", () => {
     const view = `match model {
         "start" => {
