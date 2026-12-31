@@ -312,7 +312,8 @@ pub effect Dom =
 becomes a number (its position in a list that stays inside Telos), and the host sends
 that number back in `DomEvent`. The host never sees a closure or a message.
 A number outside the current range and a key the handler ignores do nothing.
-A render never uses the numbers of an earlier one again. The program
+A render never uses the numbers of an earlier one again. So the browser port looks a number up when
+the program asks for the event, and several things that happen at once all arrive. The program
 links with `Dom@ui` as its only capability (checked in the tests).
 
 On the TypeScript side, `mount(program, entry, port)` (`host/mount.ts`) answers the

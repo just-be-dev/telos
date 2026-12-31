@@ -391,6 +391,24 @@ describe("the example", () => {
       expect(chrome.problems).toEqual([]);
     });
 
+    it("hears everything that happens at once, as when a password manager fills in a form", async () => {
+      await chrome.goto(`${origin}/posts/rye`);
+      await chrome.click("#comment-by");
+      await chrome.type("A");
+      await chrome.until("document.querySelector('#comment-by').value === 'A'", "the program");
+      await chrome.page(`(() => {
+        for (const [id, text] of [["comment-by", "Ada"], ["comment-text", "Lovely"]]) {
+          const field = document.getElementById(id);
+          field.value = text;
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        document.querySelector("form").requestSubmit();
+      })()`);
+      await chrome.until(`${comments} === 3`, "the comment");
+      expect(await text("section li:last-child")).toBe("AdaLovely");
+      expect(chrome.problems).toEqual([]);
+    });
+
     it("loses nothing that is done before the code is there", async () => {
       delay = 700;
       try {

@@ -109,22 +109,30 @@ export class Renderer {
 
   /** Report that `type` happened to `target`, whether or not it did just now. False if the view has no handler for it. */
   tell(type: string, target: EventTarget | null, key = ""): boolean {
-    const found = this.#handlerFor(target, type);
+    const owner = this.#ownerOf(target, type);
     if (target instanceof HTMLInputElement) this.#edited.delete(target);
-    if (found === undefined) return false;
-    const [owner, handler] = found;
+    if (owner === undefined) return false;
     const value = owner instanceof HTMLInputElement ? owner.value : "";
     const checked = owner instanceof HTMLInputElement ? owner.checked : false;
-    this.#report({ handler, value, key, checked });
+    const listeners = (): Drawn["listeners"] | undefined => this.#drawn.get(owner)?.listeners;
+    this.#report({
+      value,
+      key,
+      checked,
+      // Several things can happen before the program hears of the first, as when a password manager fills in a form. Each
+      // render has new numbers, so it's the one of the last render that counts. No render after the first has a 0.
+      get handler() {
+        return listeners()?.get(type) ?? 0;
+      },
+    });
     return true;
   }
 
   /** The nearest drawn element, from the target up to the root, with a handler for `type`. */
-  #handlerFor(target: EventTarget | null, type: string): [Node, number] | undefined {
+  #ownerOf(target: EventTarget | null, type: string): Node | undefined {
     let at: Node | null = target instanceof Node ? target : null;
     while (at !== null && at !== this.#root) {
-      const handler = this.#drawn.get(at)?.listeners.get(type);
-      if (handler !== undefined) return [at, handler];
+      if (this.#drawn.get(at)?.listeners.has(type) === true) return at;
       at = at.parentNode;
     }
     return undefined;
