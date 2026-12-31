@@ -4,7 +4,7 @@ The tests are in `cli/hosts_tests.blood`.
 
 ## `--host NAME=EFFECT,EFFECT,...`
 
-Give it once for each host. In place of the JSON contract, it prints where each entry can run:
+Give it once for each host. In place of what a host has to implement, it prints where each entry can run:
 
     $ telos inspect --host page=Dom,Clock --host worker=Visits,Clock app.telos
     banner   nowhere: page has no Visits, worker has no Dom

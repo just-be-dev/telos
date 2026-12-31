@@ -47,7 +47,7 @@ pub fn Origins.linked(declarations: Vec<modules.Declaration>, ids: Vec<str>) -> 
 
 /// A name that is not listed is the implementation's, or the checker asks a library module for it that the program does not
 /// import (`Equal@std/equal`).
-fn Origins.of(o: Origins, name: str) -> modules.Declaration {
+pub fn Origins.of(o: Origins, name: str) -> modules.Declaration {
     if o.by_name.lookup(name) is .Some(d) { return d }
     let own = name.clone()
     let owner: str = BUILTIN_MODULE.clone()
@@ -59,6 +59,12 @@ fn Origins.of(o: Origins, name: str) -> modules.Declaration {
         role = .Import
     }
     modules.Declaration { linked: name.clone(), name: own, owner, role, visibility: .Public { span: core.Span {} } }
+}
+
+/// What the declaration `name` of the entry module is called in the linked program.
+fn Origins.linked_name(o: Origins, name: str) -> str {
+    for d in o.by_name.values_view() { if d.role == modules.Role.Entry && d.name == name { return d.linked.clone() } }
+    name.clone()
 }
 
 pub enum ContractError {

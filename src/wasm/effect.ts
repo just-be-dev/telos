@@ -257,7 +257,7 @@ export class HostContractInvalid extends Schema.TaggedError<
 const decodeContract = Schema.decodeUnknownEffect(HostContract);
 
 /**
- * Validate a host contract document (`telos inspect` output, parsed) against format
+ * Validate a host contract document (`telos inspect --json` output, parsed) against format
  * `telos.host-contract` version 1. Unknown fields are dropped.
  */
 export const decodeHostContract = (

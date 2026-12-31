@@ -19,7 +19,7 @@ the directory you run mise from, and standard input is passed through.
 telos check [--types] [--allow-incomplete] [--watch] FILE...
 telos run [--entry NAME] [--grant EFFECT]... [--watch] FILE [ARG...]
 telos compile [--standalone | --js [--metered]] [--out PATH] FILE
-telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE
+telos inspect [--entry NAME]... [--json | --host NAME=EFFECT,...]... FILE
 telos doc [FILE] [NAME... | -k TEXT]
 telos fmt [--check | --write] FILE...
 telos bind --target TARGET --out DIR [--entry NAME]... [--option KEY=VALUE]...
@@ -116,12 +116,13 @@ module, which runs without Telos or WebAssembly: `app.telos.js` for `app.telos`,
 
 **`doc`** prints what there is and how to use it ([below](#looking-things-up)).
 
-**`inspect`** prints the program's host contract as JSON
-([docs/host-contract.md](host-contract.md)); **`bind`** writes host bindings
+**`inspect`** prints what a host has to implement for the program to work
+([below](#what-a-host-has-to-implement)). `--json` prints the program's host contract instead, as JSON for tools
+([docs/host-contract.md](host-contract.md)), and `--host NAME=EFFECT,...` prints where each
+entry can run, and what the other hosts lack. **`bind`** writes host bindings
 for its entries into `DIR` with a target's generator and keeps a manifest of what it
 wrote, so reruns update only its own unedited files
-([docs/telos-bind.md](telos-bind.md)). `inspect --host NAME=EFFECT,...` prints where each
-entry can run instead, and what the other hosts lack.
+([docs/telos-bind.md](telos-bind.md)).
 
 **`test`** finds the test files in each `PATH` (default: the working directory) and runs
 their [`std/test`](../lib/std/README.md) suites. `-k TEXT` runs the cases with `TEXT` in
@@ -217,6 +218,56 @@ An alias stays the name that it is.
 
 The comment of a declaration is the `//` lines right above it. The one that a file starts with is about the module, if an empty
 line or an import follows. A name that isn't there gives status 1 and the names closest to it.
+
+## What a host has to implement
+
+`telos inspect` reads a program and says what is left for its host. For a small shop:
+
+```text
+$ telos inspect shop.telos
+The host implements Catalog and Payments.
+
+effect Catalog =
+    // The price in cents, and `None` for what the shop doesn't have.
+    | Price(item: String) -> Int?
+
+effect Payments =
+    // Takes the money once, also when it's asked again for the same order.
+    | Charge(order: String, cents: Int) -> Result<Receipt, Declined>
+
+Needed by:
+
+fn main(order: String, items: List<String>) -> Result<{ cents: Int, id: String }, Declined> requires { Catalog, Payments }
+fn quote(item: String) -> Int? requires Catalog
+
+The program handles Basket itself. Only a host that calls total has to implement it.
+
+Types and errors in these:
+
+type Receipt = { id: String, cents: Int }
+
+error Declined(reason: String)
+```
+
+- **Which functions**: `main`, those that are `pub`, and those that nothing else in the file uses. The others are helpers. An
+  effect that only helpers need is handled by whoever calls them, so it isn't left for the host. `--entry NAME` asks about one
+  function, helper or not: `--entry quote` needs only `Catalog`.
+- **Names**: `Actors@actor` is `Actors` of the module `actor`. A host names it that way too ([embedding](embedding.md)), and
+  `--grant` takes it.
+- **What the language and the library declare** is there like any other effect: `Wait`, or `Equal@std/equal` for a `==` on a type
+  that the caller chooses. `Iterate` never is: it comes with the type that a `for` goes through.
+- **No host can call** a function that takes another function, for example. It is listed with the reason, and asking for it by
+  name is an error (69).
+
+The declarations say what goes in and out. How an operation has to behave is only in its comment, so that's the place to write
+whether it may be asked twice, or how long it may take. These hold for every host:
+
+- An operation that answers `Never` ends the run: there is no answer for the host to give.
+- With `Task.scope` or `Effect<Wait>.Choose` more than one request waits at once, in any order ([concurrency](concurrency.md)).
+- An answer that doesn't fit the type is refused, and the request keeps waiting.
+
+A program that imports modules from outside its folder is refused as it is by `run`
+([module loading](module-loading.md#the-cli-host)).
 
 ## Errors
 

@@ -1,11 +1,13 @@
-/// `telos inspect [--entry NAME]... [--host NAME=EFFECT,...]... FILE`: the host contract of a program as JSON,
-/// or with hosts, where each entry can run (cli/hosts.blood). Only a verified program has either, and nothing runs.
+/// `telos inspect [--entry NAME]... [--json | --host NAME=EFFECT,...] FILE`: what a host has to implement for a program
+/// (cli/needs.blood), its host contract as JSON, or with hosts, where each entry can run (cli/hosts.blood). Only a verified
+/// program has any of them, and nothing runs.
 namespace telos.inspect
 
 struct Options {
     file: str
     entries: Vec<str>
     hosts: Vec<telos.hosts.Named>
+    json: bool
 }
 
 /// Flags may come anywhere; `--` ends them.
@@ -13,12 +15,13 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
     let file: Option<str> = .None
     let entries: Vec<str> = []
     let hosts: Vec<telos.hosts.Named> = []
+    let json = false
     let flags = true
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
         i += 1
-        if flags && a == "--" { flags = false } else if flags && (a == "--entry" || a.starts_with("--entry=")) {
+        if flags && a == "--" { flags = false } else if flags && a == "--json" { json = true } else if flags && (a == "--entry" || a.starts_with("--entry=")) {
             entries.push(telos.front.value(args, mut i, a, "--entry needs a NAME")?)
         } else if flags && a == "--host" {
             hosts.push(telos.hosts.parse(if i < args.len() { args[i] } else { "" }, hosts)?)
@@ -26,13 +29,20 @@ fn options(args: [str]) -> Options fails { telos.front.Stop } {
         } else if flags && a.starts_with("--host=") { hosts.push(telos.hosts.parse(a[7..a.len()].clone(), hosts)?) } else if flags && a.starts_with("-") && a != telos.load.STDIN { fail telos.front.usage("unknown flag `$a` for inspect") } else if file.is_some() { fail telos.front.usage("inspect takes one FILE") } else { file = .Some(a) }
     }
     let .Some(file) = file else { fail telos.front.usage("inspect needs a FILE") }
-    Options { file: file.clone(), entries: move entries, hosts: move hosts }
+    if json && !hosts.is_empty() { fail telos.front.usage("--json and --host don't go together") }
+    Options { file: file.clone(), entries: move entries, hosts: move hosts, json }
 }
 
 pub fn command(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, telos.front.Screen } fails { telos.front.Stop } {
     let o = options(args)?
     let c = telos.front.verified(o.file)?
     if !o.hosts.is_empty() { return telos.hosts.run(c, o.entries, o.hosts)? }
+    if !o.json {
+        let said = telos.needs.answer(c, o.entries)?
+        telos.front.err(said.err)?
+        telos.front.out(said.out)?
+        return said.status
+    }
     let json = contract.contract(c.report, c.origins, o.entries) catch {
         e => fail refusal(c.name, e)
     }
