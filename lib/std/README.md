@@ -333,7 +333,8 @@ arguments. Keep operations that aren't for callers in another effect.
 
 In JavaScript, [`telos-js/remote`](../../src/remote.ts) is the host of both sides:
 `fetchWire(url)` answers `Wire` with `fetch`, and `wireHandler` turns an entry like `serve` into a
-function from a `Request` to a `Response`.
+function from a `Request` to a `Response`. A call that the program cancels, as `timeout` does, cuts off its request. The server
+may have done what it was asked by then, so give an operation that changes something an id if it can be tried again.
 
 ### `std/cache`
 

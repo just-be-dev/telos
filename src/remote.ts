@@ -152,10 +152,13 @@ const printMember = (member: Value): string => {
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** What a host tells a handler besides the arguments, if it does. */
+type Sent = { readonly signal?: AbortSignal } | undefined;
+
 export interface FetchWireOptions {
   /** What sends the call: `globalThis.fetch` unless given. */
   readonly fetch?: (url: string | URL, init: RequestInit) => Promise<Response>;
-  /** For every call: headers, credentials, an abort signal. Method and body are the call's. */
+  /** For every call: headers, credentials, a signal that aborts them all. Method and body are the call's. */
   readonly init?: RequestInit;
   /** The compiled module that asks, if it isn't run through `telos-js`. */
   readonly classes?: ValueClasses;
@@ -163,7 +166,8 @@ export interface FetchWireOptions {
 
 /**
  * Answers `Wire` with a POST to `url`. Spread it beside a program's other handlers:
- * `program.run("main", [], { ...fetchWire(url), Console })`.
+ * `program.run("main", [], { ...fetchWire(url), Console })`. A call that the program cancels aborts its request. The
+ * server may have done what it was asked by then.
  */
 export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): HostFunctions => {
   const { classes = OWN } = options;
@@ -174,10 +178,13 @@ export const fetchWire = (url: string | URL, options: FetchWireOptions = {}): Ho
   const send = options.fetch ?? ((to, init) => globalThis.fetch(to, init));
   const headers = new Headers(options.init?.headers);
   headers.set("content-type", "application/json");
-  const call = async (operation: string, args: Value): Promise<Value> => {
+  const call = async (operation: string, args: Value, sent: Sent): Promise<Value> => {
     const body = `{"operation":${JSON.stringify(operation)},"arguments":${printJson(args)}}`;
     try {
-      const response = await send(url, { ...options.init, method: "POST", headers, body });
+      const signals = [options.init?.signal, sent?.signal].flatMap((given) => given ?? []);
+      const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+      const init = { ...options.init, method: "POST", headers, body };
+      const response = await send(url, signal === undefined ? init : { ...init, signal });
       const text = await response.text();
       if (response.ok) return answer("Ok", readJson(text, classes));
       // 400 is wireHandler's: the program there refused the operation or its arguments.

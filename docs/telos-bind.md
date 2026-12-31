@@ -183,8 +183,8 @@ fit, a service failed outside its typed errors).
 
 **Effects.** `typescript`: an interface per effect (generic ones keep their parameters),
 one method per operation taking the payload and an `OperationContext` whose `signal`
-aborts when the run is cancelled and doesn't need the answer any more; it returns the answer
-or a `Promise` of it. An entry that needs `Settings<Int>` and `Settings<String>` takes one
+aborts when the run doesn't need the answer any more, because the run or only the task that asked was
+cancelled; it returns the answer or a `Promise` of it. An entry that needs `Settings<Int>` and `Settings<String>` takes one
 `Settings<bigint | string>`, and `types` of the `OperationContext` says which one asks
 (`["Int"]`). An answer of the other type is refused.
 `effect-ts`: a `Context.Service` per effect an entry requires, its members `Effect`s

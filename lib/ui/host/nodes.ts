@@ -59,6 +59,26 @@ export const finished = (work: unknown): DomEvent => ({
   checked: false,
 });
 
+/** Tells work that it should stop, by its number: `Dom.Stop` and `Dom.Stopped`, whichever is asked first. */
+export class Stops {
+  readonly #all = new Map<number, { readonly asked: Promise<void>; readonly ask: () => void }>();
+
+  of(work: unknown): { readonly asked: Promise<void>; readonly ask: () => void } {
+    const number = Number(work);
+    const known = this.#all.get(number);
+    if (known !== undefined) return known;
+    let ask = (): void => {};
+    const asked = new Promise<void>((resolve) => (ask = resolve));
+    this.#all.set(number, { asked, ask });
+    return { asked, ask };
+  }
+
+  /** The program gets `event` now. If it says that some work is done, nobody asks for that number again. */
+  heard(event: DomEvent): void {
+    this.#all.delete(-event.handler);
+  }
+}
+
 /** A tree that breaks one of the rules below. It's refused whole. */
 export class UnsafeTree extends Error {
   readonly _tag = "TelosUi.UnsafeTree";

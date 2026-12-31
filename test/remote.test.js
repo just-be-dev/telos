@@ -4,7 +4,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { err, errorValue, formatValue, moduleFailed, ok, sharedTelosWasm } from "telos-js";
+import { UNIT, err, errorValue, formatValue, moduleFailed, ok, sharedTelosWasm } from "telos-js";
 import { WIRE, fetchWire, parseJson, printJson, wireHandler } from "telos-js/remote";
 
 const program = (text) =>
@@ -73,6 +73,41 @@ test("a failed call is a typed error in the calling program", async () => {
   const slow = await listen(() => new Promise(() => {}));
   const init = { signal: AbortSignal.timeout(50) };
   assert.match(await client(fetchWire(slow, { init })), /^Err\(Unreachable\(".*(timeout|aborted).*"\)\)$/);
+});
+
+const HURRIED = `import std/remote {Unreachable, Wire, receive, send}
+import std/schedule {TimedOut, timeout}
+
+effect Slow =
+    | Wait -> Int
+
+fn main() -> Result<Int, Unreachable | TimedOut> requires { Wire, Wait } {
+    timeout(5) {
+        receive(send("slow", Effect<Slow>.Wait))
+    }!
+}`;
+
+test("a call that nobody waits for any more is cut off, and the server sees that", async () => {
+  const seen = [];
+  const url = await new Promise((done) => {
+    const server = createServer((req, res) => {
+      seen.push("asked");
+      res.on("close", () => seen.push(res.writableEnded ? "answered" : "cut off"));
+    });
+    servers.push(server);
+    server.listen(0, "127.0.0.1", () => done(`http://127.0.0.1:${server.address().port}/`));
+  });
+  const until = async (what) => {
+    while (seen.at(-1) !== what) await new Promise((go) => setTimeout(go, 5));
+  };
+  const Wait = { Sleep: () => until("asked").then(() => UNIT) };
+  const init = { signal: new AbortController().signal };
+  for (const options of [{}, { init }]) {
+    const answer = await program(HURRIED).run("main", [], { ...fetchWire(url, options), Wait });
+    assert.equal(formatValue(answer), "Err(TimedOut(5))");
+    await until("cut off");
+  }
+  assert.deepEqual(seen, ["asked", "cut off", "asked", "cut off"]);
 });
 
 test("the server refuses what its effect does not declare", async () => {

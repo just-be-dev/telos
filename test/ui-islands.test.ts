@@ -321,8 +321,14 @@ describe("the example", () => {
   let origin: string;
   /** How long a script takes to come. */
   let delay = 0;
-  /** What the browser has asked, each with what lets the answer go. Without it they go at once. */
-  let held: Array<readonly [string, () => void]> | undefined;
+  /** What the browser has asked, with what lets the answer go. Without it they go at once. */
+  let held: Array<Held> | undefined;
+  interface Held {
+    readonly words: string;
+    go(): void;
+    /** The browser has cut off the request before there was an answer. */
+    cut: boolean;
+  }
 
   beforeAll(async () => {
     const { build } = await import("../examples/islands/build.ts");
@@ -332,7 +338,13 @@ describe("the example", () => {
       const path = request.url ?? "/";
       if (path === "/ask") {
         const body = await textOf(request);
-        await new Promise<void>((go) => (held === undefined ? go() : held.push([body, go])));
+        await new Promise<void>((go) => {
+          if (held === undefined) return go();
+          const { words } = JSON.parse(body).arguments;
+          const asked: Held = { words, go, cut: false };
+          held.push(asked);
+          response.on("close", () => (asked.cut = !response.writableEnded));
+        });
         const headers = { "content-type": request.headers["content-type"] ?? "" };
         const answer = await site.fetch(path, { method: "POST", headers, body });
         response.writeHead(answer.status, headers);
@@ -489,6 +501,12 @@ describe("the example", () => {
         "document.querySelector('[role=status]').textContent.startsWith('Nothing')",
         "no posts",
       );
+      expect(chrome.problems).toEqual([]);
+    });
+
+    it("cuts off a request once nobody waits for its answer", async () => {
+      const asked = () => held?.map(({ words, cut }) => (cut ? `${words} (cut)` : words));
+      const note = "document.querySelector('[role=status]').textContent";
       held = [];
       try {
         // The address says what to look for, which the island asks before anybody touches it.
@@ -498,22 +516,67 @@ describe("the example", () => {
         await chrome.key("End", "End", 35);
         await chrome.type("!");
         await expect.poll(() => held?.length).toBe(2);
-        expect(held.map(([body]) => JSON.parse(body))).toEqual([
-          { operation: "finding.Find", arguments: { words: "vinegar" } },
-          { operation: "finding.Find", arguments: { words: "vinegar!" } },
-        ]);
-        // The second answer is there first.
-        for (const [, go] of held.toReversed()) {
-          go();
-          await sleep(100);
-        }
-        expect(await text("[role=status]")).toBe("Nothing has that in it.");
-        expect(await chrome.page(hits)).toBe("");
+        await expect.poll(asked).toEqual(["vinegar (cut)", "vinegar!"]);
+        for (const { go } of held.toReversed()) go();
+        await chrome.until(`${note} === 'Nothing has that in it.'`, "the second answer");
+        await sleep(100);
+        expect(await chrome.page("document.querySelectorAll('li').length")).toBe(0);
+        // Empty again before there's an answer.
+        await chrome.type("?");
+        await expect.poll(() => held?.length).toBe(3);
+        await chrome.page(`(() => {
+          const box = document.querySelector("#search");
+          box.value = "";
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await expect.poll(() => held?.at(-1)?.cut).toBe(true);
+        expect(await chrome.page(note)).toBe("");
+        // Taken out of the page.
+        await chrome.type("oven");
+        await expect.poll(() => asked()?.at(-1)).toBe("oven");
+        await chrome.page("document.querySelector('telos-island').remove()");
+        await expect.poll(() => asked()?.at(-1)).toBe("oven (cut)");
+        // Each letter had made way for the next one.
+        expect(asked()?.filter((words) => !words.endsWith("(cut)"))).toEqual(["vinegar!"]);
       } finally {
         held = undefined;
       }
       expect(chrome.problems).toEqual([]);
     });
+
+    it("says so if it's offline, or its server takes too long, and goes on after that", async () => {
+      const problem =
+        "document.querySelector('[role=status]').textContent.startsWith('The kitchen')";
+      const network = (offline: boolean) =>
+        chrome.send("Network.emulateNetworkConditions", {
+          offline,
+          latency: 0,
+          downloadThroughput: -1,
+          uploadThroughput: -1,
+        });
+      await chrome.goto(`${origin}/search`);
+      await chrome.click("#search");
+      try {
+        await network(true);
+        await chrome.type("oven");
+        await chrome.until(problem, "that it's offline");
+        await network(false);
+        await chrome.type("s");
+        await chrome.until(
+          "document.querySelector('[role=status]').textContent.startsWith('Nothing')",
+          "an answer",
+        );
+        held = [];
+        await chrome.type("!");
+        await expect.poll(() => held?.length).toBe(1);
+        await expect.poll(() => held?.[0]?.cut, { timeout: 15_000 }).toBe(true);
+        await chrome.until(problem, "that it takes too long");
+      } finally {
+        held = undefined;
+        await network(false);
+      }
+      expect(chrome.problems).toEqual([]);
+    }, 25_000);
 
     it("has no code on a page without islands", async () => {
       await chrome.goto(`${origin}/about`);

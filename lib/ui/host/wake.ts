@@ -1,6 +1,6 @@
 // Runs the program of an island on what the server drew (./islands.ts loads this with the first one).
 import type { CompiledModule } from "../../../src/compiled.ts";
-import { finished, toPlain, type DomEvent, type HostNode } from "./nodes.ts";
+import { finished, Stops, toPlain, type DomEvent, type HostNode } from "./nodes.ts";
 import { Renderer } from "./renderer.ts";
 
 /** What an island's own module gives: it starts the program in `root`, and `missed` tells what happened there before. */
@@ -10,7 +10,7 @@ export type Wake = (root: HTMLElement, missed: () => ReadonlyArray<Missed>) => P
 export type Missed = readonly [string, EventTarget | null];
 
 export interface Awake {
-  /** Ends the program, and lets it clean up. */
+  /** Ends the program and what it has under way, and lets it clean up. */
   stop(): void;
 }
 
@@ -60,8 +60,11 @@ export const wake = async (
   const renderer = new Renderer(root, report, { adopt: true });
   const stopped = new Error("The island was taken out of the page");
   let ended = false;
-  const value = (event: DomEvent): unknown =>
-    new RecordValue({ ...event, handler: BigInt(event.handler) });
+  const stops = new Stops();
+  const value = (event: DomEvent): unknown => {
+    stops.heard(event);
+    return new RecordValue({ ...event, handler: BigInt(event.handler) });
+  };
   const first = waiting();
   const run = program.run(entry, [props(JSON.parse(root.getAttribute("props") ?? "null"))], {
     ...others,
@@ -93,6 +96,14 @@ export const wake = async (
       },
       Finished: (work) => {
         report(finished(work));
+        return UNIT;
+      },
+      Stopped: async (work) => {
+        await stops.of(work).asked;
+        return UNIT;
+      },
+      Stop: (work) => {
+        stops.of(work).ask();
         return UNIT;
       },
     },

@@ -148,6 +148,7 @@ Each request includes its task's path (`"0"`, `"0.1"`, ...). Both versions of
 answers. The Effect API gives each handler its own fiber. If the runtime
 withdraws a request, Effect interrupts that fiber. This can happen when a
 sibling fails and cancels the task, or when another branch of a `Wait` wins.
+The Promise API aborts a signal instead: a handler that takes one more parameter than its operation has gets `{ signal }`.
 A handler that a `bracket` acquires with is left to finish, whatever cancels the run,
 and its answer is released
 ([§9.7](../spec/09-concurrency.md#97-acquiring-and-releasing)).

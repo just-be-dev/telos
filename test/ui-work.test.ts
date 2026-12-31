@@ -1,4 +1,5 @@
 // Work beside a view (lib/ui, `mount_with`): the component goes on while something is asked, in a headless port.
+// ./ui-cancel.test.ts has what stops it.
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ import { memoryModules, type Program } from "../src/wasm/index.ts";
 import { loadTelosWasm } from "../src/wasm/node.ts";
 
 const SHOP = `import ui
-import ui {HostNode, Step, View}
+import ui {HostNode, Start, Step, View, Work}
 
 effect Prices =
     | Of(name: String) -> Int
@@ -22,9 +23,9 @@ type Message =
 type Job =
     | Ask(String)
 
-fn update(model: Model, message: Message) -> Step<Model, Job> {
+fn update(model: Model, message: Message) -> Step<Model, Work<Job>> {
     match message {
-        Typed(name) => ui.set({ ..model, name, price: None }) |> ui.emit(Ask(name))
+        Typed(name) => ui.set({ ..model, name, price: None }) |> ui.emit(Start(Ask(name)))
         Clicked => ui.set({ ..model, clicks: model.clicks + 1 })
         Found(name, price) => ui.set(name == model.name ? { ..model, price: Some(price) } ?? model)
     }
@@ -54,7 +55,7 @@ fn view(model: Model) -> Unit requires View<Message> {
 
 fn shop(name: String) requires { ui.Dom, Prices } {
     let model = { name, price: None, clicks: 0 }
-    ui.mount_with(ui.set(model) |> ui.emit(Ask(name)), update, view, work)
+    ui.mount_with(ui.set(model) |> ui.emit(Start(Ask(name))), update, view, work)
 }
 
 fn main() {
@@ -109,7 +110,7 @@ describe("work beside a view", () => {
     expect(page.text).toBe("Countlamp is 30, 3 clicks");
   });
 
-  it("does several at once, and an answer that comes too late changes nothing", async () => {
+  it("does several at once, and `update` can leave out what comes too late", async () => {
     page = await Page.open(program, "main", others);
     await page.type("name", "vase");
     await page.type("name", "bowl");

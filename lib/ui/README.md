@@ -146,7 +146,7 @@ done:
 
 ```telos
 import ui
-import ui {Step, View}
+import ui {Replace, Step, View, Work}
 
 effect Prices =
     | Of(name: String) -> Int
@@ -155,21 +155,21 @@ type Model = { name: String, price: Int? }
 
 type Message =
     | Typed(String)
-    | Found(name: String, price: Int)
+    | Found(Int)
 
 type Job =
     | Ask(String)
 
-fn update(model: Model, message: Message) -> Step<Model, Job> {
+fn update(model: Model, message: Message) -> Step<Model, Work<Job>> {
     match message {
-        Typed(name) => ui.set({ name, price: None }) |> ui.emit(Ask(name))
-        Found(name, price) => ui.set(name == model.name ? { ..model, price: Some(price) } ?? model)
+        Typed(name) => ui.set({ name, price: None }) |> ui.emit(Replace("price", Ask(name)))
+        Found(price) => ui.set({ ..model, price: Some(price) })
     }
 }
 
 fn work(job: Job) -> Message requires Prices {
     match job {
-        Ask(name) => Found(name, Prices.Of(name))
+        Ask(name) => Found(Prices.Of(name))
     }
 }
 
@@ -189,8 +189,23 @@ fn main() {
 }
 ```
 
-The component goes on meanwhile, and several can be under way at once. The answers come in the order that they're done, which
-needn't be the order they were asked for. So `Found` says which name it's for, and `update` leaves out one that comes too late.
+The component goes on meanwhile. An event also says what happens to the work before it:
+
+| | |
+| --- | --- |
+| `Start(job)` | does it at once, whatever else is under way |
+| `Replace(key, job)` | stops what has this key and does this one instead, as for a search while somebody types |
+| `Queue(key, job)` | does it once everything with this key before it is over, as for saving |
+| `Stop(key)` | stops everything with this key, also what is still in the queue |
+
+Above, each letter stops the question that the one before it asked, so `Found` is always the price of what's in the field.
+
+**What is stopped gives no message.** That holds even if it was done at that moment, and `update` just hadn't heard of it yet. It
+ends where it waits. What it holds with `bracket` is released, and only then the next one with its key starts, so two of them
+never overlap. All of it stops when the component goes, like an island that is taken out of its page.
+
+**Its requests are cut off too.** A handler that takes one more parameter than its operation has gets `{ signal }` there, and
+`signal` is aborted once nobody wants the answer. `fetchWire` gives it to `fetch`.
 
 An error has to become a message too, because `work` gives a `Message` and nothing else. And a test needs no server: what
 `update` asks for is in the `events` of the step that it gives.
@@ -282,10 +297,16 @@ is in a file of its own. The names have a hash in them, so they can be cached fo
 An island can ask the server that it came from, with [`std/remote`](../std/README.md) and `ui.mount_with`:
 
 ```telos nofmt (part of islands/search.telos)
-fn ask(question: Question) -> Message requires Wire {
+fn ask(question: Question) -> Message requires { Wire, Wait } {
     match question {
-        Find(words) => Answered(words, receive(send("finding", Effect<Finding>.Find(words))))
+        Find(words) => Answered(find(words))
     }
+}
+
+fn find(words: String) -> Result<List<Hit>, Unreachable | TimedOut> requires { Wire, Wait } {
+    timeout(8) {
+        receive(send("finding", Effect<Finding>.Find(words)))
+    }!
 }
 ```
 
@@ -306,8 +327,13 @@ const ask = wireHandler((operation, args) => program.run("answer", [operation, a
 may ask. On the server the island only draws, so nothing that it would ask for is asked. The type of the page still says that it
 may, and an `impl` for `Wire` around the island settles that.
 
-The browser also answers the prelude's `Wait.Sleep`, so [`std/schedule`](../std/README.md) can try again after a while or give up in
-time.
+**Give it a time limit.** A browser can wait for minutes on a connection that is gone. The browser answers the prelude's
+`Wait.Sleep`, so `timeout` of [`std/schedule`](../std/README.md) works, and it cuts off the request. `retry` tries again.
+
+**Stopping doesn't undo anything.** It means that nobody waits for the answer. The server may never have got the request, or it may
+have done all of it, and the same goes for `Unreachable` and `TimedOut`. For a question that doesn't matter. Something that
+changes data needs an id that the browser makes once and sends with every try, so that the server can tell that it has done this
+already. `Queue` keeps one save from passing another, and `Replace` doesn't, since the first may still be on its way.
 
 ### When an island loads
 
@@ -340,19 +366,21 @@ Minified and gzipped, for the example, whose islands share a file. A page has th
 | | KB |
 | --- | --- |
 | What wakes them | 0.6 |
-| What they share: the Telos runtime, `ui`, the renderer | 38.1 |
+| What they share: the Telos runtime, `ui`, the renderer | 39.3 |
 | `likes`, a button that counts | 1.5 |
 | `choose`, a list with a filter | 3.2 |
 | `comments`, a form with rules | 4.7 |
-| `search`, which asks the server | 13.5 |
+| `search`, which asks the server | 16.6 |
 
-`ui.mount_with` runs tasks, which is 7.5 KB of what they share. Without `search` it's 30.6 KB, because the build leaves out what no
+`ui.mount_with` runs tasks, which is 8.2 KB of what they share. Without `search` it's 31.2 KB, because the build leaves out what no
 island of the site uses.
 
 ### Limits
 
 - The browser answers `Dom`, `Wire` and `Wait.Sleep`. An island that needs another effect is refused when it's built.
-- What's under way can't be stopped, only ignored when it's done.
+- A stopped request is cut off in the browser. What the server does then is up to the server, and `wireHandler` doesn't tell the
+  program there.
+- `work` that only computes can't be stopped before it's done, because it never waits. It also holds up the page.
 - Two islands can't talk to each other, and one can't have another in it.
 - The name in `ui.island("likes", ...)` is a string, and a wrong one is an error when the page is drawn.
 - Tried in Chromium only.
@@ -403,6 +431,8 @@ pub effect Dom =
     | Next -> DomEvent
     | Perform(command: Command) -> Unit
     | Finished(work: Int) -> Unit
+    | Stopped(work: Int) -> Unit
+    | Stop(work: Int) -> Unit
 ```
 
 `render` lowers a `Node<M>` to `HostNode`s, which hold no functions. Each handler
@@ -410,7 +440,9 @@ becomes a number (its position in a list that stays inside Telos), and the host 
 that number back in `DomEvent`. The host never sees a closure or a message.
 A number outside the current range and a key the handler ignores do nothing.
 `Finished` is asked by a task of `ui.mount_with` when its work is done. The host gives an event
-for the handler `0 - work` in its turn, which is how the loop hears of it between two clicks.
+for the handler `0 - work` in its turn, which is how the loop hears of it between two clicks. Each
+piece of work also has a task that asks `Stopped`, which the host answers once the loop asks `Stop` for
+the same number. That task ends then, and the work with it.
 A render never uses the numbers of an earlier one again. So the browser port looks a number up when
 the program asks for the event, and several things that happen at once all arrive. The program
 links with `Dom@ui` as its only capability (checked in the tests).
@@ -469,7 +501,7 @@ and nothing about reduced motion (there is no motion).
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
 | `Mount` + `BrowserHost`                                | `ui.mount` + the `Dom` effect, answered by `host/mount.ts` and the Renderer           |
 | `@effect/ui/testing`                                   | `host/testing.ts` (`Page`): fire events, read trees and commands, without a DOM       |
-| `Command.Service` run in the instance's Scope          | The root's events, each done by `work` in a task of its own (`ui.mount_with`). `Focus` is performed by the host after the render |
+| `Command.Service` run in the instance's Scope          | The root's events, each done by `work` in a task of its own (`ui.mount_with`). Its modes `concurrent`, `switch` and `queue` are `Start`, `Replace` and `Queue`, and `interrupt` is `Stop`. `Focus` is performed by the host after the render |
 | `UiRpc`                                                | An effect that the page's program answers, asked with `std/remote`                   |
 | `Subscription`, `Query`, `Router`, `Head`              | Not built                                                                            |
 

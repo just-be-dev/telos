@@ -6,7 +6,7 @@
 import { Effect } from "effect";
 import * as Telos from "../../../src/wasm/effect.ts";
 import { UNIT, type Program, type Value } from "../../../src/wasm/index.ts";
-import { finished } from "./nodes.ts";
+import { finished, Stops } from "./nodes.ts";
 import {
   decodePerform,
   decodeRender,
@@ -40,13 +40,29 @@ export const mount = <E>(
   entry: string,
   port: DomPort<E>,
   others: Telos.Handlers<E, never> = {},
-): Effect.Effect<Value, Telos.TelosRuntimeError | Telos.TelosHostError | HostProtocolError | E> =>
-  Telos.run(program, entry, [], {
+): Effect.Effect<Value, Telos.TelosRuntimeError | Telos.TelosHostError | HostProtocolError | E> => {
+  const stops = new Stops();
+  return Telos.run(program, entry, [], {
     ...others,
     [DOM_EFFECT]: {
       Render: (...args) => Effect.as(Effect.flatMap(decodeRender(arg(args)), port.render), UNIT),
-      Next: () => Effect.map(port.next, encodeEvent),
+      Next: () =>
+        Effect.map(port.next, (event) => {
+          stops.heard(event);
+          return encodeEvent(event);
+        }),
       Perform: (...args) => Effect.as(Effect.flatMap(decodePerform(arg(args)), port.perform), UNIT),
       Finished: (...args) => Effect.as(port.report(finished(arg(args))), UNIT),
+      Stopped: (...args) =>
+        Effect.as(
+          Effect.promise(() => stops.of(arg(args)).asked),
+          UNIT,
+        ),
+      Stop: (...args) =>
+        Effect.as(
+          Effect.sync(() => stops.of(arg(args)).ask()),
+          UNIT,
+        ),
     },
   });
+};
