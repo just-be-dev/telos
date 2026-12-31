@@ -6,6 +6,7 @@
 ///
 /// This file: entries, token helpers, declarations, shared helpers. patterns.blood: patterns,
 /// parameters, requirements and types. expressions.blood: statements and expressions. pipes.blood: chains of pipes.
+/// version.blood: the hints above the first declaration.
 namespace syntax
 
 @derive(Copy, Eq)
@@ -56,7 +57,10 @@ fn shift(span: core.Span, base: u32) -> core.Span { core.Span { start: span.star
 fn parse_module_inner(source: core.Source, options: ParseOptions, layout: bool) -> Laid fails { core.Diagnostic } {
     let base = options.base
     if base.to_u64() + source.len().to_u64() > 0xFFFF_FFFF { fail syntax_error("The module graph is larger than 4 GiB", core.Span.empty(0)) }
-    let lexed = try tokenize(source)
+    let lexed = try {
+        check_hints(source)?
+        tokenize(source)?
+    }
     match move lexed {
         .Ok(tokens) => {
             if base != 0 { shift_tokens(mut tokens, base) }

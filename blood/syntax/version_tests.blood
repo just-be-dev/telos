@@ -1,0 +1,42 @@
+/// Hints above the first declaration (spec §11.5).
+namespace syntax
+
+fn refusal(text: str) -> str fails { core.SourceTooLarge } {
+    match (try parse(core.Source.new("a.telos", text.clone())?)) {
+        .Ok(_) => "accepted"
+        .Err(d) => {
+            let place = if d.span is .Some(s) { text[s.start.to_u64()..s.end.to_u64()].clone() } else { "nowhere" }
+            "$place: ${d.message}"
+        }
+    }
+}
+
+test "a file can name its version" {
+    for top in ["", "// @version 1\n", "//@version 1\r\n", "// A program.\n\n  // @version 1\n// More.\n"] { assert refusal("${top}fn main() { 1 }")? == "accepted" }
+}
+
+test "a newer version is refused before its syntax is" {
+    assert refusal("// @version 7\n§ main")? == "// @version 7: This file is written in version 7 of Telos, and this compiler reads versions up to 1: update telos to run it"
+    assert refusal("// One.\r\n\r\n  // @version 7 \r\n")?.starts_with("// @version 7: ")
+}
+
+test "a hint has one form" {
+    assert refusal("// @version two\n")? == "// @version two: A version is a whole number, as in // @version 1"
+    assert refusal("// @version 1.2\n")?.contains("whole number")
+    assert refusal("// @version\n")?.contains("whole number")
+    assert refusal("// @version 0\n")? == "// @version 0: Versions of Telos start at 1"
+    assert refusal("// @version 1\n// @version 1\n")? == "// @version 1: The version is given twice"
+    assert refusal("// @verison 1\n")?.contains("Unknown hint @verison")
+}
+
+test "only the comments above the first declaration have hints" {
+    assert refusal("fn main() {\n    // @version 7\n    1\n}\n// @someone wrote this")? == "accepted"
+    assert refusal("// Ask me@example.com about @version 7.\nfn main() { 1 }")? == "accepted"
+    assert refusal("let text = \"\"\n// @version 7\nfn main() { 1 }")? == "accepted"
+}
+
+test "a hint in a module of a graph is where the module is" {
+    let source = core.Source.new("a.telos", "// @version 7\n")?
+    let d = match (try parse_module_with(source, ParseOptions { base: 100 })) { .Ok(_) => { assert false; return }, .Err(d) => d.clone() }
+    assert d.span == Option.Some(core.Span { start: 100, end: 113 })
+}

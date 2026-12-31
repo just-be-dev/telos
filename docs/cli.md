@@ -217,7 +217,7 @@ stands for the errors of an argument and `R` for what a callback requires. A sig
 An alias stays the name that it is.
 
 The comment of a declaration is the `//` lines right above it. The one that a file starts with is about the module, if an empty
-line or an import follows. A name that isn't there gives status 1 and the names closest to it.
+line or an import follows. A `// @version` line isn't part of either. A name that isn't there gives status 1 and the names closest to it.
 
 ## What a host has to implement
 
