@@ -107,12 +107,17 @@ canonical implementation of an effect it doesn't own.
 
 #### The version of a file
 
-**Core.** A comment `// @version N` above the first import and declaration names the version of
-the syntax that a file is written in, a whole number from 1. Version 1 is the syntax of this
-document, and a file without the comment is of version 1 in every later implementation too.
+**Core.** A comment `// @version` above the first import and declaration names the version of
+the syntax that a file is written in. A version has the date of the change that made it, as
+`YYYY-MM-DD`. A second version of the same day has `.1` after the date, a third `.2`, and so on.
+The first version is `2026-12-30`, the syntax of this document, and a file without the comment is
+of that version in every later implementation too.
+
+A file can name any date. It means the first version of that day, or the newest version before it
+when the day has none. A date with a number means exactly the version of that name.
 
 ```telos
-// @version 1
+// @version 2026-12-30
 
 import std/list {sort_by}
 ```
@@ -122,10 +127,12 @@ an addition to the syntax doesn't. The version says how one file is read and not
 it does: the modules of a program can be of different versions, and a value, a type and a
 compiled artifact have none.
 
-An implementation refuses a version it doesn't know, before anything else in the file can be an
-error. A line comment above the first import and declaration whose text starts with `@` is for
-the implementation, so another name than `version`, a second `@version` and a version that isn't
-a whole number are errors as well. Anywhere else such a comment is an ordinary one.
+An implementation says up to which day it knows the versions, the same day whenever it runs. It
+refuses a later date, a date before the first version and a number that no version has, before
+anything else in the file can be an error. A line comment above the first import and declaration
+whose text starts with `@` is for the implementation, so another name than `version`, a second
+`@version` and a version that isn't a date are errors as well. Anywhere else such a comment is an
+ordinary one.
 
 #### Names and visibility
 

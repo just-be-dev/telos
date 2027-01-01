@@ -4,9 +4,57 @@
 /// the same in every version. After the parser nothing knows a version: every one makes the same tree.
 namespace syntax
 
-/// The newest version of the syntax. A breaking change of the syntax raises it, and nothing else does. A file without a hint
-/// is of version 1 for good.
-pub const NEWEST_VERSION: u64 = 1
+/// The versions of the syntax, oldest first: the day of the breaking change that made each, and nothing else makes one. A second
+/// one on a day has `.1` after the date, a third `.2`. A file without a hint is of the first for good.
+pub const VERSIONS: [str; 1] = ["2026-12-30"]
+
+/// The day up to which `VERSIONS` is complete. A later date in a file could mean a version that this compiler doesn't know. It is
+/// written here, since a compiler that looked at the clock would change its answer: raise it with each version and each release.
+/// A new version needs a later date than this was, or a compiler from before it would read its files as the version before.
+pub const KNOWN_UNTIL: str = "2027-01-01"
+
+/// A version as a file writes it: the date as a number, and the number after it.
+@derive(Copy, Eq)
+struct Version {
+    date: u64
+    later: u64
+}
+
+/// `.None` when `text` isn't a date, with or without a number after it.
+fn Version.parse(text: str) -> Option<Version> {
+    if text.len() < 10 || text.byte(4) != '-' || text.byte(7) != '-' { return .None }
+    let year = digits(text[0..4])?
+    let month = digits(text[5..7])?
+    let day = digits(text[8..10])?
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let days: u64 = match month { 2 => if leap { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 }
+    if month == 0 || month > 12 || day == 0 || day > days { return .None }
+    let date = year * 10000 + month * 100 + day
+    if text.len() == 10 { return .Some(Version { date, later: 0 }) }
+    // The first of a day has no number, so that a version is written in one way.
+    if text.byte(10) != '.' || text.len() == 11 || text.byte(11) == '0' { return .None }
+    .Some(Version { date, later: digits(text[11..])? })
+}
+
+fn digits(text: view str) -> Option<u64> {
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+    (try std.num.parse_u64(text)).ok()
+}
+
+fn Version.before(a: Version, b: Version) -> bool { a.date < b.date || a.date == b.date && a.later < b.later }
+
+/// The one of `known` that `written` means, or why there is none. A date means the first version of that day, or else the newest
+/// one before it. A date with a number means just that version.
+fn meant(written: str, known: Vec<str>, until: str) -> Result<str, str> {
+    let (Option.Some(v), Option.Some(last)) = (Version.parse(written), Version.parse(until)) else { return .Err("A version is a date, as in // @version $until") }
+    if known.contains(written) { return .Ok(written.clone()) }
+    if v.date > last.date { return .Err("This compiler knows the versions of Telos up to $until, and this file is written in a later one: update telos, or write // @version $until if that is its syntax") }
+    let (older, newer): (str, str) = ("", "")
+    for k in known { if Version.parse(k) is .Some(x) { if x.before(v) { older = k.clone() } else if newer == "" { newer = k.clone() } } }
+    if older == "" { return .Err("The first version of Telos is $newer") }
+    if v.later == 0 { return .Ok(older) }
+    .Err("There is no version $written of Telos: ${if newer == "" { "the newest is $older" } else { "the closest are $older and $newer" }}")
+}
 
 /// Whether `line` of the comments at the top of a file is a hint, which says how to read the file and nothing about what it does.
 pub fn is_hint(line: str) -> bool { line.starts_with("//") && line[2..].trim().starts_with("@") }
@@ -32,9 +80,7 @@ fn check_hints(source: core.Source) fails { core.Diagnostic } {
         if words[0] != "@version" { fail syntax_error("Unknown hint ${words[0]}: a comment that starts with @ before the first declaration is for the compiler, and it knows @version", place) }
         if given { fail syntax_error("The version is given twice", place) }
         given = true
-        let number: Option<u64> = if words.len() == 2 { (try std.num.parse_u64(words[1])).ok() } else { .None }
-        let .Some(n) = number else { fail syntax_error("A version is a whole number, as in // @version $NEWEST_VERSION", place) }
-        if n == 0 { fail syntax_error("Versions of Telos start at 1", place) }
-        if n > NEWEST_VERSION { fail syntax_error("This file is written in version $n of Telos, and this compiler reads versions up to $NEWEST_VERSION: update telos to run it", place) }
+        let version = meant(if words.len() == 2 { words[1].clone() } else { "" }, [k.clone() for k in VERSIONS], KNOWN_UNTIL)
+        if version is .Err(why) { fail syntax_error(why.clone(), place) }
     }
 }
