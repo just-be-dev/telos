@@ -25,9 +25,10 @@ import { loadFile, watchSources, type CompileOptions } from "../../worker/build.
 import { decoderFor } from "./decoders.ts";
 import type { IslandFiles, Manifest } from "./html.ts";
 
-/** What `import ui` finds. */
+/** What `import ui` and `import ui/explore` find. */
 export const uiModules: Readonly<Record<string, string>> = Object.freeze({
   ui: readFileSync(new URL("../telos/ui.telos", import.meta.url), "utf8"),
+  "ui/explore": readFileSync(new URL("../telos/ui/explore.telos", import.meta.url), "utf8"),
 });
 
 export interface IslandsOptions extends Pick<CompileOptions, "modules" | "compiler"> {

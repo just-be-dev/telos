@@ -5,16 +5,16 @@ import std/schedule {TimedOut, timeout}
 import ui
 import ui {Replace, Step, Stop, View, Work}
 
-type Model = { words: String, hits: List<Hit>, note: String }
+pub type Model = { words: String, hits: List<Hit>, note: String }
 
-type Message =
+pub type Message =
     | Typed(String)
     | Answered(Result<List<Hit>, Unreachable | TimedOut>)
 
-type Question =
+pub type Question =
     | Find(String)
 
-fn update(model: Model, message: Message) -> Step<Model, Work<Question>> {
+pub fn update(model: Model, message: Message) -> Step<Model, Work<Question>> {
     match message {
         Typed(words) => match {
             words == "" => ui.set({ words, hits: [], note: "" }) |> ui.emit(Stop("search"))
@@ -43,7 +43,7 @@ fn find(words: String) -> Result<List<Hit>, Unreachable | TimedOut> requires { W
     }!
 }
 
-fn view(model: Model) -> Unit requires View<Message> {
+pub fn view(model: Model) -> Unit requires View<Message> {
     ui.label {
         ui.attr("for", "search")
         ui.text("A word in it")
@@ -70,6 +70,10 @@ fn view(model: Model) -> Unit requires View<Message> {
     }
 }
 
+pub fn first(words: String) -> Step<Model, Work<Question>> {
+    update({ words: "", hits: [], note: "" }, Typed(words))
+}
+
 pub fn main(words: String) {
-    ui.mount_with(update({ words: "", hits: [], note: "" }, Typed(words)), update, view, ask)
+    ui.mount_with(first(words), update, view, ask)
 }
