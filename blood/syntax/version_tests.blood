@@ -12,31 +12,57 @@ fn refusal(text: str) -> str fails { core.SourceTooLarge } {
 }
 
 test "a file can name its version" {
-    for top in ["", "// @version 1\n", "//@version 1\r\n", "// A program.\n\n  // @version 1\n// More.\n"] { assert refusal("${top}fn main() { 1 }")? == "accepted" }
+    for top in ["", "// @version 2026-12-30\n", "//@version 2026-12-30\r\n", "// A program.\n\n  // @version 2026-12-31\n// More.\n"] { assert refusal("${top}fn main() { 1 }")? == "accepted" }
 }
 
-test "a newer version is refused before its syntax is" {
-    assert refusal("// @version 7\n§ main")? == "// @version 7: This file is written in version 7 of Telos, and this compiler reads versions up to 1: update telos to run it"
-    assert refusal("// One.\r\n\r\n  // @version 7 \r\n")?.starts_with("// @version 7: ")
+test "a version that is too new is refused before its syntax is" {
+    assert refusal("// @version 2999-01-01\n§ main")? == "// @version 2999-01-01: This compiler knows the versions of Telos up to $KNOWN_UNTIL, and this file is written in a later one: update telos, or write // @version $KNOWN_UNTIL if that is its syntax"
+    assert refusal("// One.\r\n\r\n  // @version 2999-01-01.1 \r\n")?.starts_with("// @version 2999-01-01.1: This compiler knows ")
+}
+
+test "a date means the version of its time" {
+    let known: Vec<str> = ["2026-12-30", "2027-03-01", "2027-03-01.1", "2027-03-01.2", "2027-03-01.10", "2028-02-01"]
+    let cases: [(str, str); 15] = [
+        ("2026-12-30", "2026-12-30"), ("2027-02-28", "2026-12-30")
+        // The first of its day, and the last of the day on any day after it.
+        ("2027-03-01", "2027-03-01"), ("2027-03-02", "2027-03-01.10"), ("2028-01-31", "2027-03-01.10"), ("2028-02-29", "2028-02-01")
+        // With a number only the very one.
+        ("2027-03-01.2", "2027-03-01.2"), ("2027-03-01.3", "There is no version 2027-03-01.3 of Telos: the closest are 2027-03-01.2 and 2027-03-01.10")
+        ("2027-03-02.1", "There is no version 2027-03-02.1 of Telos: the closest are 2027-03-01.10 and 2028-02-01")
+        ("2028-02-01.1", "There is no version 2028-02-01.1 of Telos: the newest is 2028-02-01")
+        ("2026-12-29", "The first version of Telos is 2026-12-30"), ("2026-12-29.1", "The first version of Telos is 2026-12-30")
+        ("2028-03-01", "2028-02-01"), ("2028-03-02", "This compiler knows the versions of Telos up to 2028-03-01"), ("2028-03-02.1", "This compiler knows the versions of Telos up to 2028-03-01")
+    ]
+    for (written, want) in cases {
+        let got = match meant(written, known, "2028-03-01") { .Ok(v) => v.clone(), .Err(why) => why.clone() }
+        assert got == want || want.starts_with("This compiler") && got.starts_with("$want, ")
+    }
+}
+
+test "the versions are in order, and known" {
+    for i in 0..VERSIONS.len() {
+        let next = if i + 1 < VERSIONS.len() { VERSIONS[i + 1].clone() } else { "9999-12-31" }
+        assert Version.parse(VERSIONS[i]) is .Some(a) && Version.parse(next) is .Some(b) && a.before(b)
+        assert Version.parse(VERSIONS[i]) is .Some(v) && Version.parse(KNOWN_UNTIL) is .Some(last) && v.date <= last.date
+    }
 }
 
 test "a hint has one form" {
-    assert refusal("// @version two\n")? == "// @version two: A version is a whole number, as in // @version 1"
-    assert refusal("// @version 1.2\n")?.contains("whole number")
-    assert refusal("// @version\n")?.contains("whole number")
-    assert refusal("// @version 0\n")? == "// @version 0: Versions of Telos start at 1"
-    assert refusal("// @version 1\n// @version 1\n")? == "// @version 1: The version is given twice"
-    assert refusal("// @verison 1\n")?.contains("Unknown hint @verison")
+    for wrong in [" 1", " two", "", " 2026-12-30 2026-12-30", " 2026-12-30.0", " 2026-12-30.01", " 2026-12-30.", " 2026-12-30.x", " 2026-12-30x", " 2026-13-30", " 2026-00-30", " 2026-12-32", " 2027-02-29", " 2026-12-3", " 26-12-30", " +026-12-30", " 2026/12/30", " 2026-12-30.99999999999999999999999"] {
+        assert refusal("// @version$wrong\n")? == "// @version$wrong: A version is a date, as in // @version $KNOWN_UNTIL"
+    }
+    assert refusal("// @version 2026-12-30\n// @version 2026-12-30\n")? == "// @version 2026-12-30: The version is given twice"
+    assert refusal("// @verison 2026-12-30\n")?.contains("Unknown hint @verison")
 }
 
 test "only the comments above the first declaration have hints" {
-    assert refusal("fn main() {\n    // @version 7\n    1\n}\n// @someone wrote this")? == "accepted"
-    assert refusal("// Ask me@example.com about @version 7.\nfn main() { 1 }")? == "accepted"
-    assert refusal("let text = \"\"\n// @version 7\nfn main() { 1 }")? == "accepted"
+    assert refusal("fn main() {\n    // @version 2999-01-01\n    1\n}\n// @someone wrote this")? == "accepted"
+    assert refusal("// Ask me@example.com about @version 2999-01-01.\nfn main() { 1 }")? == "accepted"
+    assert refusal("let text = \"\"\n// @version 2999-01-01\nfn main() { 1 }")? == "accepted"
 }
 
 test "a hint in a module of a graph is where the module is" {
-    let source = core.Source.new("a.telos", "// @version 7\n")?
+    let source = core.Source.new("a.telos", "// @version 2999-01-01\n")?
     let d = match (try parse_module_with(source, ParseOptions { base: 100 })) { .Ok(_) => { assert false; return }, .Err(d) => d.clone() }
-    assert d.span == Option.Some(core.Span { start: 100, end: 113 })
+    assert d.span == Option.Some(core.Span { start: 100, end: 122 })
 }
