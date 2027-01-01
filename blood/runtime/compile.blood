@@ -1473,22 +1473,26 @@ fn loop_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64) {
     let cond = m.code[node + 5].to_u64()
     if kind == LOOP_LOOP || may_assign(m, cond) {
         next = here(c)
-        if kind != LOOP_LOOP { branch_on(mut m, mut c, cond, false, node, mut exits) }
         open_loop(mut c, result)
+        if kind != LOOP_LOOP { branch_on(mut m, mut c, cond, false, node, mut exits) }
         effect(mut m, mut c, body)
         let _ = continue_here(mut c)
         add(mut c, I_JUMP, 0, 0, next, node)
         return close_loop(mut m, mut c, exits, next, dst, node)
     }
     // The test is compiled twice, before the loop and at its end, to save a jump each time.
+    open_loop(mut c, result)
     branch_on(mut m, mut c, cond, false, node, mut exits)
     let start = here(c)
-    open_loop(mut c, result)
     effect(mut m, mut c, body)
     next = continue_here(mut c)
     let back: Vec<u64> = []
     branch_on(mut m, mut c, cond, true, node, mut back)
     aim_all(mut c, back, start)
+    // A `continue` in the test itself.
+    let u = c.units.len() - 1
+    let again = std.mem.take(mut c.units[u].loops[c.units[u].loops.len() - 1].continues)
+    aim_all(mut c, again, next)
     if exits.is_empty() { exits.push(jump(mut c, node)) }
     close_loop(mut m, mut c, exits, next, dst, node)
 }
@@ -1532,13 +1536,15 @@ fn for_expr(mut m: Machine, mut c: Compiler, node: u64, dst: u64, result: u64) {
 fn leave_loop(mut m: Machine, mut c: Compiler, node: u64, is_break: bool) {
     let u = c.units.len() - 1
     let up: u64 = 0
-    while c.units[u].loops.is_empty() {
+    let past = m.code[node + if is_break { 4 } else { 3 }].to_u64()
+    while c.units[u].loops.len() <= past {
         // The checker accepts neither outside a loop.
         if !c.units[u].inner { return add(mut c, I_NO_ROW, 0, 0, 0, node) }
+        past -= c.units[u].loops.len()
         u -= 1
         up += 1
     }
-    let l = c.units[u].loops.len() - 1
+    let l = c.units[u].loops.len() - 1 - past
     let result = c.units[u].loops[l].result
     let v = if is_break { m.code[node + 3].to_u64() } else { 0 }
     let r = if up == 0 { result } else { reg(mut c) }

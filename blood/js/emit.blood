@@ -1237,6 +1237,7 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
     }
     let ends = if dst == "" { "break $$B$n;" } else { "{ $dst = $$U; break $$B$n; }" }
     let item: str = ""
+    c.units[u].loops.push(LoopFrame { node, label: n, result: dst.clone(), breaks, continues })
     if kind == rt.LOOP_WHILE {
         let hold = top(c).temps
         let holds = cond(m, mut c, over, "while condition", node)
@@ -1263,7 +1264,6 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
         if holds != "" { line(mut c, "if (!($holds)) throw $$noMatch($item, \"for\", ${site(m, mut c, node)});") }
         bind_all(m, mut c, binds)
     }
-    c.units[u].loops.push(LoopFrame { node, label: n, result: dst.clone(), breaks, continues })
     into(m, mut c, arg(m, node, 0), "")
     let left = c.units[u].loops.len() - 1
     c.units[u].loops.truncate(left)
@@ -1278,12 +1278,14 @@ fn loop_expr(m: rt.Machine, mut c: Compiler, node: u64, dst: str) {
 fn leave_loop(m: rt.Machine, mut c: Compiler, node: u64) {
     let is_break = m.code[node] == rt.N_BREAK
     let u = c.units.len() - 1
-    while c.units[u].loops.is_empty() {
+    let past = arg(m, node, if is_break { 1 } else { 0 })
+    while c.units[u].loops.len() <= past {
         // The checker accepts neither outside a loop.
         if !c.units[u].inner { return line(mut c, "throw $$unknown(\"loop\", \"\", ${site(m, mut c, node)});") }
+        past -= c.units[u].loops.len()
         u -= 1
     }
-    let l = c.units[u].loops[c.units[u].loops.len() - 1].clone()
+    let l = c.units[u].loops[c.units[u].loops.len() - 1 - past].clone()
     let here = u == c.units.len() - 1
     let v = if is_break && arg(m, node, 0) != 0 { value(m, mut c, arg(m, node, 0), .Fails) } else { unit_value() }
     if here {

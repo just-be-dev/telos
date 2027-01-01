@@ -47,6 +47,42 @@ fn while_break() {
     n
 }
 
+fn stop_in_condition() {
+    mut rounds = 0
+    mut steps = 0
+    while rounds < 3 {
+        rounds += 1
+        while {
+            rounds == 2 ? {
+                break
+            }
+            steps < 10 * rounds
+        } {
+            steps += 1
+        }
+        steps += 100
+    }
+    (rounds, steps)
+}
+
+fn skip_in_condition() {
+    mut seen = 0
+    for n in [1, 2, 3] {
+        mut left = n
+        while {
+            n == 2 ? {
+                continue
+            }
+            left > 0
+        } {
+            left -= 1
+            seen += 1
+        }
+        seen += 10
+    }
+    seen
+}
+
 fn inner_break() {
     mut count = 0
     for i in [1, 2, 3] {

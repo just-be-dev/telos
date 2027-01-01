@@ -232,7 +232,6 @@ fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
                     let keyword = if traversal is .Some(t) { t.view().anchor } else { for_keyword(e.span) }
                     .For { binder: move binder, items: move items, traversal: .Some(Box.new(traversal_requests(x.site(keyword)))) }
                 }
-                .While(c) => .While(move c)
                 .Loop => .Loop
             }
             held.set(move l)

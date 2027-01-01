@@ -1,4 +1,4 @@
-/// `&&`, `||`, `if` and `? ??` as what they mean: a `match` on `true` and `false`.
+/// `&&`, `||`, `if` and `? ??` as what they mean: a `match` on `true` and `false`. And `while`, a `loop` around one.
 namespace syntax
 
 /// The prelude's `None`, whatever a program declares.
@@ -32,3 +32,12 @@ fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> a
 
 /// `a || b`.
 fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or(at), move a, node(.Bool(true), at), move b, span) }
+
+/// `while cond { body }`: `loop { cond ? { body } ?? { break } }`. The condition is in the loop then, so a `break` in it has to
+/// pass that one (`Parser.passing`).
+fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast.ExprKind {
+    let (at, end) = (body.span, cond.span)
+    let step = on_bool(.While, move cond, node(.Block(move body), at), node(.Break(.None, 0), end), span)
+    let stmts: Vec<ast.Stmt> = [ast.Stmt { kind: .Expr(move step), span }]
+    .Loop(Box.new(ast.Loop { kind: .Loop, body: ast.Block { stmts: move stmts, span } }))
+}

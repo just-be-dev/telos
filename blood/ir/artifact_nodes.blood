@@ -867,11 +867,15 @@ impl Codec for ast.ExprKind {
                 put_uint(mut out, 27)
                 Codec.put(l, mut out)
             }
-            .Break(e) => {
+            .Break(e, past) => {
                 put_uint(mut out, 28)
                 Codec.put(e, mut out)
+                Codec.put(past, mut out)
             }
-            .Continue => put_uint(mut out, 29)
+            .Continue(past) => {
+                put_uint(mut out, 29)
+                Codec.put(past, mut out)
+            }
             .Return(e) => {
                 put_uint(mut out, 30)
                 Codec.put(e, mut out)
@@ -945,8 +949,8 @@ impl Codec for ast.ExprKind {
             25 => .OptionalMember { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
             26 => .Coalesce { value: Codec.get(src, mut r)?, fallback: Codec.get(src, mut r)?, op_span: Codec.get(src, mut r)? }
             27 => .Loop(Codec.get(src, mut r)?)
-            28 => .Break(Codec.get(src, mut r)?)
-            29 => .Continue
+            28 => .Break(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            29 => .Continue(Codec.get(src, mut r)?)
             30 => .Return(Codec.get(src, mut r)?)
             31 => .TypePath(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
             32 => .Request(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
@@ -1007,12 +1011,8 @@ impl Codec for ast.LoopKind {
     fn put(x: ast.LoopKind, mut out: std.bytes.Bytes) {
         match x {
             .Loop => put_uint(mut out, 0)
-            .While(cond) => {
-                put_uint(mut out, 1)
-                Codec.put(cond, mut out)
-            }
             .For { binder, items, traversal } => {
-                put_uint(mut out, 2)
+                put_uint(mut out, 1)
                 Codec.put(binder, mut out)
                 Codec.put(items, mut out)
                 Codec.put(traversal, mut out)
@@ -1020,9 +1020,8 @@ impl Codec for ast.LoopKind {
         }
     }
     fn get(src: [u8], mut r: Reader) -> ast.LoopKind fails { ArtifactError } {
-        match r.tag(src, 3)? {
+        match r.tag(src, 2)? {
             0 => .Loop
-            1 => .While(Codec.get(src, mut r)?)
             _ => .For { binder: Codec.get(src, mut r)?, items: Codec.get(src, mut r)?, traversal: Codec.get(src, mut r)? }
         }
     }

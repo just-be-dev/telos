@@ -557,11 +557,11 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             id
         }
         .Loop(l) => lower_loop(mut m, mut lw, l.view(), span)
-        .Break(value) => {
+        .Break(value, past) => {
             let v: u64 = if value is .Some(x) { lower_expr(mut m, mut lw, x.view()) } else { 0 }
-            emit1(mut m, N_BREAK, span, v)
+            emit2(mut m, N_BREAK, span, v, past.to_u64())
         }
-        .Continue => emit(mut m, N_CONTINUE, span)
+        .Continue(past) => emit1(mut m, N_CONTINUE, span, past.to_u64())
         .Return(value) => {
             let v: u64 = if value is .Some(x) { lower_expr(mut m, mut lw, x.view()) } else { 0 }
             emit1(mut m, N_RETURN, span, v)
@@ -673,6 +673,14 @@ fn lower_member(mut m: Machine, mut lw: Lowerer, object: ast.Expr, name: ast.Ide
 fn starts_upper(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
 
 fn lower_loop(mut m: Machine, mut lw: Lowerer, l: ast.Loop, span: core.Span) -> u64 {
+    // A condition and a body have a shorter loop than a `match` whose one arm is `break`.
+    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(x) {
+        let cond = lower_expr(mut m, mut lw, x.view().scrutinee)
+        let body = lower_expr(mut m, mut lw, x.view().arms[0].body)
+        let id = emit3(mut m, N_LOOP, span, body, LOOP_WHILE, cond)
+        operands(mut m, [0, 0, 0])
+        return id
+    } }
     let kind = LOOP_LOOP
     let first: u64 = 0
     let pattern: u64 = 0
@@ -681,10 +689,6 @@ fn lower_loop(mut m: Machine, mut lw: Lowerer, l: ast.Loop, span: core.Span) -> 
     let owned = false
     match l.kind {
         .Loop => {}
-        .While(cond) => {
-            kind = LOOP_WHILE
-            first = lower_expr(mut m, mut lw, cond)
-        }
         .For { binder, items, traversal } => {
             kind = LOOP_FOR
             pattern = checked_pattern(mut m, mut lw, binder)
