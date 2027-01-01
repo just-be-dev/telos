@@ -358,26 +358,6 @@ fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ast.Pattern) -> u64 {
     } }
 }
 
-fn lower_if(mut m: Machine, mut lw: Lowerer, i: ast.If) -> u64 {
-    let cond = lower_expr(mut m, mut lw, i.cond)
-    let yes = lower_stmts(mut m, mut lw, i.then.stmts, i.then.span, false)
-    match i.otherwise {
-        .None => {
-            // Without a fallback the selected value gains exactly one layer.
-            let some = emit2(mut m, N_COMPLETE, i.then.span, yes, WRAP_SOME)
-            let absent = emit_const(mut m, NONE, i.span)
-            emit3(mut m, N_IF, i.span, cond, some, absent)
-        }
-        .Some(other) => {
-            let no: u64 = match other {
-                .Block(b) => lower_block(mut m, mut lw, b)
-                .If(inner) => lower_if(mut m, mut lw, inner.view())
-            }
-            emit3(mut m, N_IF, i.span, cond, yes, no)
-        }
-    }
-}
-
 fn lower_all(mut m: Machine, mut lw: Lowerer, es: Vec<ast.Expr>) -> Vec<u64> { [lower_expr(mut m, mut lw, e) for e in es] }
 
 fn emit_list(mut m: Machine, op: u32, span: core.Span, ids: Vec<u64>) -> u64 {
@@ -446,6 +426,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
         // Only among the items of a list.
         .Spread(x) => lower_expr(mut m, mut lw, x.view())
         .Var(name) => {
+            if name == syntax.NO_VALUE { return emit_const(mut m, NONE, span) }
             if name == "#perform" { return emit_const(mut m, imm(IMM_BUILTIN, B_PERFORM), span) }
             if outer_builtin(name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
             let s = sym(mut m, name)
@@ -457,7 +438,6 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let fun = lower_function(mut m, mut lw, f.params, f.body, NO_SYM, false)
             emit1(mut m, N_LAMBDA, span, fun)
         }
-        .If(i) => lower_if(mut m, mut lw, i.view())
         .Negate(x) => {
             let v = lower_expr(mut m, mut lw, x.view())
             emit1(mut m, N_NEGATE, span, v)
@@ -594,7 +574,7 @@ fn row_code(w: Option<ir.Wrap>) -> u64 { if w is .Some(x) { wrap_code(x) } else 
 
 fn binary_code(op: ast.BinaryOp) -> u64 {
     match op {
-        .Or => OP_OR, .And => OP_AND, .Eq => OP_EQ, .NotEq => OP_NOT_EQ
+        .Eq => OP_EQ, .NotEq => OP_NOT_EQ
         .Lt => OP_LT, .LtEq => OP_LT_EQ, .Gt => OP_GT, .GtEq => OP_GT_EQ
         .Add => OP_ADD, .Sub => OP_SUB, .Mul => OP_MUL, .Div => OP_DIV
         .Rem => OP_REM, .Range => OP_RANGE

@@ -144,7 +144,7 @@ fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
         .Interp(_) => part_to_run("text with a value in it", e.span)
         .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.anchor())
         .Index { .. } => part_to_run("a part of another value", e.span)
-        .If(_) | .Match(_) | .Loop(_) | .Block(_) | .With(_) => part_to_run("the result of running code", e.span)
+        .Match(_) | .Loop(_) | .Block(_) | .With(_) => part_to_run("the result of running code", e.span)
         _ => part_to_run("something to work out", e.anchor())
     }
 }

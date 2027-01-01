@@ -135,10 +135,10 @@ fn Parser.conditional_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast
     if p.lays_out() { p.note_conditionals(extents, reversed) }
     // Fuse a directly paired fallback into a branch of the outermost one. Both arms then retain tail calls and the
     // enclosing return conversions.
-    let otherwise: Option<ast.Else> = .None
+    let otherwise: Option<ast.Expr> = .None
     if p.at_coalesce() {
         let _ = p.fallback_operator()?
-        otherwise = .Some(.Block(branch(p.selection()?)))
+        otherwise = .Some(blocked(p.selection()?))
     }
     let span = p.span_from(p.tokens.list[from].span.start)
     p.depth -= reversed.len().to_u32()
@@ -154,17 +154,29 @@ fn Parser.conditional_tail(mut p: Parser, from: u64, move left: ast.Expr) -> ast
         for i in from..end {
             let .Some(cond) = (try run.pop()).ok() else { fail p.error_here("unreachable: a conditional without its condition") }
             let last = from == 0 && i + 1 == end && right.is_none()
-            let other: Option<ast.Else> = if last { otherwise.take() } else { .None }
-            acc = ast.Expr { kind: .If(Box.new(ast.If { cond: move cond, then: branch(move acc), otherwise: move other, span })), span }
+            acc = conditional(move cond, move acc, if last { otherwise.take() } else { .None }, span)
         }
         if right.take() is .Some(value) {
-            let other: Option<ast.Else> = if from == 0 { otherwise.take() } else { .None }
-            acc = ast.Expr { kind: .If(Box.new(ast.If { cond: move acc, then: branch(move value), otherwise: move other, span })), span }
+            acc = conditional(move acc, move value, if from == 0 { otherwise.take() } else { .None }, span)
         }
         if from == 0 { return acc }
         right = .Some(move acc)
         end = from - 1
     }
+}
+
+fn conditional(move cond: ast.Expr, move then: ast.Expr, move otherwise: Option<ast.Expr>, span: core.Span) -> ast.Expr {
+    match move otherwise {
+        .Some(other) => if_else(move cond, branch(move then), move other, span)
+        .None => when(move cond, branch(move then), span)
+    }
+}
+
+/// `expr` in a block of its own.
+fn blocked(move expr: ast.Expr) -> ast.Expr {
+    let b = branch(move expr)
+    let at = b.span
+    node(.Block(move b), at)
 }
 
 /// `expr` alone in a block; a block expression is that block.
@@ -430,13 +442,41 @@ fn Parser.pipe_operator(p: Parser) -> Option<Symbol> {
     }
 }
 
+enum Infix {
+    Or
+    And
+    Op(ast.BinaryOp)
+}
+
+fn Infix.precedence(i: Infix) -> u8 {
+    match i {
+        .Or => 1
+        .And => 2
+        .Op(op) => match op {
+            .Eq | .NotEq => 3
+            .Lt | .LtEq | .Gt | .GtEq => 4
+            .Range => 5
+            .Add | .Sub => 6
+            .Mul | .Div | .Rem => 7
+        }
+    }
+}
+
+fn Parser.infix(p: Parser) -> Option<Infix> {
+    let token = p.peek()
+    if token.newline_before { return .None }
+    match token.kind {
+        .Symbol(.OrOr) => .Some(.Or)
+        .Symbol(.AndAnd) => .Some(.And)
+        _ => if p.binary_operator() is .Some(op) { .Some(.Op(op)) } else { .None }
+    }
+}
+
 fn Parser.binary_operator(p: Parser) -> Option<ast.BinaryOp> {
     let token = p.peek()
     if token.newline_before { return .None }
     let .Symbol(symbol) = token.kind else { return .None }
     match symbol {
-        .OrOr => .Some(.Or)
-        .AndAnd => .Some(.And)
         .EqEq => .Some(.Eq)
         .NotEq => .Some(.NotEq)
         .Lt => .Some(.Lt)
@@ -456,7 +496,7 @@ fn Parser.binary_operator(p: Parser) -> Option<ast.BinaryOp> {
 fn Parser.binary(mut p: Parser, min_precedence: u8) -> ast.Expr fails { core.Diagnostic } {
     let start = p.start()
     let left = p.unary()?
-    if p.binary_operator() is .Some(op) { if op.precedence() > min_precedence { return p.binary_tail(start, min_precedence, move left)? } }
+    if p.infix() is .Some(op) { if op.precedence() > min_precedence { return p.binary_tail(start, min_precedence, move left)? } }
     left
 }
 
@@ -464,17 +504,22 @@ fn Parser.binary(mut p: Parser, min_precedence: u8) -> ast.Expr fails { core.Dia
 fn Parser.binary_tail(mut p: Parser, start: u32, min_precedence: u8, move first: ast.Expr) -> ast.Expr fails { core.Diagnostic } {
     let wraps: u32 = 0
     let left = move first
-    while p.binary_operator() is .Some(op) {
+    while p.infix() is .Some(op) {
         if op.precedence() <= min_precedence { break }
         p.enter()?
         wraps += 1
-        let range = op == ast.BinaryOp.Range
+        let range = op is .Op(.Range)
         let op_span = p.next_as(if range { .Range } else { .Plain }).span
         // A complete type qualifier was consumed by atom(). Do not reinterpret a malformed path
         // like Effect<c>.Next as comparisons.
-        if op == ast.BinaryOp.Gt && p.is_sym(.Dot) && p.start() == op_span.end { fail p.error_here("Expected a type qualifier before the dot") }
+        if op is .Op(.Gt) && p.is_sym(.Dot) && p.start() == op_span.end { fail p.error_here("Expected a type qualifier before the dot") }
         let right = p.binary(op.precedence())?
-        left = ast.Expr { kind: .Binary { op, op_span, left: Box.new(move left), right: Box.new(move right) }, span: p.span_from(start) }
+        let span = p.span_from(start)
+        left = match op {
+            .And => both(move left, move right, op_span, span)
+            .Or => either(move left, move right, op_span, span)
+            .Op(op) => node(.Binary { op, op_span, left: Box.new(move left), right: Box.new(move right) }, span)
+        }
         // `..` does not associate (spec §2.3.7).
         if range && p.binary_operator() == Option.Some(ast.BinaryOp.Range) { fail p.error_here("Ranges do not chain: write a..b, not a..b..c") }
     }
@@ -937,19 +982,19 @@ fn Parser.predicate_match(mut p: Parser, start: u32) -> ast.Expr fails { core.Di
     if cases.len() == 0 { fail p.error_here("Expected a condition before the fallback arm") }
     let _ = p.next()
     let _ = p.expect_sym(.FatArrow)?
-    let fallback = only_statement(p.expression()?)
+    let fallback = p.expression()?
     if !p.is_sym(.RBrace) { fail p.error_here("The fallback arm must be last") }
     let _ = p.expect_as(.RBrace, .BlockClose)?
     p.depth = depth
-    let otherwise: ast.Else = .Block(move fallback)
+    let at = fallback.span
+    let otherwise = node(.Block(only_statement(move fallback)), at)
     let whole = p.span_from(start)
     while (try cases.pop()).ok() is .Some(case) {
         let PredicateCase { cond, then } = move case
         let span = if cases.len() == 0 { whole } else { p.span_from(cond.span.start) }
-        otherwise = .If(Box.new(ast.If { cond: move cond, then: move then, otherwise: .Some(move otherwise), span }))
+        otherwise = if_else(move cond, move then, move otherwise, span)
     }
-    if move otherwise is .If(root) { return ast.Expr { kind: .If(move root), span: whole } }
-    fail syntax_error("unreachable: a subjectless match without cases", whole)
+    otherwise
 }
 
 /// `match scrutinee { pattern => body ... }`, one arm per line.
@@ -973,7 +1018,7 @@ fn Parser.match_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let arms = p.arm_list()?
     p.header = saved
     p.depth -= 1
-    ast.Expr { kind: .Match(Box.new(ast.Match { scrutinee: move scrutinee, arms: move arms, selected_row: .None, impossible_operations: [] })), span: p.span_from(start) }
+    ast.Expr { kind: .Match(Box.new(ast.Match { scrutinee: move scrutinee, arms: move arms, form: .Match, selected_row: .None, impossible_operations: [] })), span: p.span_from(start) }
 }
 
 /// `catch {` on the line of an operand: the recovery form `match` replaced. `catch` is an ordinary

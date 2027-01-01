@@ -52,6 +52,16 @@ test "each decision is at its expression" {
     assert decided("fn f(a: Int8, b: Int8) -> Int8? { -(a + b) }\nfn g(a: Int) { a + 1 }\n") == "a + b: Int8; -(a + b): Int8; -(a + b): Some"
 }
 
+test "a checked program doesn't say how a choice was written" {
+    let t = tree_of("fn f(a: Bool, b: Bool) {\n  let c = a ? { 1 }\n  a && b || c == None ? { 1 } ?? { 2 }\n}\n")
+    let p = compile(t.program, t.report)
+    let (matches, others): (u64, u64) = (0, 0)
+    syntax.visit_expressions(mut p.program) { e =>
+        if e.kind is .Match(m) { if m.view().is_branch() && m.view().form is .Match { matches += 1 } else { others += 1 } }
+    }
+    assert matches == 4 && others == 0
+}
+
 test "a written row keeps its order, an inferred one is sorted" {
     let t = tree_of("effect Counter =\n    | Next -> Int\neffect Log =\n    | Info(m: String) -> Unit\nfn draw() { Log.Info(\"x\")\n Counter.Next }\nfn both() requires { Log, Counter } { draw() }\nfn pure(n: Int) { n + 1 }\n")
     let p = compile(t.program, t.report)

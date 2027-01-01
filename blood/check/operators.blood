@@ -298,7 +298,7 @@ fn function_of(d: ast.ImplDecl, op: str, name: str) -> ast.FnDecl {
         arms.push(ast.MatchArm { pattern, guard: .None, body: k.body.clone(), span: k.span })
     } }
     let value = if arity == 1 { syntax.var("#a0", at) } else { syntax.node(.Tuple(move values), at) }
-    let body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: move value, arms: move arms })), at)
+    let body = syntax.node(.Match(Box.new(ast.Match { form: .Match, selected_row: .None, impossible_operations: [], scrutinee: move value, arms: move arms })), at)
     let stmts: Vec<ast.Stmt> = []
     stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
     ast.FnDecl { name: syntax.ident(name, at), type_params: [], params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: at }

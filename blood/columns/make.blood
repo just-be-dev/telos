@@ -316,32 +316,35 @@ fn arms(p: ir.CheckedProgram, mut k: Maker, m: ast.Match, i: u64, v: Val) -> Val
     out
 }
 
-fn branch(p: ir.CheckedProgram, mut k: Maker, i: ast.If) -> Val fails { No } {
-    let c = number(expr(p, mut k, i.cond)?)?
-    let before = copied_env(k.env)
-    k.when.push((c, true))
-    let a = block(p, mut k, i.then)?
-    k.when.truncate(k.when.len() - 1)
-    let there = std.mem.replace(mut k.env, move before)
-    k.when.push((c, false))
-    let b: Val = match i.otherwise {
-        .Some(.Block(x)) => block(p, mut k, x)?
-        .Some(.If(x)) => branch(p, mut k, x.view())?
-        .None => .Nothing
+/// A `match` on `true` and `false`.
+fn branch(p: ir.CheckedProgram, mut k: Maker, m: ast.Match) -> Val fails { No } {
+    let c = number(expr(p, mut k, m.scrutinee)?)?
+    // What the right side of `&&` and `||` asks for, it asks only if it's needed.
+    if m.arms[1].body.kind is .Bool(false) {
+        let b = number(expr_when(p, mut k, c, true, m.arms[0].body)?)?
+        return .Number(k.emit(AND, .Bool, c, b, 0)?)
     }
-    k.when.truncate(k.when.len() - 1)
-    k.join(c, there)?
-    if i.otherwise.is_none() {
+    if m.arms[0].body.kind is .Bool(true) {
+        let b = number(expr_when(p, mut k, c, false, m.arms[1].body)?)?
+        return .Number(k.emit(OR, .Bool, c, b, 0)?)
+    }
+    let before = copied_env(k.env)
+    if m.arms[0].body.kind is .Complete(x, .Known(.Some(.Some))) && m.arms[1].body.kind is .Var(n) && n == syntax.NO_VALUE {
+        let a = expr_when(p, mut k, c, true, x.view())?
+        k.join(c, std.mem.replace(mut k.env, move before))?
         if a is .Nothing { return .Nothing }
         fail no("it uses a value that may be absent")
     }
+    let a = expr_when(p, mut k, c, true, m.arms[0].body)?
+    let there = std.mem.replace(mut k.env, move before)
+    let b = expr_when(p, mut k, c, false, m.arms[1].body)?
+    k.join(c, there)?
     k.pick(c, a, b)?
 }
 
 fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr) -> u32 fails { No } {
     let a = number(expr(p, mut k, left)?)?
-    // What the right side of `&&` and `||` asks for, it asks only if it's needed.
-    let b = number(if op is .And || op is .Or { expr_when(p, mut k, a, op is .And, right)? } else { expr(p, mut k, right)? })?
+    let b = number(expr(p, mut k, right)?)?
     let kind = k.kinds[a.to_u64()]
     match op {
         .Add => k.emit(ADD, kind, a, b, 0)?
@@ -355,8 +358,6 @@ fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ast.Expr, 
         .GtEq => k.emit(LE, .Bool, b, a, 0)?
         .Eq => k.emit(EQ, .Bool, a, b, 0)?
         .NotEq => k.emit(NE, .Bool, a, b, 0)?
-        .And => k.emit(AND, .Bool, a, b, 0)?
-        .Or => k.emit(OR, .Bool, a, b, 0)?
         .Range => fail no("it uses a range")
     }
 }
@@ -412,8 +413,8 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             }
             .Record(move out)
         }
-        .If(i) => branch(p, mut k, i.view())?
         .Match(m) => {
+            if m.view().is_branch() { return branch(p, mut k, m.view())? }
             let subject = expr(p, mut k, m.view().scrutinee)?
             arms(p, mut k, m.view(), 0, subject)?
         }

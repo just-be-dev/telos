@@ -388,7 +388,7 @@ fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span)
         }
         if arms.len() == before && !family.cases.is_empty() { c.error(UNREACHABLE, "No remaining members for this label arm", at) }
     }
-    let expanded = ast.Match { selected_row: m.selected_row.clone(), scrutinee: m.scrutinee.clone(), arms, impossible_operations: family.impossible.clone() }
+    let expanded = ast.Match { form: m.form, selected_row: m.selected_row.clone(), scrutinee: m.scrutinee.clone(), arms, impossible_operations: family.impossible.clone() }
     c.members.arms.insert(span, expanded.clone())
     .Some(expanded)
 }

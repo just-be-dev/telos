@@ -450,20 +450,28 @@ fn Printer.block(mut d: Printer, block: ast.Block) {
     d.stmts("", block.stmts)
 }
 
-fn Printer.if_expr(mut d: Printer, e: ast.If) {
-    d.head("(if", e.span)
-    d.w(" ")
-    d.expr(e.cond)
-    d.w(" ")
-    d.block(e.then)
-    d.w(" ")
-    if e.otherwise is .Some(other) {
-        match other {
-            .Block(block) => d.block(block)
-            .If(inner) => d.if_expr(inner.view())
+/// A `match` on `true` and `false`, as it is written.
+fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
+    match m.form {
+        .And(_) => {
+            d.w("(binary ")
+            d.two("&&", at, m.scrutinee, m.arms[0].body)
         }
-    } else { d.w("-") }
-    d.w(")")
+        .Or(_) => {
+            d.w("(binary ")
+            d.two("||", at, m.scrutinee, m.arms[1].body)
+        }
+        _ => {
+            d.head("(if", at)
+            d.w(" ")
+            d.expr(m.scrutinee)
+            d.w(" ")
+            if m.arms[0].body.kind is .Complete(x, _) { d.expr(x.view()) } else { d.expr(m.arms[0].body) }
+            d.w(" ")
+            if m.form is .When { d.w("-") } else { d.expr(m.arms[1].body) }
+            d.w(")")
+        }
+    }
 }
 
 /// `(head @l:c operand)`.
@@ -607,7 +615,6 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.block(l.body)
             d.w(")")
         }
-        .If(inner) => d.if_expr(inner.view())
         .Negate(operand) => d.one("(neg", at, operand.view())
         .Binary { op, left, right, .. } => {
             d.w("(binary ")
@@ -651,6 +658,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         }
         .Match(boxed) => {
             let m = boxed.view()
+            if !(m.form is .Match) { return d.branch(m, at) }
             d.head("(match", at)
             d.w(" ")
             d.expr(m.scrutinee)

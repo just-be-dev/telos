@@ -126,8 +126,25 @@ pub fn binds_names(p: ast.Pattern) -> bool {
 
 fn any_binds(ps: Vec<ast.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
 
+/// Lower a `match` on `true` and `false`, whose one arm can be the scrutinee's own value: that is `&&` or `||`.
+fn lower_branch(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) -> u64 {
+    let cond = lower_expr(mut m, mut lw, x.scrutinee)
+    if x.arms[1].body.kind is .Bool(false) {
+        let b = lower_expr(mut m, mut lw, x.arms[0].body)
+        return emit3(mut m, N_BINARY, span, OP_AND, cond, b)
+    }
+    if x.arms[0].body.kind is .Bool(true) {
+        let b = lower_expr(mut m, mut lw, x.arms[1].body)
+        return emit3(mut m, N_BINARY, span, OP_OR, cond, b)
+    }
+    let yes = lower_expr(mut m, mut lw, x.arms[0].body)
+    let no = lower_expr(mut m, mut lw, x.arms[1].body)
+    emit3(mut m, N_IF, span, cond, yes, no)
+}
+
 /// Lower `match scrutinee { arms }`, the expression at `span`.
 pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) -> u64 {
+    if x.is_branch() { return lower_branch(mut m, mut lw, x, span) }
     let pats: Vec<u64> = []
     for a in x.arms {
         try { pats.push(lower_pattern(mut m, lw, a.pattern)?) } catch { d => {
