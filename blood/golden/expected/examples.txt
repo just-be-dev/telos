@@ -531,6 +531,438 @@ parse d38f7aacab2a
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module agent: no file examples/conversation/v2/agent.telos
 format same
+=== examples/ecs/bench.telos
+parse db3228109c7c
+check: verified
+  balls: fn(Int, Int) -> Int
+  blow: fn(Velocity, Light) -> Velocity
+  bounce: fn(Velocity, Position) -> Velocity
+  drift: fn(Position, Velocity) -> Position
+  fall: fn(Velocity, Falls) -> Velocity
+  impl Query#10534: impl Query#10534 for ecs.Query
+  impl Query#9795: impl Query#9795 for ecs.Query
+  impl Reads#9676: impl Reads#9676 for ecs.Reads
+  impl Update#11594: impl Update#11594 for ecs.Update
+  impl Update#11925: impl Update#11925 for ecs.Update
+  impl Update#12720: impl Update#12720 for ecs.Update
+  older: fn(Age) -> Age
+  run: fn(Int, Int) -> Int
+  and 25 imported 71d0d436465a
+signatures 13ca302fe388
+format same
+artifact v12 24700 3ea6163ce123
+contract 965c18718392
+bindings refused e315e8dfb160 0d55cd125a77
+> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"balls","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"balls","args":[{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Velocity"]}}
+> {"call":"balls","args":[{"int":"1"},{"int":"12"}],"grant":["Entities@ecs","Query@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"blow","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"blow","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"1"}],"tag":"Velocity"}} Velocity(1, 1)
+> {"call":"blow","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"15"},{"int":"12"}],"tag":"Velocity"}} Velocity(15, 12)
+> {"call":"bounce","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Position","tag":"Position","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"bounce","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Position","tag":"Position","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"1"}],"tag":"Velocity"}} Velocity(0, 1)
+> {"call":"bounce","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Position","tag":"Position","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"12"}],"tag":"Velocity"}} Velocity(1, 12)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"3"},{"int":"1"}],"tag":"Position"}} Position(3, 1)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"1"},{"int":"13"}],"tag":"Position"}} Position(1, 13)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"13"},{"int":"15"}],"tag":"Position"}} Position(13, 15)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"2"}],"tag":"Velocity"}} Velocity(0, 2)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"24"}],"tag":"Velocity"}} Velocity(1, 24)
+> {"call":"older","args":[{"variant":{"family":"Age","tag":"Age","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Age","fields":[{"int":"4"}],"tag":"Age"}} Age(4)
+> {"call":"older","args":[{"variant":{"family":"Age","tag":"Age","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Age","fields":[{"int":"1"}],"tag":"Age"}} Age(1)
+> {"call":"older","args":[{"variant":{"family":"Age","tag":"Age","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Age","fields":[{"int":"2"}],"tag":"Age"}} Age(2)
+> {"call":"run","args":[{"int":"3"},{"int":"0"}]}
+< {"int":"16896"} 16896
+> {"call":"run","args":[{"int":"0"},{"int":"1"}]}
+< {"int":"0"} 0
+> {"call":"run","args":[{"int":"1"},{"int":"12"}]}
+< {"int":"89"} 89
+=== examples/ecs/ecs.telos
+parse 0c5565e039fb
+check: verified
+  Asking: Asking for Query
+  Leaving: Leaving for Entities
+  Reading: Reading for Reads
+  Slots: Slots for Entities
+  SparseSet: SparseSet for Store
+  Writing: Writing for Writes
+  component: fn(Kind<'a>, fn() -> 'b) -> 'b
+  fewer: fn(Rows<'a>, Rows<'b>) -> (List<Int>, Int)
+  impl Query#7881: impl Query#7881 for Query
+  impl Query#8620: impl Query#8620 for Query
+  impl Reads#7762: impl Reads#7762 for Reads
+  impl Update#10011: impl Update#10011 for Update
+  impl Update#10806: impl Update#10806 for Update
+  impl Update#9680: impl Update#9680 for Update
+  query: fn() -> List<'a>
+  settle: fn(Rows<'a>, List<'a>, List<List<Int>>) -> ()
+  slot: fn(Int) -> Int
+  update: fn('a) -> ()
+  world: fn(fn() -> 'a) -> 'a
+  and 12 imported 6301aab44fe1
+signatures 002a13b83193
+format same
+artifact v12 11158 623e65d7b920
+contract a72bb3a8c924
+bindings fb7842048312 719c0e1caf65 109af297d78e
+> {"call":"query","args":[],"grant":["Query"]}
+< {"suspended":{"args":[],"effect":"Query","op":"All","types":["_"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"query","args":[],"grant":["Query"]}
+< {"suspended":{"args":[],"effect":"Query","op":"All","types":["_"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"slot","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"slot","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"slot","args":[{"int":"1"}]}
+< {"int":"1"} 1
+=== examples/ecs/ecs_test.telos
+parse a42d201326a6
+check: verified
+  Kept: Kept for Screen
+  at: fn(ecs.Entity) -> Int?
+  drift: fn(Place, Speed) -> Place
+  impl Assert#17286: impl Assert#17286(String) for test.Assert
+  impl Assert#18510: impl Assert#18510 for test.Assert
+  impl Display#22389: impl Display#22389 for display.Display
+  impl Display#22435: impl Display#22435 for display.Display
+  impl Display#22483: impl Display#22483 for display.Display
+  impl Display#22528: impl Display#22528 for display.Display
+  impl Display#22575: impl Display#22575 for display.Display
+  impl Display#22626: impl Display#22626 for display.Display
+  impl Display#22839: impl Display#22839 for display.Display
+  impl Display#23109: impl Display#23109 for display.Display
+  impl Display#23311: impl Display#23311 for display.Display
+  impl Display#23579: impl Display#23579 for display.Display
+  impl Display#24586: impl Display#24586 for display.Display
+  impl Display#24635: impl Display#24635 for display.Display
+  impl Display#24938: impl Display#24938 for display.Display
+  impl Display#24991#ecs_0.structKind: impl Display#24991#ecs_0.structKind for display.Display
+  impl Display#24991#structPlace_0: impl Display#24991#structPlace_0 for display.Display
+  impl Display#24991#structPull_0: impl Display#24991#structPull_0 for display.Display
+  impl Display#24991#structSpeed_0: impl Display#24991#structSpeed_0 for display.Display
+  impl Display#24991#test_0.structStatus: impl Display#24991#test_0.structStatus for display.Display
+  impl Display#24991#test_1.structStatus: impl Display#24991#test_1.structStatus for display.Display
+  impl Display#24991#test_2.structStatus: impl Display#24991#test_2.structStatus for display.Display
+  impl Display#25265: impl Display#25265 for display.Display
+  impl Display#25312: impl Display#25312 for display.Display
+  impl Display#25360: impl Display#25360 for display.Display
+  impl Display#25408: impl Display#25408 for display.Display
+  impl Display#25456: impl Display#25456 for display.Display
+  impl Display#25504: impl Display#25504 for display.Display
+  impl Display#25553: impl Display#25553 for display.Display
+  impl Display#25602: impl Display#25602 for display.Display
+  impl Equal#26020: impl Equal#26020 for equal.Equal
+  impl Equal#26066: impl Equal#26066 for equal.Equal
+  impl Equal#26114: impl Equal#26114 for equal.Equal
+  impl Equal#26163: impl Equal#26163 for equal.Equal
+  impl Equal#26210: impl Equal#26210 for equal.Equal
+  impl Equal#26256: impl Equal#26256 for equal.Equal
+  impl Equal#26438: impl Equal#26438 for equal.Equal
+  impl Equal#26714: impl Equal#26714 for equal.Equal
+  impl Equal#26860: impl Equal#26860 for equal.Equal
+  impl Equal#27056: impl Equal#27056 for equal.Equal
+  impl Equal#27304: impl Equal#27304 for equal.Equal
+  impl Equal#27348: impl Equal#27348 for equal.Equal
+  impl Equal#27582: impl Equal#27582 for equal.Equal
+  impl Equal#27629#ecs_0.structKind: impl Equal#27629#ecs_0.structKind for equal.Equal
+  impl Equal#27629#structPlace_0: impl Equal#27629#structPlace_0 for equal.Equal
+  impl Equal#27629#structPull_0: impl Equal#27629#structPull_0 for equal.Equal
+  impl Equal#27629#structSpeed_0: impl Equal#27629#structSpeed_0 for equal.Equal
+  and 29 more 0c1f07d9b8f2
+  and 99 imported a84240a43bf1
+signatures e361f9d166b5
+format same
+artifact v12 124664 bf98842909fe
+contract 4c38404b546e
+bindings refused 97e50e43a210 refused
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"3"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"0"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"resume":{"int":"0"}}
+< {"variant":{"family":"Place","fields":[{"int":"3"}],"tag":"Place"}} Place(3)
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"3"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"0"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"0"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"1"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"resume":{"int":"1"}}
+< {"variant":{"family":"Place","fields":[{"int":"1"}],"tag":"Place"}} Place(1)
+> {"call":"drift","args":[{"variant":{"family":"Place","tag":"Place","fields":[{"int":"1"}]}},{"variant":{"family":"Speed","tag":"Speed","fields":[{"int":"12"}]}}],"grant":["Time"]}
+< {"suspended":{"args":[],"effect":"Time","op":"Step"}}
+> {"resume":{"int":"12"}}
+< {"variant":{"family":"Place","fields":[{"int":"145"}],"tag":"Place"}} Place(145)
+> {"call":"main","args":[]}
+< {"ok":{"string":"9 passed, 0 failed, 0 skipped, 9 total"}} Ok(\"9 passed, 0 failed, 0 skipped, 9 total\")
+> {"call":"places","args":[],"grant":["Query@ecs"]}
+< {"suspended":{"args":[],"effect":"Query@ecs","op":"All","types":["Place"]}}
+> {"resume":{"list":[]}}
+< {"list":[]} []
+> {"call":"places","args":[],"grant":["Query@ecs"]}
+< {"suspended":{"args":[],"effect":"Query@ecs","op":"All","types":["Place"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"put","args":[{"int":"3"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"put","args":[{"int":"3"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"put","args":[{"int":"0"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"put","args":[{"int":"1"}],"grant":["Entities@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"tests","args":[]}
+< {"list":[{"opaque":"{ name: \"entities\", tests: [{ body: <closure>, name: \"an old id never reaches the entity that took its slot\", skip: false }, { body: <closure>, name: \"a despawn... 1879 characters 22f2172445fd
+> {"call":"watch","args":[{"int":"3"}]}
+< {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 5002 characters 3f06ad762a73
+> {"call":"watch","args":[{"int":"0"}]}
+< {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 4973 characters 0936b0bcbe0b
+> {"call":"watch","args":[{"int":"1"}]}
+< {"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307026"},{"int":"21708833... 5002 characters 8ca144ca3821
+=== examples/ecs/meadow.telos
+parse d1d688bd2a68
+check: verified
+  Breeze: Breeze for Weather
+  Rooted: Rooted(List<ecs.Entity>) for Meadow
+  Seeded: Seeded(Int) for Random
+  apart: fn() -> Int
+  blow: fn(Int, Velocity, Light) -> Velocity
+  burn: fn(Burning) -> Burning
+  burst: fn() -> ()
+  dim: fn(Look, Fading) -> Look
+  dot: fn(Int, Int, Int, Int) -> Int
+  dots: fn() -> List<Int>
+  drift: fn(Position, Velocity) -> Position
+  ember: fn(Int) -> ()
+  evening: fn(Int) -> ()
+  fade: fn(Fading) -> Fading
+  fall: fn(Velocity, Falls) -> Velocity
+  frame: fn() -> ()
+  ground: fn() -> Int
+  grow: fn() -> ()
+  heal: fn(Burnt) -> Burnt
+  hiss: fn(Fuse) -> Fuse
+  ignite: fn(ecs.Entity) -> ()
+  impl Query#18158: impl Query#18158 for ecs.Query
+  impl Query#18897: impl Query#18897 for ecs.Query
+  impl Reads#18039: impl Reads#18039 for ecs.Reads
+  impl Update#19957: impl Update#19957 for ecs.Update
+  impl Update#20288: impl Update#20288 for ecs.Update
+  impl Update#21083: impl Update#21083 for ecs.Update
+  land: fn() -> ()
+  main: fn() -> ()
+  play: fn(Int) -> ()
+  rain: fn() -> ()
+  rocket: fn(Int, Int) -> ()
+  sow: fn() -> List<ecs.Entity>
+  spark: fn(Int, Int, Int, Int, Int) -> ()
+  spread: fn() -> ()
+  vanish: fn() -> ()
+  width: fn() -> Int
+  and 25 imported 71d0d436465a
+signatures fc14fba89b66
+format same
+artifact v12 70646 eecbd412efb3
+contract 12f26a57db85
+bindings refused ae42e37baf4b 5eefb90dc9ee
+> {"call":"apart","args":[]}
+< {"int":"1024"} 1024
+> {"call":"blow","args":[{"int":"3"},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"1"}],"tag":"Velocity"}} Velocity(0, 1)
+> {"call":"blow","args":[{"int":"0"},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"12"}],"tag":"Velocity"}} Velocity(1, 12)
+> {"call":"blow","args":[{"int":"1"},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"12"},{"int":"3"}]}},{"variant":{"family":"Light","tag":"Light","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"12"},{"int":"3"}],"tag":"Velocity"}} Velocity(12, 3)
+> {"call":"burn","args":[{"variant":{"family":"Burning","tag":"Burning","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Burning","fields":[{"int":"2"}],"tag":"Burning"}} Burning(2)
+> {"call":"burn","args":[{"variant":{"family":"Burning","tag":"Burning","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Burning","fields":[{"int":"-1"}],"tag":"Burning"}} Burning(-1)
+> {"call":"burn","args":[{"variant":{"family":"Burning","tag":"Burning","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Burning","fields":[{"int":"0"}],"tag":"Burning"}} Burning(0)
+> {"call":"burst","args":[],"grant":["Entities@ecs","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"burst","args":[],"grant":["Entities@ecs","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"dim","args":[{"variant":{"family":"Look","tag":"Look","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Look","fields":[{"int":"3"},{"int":"0"}],"tag":"Look"}} Look(3, 0)
+> {"call":"dim","args":[{"variant":{"family":"Look","tag":"Look","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Look","fields":[{"int":"0"},{"int":"1"}],"tag":"Look"}} Look(0, 1)
+> {"call":"dim","args":[{"variant":{"family":"Look","tag":"Look","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Look","fields":[{"int":"1"},{"int":"60"}],"tag":"Look"}} Look(1, 60)
+> {"call":"dot","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"}]}
+< {"int":"50331648"} 50331648
+> {"call":"dot","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}]}
+< {"int":"1048576"} 1048576
+> {"call":"dot","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}]}
+< {"int":"29360128"} 29360128
+> {"call":"dots","args":[],"grant":["Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Position"]}}
+> {"call":"dots","args":[],"grant":["Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Position"]}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"3"},{"int":"1"}],"tag":"Position"}} Position(3, 1)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"1"},{"int":"13"}],"tag":"Position"}} Position(1, 13)
+> {"call":"drift","args":[{"variant":{"family":"Position","tag":"Position","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"12"},{"int":"3"}]}}]}
+< {"variant":{"family":"Position","fields":[{"int":"13"},{"int":"15"}],"tag":"Position"}} Position(13, 15)
+> {"call":"ember","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"ember","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ember","args":[{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"ember","args":[{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"evening","args":[{"int":"3"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"evening","args":[{"int":"3"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"evening","args":[{"int":"0"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"evening","args":[{"int":"1"}],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"fade","args":[{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"3"},{"int":"0"}]}}]}
+< {"variant":{"family":"Fading","fields":[{"int":"2"},{"int":"0"}],"tag":"Fading"}} Fading(2, 0)
+> {"call":"fade","args":[{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Fading","fields":[{"int":"-1"},{"int":"1"}],"tag":"Fading"}} Fading(-1, 1)
+> {"call":"fade","args":[{"variant":{"family":"Fading","tag":"Fading","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Fading","fields":[{"int":"0"},{"int":"12"}],"tag":"Fading"}} Fading(0, 12)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"3"},{"int":"0"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"3"},{"int":"0"}],"tag":"Velocity"}} Velocity(3, 0)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"0"},{"int":"1"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"0"},{"int":"2"}],"tag":"Velocity"}} Velocity(0, 2)
+> {"call":"fall","args":[{"variant":{"family":"Velocity","tag":"Velocity","fields":[{"int":"1"},{"int":"12"}]}},{"variant":{"family":"Falls","tag":"Falls","fields":[{"int":"12"}]}}]}
+< {"variant":{"family":"Velocity","fields":[{"int":"1"},{"int":"24"}],"tag":"Velocity"}} Velocity(1, 24)
+> {"call":"frame","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Weather","op":"Turn"}}
+> {"resume":"unit"}
+< {"suspended":{"args":[],"effect":"Reads@ecs","op":"Rows","types":["Fuse"]}}
+> {"call":"frame","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Weather","op":"Turn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"ground","args":[]}
+< {"int":"86528"} 86528
+> {"call":"grow","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"grow","args":[],"grant":["Entities@ecs","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"heal","args":[{"variant":{"family":"Burnt","tag":"Burnt","fields":[{"int":"3"}]}}]}
+< {"variant":{"family":"Burnt","fields":[{"int":"2"}],"tag":"Burnt"}} Burnt(2)
+> {"call":"heal","args":[{"variant":{"family":"Burnt","tag":"Burnt","fields":[{"int":"0"}]}}]}
+< {"variant":{"family":"Burnt","fields":[{"int":"-1"}],"tag":"Burnt"}} Burnt(-1)
+> {"call":"heal","args":[{"variant":{"family":"Burnt","tag":"Burnt","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Burnt","fields":[{"int":"0"}],"tag":"Burnt"}} Burnt(0)
+> {"call":"hiss","args":[{"variant":{"family":"Fuse","tag":"Fuse","fields":[{"int":"3"},{"int":"0"}]}}]}
+< {"variant":{"family":"Fuse","fields":[{"int":"2"},{"int":"0"}],"tag":"Fuse"}} Fuse(2, 0)
+> {"call":"hiss","args":[{"variant":{"family":"Fuse","tag":"Fuse","fields":[{"int":"0"},{"int":"1"}]}}]}
+< {"variant":{"family":"Fuse","fields":[{"int":"-1"},{"int":"1"}],"tag":"Fuse"}} Fuse(-1, 1)
+> {"call":"hiss","args":[{"variant":{"family":"Fuse","tag":"Fuse","fields":[{"int":"1"},{"int":"12"}]}}]}
+< {"variant":{"family":"Fuse","fields":[{"int":"0"},{"int":"12"}],"tag":"Fuse"}} Fuse(0, 12)
+> {"call":"land","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"land","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"main","args":[],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"call":"main","args":[],"grant":["Stage"]}
+< {"suspended":{"args":[{"list":[{"int":"200278354"},{"int":"183505234"},{"int":"217063762"},{"int":"217067858"},{"int":"183517522"},{"int":"200298834"},{"int":"200302930"},{"int":"200307... 3266 characters 402939ff16eb
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"play","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"play","args":[{"int":"3"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"play","args":[{"int":"0"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"play","args":[{"int":"1"}],"grant":["Entities@ecs","Random","Reads@ecs","Stage","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rain","args":[],"grant":["Entities@ecs","Random","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rain","args":[],"grant":["Entities@ecs","Random","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"rocket","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rocket","args":[{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"rocket","args":[{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"rocket","args":[{"int":"1"},{"int":"12"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"sow","args":[],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"sow","args":[],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"spark","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"spark","args":[{"int":"3"},{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"spark","args":[{"int":"0"},{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"spark","args":[{"int":"1"},{"int":"12"},{"int":"3"},{"int":"0"},{"int":"1"}],"grant":["Entities@ecs","Random","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"Spawn"}}
+> {"call":"spread","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"spread","args":[],"grant":["Entities@ecs","Meadow","Random","Reads@ecs","Weather","Writes@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"vanish","args":[],"grant":["Entities@ecs","Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"call":"vanish","args":[],"grant":["Entities@ecs","Reads@ecs"]}
+< {"suspended":{"args":[],"effect":"Entities@ecs","op":"All"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"width","args":[]}
+< {"int":"163840"} 163840
 === examples/engine/rules.telos
 parse 36386cc708ec 8ea7e8428481
 check: verified
