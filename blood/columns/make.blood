@@ -379,7 +379,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             let .Some(i) = k.lookup(n) else { fail no("it uses `${n}` as a value") }
             copied(k.env[i].1)
         }
-        .Block(b) => block(p, mut k, b)?
+        .Block(b) => if syntax.is_for(b) { fail no("it has a loop") } else { block(p, mut k, b)? }
         .Tuple(es) => {
             let out: Vec<Val> = []
             for x in es { out.push(expr(p, mut k, x)?) }
