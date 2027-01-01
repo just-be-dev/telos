@@ -639,7 +639,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
                 let _ = p.next()
                 let name = p.member_name()?
                 expr = ast.Expr { kind: .OptionalMember { object: Box.new(move expr), name: move name, question: span }, span: p.span_from(start) }
-            } else { expr = ast.Expr { kind: .Absent { operand: Box.new(move expr), question: span, ok: false }, span: p.span_from(start) } }
+            } else { expr = or_leave(move expr, span, p.span_from(start)) }
         } else { break }
         wraps += 1
     }
