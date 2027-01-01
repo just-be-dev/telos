@@ -621,7 +621,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
         } else if symbol == Symbol.Bang {
             p.enter()?
             let _ = p.next()
-            expr = ast.Expr { kind: .Propagate { operand: Box.new(move expr), bang: span }, span: p.span_from(start) }
+            expr = or_fail(move expr, span, p.span_from(start))
         } else if symbol == Symbol.Star && p.at_forward() {
             p.enter()?
             let _ = p.next_as(.Postfix)
