@@ -57,7 +57,7 @@ const installerName = ($) => choice($.type_identifier, $.identifier);
 module.exports = grammar({
   name: 'telos',
 
-  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._module_text, $._member_dot, $._error_sentinel],
+  externals: ($) => [$._call_open, $._binary_minus, $._index_open, $._same_line, $._brace_same_line, $._fn_same_line, $._bar_same_line, $._range_operator, $.compound_assignment_operator, $._conditional, $._reverse_conditional, $._fallback, $._transfer_value, $._forward_star, $._module_text, $._member_dot, $._error_sentinel],
 
   extras: ($) => [/\s/, $.comment],
 
@@ -366,7 +366,10 @@ module.exports = grammar({
 
     _pattern: ($) => choice($.identifier, $._non_name_pattern),
 
-    _non_name_pattern: ($) => choice(
+    _non_name_pattern: ($) => choice($._single_pattern, $.or_pattern, $.alias_pattern),
+
+    // A pattern whose end needs no precedence: neither `A | B` nor `p as name`.
+    _single_pattern: ($) => choice(
       $.record_pattern,
       $.list_pattern,
       $.wildcard_pattern,
@@ -379,8 +382,6 @@ module.exports = grammar({
       $.unit,
       $.constructor_pattern,
       $.tuple_pattern,
-      $.or_pattern,
-      $.alias_pattern,
       $.parenthesized_pattern,
     ),
 
@@ -839,7 +840,7 @@ module.exports = grammar({
 
     // Direct call (spec 3): evaluating it performs the work. A block on the
     // line of the `)` is a trailing closure, the last argument (spec 3.1.1):
-    // `fold(xs, 0) fn(sum, n) { sum + n }` is `fold(xs, 0, fn(sum, n) { sum + n })`.
+    // `fold(xs, 0) |sum, n| { sum + n }` is `fold(xs, 0, fn(sum, n) { sum + n })`.
     call_expression: ($) => choice(
       prec(PREC.call, seq(
         field('function', $._tight_expression),
@@ -865,7 +866,7 @@ module.exports = grammar({
       $._chosen_effect,
     ),
     _chosen_effect: ($) => seq('<', field('effect', $._effect_type), '>'),
-    // `Machine<Gate>(Locked) fn(state, request) { ... }` has a trailing closure too.
+    // `Machine<Gate>(Locked) |state, request| { ... }` has a trailing closure too.
     _effect_choice_call: ($) => choice(
       prec.dynamic(1, prec(PREC.call, seq(
         field('function', $.effect_choice),
@@ -877,8 +878,32 @@ module.exports = grammar({
         $._closure_argument,
       )),
     ),
-    _closure_argument: ($) => field('closure', choice($.trailing_closure, alias($._trailing_lambda, $.lambda_expression))),
+    _closure_argument: ($) => field('closure', choice(
+      $.trailing_closure,
+      alias($._bar_lambda, $.lambda_expression),
+      alias($._trailing_lambda, $.lambda_expression),
+    )),
 
+    // `|a, b: Int| { ... }`. A bar ends the list, so alternatives need parentheses.
+    _bar_lambda: ($) => seq(
+      field('parameters', alias($._bar_parameters, $.parameters)),
+      field('body', $.block),
+    ),
+    _bar_parameters: ($) => seq(
+      alias($._bar_same_line, '|'), commaSep1(alias($._bar_parameter, $.parameter)), optional(','), '|',
+    ),
+    _bar_parameter: ($) => seq(
+      field('name', $._bar_pattern),
+      optional(seq(':', field('type', $._type))),
+    ),
+    _bar_pattern: ($) => choice($.identifier, $._single_pattern, alias($._bar_alias_pattern, $.alias_pattern)),
+    _bar_alias_pattern: ($) => seq(
+      field('pattern', $._bar_pattern),
+      'as',
+      field('alias', $.identifier),
+    ),
+
+    // The older `fn(a, b) { ... }`, which also holds a written result and requirements.
     _trailing_lambda: ($) => seq(alias($._fn_same_line, 'fn'), $._lambda_body),
 
     trailing_closure: ($) => seq(

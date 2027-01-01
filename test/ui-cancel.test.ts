@@ -51,7 +51,7 @@ fn update(heard: List<String>, message: String) -> Step<List<String>, Work<Strin
 
 fn view(heard: List<String>) -> Unit requires View<String> {
     ui.input {
-        ui.on_input fn(orders) {
+        ui.on_input |orders| {
             "do: {orders}"
         }
     }

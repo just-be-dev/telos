@@ -552,7 +552,7 @@ fn Parser.postfix(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     if token.newline_before { return expr }
     let more = match token.kind {
         .Symbol(.Dot) | .Symbol(.LParen) | .Symbol(.LBracket) | .Symbol(.Bang) | .Symbol(.Question) => true
-        .Symbol(.LBrace) | .Keyword(.Fn) => p.at_trailing_closure()
+        .Symbol(.LBrace) | .Symbol(.Bar) | .Keyword(.Fn) => p.at_trailing_closure() || p.at_bars()
         .Symbol(.Star) => p.at_forward()
         .Ident => p.at_catch() || p.is_word("caused_by")
         _ => false
@@ -568,6 +568,9 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
         let token = p.peek()
         if token.newline_before { break }
         if p.at_catch() { fail p.removed_catch(expr) }
+        if p.at_bars() && p.header != Header.Open {
+            fail p.error_here("The header of a `while`, `for` or `match` takes a call with a trailing closure in parentheses: `while (any(xs) |x| { ... }) { ... }`")
+        }
         let span = token.span
         if p.is_word("caused_by") {
             let keyword = p.next().span
@@ -671,9 +674,31 @@ fn Parser.at_forward(p: Parser) -> bool {
 
 fn Parser.named_callee(p: Parser, expr: ast.Expr) -> bool { (expr.kind is .Var(_) | .Member { .. }) && expr.span.end == p.prev_end }
 
-/// A `{` on the line of a name, member or call's `)`, outside the header of a `while`, `for` or
+/// A `{`, `|` or `fn` on the line of a name, member or call's `)`, outside the header of a `while`, `for` or
 /// `match`: a trailing closure (spec §3.1.1).
-fn Parser.at_trailing_closure(p: Parser) -> bool { p.header == Header.Open && (p.is_sym(.LBrace) || p.is_kw(.Fn)) && !p.peek().newline_before }
+fn Parser.at_trailing_closure(p: Parser) -> bool { p.header == Header.Open && (p.is_sym(.LBrace) || p.is_kw(.Fn) || p.at_bars()) && !p.peek().newline_before }
+
+/// Whether the `|` here opens a list that another one closes. A single one is a mistaken operator.
+fn Parser.at_bars(p: Parser) -> bool {
+    if !p.is_sym(.Bar) { return false }
+    let depth: u64 = 0
+    for i in p.pos + 1..p.tokens.list.len() {
+        let token = p.tokens.list[i]
+        let before = p.tokens.list[i - 1].kind
+        if depth == 0 && token.newline_before && before != TokenKind.Symbol(.Comma) && i != p.pos + 1 { return false }
+        match token.kind {
+            .Symbol(.Bar) if depth == 0 => return true
+            .Symbol(.LParen) | .Symbol(.LBrace) | .Symbol(.LBracket) | .Symbol(.Lt) => depth += 1
+            .Symbol(.RParen) | .Symbol(.RBrace) | .Symbol(.RBracket) | .Symbol(.Gt) => {
+                if depth == 0 { return false }
+                depth -= 1
+            }
+            .Eof => return false
+            _ => {}
+        }
+    }
+    false
+}
 
 /// Whether this `{` starts a block without arms, and another `{` follows it on its last line: `match f { x } { ... }`, where
 /// the first was meant as a trailing closure.
@@ -711,14 +736,53 @@ fn Parser.has_top_level_arrow(p: Parser) -> bool {
     false
 }
 
-/// A bare block is shorthand for a zero-argument lambda.
+/// `{ .. }`, a closure without parameters, `|a, b| { .. }`, or `fn(a, b) { .. }`, the older form, which still holds a
+/// written result and requirements.
 fn Parser.trailing_closure(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     if !p.is_kw(.Fn) && p.at_record() {
         fail p.error_here("A block after a call starts a trailing closure, not a record: pass the record inside the parentheses")
     }
-    let closure = if p.is_kw(.Fn) { p.lambda()? } else { p.zero_arg_lambda()? }
+    let from = p.pos
+    let closure = if p.is_kw(.Fn) { p.lambda()? } else if p.is_sym(.Bar) { p.bar_closure()? } else { p.zero_arg_lambda()? }
+    if p.lays_out() && p.tokens.list[from].kind == TokenKind.Keyword(.Fn) { p.note_bars(from) }
     if p.at_trailing_closure() { fail p.error_here("A call takes one trailing closure: pass the others inside the parentheses") }
     closure
+}
+
+/// Whether another `|` follows on this line before a `{`.
+fn Parser.another_bar(p: Parser) -> bool {
+    for i in p.pos..p.tokens.list.len() {
+        let token = p.tokens.list[i]
+        if token.newline_before || token.kind == TokenKind.Symbol(.LBrace) { return false }
+        if token.kind == TokenKind.Symbol(.Bar) { return true }
+    }
+    false
+}
+
+/// `|a, b: Int| { body }`. A bar ends the list, so alternatives need parentheses: `|(A(x) | B(x))|`.
+fn Parser.bar_closure(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
+    let start = p.next_as(.BarOpen).span.start
+    if p.is_sym(.Bar) { fail p.error_here("A trailing closure without parameters has no bars: write `f(x) { ... }`") }
+    let params = Parameters.empty()
+    while !p.is_sym(.Bar) {
+        let from = p.start()
+        let pattern = p.binding_alternative()?
+        let ty = p.optional_annotation()?
+        params.push(move pattern, move ty, p.span_from(from))
+        if !p.is_sym(.Bar) && !p.is_sym(.Comma) { fail p.expected("`,` or `|`") }
+        p.comma_unless(.Bar)?
+    }
+    let _ = p.next_as(.BarClose)
+    if p.is_sym(.Arrow) || p.is_kw(.Requires) {
+        fail p.error_here("Bars hold only the parameters: a closure with a written result or `requires` is `fn(x) -> T { ... }`")
+    }
+    if !p.is_sym(.LBrace) {
+        if p.another_bar() { fail p.error_here("A bar ends the parameters. Put alternatives in parentheses: `|(A(x) | B(x))| { ... }`") }
+        fail p.expected("{ after the parameters")
+    }
+    let body = p.block()?
+    let installed = Parameters.install(move params, .None, mut body.stmts)?
+    ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: move installed, ret: .None, reqs: .None, body: move body })), span: p.span_from(start) }
 }
 
 fn Parser.zero_arg_lambda(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {

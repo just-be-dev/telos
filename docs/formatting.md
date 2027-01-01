@@ -18,6 +18,9 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
   anywhere inside gets separate lines. Keep empty inline bodies compact. Record types and values, grouped
   requirements and selective imports are different syntactic constructs and
   need not expand.
+- Write the parameters of a trailing closure between bars, `fold(xs, 0) |sum, n| { .. }`
+  for the older `fold(xs, 0) fn(sum, n) { .. }`. Keep `fn` where the closure has a written
+  result or `requires`, and where its parameters take several lines or have alternatives.
 - Omit empty parentheses before a trailing closure on a name or member.
   Keep them when they contain comments or when removing them changes the call.
 - Give implementations capital names, `CountingFrom` for the older

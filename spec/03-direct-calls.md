@@ -79,7 +79,7 @@ An anonymous function with zero parameters omits the parameter list. Write `fn {
 
 #### 3.1.1 Trailing closures
 
-**Core.** A call may take its last argument after the closing parenthesis as an anonymous function. Write `f(a) fn(x, y) { body }` for `f(a, fn(x, y) { body })`. For zero parameters, `f(a) { body }` abbreviates `f(a) fn { body }`. A name or member with only a trailing closure may omit empty call parentheses. Format `ui.div() { body }` as `ui.div { body }` and `on() fn(key) { body }` as `on fn(key) { body }`. To add parameters, insert `fn(x, y)` before the opening brace.
+**Core.** A call may take its last argument after the closing parenthesis as an anonymous function. Write `f(a) |x, y| { body }` for `f(a, fn(x, y) { body })`, with the parameters between bars. For zero parameters, write `f(a) { body }` for `f(a, fn { body })`. A name or member with only a trailing closure may omit empty call parentheses. Format `ui.div() { body }` as `ui.div { body }` and `on() |key| { body }` as `on |key| { body }`.
 
 ```telos
 fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
@@ -90,7 +90,7 @@ fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
     acc
 }
 
-let total = fold(numbers, 0) fn(sum, n) {
+let total = fold(numbers, 0) |sum, n| {
     sum + n
 }
 let same = fold(numbers, 0, fn(sum, n) {
@@ -98,13 +98,17 @@ let same = fold(numbers, 0, fn(sum, n) {
 })
 ```
 
-The trailing function accepts the same irrefutable patterns (§2.1) and annotations as an inline function. For `List.map` and `List.each`, a known list element type supplies the callback parameter type before checking its body, including all fields of a record. For example, `List.map(pairs) fn((x, y)) { x + y }` takes one pair per call. `apply(1) fn(n: Int) { n + 1 }` names its parameter type. There is no implicit parameter. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
+Bars belong to trailing closures. Everywhere else an anonymous function is `fn(x, y) { body }`. Bars hold at least one parameter, so `||` is always "or": `ready() || { true }` has a block as its right operand. A bar ends the list, so put alternatives in parentheses, as in `f(a) |(Left(x) | Right(x))| { body }`.
 
-A trailing closure is always the last argument of the call it follows. A call takes at most one. The initial `fn` or bare `{` must be on the same line as the callee or closing `)`. On a later line either starts a separate statement. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) fn(x) { x }` is `f(_, fn(x) { x })`. Keep parentheses for computed callees and when they contain comments.
+`f(a) fn(x, y) { body }` is the older form and means the same. Format it with bars. A closure with a written result or requirements keeps `fn`, as in `f(a) fn(x) -> Int { body }`.
 
-In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) fn(x) { x > 0 }) { ... }`.
+A trailing closure accepts the same irrefutable patterns (§2.1) and annotations as an inline function. For `List.map` and `List.each`, a known list element type supplies the callback parameter type before checking its body, including all fields of a record. For example, `List.map(pairs) |(x, y)| { x + y }` takes one pair per call. `apply(1) |n: Int| { n + 1 }` names its parameter type. There is no implicit parameter. Scope, captures (§6.4), requirements and control transfers are those of the explicit closure: `return` leaves the closure and `break` or `continue` cannot reach a loop outside it. Evaluation order is unchanged: the callee and the parenthesized arguments are evaluated first, then the closure is created, and its body runs only when the callee calls it.
 
-Value pipes put their input before a trailing closure, which stays last: `xs |> fold(0) fn(s, n) { s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `->` and `<-` add the last argument, reject them on a call that has a trailing closure, unless a hole says where their input goes (§3.2).
+A trailing closure is always the last argument of the call it follows. A call takes at most one. The first bar, `{` or `fn` must be on the same line as the callee or closing `)`. On a later line, `{` and `fn` start a separate statement and a bar is an error. It is never a record: write `f({ name: value })` to pass one. Holes keep their meaning, so `f(_) |x| { x }` is `f(_, fn(x) { x })`. Keep parentheses for computed callees and when they contain comments.
+
+In the header of a `while`, `for` or `match`, outside any brackets, the first `{` after a call starts the body or the arms, so `while ready() { ... }` keeps its meaning. A call in a header takes its closure inside the parentheses or is parenthesized whole, as in `while (any(xs) |x| { x > 0 }) { ... }`.
+
+Value pipes put their input before a trailing closure, which stays last: `xs |> fold(0) |s, n| { s + n }` is `fold(xs, 0, fn(s, n) { s + n })`. Because `->` and `<-` add the last argument, reject them on a call that has a trailing closure, unless a hole says where their input goes (§3.2).
 
 ### 3.2 Pipelines
 

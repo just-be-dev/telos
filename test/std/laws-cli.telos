@@ -36,7 +36,7 @@ fn main() -> Result<String, TestsFailed> {
                 check(1, 300) {
                     let n = int_in(-1000000000000000000000, 1000000000000000000000) |> named("n")
                     let args = one_of([["--size", "{n}"], ["--size={n}"], ["-s", "{n}"], ["-s{n}"]]) |> named("args")
-                    accepted(args) fn(m) {
+                    accepted(args) |m| {
                         expect_equal(cli.int(m, "size"), Some(n))
                     }
                 }
@@ -44,7 +44,7 @@ fn main() -> Result<String, TestsFailed> {
             test("any text can be a value") {
                 check(2, 300) {
                     let value = text(5) |> named("value")
-                    accepted(["--name={value}", "--", value]) fn(m) {
+                    accepted(["--name={value}", "--", value]) |m| {
                         expect_equal(cli.text(m, "name"), Some(value))
                         expect_equal(cli.texts(m, "items"), [value])
                     }
@@ -55,7 +55,7 @@ fn main() -> Result<String, TestsFailed> {
                     let items = list_of(5) {
                         one_of(["a", "", "-", "--", "-l", "-3", "--size", "--help", "é"])
                     } |> named("items")
-                    accepted(list.prepend(items, "--")) fn(m) {
+                    accepted(list.prepend(items, "--")) |m| {
                         expect_equal(cli.texts(m, "items"), items)
                     }
                 }
@@ -66,7 +66,7 @@ fn main() -> Result<String, TestsFailed> {
                     let flags = iterate.fold(1..times, "-", fn(s: String, _: Int) {
                         "{s}l"
                     })
-                    accepted([flags]) fn(m) {
+                    accepted([flags]) |m| {
                         expect_equal(cli.count(m, "loud"), times)
                     }
                 }

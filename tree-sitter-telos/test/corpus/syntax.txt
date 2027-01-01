@@ -2268,15 +2268,15 @@ Trailing closures
 ============================================================
 
 fn f() {
-    fold(xs, 0) fn(sum, _) { sum }
+    fold(xs, 0) |sum, _| { sum }
     twice() { 1 }
     twice(fn { 1 })
     twice(fn -> Int { 1 })
     twice(fn requires Clock { Clock.Now })
-    apply(2) fn(x: Int) { x }
+    apply(2) |x: Int| { x }
     f()
     fn { 2 }
-    xs |> fold(0) fn(s, n) { s }
+    xs |> fold(0) |s, n| { s }
 }
 
 ------------------------------------------------------------
@@ -2376,6 +2376,224 @@ fn f() {
               (block
                 (expression_statement
                   (identifier))))))))))
+
+============================================================
+Trailing closures: patterns between bars, and operators after a call
+============================================================
+
+fn f() {
+    each(pairs) |(a, b), { c, ..rest }: Row, [d]| { a }
+    on |Key(k) as key| { key }
+    on |(Left(x) | Right(x)),| { x }
+    Machine<Gate>(Locked) |state, request| { state }
+    any(xs) |x| { x } || any(ys) { y }
+    ready() || done()
+    xs |> f
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))
+          (lambda_expression
+            (parameters
+              (parameter
+                (tuple_pattern
+                  (identifier)
+                  (identifier)))
+              (parameter
+                (record_pattern
+                  (identifier)
+                  (identifier))
+                (type_identifier))
+              (parameter
+                (list_pattern
+                  (identifier))))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (lambda_expression
+            (parameters
+              (parameter
+                (alias_pattern
+                  (constructor_pattern
+                    (type_identifier)
+                    (identifier))
+                  (identifier))))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (lambda_expression
+            (parameters
+              (parameter
+                (parenthesized_pattern
+                  (or_pattern
+                    (constructor_pattern
+                      (type_identifier)
+                      (identifier))
+                    (constructor_pattern
+                      (type_identifier)
+                      (identifier))))))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (effect_choice
+            (type_identifier)
+            (type_identifier))
+          (arguments
+            (type_identifier))
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier))
+              (parameter
+                (identifier)))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (binary_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier))
+            (lambda_expression
+              (parameters
+                (parameter
+                  (identifier)))
+              (block
+                (expression_statement
+                  (identifier)))))
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier))
+            (trailing_closure
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (binary_expression
+          (call_expression
+            (identifier)
+            (arguments))
+          (call_expression
+            (identifier)
+            (arguments))))
+      (expression_statement
+        (pipe_expression
+          (identifier)
+          (identifier))))))
+
+============================================================
+Trailing closures: the older `fn`
+============================================================
+
+fn f() {
+    fold(xs, 0) fn(sum, _) { sum }
+    apply(2) fn(x: Int) -> Int { x }
+    on fn(key) requires Clock { key }
+    later() fn { 1 }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (integer))
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier))
+              (parameter
+                (wildcard_pattern)))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (integer))
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier)
+                (type_identifier)))
+            (type_identifier)
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (lambda_expression
+            (parameters
+              (parameter
+                (identifier)))
+            (requires_clause
+              (requirement
+                (type_identifier)))
+            (block
+              (expression_statement
+                (identifier))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments)
+          (lambda_expression
+            (block
+              (expression_statement
+                (integer)))))))))
+
+============================================================
+Rejected: bars without parameters
+:error
+============================================================
+
+fn f() {
+    later() | | { 1 }
+}
+
+------------------------------------------------------------
+
+
+
+============================================================
+Rejected: bars around a function that is no trailing closure
+:error
+============================================================
+
+fn f() {
+    let g = |x| { x }
+}
+
+------------------------------------------------------------
+
+
 
 ============================================================
 Lowercase operations and named requirements

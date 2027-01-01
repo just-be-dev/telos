@@ -11,7 +11,7 @@ impl Halves for Half {
 // expect: ([30, 10, 20], [30, 10, 20], [30, 10, 20])
 fn test_order() {
     let times = fn(limit: Int) {
-        task.map([3, 1, 2], limit) fn(n) {
+        task.map([3, 1, 2], limit) |n| {
             n * 10
         }
     }
@@ -21,9 +21,9 @@ fn test_order() {
 // expect: ([], [1])
 fn test_edges() {
     let none: List<Int> = []
-    (task.map(none, 4) fn(n) {
+    (task.map(none, 4) |n| {
         n
-    }, task.map([1], 0) fn(n) {
+    }, task.map([1], 0) |n| {
         n
     })
 }
@@ -31,7 +31,7 @@ fn test_edges() {
 // A failure is an answer like any other, so the rest still run.
 // expect: [Ok(1), Err(Odd(3)), Ok(2)]
 fn test_failures() {
-    task.map([2, 3, 4], 2) fn(n) {
+    task.map([2, 3, 4], 2) |n| {
         Half.of(n)
     } given Halves
 }

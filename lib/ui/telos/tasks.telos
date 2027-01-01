@@ -76,13 +76,13 @@ fn with_tasks(model: TaskListModel, tasks: List<Task>, status: String) -> TaskLi
 }
 
 fn change_task(tasks: List<Task>, key: String, change: fn(Task) -> Task) -> List<Task> {
-    List.map(tasks) fn(t) {
+    List.map(tasks) |t| {
         domain.key_of(t) == key ? change(t) ?? t
     }
 }
 
 fn without_task(tasks: List<Task>, key: String) -> List<Task> {
-    let (kept, _) = list.partition(tasks) fn(t) {
+    let (kept, _) = list.partition(tasks) |t| {
         domain.key_of(t) != key
     }
     kept
@@ -147,7 +147,7 @@ pub fn update(model: TaskListModel, message: TaskListMessage) -> Step<TaskListMo
         UpdatedQuery(query) => ui.set({ ..model, query })
         PickedFilter(filter) => ui.set({ ..model, filter })
         ClickedClearDone => {
-            let (done, kept) = list.partition(model.tasks) fn(t) {
+            let (done, kept) = list.partition(model.tasks) |t| {
                 t.done
             }
             let cleared = List.length(done)
@@ -168,7 +168,7 @@ fn counts(tasks: List<Task>) -> Counts {
 }
 
 fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
-    let (shown, _) = list.partition(model.tasks) fn(t) {
+    let (shown, _) = list.partition(model.tasks) |t| {
         domain.shows(model.filter, model.query, t)
     }
     match {
@@ -182,7 +182,7 @@ fn task_list(model: TaskListModel) -> Unit requires ui.View<TaskListMessage> {
             for t in shown {
                 let key = domain.key_of(t)
                 match ui.child(model.rows, key) {
-                    Some(row) => task_row.view(row, t) fn(m) {
+                    Some(row) => task_row.view(row, t) |m| {
                         SentRow(key, m)
                     }
                     None => {}

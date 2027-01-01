@@ -1,5 +1,5 @@
-/// Pipes: how a chain groups into calls (spec §3.2), and the parentheses and calls that `telos fmt` writes where
-/// a chain is easy to misread.
+/// Pipes: how a chain groups into calls (spec §3.2), and what `telos fmt` writes where a chain is easy to misread, and
+/// for the older form of a trailing closure.
 namespace syntax
 
 @derive(Copy)
@@ -166,6 +166,34 @@ fn Parser.note_chain(mut p: Parser, operands: Vec<ast.Expr>, extents: Vec<Operan
     }
     // `(f <- x) given Handler`.
     if p.is_kw(.Given) && !p.peek().newline_before { p.regroupings.push(parenthesized(p.starts_at(extents[0].from), p.prev_end)) }
+}
+
+/// Note the bars of a trailing closure written `fn(a, b) { .. }`, whose `fn` is token `from`. A written result or
+/// requirements have no place in bars, and a list on several lines or with alternatives stays as it is.
+fn Parser.note_bars(mut p: Parser, from: u64) {
+    if p.tokens.list[from + 1].kind != TokenKind.Symbol(.LParen) { return }
+    let depth: u64 = 0
+    let angles: u64 = 0
+    let i = from + 1
+    loop {
+        match p.tokens.list[i].kind {
+            .Symbol(.LParen) | .Symbol(.LBrace) | .Symbol(.LBracket) => depth += 1
+            .Symbol(.RParen) | .Symbol(.RBrace) | .Symbol(.RBracket) => depth -= 1
+            .Symbol(.Lt) => angles += 1
+            .Symbol(.Gt) => angles -= 1
+            .Symbol(.Bar) if depth == 1 && angles == 0 => return
+            _ => {}
+        }
+        if depth == 0 { break }
+        i += 1
+    }
+    if p.tokens.list[i + 1].kind != TokenKind.Symbol(.LBrace) || !p.is_on_one_line(from, i + 2) { return }
+    let open = core.Span { start: p.starts_at(from), end: p.tokens.list[from + 1].span.end }
+    let close = p.tokens.list[i].span
+    p.regroupings.push(Regrouping {
+        edits: [core.Edit { span: open, text: if p.starts_at(from) == p.ends_before(from) { " |" } else { "|" } }, core.Edit { span: close, text: "|" }]
+        direct: .None
+    })
 }
 
 /// How much evaluating an expression can do.

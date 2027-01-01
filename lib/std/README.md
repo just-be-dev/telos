@@ -389,7 +389,7 @@ effect Gate =
 
 type Turnstile = Locked | Open
 
-let turnstile = Machine<Gate>(Locked) fn(state, request) {
+let turnstile = Machine<Gate>(Locked) |state, request| {
     match (state, request) {
         (_, Gate.Ticket) => (Open, ())
         (Open, Gate.Pass) => (Locked, true)
@@ -500,7 +500,7 @@ import std/task
 effect Pages = Load(url: String) -> String
 
 fn load(urls: List<String>) -> List<String> requires Pages {
-    task.map(urls, 4) fn(url) {
+    task.map(urls, 4) |url| {
         Pages.Load(url)
     }
 }
@@ -653,7 +653,7 @@ import std/iterate
 import std/list
 
 fn main() {
-    let squares = 1..100 |> iterate.map fn(n) {
+    let squares = 1..100 |> iterate.map |n| {
         n * n
     }
     let first_three = squares |> iterate.take(3)
@@ -958,7 +958,7 @@ impl Shift(n: Int) for Offset {
 }
 
 fn build() requires {} {
-    1..100 |> iterate.map fn(n) {
+    1..100 |> iterate.map |n| {
         n + Offset.get
     } |> iterate.take(2)
 }

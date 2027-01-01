@@ -17,6 +17,9 @@
 // `for` and the arms of a `match` accept it too, so a header call followed by
 // its body stays ambiguous for the grammar to resolve.
 //
+// BAR_SAME_LINE is a `|` there: it opens the parameters of a trailing closure, and the
+// operators `||` and `|>` are left whole.
+//
 // MODULE_TEXT is what an import names (spec 11.5): everything after `import` up
 // to white space or a `{`. The dot of the older `std/list.{map}` is not in it.
 
@@ -29,6 +32,7 @@ enum TokenType {
   SAME_LINE,
   BRACE_SAME_LINE,
   FN_SAME_LINE,
+  BAR_SAME_LINE,
   RANGE_OPERATOR,
   COMPOUND_ASSIGNMENT_OPERATOR,
   CONDITIONAL,
@@ -185,6 +189,14 @@ bool tree_sitter_telos_external_scanner_scan(void *payload, TSLexer *lexer, cons
     if (is_word(lexer->lookahead)) return false;
     lexer->mark_end(lexer);
     lexer->result_symbol = FN_SAME_LINE;
+    return true;
+  }
+
+  if (valid_symbols[BAR_SAME_LINE] && lexer->lookahead == '|') {
+    lexer->advance(lexer, false);
+    if (lexer->lookahead == '|' || lexer->lookahead == '>') return false;
+    lexer->mark_end(lexer);
+    lexer->result_symbol = BAR_SAME_LINE;
     return true;
   }
 

@@ -74,11 +74,11 @@ fn tight(left: syntax.LayoutToken, right: syntax.LayoutToken) -> bool {
     if right.role == .Joined { return true }
     if right.role == .Infix || left.role == .Joined { return false }
     match right.role {
-        .Range | .GenericOpen | .GenericClose | .CallOpen | .IndexOpen | .Postfix | .ImportClose => return true
+        .Range | .GenericOpen | .GenericClose | .CallOpen | .IndexOpen | .Postfix | .ImportClose | .BarClose => return true
         _ => {}
     }
     match left.role {
-        .Range | .GenericOpen | .Prefix | .ImportOpen => return true
+        .Range | .GenericOpen | .Prefix | .ImportOpen | .BarOpen => return true
         _ => {}
     }
     if left.text == ".." { return true }

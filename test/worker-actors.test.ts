@@ -24,7 +24,7 @@ effect Jobs =
 
 type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
 
-let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, reply) {
+let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
     match message {
         Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
         Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
@@ -75,7 +75,7 @@ effect Seat =
     | Break -> Int
     | Trip
 
-let seats = Actor<Seat>({ place: Open, times: 0 }) fn(seat, message) {
+let seats = Actor<Seat>({ place: Open, times: 0 }) |seat, message| {
     match message {
         Seat.Hold(who) => or_stay(seat) {
             let (place, held) = holding(seat.place, Effect<Holding>.Hold(who))
@@ -114,7 +114,7 @@ effect Purse =
     | Coins -> Int
     | WhoAmI -> String
 
-let purses = Actor<Purse>(0) fn(coins, message) {
+let purses = Actor<Purse>(0) |coins, message| {
     match message {
         Purse.Add(n) => (coins + n, ())
         Purse.Pass(left) => {
@@ -139,7 +139,7 @@ effect Note =
     | Line(by: String, text: String)
     | Lines -> List<{ by: String, text: String }>
 
-let notes = Actor<Note>([]) fn(lines, message) {
+let notes = Actor<Note>([]) |lines, message| {
     match message {
         Note.Line(by, text) => ([..lines, { by, text }], ())
         Note.Lines => (lines, lines)
@@ -163,7 +163,7 @@ effect Diary =
     | Page(from: Int, to: Int) -> List<String>
     | Burn
 
-let diaries = Actor<Diary>(()) fn(_, message) {
+let diaries = Actor<Diary>(()) |_, message| {
     match message {
         Diary.Write(text) => ((), append(text))
         Diary.Smudge(n) => {

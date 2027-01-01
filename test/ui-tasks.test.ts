@@ -188,7 +188,7 @@ fn main() {
     ui.mount(first, fn(items: List<String>, gone: String) {
         let (kept, _) = partition(items, fn(i: String) { i != gone })
         ui.set(kept)
-    }) fn(items: List<String>) {
+    }) |items: List<String>| {
         for item in items {
             ui.button { ui.text(item)
              ui.on_click(item) }

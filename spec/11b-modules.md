@@ -225,7 +225,7 @@ let limit = 5
 pub let greetings = ["hello", "hi"]
 
 // The machine of a gate, with a name.
-let turnstile = Machine<Gate>(Locked) fn(state, request) {
+let turnstile = Machine<Gate>(Locked) |state, request| {
     match (state, request) {
         (_, Gate.Ticket) => (Open, ())
         (Open, Gate.Pass) => (Locked, true)
@@ -241,7 +241,7 @@ A module-level `let` has a lowercase name, not a pattern, and may have a type. I
   with constant arguments, such as `Some(1)`
 - the name of a constant, function, constructor or implementation, or a constructor under its type
 - a closure or an implementation expression
-- an implementation with constant arguments, such as `Machine<Gate>(Locked) fn(state, request) { ... }`
+- an implementation with constant arguments, such as `Machine<Gate>(Locked) |state, request| { ... }`
 
 Reject everything else: a call of a function, an operator, an interpolated string, a spread in a list, a field of a record,
 control flow, a block, partial application, the name of an effect, a request, a failure and `given`. A function without parameters is the way

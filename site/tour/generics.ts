@@ -43,7 +43,7 @@ swap($a, $b)`,
     f(‹item›)
 }
 
-change($item) fn(x) {
+change($item) |x| {
     ‹(x, "ready")›
 }`,
     },

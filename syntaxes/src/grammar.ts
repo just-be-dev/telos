@@ -33,6 +33,7 @@ export const grammar = {
         { include: "#impl-head" },
         { include: "#function-head" },
         { include: "#lambda" },
+        { include: "#bar-parameters" },
         { include: "#requires" },
         { include: "#bindings" },
         { include: "#cases" },
@@ -270,6 +271,22 @@ export const grammar = {
           end: R`(?<=\))|${TOP}`,
           patterns: [{ include: "#parameters" }],
         },
+      ],
+    },
+
+    "bar-parameters": {
+      comment:
+        "f(a) |x, y| { ... }: a trailing closure's parameters. A lone | elsewhere separates alternatives.",
+      begin: R`(?<=[\w)>])\s*(\|)(?![|>])(?=(?:\([^()]*(?:\([^()]*\)[^()]*)*\)|[^|()])+\|\s*\{)`,
+      beginCaptures: { 1: { name: "punctuation.section.parameters.begin.telos" } },
+      end: R`\||${TOP}`,
+      endCaptures: { 0: { name: "punctuation.section.parameters.end.telos" } },
+      name: "meta.parameters.telos",
+      patterns: [
+        { include: "#parameter-name" },
+        { match: R`\b${NAME}\b(?=\s*[,|])`, name: "variable.parameter.telos" },
+        { include: "#parameter-group" },
+        { include: "#code" },
       ],
     },
 

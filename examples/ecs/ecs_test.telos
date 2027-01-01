@@ -156,10 +156,10 @@ pub fn tests() -> List<Suite> {
                         seen = [..seen, (at, by)]
                     }
                     expect_equal(seen, [(10, 2), (100, 3)])
-                    update fn(Place(at), Speed(by)) {
+                    update |Place(at), Speed(by)| {
                         Place(at + by)
                     }
-                    update fn(Place(at), Speed(by), Pull(pull)) {
+                    update |Place(at), Speed(by), Pull(pull)| {
                         Place(at + by * pull)
                     }
                     expect_equal((at(one), at(two), at(three)), (Some(1), Some(12), Some(118)))
@@ -171,7 +171,7 @@ pub fn tests() -> List<Suite> {
                     let two = put(2)
                     let three = put(3)
                     let four = put(4)
-                    update fn(Place(at)) {
+                    update |Place(at)| {
                         // The last one moves into the gap that the first one leaves.
                         at == 2 ? {
                             Entities.Despawn(one)
@@ -208,7 +208,7 @@ pub fn tests() -> List<Suite> {
                     let two = put(2)
                     Entities.Despawn(one)
                     let three = put(3)
-                    update fn(Place(at), entity) {
+                    update |Place(at), entity| {
                         Entities.Despawn(entity) ?> at == 2
                         Place(at * 10)
                     }

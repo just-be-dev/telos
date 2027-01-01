@@ -231,7 +231,7 @@ pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
 // `ui.aria("labelledby", id)` or `ui.aria("label", name)`.
 pub fn dialog<M>(closed: M, body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("dialog") {
-        on("close") fn(_) {
+        on("close") |_| {
             Some(closed)
         }
         body()

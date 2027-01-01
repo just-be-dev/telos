@@ -396,10 +396,23 @@ fn Parser.type_args_inner(mut p: Parser, may_alias: bool, mut alias: Option<ast.
 }
 
 pub fn Parser.binding_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+    p.refuse_keyword()?
+    p.pattern()?
+}
+
+/// A binding pattern that a `|` ends.
+fn Parser.binding_alternative(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+    p.refuse_keyword()?
+    p.enter()?
+    let pattern = p.aliased_pattern()?
+    p.depth -= 1
+    pattern
+}
+
+fn Parser.refuse_keyword(p: Parser) fails { core.Diagnostic } {
     if p.peek().kind is .Keyword(kw) {
         if kw != Keyword.True && kw != Keyword.False { fail p.expected("a name") }
     }
-    p.pattern()?
 }
 
 /// `: Type`, or nothing.
