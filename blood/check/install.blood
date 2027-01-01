@@ -155,12 +155,11 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
 }
 
 fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
-    // A loop whose evidence is the standard implementation for its source runs the runtime's
-    // built-in traversal.
+    // A loop whose evidence is the standard implementation for its source asks the runtime's own functions.
     let traversal: Option<core.Span> = .None
     if e.kind is .Loop(l) { if l.view().kind is .For { traversal: requests, .. } { if requests is .Some(t) { traversal = .Some(t.view().anchor) } } }
     if traversal is .Some(at) {
-        if x.layers.get_view(at) is .Some(layers) { if builtin_traversal(layers) { drop_traversal(mut e) } }
+        if x.layers.get_view(at) is .Some(layers) { if own_traversal(layers) is .Some(backwards) { give_traversal(mut e, backwards) } }
         return
     }
     if e.kind is .Lambda(_) { if move std.mem.replace(mut e.kind, .Unit) is .Lambda(boxed) {
@@ -211,27 +210,22 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
 
 fn is_actor(callee: ast.Expr) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == "actor" } else { false } }
 
-fn drop_traversal(mut e: ast.Expr) {
+fn give_traversal(mut e: ast.Expr, backwards: bool) {
     if move std.mem.replace(mut e.kind, .Unit) is .Loop(boxed) {
-        let held = move boxed
-        let l = held.take()
-        if move std.mem.replace(mut l.kind, .Loop) is .For { binder, items, .. } { l.kind = .For { binder: move binder, items: move items, traversal: .None } }
-        held.set(move l)
-        e.kind = .Loop(move held)
+        e.kind = .Loop(syntax.edited(move boxed) { l => l.kind = syntax.with_own_traversal(std.mem.replace(mut l.kind, .Loop), backwards) })
     }
 }
 
-/// Whether a loop whose evidence is `layers` runs the runtime's built-in traversal: the standard
-/// implementation for a list, a range, a `Range.by` view or the scalars of a string, or the reversal
-/// of a range or a `Range.by` view. Its trace is the same as through the
-/// evidence: none of these makes a request.
-fn builtin_traversal(layers: Vec<EvidenceLayer>) -> bool {
-    if layers.len() == 1 { return if layers[0] is .Canonical(n) { n.starts_with(syntax.STANDARD_ITERATE) } else { false } }
-    if layers.len() != 2 { return false }
-    if layers[0] is .Canonical(outer) { if layers[1] is .Canonical(inner) {
-        return outer == "${syntax.STANDARD_ITERATE}Reversed" && (inner == "${syntax.STANDARD_REVERSE}Range" || inner == "${syntax.STANDARD_REVERSE}Stepped")
-    } }
-    false
+/// Whether a loop whose evidence is `layers` asks the runtime's own functions, and then whether backwards: the evidence is the
+/// standard implementation for a list, a range, a `Range.by` view or the scalars of a string, or the reversal of a range or a
+/// `Range.by` view. Its trace is the same as through the evidence: none of these makes a request.
+fn own_traversal(layers: Vec<EvidenceLayer>) -> Option<bool> {
+    if layers.is_empty() { return .None }
+    let .Canonical(outer) = layers[0] else { return .None }
+    if layers.len() == 1 { return if outer.starts_with(syntax.STANDARD_ITERATE) { .Some(false) } else { .None } }
+    if layers.len() != 2 || outer != "${syntax.STANDARD_ITERATE}Reversed" { return .None }
+    let .Canonical(inner) = layers[1] else { return .None }
+    if inner == "${syntax.STANDARD_REVERSE}Range" || inner == "${syntax.STANDARD_REVERSE}Stepped" { .Some(true) } else { .None }
 }
 
 /// Whether evaluating `e` is a use of a binding or a literal, which needs no temporary.

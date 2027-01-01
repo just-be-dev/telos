@@ -432,7 +432,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let s = sym(mut m, name)
             emit1(mut m, N_VAR, span, s)
         }
-        .Block(b) => lower_block(mut m, mut lw, b)
+        .Block(b) => if syntax.is_for(b) { lower_for(mut m, mut lw, b, span) } else { lower_block(mut m, mut lw, b) }
         .Lambda(l) => {
             let f = l.view()
             let fun = lower_function(mut m, mut lw, f.params, f.body, NO_SYM, false)
@@ -661,29 +661,41 @@ fn lower_loop(mut m: Machine, mut lw: Lowerer, l: ast.Loop, span: core.Span) -> 
         operands(mut m, [0, 0, 0])
         return id
     } }
-    let kind = LOOP_LOOP
-    let first: u64 = 0
-    let pattern: u64 = 0
-    let start: u64 = 0
-    let next: u64 = 0
-    let owned = false
-    match l.kind {
-        .Loop => {}
-        .For { binder, items, traversal } => {
-            kind = LOOP_FOR
-            pattern = checked_pattern(mut m, mut lw, binder)
-            owned = binds_names(binder)
-            first = lower_expr(mut m, mut lw, items)
-            if traversal is .Some(t) {
-                start = lower_expr(mut m, mut lw, t.view().start)
-                next = lower_expr(mut m, mut lw, t.view().next)
-            }
+    if !(l.kind is .Loop) { return unsupported(mut m, mut lw, "A for loop must be lowered by the checker before load", span) }
+    let body = lower_stmts(mut m, mut lw, l.body.stmts, l.body.span, false)
+    let id = emit3(mut m, N_LOOP, span, body, LOOP_LOOP, 0)
+    operands(mut m, [0, 0, 0])
+    id
+}
+
+/// The `for` that `b` means (`syntax.for_loop`), as one node.
+fn lower_for(mut m: Machine, mut lw: Lowerer, b: ast.Block, span: core.Span) -> u64 {
+    let .Let { init: items, .. } = b.stmts[0].kind else { return 0 }
+    let .Let { init: start, .. } = b.stmts[1].kind else { return 0 }
+    let .Expr(around) = b.stmts[2].kind else { return 0 }
+    let .Loop(l) = around.kind else { return 0 }
+    let .Expr(each) = l.view().body.stmts[0].kind else { return 0 }
+    let .Match(x) = each.kind else { return 0 }
+    let .Ctor { args, .. } = x.view().arms[0].pattern.kind else { return 0 }
+    let .Tuple(pair) = args[0].kind else { return 0 }
+    let .Block(step) = x.view().arms[0].body.kind else { return 0 }
+    let .Expr(inner) = step.stmts[1].kind else { return 0 }
+    let .Block(body) = inner.kind else { return 0 }
+    let pattern = checked_pattern(mut m, mut lw, pair[0])
+    let (source, first, next): (u64, u64, u64) = (0, 0, 0)
+    match syntax.own_start(start) {
+        // The loop has its own way with a reversed view too.
+        .Some(backwards) => source = if items.kind is .Match(view) && backwards { lower_expr(mut m, mut lw, view.view().scrutinee) } else { lower_expr(mut m, mut lw, items) }
+        .None => {
+            source = lower_expr(mut m, mut lw, items)
+            first = lower_expr(mut m, mut lw, start)
+            next = lower_expr(mut m, mut lw, x.view().scrutinee)
         }
     }
-    let body = lower_stmts(mut m, mut lw, l.body.stmts, l.body.span, owned)
-    let id = emit3(mut m, N_LOOP, span, body, kind, first)
+    let each_item = lower_stmts(mut m, mut lw, body.stmts, body.span, binds_names(pair[0]))
+    let id = emit3(mut m, N_LOOP, span, each_item, LOOP_FOR, source)
     operand(mut m, pattern)
-    operand(mut m, start)
+    operand(mut m, first)
     operand(mut m, next)
     id
 }

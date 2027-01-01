@@ -106,15 +106,17 @@ test "a callback is adapted without losing a permuted slot" {
     assert slots == ["read S", "read S#1", "bind S#1", "bind S"]
 }
 
-test "a loop over a list runs the built-in traversal" {
-    let p = parsed("fn f() { for x in [1] { let _ = x } }\n")
-    let kept = (try admit(p)).ok()
-    let traversals: u64 = 0
-    if kept is .Some(l) {
-        let q = l.program.clone()
-        syntax.visit_expressions(mut q) { e => if e.kind is .Loop(m) { if m.view().kind is .For { traversal, .. } { if traversal.is_some() { traversals += 1 } } } }
-    }
-    assert kept.is_some() && traversals == 0
+/// How each `for` of `text` gets its items, as `syntax.own_start` has it.
+fn own_starts(text: str) -> Vec<Option<bool>> {
+    let out: Vec<Option<bool>> = []
+    let .Some(l) = (try admit(parsed(text))).ok() else { return out }
+    let p = l.program
+    syntax.visit_expressions(mut p) { e => if e.kind is .Loop(m) { if m.view().kind is .For { traversal: .Some(t), .. } { out.push(syntax.own_start(t.view().start)) } } }
+    out
+}
+
+test "a loop over a list or a range asks the runtime itself for the items" {
+    assert own_starts("fn f() {\n    for x in [1] { let _ = x }\n    for x in reversed(1..3) { let _ = x }\n    for x in reversed([1]) { let _ = x }\n}\n") == [.Some(false), .Some(true), .None]
 }
 
 test "a refused program says why" {
