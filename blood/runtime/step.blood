@@ -283,7 +283,6 @@ fn step(mut m: Machine) fails { Trap } {
             m.heap[a] = l
         }
         I_SET_ITEM => m.heap[(m.heap[a] >> 3) + 2 + c] = m.heap[b]
-        I_PARTIAL => m.heap[a] = build_partial(mut m, node, b)?
         I_PLACE => {
             let to = binding_at(m, a, c)
             take_args(mut m, b, place_operands(m, node))
@@ -418,29 +417,6 @@ fn build_text(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
     str_new(mut m, move out)
 }
 
-/// Partial call `node`: the callee, then the arguments that are present, from `from` on.
-fn build_partial(mut m: Machine, node: u64, from: u64) -> u64 fails { Trap } {
-    let callee = m.heap[from]
-    let n = m.code[node + 4].to_u64()
-    if arity_of(m, callee) != n { fail trap(mut m, "arity-mismatch", "Invalid partial application: account for every parameter", node) }
-    let p = alloc(mut m, O_PARTIAL, n + 2, 0)
-    let i = (p >> 3) + 1
-    let next = from + 1
-    let holes: u64 = 0
-    m.heap[i] = callee
-    for j in 0..n {
-        if m.code[node + 6 + j] == 0 {
-            m.heap[i + 2 + j] = HOLE
-            holes += 1
-        } else {
-            m.heap[i + 2 + j] = m.heap[next]
-            next += 1
-        }
-    }
-    m.heap[i + 1] = raw(holes)
-    p
-}
-
 /// `*` on `v0` under the row projection `wrap` (§5.8.2): the payload into register `a`, or
 /// a failure or absence returned unchanged from the function.
 fn forward(mut m: Machine, wrap: u64, v0: u64, a: u64, node: u64) fails { Trap } {
@@ -490,39 +466,15 @@ pub fn arity_of(m: Machine, f: u64) -> u64 {
     if f & 7 != TAG_PTR { return NO_ARITY }
     let k = kind_of(m, f)
     if k == O_CLOSURE { return m.code[fun_of(m, aux_of(m, f))].to_u64() }
-    if k == O_PARTIAL { return at(m, f, 1) >> 3 }
     if k == O_OPREF { return m.effects[aux_of(m, f)].ops[at(m, f, 0) >> 3].arity }
     if k == O_RESUME { 1 } else { NO_ARITY }
-}
-
-/// The callee behind partial applications, its arguments in `m.args`.
-fn unfold_partial(mut m: Machine, callee: u64, site: u64) -> u64 fails { Trap } {
-    let f = callee
-    while is_obj(m, f, O_PARTIAL) {
-        let holes = at(m, f, 1) >> 3
-        if m.args.len() != holes { fail trap(mut m, "arity-mismatch", "partial expects $holes argument(s), got ${m.args.len()}", site) }
-        let rest = m.args.clone()
-        let next: u64 = 0
-        m.args.clear()
-        for i in 2..size_of_obj(m, f) {
-            let v = at(m, f, i)
-            if v == HOLE {
-                v = rest[next]
-                next += 1
-            }
-            m.args.push(v)
-        }
-        f = at(m, f, 0)
-    }
-    f
 }
 
 /// The unit of a function value, or `NO_ARITY`.
 fn unit_of(m: Machine, f: u64) -> u64 { if is_imm(f, IMM_FN) { f >> 8 } else if is_obj(m, f, O_CLOSURE) { aux_of(m, f) } else { NO_ARITY } }
 
-/// Call `callee` with the values in `m.args`. `site` is the call node, 0 for none.
-pub fn apply(mut m: Machine, callee: u64, site: u64, capture: bool) fails { Trap } {
-    let f = unfold_partial(mut m, callee, site)?
+/// Call `f` with the values in `m.args`. `site` is the call node, 0 for none.
+pub fn apply(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } {
     let u = unit_of(m, f)
     if u != NO_ARITY {
         check_arity(mut m, u, site)?
@@ -566,8 +518,7 @@ fn replace_frame(mut m: Machine, u: u64, f: u64) {
 /// A call in tail position. A function replaces the calling frame. For anything else a
 /// clause or `given` body ends first, so that a clause ending in `resume(v)` leaves nothing behind;
 /// a function stays, to complete with what the call gives.
-fn tail_apply(mut m: Machine, callee: u64, site: u64) fails { Trap } {
-    let f = unfold_partial(mut m, callee, site)?
+fn tail_apply(mut m: Machine, f: u64, site: u64) fails { Trap } {
     let u = unit_of(m, f)
     if u != NO_ARITY {
         check_arity(mut m, u, site)?

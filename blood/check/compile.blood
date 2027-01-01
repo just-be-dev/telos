@@ -9,6 +9,7 @@ pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
     decide(mut out.program, report.elaboration)
     // Only the checker cares what a `match` was written as.
     syntax.visit_expressions(mut out.program) { e => if e.kind is .Match(_) { forget_form(mut e) } }
+    syntax.visit_expressions(mut out.program) { e => if e.kind is .Call { args, .. } { if has_hole(args) { give_holes(mut e) } } }
     for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if plain_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
     for f in report.elaboration.row_functions { let _ = out.row_functions.insert(f.clone()) }
     out.requirements = requirement_rows(report)
@@ -16,6 +17,12 @@ pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
 }
 
 fn forget_form(mut e: ast.Expr) { if move std.mem.replace(mut e.kind, .Unit) is .Match(m) { e.kind = .Match(syntax.edited(move m) { x => x.form = .Match }) } }
+
+/// `e`, a call with a `_` in it, as the function that it is.
+fn give_holes(mut e: ast.Expr) {
+    let span = e.span
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } { e = syntax.open_call(callee.take(), move args, open, span) }
+}
 
 /// The host-facing requirement row of every function: a written row in its written order
 /// (§5.7.1, "Declared contract"), otherwise the inferred row, sorted.

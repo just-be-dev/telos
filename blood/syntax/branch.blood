@@ -55,6 +55,36 @@ pub fn is_fallback(m: ast.Match) -> bool {
     m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == SOME
 }
 
+/// `f(a, _)`, whose `(` is at `open`: `{ let g = f; let x = a; fn(y) { g(x, y) } }`. The callee and what is given run once, here.
+pub fn open_call(move callee: ast.Expr, move args: Vec<ast.Arg>, open: core.Span, span: core.Span) -> ast.Expr {
+    let stmts: Vec<ast.Stmt> = [hold(0, move callee)]
+    let params: Vec<str> = []
+    let all: Vec<ast.Expr> = []
+    for a in move args {
+        let n = all.len() + 1
+        match move a {
+            .Expr(x) => {
+                all.push(var(held_name(n), x.span))
+                stmts.push(hold(n, move x))
+            }
+            .Hole(at) => {
+                all.push(var(held_name(n), at))
+                params.push(held_name(n))
+            }
+        }
+    }
+    let target = var(held_name(0), stmts[0].span)
+    stmts.push(ast.Stmt { kind: .Expr(lambda_of(params, call(move target, move all, span, open), span)), span })
+    node(.Block(ast.Block { stmts: move stmts, span }), span)
+}
+
+fn held_name(n: u64) -> str { "#held$n" }
+
+fn hold(n: u64, move x: ast.Expr) -> ast.Stmt {
+    let span = x.span
+    ast.Stmt { kind: .Let { name: ident(held_name(n), span), mutable: false, ty: .None, init: move x }, span }
+}
+
 /// `while cond { body }`: `loop { cond ? { body } ?? { break } }`. The condition is in the loop then, so a `break` in it has to
 /// pass that one (`Parser.passing`).
 fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast.ExprKind {

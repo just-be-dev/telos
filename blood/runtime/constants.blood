@@ -153,8 +153,7 @@ fn build(mut m: Machine, node: u64) -> u64 {
 fn build_all(mut m: Machine, nodes: Vec<u64>) -> Option<Vec<u64>> {
     let out: Vec<u64> = []
     for n in nodes {
-        // A hole of a call has no node.
-        let v = if n == 0 { HOLE } else { build(mut m, n) }
+        let v = build(mut m, n)
         if v == HOLE { return .None }
         out.push(v)
     }

@@ -789,28 +789,16 @@ fn arguments(m: rt.Machine, mut c: Compiler, u: u64, ids: Vec<u64>) -> Vec<Ex> {
     out
 }
 
-/// The arguments a call gives; a hole is left out.
-fn present(m: rt.Machine, node: u64) -> Vec<u64> { [arg(m, node, 3 + i) for i in 0..arg(m, node, 1) if arg(m, node, 3 + i) != 0] }
+fn args_of(m: rt.Machine, node: u64) -> Vec<u64> { [arg(m, node, 3 + i) for i in 0..arg(m, node, 1)] }
 
 fn call(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
     let n = arg(m, node, 1)
-    let ids = present(m, node)
+    let ids = args_of(m, node)
     let f = known(m, c, arg(m, node, 0))
-    if ids.len() == n && f != rt.HOLE && rt.arity_of(m, f) == n {
+    if f != rt.HOLE && rt.arity_of(m, f) == n {
         if direct_call(m, mut c, node, ids, f, cap) is .Some(v) { return v }
     }
     let (callee, vs) = callee_and_arguments(m, mut c, node, f, ids)
-    if ids.len() < n {
-        let all: Vec<str> = []
-        let next: u64 = 0
-        for i in 0..n {
-            if arg(m, node, 3 + i) == 0 { all.push("$$HOLE") } else {
-                all.push(vs[next].text.clone())
-                next += 1
-            }
-        }
-        return ex("$$partial(${callee.text}, [${std.text.join(all, ", ")}], ${site(m, mut c, node)})")
-    }
     let t = temp(mut c)
     point(mut c, t, value_call(m, mut c, node, f, callee, vs, !(cap is .Fails)), cap)
     name_ex(move t)
@@ -953,10 +941,10 @@ fn tail_arm(m: rt.Machine, mut c: Compiler, node: u64) -> Vec<Item> {
 /// so that a clause ending in `resume(v)` leaves nothing behind.
 fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
     let n = arg(m, node, 1)
-    let ids = present(m, node)
+    let ids = args_of(m, node)
     let f = known(m, c, arg(m, node, 0))
     let after: str = if top(c).body { "$$tailBody()" } else { "$$tail()" }
-    if ids.len() == n && rt.is_imm(f, rt.IMM_FN) && rt.arity_of(m, f) == n {
+    if rt.is_imm(f, rt.IMM_FN) && rt.arity_of(m, f) == n {
         let p = f >> 8
         let vs = arguments(m, mut c, p, ids)
         if top(c).fun == p && !c.metered { return again(mut c, vs) }
@@ -965,7 +953,7 @@ fn tail_call(m: rt.Machine, mut c: Compiler, node: u64) {
         needs_depth(mut c)
         return line(mut c, "return ($t = ${function_ref(m, mut c, p)}(${deeper(c)}, null$args)) === $$S ? $after : $t;")
     }
-    if ids.len() < n || f != rt.HOLE && !waits(f) {
+    if f != rt.HOLE && !waits(f) {
         let v = call(m, mut c, node, .Fails)
         return give_back(mut c, v, false)
     }

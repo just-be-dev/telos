@@ -470,7 +470,7 @@ fn show_step(m: Machine, mut out: str, mut stack: Vec<Piece>, v: u64) {
         }
         out.push("{ ")
         stack.push(.Fields { at_: i + 2, left: c, first: true })
-    } else if kind == O_FLOAT { out.push(show_float(float_of(m, v))) } else if kind == O_CLOSURE { out.push("<closure>") } else if kind == O_PARTIAL { out.push("<partial>") } else if kind == O_RANGE { out.push("${int_show(m, m.heap[i + 1])}..${int_show(m, m.heap[i + 2])}") } else if kind == O_STEPPED {
+    } else if kind == O_FLOAT { out.push(show_float(float_of(m, v))) } else if kind == O_CLOSURE { out.push("<closure>") } else if kind == O_RANGE { out.push("${int_show(m, m.heap[i + 1])}..${int_show(m, m.heap[i + 2])}") } else if kind == O_STEPPED {
         out.push("Range.by(${int_show(m, m.heap[i + 1])}..${int_show(m, m.heap[i + 2])}, ${int_show(m, m.heap[i + 3])})")
     } else if kind == O_SCALARS {
         out.push("String.scalars(")
