@@ -340,7 +340,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
             .Unknown
         }
-        .Propagate { operand, .. } => c.propagate(operand.view(), e.anchor())
         .Call { callee, args, .. } => {
             c.extend_site(e.anchor(), e.span)
             c.call(callee.view(), args, e.anchor(), capture, hint)
@@ -761,6 +760,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
 fn Checker.branch(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hint: Option<Ty>) -> Ty {
     if m.form is .Fallback(at) { return c.coalesce(m, at) }
     if m.form is .Absent(at) { return c.absent(m, span, at) }
+    if m.form is .Propagate(at) { return c.propagate(m, at) }
     let cond = c.expr(m.scrutinee)
     match m.form {
         .And(_) => {
@@ -990,8 +990,8 @@ fn Checker.referenced_instance(mut c: Checker, object: ast.Expr, effect: str, na
     c.incomplete("This reference to the generic effect $effect does not say which instance it is; this prototype checks $name through a reference only on the alias a `given ... as` binds", at)
 }
 
-fn Checker.propagate(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
-    let t = c.expr(operand)
+fn Checker.propagate(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
+    let t = c.expr(m.scrutinee)
     let q = c.store.prune(t)
     match q {
         .Never | .Unknown => q.clone()
@@ -1000,16 +1000,18 @@ fn Checker.propagate(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
             let row = c.store.open_row()
             let _ = c.unify(TYPE_MISMATCH, at, "", t, ty_result(ok.clone(), row))
             c.fail_at(row, at)
+            c.held(m, ok)
             ok
         }
         .Result(ok, row) => {
             // A statically infallible result (`Result<A, Never>`) still unwraps.
             if !(c.store.row_fixed(row) && c.store.row_names(row).is_empty()) { c.fail_at(row, at) }
+            c.held(m, ok.view().to_owned())
             ok.view().to_owned()
         }
         _ => {
             c.error(PROPAGATE_NON_RESULT, "! expects a Result, got ${c.fmt(q)}", at)
-            if operand.kind is .Block(_) { c.advise_last("the errors of a block leave it already: write it without the `!`") }
+            if m.scrutinee.kind is .Block(_) { c.advise_last("the errors of a block leave it already: write it without the `!`") }
             .Unknown
         }
     }

@@ -415,6 +415,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         }
         .Match(m) => {
             if m.view().is_branch() { return branch(p, mut k, m.view())? }
+            if syntax.unwraps(m.view()) { fail no("it does more than compute") }
             if syntax.takes_held(m.view()) { fail no("it uses a value that may be absent") }
             let subject = expr(p, mut k, m.view().scrutinee)?
             arms(p, mut k, m.view(), 0, subject)?

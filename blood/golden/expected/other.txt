@@ -1,23 +1,23 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === bench/vm/arith_loop.telos
-parse 0c20c31e7108 b4e6a7e37b8c
+parse 0c20c31e7108 91c3c5e79837
 check: verified
   main: fn() -> Int
 signatures 4aed79e5feb0
 format same
-artifact v16 811 db51a1af67d6
+artifact v17 811 afba57f6e0fd
 contract 1b1f59480f84
 bindings 5eab456aee2d 6553fc6eb4b1 b9545bd41d49
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
 === bench/vm/calls.telos
-parse 30621ff7f87b 8ede9088853e
+parse 30621ff7f87b 1ffdafafcf84
 check: verified
   inc: fn(Int) -> Int
   main: fn() -> Int
 signatures 52ba8f3ed92a
 format same
-artifact v16 851 7dc8cedee7e5
+artifact v17 851 132a20e07395
 contract cafb590dac10
 bindings 142cbd40c1bd 2ea7c859665f e1bd8fd31c0a
 > {"call":"inc","args":[{"int":"3"}]}
@@ -29,7 +29,7 @@ bindings 142cbd40c1bd 2ea7c859665f e1bd8fd31c0a
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/checkout.telos
-parse 8a06a9b44b50
+parse 20fef1352478
 check: verified
   Shop: Shop for Catalog
   cart: fn(Int) -> List<(String, Int)>
@@ -47,7 +47,7 @@ check: verified
   and 92 imported 428dfc6d6c59
 signatures 85112ed6460e
 format same
-artifact v16 12677 6e342dea8c12
+artifact v17 12771 d2810dd3ffaa
 contract 5742337a59cd
 bindings 2158b9f33288 6bbd22e74b81 8dac292da5fb
 > {"call":"cart","args":[{"int":"3"}]}
@@ -91,7 +91,7 @@ bindings 2158b9f33288 6bbd22e74b81 8dac292da5fb
 > {"call":"money","args":[{"int":"1"}]}
 < {"string":"0.01"} \"0.01\"
 === bench/vm/closures.telos
-parse 47a4724873b5 77e8d91a0973
+parse 47a4724873b5 f1999ecc84d0
 check: verified
   adder: fn(Int) -> fn(Int) -> Int
   compose: fn(fn(Int) -> Int, fn(Int) -> Int) -> fn(Int) -> Int
@@ -99,7 +99,7 @@ check: verified
   repeat: fn(Int, fn(Int) -> Int, Int) -> Int
 signatures 8e1b81edb322
 format same
-artifact v16 1628 2e47c4bb3acc
+artifact v17 1628 344f2795fd9f
 contract 7b7b7c2ae8c9
 bindings refused e5cfb3c36957 refused
 > {"call":"adder","args":[{"int":"3"}]}
@@ -111,7 +111,7 @@ bindings refused e5cfb3c36957 refused
 > {"call":"main","args":[]}
 < {"int":"0"} 0
 === bench/vm/codec.telos
-parse d0d1cb51028b
+parse 994ef43990ea
 check: verified
   back: fn(json.Json) -> Result<{ action: Action, id: Int, name: String, retry: Int?, tags: List<String> }, codec.DecodeError>
   call: fn(Int) -> { action: Action, id: Int, name: String, retry: Int?, tags: List<String> }
@@ -162,7 +162,7 @@ check: verified
   and 38 imported b8240150b05b
 signatures 56f0cbe69ea1
 format same
-artifact v16 33364 04d04ed21380
+artifact v17 35214 bace6e886b2f
 contract c3b0450a07e6
 bindings 1e10c30ecd71 a7e01d244447 19b87ea6de4f
 > {"call":"back","args":[{"variant":{"family":"Json@std/json","tag":"Null","fields":[]}}]}
@@ -182,14 +182,14 @@ bindings 1e10c30ecd71 a7e01d244447 19b87ea6de4f
 > {"call":"wire","args":[{"list":[]}]}
 < {"list":[]} []
 === bench/vm/dispatch.telos
-parse b8a4ebbea0ef 999a1c06b60d
+parse b8a4ebbea0ef cb636b301f6d
 check: verified
   Increment: Increment for Step
   main: fn() -> Int
   sum: fn() -> Int
 signatures 7b22dcfbe74c
 format same
-artifact v16 1037 c141cb57c880
+artifact v17 1037 b4e43de49534
 contract 655b0256af46
 bindings b270f450d946 7539b3b4ad33 a7c9e53900f5
 > {"call":"main","args":[]}
@@ -211,7 +211,7 @@ bindings b270f450d946 7539b3b4ad33 a7c9e53900f5
 > {"cancel":true}
 < {"cancelled":true}
 === bench/vm/effects_resume.telos
-parse 097ab4b881c9 92e42dc60769
+parse 097ab4b881c9 5d225ff1e2f4
 check: verified
   StopAt: StopAt(Int) for Probe
   Summing: Summing for Emit
@@ -220,7 +220,7 @@ check: verified
   search: fn(Int) -> Int
 signatures 4b650cd6add5
 format same
-artifact v16 2022 5e850b24ed35
+artifact v17 2022 62f204fd4e1d
 contract 7aaa97c39527
 bindings ca99bc9acd92 3c54c5262c1c 8247cd8447b5
 > {"call":"main","args":[]}
@@ -262,14 +262,14 @@ bindings ca99bc9acd92 3c54c5262c1c 8247cd8447b5
 > {"resume":{"int":"12"}}
 < {"int":"-1"} -1
 === bench/vm/effects_state.telos
-parse 6e30491aa0e0 d045052bf7b8
+parse 6e30491aa0e0 8e44612de3be
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   drain: fn(Int) -> Int
   main: fn() -> Int
 signatures 4654fba4df79
 format same
-artifact v16 1211 865406858903
+artifact v17 1211 0447e7748123
 contract 031f95c9f342
 bindings 0f20c5e96f47 f1738dfa894a 79819f469671
 > {"call":"drain","args":[{"int":"3"}],"grant":["Counter"]}
@@ -293,13 +293,13 @@ bindings 0f20c5e96f47 f1738dfa894a 79819f469671
 > {"call":"main","args":[]}
 < {"int":"5000050000"} 5000050000
 === bench/vm/fib.telos
-parse 2d7dde1f99bf 7c70a0fa17e3
+parse 2d7dde1f99bf fa88592996ff
 check: verified
   fib: fn(Int) -> Int
   main: fn() -> Int
 signatures e4a72723b8db
 format same
-artifact v16 804 a95a18f29a13
+artifact v17 804 f3b5a8a0dac0
 contract e360ebc958f9
 bindings 3220e97d7dfa a153a6f5db8d 4ede458f1589
 > {"call":"fib","args":[{"int":"3"}]}
@@ -311,13 +311,13 @@ bindings 3220e97d7dfa a153a6f5db8d 4ede458f1589
 > {"call":"main","args":[]}
 < {"int":"75025"} 75025
 === bench/vm/fork_join.telos
-parse 24fb90d4060f c4beae4d9f58
+parse 24fb90d4060f fae5afcf3acd
 check: verified
   main: fn() -> Int
   pair: fn(Int) -> Int
 signatures ae573fd1f460
 format same
-artifact v16 1098 a80623727d98
+artifact v17 1182 1401ca66a001
 contract 0963a504e114
 bindings 44f446f0fd80 af70ef7b058e d2cba84946f2
 > {"call":"main","args":[]}
@@ -329,12 +329,12 @@ bindings 44f446f0fd80 af70ef7b058e d2cba84946f2
 > {"call":"pair","args":[{"int":"1"}]}
 < {"int":"3"} 3
 === bench/vm/host_calls.telos
-parse 306f36202e0a 8b49ea0d1096
+parse 306f36202e0a 7d19c9931741
 check: verified
   main: fn() -> Int
 signatures 5a5e44748dde
 format same
-artifact v16 880 2c25d3a891a7
+artifact v17 880 4b903ed6cd15
 contract 9505a980c5e0
 bindings 3304b52db45e 54019160c01e 2191e078f081
 > {"call":"main","args":[],"grant":["Host"]}
@@ -354,19 +354,19 @@ bindings 3304b52db45e 54019160c01e 2191e078f081
 > {"cancel":true}
 < {"cancelled":true}
 === bench/vm/install.telos
-parse 37b2771893d8 8971a401b5bf
+parse 37b2771893d8 1395794ee5ba
 check: verified
   Increment: Increment for Step
   main: fn() -> Int
 signatures 7d3264c9fe04
 format same
-artifact v16 959 3566a6921e8f
+artifact v17 959 f2b20daa56af
 contract 9017c656d171
 bindings 8634671e1a16 b118d32b25fa 34b96e9719d8
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/lists.telos
-parse ed621c16eebc
+parse 56766cdc1a14
 check: verified
   impl Iterate#4756: impl Iterate#4756 for Iterate
   impl Iterate#5477: impl Iterate#5477 for Iterate
@@ -378,25 +378,25 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures d8941f6c0137
 format same
-artifact v16 6900 35ca143bce8b
+artifact v17 6900 a9eec5295546
 contract cabba36cfd6e
 bindings 2482a31fe2d9 f1e850b25b10 522b114dac65
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"5000"},{"int":"2500"},{"int":"41654167500"},{"int":"20820835000"}]} (5000, 2500, 41654167500, 20820835000)
 === bench/vm/resume.telos
-parse c1a4e8877cc0 d0bc41266a7c
+parse c1a4e8877cc0 930ddf379aaa
 check: verified
   Increment: Increment for Step
   main: fn() -> Int
 signatures 7d3264c9fe04
 format same
-artifact v16 987 16c38d52091f
+artifact v17 987 4e638ac2cf59
 contract d62ed45d182a
 bindings 6cf533ddc567 376acf9918c8 8370fa2d3477
 > {"call":"main","args":[]}
 < {"int":"50005000"} 50005000
 === bench/vm/tail_rec.telos
-parse c8b4c0334977 0f5b191d7adc
+parse c8b4c0334977 e8df759556cd
 check: verified
   is_even: fn(Int) -> Bool
   is_odd: fn(Int) -> Bool
@@ -404,7 +404,7 @@ check: verified
   sum_to: fn(Int, Int) -> Int
 signatures 3aba4a2d28eb
 format same
-artifact v16 1271 0051ce23c602
+artifact v17 1271 bde5a0f2a69f
 contract b3ddac837da3
 bindings 7a2fac38612d d5205e6db5cc 35a7f7ab8287
 > {"call":"is_even","args":[{"int":"3"}]}
@@ -428,7 +428,7 @@ bindings 7a2fac38612d d5205e6db5cc 35a7f7ab8287
 > {"call":"sum_to","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"13"} 13
 === blood/engines/instructions.telos
-parse e1385653e5c6 7a28e8e7c262
+parse e1385653e5c6 fa1884e1f2dc
 check: verified
   Counting: Counting(Int) for Count
   absent: fn(Int?) -> Int?
@@ -477,7 +477,7 @@ check: verified
   wrapped: fn(Int) -> Result<Int?, Bad>
 signatures 6229385d129c
 format e3e5d439ac28
-artifact v16 17958 cedaf0669cb2
+artifact v17 18290 a07b99cbce3e
 contract 890289930856
 bindings refused aa62ef2743f4 refused
 > {"call":"absent","args":[{"variant":{"family":"Option","tag":"Some","fields":[{"int":"3"}]}}]}
@@ -650,8 +650,8 @@ bindings refused aa62ef2743f4 refused
 < {"ok":{"variant":{"family":"Option","fields":[{"int":"0"}],"tag":"Some"}}} Ok(Some(0))
 > {"call":"wrapped","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[],"name":"Bad"}}} Err(Bad)
-=== blood/golden/pinned/v16.telos
-parse 1a079a476ed3 ea801b0fb925
+=== blood/golden/pinned/v17.telos
+parse 1a079a476ed3 77a24c6d0f37
 check: verified
   Adder: Adder for Tally
   area: fn(Int) -> Int
@@ -671,10 +671,10 @@ check: verified
   total: fn(List<Int>) -> Int
   turned: fn(List<Int>) -> List<Int>
 signatures c3a0079b1fec
-format b9bb2bb75a24
-artifact v16 4380 c40b4d4eb7ea
-contract 252f3755ff34
-bindings 3cfce2063db4 4d1bb0aa0053 53f32920398b
+format 521e16e66767
+artifact v17 4463 29a752a07852
+contract 52fd64f3f71e
+bindings f02f28b5eadb e645e50ee62d d2d3578563d4
 > {"call":"area","args":[{"int":"3"}]}
 < {"int":"9"} 9
 > {"call":"area","args":[{"int":"0"}]}
@@ -742,7 +742,7 @@ bindings 3cfce2063db4 4d1bb0aa0053 53f32920398b
 > {"call":"turned","args":[{"list":[]}]}
 < {"list":[]} []
 === blood/programs/continuations.telos
-parse 93e1e0ba4983 edd8e6621e6c
+parse 93e1e0ba4983 635444200020
 check: verified
   Asking: Asking for Ask
   Captured: Captured for Ask
@@ -771,7 +771,7 @@ check: verified
   test_stored: fn() -> Int
 signatures f8fb95b7b825
 format same
-artifact v16 6177 42ac10c6e63d
+artifact v17 6177 5ac6b65966fa
 contract 7558b0c36df2
 bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
 > {"call":"body","args":[],"grant":["Ask"]}
@@ -811,7 +811,7 @@ bindings 97e878227c5f c18219c510a0 5171dd4ad6cf
 > {"call":"test_stored","args":[]}
 < {"int":"62"} 62
 === blood/programs/derived-bodies.telos
-parse 7ab0ce4965b6 4830974a442a
+parse 7ab0ce4965b6 e26c21db584d
 check: verified
   Base: Base for Two
   Plus<Two>: Plus<Two> for Two
@@ -841,7 +841,7 @@ check: verified
   test_an_implementation_for_every_effect_installs_its_own: fn() -> (Int, Int)
 signatures d4ab396e8137
 format same
-artifact v16 23503 3af760a06786
+artifact v17 23503 24d68f44d117
 contract 9b00dc6289b4
 bindings d7c98e3297f7 7df130acd260 77c91245daaf
 > {"call":"load","args":[{"int":"3"}]}
@@ -857,7 +857,7 @@ bindings d7c98e3297f7 7df130acd260 77c91245daaf
 > {"call":"test_an_implementation_for_every_effect_installs_its_own","args":[]}
 < {"tuple":[{"int":"1"},{"int":"20"}]} (1, 20)
 === blood/programs/derived-loops.telos
-parse a04906bd245f 64da6c96aa11
+parse a04906bd245f 2441e25bea1b
 check: verified
   impl Iterate#143: impl Iterate#143 for Iterate
   impl Sum#482: impl Sum#482 for Sum
@@ -868,13 +868,13 @@ check: verified
   test_each_payload: fn() -> List<Int>
 signatures e8f525e61aa1
 format same
-artifact v16 5000 e684fbebd025
+artifact v17 5000 9879e4dbec72
 contract b35e2278cdde
 bindings fea99311aa92 62c3a5226500 a778aa23ea33
 > {"call":"test_each_payload","args":[]}
 < {"list":[{"int":"3"},{"int":"10"},{"int":"11"}]} [3, 10, 11]
 === blood/programs/every-effect.telos
-parse 987e05848fa6
+parse 3f09a9bce6f3
 check: verified
   Fixed<Reader<Int>>: Fixed<Reader<Int>>(Int) for Reader
   Fixed<Reader<String>>: Fixed<Reader<String>>(String) for Reader
@@ -930,7 +930,7 @@ check: verified
   and 48 imported 91a5f69797f2
 signatures 4c7e60fde739
 format same
-artifact v16 55598 62ab8ff0d955
+artifact v17 57325 347f0de838ed
 contract a22653c9af56
 bindings d7af9181fe1d c5db03897f73 69373f624cbb
 > {"call":"test_effects","args":[]}
@@ -958,7 +958,7 @@ bindings d7af9181fe1d c5db03897f73 69373f624cbb
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/included-interface.telos
-parse df86809188fd b21f5d9c592c
+parse df86809188fd 580b5edafef2
 check: verified
   Other: Other for Look
   Shelf: Shelf(String) for Depot
@@ -975,7 +975,7 @@ check: verified
   through: fn(Depot) -> String
 signatures 7fbe21766ca1
 format same
-artifact v16 3234 d84e6840692a
+artifact v17 3234 eb7a1e6fc2cb
 contract 136d9c870be9
 bindings 63bfc5000090 069f2b8e201d c8a3bb373ce5
 > {"call":"both","args":[],"grant":["Depot","Look"]}
@@ -1051,7 +1051,7 @@ bindings 63bfc5000090 069f2b8e201d c8a3bb373ce5
 > {"call":"test_reference","args":[]}
 < {"string":"!a, other b"} \"!a, other b\"
 === blood/programs/installer-that-can-fail.telos
-parse 076aa6a024bf 25a161dddd77
+parse 076aa6a024bf 92fb1044d3a5
 check: verified
   Fixed: Fixed(Int) for Clock
   From: From(fn() -> Result<Int, 'a>) for Clock
@@ -1066,7 +1066,7 @@ check: verified
   twice: fn(Impl<Clock>) -> (Int, String)
 signatures d6c0abcdafdb
 format same
-artifact v16 2150 2778a4c3c363
+artifact v17 2316 fd52ee402f72
 contract ff5fb3ce7ace
 bindings 5898a660f629 f8227e632ee5 4254b2f4ac14
 > {"call":"boot","args":[{"int":"3"}]}
@@ -1082,7 +1082,7 @@ bindings 5898a660f629 f8227e632ee5 4254b2f4ac14
 > {"call":"test_setup","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[{"string":"no battery"}],"name":"Broken"}}},{"ok":{"int":"5"}},{"ok":{"int":"1"}}]} (Err(Broken(\"no battery\")), Ok(5), Ok(1))
 === blood/programs/prelude-names.telos
-parse 0bc80ba9477d
+parse 235681197670
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #opened: #opened(Int) for OpenFile
@@ -1119,7 +1119,7 @@ check: verified
   and 4 imported 61a3efd761de
 signatures 5bb84d80b288
 format same
-artifact v16 8583 05c53ac3c592
+artifact v17 8583 d97fc577683a
 contract 9eb3e11a4019
 bindings 8c5097128c02 8a5911dc5307 a2b126c74a16
 > {"call":"abandoned","args":[]}
@@ -1151,7 +1151,7 @@ bindings 8c5097128c02 8a5911dc5307 a2b126c74a16
 > {"call":"test_types","args":[]}
 < {"tuple":[{"variant":{"family":"Task@prelude-names","fields":[{"string":"write"}],"tag":"Todo"}},{"bool":true},{"int":"3"}]} (Todo(\"write\"), true, 3)
 === blood/programs/remote-failures.telos
-parse f800ccd08ae3
+parse 16906385f747
 check: verified
   Down: Down for remote.Wire
   FixedPosts: FixedPosts for Posts
@@ -1207,7 +1207,7 @@ check: verified
   and 48 imported 91a5f69797f2
 signatures a69e0d2870d4
 format same
-artifact v16 30154 8c1d5c5add63
+artifact v17 31035 322edd12eae7
 contract a5f305d21ad5
 bindings 4c6e4eb36541 6d9df5b659ed 9f2d5c8237d1
 > {"call":"serve","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}],"grant":["Posts"]}
@@ -1245,7 +1245,7 @@ bindings 4c6e4eb36541 6d9df5b659ed 9f2d5c8237d1
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/result-codec.telos
-parse 7533696c3c69
+parse 9db4f3831305
 check: verified
   Always: Always for codec.Codec
   FixedPosts: FixedPosts for Posts
@@ -1301,7 +1301,7 @@ check: verified
   and 23 imported 47efdcfd4c9d
 signatures 9ec0eb73b50d
 format same
-artifact v16 200747 6dd08be03608
+artifact v17 204923 67f334c12e38
 contract ec0738645ca8
 bindings refused 1fa1fc086099 refused
 > {"call":"again","args":[{"ok":{"ok":{"int":"3"}}}]}
@@ -1461,14 +1461,14 @@ bindings refused 1fa1fc086099 refused
 > {"call":"wide","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[{"int":"1"}],"name":"Missing"}}} Err(Missing(1))
 === blood/programs/main-default/asks_host.telos
-parse 67f7cf79e49a
+parse 1a488a84a4b4
 check: verified
   impl Clock#127: impl Clock#127 for clock.Clock
   main: fn() -> (Int, Int)
   open.stamp: fn() -> (Int, Int)
 signatures 3e506475c5ad
 format same
-artifact v16 944 b4a919d5d863
+artifact v17 944 9b532cee96e5
 contract f0bfbb7bb743
 bindings bcc323c9e64b 7e3b28ff6898 9ee234e8eb57
 > {"call":"main","args":[],"grant":["Host"]}
@@ -1482,15 +1482,15 @@ bindings bcc323c9e64b 7e3b28ff6898 9ee234e8eb57
 > {"cancel":true}
 < {"cancelled":true}
 === blood/programs/main-default/clock.telos
-parse b73a9439d64f b4e985fada73
+parse b73a9439d64f 738f80c32c67
 check: verified
   impl Clock#119: impl Clock#119 for Clock
 signatures 763f97d6e064
 format same
-artifact v16 558 b0bd57164e74
+artifact v17 558 118b2f9bc146
 contract ae236d82146f
 === blood/programs/main-default/main.telos
-parse 735e8ca4fa55
+parse 74371353d18c
 check: verified
   Noon: Noon for clock.Clock
   report.all: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
@@ -1504,7 +1504,7 @@ check: verified
   report.stored: fn() -> fn() -> Int
 signatures 57d22ec72e0b
 format same
-artifact v16 1818 43d23d91b158
+artifact v17 1818 770243ac4e4f
 contract 093f1cb9f528
 bindings 7972d9cca8b6 8b0f045e0992 180697b935b6
 > {"call":"around","args":[]}
@@ -1512,19 +1512,19 @@ bindings 7972d9cca8b6 8b0f045e0992 180697b935b6
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"12"},{"int":"12"},{"int":"12"},{"int":"12"},{"ok":{"int":"12"}}]} (12, 12, 12, 12, Ok(12))
 === blood/programs/main-default/open.telos
-parse f8ba1c56e246
+parse 5d9c5435306f
 check: verified
   impl Clock#188: impl Clock#188 for clock.Clock
   stamp: fn() -> (Int, Int)
 signatures d4f721ad8bfa
 format same
-artifact v16 786 f58ef948ce0f
+artifact v17 786 081883b888aa
 contract 4296de2ee3b3
 bindings 44da701703a3 e66c9aeef57c ef436eed57de
 > {"call":"stamp","args":[]}
 < {"tuple":[{"int":"1000"},{"int":"1000"}]} (1000, 1000)
 === blood/programs/main-default/report.telos
-parse 98251ec07036
+parse 89520f103cdc
 check: verified
   all: fn() -> (Int, Int, Int, Int, Result<Int, Never>)
   forked: fn() -> Result<Int, Never>
@@ -1535,7 +1535,7 @@ check: verified
   stored: fn() -> fn() -> Int
 signatures eaaaf6012c05
 format same
-artifact v16 1453 9a5d8adc2bd1
+artifact v17 1453 b3c95decf3f5
 contract ac798e9a6bac
 bindings refused 74933e77e972 refused
 > {"call":"all","args":[]}
@@ -1557,7 +1557,7 @@ bindings refused 74933e77e972 refused
 > {"call":"stored","args":[]}
 < {"opaque":"<closure>"} <closure>
 === blood/programs/prelude-names/helpers.telos
-parse 6582bf5357d9 402bd3eb0e31
+parse 6582bf5357d9 3794a8bbc9d2
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #opened: #opened(Int) for OpenFile
@@ -1568,7 +1568,7 @@ check: verified
   sum: fn(List<Int>) -> Int
 signatures c0982a0987f8
 format same
-artifact v16 3930 2fc8d2107f99
+artifact v17 3930 ba4d2c2422e5
 contract 8a070d540b46
 bindings b4d3e55bccb9 54d96511d5bf f617e9e816bc
 > {"call":"ask","args":[]}
@@ -1612,13 +1612,13 @@ bindings b4d3e55bccb9 54d96511d5bf f617e9e816bc
 > {"call":"sum","args":[{"list":[]}]}
 < {"int":"0"} 0
 === blood/tools/runtime/bench/fixed/fixed_hash.telos
-parse 38b7156db7f5 98933617a782
+parse 38b7156db7f5 a713224b2cbc
 check: verified
   main: fn() -> UInt32
   step: fn(UInt32, UInt8) -> UInt32
 signatures 8c5e6ae88f50
 format same
-artifact v16 1455 57b3695fabb7
+artifact v17 1455 416382994cb2
 contract 6330c12a10f4
 bindings b6bd07e02c9c be9c884647f4 7366411f023f
 > {"call":"main","args":[]}
@@ -1630,29 +1630,29 @@ bindings b6bd07e02c9c be9c884647f4 7366411f023f
 > {"call":"step","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"218109047"} 218109047
 === blood/tools/runtime/bench/fixed/fixed_list.telos
-parse 2013d0b3dcd1 303f999588ad
+parse 2013d0b3dcd1 c8093275aab6
 check: verified
   main: fn() -> Int
 signatures 4aed79e5feb0
 format same
-artifact v16 1313 99d35f6c8dc4
+artifact v17 1313 b6f4952cf790
 contract 4e4ab893fa07
 bindings 52b2332cabab 6c5a737a254f e8180180a936
 > {"call":"main","args":[]}
 < {"int":"1957"} 1957
 === blood/tools/runtime/bench/fixed/fixed_loop.telos
-parse 4eb114b27a9e 725ddbe7b623
+parse 4eb114b27a9e 8053bbb3532e
 check: verified
   main: fn() -> Int64
 signatures d590e1a21eba
 format same
-artifact v16 897 1c0ee6b18042
+artifact v17 897 98ae073c6cf9
 contract 6adc0d569b79
 bindings 07e6e9d9d10b c1e81d6b1855 095a53283860
 > {"call":"main","args":[]}
 < {"int":"2000000"} 2000000
 === lib/actor/actor.telos
-parse c588ce8e8a32
+parse f4ace4f1932e
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1708,7 +1708,7 @@ check: verified
   and 23 imported 049704d78add
 signatures 62325813a1d0
 format same
-artifact v16 101306 5951b9d774c9
+artifact v17 102320 80de1bf495cc
 contract dad8b34b38fc
 bindings refused 5fe48d1ead9f refused
 > {"call":"among","args":[{"list":[{"int":"3"},{"int":"0"}]},{"int":"0"}]}
@@ -1842,7 +1842,7 @@ bindings refused 5fe48d1ead9f refused
 > {"call":"without_first","args":[{"list":[]},{"string":"ab"}]}
 < {"list":[]} []
 === lib/actor/actor_test.telos
-parse 4c89875cbe69
+parse db83374801dc
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1898,7 +1898,7 @@ check: verified
   and 120 imported 0fe7059671b2
 signatures b4f70cdf98f1
 format same
-artifact v16 527729 6ee2ec371893
+artifact v17 538509 a085c11a2d39
 contract 79406aa6b67b
 bindings refused 7cda22b3b479 refused
 > {"call":"greet","args":[],"grant":["Room"]}
@@ -1952,7 +1952,7 @@ bindings refused 7cda22b3b479 refused
 > {"cancel":true}
 < {"cancelled":true}
 === lib/agent/agent.telos
-parse 1dcde1921121
+parse 8fb2c3d29ac3
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -2008,7 +2008,7 @@ check: verified
   and 35 imported 014c3c5952de
 signatures 7ddad0f6fcb8
 format same
-artifact v16 275408 322ea342ee74
+artifact v17 286241 aeadf7a66601
 contract 3f1fbb945e53
 bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 > {"call":"cut_short","args":[]}
@@ -2120,7 +2120,7 @@ bindings 98e45e20b867 8b3fc9892e7e 272db6a2814c
 > {"call":"written","args":[{"list":[]}]}
 < {"string":""} \"\"
 === lib/agent/agent_test.telos
-parse caa822fef8bf
+parse 7cdf7a99bb2b
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -2176,7 +2176,7 @@ check: verified
   and 153 imported e6423ca58c6e
 signatures 43d43a25b490
 format same
-artifact v16 748083 8b28f5d992a6
+artifact v17 760742 6d0031048008
 contract 406a445492e9
 bindings refused 7a73139cfc0b refused
 > {"call":"answers","args":[{"list":[]}]}
@@ -2258,12 +2258,12 @@ bindings refused 7a73139cfc0b refused
 > {"call":"uses","args":[{"string":""},{"string":"a é\n"},{"list":[{"tuple":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Text","fields":[{"string":""}]}}]},{"tuple":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Array","fields":[{"list":[]}]}}]}]}]}
 < {"opaque":"{ calls: [{ arguments: Object([(\"ab\", Text(\"\")), (\"\", Array([]))]), id: \"\", tool: \"a é\\n\" }], raw: \"\", text: \"\", thinking: \"\", usage: { cache_read: 0, cache_... 458 characters 2f603fdee89b
 === lib/agent/conversation.telos
-parse 1c0d6b3f70f4
+parse e40010882636
 check: rejected
 :13:8: error[unresolved-module]: cannot resolve module actor: no file lib/agent/actor.telos
 format same
 === lib/ui/telos/component.telos
-parse 33400f4b4067
+parse 9f8459cc996f
 check: verified
   MemoryRegistry: MemoryRegistry for Registry
   active: fn({ generation: Int, slot: String }, Int) -> Bool
@@ -2319,7 +2319,7 @@ check: verified
   and 92 imported 8ad89d88faa1
 signatures de8e91225893
 format same
-artifact v16 19234 cd6203c18f35
+artifact v17 19234 9196fc496511
 contract 346a54380a5b
 bindings refused 9b352f37ad7f refused
 > {"call":"disconnect","args":[{"string":"ab"}],"grant":["Registry"]}
@@ -2347,7 +2347,7 @@ bindings refused 9b352f37ad7f refused
 > {"call":"snapshot","args":[{"string":"a é\n"}],"grant":["Registry"]}
 < {"suspended":{"args":[{"string":"a é\n"}],"effect":"Registry","op":"Lookup"}}
 === lib/ui/telos/component_test.telos
-parse d2dd7ce51547
+parse 265b1b469baa
 check: verified
   action_from: fn(String) -> component.Action?
   cancel: fn() -> ()
@@ -2403,7 +2403,7 @@ check: verified
   and 102 imported f8d813b422e0
 signatures 1ff18ddbb8c1
 format same
-artifact v16 31095 bdf225abddf3
+artifact v17 31095 2eabcf9352ed
 contract 499c2cc41c12
 bindings refused fdcbf500b836 refused
 > {"call":"action_from","args":[{"string":"ab"}],"grant":["Registry@component"]}
@@ -2541,7 +2541,7 @@ bindings refused fdcbf500b836 refused
 > {"call":"update","args":[{"int":"1"},{"int":"12"}]}
 < {"opaque":"{ commands: [Focus(\"removed\")], events: [1, 2], model: 13 }"} { commands: [Focus(\"removed\")], events: [1, 2], model: 13 }
 === lib/ui/telos/independent.telos
-parse db80e9c2de7b
+parse 7351aa384e69
 check: verified
   announce: fn(String) -> ()
   counter: fn(String, String) -> ()
@@ -2597,7 +2597,7 @@ check: verified
   and 131 imported a31fb30ea3f5
 signatures 472c64718113
 format same
-artifact v16 42062 cd39d39f9ff4
+artifact v17 42062 b42cd22c0de4
 contract bc01ccb95f4c
 bindings refused 590711027838 refused
 > {"call":"announce","args":[{"string":"ab"}],"grant":["Registry@component"]}
@@ -2707,7 +2707,7 @@ bindings refused 590711027838 refused
 > {"call":"update","args":[{"int":"1"},{"variant":{"family":"Message","tag":"Publish","fields":[]}}]}
 < {"opaque":"{ commands: [], events: [Published(1)], model: 1 }"} { commands: [], events: [Published(1)], model: 1 }
 === lib/ui/telos/tasks.telos
-parse fc9b3f96bf0b
+parse dc216d686afc
 check: verified
   change_task: fn(List<{ done: Bool, id: Int, title: String }>, String, fn({ done: Bool, id: Int, title: String }) -> { done: Bool, id: Int, title: String }) -> List<{ done: Bool, id: Int, title: String }>
   composer_reported: fn({ composer: { draft: String, invalid: Bool }, filter: task.Filter, next_id: Int, query: String, rows: List<{ key: String, model: { draft: String, editing: Bool } }... 591 characters 4ad3345fa022
@@ -2763,7 +2763,7 @@ check: verified
   and 133 imported f8e92695e505
 signatures 973e06ab0789
 format same
-artifact v16 71435 51aeb8dbc7db
+artifact v17 71435 c14b34ccd5bb
 contract 81d4b693cb1f
 bindings refused 5031699abfe6 refused
 > {"call":"counts","args":[{"list":[]}]}
@@ -2785,7 +2785,7 @@ bindings refused 5031699abfe6 refused
 > {"call":"without_task","args":[{"list":[]},{"string":"ab"}]}
 < {"list":[]} []
 === lib/ui/telos/ui.telos
-parse a42130803522
+parse 6ff8195fea73
 check: verified
   Building: Building(String) for View
   FirstDrawing: FirstDrawing for Dom
@@ -2841,7 +2841,7 @@ check: verified
   and 6 imported d919fb932fba
 signatures 9095e83a6fad
 format same
-artifact v16 38794 7a560465d17a
+artifact v17 38794 6b6e63abbab2
 contract cd3d395a44b4
 bindings refused 10038b01f264 refused
 > {"call":"aria","args":[{"string":"ab"},{"string":""}],"grant":["View"]}
@@ -2991,20 +2991,20 @@ bindings refused 10038b01f264 refused
 > {"resume":"unit"}
 < "unit" ()
 === lib/ui/telos/tasks/composer.telos
-parse ac471e2853da
+parse c91b72d1962e
 check: rejected
 :6:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 format same
 === lib/ui/telos/tasks/filter_bar.telos
-parse 0e259b80c08d
+parse 5164621c76ec
 check: rejected
 :4:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :5:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 :6:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 format same
 === lib/ui/telos/tasks/task.telos
-parse 81bf610db258
+parse 7b5329e691dc
 check: verified
   filter_name: fn(Filter) -> String
   key_of: fn({ done: Bool, id: Int, title: String }) -> String
@@ -3013,7 +3013,7 @@ check: verified
   and 38 imported 87ceebd81785
 signatures 8969456c9028
 format same
-artifact v16 5850 1760dc235c5b
+artifact v17 5850 3386766521a2
 contract 55626389db13
 bindings bff248e2a327 5d951b0b149b 7c6d30a22fa5
 > {"call":"filter_name","args":[{"variant":{"family":"Filter","tag":"All","fields":[]}}]}
@@ -3029,7 +3029,7 @@ bindings bff248e2a327 5d951b0b149b 7c6d30a22fa5
 > {"call":"matches","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"bool":false} false
 === lib/ui/telos/tasks/task_row.telos
-parse 17db5eaf4d28
+parse cf2cbe4f5e54
 check: rejected
 :7:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
 :8:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/tasks/ui.telos
@@ -3037,13 +3037,13 @@ check: rejected
 :10:8: error[unresolved-module]: cannot resolve module tasks/task: no file lib/ui/telos/tasks/tasks/task.telos
 format same
 === lib/ui/telos/ui/explore.telos
-parse 693027b4aed8
+parse ac10916b83c8
 check: rejected
 :22:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/ui/ui.telos
 :23:8: error[unresolved-module]: cannot resolve module ui: no file lib/ui/telos/ui/ui.telos
 format same
 === lib/worker/http.telos
-parse 6fc6d654cd1a 6fa51638b151
+parse 6fc6d654cd1a e462f9c78c5d
 check: verified
   find: fn(List<(String, String)>, String) -> String?
   header: fn({ body: String, headers: List<(String, String)>, status: Int }, String, String) -> { body: String, headers: List<(String, String)>, status: Int }
@@ -3055,7 +3055,7 @@ check: verified
   typed: fn(String, String) -> { body: String, headers: List<(String, String)>, status: Int }
 signatures b5dc516fe569
 format same
-artifact v16 2613 2c772d5043b0
+artifact v17 2613 9a2fbd7a6853
 contract a309524d9e0d
 bindings 80245fa29e2d ec7862521e7d 8b2751096317
 > {"call":"find","args":[{"list":[{"tuple":[{"string":"ab"},{"string":""}]},{"tuple":[{"string":""},{"string":"a é\n"}]}]},{"string":""}]}
@@ -3095,18 +3095,18 @@ bindings 80245fa29e2d ec7862521e7d 8b2751096317
 > {"call":"typed","args":[{"string":"a é\n"},{"string":"ab"}]}
 < {"opaque":"{ body: \"ab\", headers: [(\"content-type\", \"a é\\n\")], status: 200 }"} { body: \"ab\", headers: [(\"content-type\", \"a é\\n\")], status: 200 }
 === tree-sitter-telos/test/fixtures/any-effect.telos
-parse 06a3e3301445 deca8f87db13
+parse 06a3e3301445 67887b878244
 check: rejected
 :33:40: error[unknown-name]: shared is not a module imported in module any-effect
 :33:24: error[unknown-name]: counters is not a module imported in module any-effect
 format same
 === tree-sitter-telos/test/fixtures/bars.telos
-parse 6a45ced01823 a4a1babbae46
+parse 6a45ced01823 c594bd9cbab0
 check: verified
   next: fn(I) -> (Int, I)
 signatures 1ad56d421997
 format 02431d44cc8d
-artifact v16 983 8298a619fc1e
+artifact v17 983 5622f7f167fa
 contract 0a039298f54d
 bindings 774b5ab52914 0bf7b7526f49 03bec1fa59a6
 > {"call":"next","args":[{"variant":{"family":"I","tag":"On","fields":[]}}]}
@@ -3116,7 +3116,7 @@ bindings 774b5ab52914 0bf7b7526f49 03bec1fa59a6
 > {"call":"next","args":[{"variant":{"family":"I","tag":"On","fields":[]}}]}
 < {"tuple":[{"int":"1"},{"variant":{"family":"I","fields":[{"int":"2"}],"tag":"Off"}}]} (1, Off(2))
 === tree-sitter-telos/test/fixtures/constants.telos
-parse 44c81a987713
+parse 2da126a04669
 check: rejected
 :34:9: error[unknown-name]: Unknown name answer
 :37:9: error[unknown-name]: Unknown name answer
@@ -3136,7 +3136,7 @@ check: rejected
 signatures 4e48453ab33b
 format same
 === tree-sitter-telos/test/fixtures/direct.telos
-parse 3fbf94cf01e1 69d32b352c9c
+parse 3fbf94cf01e1 4c689332ed22
 check: rejected
 :7:9: error[unknown-effect]: Reader includes unknown effect Base
 :28:19: error[unknown-name]: Unknown name retry
@@ -3183,7 +3183,7 @@ and 5 more 16bd25543a50
 signatures 10ed41aa100f
 format 3bef3565d470
 === tree-sitter-telos/test/fixtures/everything.telos
-parse a5dfbf47b70b 7d6353ec752a
+parse a5dfbf47b70b 962485a95082
 check: rejected
 :9:7: error[error-type-position]: The error set of a Result names declared errors; String is not an error
 :9:7: error[error-type-position]: The error set of a Result names declared errors; Bool is not an error
@@ -3209,7 +3209,7 @@ check: rejected
 signatures ad181cad26cc
 format 3c7161034671
 === tree-sitter-telos/test/fixtures/indexing.telos
-parse 84f4404404aa 5dd553a9be85
+parse 84f4404404aa 650e2a4916ad
 check: rejected
 :44:1: error[unknown-type]: Unknown type Game
 :49:13: error[unknown-name]: Unknown name load
@@ -3229,14 +3229,14 @@ check: rejected
 signatures 78ad1deb6378
 format 72231e618161
 === tree-sitter-telos/test/fixtures/lists.telos
-parse 4b78842109b9 999266576236
+parse 4b78842109b9 3e95f805b42d
 check: verified
   describe: fn(List<Int>) -> String
   joined: fn(List<Int>, List<Int>) -> List<Int>
   main: fn() -> (String, List<Int>)
 signatures e53a9f714cde
 format same
-artifact v16 1465 0e03ae5f56f5
+artifact v17 1465 8c22130ba2e6
 contract 3f02f7153a50
 bindings 60caef6ccbd5 69f4b0b4e86c f3ce6f198b20
 > {"call":"describe","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
@@ -3254,7 +3254,7 @@ bindings 60caef6ccbd5 69f4b0b4e86c f3ce6f198b20
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"from 1 to 2"},{"list":[{"int":"1"},{"int":"2"},{"int":"1"},{"int":"2"},{"int":"3"}]}]} (\"from 1 to 2\", [1, 2, 1, 2, 3])
 === tree-sitter-telos/test/fixtures/machines.telos
-parse decaa6e72133
+parse e7c4b4c5a413
 check: rejected
 :12:7: error[unknown-type]: Unknown type Money
 :12:7: error[unknown-type]: Unknown type Receipt
@@ -3300,7 +3300,7 @@ and 16 more 2ad80c716fca
 signatures adeabef71df8
 format 13fc8718d6fc
 === tree-sitter-telos/test/fixtures/ranges.telos
-parse f2be550d965a e6eede42780d
+parse f2be550d965a 12f5435d21d1
 check: rejected
 :48:13: error[unknown-name]: Unknown name Console
 :56:1: error[unknown-type]: Unknown type Game
@@ -3315,7 +3315,7 @@ check: rejected
 signatures d051da6fed9a
 format same
 === tree-sitter-telos/test/fixtures/trailing.telos
-parse bd0cc9cffaa2 2724189e9379
+parse bd0cc9cffaa2 8d090b8e17cd
 check: verified
   apply: fn(Int, fn(Int) -> Int) -> Int
   fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
@@ -3325,7 +3325,7 @@ check: verified
   twice: fn(fn() -> Int) -> (Int, Int)
 signatures 552539b997ca
 format ba314f02c087
-artifact v16 2857 e51322104306
+artifact v17 2857 0dbf579d1e48
 contract 5dd50b9f8907
 bindings 568d78a0257c 1c69d4958995 694e4f971176
 > {"call":"items","args":[]}
@@ -3335,12 +3335,12 @@ bindings 568d78a0257c 1c69d4958995 694e4f971176
 > {"call":"ready","args":[]}
 < {"bool":true} true
 === tree-sitter-telos/test/highlight/core.telos
-parse 999826dfede2
+parse bee6dc20fa9c
 check: rejected
 :187:12: error[unresolved-module]: cannot resolve module counters/local: no file tree-sitter-telos/test/highlight/counters/local.telos
 format c45e281007aa
 === tree-sitter-telos/test/highlight/newer.telos
-parse 5dcdec9ada17 0098dfee8920
+parse 5dcdec9ada17 e6d0ae7fadf6
 check: rejected
 :16:38: error[error-type-position]: The error set RequestError names Timeout, which is not a declared error
 :26:11: error[unknown-name]: Unknown name lookup

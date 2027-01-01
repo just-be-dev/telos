@@ -1,4 +1,4 @@
-/// `&&`, `||`, `if`, `? ??`, `??` and `a?` as what they mean: a `match`. And `while` and `for`, a `loop` around one.
+/// `&&`, `||`, `if`, `? ??`, `??`, `a?` and `a!` as what they mean: a `match`. And `while` and `for`, a `loop` around one.
 namespace syntax
 
 /// The prelude's `None`, whatever a program declares.
@@ -7,6 +7,11 @@ pub const NO_VALUE: str = "#none"
 /// The prelude's `Some` in a pattern, whatever a program declares, and the name for what it holds.
 pub const SOME: str = "#some"
 pub const HELD: str = "#held"
+
+/// The same for `Ok` and `Err`.
+pub const OK: str = "#ok"
+const ERR: str = "#err"
+pub const FAILED: str = "#failed"
 
 fn on_bool(form: ast.MatchForm, move cond: ast.Expr, move yes: ast.Expr, move no: ast.Expr, span: core.Span) -> ast.Expr {
     let arms: Vec<ast.MatchArm> = [bool_arm(true, move yes, cond.span), bool_arm(false, move no, cond.span)]
@@ -53,14 +58,29 @@ fn on_option(form: ast.MatchForm, move value: ast.Expr, move otherwise: ast.Expr
     node(.Match(Box.new(ast.Match { form, scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
 }
 
+/// `value!`, with the operator at `at`. An error that is a value fails, so the second arm is just the error.
+fn or_fail(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
+    let held = value.span
+    let arms: Vec<ast.MatchArm> = [
+        ast.MatchArm { pattern: case(OK, [bound(HELD, at)], at), guard: .None, body: var(HELD, at), span: held }
+        ast.MatchArm { pattern: case(ERR, [bound(FAILED, at)], at), guard: .None, body: var(FAILED, at), span: at }
+    ]
+    node(.Match(Box.new(ast.Match { form: .Propagate(at), scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+}
+
 fn bound(name: str, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Bind(ident(name, at)), span: at } }
 
 fn case(name: str, move args: Vec<ast.Pattern>, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Ctor { name: ident(name, at), args: move args }, span: at } }
 
 /// Whether `m` means `a ?? b`, of which the second arm is `b`, or `a?`.
-pub fn takes_held(m: ast.Match) -> bool {
+pub fn takes_held(m: ast.Match) -> bool { gives_held(m, SOME) }
+
+/// Whether `m` means `a!`.
+pub fn unwraps(m: ast.Match) -> bool { gives_held(m, OK) && m.arms[1].body.kind is .Var(n) && n == FAILED }
+
+fn gives_held(m: ast.Match, of: str) -> bool {
     if m.arms.len() != 2 || !(m.arms[0].body.kind is .Var(n) && n == HELD) { return false }
-    m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == SOME
+    m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == of
 }
 
 /// Whether `m`, one that `takes_held`, means `a?`, and then whether the `None` goes out as `Ok(None)`.
