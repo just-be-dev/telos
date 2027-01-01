@@ -486,4 +486,12 @@ def main():
     sys.exit(1 if set(bad) - {"not recorded yet"} else 0)
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    sys.argv.append("--record")
+    try: main()
+    except SystemExit: pass
+    print("BEGIN-DIFF", flush=True)
+    subprocess.run(["git", "add", "-N", "golden/"], cwd=BLOOD)
+    subprocess.run(["git", "--no-pager", "diff", "--no-color", "--text", "golden/"], cwd=BLOOD)
+    print("END-DIFF", flush=True)
+    sys.exit(1)
