@@ -469,10 +469,6 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let lends: u64 = if is_simple(m, b) { 1 } else { 0 }
             emit3(mut m, N_INDEX, span, a, b, lends)
         }
-        .Propagate { operand: x, .. } => {
-            let v = lower_expr(mut m, mut lw, x.view())
-            emit1(mut m, N_PROPAGATE, span, v)
-        }
         .Forward { operand: x, .. } => {
             let v = lower_expr(mut m, mut lw, x.view())
             emit1(mut m, N_FORWARD, span, v)
