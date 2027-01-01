@@ -450,7 +450,7 @@ fn Printer.block(mut d: Printer, block: ast.Block) {
     d.stmts("", block.stmts)
 }
 
-/// A `match` on `true` and `false`, as it is written.
+/// A `match` that is written in another way, as it is written.
 fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
     match m.form {
         .And(_) => {
@@ -461,6 +461,7 @@ fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
             d.w("(binary ")
             d.two("||", at, m.scrutinee, m.arms[1].body)
         }
+        .Fallback(_) => d.two("(coalesce", at, m.scrutinee, m.arms[1].body)
         _ => {
             d.head("(if", at)
             d.w(" ")
@@ -694,7 +695,6 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w("(optmember ")
             d.one(name.name, at, object.view())
         }
-        .Coalesce { value, fallback, .. } => d.two("(coalesce", at, value.view(), fallback.view())
     }
 }
 

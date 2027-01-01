@@ -224,7 +224,7 @@ fn Parser.coalesce_tail(mut p: Parser, start: u32, move left: ast.Expr) -> ast.E
     let op_span = p.fallback_operator()?
     let fallback = p.selection()?
     p.depth -= 1
-    ast.Expr { kind: .Coalesce { value: Box.new(move left), fallback: Box.new(move fallback), op_span }, span: p.span_from(start) }
+    or_else(move left, move fallback, op_span, p.span_from(start))
 }
 
 // --- statements and blocks -----------------------------------------------------------

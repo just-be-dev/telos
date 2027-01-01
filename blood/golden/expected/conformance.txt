@@ -1,6 +1,6 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === conformance/cases/aliases/alias-whole-or-pattern-makes-catch-all-unreachable.telos
-parse 71f5ca59ad57 e394a910a2c2
+parse 71f5ca59ad57 7c67558c690f
 check: rejected
 :4:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
   f: fn(Result<Int, 'a>) -> Result<Int, 'a>
@@ -10,7 +10,7 @@ format same
 check: rejected
 :2:15: error[syntax]: Expected a new line but found 'as'
 === conformance/cases/aliases/name-bound-twice.telos
-parse 2434540227c2 1736d51e64b0
+parse 2434540227c2 d6fb1eed8f29
 check: rejected
 :3:9: error[pattern]: a is bound twice in one pattern; use a different name
 :4:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
@@ -21,7 +21,7 @@ format same
 check: rejected
 :5:16: error[syntax]: An operation pattern cannot take `as`; alias its arguments instead, as in Put(x as y)
 === conformance/cases/aliases/or-alias-binds-different-names.telos
-parse 59005d9bf578 ecd5cf8a672c
+parse 59005d9bf578 f10769af430b
 check: rejected
 :3:9: error[pattern]: The alternatives of a pattern must bind the same names: {} vs {e}
 :3:32: error[unknown-name]: Unknown name e
@@ -30,7 +30,7 @@ check: rejected
 signatures e15fd0a88116
 format same
 === conformance/cases/aliases/pattern-aliases.telos
-parse 2f8469fe3fa8 61a5827d4700
+parse 2f8469fe3fa8 924ade7b7653
 check: verified
   Counting: Counting(Int) for Counter
   StoreImpl: StoreImpl for Store
@@ -48,7 +48,7 @@ check: verified
   wildcard_and_name_aliases: fn() -> (Int, Int, Int)
 signatures 097dd3fda3e4
 format e18182380d49
-artifact v12 3501 bb954f7bf5e2
+artifact v13 3501 829e852e103f
 contract 24014234fa2d
 bindings 7b2ea1838001 6fd7b868f7c9 98951b850be2
 > {"call":"aliases_bind_whole_and_parts","args":[]}
@@ -64,7 +64,7 @@ bindings 7b2ea1838001 6fd7b868f7c9 98951b850be2
 > {"call":"installation_aliases","args":[]}
 < {"tuple":[{"tuple":[{"int":"1"},{"int":"11"},{"int":"2"}]},{"tuple":[{"int":"12"},{"int":"13"},{"int":"14"}]},{"int":"3"}]} ((1, 11, 2), (12, 13, 14), 3)
 === conformance/cases/calls/direct-calls/invalid-partial.telos
-parse 4529d9a4d35e 3f6f31700ccd
+parse 4529d9a4d35e f9565c6c4abc
 check: rejected
 :78:27: error[arity]: Invalid partial application: account for every parameter
   Count: Count(Int) for Counter
@@ -87,7 +87,7 @@ check: rejected
 signatures 936e86de7c89
 format a0fa4910e8b5
 === conformance/cases/calls/direct-calls/not-callable.telos
-parse f141ecbfb016 033bd0de758a
+parse f141ecbfb016 38e0e68eb0b7
 check: rejected
 :77:6: error[not-callable]: Int is not callable
   Count: Count(Int) for Counter
@@ -110,7 +110,7 @@ check: rejected
 signatures cd74787b67ba
 format 7ef008801918
 === conformance/cases/calls/direct-calls/typed.telos
-parse 0cf85afbee5a c6cc33198843
+parse 0cf85afbee5a 9997c75dd1e6
 check: verified
   Count: Count(Int) for Counter
   add: fn(Int, Int) -> Int
@@ -130,7 +130,7 @@ check: verified
   twice: fn(Int) -> Int
 signatures 0a7dee178e43
 format 9432c13f52e0
-artifact v12 2877 32129db48352
+artifact v13 2877 b5c42ef2cda8
 contract 67aeeea9c213
 bindings refused 73101350a320 refused
 > {"call":"callbacks","args":[],"grant":["Logger"]}
@@ -156,7 +156,7 @@ bindings refused 73101350a320 refused
 > {"call":"add","args":[{"int":"40"},{"int":"2"}]}
 < {"int":"42"} 42
 === conformance/cases/calls/direct-calls/wrong-arity.telos
-parse a6423ed0ea22 0be8d81739ff
+parse a6423ed0ea22 bf843ba226c8
 check: rejected
 :75:23: error[arity]: add expects 2 argument(s), got 1
   Count: Count(Int) for Counter
@@ -179,7 +179,7 @@ check: rejected
 signatures a056fa62f139
 format 1353089d4ae0
 === conformance/cases/calls/pipes/overfull.telos
-parse beeb03629a71 a4e9131dd49b
+parse beeb03629a71 aea4647d330b
 check: rejected
 :34:19: error[arity]: make expects 0 argument(s), got 1
   Count: Count(Int) for Counter
@@ -201,7 +201,7 @@ check: rejected
 signatures 912addd75329
 format 66594478b427
 === conformance/cases/calls/pipes/typed.telos
-parse 866048d56a26 1f7128f6d01a
+parse 866048d56a26 ac8754fc0f55
 check: verified
   Count: Count(Int) for Counter
   apply: fn(fn('a) -> 'b, 'a) -> 'b
@@ -220,7 +220,7 @@ check: verified
   wrap: fn('a, fn() -> 'b) -> ('a, 'b)
 signatures 4dddc91daaec
 format a3c2a388b589
-artifact v12 2753 8accf39f626f
+artifact v13 2753 df142b8426f4
 contract 9a187dd07697
 bindings refused ddb90d7ebf66 refused
 > {"call":"values","args":[]}
@@ -248,7 +248,7 @@ bindings refused ddb90d7ebf66 refused
 > {"resume":{"int":"4"}}
 < {"tuple":[{"tuple":[{"int":"1"},{"int":"2"}]},{"tuple":[{"int":"3"},{"int":"4"}]}]} ((1, 2), (3, 4))
 === conformance/cases/checker/arity.telos
-parse 614faa63284f 25296333051c
+parse 614faa63284f 445f448f2dab
 check: rejected
 :2:11: error[arity]: g expects 2 argument(s), got 1
   f: fn() -> Never
@@ -256,14 +256,14 @@ check: rejected
 signatures 430bc23b7ebf
 format 69484670f556
 === conformance/cases/checker/bool-coverage.telos
-parse f1a8f54c039b b257ccbfd525
+parse f1a8f54c039b 918d813cb4a7
 check: rejected
 :1:17: error[non-exhaustive]: This match does not cover false; add an arm for it or a catch-all _
   g: fn(Bool) -> Int
 signatures d5e454e044fb
 format 577000ad7e94
 === conformance/cases/checker/callback-argument-mismatch.telos
-parse efac933c7ec5 ce812c58c94a
+parse efac933c7ec5 99eac918ef3a
 check: rejected
 :2:36: error[type-mismatch]: Argument 2 of apply: expected Int, found String
   apply: fn(fn('a) -> 'b, 'a) -> 'b
@@ -271,71 +271,71 @@ check: rejected
 signatures 39b37edcf062
 format 402b41c12ff6
 === conformance/cases/checker/duplicate-declaration.telos
-parse 9754d489f8f3 bc77250e8f6f
+parse 9754d489f8f3 17302e3a64b6
 check: rejected
 :2:1: error[duplicate-declaration]: Duplicate declaration f
   f: fn() -> Int
 signatures c18a41cc88da
 format d5a50311561e
 === conformance/cases/checker/error-field-mismatch.telos
-parse fdbe93008bf4 4bb0a8588988
+parse fdbe93008bf4 42768eb2cd33
 check: rejected
 :2:30: error[type-mismatch]: Argument 1 of N: expected Int, found String
   f: fn() -> Result<Int, N>
 signatures becaa4dd44b3
 format 6a4dbcfd5e94
 === conformance/cases/checker/error-type-position.telos
-parse 8de97cffbf47 aafd02b187ee
+parse 8de97cffbf47 ecd74f783bf3
 check: rejected
 :2:1: error[error-type-position]: A is an error; it can only appear in the error set of a Result (§8.1)
   f: fn(?unchecked) -> Never
 signatures 77e043adebab
 format 9602db9ff84e
 === conformance/cases/checker/if-branch-mismatch.telos
-parse 147e4b8e46a9 dc73a23cee8e
+parse 147e4b8e46a9 27741189a5b8
 check: rejected
 :1:17: error[type-mismatch]: The conditional branches disagree: expected String, found Int
   f: fn(Bool) -> Int
 signatures 426f9a431f5e
 format 835bebaac4a4
 === conformance/cases/checker/immutable-assign.telos
-parse c54a8020f845 e585636d2b11
+parse c54a8020f845 e04d4696a5f2
 check: rejected
 :2:2: error[immutable-assign]: Cannot assign to immutable binding x
   f: fn() -> ()
 signatures 01d79d33195f
 format 1a4088abb4aa
 === conformance/cases/checker/impl-answer-mismatch.telos
-parse 7619b1f530f6 a435b5ac98bb
+parse 7619b1f530f6 ea5832d93f6e
 check: rejected
 :5:9: error[type-mismatch]: The Get clause of impl X answers: expected Int, found String
   X: X(String) for Ask
 signatures 7d64caead161
 format b49f5299e970
 === conformance/cases/checker/impl-clause-fails.telos
-parse 121aa844ca04 fa72f6828248
+parse 121aa844ca04 8b4bfa7257bd
 check: rejected
 :4:23: error[no-error-layer]: The Get clause of impl X fails, but Get declares no error (fails with Nope)
   X: X for E
 signatures f0ac04ac1aa4
 format 3a645a0cc2bd
 === conformance/cases/checker/incomplete-ambiguous-operation.telos
-parse 4d17498a873d 610e1f21dbb6
+parse 4d17498a873d 93ce944c5692
 check: rejected
 :5:13: error[ambiguous]: Cannot tell which effect's Get this selects; annotate the receiver with its effect
   f: fn('a) -> Never
 signatures 3174df4a75a5
 format af4783496ae6
 === conformance/cases/checker/incomplete-failing-setup.telos
-parse 5a3b8a65ed02 2e6fed47d45c
+parse 5a3b8a65ed02 16c081188d3d
 check: verified
   X: X for Ask
 signatures 31a6ca2d1f0a
 format same
-artifact v12 559 a2d7caa54536
+artifact v13 559 d4f23b422a8c
 contract 93696f48d70e
 === conformance/cases/checker/inferred-error-set-coverage.telos
-parse dc5125b99386 251af22ac077
+parse dc5125b99386 879ee89aa3e1
 check: rejected
 :4:10: error[non-exhaustive]: This match does not cover Err(B); add an arm for it or a catch-all _
   f: fn(Int) -> Result<Int, A | B>
@@ -343,14 +343,14 @@ check: rejected
 signatures 72c0deb04caa
 format 153e6a6e4225
 === conformance/cases/checker/let-annotation-mismatch.telos
-parse e4bae23083fc d6e522eb180d
+parse e4bae23083fc 0f1abdabf144
 check: rejected
 :1:26: error[type-mismatch]: let x: expected String, found Int
   f: fn() -> String
 signatures 264511def958
 format 55769358caf9
 === conformance/cases/checker/literal-clause-coverage.telos
-parse fae936d9e20c a59755604e2b
+parse fae936d9e20c 0261f8e530e9
 check: rejected
 :3:1: error[non-exhaustive]: impl X does not handle Ask.Get(_)
 :7:1: error[non-exhaustive]: impl Y does not handle Ask.Get(_)
@@ -359,7 +359,7 @@ check: rejected
 signatures 45721faf2881
 format 4e067b35f4a8
 === conformance/cases/checker/match-closes-inferred-error-set.telos
-parse e1a274738f80 090f13490d9f
+parse e1a274738f80 008e551447d0
 check: rejected
 :10:31: error[undeclared-error]: Argument 1 of open: Unavailable is not in the declared error set NotFound (expected Result<'a, NotFound>, found Result<'a, Unavailable>)
   open: fn(Result<'a, NotFound>) -> String
@@ -367,60 +367,60 @@ check: rejected
 signatures ad75a84a078e
 format 6ba4435c2019
 === conformance/cases/checker/missing-ok.telos
-parse 73bcf399157c 38603e3411f6
+parse 73bcf399157c ad4790554f10
 check: verified
   f: fn() -> Result<Int, A>
 signatures 4a12790e98dd
 format fec65548e707
-artifact v12 578 393ac1061a5b
+artifact v13 578 2e92bf5619be
 contract 1b91f41b549e
 bindings 4ed5bddd12e0 bd89981fab7e 18ad0e78f079
 > {"call":"f","args":[]}
 < {"ok":{"int":"1"}} Ok(1)
 === conformance/cases/checker/mixed-equality.telos
-parse 442271c66622 b570f1ec496f
+parse 442271c66622 28e9ad23314a
 check: rejected
 :1:12: error[type-mismatch]: Cannot compare with ==: expected String, found Int
   f: fn() -> Bool
 signatures b6cb559e149e
 format f0b1f224ae1d
 === conformance/cases/checker/mut-type-change.telos
-parse 81c3a5370dd2 d025dc030d78
+parse 81c3a5370dd2 5c49380e3aac
 check: rejected
 :2:2: error[type-mismatch]: Assignment to x: expected Int, found String
   f: fn() -> ()
 signatures 01d79d33195f
 format 1b3c42354b95
 === conformance/cases/checker/no-error-layer.telos
-parse 8f2fcf51d023 a986a2bead91
+parse 8f2fcf51d023 fad038c41f81
 check: rejected
 :2:17: error[no-error-layer]: f fails, but its return type Int has no error layer; declare Result<Int, …> (fails with Boom)
   f: fn() -> Int
 signatures e6bb338c7eba
 format 07dd4903397a
 === conformance/cases/checker/operation-argument-mismatch.telos
-parse 5988887a2273 59add1108bd7
+parse 5988887a2273 38ab15c86adb
 check: rejected
 :4:18: error[type-mismatch]: Argument 1 of operation Put: expected Int, found String
   f: fn() -> ()
 signatures 379f83e546d9
 format aca15d254a94
 === conformance/cases/checker/pattern-type-mismatch.telos
-parse 190f19e83d36 afa3dd112e5c
+parse 190f19e83d36 2b909197ead1
 check: rejected
 :1:26: error[pattern]: Pattern "a" cannot match: expected String, found Int
   g: fn(Int) -> Int
 signatures 4602de126d86
 format c6979939ede7
 === conformance/cases/checker/propagate-non-result.telos
-parse 9ace7252423d ad109c962c54
+parse 9ace7252423d 82eada130875
 check: rejected
 :1:11: error[propagate-non-result]: ! expects a Result, got Int
   g: fn() -> Never
 signatures 93a60f814030
 format 45e8d37826e4
 === conformance/cases/checker/propagate-undeclared.telos
-parse d7ce7c329c20 d6547b169075
+parse d7ce7c329c20 49ce1dbd6cf5
 check: rejected
 :3:35: error[undeclared-error]: This failure: Boom is not in the declared error set Never
   f: fn() -> Result<Int, Boom>
@@ -428,42 +428,42 @@ check: rejected
 signatures b3d0a7d87577
 format a20f0f03457c
 === conformance/cases/checker/return-type-mismatch.telos
-parse b9f715ff2e35 2b79b64a97ab
+parse b9f715ff2e35 77560ab9f141
 check: rejected
 :1:18: error[type-mismatch]: f returns: expected String, found Int
   f: fn() -> String
 signatures 20f44e59dd54
 format c7f84aada136
 === conformance/cases/checker/undeclared-error.telos
-parse d8b0c149e279 3b44261a7389
+parse d8b0c149e279 c174539a10b2
 check: rejected
 :3:53: error[undeclared-error]: This failure: Bang is not in the declared error set Boom
   f: fn(Bool) -> Result<Int, Boom>
 signatures f8a941c63f0d
 format dcbd3a9144f4
 === conformance/cases/checker/unknown-effect.telos
-parse 8bb43825a0b5 25f00d1b82ea
+parse 8bb43825a0b5 8941501c42fe
 check: rejected
 :1:1: error[unknown-effect]: impl X is for unknown effect Nope
   X: X for Nope
 signatures 528cbf56e12b
 format 051ca217c250
 === conformance/cases/checker/unknown-operation.telos
-parse 62d6cef8106c 02607fe24d4c
+parse 62d6cef8106c e91c5581b783
 check: rejected
 :4:14: error[unknown-operation]: Ask has no operation Nope
   f: fn() -> Never
 signatures 85fe03f059aa
 format 6c76c59773c1
 === conformance/cases/checker/unknown-type.telos
-parse baa9244b86a7 dcc03c3d4b4d
+parse baa9244b86a7 b39074ba87af
 check: rejected
 :1:1: error[unknown-type]: Unknown type Foo
   f: fn(?unchecked) -> Never
 signatures 552ca0a31839
 format 1128c5b9904b
 === conformance/cases/checker/unused-result-warning.telos
-parse 09d9bd206cc8 44f0fd1191ef
+parse 09d9bd206cc8 c55d1864d58d
 check: rejected
 :3:10: error[unused-result]: This Result<Int, A> is discarded; handle it, propagate it with !, or write let _ = ... (§8.2)
   f: fn() -> Result<Int, A>
@@ -471,14 +471,14 @@ check: rejected
 signatures f7d604d67e1a
 format 41b55016c3e7
 === conformance/cases/checker/with-non-handler.telos
-parse 5b3dcd1c4c0c bce8f1ea9d68
+parse 5b3dcd1c4c0c c3b706511671
 check: rejected
 :1:18: error[handler]: given expects a configured implementation or live reference, got Int
   f: fn() -> Int
 signatures c18a41cc88da
 format 92f522a6b3fb
 === conformance/cases/checker/with-uncalled-impl-with-params.telos
-parse 03e106b1e3f3 1f3f80ac402f
+parse 03e106b1e3f3 a832e17fee9d
 check: rejected
 :7:24: error[handler]: K expects 1 configuration argument(s); write K(...)
   K: K(Int) for Ask
@@ -486,7 +486,7 @@ check: rejected
 signatures 1603fd1f49c4
 format 646b7d643640
 === conformance/cases/effects/handlers.telos
-parse 8ec82f86d3c8 acdbd9b2e7e0
+parse 8ec82f86d3c8 09efae2d637f
 check: rejected
 :59:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
 :94:1: error[handler]: impl OnlyA has no clause for Two.B
@@ -516,13 +516,13 @@ check: rejected
 signatures e6ca62adf5f8
 format c83c95a1068a
 === conformance/cases/effects/host-boundary.telos
-parse 85e39b8fd7ef aee9ce5a0cff
+parse 85e39b8fd7ef 06528c0a4284
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   review: fn(String) -> (Int, Bool)
 signatures 839f68c72b89
 format same
-artifact v12 1226 117b21dfd525
+artifact v13 1226 46fe42ff8913
 contract b3841b1f1a9a
 bindings 78e0c1e97064 aab8aa620d03 3de74112b4f0
 > {"call":"review","args":[{"string":"draft"}],"grant":["Approval"]}
@@ -538,14 +538,14 @@ bindings 78e0c1e97064 aab8aa620d03 3de74112b4f0
 > {"resume":{"bool":false}}
 < {"tuple":[{"int":"-1"},{"bool":false}]} (-1, false)
 === conformance/cases/effects/row-violation.telos
-parse b0ad5d5a0ec3 5cad1071ecbc
+parse b0ad5d5a0ec3 6597786ed498
 check: rejected
 :4:31: error[requirements]: bad needs Counter, which its signature doesn't list
   bad: fn() -> Int
 signatures 740f23652fc8
 format 43c7298c0913
 === conformance/cases/effects/handlers/answers-not-callable.telos
-parse 59b4ee881105 cf655ab7d062
+parse 59b4ee881105 025aa83f7931
 check: rejected
 :99:41: error[not-callable]: Int is not callable
   AddOne: AddOne for Choose
@@ -567,7 +567,7 @@ check: rejected
 signatures 5b3a8fe109be
 format 4392d1e77a90
 === conformance/cases/effects/handlers/escaped-reference.telos
-parse 3e8501041a0b 0fc27ddd0875
+parse 3e8501041a0b a582df4572c5
 check: rejected
 :102:33: error[capture]: The result of this `given` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
   AddOne: AddOne for Choose
@@ -589,7 +589,7 @@ check: rejected
 signatures 550e3893ac6e
 format bc91a452e6c3
 === conformance/cases/effects/handlers/missing-clause.telos
-parse d214ca954a4c 2b653a7d1daa
+parse d214ca954a4c b0c49fc19356
 check: rejected
 :94:1: error[handler]: impl OnlyA has no clause for Two.B
   AddOne: AddOne for Choose
@@ -612,7 +612,7 @@ check: rejected
 signatures 956340c3247a
 format af42af059a70
 === conformance/cases/effects/handlers/resume-twice.telos
-parse c472571540f3 8f48882fd322
+parse c472571540f3 1222b9357cbf
 check: rejected
 :59:23: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
   AddOne: AddOne for Choose
@@ -635,7 +635,7 @@ check: rejected
 signatures 9c6ab24971df
 format 685010ebfc43
 === conformance/cases/effects/handlers/typed.telos
-parse cb8f7e366598 543e2d89cde2
+parse cb8f7e366598 0d2bbc0293e6
 check: verified
   AddOne: AddOne for Choose
   CountingFrom: CountingFrom(Int) for Counter
@@ -654,7 +654,7 @@ check: verified
   rows_bound_recursion: fn() -> Int
 signatures ca9be0db448a
 format eae3074fd211
-artifact v12 3498 1612daf44a36
+artifact v13 3498 0a1c35a301b8
 contract cf1387e79787
 bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
 > {"call":"block_with_installation","args":[]}
@@ -677,7 +677,7 @@ bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
 check: rejected
 :4:12: error[syntax]: catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line
 === conformance/cases/failures/generic-bracket-results.telos
-parse abcb859c5546 de90be8c2166
+parse abcb859c5546 b0c94bbf0175
 check: verified
   acquire: fn(Int) -> Result<Int, Shut>
   after: fn(Int, fn() -> 'a) -> Result<'a, Late | Shut>
@@ -700,7 +700,7 @@ check: verified
   written_out: fn(Int) -> Result<Int, Late | Shut>
 signatures 18582aaaee97
 format same
-artifact v12 4473 9c41b4c065b8
+artifact v13 4473 af37fbce0544
 contract b8e52ead8e41
 bindings b046b02b6638 a032ddd6dd88 6481b3c1e17f
 > {"call":"acquire","args":[{"int":"3"}]}
@@ -776,7 +776,7 @@ bindings b046b02b6638 a032ddd6dd88 6481b3c1e17f
 > {"call":"written_out","args":[{"int":"1"}]}
 < {"ok":{"int":"1"}} Ok(1)
 === conformance/cases/failures/generic-task-results.telos
-parse c6c16aaa2321 bcce9e16358e
+parse c6c16aaa2321 7302287885f8
 check: verified
   after: fn(Int, fn() -> 'a) -> Result<'a, Late>
   after_a_failure: fn(Int, Int) -> Result<Result<Int, Late>, Late>
@@ -797,7 +797,7 @@ check: verified
   written_out: fn(Int) -> Result<Int, Late>
 signatures 3755b739e47f
 format same
-artifact v12 3371 c717c2939ea4
+artifact v13 3371 1d232e1fe38e
 contract 2a23b75624cd
 bindings d6237330413f 3829191d154e 5a96cae08d09
 > {"call":"after_a_failure","args":[{"int":"3"},{"int":"0"}]}
@@ -861,7 +861,7 @@ bindings d6237330413f 3829191d154e 5a96cae08d09
 > {"call":"written_out","args":[{"int":"1"}]}
 < {"ok":{"int":"1"}} Ok(1)
 === conformance/cases/failures/runtime-defects.telos
-parse c10ff61a7adc 5cd21205fd4f
+parse c10ff61a7adc 0ca25fe1931a
 check: rejected
 :4:30: error[type-mismatch]: + operand: expected Int, found String
 :5:22: error[type-mismatch]: Negation: expected Int, found String
@@ -887,7 +887,7 @@ check: rejected
 signatures 863824cd952f
 format ab1a4a62e89f
 === conformance/cases/failures/intrinsic-errors/err-of-string.telos
-parse ee316002e656 220d0c2ae738
+parse ee316002e656 2c62ddab8e94
 check: rejected
 :62:26: error[err-operand]: Err expects an error construction or a bound error, not a computation
   call: fn(fn() -> 'a) -> 'a
@@ -911,7 +911,7 @@ check: rejected
 signatures d0e54b99165c
 format a6a1d69e9f42
 === conformance/cases/failures/intrinsic-errors/typed.telos
-parse 551a3193e8fa 4263b64698f5
+parse 551a3193e8fa e49848c37b24
 check: verified
   call: fn(fn() -> 'a) -> 'a
   callback_boundary: fn() -> (Result<Never, Missing>, Int)
@@ -932,7 +932,7 @@ check: verified
   twice: fn(Int) -> Result<Int, Odd>
 signatures 04b2bf4cf960
 format 8dec7ced6ee4
-artifact v12 3248 a5a99e4fecb1
+artifact v13 3248 3a5fb6838681
 contract ac1bc0b45e01
 bindings 2c5959433d77 7f6adedd2582 c6f72d9e9383
 > {"call":"propagation","args":[]}
@@ -954,7 +954,7 @@ bindings 2c5959433d77 7f6adedd2582 c6f72d9e9383
 > {"call":"callback_boundary","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"5"}]} (Err(Missing), 5)
 === conformance/cases/machines/atm.telos
-parse 69bf2e686dcc
+parse 1be2f1a81973
 check: verified
   AuditedBank: AuditedBank(Int) for Bank
   machine.Machine<ATM>: machine.Machine<ATM>('a, fn<A>('a, Effect<ATM, A>) -> ('a, A)) for ATM
@@ -977,7 +977,7 @@ check: verified
   wrong_pin: fn() -> (Result<(), BankError>, Result<(Int, Int), BankError | NotAuthenticated>)
 signatures abe1ab983012
 format c6a9b48dc87d
-artifact v12 8151 04189613c337
+artifact v13 8151 897db063b663
 contract 3f21f9fc109a
 bindings refused cf738b1e003a refused
 > {"call":"offline","args":[]}
@@ -1089,7 +1089,7 @@ check: rejected
 check: rejected
 :4:5: error[syntax]: `machine` is not a declaration any more: write a state machine with std/machine
 === conformance/cases/machines/door-bare-success.telos
-parse 5276e62e9932
+parse 9be606fa4b77
 check: rejected
 :14:30: error[type-mismatch]: door returns: expected Result<(), Nope>, found () (expected (State, A), found (State, ()))
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1099,7 +1099,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-complete.telos
-parse faf65afbfd5c
+parse 722ef17eb351
 check: verified
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
   door: fn(State, Effect<Door, 'a>) -> (State, 'a)
@@ -1107,13 +1107,13 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
 signatures 534bee4088a4
 format same
-artifact v12 2838 91a10e9b28ac
+artifact v13 2838 ed93c6f1517f
 contract 46ad8e1454e1
 bindings 63572d8fda1f 5accdda9dd87 521e3420ee46
 > {"call":"main","args":[]}
 < {"ok":"unit"} Ok(())
 === conformance/cases/machines/door-missing-answer.telos
-parse ae37630db466
+parse 2c460022598f
 check: rejected
 :16:31: error[type-mismatch]: door returns: expected (State, A), found State
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1123,7 +1123,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-step-fails.telos
-parse e28861429aaa
+parse 4171c878646f
 check: rejected
 :15:33: error[no-error-layer]: door fails, but it gives back a state and an answer, (State, A), and the error can only be the answer (fails with Nope)
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1133,7 +1133,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-uncovered-state.telos
-parse 9938f71ff345
+parse cd462ae58abf
 check: rejected
 :13:5: error[non-exhaustive]: This match does not cover (Ajar(_), Door.Open); add an arm for it or a catch-all _
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1143,7 +1143,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-unreachable-arm.telos
-parse ea7c0a6cd5d0
+parse 51c80547c0ab
 check: rejected
 :19:9: error[unreachable]: This match arm (Shut, Door.Close) is unreachable; earlier arms match first
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1153,7 +1153,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-wrong-answer.telos
-parse 2de6301bda33
+parse 3d5f97d23389
 check: rejected
 :16:31: error[type-mismatch]: door returns: expected Int, found String (expected (State, A), found (State, String))
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1163,7 +1163,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/door-wrong-next-state.telos
-parse 8fe37d20e3af
+parse 83517a4095f3
 check: rejected
 :17:34: error[type-mismatch]: door returns: expected State, found Int (expected (State, A), found (Int, Int))
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
@@ -1173,7 +1173,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/instances.telos
-parse 8bb4d17c9e4c
+parse fab5412f9bc6
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   machine.Machine<Meter>: machine.Machine<Meter>('a, fn<A>('a, Effect<Meter, A>) -> ('a, A)) for Meter
@@ -1190,7 +1190,7 @@ check: verified
   three: fn() -> (Int, Int, Int)
 signatures adbea927bee6
 format same
-artifact v12 5479 a4361864f591
+artifact v13 5479 632f53cf778c
 contract fadd7c94a5f3
 bindings refused 85c29a50f375 refused
 > {"call":"check","args":[{"bool":true}]}
@@ -1246,7 +1246,7 @@ bindings refused 85c29a50f375 refused
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/cases/machines/machine-is-a-name.telos
-parse f4b1455c058d
+parse d098c621f1dd
 check: verified
   machine.Machine<Door>: machine.Machine<Door>('a, fn<A>('a, Effect<Door, A>) -> ('a, A)) for Door
   installed: fn() -> (Int, Int)
@@ -1256,7 +1256,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
 signatures 3721f6bcb18d
 format same
-artifact v12 1998 9e70c6c02944
+artifact v13 1998 a96f92173269
 contract e17e13d84542
 bindings d60306766b28 dd588fb03003 5e09323d1996
 > {"call":"installed","args":[]}
@@ -1270,7 +1270,7 @@ bindings d60306766b28 dd588fb03003 5e09323d1996
 > {"call":"names","args":[]}
 < {"tuple":[{"int":"2"},{"int":"3"}]} (2, 3)
 === conformance/cases/machines/own-request.telos
-parse 6a082ce8ad3a
+parse dbd5e2e305dc
 check: verified
   machine.Machine<Echo>: machine.Machine<Echo>('a, fn<A>('a, Effect<Echo, A>) -> ('a, A)) for Echo
   echo: fn(Int, Effect<Echo, 'a>) -> (Int, 'a)
@@ -1280,7 +1280,7 @@ check: verified
   own: fn() -> Int
 signatures aa5c70ae6325
 format same
-artifact v12 2421 8b682f2b6741
+artifact v13 2421 d66c8142af24
 contract df1da0ec8610
 bindings refused 4aac4b9a9a66 refused
 > {"call":"echoing","args":[{"int":"3"}]}
@@ -1294,7 +1294,7 @@ bindings refused 4aac4b9a9a66 refused
 > {"call":"own","args":[]}
 < {"failed":{"code":"self-request","kind":"runtime","message":"Defect: impl Machine@std/machine<Echo> received <op Echo.Value()> from inside its own clause","span":[311,316]}}
 === conformance/cases/machines/tuple-state-answers.telos
-parse cdf02928b3a3
+parse bac71e738dba
 check: verified
   machine.Machine<Tally>: machine.Machine<Tally>('a, fn<A>('a, Effect<Tally, A>) -> ('a, A)) for Tally
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
@@ -1304,7 +1304,7 @@ check: verified
   units: fn() -> (Result<(), Full>, Result<(), Full>, Bool, Bool, Int, (Int, Int))
 signatures da3ad96d47b3
 format same
-artifact v12 6597 1c452775b1c5
+artifact v13 6597 d664467612c0
 contract 4daa8e7a21d5
 bindings e88a5ca7e0df 2997729746c7 dfb3dc6d7dd2
 > {"call":"tally_run","args":[]}
@@ -1317,7 +1317,7 @@ bindings e88a5ca7e0df 2997729746c7 dfb3dc6d7dd2
 check: rejected
 :1:19: error[syntax]: A match needs at least one arm
 === conformance/cases/patterns/match.telos
-parse 1553398e4584 e798277ada23
+parse 1553398e4584 647f8d307471
 check: verified
   CellImpl: CellImpl for Cell
   Counting: Counting for Counter
@@ -1336,7 +1336,7 @@ check: verified
   whole_unit: fn() -> ()
 signatures 1710bf276388
 format 6b1a86065cb1
-artifact v12 3254 408a17e940ed
+artifact v13 3254 ab0541133386
 contract ae46568d9aca
 bindings 36d3817173e0 92db22e84bfd 860f6046f35e
 > {"call":"literals","args":[]}
@@ -1352,35 +1352,35 @@ bindings 36d3817173e0 92db22e84bfd 860f6046f35e
 > {"call":"unit_patterns","args":[]}
 < {"tuple":[{"string":"unit"},{"int":"1"},{"int":"2"},"unit"]} (\"unit\", 1, 2, ())
 === conformance/cases/patterns/missing-err-arm.telos
-parse 76e3af00bb5d 15db0a3c1727
+parse 76e3af00bb5d e652da187276
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover Err(_); add an arm for it or a catch-all _
   f: fn(Result<'a, 'b>) -> 'a
 signatures eed3469d57c4
 format same
 === conformance/cases/patterns/missing-int-catch-all.telos
-parse baad4dca52f5 75baca624536
+parse baad4dca52f5 51c4fbb7320e
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
   f: fn(Int) -> Int
 signatures 8360fa98f844
 format same
 === conformance/cases/patterns/missing-nested-bool.telos
-parse 8af0b60955aa dc6c201e3cb1
+parse 8af0b60955aa 52d9737a4f82
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover Ok(false); add an arm for it or a catch-all _
   f: fn(Result<Bool, 'a>) -> Int
 signatures 8849368e9431
 format same
 === conformance/cases/patterns/missing-tuple-component.telos
-parse f259f5bc2197 294c14cc4c14
+parse f259f5bc2197 215024bdfd26
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover (false, _); add an arm for it or a catch-all _
   f: fn((Bool, 'a)) -> 'a
 signatures 1a7825e791a3
 format same
 === conformance/cases/patterns/mixed-pattern-kinds.telos
-parse b2ad23c69363 a2c7c7c18d23
+parse b2ad23c69363 26af59b3039f
 check: rejected
 :4:9: error[pattern]: Pattern 0 cannot match: expected Int, found Result<'a, 'b>
   f: fn(Result<'a, 'b>) -> Int
@@ -1390,28 +1390,28 @@ format same
 check: rejected
 :1:28: error[syntax]: Expected a new line but found '_'
 === conformance/cases/patterns/unknown-constructor.telos
-parse 6c303625b2ad ae45c9b2bd05
+parse 6c303625b2ad e2d9669e0072
 check: rejected
 :3:9: error[pattern]: Unknown constructor Missing in a pattern
   f: fn('a) -> Int
 signatures 279c5442d45a
 format same
 === conformance/cases/patterns/unreachable-after-binder.telos
-parse 99e4314be6f3 e7e5fa7935e8
+parse 99e4314be6f3 5b4672700034
 check: rejected
 :4:9: error[unreachable]: This match arm 0 is unreachable; earlier arms match first
   f: fn(Int) -> Int
 signatures 8360fa98f844
 format same
 === conformance/cases/patterns/unreachable-behind-alias.telos
-parse 31df9a3f174a 3ff7b6b51a21
+parse 31df9a3f174a 8488e635f60f
 check: rejected
 :4:9: error[unreachable]: This match arm Ok(v) as all is unreachable; earlier arms match first
   f: fn(Result<'a, 'b>) -> Int
 signatures e15fd0a88116
 format same
 === conformance/extensions/cases/callables/argument-mismatch.telos
-parse b827daf1efdd 5065e3cafcd3
+parse b827daf1efdd ba74c44bafa2
 check: rejected
 :6:11: error[type-mismatch]: Argument 1 of apply: expected Int, found Bool (expected fn(Int) -> Int, found fn(Bool) -> Int)
   apply: fn(fn(Int) -> Int, Int) -> Int
@@ -1419,7 +1419,7 @@ check: rejected
 signatures 4b887712d921
 format same
 === conformance/extensions/cases/callables/callback-another-nearer.telos
-parse 5d13b8c0fbab 51f14dfcf44e
+parse 5d13b8c0fbab 997717c23ac8
 check: rejected
 :17:16: error[canonical]: This function needs Setting<Int>, but it can be called where another Setting is nearer, by code that can't tell them apart. Write what it needs in the type of the parameter or the field that takes it (spec §5.6.1)
   Fixed: Fixed('a) for Setting
@@ -1428,7 +1428,7 @@ check: rejected
 signatures 15e31e17c30e
 format same
 === conformance/extensions/cases/callables/callback-own-instance.telos
-parse 27702e0144de e9cef46ed8a4
+parse 27702e0144de d02d5a9355e4
 check: verified
   Fixed: Fixed('a) for Setting
   hand: fn(fn(fn() -> Int) -> Int) -> Int
@@ -1441,7 +1441,7 @@ check: verified
   run: fn(fn() -> Int) -> Int
 signatures 9b0f53710ab3
 format same
-artifact v12 2535 a8b023d414c2
+artifact v13 2535 5613e1aaa7b2
 contract 9e4306a1a1c7
 bindings 2efafbf62832 de0a941c6d23 1e3ee16304b5
 > {"call":"handed","args":[]}
@@ -1453,7 +1453,7 @@ bindings 2efafbf62832 de0a941c6d23 1e3ee16304b5
 > {"call":"partial","args":[]}
 < {"int":"4"} 4
 === conformance/extensions/cases/callables/generic-function-escapes.telos
-parse 841ec27a9bd6 c7eb71935788
+parse 841ec27a9bd6 12cd672b6a28
 check: rejected
 :7:10: error[type-mismatch]: This function is for one A, and fn<A>(A) -> A has to work for every A
   both: fn(fn<A>(A) -> A) -> (Int, String)
@@ -1461,7 +1461,7 @@ check: rejected
 signatures 7c07d1741900
 format same
 === conformance/extensions/cases/callables/generic-function-from-a-call.telos
-parse 8fe114246fca 5c6a7ec10c02
+parse 8fe114246fca 93f6013ed9aa
 check: rejected
 :10:14: error[type-mismatch]: Argument 1 of both: this function is for one A, and fn<A>(A) -> A has to work for every A
   both: fn(fn<A>(A) -> A) -> (Int, String)
@@ -1470,21 +1470,21 @@ check: rejected
 signatures 8c001ac10128
 format same
 === conformance/extensions/cases/callables/generic-function-inferred.telos
-parse ce66b81241e0 8f5999e1c9bc
+parse ce66b81241e0 ab56383f9c80
 check: rejected
 :2:14: error[type-mismatch]: Argument 1 of f: expected Int, found String
   twice: fn(fn(Int) -> 'a) -> ('a, 'a)
 signatures 5c8cc081d9a0
 format same
 === conformance/extensions/cases/callables/generic-function-name-taken.telos
-parse 85db6ea008d0 8de92d7df198
+parse 85db6ea008d0 131eb769f527
 check: rejected
 :1:24: error[unknown-type]: A is already a type parameter here; give the one of this function type another name
   both: fn('a, fn<A>(A) -> A) -> 'a
 signatures fd6c0a8ebeed
 format same
 === conformance/extensions/cases/callables/generic-function-needs-each.telos
-parse bf095f2ca6e5 ac4d35cf8dd9
+parse bf095f2ca6e5 a6b15b9d2d22
 check: rejected
 :12:10: error[requirements]: text needs Show<A>, a different one for each type, which fn<A>(A) -> String can't ask for
   both: fn(fn<A>(A) -> String) -> (String, String)
@@ -1493,7 +1493,7 @@ check: rejected
 signatures 383626c1e5e7
 format same
 === conformance/extensions/cases/callables/generic-function-one-type.telos
-parse ee7f7fea29a5 1855931eeec2
+parse ee7f7fea29a5 7c41730b2068
 check: rejected
 :10:10: error[type-mismatch]: next: expected A, found Int (expected fn(A) -> A, found fn(Int) -> Int)
   both: fn(fn<A>(A) -> A) -> (Int, String)
@@ -1502,14 +1502,14 @@ check: rejected
 signatures c9f0120d489f
 format same
 === conformance/extensions/cases/callables/generic-function-requires.telos
-parse 17d7efd3a763 41e708ae365a
+parse 17d7efd3a763 7074ebdd9a22
 check: rejected
 :3:15: error[requirements]: What a generic function type requires can't depend on its own type parameter A
   both: fn(fn<A>(A) -> String) -> String
 signatures 359e968225e9
 format same
 === conformance/extensions/cases/callables/generic-function-types.telos
-parse 676c7bf67f63 12eb82fb6171
+parse 676c7bf67f63 d485517747a9
 check: verified
   a_captured_answer: fn() -> (String, Int)
   answers_each_request: fn() -> (String, Int)
@@ -1530,7 +1530,7 @@ check: verified
   with_a_cell: fn() -> Int
 signatures be746c41a5bc
 format same
-artifact v12 3509 a740f7703a48
+artifact v13 3509 f98760812002
 contract ede3c4b45d64
 bindings refused 309b7ab236ea refused
 > {"call":"a_captured_answer","args":[]}
@@ -1564,7 +1564,7 @@ bindings refused 309b7ab236ea refused
 > {"call":"with_a_cell","args":[]}
 < {"int":"2"} 2
 === conformance/extensions/cases/callables/kept-callbacks.telos
-parse eaa68bb3a5de 41939ff0680f
+parse eaa68bb3a5de 092cc3b899ee
 check: verified
   Calls: Calls(fn() -> Int) for Counter
   Cell: Cell('a) for Place
@@ -1579,7 +1579,7 @@ check: verified
   with_both: fn(fn() -> Int) -> Int
 signatures a8daff41a993
 format same
-artifact v12 2836 dfa02300933e
+artifact v13 2836 98cdfae5e809
 contract 900dab454004
 bindings f0586b560988 a58458a94c6b d7a1b3b1c1df
 > {"call":"by_a_closure","args":[]}
@@ -1589,7 +1589,7 @@ bindings f0586b560988 a58458a94c6b d7a1b3b1c1df
 > {"call":"by_one_that_was_made","args":[]}
 < {"int":"4"} 4
 === conformance/extensions/cases/callables/trailing-closure-break.telos
-parse ad27cdc0c1b7 f3fc2fa64bc4
+parse ad27cdc0c1b7 176eb931272c
 check: rejected
 :6:27: error[control]: break outside a loop
   each: fn(List<Int>, fn(Int) -> ()) -> ()
@@ -1609,7 +1609,7 @@ check: rejected
 check: rejected
 :2:33: error[syntax]: A call takes one trailing closure: pass the others inside the parentheses
 === conformance/extensions/cases/callables/trailing-closures.telos
-parse 574c78bdcc10 616ede04b3ca
+parse 574c78bdcc10 a3a318058cdb
 check: verified
   Collecting: Collecting for Build
   Count: Count(Int) for Counter
@@ -1633,7 +1633,7 @@ check: verified
   wrap: fn(Int, fn() -> Int) -> (Int, Int)
 signatures 89ba9ef087f4
 format 7f990b27a923
-artifact v12 5859 564c03155520
+artifact v13 5859 2da44ba974ca
 contract 1c16f5c36a56
 bindings 3f9f3b549daf 5c34b14b04ba d5af7b490c6e
 > {"call":"values","args":[]}
@@ -1655,7 +1655,7 @@ bindings 3f9f3b549daf 5c34b14b04ba d5af7b490c6e
 > {"call":"views","args":[]}
 < {"int":"312"} 312
 === conformance/extensions/cases/callables/type-annotations.telos
-parse 2c1c43587ead 81640a4b0345
+parse 2c1c43587ead 9456237c0feb
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   apply: fn(fn(Int) -> Int, Int) -> Int
@@ -1663,13 +1663,13 @@ check: verified
   main: fn() -> (Int, Int)
 signatures 35a16f2ef7c2
 format same
-artifact v12 1229 7228bba427c1
+artifact v13 1229 fe6302d372ee
 contract 96ec77c43292
 bindings 49646aea32da 19153f1bed5b 24fec60f0976
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"2"},{"int":"7"}]} (2, 7)
 === conformance/extensions/cases/cleanup/bracket.telos
-parse a1472d863e19 0002f7bf0991
+parse a1472d863e19 7432ae511f48
 check: verified
   Abort: Abort for Ask
   discarded: fn() -> Int
@@ -1682,7 +1682,7 @@ check: verified
   validated: fn() -> Result<Never, Boom>
 signatures ddc82d978c44
 format same
-artifact v12 2311 7df6b9876b02
+artifact v13 2311 4baf362fef8d
 contract f26843bd40c7
 bindings d197445c51cc 9d849d78dea1 81a4f00bf1b3
 > {"call":"normal","args":[],"grant":["Log"]}
@@ -1736,7 +1736,7 @@ bindings d197445c51cc 9d849d78dea1 81a4f00bf1b3
 > {"resume":"unit"}
 < {"int":"0"} 0
 === conformance/extensions/cases/concurrency/actor.telos
-parse 23554d2a1ea7 718d01ca9b39
+parse 23554d2a1ea7 a58e7ae7fbd4
 check: verified
   CheckedCounter: CheckedCounter(Int) for Counter
   CounterImpl: CounterImpl(Int) for Counter
@@ -1746,7 +1746,7 @@ check: verified
   setup_failure: fn() -> Result<Int, Broken>
 signatures d98bcd977be5
 format same
-artifact v12 2114 44d7aa82ae5e
+artifact v13 2114 379e6a9dee77
 contract 95390dd89cca
 bindings a8083460b844 6cab1ea05da8 ae2c99efc47c
 > {"call":"example","args":[]}
@@ -1758,7 +1758,7 @@ bindings a8083460b844 6cab1ea05da8 ae2c99efc47c
 > {"call":"forked_past_actor","args":[]}
 < {"failed":{"code":"host","kind":"host","message":"No function named forked_past_actor","span":null}}
 === conformance/extensions/cases/concurrency/child-outlives-capability.telos
-parse 48f9f87090f5 ac854bc7732e
+parse 48f9f87090f5 ca555e6c9d56
 check: rejected
 :12:24: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
 :12:24: error[capture]: The callback of `Fork` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -1767,14 +1767,14 @@ check: rejected
 signatures 7a9f5a7c4199
 format same
 === conformance/extensions/cases/concurrency/child-reads-parent-mut.telos
-parse 675445f021e9 9c43c066f79a
+parse 675445f021e9 f55cbb252273
 check: rejected
 :4:32: error[capture]: A forked task cannot use `factor` (through a closure capturing `factor`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
   bad: fn() -> Int
 signatures db303835ed5d
 format same
 === conformance/extensions/cases/concurrency/delegate.telos
-parse 1c4368ce241a 0a56e88ba03e
+parse 1c4368ce241a 4c06ad6645c1
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1796,7 +1796,7 @@ check: verified
   stuck: fn() -> Result<(), Never>
 signatures fe7b8cccf4f2
 format same
-artifact v12 8010 6810af4a47e4
+artifact v13 8010 58ea57a10cc7
 contract 861d89f4fa19
 bindings refused db09999b67f2 refused
 > {"call":"alone","args":[]}
@@ -1828,14 +1828,14 @@ bindings refused db09999b67f2 refused
 > {"call":"stuck","args":[]}
 < {"failed":{"code":"control","kind":"runtime","message":"Deadlock: every task waits, and none waits on the host","span":null}}
 === conformance/extensions/cases/concurrency/exit-from-child.telos
-parse 47450208faad 2543d19a6a46
+parse 47450208faad 2a824565772b
 check: rejected
 :4:32: error[capture]: A forked task cannot call the exit `exit` (through a closure capturing `exit`): its `boundary` is on the parent task's stack (§7.1, §9)
   bad: fn() -> Int
 signatures db303835ed5d
 format same
 === conformance/extensions/cases/concurrency/exit-from-resumed-body.telos
-parse c0f702fea3f7 67534d280bb5
+parse c0f702fea3f7 aabb2c7f80e6
 check: rejected
 :28:17: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`
 :39:17: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (through a closure capturing `exit`) (§7.1, §9); open the `boundary` inside the `given`
@@ -1863,14 +1863,14 @@ check: rejected
 signatures 64f23aea8d8a
 format same
 === conformance/extensions/cases/concurrency/handle-escapes-scope.telos
-parse 0637fa7267b9 34fd5e9e9c48
+parse 0637fa7267b9 b1edc8a6416c
 check: rejected
 :3:18: error[capture]: The result of `Task.scope` retains a task handle, which is valid only inside its `Task.scope` call (§9)
   leak: fn() -> Int
 signatures a663c90f7ab6
 format same
 === conformance/extensions/cases/concurrency/inherited-mut-handler.telos
-parse b902ac1ab671 1f07bb36095a
+parse b902ac1ab671 c317978138eb
 check: rejected
 :21:27: error[capture]: CountingFrom keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
   CountingFrom: CountingFrom(Int) for Counter
@@ -1878,7 +1878,7 @@ check: rejected
 signatures 9bb7cc891725
 format same
 === conformance/extensions/cases/concurrency/per-task-handlers.telos
-parse 85fe0831a272 f2b742478033
+parse 85fe0831a272 30674ec21123
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   Fixed: Fixed for Counter
@@ -1887,7 +1887,7 @@ check: verified
   stateless: fn() -> Int
 signatures 4a412d21535c
 format same
-artifact v12 1961 978d670835c9
+artifact v13 1961 2dc04ca43c0f
 contract feffdf9ef806
 bindings 2a9c1c567f3f 71beadfe52ee 81f6462c8c6a
 > {"call":"own","args":[]}
@@ -1897,7 +1897,7 @@ bindings 2a9c1c567f3f 71beadfe52ee 81f6462c8c6a
 > {"call":"stateless","args":[]}
 < {"int":"14"} 14
 === conformance/extensions/cases/concurrency/per-type-installations.telos
-parse 8dcc45faadd2 b354c0f4548e
+parse 8dcc45faadd2 5f73d6a208ff
 check: verified
   Cell: Cell('a) for Place
   Counting: Counting(Int) for Place
@@ -1906,7 +1906,7 @@ check: verified
   name_from_a_task: fn() -> Result<String, Never>
 signatures 0ee443fb6f7c
 format same
-artifact v12 1687 ca325242ff60
+artifact v13 1687 7726f7e45453
 contract f87a617a4be0
 bindings d073550dc16c b0da5465e2cc beb47001c37e
 > {"call":"beside_state","args":[]}
@@ -1922,7 +1922,7 @@ bindings d073550dc16c b0da5465e2cc beb47001c37e
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/concurrency/resume-across-scopes.telos
-parse 656e38764d94 8a75b79028e3
+parse 656e38764d94 0df92f6d484b
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1957,7 +1957,7 @@ check: verified
   wrong: fn() -> Result<Int, Wrong>
 signatures 393f984eb37d
 format same
-artifact v12 7590 faeb5a41913c
+artifact v13 7590 1687d41df6be
 contract 0dda50d05e31
 bindings 932fb04deb0a 8eb717a0fe42 8a23a96d059d
 > {"call":"actor_in_child","args":[]}
@@ -2039,14 +2039,14 @@ bindings 932fb04deb0a 8eb717a0fe42 8a23a96d059d
 > {"call":"wrong","args":[]}
 < {"err":{"error":{"fields":[],"name":"Wrong"}}} Err(Wrong)
 === conformance/extensions/cases/concurrency/scope-escapes-scope.telos
-parse cf8465f68177 42a141cbb37e
+parse cf8465f68177 397b6ce8278e
 check: rejected
 :3:17: error[capture]: The result of `Task.scope` retains the task scope `tasks`, which is valid only inside its `Task.scope` call (§9)
   leak: fn() -> Int
 signatures a663c90f7ab6
 format same
 === conformance/extensions/cases/concurrency/shared-mut-behind-another-type.telos
-parse dcb02467eb85 4b7faae53874
+parse dcb02467eb85 97290fdaa5b9
 check: rejected
 :24:53: error[capture]: Growing keeps `mut` state, but tasks forked inside this `given` perform Place and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
   Cell: Cell(Int) for Place
@@ -2056,7 +2056,7 @@ check: rejected
 signatures 2ec2e5073f50
 format same
 === conformance/extensions/cases/concurrency/shared-mut-instance.telos
-parse cb5d333a4b1b b8860e5e0c5f
+parse cb5d333a4b1b 867bf6773bed
 check: rejected
 :17:28: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
   CountingFrom: CountingFrom(Int) for Counter
@@ -2064,7 +2064,7 @@ check: rejected
 signatures 9bb7cc891725
 format same
 === conformance/extensions/cases/concurrency/task-outlives-actor.telos
-parse fd72976bee44 7ebe3ec789c4
+parse fd72976bee44 7d720af9471d
 check: rejected
 :16:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
 :29:36: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
@@ -2074,7 +2074,7 @@ check: rejected
 signatures 87bd3d5e11c5
 format same
 === conformance/extensions/cases/concurrency/task-scope.telos
-parse 5fc7cc33ad21 47722f3add04
+parse 5fc7cc33ad21 48e9e93d7ffa
 check: verified
   default_scope: fn() -> (Int, Int)
   multiply: fn(Int, Int) -> Int
@@ -2082,7 +2082,7 @@ check: verified
   snapshot: fn() -> Int
 signatures 100f761bcb51
 format same
-artifact v12 1614 23220ee366af
+artifact v13 1614 79609d309509
 contract 5a819e7b157d
 bindings 6ff5746c8023 26f29c26ba63 07e64452bcc9
 > {"call":"snapshot","args":[]}
@@ -2092,7 +2092,7 @@ bindings 6ff5746c8023 26f29c26ba63 07e64452bcc9
 > {"call":"sibling_join","args":[]}
 < {"tuple":[{"int":"1"},{"int":"2"}]} (1, 2)
 === conformance/extensions/cases/contracts/answer-changing-handler.telos
-parse 23e904ea785d 12ffc21df131
+parse 23e904ea785d 65c2f7b71598
 check: verified
   Collect: Collect for Counter
   Counting: Counting for Counter
@@ -2107,7 +2107,7 @@ check: verified
   transformed: fn() -> Int
 signatures a0244fe8481b
 format same
-artifact v12 2195 c3a675a291a5
+artifact v13 2195 615dc5f3cb20
 contract c1899ebfe1bc
 bindings 2eb6629fb767 7daebaccb93e ae69e966fe42
 > {"call":"main","args":[]}
@@ -2123,7 +2123,7 @@ bindings 2eb6629fb767 7daebaccb93e ae69e966fe42
 > {"call":"outside","args":[]}
 < {"tuple":[{"int":"1"},{"int":"7"}]} (1, 7)
 === conformance/extensions/cases/contracts/answer-mismatch.telos
-parse 6bcd54e349db 87b697f6c3ad
+parse 6bcd54e349db 09c1220ba949
 check: rejected
 :12:19: error[type-mismatch]: The handled body's value does not fit the completion clause: expected (Int, Int), found Int
   Collect: Collect for Counter
@@ -2131,7 +2131,7 @@ check: rejected
 signatures cbf734e197d0
 format same
 === conformance/extensions/cases/contracts/refutable-completion.telos
-parse 408896f662c0 c6b27e477802
+parse 408896f662c0 d612094e3fc4
 check: rejected
 :7:12: error[pattern]: The completion pattern of impl OnlyOk must be irrefutable, but Some(v) does not match None
   OnlyOk: OnlyOk for Counter
@@ -2139,21 +2139,21 @@ check: rejected
 signatures c21de32b60a8
 format same
 === conformance/extensions/cases/control/boundary-result-mismatch.telos
-parse bc75c6f4e6b1 484eb8ed9db4
+parse bc75c6f4e6b1 8e62ed93826a
 check: rejected
 :2:14: error[type-mismatch]: Argument 1 of boundary: expected Int, found String (expected fn(fn(Int) -> Never) -> Int, found fn(fn(Int) -> Never) -> String)
   f: fn() -> Int
 signatures c18a41cc88da
 format same
 === conformance/extensions/cases/control/boundary.telos
-parse 28a55e4c8861 b6c4f2bddc16
+parse 28a55e4c8861 89742feece65
 check: verified
   first_negative: fn(List<Int>) -> Int?
   results: fn() -> (Int?, Int?)
   traced: fn() -> Int?
 signatures 686a89321d80
 format same
-artifact v12 1477 432ef0ef8f8a
+artifact v13 1477 2d60ef291e05
 contract fd9786237246
 bindings 7be6b5c02543 7b78e9e05073 60638a9e984a
 > {"call":"results","args":[]}
@@ -2165,21 +2165,21 @@ bindings 7be6b5c02543 7b78e9e05073 60638a9e984a
 > {"resume":"unit"}
 < {"variant":{"family":"Option","fields":[{"int":"-3"}],"tag":"Some"}} Some(-3)
 === conformance/extensions/cases/control/break-across-callback.telos
-parse 51ec87b0ddce 1823ad08b482
+parse 51ec87b0ddce 8da4853b0341
 check: rejected
 :4:13: error[control]: break outside a loop
   f: fn() -> ()
 signatures 01d79d33195f
 format same
 === conformance/extensions/cases/control/break-type-mismatch.telos
-parse 671bf66febc3 d8eb33d17908
+parse 671bf66febc3 8c5ac9d543de
 check: rejected
 :3:36: error[type-mismatch]: This break disagrees with the loop's earlier breaks: expected String, found Int
   f: fn(Bool) -> Int
 signatures 9211c0d45b04
 format same
 === conformance/extensions/cases/control/loops.telos
-parse e8330a557616 96b84e094421
+parse e8330a557616 1f3262ee1ebe
 check: verified
   break_value: fn(Int) -> Int
   countdown: fn() -> Int
@@ -2197,7 +2197,7 @@ check: verified
   while_break: fn() -> Int
 signatures 1c2c135f1ada
 format same
-artifact v12 3944 88f99395091c
+artifact v13 3944 68c8d6c1afb0
 contract e2f43b0a56fe
 bindings 17e6263666a8 9a3da8d91589 347a4b2bcf83
 > {"call":"first_break","args":[]}
@@ -2232,7 +2232,7 @@ bindings 17e6263666a8 9a3da8d91589 347a4b2bcf83
 check: rejected
 :2:9: error[syntax]: Expected a name but found 'while'
 === conformance/extensions/cases/control/return-targets.telos
-parse 20f6ad0ac207 0cd25d0705a1
+parse 20f6ad0ac207 e1e9dd12803c
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   callback_return: fn() -> Int
@@ -2242,7 +2242,7 @@ check: verified
   taken: fn() -> Int
 signatures 78b2bf464115
 format same
-artifact v12 1777 594fe067e0e3
+artifact v13 1777 8e03ed3a2ee7
 contract e167bbfe4886
 bindings 122723098056 e59393964dcd 0d44380b6126
 > {"call":"callback_return","args":[]}
@@ -2258,42 +2258,42 @@ bindings 122723098056 e59393964dcd 0d44380b6126
 > {"call":"returned","args":[{"bool":false}]}
 < {"ok":{"int":"8"}} Ok(8)
 === conformance/extensions/cases/control/transfer-without-target.telos
-parse f879965d7e5b 6c677f24a459
+parse f879965d7e5b 30393ea32cc3
 check: rejected
 :2:5: error[control]: break outside a loop
   f: fn() -> Never
 signatures c9e5aac9b452
 format same
 === conformance/extensions/cases/control/value-break-in-for.telos
-parse b4f3822d1294 02dc304fcdaf
+parse b4f3822d1294 066da52f5a24
 check: rejected
 :3:15: error[control]: Only loop can break with a value; while and for complete with ()
   f: fn() -> ()
 signatures 01d79d33195f
 format same
 === conformance/extensions/cases/coverage/option-missing-none.telos
-parse d923ad7c5d77 37a373e7174c
+parse d923ad7c5d77 b3acfb40dfc5
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover None; add an arm for it or a catch-all _
   get: fn(Int?) -> Int
 signatures 0fbce5a9d85a
 format same
 === conformance/extensions/cases/coverage/union-missing-constructor.telos
-parse aec5888b5d98 31bb57a664b4
+parse aec5888b5d98 3eb6ca37ce1c
 check: rejected
 :6:5: error[non-exhaustive]: This match does not cover Square(_); add an arm for it or a catch-all _
   area: fn(Shape) -> Int
 signatures 85217e8f31d6
 format same
 === conformance/extensions/cases/data/ambiguous-constructor.telos
-parse b462b65f1a92 439959b5febe
+parse b462b65f1a92 d1ee55fb3ed9
 check: rejected
 :10:5: error[type-declaration]: Open is declared by DoorState and ConnectionState (§2.3.3)
   f: fn() -> Never
 signatures 0f590a7d7651
 format same
 === conformance/extensions/cases/data/indexed-bool-index.telos
-parse 73021d70b3bb 1995a9ecb6a4
+parse 73021d70b3bb 229c009ded4e
 check: rejected
 :3:8: error[type-mismatch]: Index: expected Int, found Bool
   f: fn() -> Int
@@ -2306,21 +2306,21 @@ check: rejected
 check: rejected
 :3:11: error[syntax]: An index takes exactly one expression: write `grid[r][c]`, not `grid[r, c]`
 === conformance/extensions/cases/data/indexed-element-type.telos
-parse c83a1029ba45 9841fd9610e4
+parse c83a1029ba45 4241f93c530f
 check: rejected
 :3:5: error[type-mismatch]: Assignment to grid[_][_]: expected Int, found String
   f: fn() -> List<List<Int>>
 signatures 65df461a4d01
 format same
 === conformance/extensions/cases/data/indexed-filled-count-type.telos
-parse 5edbea450b45 f62fac94503f
+parse 5edbea450b45 3b2d370eeed5
 check: rejected
 :2:17: error[type-mismatch]: Argument 1 of operation filled: expected Int, found String
   f: fn() -> List<Int>
 signatures 214612c9bec7
 format same
 === conformance/extensions/cases/data/indexed-filled.telos
-parse 6ec71e94fa02 8865a15a9c39
+parse 6ec71e94fa02 9a76e346ae35
 check: verified
   count: fn(Int) -> List<Int>
   empty: fn() -> List<String>
@@ -2331,7 +2331,7 @@ check: verified
   zeros: fn() -> List<Int>
 signatures 7f1b03d746d5
 format same
-artifact v12 1604 0058a1575b13
+artifact v13 1604 eab0d91c2130
 contract b8ead2d4d71d
 bindings 5a8753e622ab 546065ac3b49 de4c0c20938c
 > {"call":"zeros","args":[]}
@@ -2351,14 +2351,14 @@ bindings 5a8753e622ab 546065ac3b49 de4c0c20938c
 > {"call":"generic","args":[]}
 < {"tuple":[{"list":[{"string":"a"},{"string":"a"}]},{"list":[{"bool":true}]},{"list":[{"list":[]},{"list":[]}]}]} ([\"a\", \"a\"], [true], [[], []])
 === conformance/extensions/cases/data/indexed-get.telos
-parse fd6a2b47676a 9169abec4f18
+parse fd6a2b47676a 060de7f319ed
 check: verified
   get: fn(Int) -> Int?
   get_empty: fn(Int) -> String?
   piped: fn() -> (Int?, Int?)
 signatures bc422328a12d
 format same
-artifact v12 1242 8c33b84587ed
+artifact v13 1242 11ba2fc182ac
 contract 4b9992bf2a5e
 bindings 9eb36fdaee1f 1577fd7a7798 4f17efbb53aa
 > {"call":"get","args":[{"int":"0"}]}
@@ -2374,14 +2374,14 @@ bindings 9eb36fdaee1f 1577fd7a7798 4f17efbb53aa
 > {"call":"piped","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"5"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(5), None)
 === conformance/extensions/cases/data/indexed-newline.telos
-parse b3a4002590a2 289f0a3f7155
+parse b3a4002590a2 3a789e1b5e60
 check: verified
   broken_index: fn() -> Int
   operator: fn() -> Bool
   two_statements: fn() -> List<Int>
 signatures 20ab3ccadd43
 format same
-artifact v12 867 7e6ec1005ac0
+artifact v13 867 70aaf7af5bbd
 contract 304c71ea24f9
 bindings 5b71797ca119 0cbb6f51bead 58314a5695aa
 > {"call":"two_statements","args":[]}
@@ -2391,7 +2391,7 @@ bindings 5b71797ca119 0cbb6f51bead 58314a5695aa
 > {"call":"operator","args":[]}
 < {"bool":true} true
 === conformance/extensions/cases/data/indexed-non-list.telos
-parse 8427d2f91ffb 75d4a984ebc6
+parse 8427d2f91ffb 335244b6e612
 check: rejected
 :3:6: error[type-mismatch]: Indexing: expected List<'a>, found String
   f: fn() -> String
@@ -2401,7 +2401,7 @@ format same
 check: rejected
 :2:8: error[syntax]: There is no optional indexing: write `(xs?)[i]` to propagate absence, or use `List.get(xs, i)`
 === conformance/extensions/cases/data/indexed-order.telos
-parse ca5397f92eeb 98ec45f5a371
+parse ca5397f92eeb 206654b5ba77
 check: verified
   failed_write: fn() -> ()
   grow: fn() -> List<Int>
@@ -2412,7 +2412,7 @@ check: verified
   shrink: fn() -> List<Int>
 signatures 12e5b2dac774
 format same
-artifact v12 2918 b58f1e52520e
+artifact v13 2918 dcb712dfcc88
 contract acd0b640b750
 bindings 581a48f7e956 e9e9bd318f97 d9e768e9b946
 > {"call":"order_demo","args":[]}
@@ -2443,7 +2443,7 @@ bindings 581a48f7e956 e9e9bd318f97 d9e768e9b946
 check: rejected
 :3:13: error[syntax]: Expected a new line but found '='
 === conformance/extensions/cases/data/indexed-read.telos
-parse 53b1741848b3 b0a86e2d5c06
+parse 53b1741848b3 d21315999634
 check: verified
   absent: fn(List<Int?>) -> Int?
   computed: fn() -> (Int, Int, Int, Int)
@@ -2458,7 +2458,7 @@ check: verified
   row: fn(Int, Int) -> Int
 signatures 0d1d123a615e
 format same
-artifact v12 2747 74de92130a28
+artifact v13 2747 e862db479256
 contract df855b8cea2c
 bindings 561800769f1b b2c6a74d7c98 e9c79931275d
 > {"call":"read","args":[{"int":"0"}]}
@@ -2492,21 +2492,21 @@ bindings 561800769f1b b2c6a74d7c98 e9c79931275d
 > {"call":"optional","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"2"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]} (Some(2), None)
 === conformance/extensions/cases/data/indexed-through-let.telos
-parse 7aabdb804bc7 62fb7a164baa
+parse 7aabdb804bc7 8dad3d5cab56
 check: rejected
 :3:5: error[immutable-assign]: Cannot update an element of immutable binding xs; declare it with mut (§5.3)
   f: fn() -> List<Int>
 signatures 214612c9bec7
 format same
 === conformance/extensions/cases/data/indexed-through-parameter.telos
-parse 12567df7f946 e42575a5a7ed
+parse 12567df7f946 f1374f522a42
 check: rejected
 :2:5: error[immutable-assign]: Cannot update an element of immutable binding grid; declare it with mut (§5.3)
   f: fn(List<List<Int>>) -> List<List<Int>>
 signatures 792f5b65e2a1
 format same
 === conformance/extensions/cases/data/indexed-write.telos
-parse 658c1b3bcc7d 2bfe69291a39
+parse 658c1b3bcc7d ab9c4681e8e8
 check: verified
   copy: fn() -> (Int, Int, List<Int>)
   filled_grid: fn() -> (Int, Int, Int)
@@ -2521,7 +2521,7 @@ check: verified
   write_empty: fn(Int) -> List<Int>
 signatures f14b079e56ee
 format same
-artifact v12 3327 d35a086c9a67
+artifact v13 3327 a0363f2713de
 contract 100b4fe8c770
 bindings 0d0451ea82ea 34df43f056da 4583052b2703
 > {"call":"write","args":[]}
@@ -2553,7 +2553,7 @@ bindings 0d0451ea82ea 34df43f056da 4583052b2703
 > {"call":"record_rows","args":[]}
 < {"tuple":[{"int":"5"},{"int":"1"}]} (5, 1)
 === conformance/extensions/cases/data/iteration-by-type.telos
-parse 104a0122ff40 8fa32f94b90a
+parse 104a0122ff40 3673addac576
 check: rejected
 :4:23: error[type-mismatch]: Argument 1 of operation by: expected Range, found List<Int>
 :4:34: error[type-mismatch]: Argument 2 of operation by: expected Int, found String
@@ -2561,12 +2561,12 @@ check: rejected
 signatures b116be99c446
 format same
 === conformance/extensions/cases/data/iteration-reversed-list.telos
-parse f6b31d9f26f4 58077c8d6827
+parse f6b31d9f26f4 a066fff0ac3f
 check: verified
   last_first: fn(List<Int>) -> Int
 signatures e6bd7f5f7595
 format same
-artifact v12 2044 b8cd066d5102
+artifact v13 2044 78ec908f3737
 contract 7da24cb1c2c4
 bindings f06a2938c7c5 1e7c03ad03fa a9ed6f330fed
 > {"call":"last_first","args":[{"list":[]}]}
@@ -2574,35 +2574,35 @@ bindings f06a2938c7c5 1e7c03ad03fa a9ed6f330fed
 > {"call":"last_first","args":[{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]}]}
 < {"int":"321"} 321
 === conformance/extensions/cases/data/iteration-reversed-twice.telos
-parse 14e36c502515 6fe52e435f2e
+parse 14e36c502515 4a09c6aacf51
 check: rejected
 :4:22: error[type-mismatch]: No implementation of Reverse<Reversed<Range>> is in scope: Reversed<Range> cannot be reversed (spec §2.3.8)
   twice: fn() -> Int
 signatures 707c2f467599
 format same
 === conformance/extensions/cases/data/iteration-scalars-int.telos
-parse df4323ddcd95 5d0d03eb7244
+parse df4323ddcd95 211b5579e71a
 check: rejected
 :4:29: error[type-mismatch]: Argument 1 of operation scalars: expected String, found Int
   digits: fn(Int) -> Int
 signatures c1c6ccd849c1
 format same
 === conformance/extensions/cases/data/iteration-string-for.telos
-parse 9bc2198f4046 9fba21a4b711
+parse 9bc2198f4046 e207457cb034
 check: rejected
 :5:15: error[type-mismatch]: for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values
   count: fn(String) -> Int
 signatures deaf442f39b2
 format same
 === conformance/extensions/cases/data/iteration-view-compare.telos
-parse 986e5b6b7f4b c6bac6a7ee04
+parse 986e5b6b7f4b bfd18df6984c
 check: rejected
 :3:23: error[not-comparable]: Stepped values cannot be compared with ==
   same: fn() -> Bool
 signatures 5fd9ef034c82
 format same
 === conformance/extensions/cases/data/iteration-views.telos
-parse a2b05f8e1ed9 27e81ae2077e
+parse a2b05f8e1ed9 4ecdd4b0410f
 check: verified
   ask_each: fn() -> Int
   backwards: fn() -> (String, String, String, String, String)
@@ -2618,7 +2618,7 @@ check: verified
   zero_step: fn(Int) -> Int
 signatures 8b3402a8e9c2
 format same
-artifact v12 7176 7afe64ea684e
+artifact v13 7176 e02918348fe9
 contract 940fa9657dd9
 bindings refused 8f3a8832b9ca refused
 > {"call":"stepped","args":[]}
@@ -2672,7 +2672,7 @@ bindings refused 8f3a8832b9ca refused
 > {"resume":{"int":"30"}}
 < {"int":"63"} 63
 === conformance/extensions/cases/data/list-growing.telos
-parse 569019ac686f 7ef322503f0a
+parse 569019ac686f 41f9eeafab13
 check: verified
   changed_by_an_item: fn() -> List<Int>
   in_a_list: fn() -> List<List<Int>>
@@ -2682,7 +2682,7 @@ check: verified
   stops: fn(Int) -> List<Int>
 signatures 2b7fed434099
 format same
-artifact v12 2331 6b090a983886
+artifact v13 2331 5514ce581bef
 contract 593c7b05e443
 bindings fcb144f7673d 6e054d79685f 5595a0ebc5d5
 > {"call":"changed_by_an_item","args":[]}
@@ -2706,21 +2706,21 @@ bindings fcb144f7673d 6e054d79685f 5595a0ebc5d5
 > {"call":"stops","args":[{"int":"1"}]}
 < {"list":[{"int":"0"},{"int":"1"},{"int":"-1"}]} [0, 1, -1]
 === conformance/extensions/cases/data/list-pattern-let.telos
-parse d62959c42955 a24fd2900fef
+parse d62959c42955 5a07ce7fe5ef
 check: rejected
 :2:9: error[pattern]: A binding pattern must be irrefutable, but [first, ..] does not match []
   f: fn(List<Int>) -> Int
 signatures 4424436f24e3
 format same
 === conformance/extensions/cases/data/list-pattern-nonexhaustive.telos
-parse 239dbbcb5a07 b7c8fa464358
+parse 239dbbcb5a07 b54527ab6df3
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover [_]; add an arm for it or a catch-all _
   f: fn(List<Int>) -> Int
 signatures 4424436f24e3
 format same
 === conformance/extensions/cases/data/list-pattern-not-list.telos
-parse 02d8327289f7 7747c5b8e119
+parse 02d8327289f7 811e210a30ee
 check: rejected
 :3:9: error[pattern]: Pattern [_, ..] cannot match: expected List<'a>, found Int
   f: fn(Int) -> Int
@@ -2730,14 +2730,14 @@ format same
 check: rejected
 :3:17: error[syntax]: A list pattern has at most one `..`: where a second one starts is not known
 === conformance/extensions/cases/data/list-pattern-unreachable.telos
-parse 8fda353632c8 cc3384662f6f
+parse 8fda353632c8 e08cae68d2eb
 check: rejected
 :5:9: error[unreachable]: This match arm [a, b] is unreachable; earlier arms match first
   f: fn(List<Int>) -> Int
 signatures 4424436f24e3
 format same
 === conformance/extensions/cases/data/list-patterns.telos
-parse 13a665ee5717 ed06725d0cd7
+parse 13a665ee5717 e61e7f1b919b
 check: verified
   middle: fn(List<Int>) -> List<Int>
   nested: fn(List<(String, List<Int>)>) -> Int
@@ -2747,7 +2747,7 @@ check: verified
   whole: fn(List<Int>) -> (List<Int>, Int)
 signatures 406791bddd11
 format same
-artifact v12 2089 a0c9794ed6d0
+artifact v13 2089 0aae8b470061
 contract 2ad635d4234b
 bindings 5d7f0fa628bd b79003177a99 cfde794ff190
 > {"call":"middle","args":[{"list":[{"int":"3"},{"int":"0"}]}]}
@@ -2790,28 +2790,28 @@ bindings 5d7f0fa628bd b79003177a99 cfde794ff190
 check: rejected
 :3:9: error[syntax]: Unexpected '..'
 === conformance/extensions/cases/data/list-spread-item-type.telos
-parse 9d91d4fb0c57 d6fbf186daf3
+parse 9d91d4fb0c57 b1bcb17d2938
 check: rejected
 :2:11: error[type-mismatch]: List spread: expected Int, found String (expected List<Int>, found List<String>)
   f: fn(List<String>) -> List<Int>
 signatures 5b4f1bc47320
 format same
 === conformance/extensions/cases/data/list-spread-option.telos
-parse 345aa4682ca4 0b6cd9a7883f
+parse 345aa4682ca4 c1922a839329
 check: rejected
 :2:11: error[type-mismatch]: Only a List can be spread into a list, got Int?; a spread takes a list, and an item goes in without ..
   f: fn(Int?) -> List<Int>
 signatures 2d34a5442569
 format same
 === conformance/extensions/cases/data/list-spread-range.telos
-parse a1f66690a92f 60adc91772dc
+parse a1f66690a92f 8f5dba619944
 check: rejected
 :2:12: error[type-mismatch]: Only a List can be spread into a list, got Range; make a list of it first, with std/list's collect
   f: fn(Int) -> List<Int>
 signatures d315d03dcc98
 format same
 === conformance/extensions/cases/data/list-spread.telos
-parse a8b69a3820b3 10db7489e412
+parse a8b69a3820b3 3e6fe0dad0e1
 check: verified
   already_read: fn() -> (List<Int>, List<Int>)
   around: fn(List<Int>, List<Int>) -> List<Int>
@@ -2821,7 +2821,7 @@ check: verified
   twice: fn(List<'a>) -> List<'a>
 signatures aff08dac4818
 format same
-artifact v12 1994 401b5fe3fafe
+artifact v13 1994 bb6a651e376c
 contract ef491d26701a
 bindings eaa19922eb19 61f7969bfe14 eb68ba69ad12
 > {"call":"already_read","args":[]}
@@ -2848,21 +2848,21 @@ bindings eaa19922eb19 61f7969bfe14 eb68ba69ad12
 check: rejected
 :2:9: error[syntax]: Ranges do not chain: write a..b, not a..b..c
 === conformance/extensions/cases/data/range-float-bound.telos
-parse 2088cf663fa7 cdff95e29ee8
+parse 2088cf663fa7 c07c3ca8e62b
 check: rejected
 :2:8: error[type-mismatch]: .. bound: expected Int, found Float
   f: fn() -> Range
 signatures 334562a2c897
 format same
 === conformance/extensions/cases/data/range-for-int.telos
-parse 9ee6cf9ee9a6 939ce4f5e94c
+parse 9ee6cf9ee9a6 e9595e98d6be
 check: rejected
 :3:14: error[type-mismatch]: for expects a source with an Iterate implementation, found Int: no implementation of Iterate<Int, _, _> is in scope (spec §2.2)
   f: fn() -> Int
 signatures 632af33db09a
 format same
 === conformance/extensions/cases/data/range-loops.telos
-parse 214e3069ae99 55dc7ed13024
+parse 214e3069ae99 6ce89098bafc
 check: verified
   ask_each: fn() -> Int
   first_square_over: fn(Int) -> Int
@@ -2873,7 +2873,7 @@ check: verified
   until_break: fn() -> Int
 signatures b5faeabf83c8
 format same
-artifact v12 2317 3f61e60ad12c
+artifact v13 2317 d8f8f98ef578
 contract 8888e413dfab
 bindings 7454a1d22072 5a84e730feff dda3d8410fac
 > {"call":"first_square_over","args":[{"int":"50"}]}
@@ -2903,7 +2903,7 @@ bindings 7454a1d22072 5a84e730feff dda3d8410fac
 > {"resume":{"int":"30"}}
 < {"int":"60"} 60
 === conformance/extensions/cases/data/range-not-list.telos
-parse 79a72a209eb4 3f700c13a197
+parse 79a72a209eb4 3579adc9b2bf
 check: rejected
 :1:29: error[type-mismatch]: f returns: expected List<Int>, found Range
   f: fn(Range) -> List<Int>
@@ -2913,14 +2913,14 @@ format same
 check: rejected
 :3:11: error[syntax]: A range pattern's bounds must be integer literals, as in 1..3 or -5..-1
 === conformance/extensions/cases/data/range-pattern-float.telos
-parse 4979005d8a6a 72acbfed13e4
+parse 4979005d8a6a 6b10a57a7f97
 check: rejected
 :3:9: error[pattern]: Pattern 1..9 cannot match: expected Int, found Float
   f: fn(Float) -> Int
 signatures 7ee842a4ed7c
 format same
 === conformance/extensions/cases/data/range-pattern-nonexhaustive.telos
-parse 0dcd38a4bd2a 32e421690969
+parse 0dcd38a4bd2a 1828fd0e00f3
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
   f: fn(Int) -> Int
@@ -2930,21 +2930,21 @@ format same
 check: rejected
 :3:9: error[syntax]: Unsupported pattern '..'
 === conformance/extensions/cases/data/range-pattern-reversed.telos
-parse 3601345dc9bc f84d1c14eaf4
+parse 3601345dc9bc af7eac39e88a
 check: rejected
 :3:9: error[pattern]: The range pattern 9..1 matches nothing: its start is above its end
   f: fn(Int) -> Int
 signatures 0a6a4b58023d
 format same
 === conformance/extensions/cases/data/range-pattern-unreachable.telos
-parse 4b5a715c5cb8 3758d1669d15
+parse 4b5a715c5cb8 ac096ab7ca88
 check: rejected
 :5:9: error[unreachable]: This match arm 3..7 is unreachable; earlier arms match first
   f: fn(Int) -> Int
 signatures 0a6a4b58023d
 format same
 === conformance/extensions/cases/data/range-patterns.telos
-parse 95893ffd14a0 248c294d9ed0
+parse 95893ffd14a0 9586d250f4d5
 check: verified
   alias: fn(Int) -> Int
   cell: fn((Int, Int)) -> String
@@ -2954,7 +2954,7 @@ check: verified
   size: fn(Int) -> String
 signatures 731e48b43c1b
 format same
-artifact v12 1600 9942a1fc884f
+artifact v13 1600 9983e32d6c96
 contract c6e7d4cdccfe
 bindings e82328a0c87f d842f7b56fb6 0815b80e0edc
 > {"call":"size","args":[{"int":"0"}]}
@@ -3004,7 +3004,7 @@ bindings e82328a0c87f d842f7b56fb6 0815b80e0edc
 > {"call":"huge","args":[{"int":"18446744073709551617"}]}
 < {"bool":false} false
 === conformance/extensions/cases/data/range-values.telos
-parse 9dc7c90772dc 21112234746d
+parse 9dc7c90772dc a0231b60bd26
 check: verified
   bounds: fn() -> (Range, Range, Range, Range)
   count: fn(Int, Int) -> Int
@@ -3015,7 +3015,7 @@ check: verified
   sum: fn(Int, Int) -> Int
 signatures a4b9626fb929
 format same
-artifact v12 2526 e32533837634
+artifact v13 2526 290f7a304e91
 contract da097306217d
 bindings e85d25082db7 bb10a4553ac4 962e88d7da9d
 > {"call":"sum","args":[{"int":"1"},{"int":"4"}]}
@@ -3041,28 +3041,28 @@ bindings e85d25082db7 bb10a4553ac4 962e88d7da9d
 > {"call":"min_endpoint","args":[]}
 < {"tuple":[{"int":"3"},{"range":{"first":"-9223372036854775809","last":"-9223372036854775807"}}]} (3, -9223372036854775809..-9223372036854775807)
 === conformance/extensions/cases/data/record-duplicate-field.telos
-parse be08f5255157 d2e440de92d2
+parse be08f5255157 6e417715b1be
 check: rejected
 :2:14: error[record]: Field id is written twice
   f: fn() -> { id: Int }
 signatures 0d2370c13874
 format same
 === conformance/extensions/cases/data/record-missing-field.telos
-parse 911a3fc85812 6e6ef392e220
+parse 911a3fc85812 731485b40cfa
 check: rejected
 :3:7: error[record]: { id: Int } has no field name
   f: fn() -> Never
 signatures c9e5aac9b452
 format same
 === conformance/extensions/cases/data/record-update-through-let.telos
-parse b3dbc0addd69 7e183a916839
+parse b3dbc0addd69 29ac52bdf9ed
 check: rejected
 :3:5: error[immutable-assign]: Cannot update a field of immutable binding a; declare it with mut (§5.3)
   f: fn() -> Int
 signatures c18a41cc88da
 format same
 === conformance/extensions/cases/data/records.telos
-parse 8ac103d96f1e ad586f11e0d5
+parse 8ac103d96f1e f960e1d1e103
 check: verified
   extra_fields: fn() -> String
   fields: fn() -> (Int, String)
@@ -3073,7 +3073,7 @@ check: verified
   update: fn() -> (Int, Int)
 signatures ac98f3f722ac
 format 30709dc680d6
-artifact v12 1432 58ce1414c5ae
+artifact v13 1432 15326af3f8f3
 contract 1a64ba84eaaf
 bindings refused 575b21918d14 refused
 > {"call":"fields","args":[]}
@@ -3087,7 +3087,7 @@ bindings refused 575b21918d14 refused
 > {"call":"update","args":[]}
 < {"tuple":[{"int":"2"},{"int":"1"}]} (2, 1)
 === conformance/extensions/cases/data/string-functions.telos
-parse ff3b40c1ccc2 aaaa55f18c11
+parse ff3b40c1ccc2 a76c7f8745f6
 check: verified
   finds: fn() -> (Int?, Int?, Int?, Int?, Int?, Int?)
   joins: fn() -> List<String>
@@ -3097,7 +3097,7 @@ check: verified
   splits: fn() -> List<List<String>>
 signatures 431c4005379f
 format same
-artifact v12 2395 65e1ffda510d
+artifact v13 2395 c421090556b9
 contract 86fc6888e10b
 bindings 703e1a31c2d8 e060a97153f4 7dff0136459a
 > {"call":"finds","args":[]}
@@ -3113,13 +3113,13 @@ bindings 703e1a31c2d8 e060a97153f4 7dff0136459a
 > {"call":"splits","args":[]}
 < {"list":[{"list":[{"string":"a"},{"string":""},{"string":"b"}]},{"list":[{"string":""},{"string":"a"},{"string":""}]},{"list":[{"string":""}]},{"list":[{"string":""},{"string":"a"}]},{"... 349 characters c0f52d951159
 === conformance/extensions/cases/data/string-order.telos
-parse 5a49f7eddb73 f49804564819
+parse 5a49f7eddb73 ab39f8996a6d
 check: verified
   beyond: fn() -> Bool
   main: fn() -> Bool
 signatures ead6554306aa
 format same
-artifact v12 794 bd3a2529c73b
+artifact v13 794 a78929649461
 contract 054d6f332d4f
 bindings 0cfe262b738c f77320452e2c a87e0e7a0e9a
 > {"call":"beyond","args":[]}
@@ -3127,21 +3127,21 @@ bindings 0cfe262b738c f77320452e2c a87e0e7a0e9a
 > {"call":"main","args":[]}
 < {"bool":true} true
 === conformance/extensions/cases/data/string-split-int.telos
-parse 15836e5c1fa9 390e15184310
+parse 15836e5c1fa9 1f70be4299e6
 check: rejected
 :3:25: error[type-mismatch]: Argument 2 of operation split: expected String, found Int
   main: fn() -> List<String>
 signatures d76f055184be
 format same
 === conformance/extensions/cases/data/string-unknown-function.telos
-parse 15df86b10070 6cd631f43806
+parse 15df86b10070 eeccab8f0e48
 check: rejected
 :3:12: error[unknown-name]: String has no function trim; it has scalars, length, find, slice, split and join
   main: fn() -> Never
 signatures acca2cf5a9ce
 format same
 === conformance/extensions/cases/data/tagged-unions.telos
-parse 30cd0f883e4f 5ae6228730a1
+parse 30cd0f883e4f 4eddca624c6b
 check: verified
   area: fn(Shape) -> Int
   areas: fn() -> (Int, Int)
@@ -3153,7 +3153,7 @@ check: verified
   widened: fn() -> (String, String, String)
 signatures bb8af79511fd
 format same
-artifact v12 2207 0addb63d786e
+artifact v13 2207 8765cc68004d
 contract 57a8b9699052
 bindings 0cfa3723f9bd 7848030e8c00 9b6e63ffc81c
 > {"call":"areas","args":[]}
@@ -3167,21 +3167,21 @@ bindings 0cfa3723f9bd 7848030e8c00 9b6e63ffc81c
 > {"call":"qualified","args":[]}
 < {"variant":{"family":"DoorState","fields":[],"tag":"Open"}} Open
 === conformance/extensions/cases/data/union-spread-cycle.telos
-parse c2578a8fe5b2 a578a3ea27c3
+parse c2578a8fe5b2 6683bba5b06a
 check: rejected
 :1:1: error[type-declaration]: Union A expands to itself through spreads only (§2.3.5)
 :4:1: error[type-declaration]: Union B expands to itself through spreads only (§2.3.5)
 signatures 1abadb344b37
 format same
 === conformance/extensions/cases/declarations/alternative-bars.telos
-parse e975891a8559 25c1b5edcdfe
+parse e975891a8559 3ce95c402659
 check: verified
   main: fn() -> (Int, Int, Int, Int)
   side: fn(All) -> Int
   weight: fn(Answer) -> Int
 signatures 7bcba715db96
 format 5bfc520e15d5
-artifact v12 1790 60a99d89bc87
+artifact v13 1790 2ad6e81c830f
 contract 495bcea806cb
 bindings d77d2c0770d6 efbb1683c091 e7808ed5c408
 > {"call":"main","args":[]}
@@ -3212,7 +3212,7 @@ check: rejected
 check: rejected
 :1:16: error[syntax]: Expected a member name but found '|'
 === conformance/extensions/cases/declarations/leading-pipe.telos
-parse 011fe7d0e534 46e28cd0b9de
+parse 011fe7d0e534 4869e9610952
 check: verified
   Memory: Memory for Store
   One: One for Fallback
@@ -3221,7 +3221,7 @@ check: verified
   stored: fn() -> (Int, Int, Int)
 signatures 322edfb957db
 format 73a26abd6a26
-artifact v12 1612 238888a1c7bb
+artifact v13 1612 7ed6adaef3c3
 contract 1a4c6ceaba3e
 bindings ed78d8692546 d80d3f94d99d 3a27a0507e32
 > {"call":"defaults","args":[]}
@@ -3243,7 +3243,7 @@ check: rejected
 check: rejected
 :2:1: error[syntax]: Expected a member name but found end of input
 === conformance/extensions/cases/descriptions/construct.telos
-parse a3f26a4b69f7 825c908c3f25
+parse a3f26a4b69f7 c2a198e0859a
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   DirectoryImpl: DirectoryImpl for Directory
@@ -3253,7 +3253,7 @@ check: verified
   invoked_twice: fn() -> (Int, Int)
 signatures 5313b7d7f922
 format same
-artifact v12 2223 0321ba867acb
+artifact v13 2223 503863c04ea5
 contract 77fcd0322f70
 bindings 9902cf1a3100 0bb20b11f51b 958e519022cc
 > {"call":"invoked_twice","args":[]}
@@ -3266,28 +3266,28 @@ bindings 9902cf1a3100 0bb20b11f51b 958e519022cc
 check: rejected
 :15:32: error[syntax]: Expected a type qualifier before the dot
 === conformance/extensions/cases/descriptions/hidden-answer.telos
-parse b2b83ac20279 00a4e4a15797
+parse b2b83ac20279 23a610fba6f1
 check: rejected
 :4:20: error[type-mismatch]: The answer type is hidden. Match the operation and perform its typed alias instead
   forged: fn(Effect<Workspace>) -> String
 signatures 96f40d5fad9f
 format 2faa49a4aa4d
 === conformance/extensions/cases/descriptions/hole.telos
-parse 0bb396b3298e e181a1e12a46
+parse 0bb396b3298e 030897ec0b39
 check: rejected
 :7:42: error[handler]: A request constructor needs every argument
   f: fn() -> Effect<Directory, Int>
 signatures 280b030aa9ec
 format same
 === conformance/extensions/cases/descriptions/match-coverage.telos
-parse c4ffd364d794 b20c8950d132
+parse c4ffd364d794 911108e63df1
 check: rejected
 :6:5: error[non-exhaustive]: This match does not cover Directory.Count; add an arm for it or a catch-all _
   answer: fn(Effect<Directory, 'a>) -> 'a
 signatures f603cc4d665c
 format same
 === conformance/extensions/cases/descriptions/packed.telos
-parse ad41179ed171 8c052fdd8dd6
+parse ad41179ed171 772be68ec39b
 check: verified
   Approved: Approved for Workspace
   main: fn() -> (String, String)
@@ -3296,18 +3296,18 @@ check: verified
   requests: fn() -> List<Effect<Workspace>>
 signatures f9d0ef0c4276
 format same
-artifact v12 2238 88b490e6d32f
+artifact v13 2238 22d0ea0b8cf8
 contract d085c10cd464
 bindings refused 7c87fe74f892 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"read notes"},{"string":"written"}]} (\"read notes\", \"written\")
 === conformance/extensions/cases/durability/deterministic-requests.telos
-parse 36dcdba283c2 a9de9c6f4506
+parse 36dcdba283c2 51887050fcab
 check: verified
   publish_report: fn(String) -> Result<String?, ModelError | PublishError>
 signatures 5ebc999cb50b
 format same
-artifact v12 1402 c7ba474c5a72
+artifact v13 1402 c8d17c04e8dd
 contract e25887c9144c
 bindings 4966a1eaaf7b bdb1aef54b86 2b1cc7141655
 > {"call":"publish_report","args":[{"string":"q3"}],"grant":["Model","Approval","Reports"]}
@@ -3329,14 +3329,14 @@ bindings 4966a1eaaf7b bdb1aef54b86 2b1cc7141655
 > {"resume":{"ok":{"string":"https://r/1"}}}
 < {"ok":{"variant":{"family":"Option","fields":[{"string":"https://r/1"}],"tag":"Some"}}} Ok(Some(\"https://r/1\"))
 === conformance/extensions/cases/errors/error-as-return-type.telos
-parse 1a49b13694f3 99e9bd2b2744
+parse 1a49b13694f3 ad35ef5a048a
 check: rejected
 :3:1: error[error-type-position]: NotFound is an error; it can only appear in the error set of a Result (§8.1)
   f: fn() -> ?unchecked
 signatures c3ee07b3dcff
 format same
 === conformance/extensions/cases/errors/error-parameter-hides-an-error.telos
-parse 3fd0cb4881bf d947e3b33336
+parse 3fd0cb4881bf 585751d12c55
 check: rejected
 :16:42: error[undeclared-error]: patient returns: Gone is not in the declared error set Slow (expected Result<Int, Slow>, found Result<Int, Gone>)
   patient: fn(Int) -> Result<Int, Slow>
@@ -3345,7 +3345,7 @@ check: rejected
 signatures 638d644ce700
 format same
 === conformance/extensions/cases/errors/error-parameters.telos
-parse 434c4deb6608 74fe377e7622
+parse 434c4deb6608 8a13f328e670
 check: verified
   both: fn(Int) -> Result<(Int, Int), Gone | Slow>
   patient: fn(Int) -> Result<Int, Gone>
@@ -3354,7 +3354,7 @@ check: verified
   unless_slow: fn(Result<'a, Slow | E>, 'a) -> Result<'a, E>
 signatures fb39e5f2ff2e
 format same
-artifact v12 1638 19880588aba1
+artifact v13 1638 5b150b6d937f
 contract 47503330b125
 bindings dfa29c4b525c fa13c92c3890 dfb27855f22d
 > {"call":"both","args":[{"int":"3"}]}
@@ -3376,14 +3376,14 @@ bindings dfa29c4b525c fa13c92c3890 dfb27855f22d
 > {"call":"read","args":[{"int":"1"}]}
 < {"err":{"error":{"fields":[],"name":"Slow"}}} Err(Slow)
 === conformance/extensions/cases/errors/named-sets.telos
-parse a553a3b52e38 b1d838b47839
+parse a553a3b52e38 c00cdd9f5b7c
 check: verified
   lookup: fn(Int) -> Result<Int, NotFound | ServiceUnavailable | Unavailable>
   open: fn(String) -> Result<String, FileNotFound | PermissionDenied>
   recover: fn(String) -> Result<String, PermissionDenied>
 signatures 5b56b7cbf84f
 format same
-artifact v12 1697 af9b047a9625
+artifact v13 1697 d58c415c4008
 contract 4e21f689fd16
 bindings 061e5a60b9fb c64162e56577 7a8c59b7aad8
 > {"call":"lookup","args":[{"int":"0"}]}
@@ -3401,26 +3401,26 @@ bindings 061e5a60b9fb c64162e56577 7a8c59b7aad8
 > {"call":"recover","args":[{"string":"missing"}]}
 < {"ok":{"string":"default"}} Ok(\"default\")
 === conformance/extensions/cases/errors/set-alias-not-constructible.telos
-parse b43d063e3c2e 257e8ab5fb8c
+parse b43d063e3c2e b71fcfaee1e0
 check: rejected
 :6:5: error[error-type-position]: LookupError is a named error set, a type; it cannot be constructed or raised (§8.5)
   f: fn() -> Result<Int, NotFound | Unavailable>
 signatures 6a2fb8ee4347
 format same
 === conformance/extensions/cases/generics/binding-patterns.telos
-parse 1a0a32fcfcd3 7e788c599f0e
+parse 1a0a32fcfcd3 c3d856235533
 check: verified
   main: fn() -> Int
   score: fn(('a, { points: Int })) -> ('a, Int)
 signatures 71942d9be246
 format same
-artifact v12 842 4e9f21d454e0
+artifact v13 842 9c8e2514c31c
 contract 92bb45396c03
 bindings 5d647c074386 0d28a35b49bd 757ff4f306f2
 > {"call":"main","args":[]}
 < {"int":"42"} 42
 === conformance/extensions/cases/generics/canonical-implementations.telos
-parse 183624211ad1 bf4a3b7e8b1b
+parse 183624211ad1 28e05e50cfbc
 check: verified
   Hexadecimal: Hexadecimal for Display
   conditional: fn() -> (String, String)
@@ -3435,7 +3435,7 @@ check: verified
   render: fn('a) -> String
 signatures 3d602621c738
 format same
-artifact v12 2592 6f27b1de5a64
+artifact v13 2592 48f1e603d088
 contract 6d313383b8cd
 bindings refused a3809e00fd13 7b3092f24eb0
 > {"call":"no_installation","args":[]}
@@ -3447,7 +3447,7 @@ bindings refused a3809e00fd13 7b3092f24eb0
 > {"call":"conditional_installed","args":[]}
 < {"tuple":[{"string":"hex"},{"string":"none"}]} (\"hex\", \"none\")
 === conformance/extensions/cases/generics/canonical-without-resumption.telos
-parse f7df500b107f bb5c952560ab
+parse f7df500b107f 6ac3fbccbfea
 check: rejected
 :8:18: error[canonical]: The Show clause of a canonical implementation of Display cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)
 :12:18: error[canonical]: The Name clause of a canonical implementation of Label cannot bind its continuation; a canonical implementation has no prompt or resumption of its own and answers like an ordinary function (spec §5.6.2)
@@ -3456,7 +3456,7 @@ check: rejected
 signatures 79b6ad09e60e
 format same
 === conformance/extensions/cases/generics/canonical-without-state.telos
-parse 99818deb5833 c84a538e5c44
+parse 99818deb5833 01f1b661f78e
 check: rejected
 :8:5: error[canonical]: A canonical implementation of Display cannot keep mutable state; it has no installation state of its own (spec §5.6.2)
 :16:5: error[canonical]: A canonical implementation of Label cannot run setup code; constructing its evidence runs no user initialization code (spec §5.6.2)
@@ -3465,7 +3465,7 @@ check: rejected
 signatures 6d65f49107a9
 format same
 === conformance/extensions/cases/generics/concrete-cannot-solve-generic.telos
-parse a1bd7f6abdee bceaa5ae0965
+parse a1bd7f6abdee 5b0e4d8e2bad
 check: rejected
 :9:5: error[requirements]: bad needs Display, which its signature doesn't list
   bad: fn('a) -> String
@@ -3473,7 +3473,7 @@ check: rejected
 signatures 46d0b4c7565d
 format same
 === conformance/extensions/cases/generics/determined-conflict.telos
-parse 6e2c4b619670 358f36109dae
+parse 6e2c4b619670 0b78f469f9d7
 check: rejected
 :20:25: error[type-mismatch]: The canonical implementation for Iterate<Countdown> determines Item = Int, but this request needs Item = String: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
   impl Iterate#172: impl Iterate#172 for Iterate
@@ -3482,21 +3482,21 @@ check: rejected
 signatures 72359eadbb76
 format b40f80f51c0d
 === conformance/extensions/cases/generics/determined-coverage.telos
-parse 261a40871854 3e5ffca685cc
+parse 261a40871854 7542d6ab4cb3
 check: rejected
 :6:1: error[canonical]: This canonical implementation of Iterate does not determine T: Iterate determines Item, State from Source, so each type variable of a determined argument must occu... 271 characters 3330e838ad05
   impl Iterate#162: impl Iterate#162 for Iterate
 signatures 099422219801
 format same
 === conformance/extensions/cases/generics/determined-head-omitted.telos
-parse 914617e35e80 ffb875a30bd3
+parse 914617e35e80 cad90919985a
 check: rejected
 :6:1: error[unknown-type]: An implementation head writes every type argument of Iterate, its determined parameters Item, State included; got 2 of 3 (spec §5.6.6)
   impl Iterate#157: impl Iterate#157 for Iterate
 signatures 55177f0d13c2
 format f305b034976e
 === conformance/extensions/cases/generics/determined-improvement.telos
-parse 3e1e229c0b9b 1b063b1d71f1
+parse 3e1e229c0b9b 9962feccec9c
 check: rejected
 :22:29: error[type-mismatch]: let s: expected String, found Int
   impl Iterate#172: impl Iterate#172 for Iterate
@@ -3504,7 +3504,7 @@ check: rejected
 signatures fc077260f2d6
 format 5adcf4ea4b17
 === conformance/extensions/cases/generics/determined-instances.telos
-parse 8641f48e341d d8806f5fc854
+parse 8641f48e341d 5e9e5bbfe27e
 check: verified
   FixedSource: FixedSource(Int) for Source
   annotated: fn() -> String
@@ -3517,13 +3517,13 @@ check: verified
   show_both: fn('a) -> (String, String)
 signatures 68ee64b20796
 format same
-artifact v12 2101 ca3af6615840
+artifact v13 2101 7fe1a3d533cf
 contract c45e9777c26f
 bindings 939e998c98f6 cfcc757bccf8 aa8ff7c14892
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"decimal"},{"tuple":[{"string":"decimal"},{"string":"decimal"}]},{"string":"none"},{"int":"1"}]} (\"decimal\", (\"decimal\", \"decimal\"), \"none\", 1)
 === conformance/extensions/cases/generics/determined-overlap.telos
-parse f85600babf60 adb0bf6a73fb
+parse f85600babf60 98aceb6ebe59
 check: rejected
 :17:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Countdown, and Iterate determines Item, State from Source, so a key has at most o... 355 characters d81a78c29871
   impl Iterate#172: impl Iterate#172 for Iterate
@@ -3531,7 +3531,7 @@ check: rejected
 signatures 86188dce7022
 format ab0acbeae595
 === conformance/extensions/cases/generics/determined-parameters.telos
-parse 73cd3f2c01ed da8cb7516908
+parse 73cd3f2c01ed 31ac927ca206
 check: verified
   Evens: Evens for Iterate
   all: fn() -> (Int, Int, Int, Int, String?, Int, Int, Int, Bool?)
@@ -3547,20 +3547,20 @@ check: verified
   sum: fn('a) -> Int
 signatures 24cca65a54f5
 format same
-artifact v12 6251 b4e114f7b5da
+artifact v13 6251 423c3f510c72
 contract 6ea16e256f04
 bindings refused d1d1686ffc80 8d48ad753e98
 > {"call":"all","args":[]}
 < {"tuple":[{"int":"4"},{"int":"321"},{"int":"123"},{"int":"321"},{"variant":{"family":"Option","fields":[{"string":"a"}],"tag":"Some"}},{"int":"6"},{"int":"642"},{"int":"7"},{"variant":{... 303 characters a7acbc1070d9
 === conformance/extensions/cases/generics/determined-rigid.telos
-parse eb0ac6b0008b 8eebd14e3526
+parse eb0ac6b0008b 0a39d1893242
 check: rejected
 :8:28: error[type-mismatch]: + operand: expected Int, found Item of Iterate<S>
   first: fn('a) -> Int
 signatures 3f28bcb73552
 format same
 === conformance/extensions/cases/generics/effect-kinds.telos
-parse b90c989a8a6b a64800d60307
+parse b90c989a8a6b 4ac5cbe33d26
 check: rejected
 :5:25: error[unknown-type]: Expected an effect with all its type arguments
 :6:29: error[unknown-type]: Expected an effect with all its type arguments
@@ -3573,7 +3573,7 @@ check: rejected
 signatures 4f9758fd630e
 format a86384bdefe0
 === conformance/extensions/cases/generics/effect-parameters.telos
-parse bfc6eba34ea9 8ca24630f363
+parse bfc6eba34ea9 3754a30b0544
 check: verified
   ModelImpl: ModelImpl for Model
   Number: Number for Reader
@@ -3586,7 +3586,7 @@ check: verified
   pair: fn(Effect<'a, 'b>, Effect<'c, 'd>) -> ('b, 'd)
 signatures 2f8b9e0a1629
 format same
-artifact v12 3095 3a8d540c45ce
+artifact v13 3095 14698edd6fcd
 contract 01a529dd08d7
 bindings refused 19db8dbf15f4 refused
 > {"call":"composed","args":[]}
@@ -3594,7 +3594,7 @@ bindings refused 19db8dbf15f4 refused
 > {"call":"distinct","args":[]}
 < {"tuple":[{"int":"42"},{"string":"hello"}]} (42, \"hello\")
 === conformance/extensions/cases/generics/functions.telos
-parse 9e8fb41a21ea 05cfab89a930
+parse 9e8fb41a21ea 7db764e2bd87
 check: verified
   flat_map_option: fn('a?, fn('a) -> 'b?) -> 'b?
   identities: fn() -> (Int, String)
@@ -3604,7 +3604,7 @@ check: verified
   zero_is_none: fn(Int) -> Int?
 signatures 5ac75f56f9e7
 format same
-artifact v12 1499 00a3e1cc1316
+artifact v13 1499 c66b3c37bc6b
 contract c54d4da43ada
 bindings 69fae36f044f bc6352cdaf3a 04d03025dbd6
 > {"call":"identities","args":[]}
@@ -3612,7 +3612,7 @@ bindings 69fae36f044f bc6352cdaf3a 04d03025dbd6
 > {"call":"options","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"var... 279 characters 319531a9ad7f
 === conformance/extensions/cases/generics/generic-requests-resolve-at-calls.telos
-parse bec53aa576a6 2173e4c1508b
+parse bec53aa576a6 a54beb527972
 check: verified
   concrete: fn(Int) -> String
   impl Display#459: impl Display#459 for Display
@@ -3622,13 +3622,13 @@ check: verified
   written: fn('a) -> String
 signatures 52cf49f9e644
 format same
-artifact v12 1935 8280be3d902c
+artifact v13 1935 72e7b18b56a2
 contract 98ccf17b39fb
 bindings 2376e1aad18e f6392a304edc ede28e571ce7
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"decimal"},{"string":"decimal"},{"string":"some decimal"},{"string":"some decimal"}]} (\"decimal\", \"decimal\", \"some decimal\", \"some decimal\")
 === conformance/extensions/cases/generics/multiple-instances.telos
-parse 2317b1c1ff00 eb93e1663f2a
+parse 2317b1c1ff00 d39d173f6e36
 check: verified
   Five: Five for Default
   Intd: Intd for Display
@@ -3642,7 +3642,7 @@ check: verified
   recursion: fn() -> (String, String)
 signatures 8c2a38e46f18
 format same
-artifact v12 3406 d6910c2ab1e1
+artifact v13 3406 e96b7a9a8d65
 contract 75f3e38b77e0
 bindings refused 0ed8d546640c bc92f6476979
 > {"call":"pairs","args":[]}
@@ -3652,7 +3652,7 @@ bindings refused 0ed8d546640c bc92f6476979
 > {"call":"closures","args":[]}
 < {"int":"6"} 6
 === conformance/extensions/cases/generics/named-equal.telos
-parse 123a04d6344b
+parse b8dc9e1b7f09
 check: rejected
 :5:1: error[canonical]: A type has one Equal, so that == means the same wherever its values go. Write `impl Equal<..>` without a name, or wrap the value in a type of its own (spec §2.3.11)
   Parity: Parity for equal.Equal
@@ -3683,7 +3683,7 @@ check: rejected
 signatures b99e959ef3a1
 format same
 === conformance/extensions/cases/generics/overlapping-canonical.telos
-parse 56f4419d1f1f 17fdcb05fb53
+parse 56f4419d1f1f 3f9f11d50c9d
 check: rejected
 :8:1: error[canonical]: This canonical implementation of Display overlaps an earlier one: both can match the same request (spec §5.6.3)
   impl Display#52: impl Display#52 for Display
@@ -3691,7 +3691,7 @@ check: rejected
 signatures 45fb90ddebd1
 format same
 === conformance/extensions/cases/generics/own-equal.telos
-parse f783e6b05b70
+parse 6bc0dc41aace
 check: verified
   generic: fn() -> Bool
   has: fn(List<'a>, 'a) -> Bool
@@ -3724,7 +3724,7 @@ check: verified
   and 1 imported 00d0f452af3d
 signatures 4bf9f65503e0
 format same
-artifact v12 4022 f4c556686918
+artifact v13 4022 990fee2e749c
 contract abca1113a531
 bindings ff9e51c4c2b5 31c79f7aa02a 345e0c67c5ad
 > {"call":"generic","args":[]}
@@ -3734,7 +3734,7 @@ bindings ff9e51c4c2b5 31c79f7aa02a 345e0c67c5ad
 > {"call":"main","args":[]}
 < {"bool":true} true
 === conformance/extensions/cases/generics/qualified-conflict.telos
-parse 6752e5eb9dc4 4ccfd19e3e4a
+parse 6752e5eb9dc4 9f3a0357c0ce
 check: rejected
 :6:26: error[type-mismatch]: The installation around it for Find<Int> determines V = Bool, but this request needs V = String: Find determines V from its key, so no other implementation is tried (spec §5.6.6)
   Local: Local for Find
@@ -3743,7 +3743,7 @@ check: rejected
 signatures 0c7f3a7290f5
 format 4a916f1799ef
 === conformance/extensions/cases/generics/qualified-operations.telos
-parse 0d5573436694 a151621107f2
+parse 0d5573436694 3f5c4876696b
 check: verified
   Custom: Custom for Label
   Local: Local for Find
@@ -3755,7 +3755,7 @@ check: verified
   selected: fn() -> (String, String, String, String, String, String)
 signatures 52b62180059c
 format same
-artifact v12 2176 72b789ac5116
+artifact v13 2176 19e5d08c50af
 contract c241072c3fd3
 bindings refused 2f905bc28548 604a41c30e53
 > {"call":"selected","args":[]}
@@ -3763,14 +3763,14 @@ bindings refused 2f905bc28548 604a41c30e53
 > {"call":"determined","args":[]}
 < {"tuple":[{"string":"yes"},{"bool":false}]} (\"yes\", false)
 === conformance/extensions/cases/generics/refutable-parameter.telos
-parse eb31c2811427 f9f8760f9587
+parse eb31c2811427 5ec34a0a4d22
 check: rejected
 :1:8: error[pattern]: A binding pattern must be irrefutable, but Some(x) does not match None
   bad: fn(Int?) -> Int
 signatures a80e8eba1cd1
 format 8346f139ec85
 === conformance/extensions/cases/generics/request-types.telos
-parse f0db304d18c4 b3993c43b075
+parse f0db304d18c4 f01d967def60
 check: verified
   count_first: fn() -> (String, Int)
   listed: fn(String) -> List<'a?>
@@ -3779,7 +3779,7 @@ check: verified
   sizes: fn() -> List<Int?>
 signatures 9408849af4fe
 format same
-artifact v12 2000 853e060ce020
+artifact v13 2000 97c12ff21954
 contract 13d410014361
 bindings refused 0331f60dfe8c 1413f2edeccf
 > {"call":"count_first","args":[],"grant":["Store"]}
@@ -3859,7 +3859,7 @@ bindings refused 0331f60dfe8c 1413f2edeccf
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/generics/rigid-parameter.telos
-parse 968e9c5b7804 a12b6d469b64
+parse 968e9c5b7804 605083ebeb7b
 check: rejected
 :1:28: error[type-mismatch]: add returns: expected T, found Int
 :2:5: error[type-mismatch]: + operand: expected Int, found T
@@ -3868,7 +3868,7 @@ check: rejected
 signatures 54eaf7069b4a
 format same
 === conformance/extensions/cases/generics/stored-callables-conflict.telos
-parse 2b40ccf0dd8d 0ae89a0ecc1d
+parse 2b40ccf0dd8d 40f453a63074
 check: rejected
 :15:10: error[canonical]: This call needs both Display<Bool> and Display<Int>, and a function in this argument can't tell them apart. Put a closure there that calls it, like fn(x) { f(x) } (spec §5.6.1)
   bad: fn() -> (String, String)
@@ -3878,7 +3878,7 @@ check: rejected
 signatures ac16510f1f38
 format same
 === conformance/extensions/cases/generics/stored-callables.telos
-parse 604f1a6f92b9 e16f0705d631
+parse 604f1a6f92b9 6631da0ace03
 check: verified
   Loud: Loud for Display
   both: fn({ bool: fn(Bool) -> String, int: fn(Int) -> String }) -> (String, String)
@@ -3893,7 +3893,7 @@ check: verified
   records: fn() -> (String, String, String)
 signatures f58e9b7b776b
 format same
-artifact v12 3127 24a6a1753f3f
+artifact v13 3127 a7fea1eb8277
 contract dbbc1695b67f
 bindings refused a67e3966b676 refused
 > {"call":"collections","args":[]}
@@ -3905,7 +3905,7 @@ bindings refused a67e3966b676 refused
 > {"call":"records","args":[]}
 < {"tuple":[{"string":"int"},{"string":"LOUD"},{"string":"int"}]} (\"int\", \"LOUD\", \"int\")
 === conformance/extensions/cases/generics/undetermined-instance.telos
-parse 8e06282e6963 eab70cb8da93
+parse 8e06282e6963 bf6e459e1e3b
 check: rejected
 :20:9: error[ambiguous]: main requires Display<'a>, whose type arguments nothing determines: they do not occur in its signature, so no caller can choose the evidence; annotate the type (spec §5.6.3)
   impl Display#104: impl Display#104 for Display
@@ -3915,7 +3915,7 @@ check: rejected
 signatures 59df2536c736
 format same
 === conformance/extensions/cases/guards/guard-does-not-cover.telos
-parse 3613882817e1 600618336f10
+parse 3613882817e1 c816b57dc970
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover _; add an arm for it or a catch-all _
   f: fn(Int) -> Int
@@ -3925,7 +3925,7 @@ format same
 check: rejected
 :5:10: error[syntax]: Guards are allowed on match arms only, not on operation clauses
 === conformance/extensions/cases/guards/guarded-recovery-not-exhaustive.telos
-parse 1967333cd785 8fd2e0428ae4
+parse 1967333cd785 a2d05d64e4ad
 check: rejected
 :18:21: error[undeclared-error]: This failure: NotFound is not in the declared error set Unavailable
   require_user: fn(Int) -> Result<String, NotFound | Unavailable>
@@ -3933,13 +3933,13 @@ check: rejected
 signatures 0e89634200e5
 format same
 === conformance/extensions/cases/guards/guarded-recovery.telos
-parse a63085d51d39 9ef3c65bed43
+parse a63085d51d39 7f0f3402e4bc
 check: verified
   require_user: fn(Int) -> Result<String, NotFound | Unavailable>
   zero_is_guest: fn(Int) -> Result<String, NotFound | Unavailable>
 signatures b3ca1a1077af
 format same
-artifact v12 1379 4914574ba4dd
+artifact v13 1379 47f8671a9b83
 contract 7f25101f28fa
 bindings 59bbaacc86da df19078cab7b a0ced8ca6d3d
 > {"call":"zero_is_guest","args":[{"int":"0"}],"grant":["Users"]}
@@ -3951,21 +3951,21 @@ bindings 59bbaacc86da df19078cab7b a0ced8ca6d3d
 > {"resume":{"ok":{"variant":{"family":"Option","tag":"None","fields":[]}}}}
 < {"err":{"error":{"fields":[{"int":"5"}],"name":"NotFound"}}} Err(NotFound(5))
 === conformance/extensions/cases/guards/guarded-some-does-not-cover.telos
-parse 192997bd6a12 16f67497e8ff
+parse 192997bd6a12 a05a7fcc731c
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover Some(_); add an arm for it or a catch-all _
   f: fn(Int?) -> Int
 signatures fe656a76d483
 format same
 === conformance/extensions/cases/guards/impure-guard.telos
-parse 9f1874fec90a 509a7b96ef15
+parse 9f1874fec90a 79548acca486
 check: rejected
 :6:18: error[requirements]: This guard requires Counter outside its declared requirements
   f: fn(Int) -> Int
 signatures 15a9af6b4877
 format same
 === conformance/extensions/cases/guards/match-guards.telos
-parse fea1ea028a26 6abee9e1ef5a
+parse fea1ea028a26 85b9f16002ea
 check: verified
   aliases: fn() -> (Int?, Int?)
   alternatives: fn() -> (Int, Int, Int, Int)
@@ -3975,7 +3975,7 @@ check: verified
   size: fn(Int) -> String
 signatures 7924a1f3255d
 format same
-artifact v12 1662 e02813065da6
+artifact v13 1662 b218d2664621
 contract a4871422eff4
 bindings 98d08e10321e a78abcfe8e7f 4b14c97b603c
 > {"call":"size","args":[{"int":"5"}]}
@@ -3989,14 +3989,14 @@ bindings 98d08e10321e a78abcfe8e7f 4b14c97b603c
 > {"call":"alternatives","args":[]}
 < {"tuple":[{"int":"4"},{"int":"5"},{"int":"0"},{"int":"0"}]} (4, 5, 0, 0)
 === conformance/extensions/cases/guards/unreachable-after-guard.telos
-parse 5d2fff296757 16f25ca18830
+parse 5d2fff296757 537ad39c18fa
 check: rejected
 :5:9: error[unreachable]: This match arm _ is unreachable; earlier arms match first
   f: fn(Int) -> Int
 signatures addf3e8cea95
 format same
 === conformance/extensions/cases/handlers/missing-clause.telos
-parse b851d196eac3 1578f24ac6f2
+parse b851d196eac3 ab2642ef9b9c
 check: rejected
 :6:1: error[handler]: impl H has no clause for C.B
   H: H for C
@@ -4004,14 +4004,14 @@ check: rejected
 signatures 76a72e64c1a1
 format same
 === conformance/extensions/cases/implementations/callback-is-not-an-implementation.telos
-parse f6abbcbed9f8 328e03513245
+parse f6abbcbed9f8 79c0baf34a80
 check: rejected
 :5:24: error[handler]: given expects a configured implementation or live reference, got fn() -> Int
   main: fn() -> Int
 signatures 70c9b47d8425
 format same
 === conformance/extensions/cases/implementations/expressions.telos
-parse af6edc802154 30dc44dbdb4e
+parse af6edc802154 2c4016615a02
 check: verified
   choose: fn(Bool) -> impl Counter#565 for Counter
   chosen: fn() -> (Int, Int)
@@ -4026,7 +4026,7 @@ check: verified
   sourced: fn() -> (Int, Int)
 signatures 8e827e4dad8f
 format same
-artifact v12 2137 52482ea1edea
+artifact v13 2137 d1bf27c80154
 contract 5a435ebe951e
 bindings refused 215fbd4c116c refused
 > {"call":"sample_counts","args":[]}
@@ -4038,7 +4038,7 @@ bindings refused 215fbd4c116c refused
 > {"call":"sourced","args":[]}
 < {"tuple":[{"int":"42"},{"int":"42"}]} (42, 42)
 === conformance/extensions/cases/implementations/forwarding.telos
-parse 9aca0090e4a3 e99769c8d1f0
+parse 9aca0090e4a3 e9f10043641c
 check: verified
   AuditWrites: AuditWrites for Kv
   Audited: Audited(Kv) for Kv
@@ -4047,7 +4047,7 @@ check: verified
   outer_default: fn() -> Int
 signatures 0b4c497e88ed
 format same
-artifact v12 1880 d4c3299c7f0a
+artifact v13 1880 cdecc811c26f
 contract ad5d08c76f21
 bindings afc7b52b5c09 7e34bb7abe3e 96fc7cf3103a
 > {"call":"explicit_base","args":[],"grant":["Log"]}
@@ -4059,13 +4059,13 @@ bindings afc7b52b5c09 7e34bb7abe3e 96fc7cf3103a
 > {"resume":"unit"}
 < {"int":"6"} 6
 === conformance/extensions/cases/implementations/inclusion-cycle.telos
-parse d32b3ee16cec ba3e505f7868
+parse d32b3ee16cec 532c95272060
 check: rejected
 :5:7: error[inclusion]: Interface inclusion is cyclic: A -> B -> A (spec §5.6.5)
 signatures 74400c9d6a42
 format same
 === conformance/extensions/cases/implementations/keyed-needs-another-key.telos
-parse 1eb4de0ec442 d8ca29dee1a3
+parse 1eb4de0ec442 2f2afd6fcde5
 check: rejected
 :16:19: error[requirements]: main needs Place, which its signature doesn't list
   Cell: Cell('a) for Place
@@ -4074,7 +4074,7 @@ check: rejected
 signatures b557169df4b7
 format same
 === conformance/extensions/cases/implementations/keyed-needs-canonical.telos
-parse ba4c516e55f3 314675bea3dd
+parse ba4c516e55f3 e67ad6798601
 check: verified
   Labels: Labels('a) for Label
   Loud: Loud for Name
@@ -4087,7 +4087,7 @@ check: verified
   loud: fn() -> (String, String)
 signatures d06413046a09
 format same
-artifact v12 2407 115ee5c182a4
+artifact v13 2407 d9ee9b22625c
 contract bf3415191829
 bindings e6122220c5ae 39cff869481f c6d34bd63a14
 > {"call":"both","args":[],"grant":["Label","Name"]}
@@ -4117,7 +4117,7 @@ bindings e6122220c5ae 39cff869481f c6d34bd63a14
 > {"call":"loud","args":[]}
 < {"tuple":[{"string":"[LOUD]"},{"string":"LOUD"}]} (\"[LOUD]\", \"LOUD\")
 === conformance/extensions/cases/implementations/keyed-needs.telos
-parse 368ec64fa16c
+parse 715320cc0668
 check: verified
   At: At(fn('a, 'b) -> 'a) for Actor
   Cell: Cell('a) for Place
@@ -4141,7 +4141,7 @@ check: verified
   and 2 imported 6f792d247383
 signatures 3f9293118c8f
 format same
-artifact v12 7870 3047df0c1151
+artifact v13 7870 b513b7717eca
 contract a9d5403cb29e
 bindings refused bff2a77edcf4 refused
 > {"call":"actors","args":[]}
@@ -4185,14 +4185,14 @@ bindings refused bff2a77edcf4 refused
 > {"call":"wrapped","args":[]}
 < {"int":"12"} 12
 === conformance/extensions/cases/implementations/projection-hides-operations.telos
-parse ef4628933d5b daaad546524f
+parse ef4628933d5b be899d196268
 check: rejected
 :13:12: error[unknown-operation]: Reader has no operation Write
   widen: fn(Reader) -> Int
 signatures 2ee212529712
 format same
 === conformance/extensions/cases/implementations/projections.telos
-parse 6104cfacb516 fa64ab005a20
+parse 6104cfacb516 fab38dfd24a3
 check: verified
   Memory: Memory for Storage
   as_reader: fn(Storage) -> Reader
@@ -4201,13 +4201,13 @@ check: verified
   views: fn() -> (Int, Int, Int)
 signatures 4f30b017c13c
 format same
-artifact v12 1791 7ad7b3ed7ffa
+artifact v13 1791 83103984a8b3
 contract 594761f2a0be
 bindings 12ca120b6644 a843af731d99 5a6882f5dcc4
 > {"call":"views","args":[]}
 < {"tuple":[{"int":"2"},{"int":"2"},{"int":"0"}]} (2, 2, 0)
 === conformance/extensions/cases/implementations/self-forwarding.telos
-parse 126010e98031 9d8f3e60d2e6
+parse 126010e98031 95186fe14250
 check: rejected
 :12:24: error[requirements]: main needs Kv, which its signature doesn't list
   Selfish: Selfish for Kv
@@ -4215,7 +4215,7 @@ check: rejected
 signatures 35bad4e0b95b
 format same
 === conformance/extensions/cases/integers/arithmetic.telos
-parse bcff4121fd83 0b5d8b3680c3
+parse bcff4121fd83 c24379fb5c41
 check: verified
   add: fn(UInt8, UInt8) -> UInt8
   divide: fn(Int8, Int8) -> Int8
@@ -4226,7 +4226,7 @@ check: verified
   same: fn(Int16, Int16) -> Bool
 signatures 6e6b3d9109e2
 format same
-artifact v12 1260 7eb4587108eb
+artifact v13 1260 0535a10774c3
 contract 684903912263
 bindings 726ae1d40654 b268a6b17c82 498de6dd5936
 > {"call":"add","args":[{"int":"200"},{"int":"55"}]}
@@ -4246,7 +4246,7 @@ bindings 726ae1d40654 b268a6b17c82 498de6dd5936
 > {"call":"same","args":[{"int":"-5"},{"int":"-5"}]}
 < {"bool":true} true
 === conformance/extensions/cases/integers/conversions.telos
-parse c1f3394a820f f80255336cff
+parse c1f3394a820f 1bc2ae0993de
 check: verified
   checked: fn(Int) -> UInt8?
   reinterpret: fn(UInt8) -> Int8
@@ -4257,7 +4257,7 @@ check: verified
   wrapping: fn(Int) -> UInt8
 signatures 90ef87f00f0a
 format same
-artifact v12 1344 2a6425480838
+artifact v13 1344 df2269fa485c
 contract 40f4014809d1
 bindings 67fb9d418684 2644b765a391 8f49dfb0c209
 > {"call":"widen","args":[{"int":"255"}]}
@@ -4285,21 +4285,21 @@ bindings 67fb9d418684 2644b765a391 8f49dfb0c209
 > {"call":"sign_wrapping","args":[{"int":"-1"}]}
 < {"int":"18446744073709551615"} 18446744073709551615
 === conformance/extensions/cases/integers/from-literal.telos
-parse a394b6995023 6a4d1decb176
+parse a394b6995023 c33ca1d05909
 check: rejected
 :2:16: error[type-mismatch]: UInt8.from takes an Int, which may not fit; annotate the literal's type instead: let x: UInt8 = ... (§2.3.9)
   f: fn() -> UInt8
 signatures cce6fb2eb29b
 format same
 === conformance/extensions/cases/integers/from-may-not-fit.telos
-parse ee77bfe9f6a0 6e90f6b43a18
+parse ee77bfe9f6a0 16797e35632a
 check: rejected
 :2:16: error[type-mismatch]: Int64 does not hold every Int; use Int64.checked_from or Int64.wrapping_from (§2.3.9)
   f: fn(Int) -> Int64
 signatures 5f90c44aec15
 format same
 === conformance/extensions/cases/integers/functions.telos
-parse 0bf7c8300206 01fdfc30ec55
+parse 0bf7c8300206 04bc857ec814
 check: verified
   bit_not_signed: fn(Int8) -> Int8
   bits: fn(UInt8, UInt8) -> (UInt8, UInt8, UInt8, UInt8)
@@ -4313,7 +4313,7 @@ check: verified
   wrapping_signed: fn(Int8, Int8) -> Int8
 signatures ea492542f000
 format same
-artifact v12 2603 2b70e0e68128
+artifact v13 2603 9e3e7dbabbc7
 contract 1a41c2f988a9
 bindings d8d947bee706 ad78db5f8ba4 7c7f68b5aaa7
 > {"call":"limits","args":[]}
@@ -4349,7 +4349,7 @@ bindings d8d947bee706 ad78db5f8ba4 7c7f68b5aaa7
 > {"call":"shift_right_signed","args":[{"int":"-128"},{"int":"7"}]}
 < {"int":"-1"} -1
 === conformance/extensions/cases/integers/host-boundary.telos
-parse 5d1ebdb110e1 ba78f429947f
+parse 5d1ebdb110e1 ba86cf203089
 check: verified
   byte: fn(UInt8) -> UInt8
   bytes: fn(List<UInt8>) -> Int
@@ -4357,7 +4357,7 @@ check: verified
   unsigned: fn(UInt64) -> UInt64
 signatures cc55d509bd93
 format same
-artifact v12 845 d72a4afb8250
+artifact v13 845 8ad93339f9c0
 contract a2f8dc2beb44
 bindings 392fd5ea6704 ee460d93c916 8bca2f6215cd
 > {"call":"byte","args":[{"int":"255"}]}
@@ -4367,7 +4367,7 @@ bindings 392fd5ea6704 ee460d93c916 8bca2f6215cd
 > {"call":"unsigned","args":[{"int":"18446744073709551615"}]}
 < {"int":"18446744073709551615"} 18446744073709551615
 === conformance/extensions/cases/integers/implicit-widening.telos
-parse 14dc49f80852 8f1f9250b137
+parse 14dc49f80852 1b307eb95507
 check: rejected
 :6:12: error[type-mismatch]: Argument 1 of double: expected Int, found UInt8
   double: fn(Int) -> Int
@@ -4375,14 +4375,14 @@ check: rejected
 signatures aacd84191be6
 format same
 === conformance/extensions/cases/integers/int-has-no-wrapping.telos
-parse c29911f91844 fb76b9896e94
+parse c29911f91844 c93ecd75ef9f
 check: rejected
 :2:9: error[unknown-name]: Int has no function wrapping_add; it has Int.from(x). The fixed-width types have the others (§2.3.9)
   f: fn(UInt8, Int) -> Int
 signatures 772c57280e95
 format same
 === conformance/extensions/cases/integers/literal-binding-is-int.telos
-parse d4138a1b352b 666288ad192d
+parse d4138a1b352b f7d9af3fc248
 check: rejected
 :7:10: error[type-mismatch]: Argument 1 of byte: expected UInt8, found Int
   byte: fn(UInt8) -> UInt8
@@ -4390,28 +4390,28 @@ check: rejected
 signatures 4161809db130
 format same
 === conformance/extensions/cases/integers/literal-is-not-float.telos
-parse 4e3b71652b56 5325bb34e650
+parse 4e3b71652b56 b4bf4d4c3da2
 check: rejected
 :2:24: error[type-mismatch]: let ratio: expected Float, found Int
   f: fn(UInt8) -> UInt8
 signatures 0d04d31ae8b3
 format same
 === conformance/extensions/cases/integers/literal-negative-unsigned.telos
-parse 41cbf43e3ec0 9ad2fe6e834e
+parse 41cbf43e3ec0 5dd88fb9deef
 check: rejected
 :2:24: error[type-mismatch]: -1 does not fit UInt8, which holds 0 to 255 (§2.3.9)
   f: fn() -> UInt8
 signatures cce6fb2eb29b
 format same
 === conformance/extensions/cases/integers/literal-too-large.telos
-parse 518c2c24b80d 7695dd183ee1
+parse 518c2c24b80d ff703575479d
 check: rejected
 :2:24: error[type-mismatch]: 256 does not fit UInt8, which holds 0 to 255 (§2.3.9)
   f: fn() -> UInt8
 signatures cce6fb2eb29b
 format same
 === conformance/extensions/cases/integers/literals.telos
-parse dce6f4b8dc1c 1a28d1a31d02
+parse dce6f4b8dc1c 7288315a070e
 check: verified
   annotated: fn() -> Int8
   compared: fn(UInt64) -> Bool
@@ -4426,7 +4426,7 @@ check: verified
   right: fn(UInt8) -> UInt8
 signatures 3786a92b3b40
 format same
-artifact v12 1808 f801e4268338
+artifact v13 1808 bb8a41a331c8
 contract 4c433063d683
 bindings 89e3a8454d38 5983e6d8194c a4f73d5d5189
 > {"call":"annotated","args":[]}
@@ -4450,42 +4450,42 @@ bindings 89e3a8454d38 5983e6d8194c a4f73d5d5189
 > {"call":"default_type","args":[]}
 < {"int":"46116860184273879035"} 46116860184273879035
 === conformance/extensions/cases/integers/match-not-exhaustive.telos
-parse 716ee0a253c5 22fa0716637a
+parse 716ee0a253c5 e3f2e85b1423
 check: rejected
 :2:5: error[non-exhaustive]: This match does not cover 255; add an arm for it or a catch-all _
   f: fn(UInt8) -> String
 signatures e9519bdf341e
 format same
 === conformance/extensions/cases/integers/mixed-arithmetic.telos
-parse 5adcd590481d 41fd5cae2d43
+parse 5adcd590481d 7afa8fb545ba
 check: rejected
 :2:9: error[type-mismatch]: + operand: expected Int32, found UInt32
   f: fn(Int32, UInt32) -> Int32
 signatures 06f9b6f9eabb
 format same
 === conformance/extensions/cases/integers/mixed-comparison.telos
-parse fc46bb1355f2 6a08ba7d4cf2
+parse fc46bb1355f2 0ae72ffddffd
 check: rejected
 :2:9: error[type-mismatch]: < operand: expected Int8, found Int16
   f: fn(Int8, Int16) -> Bool
 signatures c5b632520e5a
 format same
 === conformance/extensions/cases/integers/mixed-equality.telos
-parse 9a55b7e2e39e 94f2d0ec1371
+parse 9a55b7e2e39e f3f080d7f213
 check: rejected
 :2:7: error[type-mismatch]: Cannot compare with ==: expected Int, found Int64
   f: fn(Int64, Int) -> Bool
 signatures a6a5dd6b5c6b
 format same
 === conformance/extensions/cases/integers/negate-unsigned.telos
-parse 6bd82e201486 a352b6118610
+parse 6bd82e201486 0ea3fa883f5c
 check: rejected
 :2:5: error[type-mismatch]: UInt8 is unsigned; prefix - needs a signed type (§2.3.9)
   f: fn(UInt8) -> UInt8
 signatures 0d04d31ae8b3
 format same
 === conformance/extensions/cases/integers/overflow.telos
-parse de7039c3771b 8e58d7caf126
+parse de7039c3771b a544ec746cbc
 check: verified
   add: fn(UInt8, UInt8) -> UInt8
   add_int64: fn(Int64, Int64) -> Int64
@@ -4498,7 +4498,7 @@ check: verified
   subtract: fn(UInt8, UInt8) -> UInt8
 signatures 65fc52d2ae57
 format same
-artifact v12 1509 8dc588d7be4f
+artifact v13 1509 f33e2058f7b4
 contract e3d571a33bb4
 bindings 19a40afbbe4f bd4044d565f0 4a60aec95c22
 > {"call":"add","args":[{"int":"255"},{"int":"1"}]}
@@ -4522,21 +4522,21 @@ bindings 19a40afbbe4f bd4044d565f0 4a60aec95c22
 > {"call":"literals","args":[]}
 < {"failed":{"code":"integer-overflow","kind":"runtime","message":"The result 300 does not fit UInt8, which holds 0 to 255","span":[460,461]}}
 === conformance/extensions/cases/integers/pattern-bound-too-large.telos
-parse 2fef02039c31 cabdefb6d17c
+parse 2fef02039c31 980f675e0495
 check: rejected
 :3:9: error[pattern]: Pattern 200..300 cannot match: 300 does not fit UInt8, which holds 0 to 255 (§2.3.9)
   f: fn(UInt8) -> Bool
 signatures 32c1be09b1f1
 format same
 === conformance/extensions/cases/integers/patterns.telos
-parse 924369024f7a d216c2a5780c
+parse 924369024f7a 53a92e59a1a3
 check: verified
   class: fn(UInt8) -> String
   high: fn(UInt64) -> Bool
   sign: fn(Int8) -> Int
 signatures 1162f84c7b89
 format same
-artifact v12 968 a3a8b09a77e1
+artifact v13 968 7c299be400d8
 contract a42985747b42
 bindings 1758fe5615e7 c736d4eb61c7 5e12516fc661
 > {"call":"class","args":[{"int":"0"}]}
@@ -4556,7 +4556,7 @@ bindings 1758fe5615e7 c736d4eb61c7 5e12516fc661
 > {"call":"high","args":[{"int":"18446744073709551615"}]}
 < {"bool":true} true
 === conformance/extensions/cases/integers/programs.telos
-parse ea395494d2a0 ed6e17c07580
+parse ea395494d2a0 cef8eb019da0
 check: verified
   alias: fn(Int) -> Int
   double: fn(Int) -> Int
@@ -4566,7 +4566,7 @@ check: verified
   total: fn(List<UInt8>) -> Int
 signatures e73715ed3a33
 format same
-artifact v12 1521 a27ebbae0d27
+artifact v13 1521 b32afbddb299
 contract b8dcd692fefb
 bindings 634b23544cc5 c21d1a80c341 5d27e9175b82
 > {"call":"fnv1a","args":[{"list":[]}]}
@@ -4582,24 +4582,24 @@ bindings 634b23544cc5 c21d1a80c341 5d27e9175b82
 > {"call":"alias","args":[{"int":"1180591620717411303424"}]}
 < {"int":"2361183241434822606848"} 2361183241434822606848
 === conformance/extensions/cases/interpolation/basic.telos
-parse 677c2775f33c 3a178881b1d5
+parse 677c2775f33c c9843e8c734b
 check: verified
   main: fn() -> String
 signatures 03c023cbd995
 format same
-artifact v12 677 81e6e69a7358
+artifact v13 677 539c4f096172
 contract 24f25a2dcb10
 bindings a5669c38598c a1d3a1fdc042 b99a49a33b94
 > {"call":"main","args":[]}
 < {"string":"Rolled 6 for Ada"} \"Rolled 6 for Ada\"
 === conformance/extensions/cases/interpolation/display.telos
-parse 232048916917 2584d18d95f5
+parse 232048916917 960145eccbf0
 check: verified
   escaped: fn() -> String
   kinds: fn(Int, Float, Bool, String) -> String
 signatures 46cb1e31264b
 format same
-artifact v12 783 c607566979f7
+artifact v13 783 491b21c62d52
 contract cb6937e03b12
 bindings 74b133fa5f0f 4f3ebe47365d c888186c3b6a
 > {"call":"escaped","args":[]}
@@ -4614,14 +4614,14 @@ bindings 74b133fa5f0f 4f3ebe47365d c888186c3b6a
 check: rejected
 :4:6: error[syntax]: Interpolation takes a name or a field path, as in {name} or {user.name}; write \{ for a literal brace
 === conformance/extensions/cases/interpolation/not-displayable.telos
-parse c17e7b74138c 25d7048c7a87
+parse c17e7b74138c 2361ad267f41
 check: rejected
 :7:16: error[canonical]: fn(Int) -> Int has no Display, so text can't show it (spec §2.3.11)
   main: fn() -> String
 signatures de29bbb88fbf
 format same
 === conformance/extensions/cases/interpolation/structural.telos
-parse 26a742e6caf6 0af4da0f7efe
+parse 26a742e6caf6 d75a8bb5f535
 check: verified
   generic: fn() -> String
   impl Display#3288#structShape_0: impl Display#3288#structShape_0 for display.Display
@@ -4630,7 +4630,7 @@ check: verified
   show: fn('a) -> String
 signatures e31b40a01898
 format same
-artifact v12 6499 a465bddef872
+artifact v13 6499 4cc02943d8cf
 contract 438c4be7fc6e
 bindings 3ff78d6bd852 e69ab70e67fc a4e6445f8637
 > {"call":"generic","args":[]}
@@ -4638,7 +4638,7 @@ bindings 3ff78d6bd852 e69ab70e67fc a4e6445f8637
 > {"call":"main","args":[]}
 < {"string":"{name: Ada, tags: [a, b]} Circle(2)"} \"{name: Ada, tags: [a, b]} Circle(2)\"
 === conformance/extensions/cases/iteration/consumer-inferred-caller.telos
-parse fb2405fed94c
+parse 9a5f6d1e0df9
 check: rejected
 :10:12: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   caller: fn() -> Int
@@ -4654,7 +4654,7 @@ check: rejected
 signatures f333ece79d80
 format same
 === conformance/extensions/cases/iteration/consumer-item-mismatch.telos
-parse 03c88d06a6bc
+parse 14e917691ebb
 check: rejected
 :3:29: error[type-mismatch]: first_large returns: expected String, found Int (expected String?, found Int?)
 :4:9: error[type-mismatch]: The canonical implementation for Iterate<Scalars> determines Item = String, but this request needs Item = Int: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
@@ -4669,7 +4669,7 @@ check: rejected
 signatures b9a355d0d207
 format same
 === conformance/extensions/cases/iteration/consumer-names.telos
-parse 57e2a7ab0128
+parse ccf391536eb7
 check: verified
   count: fn(String) -> String
   impl Iterate#4584: impl Iterate#4584 for Iterate
@@ -4682,13 +4682,13 @@ check: verified
   and 19 imported 30c064a73015
 signatures af94364dfe4f
 format same
-artifact v12 2934 2a658fe98c48
+artifact v13 2934 a0e88839cbd6
 contract 1ac12da1b45d
 bindings 98d87d371151 350e25c15cc8 f3b754f9ccda
 > {"call":"names","args":[]}
 < {"tuple":[{"string":"count ours"},{"int":"2"},{"int":"3"},{"bool":true}]} (\"count ours\", 2, 3, true)
 === conformance/extensions/cases/iteration/consumer-no-implementation.telos
-parse 492c06de397c
+parse e5e5b9f9d317
 check: rejected
 :4:5: error[requirements]: sizes needs Iterate, which its signature doesn't list
 :4:10: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
@@ -4703,7 +4703,7 @@ check: rejected
 signatures 36f92d0754ee
 format same
 === conformance/extensions/cases/iteration/consumer-row.telos
-parse f0d8faff3eff
+parse 03e4cfad8b83
 check: rejected
 :7:5: error[requirements]: noisy needs Log, which its signature doesn't list
   impl Iterate#4316: impl Iterate#4316 for Iterate
@@ -4717,7 +4717,7 @@ check: rejected
 signatures a37272edccb2
 format same
 === conformance/extensions/cases/iteration/consumers.telos
-parse 8c44e07eece1
+parse e9c8276d053e
 check: verified
   average: fn('a) -> Int
   collected: fn() -> (List<Int>, List<Int>, List<String>)
@@ -4741,7 +4741,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures a6bf88d29ffc
 format same
-artifact v12 12007 7dba4b3f9a6e
+artifact v13 12007 52a24b31d013
 contract e97163c3ce0e
 bindings f7b72a8eba89 cdd6c07c4349 33a537c7d023
 > {"call":"counts","args":[]}
@@ -4761,7 +4761,7 @@ bindings f7b72a8eba89 cdd6c07c4349 33a537c7d023
 > {"call":"forwarded","args":[]}
 < {"tuple":[{"int":"5"},{"int":"3"},{"int":"0"}]} (5, 3, 0)
 === conformance/extensions/cases/iteration/effectful-consumers.telos
-parse 47a8483de460
+parse 780f08bd0ffa
 check: verified
   Backwards: Backwards for Iterate
   all_logged: fn() -> Bool
@@ -4781,7 +4781,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 5929000481be
 format same
-artifact v12 7809 163fa2ff9ff4
+artifact v13 7809 6cffc6db013c
 contract 90d145ae07a5
 bindings e30d9517e7f8 9a0bc31d3c96 0391791d4cbc
 > {"call":"first_urgent","args":[{"string":"in"}],"grant":["Mail"]}
@@ -4837,7 +4837,7 @@ bindings e30d9517e7f8 9a0bc31d3c96 0391791d4cbc
 > {"call":"scoped","args":[]}
 < {"tuple":[{"list":[{"int":"3"},{"int":"2"},{"int":"1"}]},{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"list":[{"int":"1"},{"int":"2"},{"int":"3"}]}]} ([3, 2, 1], Some(3), [1, 2, 3])
 === conformance/extensions/cases/iteration/independent-misses.telos
-parse 62f688019646
+parse 539ca3f16b2a
 check: rejected
 :7:11: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
 :7:21: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
@@ -4858,14 +4858,14 @@ check: rejected
 signatures f1aaa56a6507
 format same
 === conformance/extensions/cases/iteration/no-implementation.telos
-parse ae1bb3a7eb80 7ac7b11d55e4
+parse ae1bb3a7eb80 94f7278f7ccd
 check: rejected
 :5:14: error[type-mismatch]: for expects a source with an Iterate implementation, found Countdown: no implementation of Iterate<Countdown, _, _> is in scope (spec §2.2)
   f: fn() -> Int
 signatures 0cbadeec8774
 format 67393dff20b9
 === conformance/extensions/cases/iteration/overlapping-implementations.telos
-parse 8fb01a7e7d02 63ab447d6f47
+parse 8fb01a7e7d02 d99e1406e4d6
 check: rejected
 :8:1: error[canonical]: This canonical implementation of Iterate overlaps an earlier one: both select on Board, and Iterate determines Item, State from Source, so a key has at most one ca... 350 characters c27cad208679
   impl Iterate#109: impl Iterate#109 for Iterate
@@ -4873,14 +4873,14 @@ check: rejected
 signatures 79ccb99bcf02
 format b505a1e4d703
 === conformance/extensions/cases/iteration/refutable-binder.telos
-parse 95c82557bc1c f97c10d337c0
+parse 95c82557bc1c ab0f540024c4
 check: rejected
 :3:9: error[pattern]: A for loop pattern must be irrefutable, but Some(x) does not match None
   f: fn(List<Int?>) -> Int
 signatures 140dca8e1588
 format same
 === conformance/extensions/cases/iteration/scoped-alternative.telos
-parse c7b80ed08595 c7f8c48dc4dd
+parse c7b80ed08595 890540621e96
 check: verified
   Backwards: Backwards for Iterate
   canonical: fn() -> (Int, Int)
@@ -4889,7 +4889,7 @@ check: verified
   scoped: fn() -> (Int, Int, Int)
 signatures 993b359c6aae
 format same
-artifact v12 2369 e9a70add491b
+artifact v13 2369 e55f0713e4dd
 contract 5793b9063e4f
 bindings 413904c11bbd 9125264d9522 e708bc518b28
 > {"call":"scoped","args":[]}
@@ -4897,7 +4897,7 @@ bindings 413904c11bbd 9125264d9522 e708bc518b28
 > {"call":"canonical","args":[]}
 < {"tuple":[{"int":"123"},{"int":"123"}]} (123, 123)
 === conformance/extensions/cases/iteration/scoped-sources.telos
-parse 03582f4af040
+parse cb9f53581707
 check: verified
   Evens: Evens for Iterate
   OneScalar: OneScalar for Iterate
@@ -4916,7 +4916,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 4da207e5e7f2
 format 938d0f50c8fa
-artifact v12 5446 f4b18dbdb05c
+artifact v13 5446 7da68801f3eb
 contract 12aeeb1d7219
 bindings ad9086e37a26 a150f06d2db5 f0ca2fc565d8
 > {"call":"overrides","args":[]}
@@ -4926,13 +4926,13 @@ bindings ad9086e37a26 a150f06d2db5 f0ca2fc565d8
 > {"call":"fixed_range","args":[]}
 < {"string":"123"} \"123\"
 === conformance/extensions/cases/iteration/suspending-traversal.telos
-parse 842c619dbf09 393752a5faac
+parse 842c619dbf09 7fa4be6fc7ee
 check: verified
   drain: fn(String) -> Int
   impl Iterate#392: impl Iterate#392 for Iterate
 signatures 12770a1b0ec5
 format same
-artifact v12 1618 941876db73a9
+artifact v13 1618 1ba1b2fbf996
 contract d071ee2914de
 bindings 0e44590175ac 60b907fb1479 bd4d83fa308a
 > {"call":"drain","args":[{"string":"in"}],"grant":["Mail","Log"]}
@@ -4952,14 +4952,14 @@ bindings 0e44590175ac 60b907fb1479 bd4d83fa308a
 > {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
 < {"int":"2"} 2
 === conformance/extensions/cases/iteration/unknown-source.telos
-parse 79c9d1571da1 912bc0c48809
+parse 79c9d1571da1 2ff0d2e30655
 check: rejected
 :3:14: error[canonical]: Cannot tell what is being iterated: the type of this expression is not known here. Annotate it, or declare requires Iterate<S, T> for its type (spec §2.2)
   f: fn('a) -> Int
 signatures e4c6c3f18c71
 format same
 === conformance/extensions/cases/iteration/user-sources.telos
-parse d5686958d368 8e08e08b462b
+parse d5686958d368 0f15983d28e3
 check: verified
   count: fn('a) -> Int
   countdown: fn(Int) -> Int
@@ -4979,7 +4979,7 @@ check: verified
   views: fn(List<Int>) -> (Int, Int)
 signatures d7affc6b7aea
 format same
-artifact v12 10163 35441588d61b
+artifact v13 10163 1d3e30cc27b2
 contract dc74095fb4a9
 bindings 81c008cbb59d 833f02ea8634 b8739820de48
 > {"call":"first_small","args":[{"int":"3"}]}
@@ -5007,7 +5007,7 @@ bindings 81c008cbb59d 833f02ea8634 b8739820de48
 > {"call":"counts","args":[]}
 < {"tuple":[{"int":"4"},{"int":"2"},{"int":"10"},{"int":"2"}]} (4, 2, 10, 2)
 === conformance/extensions/cases/iteration/view-impure-callback.telos
-parse ce816f0f5f47
+parse 88cd437aff57
 check: rejected
 :10:5: error[requirements]: noisy needs Log, which its signature doesn't list
   impl Iterate#4532: impl Iterate#4532 for Iterate
@@ -5021,7 +5021,7 @@ check: rejected
 signatures 1d443d8a4ff6
 format same
 === conformance/extensions/cases/iteration/view-no-implementation.telos
-parse 825394cf3c7c
+parse 8d39238b1b13
 check: rejected
 :7:5: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   firsts: fn() -> Int
@@ -5035,7 +5035,7 @@ check: rejected
 signatures 3cff8f4ae90f
 format same
 === conformance/extensions/cases/iteration/views.telos
-parse 6a3da1f17c1b
+parse eaed4b43ef19
 check: verified
   composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
   counts: fn() -> (Int, Int, Int)
@@ -5058,7 +5058,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 5703fc4011c2
 format d44d9af67b1e
-artifact v12 20767 24e90043a870
+artifact v13 20767 f66c4752ec9b
 contract bf7b2b68d915
 bindings 05e952787d61 5bae6e37f030 54af9f5015e9
 > {"call":"labels","args":[{"list":[{"string":"x"},{"string":"y"}]}]}
@@ -5092,7 +5092,7 @@ bindings 05e952787d61 5bae6e37f030 54af9f5015e9
 > {"resume":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"a"}]}}}
 < {"list":[{"tuple":[{"int":"1"},{"string":"a"}]}]} [(1, \"a\")]
 === conformance/extensions/cases/iteration/zip-sources.telos
-parse 6ad3ba5bc9fc
+parse 16292c1506fd
 check: verified
   Evens: Evens for Iterate
   both_user: fn() -> List<(Int, Int)>
@@ -5111,7 +5111,7 @@ check: verified
   and 32 imported 199c9ecc519f
 signatures 62d36c228f2b
 format same
-artifact v12 10312 ddc7497cfb37
+artifact v13 10312 92a0bf60d723
 contract 34999cf325e8
 bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 > {"call":"user_first","args":[]}
@@ -5127,7 +5127,7 @@ bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 > {"call":"given_second","args":[]}
 < {"list":[{"tuple":[{"string":"a"},{"int":"0"}]},{"tuple":[{"string":"b"},{"int":"2"}]},{"tuple":[{"string":"c"},{"int":"4"}]}]} [(\"a\", 0), (\"b\", 2), (\"c\", 4)]
 === conformance/extensions/cases/modules/constants-computed.telos
-parse 52842b996343 b90c50fbbca9
+parse 52842b996343 29fda0262af8
 check: rejected
 :9:17: error[constant]: called is a top-level let, which holds a constant, a function or an implementation, and not the result of a call (spec §11.5)
 :10:15: error[constant]: added is a top-level let, which holds a constant, a function or an implementation, and not the result of an operator (spec §11.5)
@@ -5143,7 +5143,7 @@ check: rejected
 signatures 1e54fbe68c93
 format same
 === conformance/extensions/cases/modules/dynamic-fixture.telos
-parse 061c1b9cc752
+parse 18aa3a8a2775
 check: verified
   Fixture: Fixture for Module
   absent: fn() -> Result<String, LoadError>
@@ -5151,7 +5151,7 @@ check: verified
   check: fn() -> Result<String, LoadError>
 signatures dd6a73ef1640
 format same
-artifact v12 1611 3dc8d14803ba
+artifact v13 1611 5693e8d7c29c
 contract aaf8e5db8b0e
 bindings refused 31c9cdd14bb1 refused
 > {"call":"check","args":[]}
@@ -5159,7 +5159,7 @@ bindings refused 31c9cdd14bb1 refused
 > {"call":"absent","args":[]}
 < {"err":{"error":{"fields":[{"string":"absent"},{"string":"missing"}],"name":"LoadError"}}} Err(LoadError(\"absent\", \"missing\"))
 === conformance/extensions/cases/modules/missing-loader.telos
-parse b42f5e6d83ac
+parse 8c44cf508e3c
 check: rejected
 :16:5: error[requirements]: main needs Module, which its signature doesn't list
   apply: fn(String, String) -> Result<String, LoadError>
@@ -5167,7 +5167,7 @@ check: rejected
 signatures a3b0feab4b2a
 format same
 === conformance/extensions/cases/modules/unresolved-module.telos
-parse 46e7a563d368
+parse 3184cdfd3bcd
 check: rejected
 :2:8: error[unresolved-module]: cannot resolve module lib/nothing: no file conformance/extensions/cases/modules/lib/nothing.telos
 format same
@@ -5175,7 +5175,7 @@ format same
 check: rejected
 :1:1: error[syntax]: This compiler knows the versions of Telos up to 2027-01-01, and this file is written in a later one: update telos, or write // @version 2027-01-01 if that is its syntax
 === conformance/extensions/cases/modules/any-effect-private/lamp.telos
-parse aa6e9fb51bc3
+parse 34cb09008141
 check: verified
   marks.Lines: marks.Lines for marks.Log
   Lit: Lit for Lamp
@@ -5187,24 +5187,24 @@ check: verified
   marks.say: fn('a) -> ()
 signatures e48bc0ce67de
 format same
-artifact v12 3121 d1ab35b8caa9
+artifact v13 3121 3dcfd9985a8d
 contract 3fafa9492e30
 bindings a5d0dd6c6390 b48f7a6791c4 3e67157bf755
 > {"call":"look","args":[]}
 < {"tuple":[{"bool":true},{"list":[{"string":"On"}]}]} (true, [\"On\"])
 === conformance/extensions/cases/modules/any-effect-private/marks.telos
-parse 4f3c3d936d35 6eade6868eab
+parse 4f3c3d936d35 2d13a972ddea
 check: verified
   Lines: Lines for Log
   impl Mark#95: impl Mark#95 for Mark
   say: fn('a) -> ()
 signatures 4540bf2c3a5d
 format same
-artifact v12 888 3f8a7e9e8f69
+artifact v13 888 44124415a64b
 contract bbc560c73eae
 bindings 497e49ee4d35 dd1c330de749 452d1eff1741
 === conformance/extensions/cases/modules/any-effect-private-elsewhere/lamp.telos
-parse aa6e9fb51bc3
+parse 34cb09008141
 check: verified
   marks.Lines: marks.Lines for marks.Log
   Lit: Lit for Lamp
@@ -5216,48 +5216,48 @@ check: verified
   marks.say: fn('a) -> ()
 signatures e48bc0ce67de
 format same
-artifact v12 3121 d1ab35b8caa9
+artifact v13 3121 3dcfd9985a8d
 contract 3fafa9492e30
 bindings a5d0dd6c6390 b48f7a6791c4 3e67157bf755
 > {"call":"look","args":[]}
 < {"tuple":[{"bool":true},{"list":[{"string":"On"}]}]} (true, [\"On\"])
 === conformance/extensions/cases/modules/any-effect-private-elsewhere/marks.telos
-parse 4f3c3d936d35 6eade6868eab
+parse 4f3c3d936d35 2d13a972ddea
 check: verified
   Lines: Lines for Log
   impl Mark#95: impl Mark#95 for Mark
   say: fn('a) -> ()
 signatures 4540bf2c3a5d
 format same
-artifact v12 888 3f8a7e9e8f69
+artifact v13 888 44124415a64b
 contract bbc560c73eae
 bindings 497e49ee4d35 dd1c330de749 452d1eff1741
 === conformance/extensions/cases/modules/binding-collision/lib.telos
-parse 56d3f57038e0 973d722207bc
+parse 56d3f57038e0 af12d325e056
 check: verified
   shown: fn() -> Int
 signatures 6304c10fe2d8
 format same
-artifact v12 551 b37db6230bc4
+artifact v13 551 1e2750e8c189
 contract dd3c4f7d01ba
 bindings 0464a0ae80e1 40a7eb98587f 7c8a48cb2db4
 > {"call":"shown","args":[]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/canonical-elsewhere/cards.telos
-parse cddc10a18562 ac14f16decc0
+parse cddc10a18562 99aa8165c159
 check: verified
 signatures b7ad45e8400a
 format same
-artifact v12 541 f82b28ed58b6
+artifact v13 541 f5aec815b21a
 contract ac8a31158b03
 === conformance/extensions/cases/modules/canonical-elsewhere/maths.telos
-parse 398579c9fe3c
+parse 55f3081f3b81
 check: verified
   double: fn(Int) -> Int
   impl Show#40: impl Show#40 for show.Show
 signatures 2114612435fc
 format same
-artifact v12 715 3fa1bbf245b0
+artifact v13 715 9abf11b71e7c
 contract fd39942c681b
 bindings 70bdf0f15843 ef77eea421e1 7904e6e2edb6
 > {"call":"double","args":[{"int":"3"}]}
@@ -5267,52 +5267,52 @@ bindings 70bdf0f15843 ef77eea421e1 7904e6e2edb6
 > {"call":"double","args":[{"int":"1"}]}
 < {"int":"2"} 2
 === conformance/extensions/cases/modules/canonical-elsewhere/show.telos
-parse be048a59fcdf f6f654336d1e
+parse be048a59fcdf aa0c3dff5290
 check: verified
 signatures 8dd7a4994a9e
 format same
-artifact v12 571 81a2c60fcfb3
+artifact v13 571 97335b0af233
 contract fabecb795712
 === conformance/extensions/cases/modules/canonical-of-type/cards.telos
-parse 28a2c064e4f9
+parse bc2875fd7c30
 check: verified
   impl Show#104: impl Show#104 for show.Show
   impl Show#206: impl Show#206 for show.Show
 signatures 91667da996dd
 format same
-artifact v12 660 b5625a18b067
+artifact v13 660 a1ffb4040385
 contract 31903403e46f
 === conformance/extensions/cases/modules/canonical-of-type/deck.telos
-parse 3631712ce779
+parse 9b0880ede5d3
 check: verified
   impl Show#152: impl Show#152 for show.Show
   impl Show#306: impl Show#306 for show.Show
   shown: fn() -> (String, String)
 signatures c35abc69b715
 format same
-artifact v12 1108 a0ab14dea572
+artifact v13 1108 3904045e8f1a
 contract cdb049525893
 bindings 11b126200343 6bd10de3d6f0 8cf10617e23e
 > {"call":"shown","args":[]}
 < {"tuple":[{"string":"a number"},{"string":"a card"}]} (\"a number\", \"a card\")
 === conformance/extensions/cases/modules/canonical-of-type/show.telos
-parse 5994edba5672 e5e15e1410f6
+parse 5994edba5672 87c8423e5767
 check: verified
   impl Show#53: impl Show#53 for Show
 signatures ccad19ca3e98
 format same
-artifact v12 580 42a06d05294d
+artifact v13 580 3bd64f1921be
 contract fabecb795712
 === conformance/extensions/cases/modules/canonical-overlap/lib.telos
-parse 59ac7f4b371d 566dd1a3c587
+parse 59ac7f4b371d 35112e7b1d7c
 check: verified
   impl Show#53: impl Show#53 for Show
 signatures e2df90def814
 format same
-artifact v12 581 d5c18d4025fb
+artifact v13 581 a89e6e9ad1ff
 contract 2ca5dd72aefc
 === conformance/extensions/cases/modules/canonical-overlap/other.telos
-parse 34a0903edffd
+parse ef700462e63f
 check: rejected
 :5:1: error[canonical]: lib.Show already has a default for Card. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
   impl Show#148: impl Show#148 for lib.Show
@@ -5320,15 +5320,15 @@ check: rejected
 signatures df086525f122
 format same
 === conformance/extensions/cases/modules/canonical-overlap-reversed/lib.telos
-parse 59ac7f4b371d 566dd1a3c587
+parse 59ac7f4b371d 35112e7b1d7c
 check: verified
   impl Show#53: impl Show#53 for Show
 signatures e2df90def814
 format same
-artifact v12 581 d5c18d4025fb
+artifact v13 581 a89e6e9ad1ff
 contract 2ca5dd72aefc
 === conformance/extensions/cases/modules/canonical-overlap-reversed/other.telos
-parse 34a0903edffd
+parse ef700462e63f
 check: rejected
 :5:1: error[canonical]: lib.Show already has a default for Card. The main file can replace the default of an effect, but not one for a type. Give this one a name and install it with given (spec §5.6.3)
   impl Show#148: impl Show#148 for lib.Show
@@ -5336,7 +5336,7 @@ check: rejected
 signatures df086525f122
 format same
 === conformance/extensions/cases/modules/constants/shapes.telos
-parse 40bd1998331b
+parse 2670e179c51c
 check: verified
   Always: Always(Bool) for Gate
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
@@ -5348,7 +5348,7 @@ check: verified
   start: Phase
 signatures 191d37714f1f
 format same
-artifact v12 773 1cc5ae3709c9
+artifact v13 773 01eb1160c772
 contract 8b61d89d3ca8
 bindings 15e42ad151db ff4d16093a5c 317a545964ac
 > {"call":"bump","args":[{"int":"3"}]}
@@ -5358,12 +5358,12 @@ bindings 15e42ad151db ff4d16093a5c 317a545964ac
 > {"call":"bump","args":[{"int":"1"}]}
 < {"int":"6"} 6
 === conformance/extensions/cases/modules/dotted-cases/shapes.telos
-parse a8636dbf17f9 39841a18ccce
+parse a8636dbf17f9 e784ac90f969
 check: verified
   grown: fn(Shape) -> Result<Shape, Flat>
 signatures f26ad824cdb9
 format same
-artifact v12 923 693e7f55ef22
+artifact v13 923 81e84a3d307b
 contract ae13720f4c72
 bindings 8f4843ceaba2 4d25b3b9ceba a28895dfb25a
 > {"call":"grown","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"3"}]}}]}
@@ -5373,63 +5373,63 @@ bindings 8f4843ceaba2 4d25b3b9ceba a28895dfb25a
 > {"call":"grown","args":[{"variant":{"family":"Shape","tag":"Circle","fields":[{"int":"1"}]}}]}
 < {"ok":{"variant":{"family":"Shape","fields":[{"int":"2"}],"tag":"Circle"}}} Ok(Circle(2))
 === conformance/extensions/cases/modules/effect-identity/counters.telos
-parse c465705706cc 5918071db0fc
+parse c465705706cc e624015241c7
 check: verified
   One: One for Counter
 signatures 7f2e220bed3e
 format same
-artifact v12 556 7255673d3134
+artifact v13 556 6edfc0910c2d
 contract ca0a54cfa0d8
 === conformance/extensions/cases/modules/effect-identity/other.telos
-parse 5b2a73abe1ec d05097cd0d1d
+parse 5b2a73abe1ec 16b8779537f9
 check: verified
 signatures cba52f28e6d8
 format same
-artifact v12 544 f2784343fa74
+artifact v13 544 5bbda6b333b9
 contract 8f4135217d38
 === conformance/extensions/cases/modules/effect-identity-mismatch/counters.telos
-parse 5b2a73abe1ec d05097cd0d1d
+parse 5b2a73abe1ec 16b8779537f9
 check: verified
 signatures cba52f28e6d8
 format same
-artifact v12 544 f2784343fa74
+artifact v13 544 5bbda6b333b9
 contract ca0a54cfa0d8
 === conformance/extensions/cases/modules/effect-identity-mismatch/other.telos
-parse f2bc72a33492 bc2ca98e2f1a
+parse f2bc72a33492 1622359114f6
 check: verified
   Zero: Zero for Counter
 signatures ee41fa6ca2d2
 format same
-artifact v12 556 6d0954fb99a7
+artifact v13 556 33b6ff558d28
 contract 8f4135217d38
 === conformance/extensions/cases/modules/import-cycle/a.telos
-parse 7746ac006a45
+parse d0482949e585
 check: rejected
 conformance/extensions/cases/modules/import-cycle/b.telos:1:8: error[import-cycle]: import cycle: a -> b -> a
 format same
 === conformance/extensions/cases/modules/import-cycle/b.telos
-parse 136837924b01
+parse aff70c35997f
 check: rejected
 conformance/extensions/cases/modules/import-cycle/a.telos:1:8: error[import-cycle]: import cycle: b -> a -> b
 format same
 === conformance/extensions/cases/modules/import-paths/circle.telos
-parse 6fb7f893b2e6 d86f61d72dbe
+parse 6fb7f893b2e6 1f3551335fdc
 check: verified
   sides: fn() -> Int
 signatures 82b5bb9ac0b4
 format same
-artifact v12 539 db697914a878
+artifact v13 539 94938bf47585
 contract 7d883e50cab6
 bindings 218b82726978 ec191b217b7c 834d88b60821
 > {"call":"sides","args":[]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/import-paths/geo.telos
-parse 8405ea26c75b 53d2ab3dbb85
+parse 8405ea26c75b 94b37495c158
 check: verified
   area: fn(Int) -> Int
 signatures 4b6332a486da
 format same
-artifact v12 577 2cf2844cd94c
+artifact v13 577 3624f5ad7115
 contract ef711a3b05bd
 bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
 > {"call":"area","args":[{"int":"3"}]}
@@ -5439,12 +5439,12 @@ bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
 > {"call":"area","args":[{"int":"1"}]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/import-paths/geo2.telos
-parse 8632eaaf2176 c31561c5122d
+parse 8632eaaf2176 0abf2a9a3fcc
 check: verified
   area: fn(Int) -> Int
 signatures 4b6332a486da
 format same
-artifact v12 580 42eccc8cb1c9
+artifact v13 580 6f6112f27476
 contract fe9713834db1
 bindings 7ebf1e9eed7a 5cd2efa2c000 bad083679611
 > {"call":"area","args":[{"int":"3"}]}
@@ -5454,13 +5454,13 @@ bindings 7ebf1e9eed7a 5cd2efa2c000 bad083679611
 > {"call":"area","args":[{"int":"1"}]}
 < {"int":"-1"} -1
 === conformance/extensions/cases/modules/import-paths/lines.telos
-parse d3195e54ce10 b4a17a710506
+parse d3195e54ce10 18835a046c5a
 check: verified
   half: fn(Int) -> Int
   length: fn(Int) -> Int
 signatures b830a3ce80e2
 format same
-artifact v12 626 b387a38bf38c
+artifact v13 626 54818da59256
 contract 4682f8bf59b5
 bindings 3cd74a6b9f7a d53f43ecd484 eaf6f50e0cfe
 > {"call":"half","args":[{"int":"3"}]}
@@ -5476,23 +5476,23 @@ bindings 3cd74a6b9f7a d53f43ecd484 eaf6f50e0cfe
 > {"call":"length","args":[{"int":"1"}]}
 < {"int":"2"} 2
 === conformance/extensions/cases/modules/import-paths/shapes.telos
-parse 550bbcd194d9 22056c9fb865
+parse 550bbcd194d9 f6eb7b1bcc1d
 check: verified
   sides: fn() -> Int
 signatures 82b5bb9ac0b4
 format same
-artifact v12 539 2f1b28b98611
+artifact v13 539 a679bc2cc9ce
 contract edef90f8658a
 bindings 17efa4642541 21982bac4bce cc460d033d29
 > {"call":"sides","args":[]}
 < {"int":"4"} 4
 === conformance/extensions/cases/modules/import-unnamed/geo.telos
-parse 8405ea26c75b 53d2ab3dbb85
+parse 8405ea26c75b 94b37495c158
 check: verified
   area: fn(Int) -> Int
 signatures 4b6332a486da
 format same
-artifact v12 577 2cf2844cd94c
+artifact v13 577 3624f5ad7115
 contract ef711a3b05bd
 bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
 > {"call":"area","args":[{"int":"3"}]}
@@ -5502,13 +5502,13 @@ bindings 5f577fdfe4b3 11c8f6b4a189 6cf666c40888
 > {"call":"area","args":[{"int":"1"}]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/library/names.telos
-parse 3457b21f8bfd
+parse 81931ebeaa68
 check: verified
   joined: fn(List<String>) -> String
   and 38 imported 87ceebd81785
 signatures 94d6c5d3e9c4
 format same
-artifact v12 834 bdc3f793d7af
+artifact v13 834 68de0ef4a43a
 contract 60f50e7c8656
 bindings cd5a224cd269 62e989f7cf11 7e81c331f950
 > {"call":"joined","args":[{"list":[{"string":"ab"},{"string":""}]}]}
@@ -5518,7 +5518,7 @@ bindings cd5a224cd269 62e989f7cf11 7e81c331f950
 > {"call":"joined","args":[{"list":[]}]}
 < {"string":""} \"\"
 === conformance/extensions/cases/modules/library-machine/switches.telos
-parse 6b636ca66bd3
+parse b75baaf70932
 check: verified
   Cell: Cell for Store
   Doubling: Doubling(Store) for Store
@@ -5531,7 +5531,7 @@ check: verified
   toggle: fn(Switch, Effect<Toggle, 'a>) -> (Switch, 'a)
 signatures 8ae2a4a5c6ed
 format same
-artifact v12 3102 3c2282433741
+artifact v13 3102 31d604eb4129
 contract db52069c5da7
 bindings refused ac8f62fa232e refused
 > {"call":"described","args":[]}
@@ -5539,15 +5539,15 @@ bindings refused ac8f62fa232e refused
 > {"call":"doubled","args":[]}
 < {"int":"42"} 42
 === conformance/extensions/cases/modules/main-default/clock.telos
-parse 9380362ac9f7 931d009d2791
+parse 9380362ac9f7 8f72b0819148
 check: verified
   impl Clock#37: impl Clock#37 for Clock
 signatures b4d55d6faead
 format same
-artifact v12 549 c6cdd42d55f1
+artifact v13 549 a152db06f2bc
 contract ae236d82146f
 === conformance/extensions/cases/modules/main-default/report.telos
-parse c12a4874fd97
+parse 5010a50401e2
 check: verified
   impl Clock#205: impl Clock#205 for clock.Clock
   inferred: fn() -> Int
@@ -5555,7 +5555,7 @@ check: verified
   pure: fn() -> Int
 signatures 764ce18a5b6c
 format same
-artifact v12 941 a09ba73a5c29
+artifact v13 941 59cec4c8a309
 contract 32876b02ea85
 bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
 > {"call":"inferred","args":[]}
@@ -5571,42 +5571,42 @@ bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
 > {"call":"pure","args":[]}
 < {"int":"1000"} 1000
 === conformance/extensions/cases/modules/main-default-derived/shop.telos
-parse fd1bc5f1e49b 2a8c62e67487
+parse fd1bc5f1e49b e686afa9db7e
 check: verified
 signatures 402d41a6f37f
 format same
-artifact v12 543 696a93e94ab6
+artifact v13 543 24f32487e932
 contract 148e51c388e8
 === conformance/extensions/cases/modules/main-default-imported/app.telos
-parse 87c48e8455a8
+parse 5118a76af9ac
 check: verified
   impl Clock#22: impl Clock#22 for clock.Clock
   now: fn() -> Int
 signatures b506d232e630
 format same
-artifact v12 710 03321ab2ce5f
+artifact v13 710 a4ed0ffc2ed4
 contract bf0c3516c83a
 bindings 346f489ad02b a765e5b75893 6b3be8ea394c
 > {"call":"now","args":[]}
 < {"int":"12"} 12
 === conformance/extensions/cases/modules/main-default-imported/clock.telos
-parse 9380362ac9f7 931d009d2791
+parse 9380362ac9f7 8f72b0819148
 check: verified
   impl Clock#37: impl Clock#37 for Clock
 signatures b4d55d6faead
 format same
-artifact v12 549 c6cdd42d55f1
+artifact v13 549 a152db06f2bc
 contract ae236d82146f
 === conformance/extensions/cases/modules/main-default-needs/clock.telos
-parse 9380362ac9f7 931d009d2791
+parse 9380362ac9f7 8f72b0819148
 check: verified
   impl Clock#37: impl Clock#37 for Clock
 signatures b4d55d6faead
 format same
-artifact v12 549 c6cdd42d55f1
+artifact v13 549 a152db06f2bc
 contract ae236d82146f
 === conformance/extensions/cases/modules/main-default-needs/report.telos
-parse c12a4874fd97
+parse 5010a50401e2
 check: verified
   impl Clock#205: impl Clock#205 for clock.Clock
   inferred: fn() -> Int
@@ -5614,7 +5614,7 @@ check: verified
   pure: fn() -> Int
 signatures 764ce18a5b6c
 format same
-artifact v12 941 a09ba73a5c29
+artifact v13 941 59cec4c8a309
 contract 32876b02ea85
 bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
 > {"call":"inferred","args":[]}
@@ -5630,22 +5630,22 @@ bindings 4ff5cb835792 e6c65a7d1e30 07770f412d27
 > {"call":"pure","args":[]}
 < {"int":"1000"} 1000
 === conformance/extensions/cases/modules/main-default-of-type/show.telos
-parse 5994edba5672 e5e15e1410f6
+parse 5994edba5672 87c8423e5767
 check: verified
   impl Show#53: impl Show#53 for Show
 signatures ccad19ca3e98
 format same
-artifact v12 580 42a06d05294d
+artifact v13 580 3bd64f1921be
 contract fabecb795712
 === conformance/extensions/cases/modules/main-equal-added/tickets.telos
-parse 0e345f60b898 498c321a0108
+parse 0e345f60b898 c8e92e6b2af9
 check: verified
   number: fn(Ticket) -> Int
   same: fn(Ticket, Ticket) -> Bool
   ticket: fn(Int, String) -> Ticket
 signatures 590413e069c7
 format same
-artifact v12 1001 3b1cdd27fa98
+artifact v13 1001 0822e48e3d16
 contract 0962948c39eb
 bindings a068ee8bcf90 bc2ff917638a b7b2bc2bd9d3
 > {"call":"number","args":[{"variant":{"family":"Ticket","tag":"Ticket","fields":[{"int":"3"},{"string":""}]}}]}
@@ -5667,7 +5667,7 @@ bindings a068ee8bcf90 bc2ff917638a b7b2bc2bd9d3
 > {"call":"ticket","args":[{"int":"1"},{"string":"ab"}]}
 < {"variant":{"family":"Ticket","fields":[{"int":"1"},{"string":"ab"}],"tag":"Ticket"}} Ticket(1, \"ab\")
 === conformance/extensions/cases/modules/main-equal-of-module/tickets.telos
-parse f1b841841292
+parse 1df3cbdebcf0
 check: verified
   impl Display#210: impl Display#210 for display.Display
   impl Display#3289: impl Display#3289 for display.Display
@@ -5720,7 +5720,7 @@ check: verified
   and 3 imported b846b35058a5
 signatures 594869b5b82d
 format same
-artifact v12 927 1435658f8b5b
+artifact v13 927 44e046e079c5
 contract a89e6533980b
 bindings 37f0ef40a81e ac8a971fcd49 917d7e939749
 > {"call":"ticket","args":[{"int":"3"}]}
@@ -5730,19 +5730,19 @@ bindings 37f0ef40a81e ac8a971fcd49 917d7e939749
 > {"call":"ticket","args":[{"int":"1"}]}
 < {"variant":{"family":"Ticket","fields":[{"int":"1"}],"tag":"Ticket"}} Ticket(1)
 === conformance/extensions/cases/modules/main-equal-of-shape/points.telos
-parse df2e45b98f4a fdf0ceb2547d
+parse df2e45b98f4a e274b0ec4d6e
 check: verified
 signatures f5f54476b339
 format same
-artifact v12 558 d9e737e85111
+artifact v13 558 b354ebbe6b01
 contract 83e0c53c93ff
 === conformance/extensions/cases/modules/opaque-construct/ids.telos
-parse 8142c3825118 50b6e180b794
+parse 8142c3825118 0610383124c1
 check: verified
   name: fn(UserId) -> String
 signatures d127bca700b8
 format 6e6d67b8a4af
-artifact v12 667 178d24eb785e
+artifact v13 667 0161e74d6512
 contract 55ef86ac4c87
 bindings a4969c75f760 dbf6780c8730 6ca07dd90802
 > {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
@@ -5752,13 +5752,13 @@ bindings a4969c75f760 dbf6780c8730 6ca07dd90802
 > {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
 < {"string":"a é\n"} \"a é\\n\"
 === conformance/extensions/cases/modules/opaque-dotted/ids.telos
-parse 0b7e7c3802bf 8ddce6cdc578
+parse 0b7e7c3802bf 20d0d80139a3
 check: verified
   make: fn(String) -> UserId
   name: fn(UserId) -> String
 signatures 1860c1ca36b5
 format f97581b7ddb1
-artifact v12 768 7620b711dea2
+artifact v13 768 5d7b46010d82
 contract 94b6608c8601
 bindings c1482e4d9faf 4caa593be399 0016c8ed6178
 > {"call":"make","args":[{"string":"ab"}]}
@@ -5774,14 +5774,14 @@ bindings c1482e4d9faf 4caa593be399 0016c8ed6178
 > {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
 < {"string":"a é\n"} \"a é\\n\"
 === conformance/extensions/cases/modules/opaque-factory/ids.telos
-parse 2e8ebf855b90 2406ff85cbeb
+parse 2e8ebf855b90 dc21a59cdbde
 check: verified
   make: fn(String) -> UserId
   name: fn(UserId) -> String
   same: fn(UserId, UserId) -> Bool
 signatures 78464e3faa0b
 format b6de0f7d0bc4
-artifact v12 916 d043feec3795
+artifact v13 916 89d1a6c9e709
 contract 18bfb5b9ede2
 bindings ac572c16a84c 50319a340381 9e30383ed82b
 > {"call":"make","args":[{"string":"ab"}]}
@@ -5803,13 +5803,13 @@ bindings ac572c16a84c 50319a340381 9e30383ed82b
 > {"call":"same","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}},{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"ab"}]}}]}
 < {"bool":false} false
 === conformance/extensions/cases/modules/opaque-match/ids.telos
-parse 0b7e7c3802bf 8ddce6cdc578
+parse 0b7e7c3802bf 20d0d80139a3
 check: verified
   make: fn(String) -> UserId
   name: fn(UserId) -> String
 signatures 1860c1ca36b5
 format f97581b7ddb1
-artifact v12 768 7620b711dea2
+artifact v13 768 5d7b46010d82
 contract 94b6608c8601
 bindings c1482e4d9faf 4caa593be399 0016c8ed6178
 > {"call":"make","args":[{"string":"ab"}]}
@@ -5825,13 +5825,13 @@ bindings c1482e4d9faf 4caa593be399 0016c8ed6178
 > {"call":"name","args":[{"variant":{"family":"UserId","tag":"UserId","fields":[{"string":"a é\n"}]}}]}
 < {"string":"a é\n"} \"a é\\n\"
 === conformance/extensions/cases/modules/private-member/lib.telos
-parse 6ad274441f0f 1f5cc45eda6e
+parse 6ad274441f0f a7187899be85
 check: verified
   hidden: fn() -> Int
   shown: fn() -> Int
 signatures 58ffcf78304a
 format same
-artifact v12 616 98c3ba298a46
+artifact v13 616 9d22cb976efe
 contract 92948c7457c1
 bindings 98de888bbd66 8e2c8d21b552 43fb26c78c32
 > {"call":"hidden","args":[]}
@@ -5839,13 +5839,13 @@ bindings 98de888bbd66 8e2c8d21b552 43fb26c78c32
 > {"call":"shown","args":[]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/private-qualified/lib.telos
-parse 6ad274441f0f 1f5cc45eda6e
+parse 6ad274441f0f a7187899be85
 check: verified
   hidden: fn() -> Int
   shown: fn() -> Int
 signatures 58ffcf78304a
 format same
-artifact v12 616 98c3ba298a46
+artifact v13 616 9d22cb976efe
 contract 92948c7457c1
 bindings 98de888bbd66 8e2c8d21b552 43fb26c78c32
 > {"call":"hidden","args":[]}
@@ -5853,7 +5853,7 @@ bindings 98de888bbd66 8e2c8d21b552 43fb26c78c32
 > {"call":"shown","args":[]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/range-library/spans.telos
-parse a001c21bb490 3eeb8a23554b
+parse a001c21bb490 596c485abb8b
 check: verified
   bucket: fn(Int) -> String
   length: fn(Slice) -> Int
@@ -5862,7 +5862,7 @@ check: verified
   window: fn(Int, Int) -> Range
 signatures bcc979608335
 format 53748fd09b95
-artifact v12 1477 fa91102d01d6
+artifact v13 1477 c8b1160fc2a0
 contract 20d8068dbb5b
 bindings 8f8e867900ec 5227c5f99425 3bea8cce3541
 > {"call":"bucket","args":[{"int":"3"}]}
@@ -5896,26 +5896,26 @@ bindings 8f8e867900ec 5227c5f99425 3bea8cce3541
 > {"call":"window","args":[{"int":"1"},{"int":"12"}]}
 < {"range":{"first":"1","last":"12"}} 1..12
 === conformance/extensions/cases/modules/re-export/counters.telos
-parse 5b2a73abe1ec d05097cd0d1d
+parse 5b2a73abe1ec 16b8779537f9
 check: verified
 signatures cba52f28e6d8
 format same
-artifact v12 544 f2784343fa74
+artifact v13 544 5bbda6b333b9
 contract ca0a54cfa0d8
 === conformance/extensions/cases/modules/re-export/facade.telos
-parse 38ee5b199a8d
+parse 570204b13f6b
 check: verified
 signatures 3d6c9596c606
 format same
-artifact v12 566 5886055a3a08
+artifact v13 566 d6289f1167a6
 contract 417244d1233d
 === conformance/extensions/cases/modules/static-counter/counters.telos
-parse 470bbc8e941b 13bc9b482ed0
+parse 470bbc8e941b bd13fd95d2b0
 check: verified
   pair: fn() -> (Int, Int)
 signatures adc93031578e
 format same
-artifact v12 637 c8c0a9fbdb54
+artifact v13 637 f3595c66c6ca
 contract 5ddb27d43e94
 bindings ed18ac6580ff fbb46e6cef13 b0eb24b80d7b
 > {"call":"pair","args":[],"grant":["Counter"]}
@@ -5929,28 +5929,28 @@ bindings ed18ac6580ff fbb46e6cef13 b0eb24b80d7b
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/modules/static-counter/counters/local.telos
-parse ff7a106ca260
+parse 951f9793fa54
 check: rejected
 :1:8: error[unresolved-module]: cannot resolve module counters: no file conformance/extensions/cases/modules/static-counter/counters/counters.telos
 format same
 === conformance/extensions/cases/modules/unknown-member/lib.telos
-parse 56d3f57038e0 973d722207bc
+parse 56d3f57038e0 af12d325e056
 check: verified
   shown: fn() -> Int
 signatures 6304c10fe2d8
 format same
-artifact v12 551 b37db6230bc4
+artifact v13 551 1e2750e8c189
 contract dd3c4f7d01ba
 bindings 0464a0ae80e1 40a7eb98587f 7c8a48cb2db4
 > {"call":"shown","args":[]}
 < {"int":"1"} 1
 === conformance/extensions/cases/modules/version-of-import/geo.telos
-parse 59f81e67fc4d a1782c3b28bc
+parse 59f81e67fc4d dc710411371a
 check: verified
   area: fn(Int, Int) -> Int
 signatures b849071b9731
 format same
-artifact v12 585 b1253e4377e0
+artifact v13 585 77daf560c790
 contract 8912c70273b2
 bindings 896c1cfb3c5f 93fbd546bf9b bdc74321cd09
 > {"call":"area","args":[{"int":"3"},{"int":"0"}]}
@@ -5960,18 +5960,18 @@ bindings 896c1cfb3c5f 93fbd546bf9b bdc74321cd09
 > {"call":"area","args":[{"int":"1"},{"int":"12"}]}
 < {"int":"12"} 12
 === conformance/extensions/cases/modules/wildcard/lib.telos
-parse 56d3f57038e0 973d722207bc
+parse 56d3f57038e0 af12d325e056
 check: verified
   shown: fn() -> Int
 signatures 6304c10fe2d8
 format same
-artifact v12 551 b37db6230bc4
+artifact v13 551 1e2750e8c189
 contract dd3c4f7d01ba
 bindings 0464a0ae80e1 40a7eb98587f 7c8a48cb2db4
 > {"call":"shown","args":[]}
 < {"int":"1"} 1
 === conformance/extensions/cases/numerics/division-by-zero.telos
-parse 1a77a8de15c9 eac9529708cf
+parse 1a77a8de15c9 273f2a09a8f3
 check: verified
   divide: fn(Int, Int) -> Int
   float_divide: fn(Float, Float) -> Float
@@ -5979,7 +5979,7 @@ check: verified
   remainder: fn() -> Int
 signatures 63e82b4827fa
 format same
-artifact v12 875 88ed23072e9a
+artifact v13 875 338c56ebdcc8
 contract c83aaa124ac1
 bindings 056bee32c177 7b226562603b 62d0ee5208c7
 > {"call":"main","args":[]}
@@ -5995,14 +5995,14 @@ bindings 056bee32c177 7b226562603b 62d0ee5208c7
 > {"call":"float_divide","args":[{"float":"1.0"},{"float":"-0.0"}]}
 < {"failed":{"code":"division-by-zero","kind":"runtime","message":"Division by zero in /","span":[525,526]}}
 === conformance/extensions/cases/numerics/division-operand-type.telos
-parse 677c06935018 9a05acae79bf
+parse 677c06935018 cb213d0b0fbd
 check: rejected
 :2:5: error[type-mismatch]: / operand: expected Float, found Int
   f: fn() -> Float
 signatures d01a47bd0775
 format same
 === conformance/extensions/cases/numerics/float-functions.telos
-parse 315ba20dea1d f8dd965af059
+parse 315ba20dea1d 406fb13fcb02
 check: verified
   conversions: fn() -> (Float, Float, Float, Float)
   floors: fn() -> List<Int>
@@ -6012,7 +6012,7 @@ check: verified
   roots: fn() -> (Float, Float, Float)
 signatures 7c38c441882f
 format same
-artifact v12 1725 823a5cd21290
+artifact v13 1725 e2ec3cede482
 contract 5ef43a3996de
 bindings 85b248caf98a 5f673da9f50a 2d4c87e861b4
 > {"call":"conversions","args":[]}
@@ -6036,21 +6036,21 @@ bindings 85b248caf98a 5f673da9f50a 2d4c87e861b4
 > {"call":"roots","args":[]}
 < {"tuple":[{"float":"0.0"},{"float":"1.4142135623730951"},{"float":"0.1"}]} (0.0, 1.4142135623730951, 0.1)
 === conformance/extensions/cases/numerics/float-sqrt-int.telos
-parse f0989533d474 31d052d5cc6b
+parse f0989533d474 5aa67762db86
 check: rejected
 :3:16: error[type-mismatch]: Argument 1 of operation sqrt: expected Float, found Int
   main: fn() -> Float
 signatures ad0bc0c531b6
 format same
 === conformance/extensions/cases/numerics/float-unknown-function.telos
-parse 4d520aeb09e9 632943fbec70
+parse 4d520aeb09e9 d832baa7c083
 check: rejected
 :3:11: error[unknown-name]: Float has no function sin; it has from, floor and sqrt. std/float has more
   main: fn() -> Never
 signatures acca2cf5a9ce
 format same
 === conformance/extensions/cases/numerics/float.telos
-parse 8504bbaa7044 3f1195cff01e
+parse 8504bbaa7044 9da696d54eb7
 check: verified
   half: fn(Float) -> Float
   main: fn() -> Bool
@@ -6061,7 +6061,7 @@ check: verified
   tenths: fn() -> (Float, Bool)
 signatures d73651c0f351
 format same
-artifact v12 1205 f7c95081c389
+artifact v13 1205 1fe1f032f741
 contract 5e976d2cad07
 bindings 9cd7aa8121a9 e1a52c2f851b e6406308789a
 > {"call":"main","args":[]}
@@ -6085,7 +6085,7 @@ bindings 9cd7aa8121a9 e1a52c2f851b e6406308789a
 > {"call":"order","args":[{"float":"0.0"},{"float":"-0.0"}]}
 < {"tuple":[{"bool":false},{"bool":true},{"bool":false},{"bool":true}]} (false, true, false, true)
 === conformance/extensions/cases/numerics/int-limits.telos
-parse 607e1c6ca996 f4111f7775e8
+parse 607e1c6ca996 01dcbf72a3a5
 check: verified
   add: fn(Int, Int) -> Int
   band: fn(Int) -> String
@@ -6098,7 +6098,7 @@ check: verified
   there_and_back: fn(Int, Int) -> Bool
 signatures b34f5184d185
 format same
-artifact v12 1816 b137988b2177
+artifact v13 1816 80ea7e53a7b8
 contract cadba2b68bc2
 bindings c2f38172f1e3 34729ea223dd fc70c2e17994
 > {"call":"add","args":[{"int":"2147483647"},{"int":"1"}]}
@@ -6154,7 +6154,7 @@ bindings c2f38172f1e3 34729ea223dd fc70c2e17994
 > {"call":"double","args":[{"int":"1"},{"int":"70"}]}
 < {"int":"1180591620717411303424"} 1180591620717411303424
 === conformance/extensions/cases/numerics/int-width.telos
-parse 9f06daa2a60f 2109878ad57d
+parse 9f06daa2a60f 5ef5283b1327
 check: verified
   below_i64: fn() -> Int
   main: fn() -> Int
@@ -6162,7 +6162,7 @@ check: verified
   same: fn(Int) -> Int
 signatures 9cab9dcd913f
 format same
-artifact v12 865 4885da9df0af
+artifact v13 865 ca4e568fdba1
 contract c992ac592d8c
 bindings c50764480d97 f3dcd28afcd4 7a3d2d520f2f
 > {"call":"main","args":[]}
@@ -6174,7 +6174,7 @@ bindings c50764480d97 f3dcd28afcd4 7a3d2d520f2f
 > {"call":"same","args":[{"int":"1606938044258990275541962092341162602522202993782792835301376"}]}
 < {"int":"1606938044258990275541962092341162602522202993782792835301376"} 1606938044258990275541962092341162602522202993782792835301376
 === conformance/extensions/cases/numerics/integer-division.telos
-parse cc1b688e37a9 7a1d741eb677
+parse cc1b688e37a9 3edb0c2c7502
 check: verified
   Cafe: Cafe for Catalog
   ExpectCharge: ExpectCharge(Int) for Payments
@@ -6185,7 +6185,7 @@ check: verified
   test_member_discount: fn() -> Bool
 signatures 212f01254ee8
 format same
-artifact v12 2144 e1bce7a3fdab
+artifact v13 2144 6ffaf89e1e41
 contract 59be4bb29058
 bindings 99dd67679593 3401aea2e2b4 3ee20d21951c
 > {"call":"main","args":[]}
@@ -6193,14 +6193,14 @@ bindings 99dd67679593 3401aea2e2b4 3ee20d21951c
 > {"call":"test_member_discount","args":[]}
 < {"bool":true} true
 === conformance/extensions/cases/numerics/remainder-and-negatives.telos
-parse 29c573fdc549 49fea54af18b
+parse 29c573fdc549 256fb0b675f4
 check: verified
   main: fn() -> (Int, Int, Int)
   quotient_and_remainder: fn(Int, Int) -> (Int, Int, Bool)
   signs: fn() -> (Int, Int, Int, Int)
 signatures 7498b5ef8d87
 format same
-artifact v12 1013 33ef164e8d0f
+artifact v13 1013 47d1ed661092
 contract 5c1382c65b27
 bindings 89368288877c 02754e8b7c39 3efedac01958
 > {"call":"main","args":[]}
@@ -6212,19 +6212,19 @@ bindings 89368288877c 02754e8b7c39 3efedac01958
 > {"call":"quotient_and_remainder","args":[{"int":"1000000000000000000000000000007"},{"int":"-1000000000000003"}]}
 < {"tuple":[{"int":"-999999999999997"},{"int":"16"},{"bool":true}]} (-999999999999997, 16, true)
 === conformance/extensions/cases/option/absence-type-mismatch.telos
-parse 115c8aa272b8 dfbb36c924a8
+parse 115c8aa272b8 17611daab532
 check: rejected
 :1:15: error[type-mismatch]: f returns: expected Int, found 'a?
   f: fn() -> Int
 signatures c193f854d274
 format same
 === conformance/extensions/cases/option/find-name.telos
-parse 3b9a50ebd738 1ad80fe484a6
+parse 3b9a50ebd738 8aba2746dbee
 check: verified
   find_name: fn(Int) -> Result<String?, Unavailable>
 signatures 47f374561a62
 format same
-artifact v12 924 e065cf3bf442
+artifact v13 924 fe2041f10276
 contract 049effe4c1b4
 bindings ee3bcfc8e6be 08d092652b96 8f7d292b7d5e
 > {"call":"find_name","args":[{"int":"2"}],"grant":["Users"]}
@@ -6240,7 +6240,7 @@ bindings ee3bcfc8e6be 08d092652b96 8f7d292b7d5e
 > {"resume":{"ok":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"Ada"}]}}}}
 < {"ok":{"variant":{"family":"Option","fields":[{"string":"Ada"}],"tag":"Some"}}} Ok(Some(\"Ada\"))
 === conformance/extensions/cases/option/propagation.telos
-parse 990e8303c809 af931ea164b0
+parse 990e8303c809 a0c222e94d1f
 check: verified
   cases: fn() -> (String?, String?, String?, String, String)
   city: fn({ address: { city: String }?, name: String }?) -> String?
@@ -6251,7 +6251,7 @@ check: verified
   nested_targets: fn() -> (Int, Int)
 signatures 7ff9f7bb2b69
 format same
-artifact v12 2236 92f1fd90aa0e
+artifact v13 2354 fc2aa9097f46
 contract 16dcc5965f20
 bindings ca99488c72dd 684fc6968a37 cb9a2b8870a3
 > {"call":"cases","args":[]}
@@ -6265,21 +6265,21 @@ bindings ca99488c72dd 684fc6968a37 cb9a2b8870a3
 > {"resume":"unit"}
 < {"string":"none"} \"none\"
 === conformance/extensions/cases/option/question-on-result.telos
-parse d6e048912489 33e21f7bad06
+parse d6e048912489 7d6af38de385
 check: rejected
 :4:14: error[absence]: ? expects an option, got Result<Int, E>; use ! to propagate a Result's error (§8.2)
   f: fn(Result<Int, E>) -> Int?
 signatures ef0dc602eb0d
 format same
 === conformance/extensions/cases/option/question-without-absence-target.telos
-parse a5f8fd68f8d9 a9096e957dea
+parse a5f8fd68f8d9 643945a9e69e
 check: rejected
 :2:6: error[absence]: ? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)
   f: fn(Int?) -> Int
 signatures b480c0523810
 format same
 === conformance/extensions/cases/option/values.telos
-parse 62ffbef3790d 1a536b09da59
+parse 62ffbef3790d 05a91e236654
 check: verified
   absent: fn() -> String
   display: fn({ id: Int, name: String }?) -> String
@@ -6288,7 +6288,7 @@ check: verified
   wrapped: fn() -> Int?
 signatures 377fdd13943e
 format same
-artifact v12 1107 c985bb7ae20e
+artifact v13 1107 0d05c79e1563
 contract 5edc9a9751dd
 bindings 990c2a865fb3 d39efffbce01 7bfa200a77b5
 > {"call":"present","args":[]}
@@ -6300,7 +6300,7 @@ bindings 990c2a865fb3 d39efffbce01 7bfa200a77b5
 > {"call":"two_layers","args":[]}
 < {"variant":{"family":"Option","fields":[{"variant":{"family":"Option","fields":[],"tag":"None"}}],"tag":"Some"}} Some(None)
 === conformance/extensions/cases/ownership/resume-twice.telos
-parse c738e5c1c431 ecf45b1adf37
+parse c738e5c1c431 c31c03d43217
 check: rejected
 :6:27: error[affine]: This call uses the one-shot continuation `resume` again: it was already resumed or moved on this path (§7)
   Twice: Twice for Counter
@@ -6308,7 +6308,7 @@ check: rejected
 signatures 5038620883cf
 format same
 === conformance/extensions/cases/ownership/state-capture-escape.telos
-parse 1c06d6968909 252a5b977853
+parse 1c06d6968909 e01369ea9726
 check: rejected
 :1:42: error[capture]: The result of this function retains a local mutable binding `count` (through a closure capturing `count`), which cannot escape its declaring frame (§5.2); use an explicit scoped state implementation
 :3:10: error[requirements]: This closure captures `count`, a `mut` declared outside it, so it cannot satisfy the declared requirements of the callable type (§5.2)
@@ -6316,19 +6316,19 @@ check: rejected
 signatures 5c651afe7e43
 format same
 === conformance/extensions/cases/ownership/state-snapshot.telos
-parse 597701843cc0 7716ae4c101c
+parse 597701843cc0 d80d75d0c69f
 check: verified
   main: fn() -> Int
   snapshot_reader: fn() -> fn() -> Int
 signatures c024fbe05e96
 format same
-artifact v12 801 16cad42166ad
+artifact v13 801 9f79bad5d45e
 contract eb746e6122c6
 bindings refused dad75b646d2b refused
 > {"call":"main","args":[]}
 < {"int":"5"} 5
 === conformance/extensions/cases/ownership/view-lifetime-escape.telos
-parse 13597eeaa4d9 f4618bfc3232
+parse 13597eeaa4d9 a6e21d44da66
 check: rejected
 :28:22: error[capture]: The result of this `given` retains `store` (through the result of `as_reader`), but `store` is valid only inside its installation `given ... as store` (§6.3)
   Memory: Memory for Storage
@@ -6337,7 +6337,7 @@ check: rejected
 signatures 759f46985b73
 format same
 === conformance/extensions/cases/recovery/match-result.telos
-parse 44a213c4d68d 6759904a066b
+parse 44a213c4d68d dea7b0c4e537
 check: verified
   display_name: fn(Int) -> Result<String, Unavailable>
   label: fn(String) -> String
@@ -6349,7 +6349,7 @@ check: verified
   translated: fn(Int) -> Result<String, NotFound | ServiceUnavailable>
 signatures 95bef2e9f91a
 format same
-artifact v12 3172 a0740d217942
+artifact v13 3172 03770469939c
 contract 53e10044280e
 bindings b9022688c4b6 ad31a4f2879e 71eece77983e
 > {"call":"display_name","args":[{"int":"2"}],"grant":["Users"]}
@@ -6383,7 +6383,7 @@ bindings b9022688c4b6 ad31a4f2879e 71eece77983e
 > {"resume":{"err":{"error":{"name":"Unavailable","fields":[{"string":"down"}]}}}}
 < {"err":{"error":{"fields":[],"name":"ServiceUnavailable"}}} Err(ServiceUnavailable)
 === conformance/extensions/cases/recovery/unhandled-alternative.telos
-parse 80014d73522d 8f9d4d5a8794
+parse 80014d73522d 7413140e526f
 check: rejected
 :18:21: error[undeclared-error]: This failure: NotFound is not in the declared error set Unavailable
   f: fn(Int) -> Result<String, Unavailable>
@@ -6391,7 +6391,7 @@ check: rejected
 signatures c709e5cc8889
 format same
 === conformance/extensions/cases/rows/callback-outside-requires.telos
-parse 281bca0dbe8a d391b91221b2
+parse 281bca0dbe8a fb5ada057ff1
 check: rejected
 :9:27: error[requirements]: labelled needs Setting<Int>, which its signature doesn't list
   Fixed: Fixed('a) for Setting
@@ -6400,7 +6400,7 @@ check: rejected
 signatures 98fc68b2e3c1
 format same
 === conformance/extensions/cases/rows/callback-under-requires.telos
-parse 7b79ba0fa575 63f0ac988971
+parse 7b79ba0fa575 dd3204d86f00
 check: verified
   Fixed: Fixed('a) for Setting
   inferred: fn(fn() -> Int) -> (String, Int)
@@ -6411,7 +6411,7 @@ check: verified
   setting: fn() -> Int
 signatures bbafff1934f8
 format same
-artifact v12 2953 4fafd12f733e
+artifact v13 2953 6c8a63d5e340
 contract 411560bcf56a
 bindings f7fd7de340c5 ee82d2dd1d49 65ebc51292f9
 > {"call":"main","args":[]}
@@ -6427,7 +6427,7 @@ bindings f7fd7de340c5 ee82d2dd1d49 65ebc51292f9
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/rows/other-keys-required.telos
-parse c6bdf3e6eaa6 129e8eaff300
+parse c6bdf3e6eaa6 f4925ce4d177
 check: rejected
 :13:5: error[requirements]: pure needs Reads, which its signature doesn't list
   Holding: Holding('a) for Reads
@@ -6436,7 +6436,7 @@ check: rejected
 signatures 3bf3706de984
 format same
 === conformance/extensions/cases/rows/other-keys.telos
-parse b0dcadd2f2a5 e8e33fab30a8
+parse b0dcadd2f2a5 8abb458ae216
 check: verified
   Brackets: Brackets for Shows
   Holding: Holding('a) for Reads
@@ -6450,7 +6450,7 @@ check: verified
   recursive: fn() -> (Int, String)
 signatures 34b8083357b4
 format same
-artifact v12 4919 3f0fcaf56aa8
+artifact v13 4919 74c4528d6b78
 contract 42d2ee9cd2f1
 bindings refused e7bf759725e0 d6e27c399610
 > {"call":"either_order","args":[]}
@@ -6474,7 +6474,7 @@ bindings refused e7bf759725e0 d6e27c399610
 > {"call":"recursive","args":[]}
 < {"tuple":[{"int":"1"},{"string":"a"}]} (1, \"a\")
 === conformance/extensions/cases/rows/spreads.telos
-parse 7b5a6c01de5a 64bfae8574d6
+parse 7b5a6c01de5a 2fbe83b05fdf
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   call_through: fn(fn() -> 'a ..'b) -> 'a ..'b
@@ -6485,7 +6485,7 @@ check: verified
   twice: fn(fn() -> Int) -> Int
 signatures 45ac432f4140
 format same
-artifact v12 1745 82e69cde8466
+artifact v13 1745 636c716066bd
 contract 6096d42565b0
 bindings df0a2700376d 05364baf33eb a20b715d52ba
 > {"call":"pure_twice","args":[]}
@@ -6495,14 +6495,14 @@ bindings df0a2700376d 05364baf33eb a20b715d52ba
 > {"call":"full_rows","args":[]}
 < {"tuple":[{"int":"5"},{"ok":{"int":"1"}},{"err":{"error":{"fields":[],"name":"Zero"}}}]} (5, Ok(1), Err(Zero))
 === conformance/extensions/cases/rows/undeclared-requirement.telos
-parse 3abbc917d415 711d7d140b1b
+parse 3abbc917d415 b06f86bd9e31
 check: rejected
 :5:11: error[requirements]: sneaky needs Counter, which its signature doesn't list
   sneaky: fn(fn() -> Int) -> Int
 signatures 842d0e35904c
 format same
 === conformance/extensions/cases/static/completion-insertion.telos
-parse 2e6c556af3b7 29c4095a8e8e
+parse 2e6c556af3b7 67a52ad7bafb
 check: verified
   nested: fn(Int) -> Result<Int?, E>
   option_tail: fn() -> Int?
@@ -6511,7 +6511,7 @@ check: verified
   result_tail: fn() -> Result<Int, E>
 signatures c7f0c922d88e
 format same
-artifact v12 1219 e8b00f554604
+artifact v13 1219 0063f5bc67b4
 contract 141bf01c3124
 bindings 81e4aaead92c 794a0134f5cd cb520798072e
 > {"call":"result_tail","args":[]}
@@ -6531,42 +6531,42 @@ bindings 81e4aaead92c 794a0134f5cd cb520798072e
 > {"call":"pick_reversed","args":[{"bool":false}]}
 < {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
 === conformance/extensions/cases/static/completion-no-insertion-inside-constructor.telos
-parse 1766b824bbf6 8ec18a72e10e
+parse 1766b824bbf6 1c8caf33d42a
 check: rejected
 :3:27: error[type-mismatch]: f returns: expected Int?, found Int (expected Result<Int?, E>, found Result<Int, Never>)
   f: fn() -> Result<Int?, E>
 signatures fd6e421431d7
 format same
 === conformance/extensions/cases/static/completion-not-in-initializers.telos
-parse 58438f71414e f73e844701bb
+parse 58438f71414e 7783002bc988
 check: rejected
 :2:19: error[type-mismatch]: let x: expected Int?, found Int
   f: fn() -> Int?
 signatures e8a0f055aa7b
 format same
 === conformance/extensions/cases/static/if-without-else-type.telos
-parse ddd20524f548 82f961f6e81c
+parse ddd20524f548 3500f4e87d33
 check: rejected
 :1:18: error[type-mismatch]: main returns: expected Int, found Int?
   main: fn() -> Int
 signatures 4aed79e5feb0
 format same
 === conformance/extensions/cases/static/operand-type-mismatch.telos
-parse eda7666762fa ca73904e49a1
+parse eda7666762fa 304ec6b509d4
 check: rejected
 :2:9: error[type-mismatch]: + operand: expected Int, found String
   main: fn() -> Int
 signatures 12f4e38564c7
 format same
 === conformance/extensions/cases/static/unknown-name.telos
-parse b80866b5e1ec 96df45ae32d2
+parse b80866b5e1ec 418f744dc6e5
 check: rejected
 :2:5: error[unknown-name]: Unknown name foo
   main: fn() -> Never
 signatures acca2cf5a9ce
 format same
 === conformance/extensions/cases/static/well-typed-script.telos
-parse 359077f04899 7821dcd21e04
+parse 359077f04899 fa2e4cb22174
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   main: fn() -> ((Int, Int), (Int, Int))
@@ -6574,18 +6574,18 @@ check: verified
   two_pairs: fn() -> ((Int, Int), (Int, Int))
 signatures f53798a52324
 format same
-artifact v12 1063 7fae565effcc
+artifact v13 1063 a50438930ca9
 contract 5074ebd4931e
 bindings f997a6ccd82e be84d128839e 54316d7e852b
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"int":"10"},{"int":"11"}]},{"tuple":[{"int":"12"},{"int":"13"}]}]} ((10, 11), (12, 13))
 === conformance/extensions/pending/cleanup/cancel-while-suspended.telos
-parse 3ea69c6f81e2 b8c5736c7ddd
+parse 3ea69c6f81e2 ce391a2747bf
 check: verified
   main: fn() -> ()
 signatures d10535b19072
 format same
-artifact v12 833 e29c86229927
+artifact v13 833 abbe46d00290
 contract df3f303ddcd1
 bindings 727e6629f691 21b65f5433fb 77d873792804
 > {"call":"main","args":[],"grant":["Log"]}
@@ -6597,7 +6597,7 @@ bindings 727e6629f691 21b65f5433fb 77d873792804
 > {"resume":"unit"}
 < {"cancelled":true}
 === conformance/extensions/pending/cleanup/file-open.telos
-parse e3cc94c65c96 ee8a635251ec
+parse e3cc94c65c96 f95f15586343
 check: verified
   #opened: #opened(Int) for OpenFile
   ToFile: ToFile(OpenFile) for Logger
@@ -6605,7 +6605,7 @@ check: verified
   main: fn() -> Result<(), FileNotFound | PermissionDenied>
 signatures 50e840a8f7da
 format same
-artifact v12 2525 e9773402f9c5
+artifact v13 2525 5022b56241a9
 contract 5b287f52ed3d
 bindings aa2dcc97c503 628596e522bf f6fbb9110ced
 > {"call":"main","args":[],"grant":["File"]}
@@ -6631,12 +6631,12 @@ bindings aa2dcc97c503 628596e522bf f6fbb9110ced
 > {"resume":"unit"}
 < {"ok":"unit"} Ok(())
 === conformance/extensions/pending/cleanup/masked-release.telos
-parse 598760461cdb 909f6bf30e4e
+parse 598760461cdb 52a30c914c1b
 check: verified
   main: fn() -> ()
 signatures d10535b19072
 format same
-artifact v12 833 0e1f3f0c265c
+artifact v13 833 400748ee5b45
 contract 32add2b2bb67
 bindings bb315c9089be cbcf5498a4a8 28713d93d579
 > {"call":"main","args":[],"grant":["Log"]}
@@ -6650,12 +6650,12 @@ bindings bb315c9089be cbcf5498a4a8 28713d93d579
 > {"resume":"unit"}
 < {"cancelled":true}
 === conformance/extensions/pending/cleanup/release-failure.telos
-parse 81808f6aa31e 0cc42d392cb5
+parse 81808f6aa31e b2182f712801
 check: verified
   main: fn() -> Result<Never, First | Second>
 signatures d1ab46c5126e
 format same
-artifact v12 820 9fbe832d2ee6
+artifact v13 820 3f1518812899
 contract 074412f5628f
 bindings 70578b2e07e7 77abc87e8d43 a311c7e37496
 > {"call":"main","args":[],"grant":["Log"]}
@@ -6663,23 +6663,23 @@ bindings 70578b2e07e7 77abc87e8d43 a311c7e37496
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"First"}}} Err(First)
 === conformance/extensions/pending/concurrency/fail-fast.telos
-parse b93d306b74ef 0b90a31be8c7
+parse b93d306b74ef 895b2f4046bb
 check: verified
   main: fn() -> Result<Never, Boom>
 signatures 3c6a3df58cbc
 format same
-artifact v12 915 5548f8476669
+artifact v13 915 32df66002801
 contract 908ba064cdb4
 bindings b4ee37705501 655e3ed7d56d bbdd4e52cb48
 > {"call":"main","args":[],"grant":["Log"]}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
 === conformance/extensions/pending/concurrency/scheduling-order.telos
-parse 3eb0cd6c0c39 8d1f02162768
+parse 3eb0cd6c0c39 80a14d6f38bb
 check: verified
   main: fn() -> ((), ())
 signatures 860387d20f16
 format same
-artifact v12 919 2d741d1d4acc
+artifact v13 919 f4792917d928
 contract 6ecfd5a12624
 bindings 36da7f45b9d5 bd7c100ec99e 3f3e88f07bd4
 > {"call":"main","args":[],"grant":["Log"]}
@@ -6705,13 +6705,13 @@ bindings 36da7f45b9d5 bd7c100ec99e 3f3e88f07bd4
 > {"answer":0,"with":"unit"}
 < {"tuple":["unit","unit"]} ((), ())
 === conformance/extensions/pending/concurrency/selective-waiting.telos
-parse fae94475622a aa18803e2aaf
+parse fae94475622a 080252350cfd
 check: verified
   main: fn() -> Next
   next: fn(Effect<Wait, String>) -> Effect<Wait, Next>
 signatures 38e51b397f0b
 format same
-artifact v12 1344 595ea7117fb8
+artifact v13 1344 83498ad654a7
 contract 8dfa7eced8b2
 bindings f0edd440b12a 24f563a3d8bd 10cf24ebf046
 > {"begin":"main","args":[],"grant":["Wait"]}
@@ -6731,14 +6731,14 @@ bindings f0edd440b12a 24f563a3d8bd 10cf24ebf046
 > {"answer":0,"with":{"string":"hi"}}
 < {"variant":{"family":"Next","fields":[{"string":"hi"}],"tag":"Received"}} {"withdrawn":[[1,"0 Wait.Sleep",[{"int":"5"}]]]} Received(\"hi\")
 === conformance/extensions/pending/control/recursion-limit.telos
-parse 6744108c1e7b ed6b8e5987a0
+parse 6744108c1e7b aeb5e80361b9
 check: verified
   deep: fn(Int) -> Int
   guarded: fn() -> Int
   main: fn() -> Int
 signatures e24715f2a32f
 format same
-artifact v12 1100 1003bc4c3db9
+artifact v13 1100 3177bbf3604a
 contract 672bf16a83ea
 bindings 8b4ff42fda87 b27ccd5ca0ca 84908ce18b58
 > {"call":"main","args":[]}
@@ -6750,12 +6750,12 @@ bindings 8b4ff42fda87 b27ccd5ca0ca 84908ce18b58
 > {"resume":"unit"}
 < {"failed":{"code":"frame-limit","kind":"runtime","message":"Recursion too deep: the run exceeded its limit of 2097152 frames","span":null}}
 === conformance/extensions/pending/durability/collection-independence.telos
-parse 8606ddbc7890 6c060e0c102c
+parse 8606ddbc7890 a70b1d911a8b
 check: verified
   main: fn() -> Int
 signatures 628e3ec6d83b
 format same
-artifact v12 804 b02d829e4d2c
+artifact v13 804 a2dfa6ba7da5
 contract f865420558a3
 bindings 2b63a75a88b7 4d2a27b5b2ac 6e8680a342a2
 > {"call":"main","args":[],"grant":["Log"]}
@@ -6767,12 +6767,12 @@ bindings 2b63a75a88b7 4d2a27b5b2ac 6e8680a342a2
 > {"resume":"unit"}
 < {"int":"3"} 3
 === conformance/extensions/pending/durability/replay.telos
-parse 36dcdba283c2 3cf53d129759
+parse 36dcdba283c2 18008b3ec94b
 check: verified
   publish_report: fn(String) -> Result<String?, ModelError | PublishError>
 signatures 5ebc999cb50b
 format same
-artifact v12 1402 c7ba474c5a72
+artifact v13 1402 c8d17c04e8dd
 contract 03435d8d5707
 bindings 284d4f5964af 6e897442bdcc e9b5457f48bd
 > {"call":"publish_report","args":[{"string":"cats"}],"grant":["Model","Approval","Reports"]}
@@ -6808,12 +6808,12 @@ bindings 284d4f5964af 6e897442bdcc e9b5457f48bd
 > {"resume":{"ok":{"string":"https://reports/1"}}}
 < {"ok":{"variant":{"family":"Option","fields":[{"string":"https://reports/1"}],"tag":"Some"}}} Ok(Some(\"https://reports/1\"))
 === conformance/extensions/pending/durability/worker-loss.telos
-parse 3ea69c6f81e2 ded6ce206772
+parse 3ea69c6f81e2 84915cc661bf
 check: verified
   main: fn() -> ()
 signatures d10535b19072
 format same
-artifact v12 833 8315654b0633
+artifact v13 833 5237c7bebcf0
 contract 13ac891a9626
 bindings cc5324ea058e 45069927f347 19f8070e814d
 > {"call":"main","args":[],"grant":["Log"]}
@@ -6833,13 +6833,13 @@ bindings cc5324ea058e 45069927f347 19f8070e814d
 > {"resume":"unit"}
 < "unit" ()
 === conformance/extensions/pending/ownership/state-counter-aliases.telos
-parse f11e5ad19aca a3d8321d4918
+parse f11e5ad19aca 5727e5b5e08e
 check: verified
   CounterImpl: CounterImpl for Counter
   main: fn() -> (Int, Int, Int)
 signatures fc9c4165be3f
 format same
-artifact v12 902 37a45937fa13
+artifact v13 902 e40707c01f9a
 contract c483ccddde9d
 bindings b1288288dba8 a22c2ebd1f11 0d903b6123c7
 > {"call":"main","args":[]}

@@ -1,11 +1,11 @@
 Recorded by tools/golden.py, which explains the format. Do not edit: --record writes it.
 === woken-order
-parse 32f532c60f5a af799803fb0c
+parse 32f532c60f5a cb3a8c129379
 check: verified
   main: fn() -> ((), ())
 signatures 860387d20f16
 format 80459fbf9e40
-artifact v12 1111 6da1aea5d8c0
+artifact v13 1111 8a62b640f96c
 contract 5bc8e0111366
 bindings aaa116298ccc 193b3e6c5a72 6d4876781570
 > {"begin":"main","args":[],"grant":["Log"]}
@@ -29,13 +29,13 @@ bindings aaa116298ccc 193b3e6c5a72 6d4876781570
 > {"answer":3,"with":"unit","budget":7}
 < {"tuple":["unit","unit"]} ((), ())
 === cancel-order
-parse e2a3920143ae a2f0e12932e9
+parse e2a3920143ae d24d686370af
 check: verified
   held: fn(String) -> ()
   main: fn() -> Result<(Result<(), Never>, ()), Never>
 signatures 5a1e5c6c5643
 format 9725438acc1b
-artifact v12 1336 bb15a135381b
+artifact v13 1336 548f5212eb48
 contract 258ace801f52
 bindings d918d828610e 1b3af94b248c 4082b10965d8
 > {"begin":"main","args":[],"grant":["Log"]}
@@ -65,7 +65,7 @@ bindings d918d828610e 1b3af94b248c 4082b10965d8
 > {"answer":6,"with":"unit","budget":7}
 < {"cancelled":true}
 === values
-parse be67f37b56a8 180494253d11
+parse be67f37b56a8 33e78214259b
 check: verified
   at: fn(List<Int>, Int) -> Int
   backwards: fn() -> String
@@ -84,7 +84,7 @@ check: verified
   step: fn(Int) -> Stepped
 signatures b0d61640baa0
 format 594bee37bfc0
-artifact v12 7132 7eee5caa5e1f
+artifact v13 7132 8ce05aa74369
 contract 51c1a06d2dd3
 bindings refused 9f0ce8e2f6a7 refused
 > {"call":"either","args":[{"tuple":[{"variant":{"family":"Result","tag":"Ok","fields":[{"int":"5"}]}},{"int":"1"}]}]}
@@ -152,12 +152,12 @@ bindings refused 9f0ce8e2f6a7 refused
 > {"call":"floats","args":[]}
 < {"list":[{"float":"999999999999997.2"},{"float":"0.0001"},{"float":"3e-05"},{"float":"1e+16"},{"float":"-1234.5"},{"float":"0.30000000000000004"},{"float":"0.3333333333333333"}]} [99999... 270 characters 4d89c3d12eec
 === answers
-parse 32e71dc498d0 493abd506737
+parse 32e71dc498d0 9d9892f9bad6
 check: verified
   main: fn() -> (Int?, Result<Int, NotFound>, List<(Int, String)>)
 signatures 39556b833743
 format 6ebd50fd3341
-artifact v12 839 a6671fbfe343
+artifact v13 839 5f2669c8da9b
 contract aeb266ed1b8a
 bindings 8d76ceb50cfb c0c8b1d102f8 6bfb784c12bb
 > {"begin":"main","args":[],"grant":["Ask"]}
@@ -201,7 +201,7 @@ bindings 8d76ceb50cfb c0c8b1d102f8 6bfb784c12bb
 > {"answer":2,"with":{"list":[{"tuple":[{"int":"1"},{"string":"x"}]}]}}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"err":{"error":{"fields":[{"string":"x"}],"name":"NotFound"}}},{"list":[{"tuple":[{"int":"1"},{"string":"x"}]}]}]} (Some(1), Err(NotFound(\"x\")), [(1, \"x\")])
 === bracket-cancel
-parse 208d663e2fbf 82c2fbd3a88e
+parse 208d663e2fbf 9bea5b9f1337
 check: verified
   Shared: Shared for Pool
   joins: fn() -> Result<(), Never>
@@ -212,7 +212,7 @@ check: verified
   two_steps: fn() -> ()
 signatures b96e27834e10
 format cd85f258ce38
-artifact v12 3481 1b908c237460
+artifact v13 3481 af321085adca
 contract 54f152f84eb5
 bindings bbfcb2e43716 8245e0d951b6 e923c9db66d9
 > {"begin":"two_steps","args":[],"grant":["Net"],"collect":true,"budget":3}
@@ -368,7 +368,7 @@ bindings bbfcb2e43716 8245e0d951b6 e923c9db66d9
 > {"answer":1,"with":"unit"}
 < {"suspended":true,"waiting":[[2,"0 Net.Ask",[{"string":"after"}]]]}
 === bracket-delegate
-parse f2e0ccf1e18a d370540893ef
+parse f2e0ccf1e18a 6e6645e56933
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -377,7 +377,7 @@ check: verified
   sent: fn() -> Result<(), Never>
 signatures 561329203610
 format e4c4f9b48658
-artifact v12 3228 9f0b10e4ff86
+artifact v13 3228 13cdf14426a3
 contract 6a3b4bcf0aad
 bindings 0fcded54a98b 0625c7ce0fbc 2bbe80b924e8
 > {"begin":"beside","args":[],"grant":["Net"]}
@@ -485,7 +485,7 @@ bindings 0fcded54a98b 0625c7ce0fbc 2bbe80b924e8
 > {"answer":2,"with":"unit","budget":3}
 < {"cancelled":true}
 === host-types
-parse 24efe8f5daed 53b5173e72ff
+parse 24efe8f5daed 4bcecf716654
 check: verified
   both: fn() -> (Int, String)
   guessed: fn() -> List<Item?>
@@ -494,7 +494,7 @@ check: verified
   stored: fn() -> Int
 signatures 3583e8e6553a
 format 69ea17a9aaa3
-artifact v12 1415 2815c5ff2fcb
+artifact v13 1415 a607c32d3b9a
 contract 7e1483eda219
 bindings refused f2eb51ae6992 76231d5df782
 > {"call":"id","args":[{"int":"5"}]}
@@ -524,7 +524,7 @@ bindings refused f2eb51ae6992 76231d5df782
 > {"call":"never","args":[{"int":"5"}]}
 < {"failed":{"code":"host","kind":"host","message":"Expected fn(Int) -> Int for argument f of never, got 5","span":null}}
 === machine-returns
-parse 49a18c32cf17
+parse 15c6d49682b7
 check: verified
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
   Quiet: Quiet for Log
@@ -534,7 +534,7 @@ check: verified
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
 signatures f5fa31a059ea
 format a5cc9add6226
-artifact v12 3907 29ff3056d338
+artifact v13 3907 4f0550bcb530
 contract 8c1dc0443e48
 bindings 777f6e8f1657 9c867bda3f8e f3c768a199eb
 > {"call":"go","args":[],"grant":["Gate"]}
@@ -559,7 +559,7 @@ bindings 777f6e8f1657 9c867bda3f8e f3c768a199eb
 check: rejected
 :3:5: error[syntax]: `machine` is not a declaration any more: write a state machine with std/machine
 === resume-cancel
-parse 451bbdac797b c54b57bd2ca5
+parse 451bbdac797b b226450c09f2
 check: verified
   ByChild: ByChild for Baton
   acquired: fn() -> String
@@ -568,7 +568,7 @@ check: verified
   scoped: fn() -> String
 signatures dc02b94597fe
 format 287a69e1da20
-artifact v12 1937 0f116d884d3c
+artifact v13 1937 680d41237a8f
 contract 2fc79c18dd82
 bindings 826072b15f96 b7836851d55c 3234c6cc4460
 > {"begin":"in_scope","args":[],"grant":["Net"]}
