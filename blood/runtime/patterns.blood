@@ -145,6 +145,10 @@ fn lower_branch(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) 
 /// Lower `match scrutinee { arms }`, the expression at `span`.
 pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) -> u64 {
     if x.is_branch() { return lower_branch(mut m, mut lw, x, span) }
+    if syntax.unwraps(x) {
+        let v = lower_expr(mut m, mut lw, x.scrutinee)
+        return emit1(mut m, N_PROPAGATE, span, v)
+    }
     if syntax.takes_held(x) {
         let a = lower_expr(mut m, mut lw, x.scrutinee)
         if syntax.leaves_absent(x) is .Some(ok) { return emit2(mut m, N_ABSENT, span, a, if ok { WRAP_OK } else { WRAP_NONE }) }
