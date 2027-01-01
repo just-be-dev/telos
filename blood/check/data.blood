@@ -376,8 +376,8 @@ fn Checker.option_payload(mut c: Checker, t: Ty, what: str, at: core.Span) -> Op
 }
 
 /// `operand?` (§2.3.1), the expression spanning `span`.
-fn Checker.absent(mut c: Checker, operand: ast.Expr, span: core.Span, at: core.Span) -> Ty {
-    let t = c.expr(operand)
+fn Checker.absent(mut c: Checker, m: ast.Match, span: core.Span, at: core.Span) -> Ty {
+    let t = c.expr(m.scrutinee)
     let payload = c.option_payload(t, "?", at)
     let b = c.transfer_boundary()
     let target: Absence = if b is .Some(i) { c.boundaries[i].absence } else { .Unavailable }
@@ -386,7 +386,10 @@ fn Checker.absent(mut c: Checker, operand: ast.Expr, span: core.Span, at: core.S
     }
     if target == Absence.ResultOption { c.insertions.push(ir.Insertion { span, wrap: .Ok, target: .Absence }) }
     if target == Absence.Infer { if b is .Some(i) { c.boundaries[i].absence_sites.push(span) } }
-    if payload is .Some(x) { return x.clone() }
+    if payload is .Some(x) {
+        c.held(m, x)
+        return x.clone()
+    }
     if c.store.is_never(t) { .Never } else { .Unknown }
 }
 
@@ -399,15 +402,20 @@ fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core
     if q is .Option(_) || q is .Unknown { field } else { ty_option(field) }
 }
 
+/// The first arm of `a ?? b` and of `a?`, where `a` holds an `item`.
+fn Checker.held(mut c: Checker, m: ast.Match, item: Ty) {
+    c.scope.enter()
+    c.scope.define(syntax.HELD, item.clone())
+    let _ = c.expr(m.arms[0].body)
+    c.scope.leave()
+}
+
 /// `value ?? fallback`.
 fn Checker.coalesce(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
     let t = c.expr(m.scrutinee)
     let payload = c.option_payload(t, "??", at)
     if payload is .Some(item) {
-        c.scope.enter()
-        c.scope.define(syntax.HELD, item.clone())
-        let _ = c.expr(m.arms[0].body)
-        c.scope.leave()
+        c.held(m, item)
         c.context = c.literal_context(item)
     }
     let f = c.expr(m.arms[1].body)
