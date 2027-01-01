@@ -22,7 +22,7 @@ fn expr_key(e: ast.Expr) -> ExprKey {
         .Int(_) => 0, .Float(_) => 1, .Str(_) => 2, .Interp(_) => 3, .List(_) => 4, .Bool(_) => 5, .Unit => 6, .Tuple(_) => 7
         .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
         .CausedBy { .. } => 15, .Propagate { .. } => 16, .Forward { .. } => 17, .Call { .. } => 18, .Index { .. } => 19
-        .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24, .Absent { .. } => 25
+        .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24
         .OptionalMember { .. } => 26, .Loop(_) => 28, .Break(_, _) => 29, .Continue(_) => 30, .Return(_) => 31
         .TypePath(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Spread(_) => 36
         .Complete(_, _) => 37, .Fit(_, _) => 38, .Row(_) => 39
@@ -1598,11 +1598,6 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         }
         .Request(x, _) => a.request(x.view())
         .Incoming { effect, .. } => Val.root(a.new_root(.Incoming, effect.name, a.ctx()))
-        .Absent { operand, .. } => {
-            let v = a.expr(operand.view())
-            a.leaves_early("?", a.frames[a.here()].with_base, e.span)
-            v
-        }
         .Call { callee, args, open } => a.call(callee.view(), args, open)
         // An element carries what its list carries (lists are opaque).
         .Index { object, index, .. } => {
@@ -1613,6 +1608,10 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         .With(w) => a.with_(w.view())
         .Match(m) => {
             let v = a.expr(m.view().scrutinee)
+            if m.view().form is .Absent(_) {
+                a.leaves_early("?", a.frames[a.here()].with_base, e.span)
+                return v
+            }
             let entry = a.state.clone()
             let out: Vec<PathVal> = []
             let x = m.view()
