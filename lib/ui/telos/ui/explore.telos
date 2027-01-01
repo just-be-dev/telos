@@ -1,0 +1,466 @@
+// ui/explore: does in a component everything that somebody could do, in every order, and looks for a model that breaks a
+// rule. It needs no browser, because a view is a value: what it draws says what can be clicked, typed and sent.
+//
+//     test("a count is never negative") {
+//         explore.check(5, ui.set(0), update, view) fn(count) {
+//             expect(count >= 0, "it's {count}")
+//         }
+//     }
+//
+// It starts with the shortest ways and doesn't go on from a model that it has seen, so what it reports is as short as it
+// gets:
+//
+//     click "Reset", click "Less": it's -1
+//
+// A button that isn't drawn or is disabled can't be clicked, and neither can one behind a dialog, so that isn't tried. See the README.md of lib/ui.
+
+import std/display {Display}
+import std/equal {Equal}
+import std/list
+import std/string
+import std/test {Assert, fail}
+import ui
+import ui {El, Element, Event, Fragment, Node, Placed, Queue, Replace, Start, Step, Stop, Text, Value, View, Work}
+
+// What somebody might type into a field and press in it, and what `work` could answer to a job (see `ui.mount_with`). Several
+// jobs can be under way, and their answers are tried in every order that they can come in. One that was stopped has none.
+pub type Tries<M, J> = { texts: List<String>, keys: List<String>, answers: fn(J) -> List<M> }
+
+// What a search found. `Held` says how many models there were, and whether that's all that can be reached. If not, more
+// steps could still find something.
+pub type Search =
+    | Held(models: Int, all: Bool)
+    | Broken(steps: List<String>, message: String)
+
+// A letter and nothing for texts, Enter and Escape for keys, and no answers.
+pub fn usual<M, J>() -> Tries<M, J> {
+    { texts: ["a", ""], keys: ["Enter", "Escape"], answers: fn(_) { [] } }
+}
+
+// Tries everything that takes up to `steps` steps, and records one check: a failure if `rule` has one for a model on the
+// way, with the steps that lead there.
+pub fn check<S, M, E>(
+    steps: Int,
+    first: Step<S, E>,
+    update: fn(S, M) -> Step<S, E>,
+    view: fn(S) -> Unit requires View<M>,
+    rule: fn(S) -> () requires Assert,
+) requires { Assert, Display<S>, Display<M>, Equal<S>, Equal<M> } {
+    report(search(steps, first, update, view, rule))
+}
+
+// The same for a component that has work done beside its view, and with what else to try.
+pub fn check_with<S, M, J>(
+    tries: Tries<M, J>,
+    steps: Int,
+    first: Step<S, Work<J>>,
+    update: fn(S, M) -> Step<S, Work<J>>,
+    view: fn(S) -> Unit requires View<M>,
+    rule: fn(S) -> () requires Assert,
+) requires { Assert, Display<S>, Display<M>, Equal<S>, Equal<M> } {
+    report(search_with(tries, steps, first, update, view, rule))
+}
+
+fn report(found: Search) requires Assert {
+    match found {
+        Held(_, _) => Assert.Pass
+        Broken([], message) => fail("at the start: {message}")
+        Broken(taken, message) => {
+            let way = string.join(taken, ", ")
+            fail("{way}: {message}")
+        }
+    }
+}
+
+// A job that isn't over, with what it could answer.
+type Asked<M> = { key: String?, answers: List<M> }
+
+// Where a way through the component has come to. `text` shows the model and what was asked.
+type Place<S, M> = { text: String, model: S, asked: List<Asked<M>>, steps: List<String> }
+
+fn placed<S, M>(model: S, asked: List<Asked<M>>, steps: List<String>) -> Place<S, M> requires { Display<S>, Display<M> } {
+    { text: "{model} {asked}", model, asked, steps }
+}
+
+// What `check` does, as data. The events of the component are for a parent, so nothing answers them.
+pub fn search<S, M, E>(
+    steps: Int,
+    first: Step<S, E>,
+    update: fn(S, M) -> Step<S, E>,
+    view: fn(S) -> Unit requires View<M>,
+    rule: fn(S) -> () requires Assert,
+) -> Search requires { Display<S>, Display<M>, Equal<S>, Equal<M> } {
+    let alone = fn(step: Step<S, E>) -> Step<S, Work<Never>> {
+        { model: step.model, events: [], commands: step.commands }
+    }
+    search_with(usual(), steps, alone(first), fn(model, message) { alone(update(model, message)) }, view, rule)
+}
+
+pub fn search_with<S, M, J>(
+    tries: Tries<M, J>,
+    steps: Int,
+    first: Step<S, Work<J>>,
+    update: fn(S, M) -> Step<S, Work<J>>,
+    view: fn(S) -> Unit requires View<M>,
+    rule: fn(S) -> () requires Assert,
+) -> Search requires { Display<S>, Display<M>, Equal<S>, Equal<M> } {
+    mut seen: List<Place<S, M>> = []
+    mut next = [placed(first.model, after(tries, [], first.events), [])]
+    mut last = false
+    for depth in 0..steps {
+        let places = unseen(next, seen)
+        seen = in_order([..seen, ..places])
+        next = []
+        last = List.length(places) == 0
+        for place in places {
+            match broken(place.model, rule) {
+                Some(message) => return Broken(place.steps, message)
+                None => ()
+            }
+            for choice in depth < steps ? choices(tries, place, view) ?? [] {
+                let step = update(place.model, choice.message)
+                let asked = after(tries, choice.asked, step.events)
+                next = [..next, placed(step.model, asked, [..place.steps, choice.name])]
+            }
+        }
+    }
+    Held(List.length(seen), last)
+}
+
+// By their text, so that those that could be the same are side by side.
+fn in_order<S, M>(places: List<Place<S, M>>) -> List<Place<S, M>> {
+    list.sort_by(places) fn(a: Place<S, M>, b: Place<S, M>) {
+        a.text < b.text
+    }
+}
+
+// The places in `next` that aren't in `seen`, which is in order, each once.
+fn unseen<S, M>(next: List<Place<S, M>>, seen: List<Place<S, M>>) -> List<Place<S, M>> requires { Equal<S>, Equal<M> } {
+    mut out: List<Place<S, M>> = []
+    // Those of `seen` and `out` that have the text of `place`.
+    mut alike: List<Place<S, M>> = []
+    mut text = ""
+    mut at = 0
+    for place in in_order(next) {
+        place.text != text ? {
+            text = place.text
+            alike = []
+            while at < List.length(seen) && seen[at].text <= text {
+                seen[at].text == text ? {
+                    alike = [..alike, seen[at]]
+                }
+                at += 1
+            }
+        }
+        mut known = false
+        for other in alike {
+            known = known || other.model == place.model && other.asked == place.asked
+        }
+        known == false ? {
+            alike = [..alike, place]
+            out = [..out, place]
+        }
+    }
+    out
+}
+
+// What isn't over once `events` have come after `asked`, as `ui.mount_with` has it. What `tries` has no answer for is left out.
+fn after<M, J>(tries: Tries<M, J>, asked: List<Asked<M>>, events: List<Work<J>>) -> List<Asked<M>> {
+    mut out = asked
+    for event in events {
+        out = match event {
+            Start(job) => with_job(tries, out, None, job)
+            Replace(key, job) => with_job(tries, without(out, key), Some(key), job)
+            Queue(key, job) => with_job(tries, out, Some(key), job)
+            Stop(key) => without(out, key)
+        }
+    }
+    out
+}
+
+fn with_job<M, J>(tries: Tries<M, J>, asked: List<Asked<M>>, key: String?, job: J) -> List<Asked<M>> {
+    let answer = tries.answers
+    let answers = answer(job)
+    List.length(answers) == 0 ? asked ?? [..asked, { key, answers }]
+}
+
+fn without<M>(asked: List<Asked<M>>, key: String) -> List<Asked<M>> {
+    let (_, others) = list.partition(asked) fn(one: Asked<M>) {
+        one.key == Some(key)
+    }
+    others
+}
+
+// The message of the first assertion that fails in `rule`.
+fn broken<S>(model: S, rule: fn(S) -> () requires Assert) -> String? {
+    {
+        rule(model)
+        None
+    } given Judging
+}
+
+impl Judging for Assert {
+    Pass => ()
+    Fail(message), _ => Some(message)
+    Stop(message), _ => Some(message)
+}
+
+// --- what can happen next ----------------------------------------------------------
+
+// What a step does, the message it sends, and what goes on waiting for an answer.
+type Choice<M> = { name: String, message: M, asked: List<Asked<M>> }
+
+fn choices<S, M, J>(tries: Tries<M, J>, place: Place<S, M>, view: fn(S) -> Unit requires View<M>) -> List<Choice<M>> requires Display<M> {
+    let node = ui.build {
+        view(place.model)
+    }
+    mut out: List<Choice<M>> = []
+    for (name, message) in actions(tries, in_front(node)) {
+        out = [..out, { name, message, asked: place.asked }]
+    }
+    mut at = 0
+    // The keys so far. What comes later with one of them is still in the queue.
+    mut keys = []
+    for one in place.asked {
+        mut others = []
+        for i in 0..List.length(place.asked) - 1 {
+            others = i == at ? others ?? [..others, place.asked[i]]
+        }
+        for message in one.key != None && has(keys, one.key) ? [] ?? one.answers {
+            out = [..out, { name: "get the answer {message}", message, asked: others }]
+        }
+        keys = [..keys, one.key]
+        at += 1
+    }
+    out
+}
+
+// What somebody can reach: a dialog keeps them from the rest.
+fn in_front<M>(node: Node<M>) -> Node<M> {
+    mut front = node
+    for element in within([node]) {
+        element.tag == "dialog" ? {
+            front = El(element)
+        }
+    }
+    front
+}
+
+// Everything that somebody can do to `node`, with the message that each sends.
+fn actions<M, J>(tries: Tries<M, J>, node: Node<M>) -> List<(String, M)> {
+    match node {
+        El(element) => {
+            is_disabled(element) ? {
+                return []
+            }
+            mut out = own(tries, element)
+            for child in element.children {
+                out = [..out, ..actions(tries, child)]
+            }
+            out
+        }
+        Fragment(nodes) => {
+            mut out = []
+            for child in nodes {
+                out = [..out, ..actions(tries, child)]
+            }
+            out
+        }
+        _ => []
+    }
+}
+
+fn own<M, J>(tries: Tries<M, J>, element: Element<M>) -> List<(String, M)> {
+    let name = named(element)
+    let nothing = event_of(element)
+    mut out = []
+    for handler in element.handlers {
+        let ways: List<(String, Event)> = match handler.event {
+            "click" => [("click {name}", nothing)]
+            "submit" => is_sendable(element) ? [("submit {name}", nothing)] ?? []
+            "focusout" => [("leave {name}", nothing)]
+            "keydown" => list.map(tries.keys) fn(key) {
+                ("press {key} in {name}", { ..nothing, key })
+            }
+            "change" | "input" => {
+                mut all = []
+                for field in fields(element, handler.event) {
+                    all = [..all, ..changed(tries.texts, field)]
+                }
+                all
+            }
+            event => [("{event} on {name}", nothing)]
+        }
+        let handle = handler.handle
+        for (way, event) in ways {
+            match handle(event) {
+                Some(message) => {
+                    out = [..out, (way, message)]
+                }
+                None => ()
+            }
+        }
+    }
+    out
+}
+
+fn event_of<M>(element: Element<M>) -> Event {
+    { value: value_of(element), key: "", checked: is_checked(element) }
+}
+
+// The fields whose `event` a handler on `element` hears: itself, or those in it that have no handler of their own.
+fn fields<M>(element: Element<M>, event: String) -> List<Element<M>> {
+    is_field(element) ? {
+        return [element]
+    }
+    let (some, _) = list.partition(within(element.children)) fn(inner) {
+        is_field(inner) && is_disabled(inner) == false && hears(inner, event) == false
+    }
+    some
+}
+
+fn is_field<M>(element: Element<M>) -> Bool {
+    element.tag == "input" || element.tag == "textarea" || element.tag == "select"
+}
+
+fn hears<M>(element: Element<M>, event: String) -> Bool {
+    for handler in element.handlers {
+        handler.event == event ? {
+            return true
+        }
+    }
+    false
+}
+
+// The ways to give `field` another value.
+fn changed<M>(texts: List<String>, field: Element<M>) -> List<(String, Event)> {
+    let name = named(field)
+    let before = event_of(field)
+    match {
+        attribute(field, "type") == "checkbox" => [("tick {name}", { ..before, checked: before.checked == false })]
+        attribute(field, "type") == "radio" => before.checked ? [] ?? [("choose {name}", { ..before, checked: true })]
+        field.tag == "select" => chosen(field, before)
+        _ => typed(texts, name, before)
+    }
+}
+
+fn chosen<M>(select: Element<M>, before: Event) -> List<(String, Event)> {
+    mut out = []
+    for option in within(select.children) {
+        let value = attribute(option, "value")
+        option.tag == "option" && value != before.value ? {
+            let name = named(option)
+            out = [..out, ("choose {name}", { ..before, value })]
+        }
+    }
+    out
+}
+
+fn typed(texts: List<String>, name: String, before: Event) -> List<(String, Event)> {
+    mut out = []
+    for text in texts {
+        text != before.value ? {
+            out = [..out, ("type \"{text}\" in {name}", { ..before, value: text })]
+        }
+    }
+    out
+}
+
+// --- reading an element --------------------------------------------------------------
+
+// As a visitor would call it: its label for a screen reader, its text, or else its id or what it is.
+fn named<M>(element: Element<M>) -> String {
+    let holds_others = element.tag == "form" || element.tag == "select" || element.tag == "dialog"
+    let radio = attribute(element, "type") == "radio" ? value_of(element) ?? ""
+    let names = [attribute(element, "aria-label"), radio, holds_others ? "" ?? string.trim(text_of(element.children))]
+    for name in names {
+        name != "" ? {
+            return "\"{name}\""
+        }
+    }
+    let id = attribute(element, "id")
+    match {
+        element.tag == "form" => "the form"
+        id != "" => "#{id}"
+        _ => "the {element.tag}"
+    }
+}
+
+fn text_of<M>(nodes: List<Node<M>>) -> String {
+    string.concat(list.map(nodes, text_in))
+}
+
+fn text_in<M>(node: Node<M>) -> String {
+    match node {
+        Text(content) => content
+        El(element) => text_of(element.children)
+        Fragment(inner) => text_of(inner)
+        Placed(_) => ""
+    }
+}
+
+fn attribute<M>(element: Element<M>, name: String) -> String {
+    for a in element.attrs {
+        a.name == name ? {
+            return a.value
+        }
+    }
+    ""
+}
+
+fn value_of<M>(element: Element<M>) -> String {
+    mut value = ""
+    for prop in element.props {
+        match prop {
+            Value(text) => {
+                value = text
+            }
+            _ => ()
+        }
+    }
+    value
+}
+
+fn is_checked<M>(element: Element<M>) -> Bool {
+    has(element.props, ui.Checked(true))
+}
+
+fn is_disabled<M>(element: Element<M>) -> Bool {
+    has(element.props, ui.Disabled(true))
+}
+
+// A browser sends no form whose submit button is disabled.
+fn is_sendable<M>(form: Element<M>) -> Bool {
+    for element in within(form.children) {
+        element.tag == "button" && attribute(element, "type") == "submit" ? {
+            return is_disabled(element) == false
+        }
+    }
+    true
+}
+
+fn has<A>(items: List<A>, item: A) -> Bool requires Equal<A> {
+    for other in items {
+        other == item ? {
+            return true
+        }
+    }
+    false
+}
+
+// The elements in `nodes`, and those in them, in the order of the page.
+fn within<M>(nodes: List<Node<M>>) -> List<Element<M>> {
+    mut out = []
+    for node in nodes {
+        match node {
+            El(element) => {
+                out = [..out, element, ..within(element.children)]
+            }
+            Fragment(inner) => {
+                out = [..out, ..within(inner)]
+            }
+            _ => ()
+        }
+    }
+    out
+}

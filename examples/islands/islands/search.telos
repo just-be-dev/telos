@@ -1,0 +1,79 @@
+// A box that finds posts. Each edit asks the server, and nobody has to wait for the answer to go on typing.
+import finding {Finding, Hit}
+import std/remote {Unreachable, Wire, receive, send}
+import std/schedule {TimedOut, timeout}
+import ui
+import ui {Replace, Step, Stop, View, Work}
+
+pub type Model = { words: String, hits: List<Hit>, note: String }
+
+pub type Message =
+    | Typed(String)
+    | Answered(Result<List<Hit>, Unreachable | TimedOut>)
+
+pub type Question =
+    | Find(String)
+
+pub fn update(model: Model, message: Message) -> Step<Model, Work<Question>> {
+    match message {
+        Typed(words) => match {
+            words == "" => ui.set({ words, hits: [], note: "" }) |> ui.emit(Stop("search"))
+            // Nobody waits for the answer to what was in the box before.
+            _ => ui.set({ ..model, words, note: "Looking" }) |> ui.emit(Replace("search", Find(words)))
+        }
+        Answered(answer) => match answer {
+            Ok([]) => ui.set({ ..model, hits: [], note: "Nothing has that in it." })
+            Ok(hits) => ui.set({ ..model, hits, note: "" })
+            Err(_) => ui.set({ ..model, note: "The kitchen doesn't answer. Try again in a moment." })
+        }
+    }
+}
+
+// Runs beside the view.
+fn ask(question: Question) -> Message requires { Wire, Wait } {
+    match question {
+        Find(words) => Answered(find(words))
+    }
+}
+
+// A phone that has lost its connection can wait for minutes, so this gives up before that.
+fn find(words: String) -> Result<List<Hit>, Unreachable | TimedOut> requires { Wire, Wait } {
+    timeout(8) {
+        receive(send("finding", Effect<Finding>.Find(words)))
+    }!
+}
+
+pub fn view(model: Model) -> Unit requires View<Message> {
+    ui.label {
+        ui.attr("for", "search")
+        ui.text("A word in it")
+    }
+    ui.input {
+        ui.id("search")
+        ui.attr("type", "search")
+        ui.value(model.words)
+        ui.on_input(Typed)
+    }
+    ui.p {
+        ui.attr("role", "status")
+        ui.text(model.note)
+    }
+    ui.ul {
+        for hit in model.hits {
+            ui.li {
+                ui.key(hit.slug)
+                ui.link("/posts/{hit.slug}") {
+                    ui.text(hit.title)
+                }
+            }
+        }
+    }
+}
+
+pub fn first(words: String) -> Step<Model, Work<Question>> {
+    update({ words: "", hits: [], note: "" }, Typed(words))
+}
+
+pub fn main(words: String) {
+    ui.mount_with(first(words), update, view, ask)
+}

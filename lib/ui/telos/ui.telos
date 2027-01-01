@@ -12,6 +12,8 @@
 // (`Dom.Next`) and asks for commands (`Dom.Perform`). Handlers, messages,
 // update and view all stay inside Telos; only data crosses. See ../README.md.
 //
+// Work that takes a while, like asking a server, is done beside the loop: see `mount_with`.
+//
 // On a server the same views make HTML: `page` draws a whole document, and `island`
 // puts a component in it that the browser wakes up by itself.
 
@@ -148,6 +150,27 @@ pub fn p<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
 pub fn input<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("input", body)
 }
+// Several lines. What it holds is its `value`, as in an `input`, and it has nothing in it.
+pub fn textarea<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("textarea", body)
+}
+// A list to choose from, made of `option`s. Its `value` is that of the one that is chosen.
+pub fn select<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("select", body)
+}
+pub fn option<M>(value: String, shown: String) -> Unit requires View<M> {
+    el("option") {
+        attr("value", value)
+        text(shown)
+    }
+}
+// Fields that belong together, and `legend` says what they are.
+pub fn fieldset<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("fieldset", body)
+}
+pub fn legend<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("legend", body)
+}
 pub fn label<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
     el("label", body)
 }
@@ -200,6 +223,19 @@ pub fn button<M>(body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
         attr("type", "button")
         body()
     })
+}
+
+// A box in front of the page for as long as the view draws it: `ui.dialog(.Closed) { ... } ?> model.asking`. The rest of
+// the page can't be used meanwhile, and the browser moves the focus in and back. `closed` is sent when somebody wants it gone,
+// with Escape or the back button of a phone. It's up to `update` whether it goes. It needs a name for a screen reader:
+// `ui.aria("labelledby", id)` or `ui.aria("label", name)`.
+pub fn dialog<M>(closed: M, body: fn() -> Unit requires View<M>) -> Unit requires View<M> {
+    el("dialog") {
+        on("close") fn(_) {
+            Some(closed)
+        }
+        body()
+    }
 }
 
 // A link. The host draws `to` only if it's a path or an address for http, https, mailto or tel.
@@ -277,6 +313,13 @@ pub fn on_submit<M>(message: M) -> Unit requires View<M> {
 // Every edit of a text field, with its whole new value.
 pub fn on_input<M>(message: fn(String) -> M) -> Unit requires View<M> {
     on("input", fn(event: Event) -> M? {
+        Some(message(event.value))
+    })
+}
+
+// The value of the option that somebody chose in a `select`, or of the radio button.
+pub fn on_choose<M>(message: fn(String) -> M) -> Unit requires View<M> {
+    on("change", fn(event: Event) -> M? {
         Some(message(event.value))
     })
 }
@@ -429,6 +472,11 @@ pub effect Dom =
     | Render(nodes: List<HostNode>) -> Unit
     | Next -> DomEvent
     | Perform(command: Command) -> Unit
+    // The work of this number (from 1) is done: one `Next` gives an event for `handler: 0 - work`.
+    | Finished(work: Int) -> Unit
+    // Answers once `Stop` was asked for this number, or never.
+    | Stopped(work: Int) -> Unit
+    | Stop(work: Int) -> Unit
 
 // The host's nodes for `node` and the handlers it numbers, after the `handlers` numbered before.
 pub type Lowered<M> = { nodes: List<HostNode>, handlers: List<Handler<M>> }
@@ -527,6 +575,147 @@ pub fn mount<S, M, E>(first: Step<S, E>, step_with: fn(S, M) -> Step<S, E>, draw
     }
 }
 
+// What a component with `mount_with` asks for: its events. Those that have the same key know of each other.
+pub type Work<J> =
+    // Does it at once, whatever else is under way.
+    | Start(J)
+    // Stops what has this key and does this one instead.
+    | Replace(key: String, job: J)
+    // Does it once everything before it with this key is over, so they never overlap.
+    | Queue(key: String, job: J)
+    // Stops everything with this key, also what is still in the queue.
+    | Stop(key: String)
+
+// `mount` for a component that has work done which takes a while. The root has no parent to report to, so its events are
+// that work: `ui.set(model) |> ui.emit(.Start(Save(text)))`. `work` does each in a task of its own and gives the message that
+// `update` gets when it's done. Until then the component goes on.
+//
+// What is stopped gives no message, not even if it was done already and `update` hadn't heard of it. It ends where it waits,
+// the host is told that nobody wants the answer any more, and what it holds is released. The next one with its key starts
+// after that. When the component goes, everything stops like this.
+pub fn mount_with<S, M, J, R>(
+    first: Step<S, Work<J>>,
+    step_with: fn(S, M) -> Step<S, Work<J>>,
+    draw: fn(S) -> Unit requires View<M>,
+    work: fn(J) -> M requires R,
+) -> Unit requires { Dom, R } {
+    let _ = Task.scope(fn(tasks) {
+        mut step = first
+        mut next_id = 0
+        mut started = 0
+        // Each with its key. What is running also has its number, and whether `update` still wants its message.
+        mut waiting = []
+        mut running = []
+        loop {
+            let model = step.model
+            let tree = build(fn -> Unit requires View<M> {
+                draw(model)
+            })
+            let drawn = lower([tree], [], next_id)
+            Dom.Render(drawn.nodes)
+            for c in step.commands {
+                Dom.Perform(c)
+            }
+            for asked in step.events {
+                let stopped = match asked {
+                    Replace(key, _) => Some(key)
+                    Stop(key) => Some(key)
+                    _ => None
+                }
+                mut unwanted = []
+                for (number, key, wanted, task) in running {
+                    let stops = stopped != None && key == stopped
+                    stops ? Dom.Stop(number)
+                    unwanted = [..unwanted, (number, key, wanted && stops == false, task)]
+                }
+                running = unwanted
+                mut kept = []
+                for (key, job) in waiting {
+                    kept = stopped != None && key == stopped ? kept ?? [..kept, (key, job)]
+                }
+                waiting = match asked {
+                    Start(job) => [..kept, (None, job)]
+                    Replace(key, job) => [..kept, (Some(key), job)]
+                    Queue(key, job) => [..kept, (Some(key), job)]
+                    Stop(_) => kept
+                }
+            }
+            step = loop {
+                mut later = []
+                for (key, job) in waiting {
+                    mut free = true
+                    for (_, other, _, _) in running {
+                        free = free && (key == None || other != key)
+                    }
+                    match {
+                        free => {
+                            started += 1
+                            let number = started
+                            let task = tasks.Fork(fn {
+                                let message = until_stopped(number) {
+                                    work(job)
+                                }
+                                Dom.Finished(number)
+                                message
+                            })
+                            running = [..running, (number, key, true, task)]
+                        }
+                        _ => {
+                            later = [..later, (key, job)]
+                        }
+                    }
+                }
+                waiting = later
+                let event = Dom.Next
+                mut message = None
+                match {
+                    event.handler < 0 => {
+                        mut left = []
+                        for (number, key, wanted, task) in running {
+                            match {
+                                number + event.handler == 0 => {
+                                    message = wanted ? task.Join ?? None
+                                }
+                                _ => {
+                                    left = [..left, (number, key, wanted, task)]
+                                }
+                            }
+                        }
+                        running = left
+                    }
+                    _ => {
+                        message = dispatch(drawn.handlers, { ..event, handler: event.handler - next_id })
+                    }
+                }
+                match message {
+                    Some(message) => break step_with(model, message)
+                    None => ()
+                }
+            }
+            next_id += List.length(drawn.handlers)
+        }
+        ()
+    })
+    ()
+}
+
+// What `body` gives, or nothing if the work of this number is stopped before. `body` is over then, and has let go of what it held.
+fn until_stopped<A, R>(number: Int, body: fn() -> A requires R) -> A? requires { Dom, R } {
+    boundary(fn(exit) {
+        let _ = Task.scope(fn(tasks) {
+            let done = tasks.Fork(body)
+            tasks.Fork(fn {
+                Dom.Stopped(number)
+                WorkStopped
+            })
+            exit(Some(done.Join))
+        })
+        None
+    })
+}
+
+error WorkStopped
+
 // A component whose messages are its next state: `on_click(count + 1)`. Enough for state that
 // nobody else needs to know of, and `mount` is there for the rest.
 pub fn local<S>(start: S, draw: fn(S) -> Unit requires View<S>) -> Unit requires Dom {
@@ -562,30 +751,35 @@ pub type Head = { title: String, description: String, language: String, styles: 
 pub effect Page =
     | Html(head: Head, body: List<HostNode>) -> String
 
-// Stands in for the browser until a program waits for the first event, and gives what it drew.
+// Stands in for the browser until a program draws, and gives that. Nothing waits for an event or for work after it.
 impl FirstDrawing for Dom {
-    mut drawn: List<HostNode> = []
-
-    Render(nodes) => {
-        drawn = nodes
-    }
+    Render(nodes), _ => nodes
     Perform(_) => ()
-    Next, _ => drawn
-    return(_) => drawn
+    Finished(_) => ()
+    Stopped(_) => ()
+    Stop(_) => ()
+    Next => { handler: 0, value: "", key: "", checked: false }
+    return(_) => []
+}
+
+// A page is there at once, so what would wait in a browser doesn't here.
+impl NoWaiting for Wait {
+    Sleep(_) => ()
+    Receive(_) => ""
 }
 
 // What `start` draws first. It doesn't go on from there.
-pub fn first_drawing<R>(start: fn() -> Unit requires { Dom, R }) -> List<HostNode> requires R {
-    start() given FirstDrawing
+pub fn first_drawing<R>(start: fn() -> Unit requires { Dom, Wait, R }) -> List<HostNode> requires R {
+    start() given { FirstDrawing, NoWaiting }
 }
 
 // Puts the program `start` in a page, from the file islands/`name`.telos. The browser calls it again with the same
 // `props`, so they have to be data. Its code is loaded once it's seen.
-pub fn island<P, R>(name: String, start: fn(P) -> Unit requires { Dom, R }, props: P) -> Unit requires { View<Never>, codec: Codec<P>, R } {
+pub fn island<P, R>(name: String, start: fn(P) -> Unit requires { Dom, Wait, R }, props: P) -> Unit requires { View<Never>, codec: Codec<P>, R } {
     island_when(Seen, name, start, props)
 }
 
-pub fn island_when<P, R>(load: Load, name: String, start: fn(P) -> Unit requires { Dom, R }, props: P) -> Unit requires { View<Never>, codec: Codec<P>, R } {
+pub fn island_when<P, R>(load: Load, name: String, start: fn(P) -> Unit requires { Dom, Wait, R }, props: P) -> Unit requires { View<Never>, codec: Codec<P>, R } {
     let drawn = first_drawing {
         start(props)
     }

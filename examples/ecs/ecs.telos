@@ -1,0 +1,442 @@
+// A small entity component system. An entity is an id, a component is any type of your own, and a system is a function.
+//
+//     fn drift(Position(x, y), Velocity(dx, dy)) {
+//         Position(x + dx, y + dy)
+//     }
+//
+// `update(drift)` gives every entity that has both its next `Position`. A system that does more is a loop over `query()`.
+// Either asks for what it touches, here `Reads<Position>`, `Writes<Position>` and `Reads<Velocity>`. `component` answers
+// for one type, and `world` for the entities, so a system whose components nobody keeps doesn't check.
+
+import std/int
+
+// An entity: its slot, and how often that slot was used before, in one number. An id of a despawned entity stays free of
+// the next one in its slot.
+pub opaque type Entity = Entity(Int)
+
+pub effect Entities =
+    | Spawn -> Entity
+    | Despawn(entity: Entity) -> ()
+    | Alive(entity: Entity) -> Bool
+    | All -> Rows<Entity>
+
+pub effect Reads<T> =
+    | Get(entity: Entity) -> T?
+    | Rows -> Rows<T>
+
+pub effect Writes<T> =
+    | Set(entity: Entity, value: T) -> ()
+    | Remove(entity: Entity) -> ()
+    | Fill(items: List<T>) -> ()
+
+// Which component `component` is to keep.
+pub type Kind<T> = | Kind
+
+// A sparse set: the first `count` of `items` are the values, without gaps, `ids` whose they are, and `at` where the value
+// of the entity in a slot is, or -1. `turn` changes with every write but `Fill`.
+pub opaque type Rows<T> = Rows({ items: List<T>, ids: List<Int>, at: List<Int>, count: Int, turn: Int })
+
+effect Store<T> =
+    | Load -> Rows<T>
+    | Find(id: Int) -> T?
+    | Put(id: Int, value: T) -> ()
+    | Drop(id: Int) -> ()
+    | Replace(items: List<T>) -> ()
+
+// In a clause that also changes a list, give the slot a name first: `at[slot(id)]` holds `at` during the call, and the
+// next change copies it.
+fn slot(id: Int) -> Int {
+    id % 1048576
+}
+
+impl SparseSet<T> for Store<T> {
+    mut items: List<T> = []
+    mut ids: List<Int> = []
+    mut at: List<Int> = []
+    mut count = 0
+    mut turn = 0
+    Load => Rows({ items, ids, at, count, turn })
+    Find(id) => {
+        let s = slot(id)
+        let i = List.get(at, s) ?? -1
+        match {
+            i >= 0 && ids[i] == id => Some(items[i])
+            _ => None
+        }
+    }
+    Put(id, value) => {
+        turn += 1
+        let s = slot(id)
+        while List.length(at) <= s {
+            at = [..at, -1]
+        }
+        let i = at[s]
+        match {
+            i >= 0 => {
+                items[i] = value
+                ids[i] = id
+            }
+            count < List.length(items) => {
+                at[s] = count
+                items[count] = value
+                ids[count] = id
+                count += 1
+            }
+            _ => {
+                at[s] = count
+                items = [..items, value]
+                ids = [..ids, id]
+                count += 1
+            }
+        }
+    }
+    Drop(id) => {
+        let s = slot(id)
+        let i = List.get(at, s) ?? -1
+        i >= 0 && ids[i] == id ? {
+            // The last one takes its place.
+            turn += 1
+            count -= 1
+            let last = ids[count]
+            items[i] = items[count]
+            ids[i] = last
+            let its = slot(last)
+            at[its] = i
+            at[s] = -1
+        }
+    }
+    Replace(all) => {
+        items = all
+    }
+}
+
+// A sparse set of the entities themselves, whose ids it uses again.
+impl Slots for Entities {
+    // The living ones, and where each slot's is among them, or -1.
+    mut items: List<Entity> = []
+    mut ids: List<Int> = []
+    mut at: List<Int> = []
+    mut count = 0
+    mut turn = 0
+    // The id in each slot, and the slots that are free, the first `spare` of `free`.
+    mut used: List<Int> = []
+    mut free: List<Int> = []
+    mut spare = 0
+    All => Rows({ items, ids, at, count, turn })
+    Spawn => {
+        let id = match {
+            spare > 0 => {
+                spare -= 1
+                used[free[spare]]
+            }
+            _ => {
+                let id = List.length(used)
+                used = [..used, id]
+                at = [..at, -1]
+                id
+            }
+        }
+        turn += 1
+        let s = slot(id)
+        at[s] = count
+        match {
+            count < List.length(items) => {
+                items[count] = Entity(id)
+                ids[count] = id
+            }
+            _ => {
+                items = [..items, Entity(id)]
+                ids = [..ids, id]
+            }
+        }
+        count += 1
+        Entity(id)
+    }
+    Despawn(Entity(id)) => {
+        let s = slot(id)
+        used[s] == id ? {
+            used[s] = id + 1048576
+            match {
+                spare < List.length(free) => {
+                    free[spare] = s
+                }
+                _ => {
+                    free = [..free, s]
+                }
+            }
+            spare += 1
+            // The last one takes its place.
+            turn += 1
+            count -= 1
+            let i = at[s]
+            let last = ids[count]
+            items[i] = items[count]
+            ids[i] = last
+            let its = slot(last)
+            at[its] = i
+            at[s] = -1
+        }
+    }
+    Alive(Entity(id)) => {
+        let s = slot(id)
+        used[s] == id
+    }
+}
+
+// Runs `body` in a world without entities. The components come next, and the program last:
+//
+//     world
+//         <- component(position)
+//         <- component(velocity)
+//         <- play()
+pub fn world<A, R>(body: fn() -> A requires { Entities, R }) -> A requires R {
+    body() given Slots
+}
+
+// Keeps a component while `body` runs. An entity that is despawned there loses it.
+pub fn component<T, A, R>(
+    kind: Kind<T>,
+    body: fn() -> A requires { Reads<T>, Query<T>, Writes<T>, Entities, R }
+) -> A requires { Entities, R } {
+    {
+        body() given { Reading, Asking, Writing, Leaving }
+    } given SparseSet
+}
+
+impl Reading<T> for Reads<T> requires Store<T> {
+    Get(Entity(id)) => Store.Find(id)
+    Rows => Store.Load
+}
+
+impl Asking<T> for Query<T> requires Store<T> {
+    All => {
+        let Rows(rows) = Store<T>.Load
+        mut found = []
+        for i in 0..rows.count - 1 {
+            found = [..found, rows.items[i]]
+        }
+        found
+    }
+}
+
+impl Writing<T> for Writes<T> requires { Store<T>, Entities } {
+    Set(Entity(id), value) => {
+        Entities.Alive(Entity(id)) ? {
+            Store.Put(id, value)
+        }
+    }
+    Remove(Entity(id)) => Store<T>.Drop(id)
+    Fill(items) => Store.Replace(items)
+}
+
+impl Leaving<T> for Entities requires { Store<T>, Entities } {
+    ..Entities
+    Despawn(Entity(id)) => {
+        Store<T>.Drop(id)
+        Entities.Despawn(Entity(id))
+    }
+}
+
+// The smallest of the stores says which entities to look at. An id that one store has is an entity that lives, so in the
+// others its slot is enough to find it.
+fn fewer<A, B>(a: Rows<A>, b: Rows<B>) -> (List<Int>, Int) {
+    let Rows(x) = a
+    let Rows(y) = b
+    match {
+        x.count <= y.count => (x.ids, x.count)
+        _ => (y.ids, y.count)
+    }
+}
+
+// Every entity that has it all, for a loop whose pattern says what:
+//
+//     for (Position(x, y), Look(picture, bright)) in query() {
+//
+// An entity has itself too, so `(ball, Position(x, y))` also gives which one it is.
+pub fn query<T>() -> List<T> requires Query<T> {
+    Query.All
+}
+
+// Gives every entity that has what `step` takes a new value of the first.
+pub fn update<F>(step: F) requires Update<F> {
+    Update.Run(step)
+}
+
+// The types of the pattern and of the function choose the implementation, one for each number of components. A single one
+// comes from `component`.
+pub effect Query<T> =
+    | All -> List<T>
+
+pub effect Update<F> =
+    | Run(step: F) -> ()
+
+impl Reads<Entity> requires Entities {
+    Get(entity) => entity ?> Entities.Alive(entity)
+    Rows => Entities.All
+}
+
+impl<A, B> Query<(A, B)> requires { Reads<A>, Reads<B> } {
+    All => {
+        let of_a = Reads<A>.Rows
+        let of_b = Reads<B>.Rows
+        let (ids, count) = fewer(of_a, of_b)
+        let Rows(a) = of_a
+        let Rows(b) = of_b
+        let xs = a.items
+        let ys = b.items
+        let at_x = a.at
+        let at_y = b.at
+        let slots = int.min(List.length(at_x), List.length(at_y))
+        mut found = []
+        for n in 0..count - 1 {
+            let s = ids[n] % 1048576
+            s < slots ? {
+                let i = at_x[s]
+                let j = at_y[s]
+                i >= 0 && j >= 0 ? {
+                    found = [..found, (xs[i], ys[j])]
+                }
+            }
+        }
+        found
+    }
+}
+
+impl<A, B, C> Query<(A, B, C)> requires { Reads<A>, Reads<B>, Reads<C> } {
+    All => {
+        let of_a = Reads<A>.Rows
+        let of_b = Reads<B>.Rows
+        let of_c = Reads<C>.Rows
+        let (some, few) = fewer(of_a, of_b)
+        let Rows(a) = of_a
+        let Rows(b) = of_b
+        let Rows(c) = of_c
+        let (ids, count) = match {
+            c.count < few => (c.ids, c.count)
+            _ => (some, few)
+        }
+        let xs = a.items
+        let ys = b.items
+        let zs = c.items
+        let at_x = a.at
+        let at_y = b.at
+        let at_z = c.at
+        let slots = int.min(int.min(List.length(at_x), List.length(at_y)), List.length(at_z))
+        mut found = []
+        for n in 0..count - 1 {
+            let s = ids[n] % 1048576
+            s < slots ? {
+                let i = at_x[s]
+                let j = at_y[s]
+                let k = at_z[s]
+                i >= 0 && j >= 0 && k >= 0 ? {
+                    found = [..found, (xs[i], ys[j], zs[k])]
+                }
+            }
+        }
+        found
+    }
+}
+
+impl<A, R> Update<fn(A) -> A requires R> requires { Reads<A>, Writes<A>, ..R } {
+    Run(step) => {
+        let of_a = Reads<A>.Rows
+        let Rows(a) = of_a
+        let items = a.items
+        mut out = items
+        for i in 0..a.count - 1 {
+            out[i] = step(items[i])
+        }
+        settle(of_a, out, [])
+    }
+}
+
+impl<A, B, R> Update<fn(A, B) -> A requires R> requires { Reads<A>, Writes<A>, Reads<B>, ..R } {
+    Run(step) => {
+        let of_a = Reads<A>.Rows
+        let of_b = Reads<B>.Rows
+        let (ids, count) = fewer(of_a, of_b)
+        let Rows(a) = of_a
+        let Rows(b) = of_b
+        let xs = a.items
+        let ys = b.items
+        let at_x = a.at
+        let at_y = b.at
+        let slots = int.min(List.length(at_x), List.length(at_y))
+        mut out = xs
+        for n in 0..count - 1 {
+            let s = ids[n] % 1048576
+            s < slots ? {
+                let i = at_x[s]
+                let j = at_y[s]
+                i >= 0 && j >= 0 ? {
+                    out[i] = step(xs[i], ys[j])
+                }
+            }
+        }
+        settle(of_a, out, [at_y])
+    }
+}
+
+impl<A, B, C, R> Update<fn(A, B, C) -> A requires R> requires { Reads<A>, Writes<A>, Reads<B>, Reads<C>, ..R } {
+    Run(step) => {
+        let of_a = Reads<A>.Rows
+        let of_b = Reads<B>.Rows
+        let of_c = Reads<C>.Rows
+        let (some, few) = fewer(of_a, of_b)
+        let Rows(a) = of_a
+        let Rows(b) = of_b
+        let Rows(c) = of_c
+        let (ids, count) = match {
+            c.count < few => (c.ids, c.count)
+            _ => (some, few)
+        }
+        let xs = a.items
+        let ys = b.items
+        let zs = c.items
+        let at_x = a.at
+        let at_y = b.at
+        let at_z = c.at
+        let slots = int.min(int.min(List.length(at_x), List.length(at_y)), List.length(at_z))
+        mut out = xs
+        for n in 0..count - 1 {
+            let s = ids[n] % 1048576
+            s < slots ? {
+                let i = at_x[s]
+                let j = at_y[s]
+                let k = at_z[s]
+                i >= 0 && j >= 0 && k >= 0 ? {
+                    out[i] = step(xs[i], ys[j], zs[k])
+                }
+            }
+        }
+        settle(of_a, out, [at_y, at_z])
+    }
+}
+
+// Puts back the values that a query made, for the entities whose slots are in `others` too. If something else wrote this
+// component meanwhile, one by one: an entity that lost it doesn't get it back, and what the query didn't visit stays.
+fn settle<A>(before: Rows<A>, out: List<A>, others: List<List<Int>>) requires { Reads<A>, Writes<A> } {
+    let Rows(a) = before
+    let Rows(now) = Reads<A>.Rows
+    match {
+        now.turn == a.turn => Writes<A>.Fill(out)
+        _ => {
+            for i in 0..a.count - 1 {
+                let id = a.ids[i]
+                let s = slot(id)
+                mut visited = true
+                for at in others {
+                    visited = visited && (List.get(at, s) ?? -1) >= 0
+                }
+                let entity = Entity(id)
+                visited ? {
+                    match Reads<A>.Get(entity) {
+                        Some(_) => Writes<A>.Set(entity, out[i])
+                        None => ()
+                    }
+                }
+            }
+        }
+    }
+}

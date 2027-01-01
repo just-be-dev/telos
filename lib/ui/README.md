@@ -13,6 +13,8 @@ mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
 mise run ui:e2e       # build, then drive the demo in headless Chromium (CHROME=path to override)
 npx vitest run test/ui-tasks.test.ts   # the demo through a headless Dom port (part of mise run test:js)
 npx vitest run test/ui-components.test.ts   # independent children and cancellation
+npx vitest run test/ui-work.test.ts   # work beside the view
+npx vitest run test/ui-explore.test.ts   # trying everything in a component
 npx vitest run test/ui-pages.test.ts   # pages as HTML
 npx vitest run test/ui-renderer.test.ts   # what the renderer does to the focus, if there is a Chrome
 npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
@@ -24,6 +26,7 @@ blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 | Path                            | What                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------- |
 | `telos/ui.telos`                | The library: views, handlers, `Step`, child wiring, the `Dom` effect, `mount` |
+| `telos/ui/explore.telos`        | Tries everything that can be done in a component                          |
 | `telos/component.telos`         | Independent instances with private state and local delivery                |
 | `telos/independent.telos`       | A headless example with two counters and the existing task composer        |
 | `telos/component_test.telos`    | Lifecycle probes used by `test/ui-components.test.ts`                      |
@@ -94,7 +97,7 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   with `ui.build` and lowers the `Node<M>` it returns. The program needs only `Dom`
   from the host (checked in the tests).
 - **Handlers are typed.** `on_click(m: M)`, `on_input(fn(String) -> M)`,
-  `on_toggle(fn(Bool) -> M)`, `on_key(fn(String) -> M?)` (return `None` to ignore a
+  `on_toggle(fn(Bool) -> M)`, `on_choose(fn(String) -> M)`, `on_key(fn(String) -> M?)` (return `None` to ignore a
   key), `on_submit`, `on_blur`, or `on(event, fn(Event) -> M?)`. A handler with the
   wrong message type makes the program fail to check when it loads. The error
   is at the call that is wrong.
@@ -116,6 +119,42 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
 `ui.mount(init, update, view)` runs the root: render, perform commands, wait for an
 event, dispatch it to a message, update, repeat.
 
+### Fields and dialogs
+
+What a field shows is in the model: `ui.value` for an `input`, a `textarea` and a `select`, and `ui.checked` for a checkbox and
+a radio button. `on_choose` gives the value of what somebody chose. It goes on the `select`, or once around the radio buttons:
+
+```telos nofmt (part of a view)
+ui.select {
+    ui.value(attempt.people)
+    ui.on_choose(ChosePeople)
+    ui.option("1", "Only me")
+    ui.option("2", "Two of us")
+}
+ui.fieldset {
+    ui.on_choose(ChoseAgain)
+    ui.legend {
+        ui.text("Would you make it again?")
+    }
+    again("yes", "Yes", attempt)
+    again("no", "No", attempt)
+}
+```
+
+A dialog is open for as long as the view draws it, so there's nothing to open or close:
+
+```telos nofmt (part of a view)
+ui.dialog(.Closed) {
+    ui.aria("labelledby", "title")
+    form(attempt)
+} ?> model.asking
+```
+
+It's the browser's own `<dialog>`: the rest of the page can't be used meanwhile, the focus goes in and stays in, and it returns
+to where it was when the dialog goes. Escape, and the back button of an Android phone, send the message, here `Closed`. The dialog goes
+once `update` leaves it out. `ui.attr("closedby", "any")` has a click next to it do the same, in the browsers that know that.
+[islands/attempt.telos](../../examples/islands/islands/attempt.telos) has both.
+
 ### State that is only a value
 
 A component whose next state is known at the event needs no message type and no `update`. With `ui.local` a handler gives the
@@ -135,6 +174,142 @@ fn main() {
 ```
 
 Reach for `ui.mount` once an event has a rule to it (a blank title is refused), or a parent wants to know.
+
+### Work that takes a while
+
+`update` is a function of the model and a message, so it can't ask a server for something itself. It emits an event that says
+what it wants, as a child does for its parent. The root of a component has no parent, and `ui.mount_with` takes one more function
+for its events. That one may need any effect. It runs in a task of its own and gives the message that `update` gets once it's
+done:
+
+```telos
+import ui
+import ui {Replace, Step, View, Work}
+
+effect Prices =
+    | Of(name: String) -> Int
+
+type Model = { name: String, price: Int? }
+
+type Message =
+    | Typed(String)
+    | Found(Int)
+
+type Job =
+    | Ask(String)
+
+fn update(model: Model, message: Message) -> Step<Model, Work<Job>> {
+    match message {
+        Typed(name) => ui.set({ name, price: None }) |> ui.emit(Replace("price", Ask(name)))
+        Found(price) => ui.set({ ..model, price: Some(price) })
+    }
+}
+
+fn work(job: Job) -> Message requires Prices {
+    match job {
+        Ask(name) => Found(Prices.Of(name))
+    }
+}
+
+fn view(model: Model) -> Unit requires View<Message> {
+    ui.input {
+        ui.value(model.name)
+        ui.on_input(Typed)
+    }
+    ui.text(match model.price {
+        Some(price) => "{price}"
+        None => "Looking"
+    })
+}
+
+fn main() {
+    ui.mount_with(ui.set({ name: "", price: None }), update, view, work)
+}
+```
+
+The component goes on meanwhile. An event also says what happens to the work before it:
+
+| | |
+| --- | --- |
+| `Start(job)` | does it at once, whatever else is under way |
+| `Replace(key, job)` | stops what has this key and does this one instead, as for a search while somebody types |
+| `Queue(key, job)` | does it once everything with this key before it is over, as for saving |
+| `Stop(key)` | stops everything with this key, also what is still in the queue |
+
+Above, each letter stops the question that the one before it asked, so `Found` is always the price of what's in the field.
+
+**What is stopped gives no message.** That holds even if it was done at that moment, and `update` just hadn't heard of it yet. It
+ends where it waits. What it holds with `bracket` is released, and only then the next one with its key starts, so two of them
+never overlap. All of it stops when the component goes, like an island that is taken out of its page.
+
+**Its requests are cut off too.** A handler that takes one more parameter than its operation has gets `{ signal }` there, and
+`signal` is aborted once nobody wants the answer. `fetchWire` gives it to `fetch`.
+
+An error has to become a message too, because `work` gives a `Message` and nothing else. And a test needs no server: what
+`update` asks for is in the `events` of the step that it gives.
+
+### Trying everything
+
+`ui/explore` does what somebody could do in a component, in every order, and looks for a model that breaks a rule. It goes by the
+view: what's drawn says what can be clicked, typed and sent.
+
+```telos
+import std/test {TestsFailed, expect, run, suite, test}
+import ui
+import ui {Step, View}
+import ui/explore
+
+type Message =
+    | Added
+    | Removed
+
+fn update(count: Int, message: Message) -> Step<Int, Never> {
+    match message {
+        Added => ui.set(count + 1)
+        Removed => ui.set(count - 1)
+    }
+}
+
+fn view(count: Int) -> Unit requires View<Message> {
+    ui.button {
+        ui.on_click(.Added)
+        ui.text("More")
+    }
+    ui.button {
+        ui.disabled(count == 0)
+        ui.on_click(.Removed)
+        ui.text("Less")
+    }
+}
+
+fn main() -> Result<String, TestsFailed> {
+    run([
+        suite("the counter", [
+            test("never goes below zero") {
+                explore.check(6, ui.set(0), update, view) fn(count) {
+                    expect(count >= 0, "it's {count}")
+                }
+            },
+        ]),
+    ])
+}
+```
+
+This one passes, because a disabled button can't be clicked. Nor can what's behind a dialog. Without `ui.disabled` it says
+`click "Less": it's -1`. There's no shorter way to a failure than the one it reports, since it takes the ways by their length.
+
+`check_with` is for a component with `ui.mount_with`, and says what else to try: texts for the fields, keys, and what `work` could
+answer to each job. Answers come in every order that they can, together with everything the visitor does meanwhile, and what was
+stopped has none. So it finds what goes wrong when an old one comes last.
+[`search_test.telos`](../../examples/islands/search_test.telos) does that for the search island. With `Start` in `search.telos` in
+place of `Replace`, it says:
+
+```text
+type "beans" in #search, get the answer Answered(Ok([{slug: rye, title: rye}])): it shows rye for beans
+```
+
+`search` and `search_with` give the same as data, with the number of models and whether that's all of them. Each step more can take many times
+longer: the task list has 135 models within two steps, 732 within three and 2,892 within four, which takes 2 seconds.
 
 ## Pages
 
@@ -170,7 +345,7 @@ rest is drawn.
 ## Islands
 
 An island is a component in a page that comes alive in the browser. The rest of the page stays HTML, and only the islands bring
-code. [`examples/islands`](../../examples/islands/README.md) is a small site with three.
+code. [`examples/islands`](../../examples/islands/README.md) is a small site with four.
 
 An island is a file in `islands/`. Its `main` takes what it starts with:
 
@@ -218,6 +393,49 @@ const html = await program.run("home", [posts], pages(manifest));
 It runs `bun build`. The islands are one program, checked together, and each gets a file with what only it uses. What they share
 is in a file of its own. The names have a hash in them, so they can be cached for good.
 
+### Asking the server
+
+An island can ask the server that it came from, with [`std/remote`](../std/README.md) and `ui.mount_with`:
+
+```telos nofmt (part of islands/search.telos)
+fn ask(question: Question) -> Message requires { Wire, Wait } {
+    match question {
+        Find(words) => Answered(find(words))
+    }
+}
+
+fn find(words: String) -> Result<List<Hit>, Unreachable | TimedOut> requires { Wire, Wait } {
+    timeout(8) {
+        receive(send("finding", Effect<Finding>.Find(words)))
+    }!
+}
+```
+
+`Finding` is an effect that the page's program answers, so both sides have the same types. `buildIslands` gets the address where it
+does:
+
+```ts
+await buildIslands("site", { out: "site/public/islands", wire: "/ask" });
+```
+
+and the server passes what comes there to an entry that performs it, by [`wireHandler`](../../src/remote.ts):
+
+```ts
+const ask = wireHandler((operation, args) => program.run("answer", [operation, args], {}));
+```
+
+[`app.telos`](../../examples/islands/app.telos) has such an entry. Anybody can send a request there, so it has to decide what a visitor
+may ask. On the server the island only draws, so nothing that it would ask for is asked. The type of the page still says that it
+may, and an `impl` for `Wire` around the island settles that.
+
+**Give it a time limit.** A browser can wait for minutes on a connection that is gone. The browser answers the prelude's
+`Wait.Sleep`, so `timeout` of [`std/schedule`](../std/README.md) works, and it cuts off the request. `retry` tries again.
+
+**Stopping doesn't undo anything.** It means that nobody waits for the answer. The server may never have got the request, or it may
+have done all of it, and the same goes for `Unreachable` and `TimedOut`. For a question that doesn't matter. Something that
+changes data needs an id that the browser makes once and sends with every try, so that the server can tell that it has done this
+already. `Queue` keeps one save from passing another, and `Replace` doesn't, since the first may still be on its way.
+
 ### When an island loads
 
 `ui.island` loads the code of an island once it's within 200 pixels of what the visitor sees. `ui.island_when(load, ...)` takes
@@ -232,7 +450,8 @@ another moment:
 What a visitor does before the code is there isn't lost, whichever it is: clicks, a sent form and what they typed reach the
 program in order once it runs.
 
-Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 times slower), for a page with a button and a form:
+Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 times slower), for a page with a button and a form,
+on a site without `search`:
 
 | | `Now` | `Seen` | `Used` |
 | --- | --- | --- | --- |
@@ -243,20 +462,27 @@ Here is what each costs on a slow phone (1.6 Mbit/s, 150 ms away, a processor 4 
 
 ### What it weighs
 
-Minified and gzipped, for the example. A page has the first two rows only if there's an island on it:
+Minified and gzipped, for the example, whose islands share a file. A page has the first two rows only if there's an island on it:
 
 | | KB |
 | --- | --- |
 | What wakes them | 0.6 |
-| What they share: the Telos runtime, `ui`, the renderer | 30.7 |
+| What they share: the Telos runtime, `ui`, the renderer | 40.7 |
 | `likes`, a button that counts | 1.4 |
-| `choose`, a list with a filter | 3.3 |
-| `comments`, a form with rules | 4.9 |
+| `choose`, a list with a filter | 3.1 |
+| `comments`, a form with rules | 4.6 |
+| `attempt`, a dialog with a form | 8.5 |
+| `search`, which asks the server | 16.6 |
+
+`ui.mount_with` runs tasks, which is 7.7 KB of what they share. Without `search` it's 33 KB, because the build leaves out what no
+island of the site uses.
 
 ### Limits
 
-- The browser answers only `Dom`. An island that needs another effect is refused when it's built, so it can't ask a server for
-  anything yet.
+- The browser answers `Dom`, `Wire` and `Wait.Sleep`. An island that needs another effect is refused when it's built.
+- A stopped request is cut off in the browser. What the server does then is up to the server, and `wireHandler` doesn't tell the
+  program there.
+- `work` that only computes can't be stopped before it's done, because it never waits. It also holds up the page.
 - Two islands can't talk to each other, and one can't have another in it.
 - The name in `ui.island("likes", ...)` is a string, and a wrong one is an error when the page is drawn.
 - Tried in Chromium only.
@@ -296,8 +522,8 @@ This prototype redraws the whole tree. Each frame, here and in `ui.mount`, gets
 fresh listener numbers, so queued events from *any* earlier frame are ignored,
 even for an unchanged child. Lifetimes are explicit. There is no automatic
 reconciliation of component instances by key. The only command is synchronous
-`Focus`. A future asynchronous command or subscription would need its own
-task scope and cancellation followed by a join (§9).
+`Focus`. Work that takes a while belongs to the root (`ui.mount_with`), so an instance
+can't have any that ends with it.
 
 ## The host boundary
 
@@ -306,18 +532,25 @@ pub effect Dom =
     | Render(nodes: List<HostNode>) -> Unit
     | Next -> DomEvent
     | Perform(command: Command) -> Unit
+    | Finished(work: Int) -> Unit
+    | Stopped(work: Int) -> Unit
+    | Stop(work: Int) -> Unit
 ```
 
 `render` lowers a `Node<M>` to `HostNode`s, which hold no functions. Each handler
 becomes a number (its position in a list that stays inside Telos), and the host sends
 that number back in `DomEvent`. The host never sees a closure or a message.
 A number outside the current range and a key the handler ignores do nothing.
+`Finished` is asked by a task of `ui.mount_with` when its work is done. The host gives an event
+for the handler `0 - work` in its turn, which is how the loop hears of it between two clicks. Each
+piece of work also has a task that asks `Stopped`, which the host answers once the loop asks `Stop` for
+the same number. That task ends then, and the work with it.
 A render never uses the numbers of an earlier one again. So the browser port looks a number up when
 the program asks for the event, and several things that happen at once all arrive. The program
 links with `Dom@ui` as its only capability (checked in the tests).
 
 On the TypeScript side, `mount(program, entry, port)` (`host/mount.ts`) answers the
-three operations with an Effect `DomPort`. Trees and commands are decoded with Schema
+four operations with an Effect `DomPort`. Trees and commands are decoded with Schema
 before the port sees them, and a malformed tree fails the run with
 `HostProtocolError`. The browser port (`host/renderer.ts`):
 
@@ -327,7 +560,10 @@ before the port sees them, and a malformed tree fails the run with
   address that isn't a path or for one of a few schemes is left out.
 - **reconciles by key, then by tag and position**, counted from both ends, so a line that
   comes or goes above a field leaves the field alone. `value` and `checked` are written
-  only when they differ, so typing is never interrupted.
+  only when they differ, so typing is never interrupted. A `select` gets its value after its
+  options, since it can only hold one that it has.
+- **opens a `dialog` that is drawn**, with `showModal`, and closes it before it goes, which is
+  what gives the focus back. `cancel` is prevented and reported as `close`.
 - **keeps the focus.** The element that has it is never moved when a list gets another
   order: its siblings move around it. Keys that go to an input method, as for Japanese,
   aren't reported.
@@ -370,7 +606,9 @@ and nothing about reduced motion (there is no motion).
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
 | `Mount` + `BrowserHost`                                | `ui.mount` + the `Dom` effect, answered by `host/mount.ts` and the Renderer           |
 | `@effect/ui/testing`                                   | `host/testing.ts` (`Page`): fire events, read trees and commands, without a DOM       |
-| `Command.Service` run in the instance's Scope          | Only `Focus`, performed by the host after the render                                 |
+| `Story.explore`, `Story.check`                         | `ui/explore`, which takes its steps from the view                                    |
+| `Command.Service` run in the instance's Scope          | The root's events, each done by `work` in a task of its own (`ui.mount_with`). Its modes `concurrent`, `switch` and `queue` are `Start`, `Replace` and `Queue`, and `interrupt` is `Stop`. `Focus` is performed by the host after the render |
+| `UiRpc`                                                | An effect that the page's program answers, asked with `std/remote`                   |
 | `Subscription`, `Query`, `Router`, `Head`              | Not built                                                                            |
 
 The task list uses one Model field or `List<Child<S>>` and a message case per
@@ -392,10 +630,8 @@ Capabilities that would make the library closer to Effect UI:
 - **Markup of its own.** Trailing closures (`ui.li { ... }`) already give views
   their shape. A custom grammar (spec §11 defers these) could go further,
   toward JSX-like markup.
-- **Host commands with answers.** A `Command` today returns nothing to `update`. A
-  `Dom.Perform` that answers with a message, or update running Telos effects directly
-  and returning their results as messages, would cover fetches and timers
-  (`Subscription`).
+- **Subscriptions.** `ui.mount_with` does one piece of work for one message. Something that
+  sends many, like a clock or a socket, has to ask for the next one with each.
 - **Preemption or a step budget.** The demo runs the runtime on the page's thread,
   as `Program.run` is synchronous between host requests. A long `update` blocks the
   page. The REPL moves the runtime to a worker for this reason; the same would work

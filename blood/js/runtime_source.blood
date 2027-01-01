@@ -5230,7 +5230,7 @@ let thrown = null;
 let settled = [];
 let wake = null;
 const ask = ({ token, request: { effect, op, args: given } }) => {
-asked.set(token, true);
+asked.set(token, null);
 const arrive = (s) => {
 settled.push(s);
 wake?.();
@@ -5241,7 +5241,10 @@ const table = handlers[effect];
 const f = table?.[op];
 if (typeof f !== "function" || f === Object.prototype[op])
 throw refuse(`Host provides ${effect} but has no function for ${effect}.${op}`);
-return f.apply(table, given);
+if (f.length <= given.length) return f.apply(table, given);
+const wanted = new AbortController();
+asked.set(token, wanted);
+return f.call(table, ...given, { signal: wanted.signal });
 })
 .then(
 (v) => arrive({ token, v }),
@@ -5270,7 +5273,10 @@ const s = x.step();
 if (s.status === "done") return s.value;
 if (s.status === "cancelled")
 throw thrown === null ? refuse("The run was cancelled") : thrown.error;
-for (const w of x.news().withdrawn ?? []) asked.delete(w.token);
+for (const w of x.news().withdrawn ?? []) {
+asked.get(w.token)?.abort();
+asked.delete(w.token);
+}
 for (const w of x.waiting) if (!asked.has(`${id}:${w.index}`)) ask(x.shown(w));
 if (settled.length === 0) await new Promise((resolve) => (wake = resolve));
 wake = null;
@@ -5282,6 +5288,7 @@ stop(deliver(batch.filter((y) => !y.failed)));
 } catch (error) {
 throw thrown === null ? error : thrown.error;
 } finally {
+for (const wanted of asked.values()) wanted?.abort();
 this.request("drop_execution", { execution: id });
 }
 }

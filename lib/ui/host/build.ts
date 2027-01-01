@@ -19,14 +19,16 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { WIRE } from "../../../src/remote.ts";
 import { sourceName } from "../../../src/values.ts";
 import { loadFile, watchSources, type CompileOptions } from "../../worker/build.ts";
 import { decoderFor } from "./decoders.ts";
 import type { IslandFiles, Manifest } from "./html.ts";
 
-/** What `import ui` finds. */
+/** What `import ui` and `import ui/explore` find. */
 export const uiModules: Readonly<Record<string, string>> = Object.freeze({
   ui: readFileSync(new URL("../telos/ui.telos", import.meta.url), "utf8"),
+  "ui/explore": readFileSync(new URL("../telos/ui/explore.telos", import.meta.url), "utf8"),
 });
 
 export interface IslandsOptions extends Pick<CompileOptions, "modules" | "compiler"> {
@@ -34,6 +36,11 @@ export interface IslandsOptions extends Pick<CompileOptions, "modules" | "compil
   readonly out: string;
   /** Where the server serves that folder: "/islands/" unless given. */
   readonly base?: string;
+  /**
+   * Where the server answers what islands ask through std/remote: a path like "/ask", and `wireHandler` (telos-js/remote)
+   * there. Without it an island can't ask.
+   */
+  readonly wire?: string;
   /** Build again whenever one of their files is saved. An error is only logged then. */
   readonly watch?: boolean;
 }
@@ -67,7 +74,7 @@ export const buildIslands = async (folder: string, options: IslandsOptions): Pro
 
 const build = async (
   folder: string,
-  { modules, compiler, ...options }: IslandsOptions,
+  { modules, compiler, wire, ...options }: IslandsOptions,
 ): Promise<{ readonly manifest: Manifest; readonly sources: ReadonlyMap<string, string> }> => {
   const names = islandsOf(folder);
   // The program that has them all: `import islands/likes` is what the page writes too.
@@ -83,14 +90,20 @@ const build = async (
     },
     (program) => {
       for (const name of names) {
-        const others = program.signature(name).requirements.filter((effect) => effect !== DOM);
+        const needs = program.signature(name).requirements;
+        const others = needs.filter((effect) => effect !== DOM && !(effect in ANSWERS));
         if (others.length > 0)
           throw new Error(
-            `islands/${name}${EXTENSION} needs ${others.map(sourceName).join(" and ")}, and the browser only answers ui's Dom`,
+            `islands/${name}${EXTENSION} needs ${others.map(sourceName).join(" and ")}, and the browser only answers Dom, Wire and Wait`,
+          );
+        if (needs.includes(WIRE) && wire === undefined)
+          throw new Error(
+            `islands/${name}${EXTENSION} asks its server, so buildIslands needs to know where: { wire: "/ask" }`,
           );
       }
       return {
         ...program.entrypoints(names),
+        needs: Object.fromEntries(names.map((n) => [n, program.signature(n).requirements])),
         contract: program.contract(names),
       };
     },
@@ -105,13 +118,20 @@ const build = async (
       const [props] = params;
       if (props === undefined) throw new Error(`islands/${name}${EXTENSION} has no props`);
       const { functions, expression } = decoderFor(props.type, compiled.contract.types);
+      const answers = Object.entries(ANSWERS).filter(([effect]) =>
+        compiled.needs[name]?.includes(effect),
+      );
       writeFileSync(join(program, `${name}.telos.js`), compiled.modules[name] ?? "");
       writeFileSync(
         join(work, `${name}.js`),
         `import * as m from "./program/shared.telos.js";\n` +
           `import "./program/${name}.telos.js";\n` +
-          `import { wake } from ${JSON.stringify(host("wake.ts"))};\n${functions}` +
-          `export default (root, missed) => wake(m, "${name}", ${expression}, root, missed);\n`,
+          `import { wake } from ${JSON.stringify(host("wake.ts"))};\n` +
+          answers.map(([, { imports }]) => imports).join("") +
+          functions +
+          `export default (root, missed) => wake(m, "${name}", ${expression}, root, missed, {` +
+          answers.map(([, { table }]) => ` ...${table(wire)}`).join(",") +
+          ` });\n`,
       );
     }
     cpSync(host("islands.ts"), join(work, `${START}.ts`));
@@ -131,6 +151,25 @@ const build = async (
 };
 
 const DOM = "Dom@ui";
+
+interface Answer {
+  readonly imports: string;
+  /** An expression for what answers the effect, `m` being the compiled module. */
+  readonly table: (wire: string | undefined) => string;
+}
+
+/** What the browser answers besides `Dom`. An island only has the code for what it needs. */
+const ANSWERS: Readonly<Record<string, Answer>> = {
+  [WIRE]: {
+    imports: `import { fetchWire } from ${JSON.stringify(host("../../../src/remote.ts"))};\n`,
+    table: (wire) => `fetchWire(${JSON.stringify(wire)}, { classes: m })`,
+  },
+  Wait: {
+    imports: `import { waits } from ${JSON.stringify(host("waits.ts"))};\n`,
+    table: () => "waits(m)",
+  },
+};
+
 /** No island can be called this. */
 const START = "_start";
 

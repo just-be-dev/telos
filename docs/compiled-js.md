@@ -39,6 +39,18 @@ await program.run("main", [], {
 granted. Tasks ask at the same time, and a handler that throws cancels the run, whose cleanup still goes through the same
 handlers. The handlers that an acquire waits on finish first, and what they give is released.
 
+A handler that takes one more parameter than its operation has gets `{ signal }` there. The `signal` is aborted when the run
+doesn't want the answer any more, because it has ended or the task that asked was cancelled:
+
+```js
+await program.run("main", [], {
+  Prices: { Of: (name, { signal }) => fetch(`/prices/${name}`, { signal }).then((r) => r.text()) },
+});
+```
+
+It goes by the function's `length`, so `console.log` and `(...args) => {}` get the arguments and nothing else. The
+[types](#types) of a compiled module don't know of it yet.
+
 `start`, `execution(id).step()`, `complete`, `cancel` and the rest are there for a host that wants to drive a run itself.
 They're the operations of [the WebAssembly protocol](wasm-protocol.md) with JavaScript values in place of JSON. When an
 entry needs one effect at several types, one handler answers for all of them, and a request says in `types` which it is.

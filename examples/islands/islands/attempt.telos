@@ -1,0 +1,123 @@
+// "I made this": a dialog with a form in it. It's drawn while somebody fills it in, and that's all that opens and closes it.
+import ui
+import ui {Step}
+
+type Attempt = { people: String, again: String, changed: String }
+
+type Model = { title: String, writing: Attempt?, told: Attempt? }
+
+type Message =
+    | Opened
+    | Closed
+    | ChosePeople(String)
+    | ChoseAgain(String)
+    | TypedChanged(String)
+    | Sent
+
+fn write(model: Model, change: fn(Attempt) -> Attempt) -> Model {
+    match model.writing {
+        Some(attempt) => { ..model, writing: Some(change(attempt)) }
+        None => model
+    }
+}
+
+fn update(model: Model, message: Message) -> Step<Model, Never> {
+    ui.set(match message {
+        Opened => { ..model, writing: Some(model.told ?? { people: "2", again: "yes", changed: "" }) }
+        Closed => { ..model, writing: None }
+        ChosePeople(people) => write(model) fn(attempt) { { ..attempt, people } }
+        ChoseAgain(again) => write(model) fn(attempt) { { ..attempt, again } }
+        TypedChanged(changed) => write(model) fn(attempt) { { ..attempt, changed } }
+        Sent => { ..model, writing: None, told: model.writing }
+    })
+}
+
+fn view(model: Model) -> Unit requires ui.View<Message> {
+    ui.button {
+        ui.id("attempt")
+        ui.on_click(.Opened)
+        ui.text(model.told == None ? "I made this" ?? "Change what I said")
+    }
+    match model.told {
+        Some(attempt) => ui.p {
+            ui.text(told(attempt))
+        }
+        None => {}
+    }
+    match model.writing {
+        Some(attempt) => ui.dialog(.Closed) {
+            ui.aria("labelledby", "attempt-title")
+            ui.h2 {
+                ui.id("attempt-title")
+                ui.text(model.title)
+            }
+            form(attempt)
+        }
+        None => {}
+    }
+}
+
+fn told(attempt: Attempt) -> String {
+    let again = attempt.again == "yes" ? "I'd make it again." ?? "Once was enough."
+    "I made it for {attempt.people}. {again} {attempt.changed}"
+}
+
+fn form(attempt: Attempt) -> Unit requires ui.View<Message> {
+    ui.form {
+        ui.on_submit(.Sent)
+        ui.label {
+            ui.attr("for", "attempt-people")
+            ui.text("Who was it for?")
+        }
+        ui.select {
+            ui.id("attempt-people")
+            ui.value(attempt.people)
+            ui.on_choose(ChosePeople)
+            ui.option("1", "Only me")
+            ui.option("2", "Two of us")
+            ui.option("a crowd", "A crowd")
+        }
+        ui.fieldset {
+            ui.on_choose(ChoseAgain)
+            ui.legend {
+                ui.text("Would you make it again?")
+            }
+            again("yes", "Yes", attempt)
+            again("no", "No", attempt)
+        }
+        ui.label {
+            ui.attr("for", "attempt-changed")
+            ui.text("What did you do differently?")
+        }
+        ui.textarea {
+            ui.id("attempt-changed")
+            ui.attr("rows", "3")
+            ui.value(attempt.changed)
+            ui.on_input(TypedChanged)
+        }
+        ui.button {
+            ui.attr("type", "submit")
+            ui.text("Save")
+        }
+        ui.button {
+            ui.on_click(.Closed)
+            ui.text("Never mind")
+        }
+    }
+}
+
+fn again(value: String, shown: String, attempt: Attempt) -> Unit requires ui.View<Message> {
+    ui.label {
+        ui.input {
+            ui.attr("type", "radio")
+            ui.attr("name", "attempt-again")
+            ui.value(value)
+            ui.checked(attempt.again == value)
+        }
+        ui.text(" {shown}")
+    }
+}
+
+pub fn main(title: String) {
+    ui.mount(ui.set({ title, writing: None, told: None }), update, view)
+}

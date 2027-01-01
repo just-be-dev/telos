@@ -1210,7 +1210,9 @@ export class Program {
    * it is issued, concurrently, and answers that arrive together are delivered in
    * one scheduler check (`completeTogether`). A request the runtime withdraws (its
    * task was cancelled, or another alternative of its `Wait` won) is not answered;
-   * its handler's late result is dropped. A throw or rejection from a handler
+   * its handler's late result is dropped. A handler that takes one more parameter
+   * than its operation has gets `{ signal }` there, which aborts when that happens or
+   * when the run ends without the answer. A throw or rejection from a handler
    * cancels the run and is rethrown unchanged once its cleanup ran, the requests
    * its releases make answered by the same handlers. An acquire that began is
    * finished first, so that it can be released (§9.7). If the handler of a release
@@ -1223,7 +1225,7 @@ export class Program {
     handlers: HostFunctions = {},
   ): Promise<Value> {
     const execution = this.open(name, args, { capabilities: Object.keys(handlers) });
-    return execution.serve(({ effect, op, args: opArgs }) => {
+    return execution.serve(({ effect, op, args: opArgs }, signal) => {
       const table = handlers[effect];
       const fn = handlerOf(table, op);
       if (typeof fn !== "function") {
@@ -1232,7 +1234,7 @@ export class Program {
           `Host provides ${effect} but has no function for ${effect}.${op}`,
         );
       }
-      return Reflect.apply(fn, table, opArgs);
+      return Reflect.apply(fn, table, fn.length > opArgs.length ? [...opArgs, { signal }] : opArgs);
     });
   }
 
@@ -1394,12 +1396,12 @@ class Answering {
   /** Why the run is being cancelled. */
   stopped: { readonly error: unknown } | null = null;
 
-  /** Forget the requests that `gone` holds for. */
+  /** Forget the requests that `gone` holds for, and tell those who answer them. */
   drop(gone: (token: string) => boolean): void {
     for (const [token, controller] of this.asked) {
       if (!gone(token)) continue;
       this.asked.delete(token);
-      if (this.stopped !== null) controller.abort(this.stopped.error);
+      controller.abort(this.stopped?.error);
     }
   }
 }
@@ -1579,7 +1581,7 @@ export class Execution {
    * rejects or `signal` aborts, the run is cancelled, and that is thrown once the
    * cleanup ran. Calls of `answer` go on while the run needs them: an acquire that
    * began is finished, then released (§9.7). The signal of a call aborts when the
-   * cancelled run doesn't need it.
+   * run doesn't need it any more: its task was cancelled, or the whole run.
    */
   async serve(
     answer: (request: HostRequest, signal: AbortSignal) => unknown,

@@ -1,0 +1,22 @@
+// What a visitor's browser asks the server. The texts are there, and the browser gets only what fits.
+import posts
+import std/string
+
+pub type Hit = { slug: String, title: String }
+
+pub effect Finding =
+    // The posts that have `words` in them, in any case.
+    | Find(words: String) -> List<Hit>
+
+pub impl InPosts for Finding {
+    Find(words) => {
+        mut hits = []
+        for post in posts.all() {
+            let all = string.lower_ascii(string.join([post.title, post.summary, ..post.text], " "))
+            string.contains(all, string.lower_ascii(words)) ? {
+                hits = [..hits, { slug: post.slug, title: post.title }]
+            }
+        }
+        hits
+    }
+}

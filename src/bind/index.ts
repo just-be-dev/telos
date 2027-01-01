@@ -652,8 +652,8 @@ export function checkContract(program: Program, expected: unknown): void {
 /** What an operation's implementation is told besides its payload. */
 export interface OperationContext {
   /**
-   * Aborted when the run no longer wants this answer: the caller's signal fired or
-   * another request failed, and the run is being cancelled. It doesn't abort while an
+   * Aborted when the run no longer wants this answer: the task that asked was cancelled,
+   * or the whole run, since the caller's signal fired or another request failed. It doesn't abort while an
    * acquire or a release needs the answer: an acquire that began is finished, and
    * then released.
    */

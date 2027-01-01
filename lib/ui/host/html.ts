@@ -64,16 +64,36 @@ const printNode = (node: PageNode, island: (at: HostIsland["value"]) => string):
   if (node._tag === "HostIsland") return island(node.value);
   const { tag, props, children } = node.value;
   let out = `<${tag}`;
+  let held: string | undefined;
   for (const a of attrsOf(node.value)) out += attribute(a.name, a.value);
   for (const p of props) {
-    if (p._tag === "Value") out += attribute("value", p.value);
+    if (p._tag === "Value" && HOLDS.has(tag)) held = p.value;
+    else if (p._tag === "Value") out += attribute("value", p.value);
     else if (p.value) out += p._tag === "Checked" ? " checked" : " disabled";
   }
   out += ">";
   if (VOID.has(tag)) return out;
-  // The parser drops a line break right after <pre>.
+  if (tag === "textarea") return `${out}\n${escape(held ?? "")}</textarea>`;
+  // The parser drops a line break right after <pre>, and the one after <textarea> above.
   const start = tag === "pre" ? "\n" : "";
-  return `${out}${start}${children.map((child) => printNode(child, island)).join("")}</${tag}>`;
+  const inside = tag === "select" ? choose(children, held) : children;
+  return `${out}${start}${inside.map((child) => printNode(child, island)).join("")}</${tag}>`;
+};
+
+/** Elements that show their `value` with what's in them, and not as an attribute. */
+const HOLDS = new Set(["textarea", "select"]);
+
+/** The options of a select that holds `value`, with the first one that has it marked. */
+const choose = (options: ReadonlyArray<HostNode>, value: string | undefined): Array<HostNode> => {
+  const at = options.findIndex(
+    (o) =>
+      o._tag === "HostEl" && o.value.attrs.some((a) => a.name === "value" && a.value === value),
+  );
+  return options.map((o, i) =>
+    i === at && o._tag === "HostEl"
+      ? { ...o, value: { ...o.value, attrs: [...o.value.attrs, { name: "selected", value: "" }] } }
+      : o,
+  );
 };
 
 /** `value`, a Json of std/json, with text for the numbers that `JSON.parse` would change. ./decoders.ts reads them. */

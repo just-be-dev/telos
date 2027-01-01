@@ -1,4 +1,5 @@
-// The browser's renderer of lib/ui, on trees that a program could send: what it does to the focus, which only a browser has.
+// The browser's renderer of lib/ui, on trees that a program could send: what it does to the focus, to fields and to dialogs, which
+// only a browser has.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,10 @@ import { CHROME, openChrome, type Chrome } from "./support/chrome.ts";
 
 const RENDERER = fileURLToPath(new URL("../lib/ui/host/renderer.ts", import.meta.url));
 
-/** Draws with `draw(p("..."), field, row("a"))` and keeps what the renderer reports in `events`. */
+/**
+ * Draws with `draw(p("..."), field, row("a"))` and keeps what the renderer reports in `events`. `adopt` is `draw` for what
+ * a server printed, and `h` makes any element: a listener has the place of its event as its number.
+ */
 const PAGE = `
 import { Renderer } from ${JSON.stringify(RENDERER)};
 const element = (tag, id, key, children) => ({
@@ -21,10 +25,38 @@ const element = (tag, id, key, children) => ({
   },
 });
 const text = (value) => ({ _tag: "HostText", value });
+const h = (tag, { attrs = {}, on = "", ...props } = {}, ...children) => ({
+  _tag: "HostEl",
+  value: {
+    tag, key: "", children,
+    attrs: Object.entries(attrs).map(([name, value]) => ({ name, value })),
+    props: Object.entries(props).map(([_tag, value]) => ({ _tag, value })),
+    listeners: on.split(" ").filter(Boolean).map((event, handler) => ({ event, handler })),
+  },
+});
 const events = [];
-const renderer = new Renderer(document.querySelector("main"), (event) => events.push(event));
+const main = document.querySelector("main");
+const renderer = new Renderer(main, (event) => events.push(event));
 Object.assign(window, {
   events,
+  h,
+  adopt: (html, ...nodes) => {
+    main.replaceChildren();
+    main.innerHTML = html;
+    return (change) => {
+      change?.();
+      const adopting = new Renderer(main, () => {}, { adopt: true });
+      adopting.render(nodes);
+      return adopting.edited.map(([type, field]) => type + " " + (field.id || field.value));
+    };
+  },
+  select: (value, options) =>
+    h("select", { Value: value, on: "change" }, ...options.map((o) => h("option", { attrs: { value: o } }, text(o)))),
+  radios: (chosen) =>
+    h("fieldset", { on: "change" }, ...["yes", "no"].map((value) =>
+      h("input", { attrs: { type: "radio", name: "again", id: value }, Value: value, Checked: chosen === value }))),
+  dialog: h("dialog", { on: "close" }, h("button", { attrs: { id: "inside" } })),
+  opener: h("button", { attrs: { id: "opener" } }),
   draw: (...nodes) => renderer.render(nodes),
   field: element("input", "field", "", []),
   p: (line) => element("p", "", "", [text(line)]),
@@ -97,5 +129,66 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
     await press("");
     expect(await chrome.page("events.length")).toBe(1);
     expect(chrome.problems).toEqual([]);
+  });
+
+  it("has a select hold a value that came with its option", async () => {
+    const value = () => chrome.page("document.querySelector('select').value");
+    await chrome.page(
+      `draw(select("b", ["a", "b"])); window.first = document.querySelector("select")`,
+    );
+    expect(await value()).toBe("b");
+    await chrome.page(`draw(select("d", ["c", "d"]))`);
+    expect(await value()).toBe("d");
+    // Nothing is chosen then, rather than something the program doesn't know of.
+    await chrome.page(`draw(select("e", ["c", "d"]))`);
+    expect(await value()).toBe("");
+    expect(await chrome.page("window.first === document.querySelector('select')")).toBe(true);
+  });
+
+  it("tells what's around radio buttons which one was chosen", async () => {
+    await chrome.page(`draw(radios("yes"))`);
+    await chrome.click("#no");
+    expect(await chrome.page("events.map((e) => [e.value, e.checked])")).toEqual([["no", true]]);
+    await chrome.page(`draw(radios("yes"))`);
+    expect(await chrome.page("document.querySelector('#yes').checked")).toBe(true);
+  });
+
+  it("opens a dialog in front of the page, and gives the focus back after", async () => {
+    await chrome.page(
+      `draw(opener); document.querySelector("#opener").focus(); draw(opener, dialog)`,
+    );
+    expect(await chrome.page("document.querySelector('dialog').matches(':modal')")).toBe(true);
+    expect(await focused()).toBe("inside");
+    await chrome.key("Escape", "Escape", 27);
+    await chrome.until("events.length > 0", "the wish to close it");
+    // It's up to the program, so a view that still has it shows it.
+    await chrome.page("draw(opener, dialog)");
+    expect(await chrome.page("document.querySelector('dialog').matches(':modal')")).toBe(true);
+    await chrome.page("draw(opener)");
+    expect(await chrome.page("document.querySelector('dialog')")).toBe(null);
+    expect(await focused()).toBe("opener");
+    expect(await chrome.page("events.length")).toBe(1);
+    expect(chrome.problems).toEqual([]);
+  });
+
+  it("goes on from the fields that a server drew, with what was done to them", async () => {
+    const HTML =
+      `<select><option value="a">a</option><option value="b" selected>b</option></select>` +
+      `<textarea id="t">\n\n one</textarea>` +
+      `<fieldset><input type="radio" name="again" id="yes" value="yes" checked><input type="radio" name="again" id="no" value="no"></fieldset>`;
+    const wake = (change: string) =>
+      chrome.page(
+        `adopt(${JSON.stringify(HTML)}, select("b", ["a", "b"]), h("textarea", { attrs: { id: "t" }, Value: "\\n one" }), radios("yes"))(${change})`,
+      );
+    expect(await wake("")).toEqual([]);
+    expect(await chrome.page("document.querySelector('textarea').value")).toBe("\n one");
+    const change = `document.querySelector("select").value = "a"; document.querySelector("#t").value = "two"; document.querySelector("#no").checked = true`;
+    expect(await wake(`() => { ${change} }`)).toEqual([
+      "change a",
+      "input t",
+      "change yes",
+      "change no",
+    ]);
+    expect(await chrome.page("document.querySelector('textarea').value")).toBe("two");
   });
 });

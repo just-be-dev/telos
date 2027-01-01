@@ -13,6 +13,9 @@
 // take the focus away: its siblings move around it. Form state the user owns (`value`,
 // `checked`) is written only when it differs, so typing is never interrupted.
 //
+// A `dialog` that is drawn is open, in front of the page, and it closes when it's no longer drawn. The browser keeps the
+// focus in it and gives it back after. Escape doesn't close one: the program hears `close`, and its next view decides.
+//
 // Asked to `adopt`, the first render goes on from HTML that the server drew from the same view: elements that fit are
 // kept as they are, with what the visitor has typed in them by then, and only what differs is changed.
 import {
@@ -31,7 +34,15 @@ export interface RendererOptions {
 }
 
 /** What the server prints as attributes and a view sets as properties. */
-const PROPERTIES = new Set(["value", "checked", "disabled"]);
+const PROPERTIES = new Set(["value", "checked", "disabled", "selected"]);
+
+/** What the visitor changes. */
+type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+const isField = (el: unknown): el is Field =>
+  el instanceof HTMLInputElement ||
+  el instanceof HTMLTextAreaElement ||
+  el instanceof HTMLSelectElement;
 
 /** The `keyCode` of a key that went to an input method. */
 const COMPOSING = 229;
@@ -52,7 +63,7 @@ export class Renderer {
   #adopting: boolean;
   /** What has the focus while a tree is drawn. */
   #focused: Element | null = null;
-  readonly #edited = new Map<HTMLInputElement, string>();
+  readonly #edited = new Map<Field, string>();
 
   constructor(
     root: HTMLElement,
@@ -68,6 +79,14 @@ export class Renderer {
     for (const type of EVENTS) {
       root.addEventListener(type, (event) => this.#deliver(type, event), { capture: true });
     }
+    // The browser lets nobody hold a dialog open for ever: then it can't be cancelled, and `close` follows.
+    root.addEventListener(
+      "cancel",
+      (event) => {
+        if (event.cancelable && this.tell("close", event.target)) event.preventDefault();
+      },
+      { capture: true },
+    );
   }
 
   render(nodes: ReadonlyArray<HostNode>): void {
@@ -75,13 +94,15 @@ export class Renderer {
     this.#focused = this.#doc.activeElement;
     this.#patchChildren(this.#root, nodes);
     this.#adopting = false;
+    for (const dialog of this.#root.getElementsByTagName("dialog"))
+      if (!dialog.open) dialog.showModal();
   }
 
   /**
    * The fields that the visitor had changed before the first render, each with the event that says so. The program
    * hasn't heard of those yet: `tell` it. Until then they keep what they have.
    */
-  get edited(): ReadonlyArray<readonly [string, HTMLInputElement]> {
+  get edited(): ReadonlyArray<readonly [string, Field]> {
     return Array.from(this.#edited, ([field, type]) => [type, field]);
   }
 
@@ -89,7 +110,10 @@ export class Renderer {
     const target = this.#root.ownerDocument.getElementById(id);
     if (target === null || !this.#root.contains(target)) return;
     target.focus();
-    if (target instanceof HTMLInputElement && target.type === "text") {
+    if (
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement && target.type === "text")
+    ) {
       const end = target.value.length;
       target.setSelectionRange(end, end);
     }
@@ -110,10 +134,14 @@ export class Renderer {
   /** Report that `type` happened to `target`, whether or not it did just now. False if the view has no handler for it. */
   tell(type: string, target: EventTarget | null, key = ""): boolean {
     const owner = this.#ownerOf(target, type);
-    if (target instanceof HTMLInputElement) this.#edited.delete(target);
+    if (isField(target)) this.#edited.delete(target);
+    // Of radio buttons, only the one that was chosen has news.
+    if (type === "change" && isRadio(target) && !target.checked) return false;
     if (owner === undefined) return false;
-    const value = owner instanceof HTMLInputElement ? owner.value : "";
-    const checked = owner instanceof HTMLInputElement ? owner.checked : false;
+    // A handler around some fields hears which of them it was by its value.
+    const field = isField(owner) ? owner : target;
+    const value = isField(field) ? field.value : "";
+    const checked = field instanceof HTMLInputElement ? field.checked : false;
     const listeners = (): Drawn["listeners"] | undefined => this.#drawn.get(owner)?.listeners;
     this.#report({
       value,
@@ -143,7 +171,7 @@ export class Renderer {
     const found = this.#adopting ? served(existing, nodes) : this.#match(existing, nodes);
     const wanted = nodes.map((node, i) => this.#patchChild(found[i], node));
     const used = new Set(wanted);
-    for (const child of existing) if (!used.has(child)) parent.removeChild(child);
+    for (const child of existing) if (!used.has(child)) this.#remove(parent, child);
     // Move nodes into order, touching only those out of place.
     let at: Node | null = parent.firstChild;
     for (const dom of wanted) {
@@ -158,6 +186,17 @@ export class Renderer {
       if (dom === at) at = at.nextSibling;
       else parent.insertBefore(dom, at);
     }
+  }
+
+  #remove(parent: Node, child: Node): void {
+    if (child instanceof HTMLElement)
+      for (const dialog of [child, ...child.getElementsByTagName("dialog")])
+        if (dialog instanceof HTMLDialogElement && dialog.open) {
+          // This gives back the focus, which removing it wouldn't.
+          dialog.close();
+          this.#focused = this.#doc.activeElement;
+        }
+    parent.removeChild(child);
   }
 
   #patchChild(found: Node | undefined, node: HostNode): Node {
@@ -239,33 +278,43 @@ export class Renderer {
     }
     for (const old of drawn.attrs) if (!names.has(old)) el.removeAttribute(old);
     drawn.attrs = Array.from(names);
+    // What the server printed in a text area is what it held then.
+    if (e.tag !== "textarea") this.#patchChildren(el, e.children);
+    // After the children, since a select can only hold what one of its options has.
     for (const p of e.props) this.#setProp(el, p);
     // `disabled` is the one property the program may also take away by leaving it out.
     if (!e.props.some((p) => p._tag === "Disabled") && "disabled" in el) el.disabled = false;
     drawn.listeners = new Map(e.listeners.map((l) => [l.event, l.handler]));
-    this.#patchChildren(el, e.children);
   }
 
   #setProp(el: HTMLElement, p: Prop): void {
-    if (this.#adopting && el instanceof HTMLInputElement) {
-      if (p._tag === "Value" && el.value !== el.defaultValue) this.#edited.set(el, "input");
-      if (p._tag === "Checked" && el.checked !== el.defaultChecked) this.#edited.set(el, "change");
+    if (p._tag === "Disabled") {
+      if ("disabled" in el) el.disabled = p.value;
+      return;
     }
-    if (p._tag !== "Disabled" && el instanceof HTMLInputElement && this.#edited.has(el)) return;
-    switch (p._tag) {
-      case "Value":
-        if (el instanceof HTMLInputElement && el.value !== p.value) el.value = p.value;
-        return;
-      case "Checked":
-        if (el instanceof HTMLInputElement && el.checked !== p.value) el.checked = p.value;
-        return;
-      case "Disabled":
-        if (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)
-          el.disabled = p.value;
-        return;
+    if (!isField(el)) return;
+    if (this.#adopting) {
+      if (p._tag === "Value" && el.value !== servedValue(el))
+        this.#edited.set(el, el instanceof HTMLSelectElement ? "change" : "input");
+      if (p._tag === "Checked" && "checked" in el && el.checked !== el.defaultChecked)
+        this.#edited.set(el, "change");
     }
+    if (this.#edited.has(el)) return;
+    if (p._tag === "Value") {
+      if (el.value !== p.value) el.value = p.value;
+    } else if ("checked" in el && el.checked !== p.value) el.checked = p.value;
   }
 }
+
+const isRadio = (el: unknown): el is HTMLInputElement =>
+  el instanceof HTMLInputElement && el.type === "radio";
+
+/** What the field held when it came from the server. A select shows its first option if none is marked. */
+const servedValue = (el: Field): string => {
+  if (!(el instanceof HTMLSelectElement)) return el.defaultValue;
+  const options = Array.from(el.options);
+  return (options.find((o) => o.defaultSelected) ?? options[0])?.value ?? "";
+};
 
 /** What each of `nodes` goes on as in `existing`, HTML that the server printed from the same view. */
 const served = (
