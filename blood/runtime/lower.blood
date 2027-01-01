@@ -506,11 +506,6 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             let s = sym(mut m, name.name)
             emit2(mut m, N_OPT_FIELD, span, v, s)
         }
-        .Coalesce { value, fallback, .. } => {
-            let a = lower_expr(mut m, mut lw, value.view())
-            let b = lower_expr(mut m, mut lw, fallback.view())
-            emit2(mut m, N_COALESCE, span, a, b)
-        }
         .With(w) => lower_with(mut m, mut lw, w.view(), span)
         .Provision(_) => unsupported(mut m, mut lw, "Provision list needs a checked installation plan", span)
         .Request(x, _) => lower_request(mut m, mut lw, x.view(), span)

@@ -1,8 +1,12 @@
-/// `&&`, `||`, `if` and `? ??` as what they mean: a `match` on `true` and `false`. And `while`, a `loop` around one.
+/// `&&`, `||`, `if`, `? ??` and `??` as what they mean: a `match`. And `while`, a `loop` around one.
 namespace syntax
 
 /// The prelude's `None`, whatever a program declares.
 pub const NO_VALUE: str = "#none"
+
+/// The prelude's `Some` in a pattern, whatever a program declares, and the name for what it holds.
+pub const SOME: str = "#some"
+pub const HELD: str = "#held"
 
 fn on_bool(form: ast.MatchForm, move cond: ast.Expr, move yes: ast.Expr, move no: ast.Expr, span: core.Span) -> ast.Expr {
     let arms: Vec<ast.MatchArm> = [bool_arm(true, move yes, cond.span), bool_arm(false, move no, cond.span)]
@@ -32,6 +36,24 @@ fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> a
 
 /// `a || b`.
 fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or(at), move a, node(.Bool(true), at), move b, span) }
+
+/// `value ?? fallback`, with the operator at `at`.
+fn or_else(move value: ast.Expr, move fallback: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
+    let (held, otherwise) = (value.span, fallback.span)
+    let arms: Vec<ast.MatchArm> = [
+        ast.MatchArm { pattern: case(SOME, [ast.Pattern { kind: .Bind(ident(HELD, at)), span: at }], at), guard: .None, body: var(HELD, at), span: held }
+        ast.MatchArm { pattern: case(NO_VALUE, [], at), guard: .None, body: move fallback, span: otherwise }
+    ]
+    node(.Match(Box.new(ast.Match { form: .Fallback(at), scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+}
+
+fn case(name: str, move args: Vec<ast.Pattern>, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Ctor { name: ident(name, at), args: move args }, span: at } }
+
+/// Whether `a ?? b` is what `m` means. Its second arm is `b`.
+pub fn is_fallback(m: ast.Match) -> bool {
+    if m.arms.len() != 2 || !(m.arms[0].body.kind is .Var(n) && n == HELD) { return false }
+    m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == SOME
+}
 
 /// `while cond { body }`: `loop { cond ? { body } ?? { break } }`. The condition is in the loop then, so a `break` in it has to
 /// pass that one (`Parser.passing`).

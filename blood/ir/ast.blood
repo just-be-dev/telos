@@ -241,11 +241,6 @@ pub enum ExprKind {
         name: Ident
         question: core.Span
     }
-    Coalesce {
-        value: Box<Expr>
-        fallback: Box<Expr>
-        op_span: core.Span
-    }
     Loop(Box<Loop>)
     /// With how many loops between it and the one it leaves: one for each `while` whose condition it is in.
     Break(Option<Box<Expr>>, u32)
@@ -317,8 +312,8 @@ pub struct With {
     pub only: Option<str>
 }
 
-/// What a `Match` is written as. Only messages, and how the checker treats return position, depend on it. All but `Match` have
-/// the two arms `true` and `false`, in this order (`Match.is_branch`).
+/// What a `Match` is written as. Only messages, and how the checker treats return position, depend on it. All but `Match` and
+/// `Fallback` have the two arms `true` and `false`, in this order (`Match.is_branch`).
 @derive(Copy, Eq)
 pub enum MatchForm {
     Match
@@ -329,6 +324,8 @@ pub enum MatchForm {
     /// `a && b`, with the span of the operator.
     And(core.Span)
     Or(core.Span)
+    /// `a ?? b`: what `a` holds, or `b`.
+    Fallback(core.Span)
     /// The whole body of the `loop` that `while a { b }` is: `b`, or `break`.
     While
 }
@@ -651,11 +648,10 @@ pub fn Expr.anchor(e: Expr) -> core.Span {
         .CausedBy { keyword, .. } => keyword
         .Absent { question, .. } => question
         .OptionalMember { name, .. } => name.span
-        .Coalesce { op_span, .. } => op_span
         .Call { open, .. } => open
         .Index { open, .. } => open
         .With(w) => w.view().with_span
-        .Match(m) => match m.view().form { .And(at) | .Or(at) => at, _ => e.span }
+        .Match(m) => match m.view().form { .And(at) | .Or(at) | .Fallback(at) => at, _ => e.span }
         _ => e.span
     }
 }
