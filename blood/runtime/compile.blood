@@ -1166,15 +1166,14 @@ pub fn takes_errors(callee: u64) -> bool { callee == imm(IMM_CTOR, C_ERR) || cal
 fn call(mut m: Machine, mut c: Compiler, node: u64, dst: u64, cap: u64, last: bool) {
     let callee = m.code[node + 3].to_u64()
     let n = m.code[node + 4].to_u64()
-    let ids: Vec<u64> = []
-    for i in 0..n { if m.code[node + 6 + i] != 0 { ids.push(m.code[node + 6 + i].to_u64()) } }
+    let ids: Vec<u64> = [m.code[node + 6 + i].to_u64() for i in 0..n]
     let f = known(m, c, callee)
-    if ids.len() == n && f != HOLE && direct_call(mut m, mut c, node, ids, f, dst, cap, last) { return }
-    let first = regs(mut c, ids.len() + 1)
+    if f != HOLE && direct_call(mut m, mut c, node, ids, f, dst, cap, last) { return }
+    let first = regs(mut c, n + 1)
     if f != HOLE { load_word(mut m, mut c, f, first, callee) } else { expr(mut m, mut c, callee, first, NO_CAP) }
     if f != HOLE && is_error(m, f) { check(mut c, first, NO_CAP, callee) }
     run_into(mut m, mut c, ids, first + 1, if f == HOLE { first } else if takes_errors(f) { CAP } else { NO_CAP })
-    if ids.len() < n { add(mut c, I_PARTIAL, dst, first, 0, node) } else if last { add(mut c, I_TAIL_VALUE, dst, first, n, node) } else {
+    if last { add(mut c, I_TAIL_VALUE, dst, first, n, node) } else {
         add(mut c, if cap == NO_CAP { I_CALL_VALUE } else { I_CALL_VALUE_CAPTURE }, dst, first, n, node)
         if cap != NO_CAP { check(mut c, dst, cap, node) }
     }

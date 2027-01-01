@@ -578,17 +578,10 @@ fn lower_call(mut m: Machine, mut lw: Lowerer, callee: ast.Expr, args: Vec<ast.A
     let ids: Vec<u64> = []
     let simple = true
     for a in args {
-        match a {
-            .Expr(x) => {
-                let id = lower_expr(mut m, mut lw, x)
-                if !is_simple(m, id) { simple = false }
-                ids.push(id)
-            }
-            .Hole(_) => {
-                simple = false
-                ids.push(0)
-            }
-        }
+        let .Expr(x) = a else { return unsupported(mut m, mut lw, "A call with a `_` must be made a function before load", span) }
+        let id = lower_expr(mut m, mut lw, x)
+        if !is_simple(m, id) { simple = false }
+        ids.push(id)
     }
     let known: u64 = 0
     if simple && m.code[f] == N_CONST {

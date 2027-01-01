@@ -26,13 +26,6 @@ fn text_parts(m: Machine, node: u64) -> u64 {
     n
 }
 
-/// How many arguments a partial call has.
-fn partial_parts(m: Machine, node: u64) -> u64 {
-    let n: u64 = 0
-    for j in 0..m.code[node + 4].to_u64() { if m.code[node + 6 + j] != 0 { n += 1 } }
-    n
-}
-
 fn effects_at(m: Machine, pc: u64) -> Effects {
     let w = m.bc[pc]
     let node = m.bc_node[pc].to_u64()
@@ -115,10 +108,6 @@ fn effects_at(m: Machine, pc: u64) -> Effects {
         }
         I_TEXT => {
             run_of(mut e.reads, b, text_parts(m, node))
-            e.writes.push(a)
-        }
-        I_PARTIAL => {
-            run_of(mut e.reads, b, 1 + partial_parts(m, node))
             e.writes.push(a)
         }
         I_PLACE => {
