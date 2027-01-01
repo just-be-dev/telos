@@ -820,6 +820,96 @@ fn main() {
 spec §2.3.12), and the others are built on them. `map` and `lower_ascii` go through a string one scalar
 at a time, which is slower: to escape a long text, a `replace` for each character is the faster way.
 
+### `std/time`
+
+Dates and times, with a type for each meaning, so that the checker refuses to mix them:
+
+| Type | What it is |
+| --- | --- |
+| `Instant(Int)` | a point on the timeline: nanoseconds since 1970-01-01T00:00:00Z |
+| `Duration(Int)` | an exact length in nanoseconds |
+| `Date` (opaque) | a calendar day that exists, in no zone |
+| `LocalDateTime` (opaque) | a wall-clock reading, in no zone |
+| `Zone` (opaque) | a named time zone and its rules |
+| `Resolved` | what a reading means in a zone: `Unique(i)`, `Skipped(back, on)`, `Repeated(first, second)` |
+
+`Instant` counts from 1970 because that is what hosts count from (`Date.now()`,
+`Temporal`, Postgres, `clock_gettime`): a value crosses the boundary without an offset
+to forget. An `Int` is unbounded, so no choice of epoch or unit can overflow.
+
+Two effects reach the host; everything else is pure.
+
+| Operation | Answer |
+| --- | --- |
+| `Clock.Now` | `Instant` |
+| `Clock.Sleep(length)` | `()`, after `length` |
+| `Zones.Rules(id)` | `ZoneRules?`: the zone's offsets as a table, `None` for no such zone |
+| `Zones.Local` | `String`: the name of the machine's zone |
+
+A function listed as "`Date`, or `InvalidDate`" returns `Result<Date, InvalidDate>`.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `milliseconds`, `seconds`, `minutes`, `hours` | `fn(Int) -> Duration` | |
+| `plus(i, length)` | `fn(Instant, Duration) -> Instant` | |
+| `since(later, earlier)` | `fn(Instant, Instant) -> Duration` | |
+| `is_before(a, b)` | `fn(Instant, Instant) -> Bool` | `<` takes only numbers |
+| `date(year, month, day)` | `Date`, or `InvalidDate` | |
+| `date_parts(d)` | `fn(Date) -> (Int, Int, Int)` | |
+| `add_days(d, n)` | `fn(Date, Int) -> Date` | |
+| `days_since(later, earlier)` | `fn(Date, Date) -> Int` | |
+| `is_date_before(a, b)` | `fn(Date, Date) -> Bool` | |
+| `add_months(d, n)` | `Date`, or `NoSuchDay` | January 31 plus 1 fails |
+| `add_months_clamped(d, n)` | `fn(Date, Int) -> Date` | January 31 plus 1 is February 28 or 29 |
+| `at(d, hour, minute)` | `LocalDateTime`, or `InvalidTime` | |
+| `at_exactly(d, hour, minute, second, nanosecond)` | `LocalDateTime`, or `InvalidTime` | |
+| `date_of(local)` | `fn(LocalDateTime) -> Date` | |
+| `time_parts(local)` | `fn(LocalDateTime) -> (Int, Int, Int, Int)` | hour, minute, second, nanosecond |
+| `load_zone(id)` | `Zone`, or `UnknownZone \| BadZoneRules`; `requires Zones` | asks once; the zone keeps its rules |
+| `zone(id, rules)` | `Zone`, or `BadZoneRules` | for rules you already have |
+| `zone_id(z)` | `fn(Zone) -> String` | |
+| `to_local(i, z)` | `LocalDateTime`, or `OutsideRules` | |
+| `in_zone(local, z)` | `Instant`, or `SkippedTime \| RepeatedTime \| OutsideRules` | |
+| `resolve(local, z)` | `Resolved`, or `OutsideRules` | every meaning, for you to choose |
+| `parse_date(text)` / `format_date(d)` | `Date`, or `InvalidDateText \| InvalidDate` / `String` | `2026-03-08` |
+| `parse_instant(text)` / `format_instant(i)` | `Instant`, or `InvalidInstantText \| InvalidDate \| InvalidTime` / `String` | `2026-03-08T14:00:00Z`; reads any offset, writes `Z` |
+
+Nothing guesses. Where a question has no single right answer, the plainly named
+function fails and the caller says what it wants instead, here what Temporal and
+java.time do without asking:
+
+```telos
+import std/time
+import std/time {Instant, LocalDateTime, OutsideRules, Repeated, Skipped, Unique, Zone}
+
+fn compatible(local: LocalDateTime, zone: Zone) -> Result<Instant, OutsideRules> {
+    match time.resolve(local, zone)! {
+        Unique(i) => i
+        Skipped(_, later) => later
+        Repeated(earlier, _) => earlier
+    }
+}
+```
+
+- **A day is not 24 hours.** `add_days` moves a `Date` and keeps the wall-clock time you
+  give it; `plus(i, hours(24))` moves an `Instant` and may not.
+- **The past is an `Instant`, a future appointment is not.** Zone rules change. Keep the
+  date, the time and the zone's name, and work out the instant when you need it.
+- **Text** is one ISO 8601 form per type. A `Date` has no time; an `Instant` must have `Z`
+  or an offset. A year outside 0 to 9999 has a sign and at least six digits.
+- **Tests** need no fake clock: install a handler, `today() given fixed(...)`, as in
+  [test/std/time.telos](../../test/std/time.telos).
+- **Durable runs** journal the clock's answers and the zone's rules, so replay computes
+  with what the run was first told. A run that sleeps for long should load its zone
+  again when it wakes.
+- **`Clock.Sleep` is not `Wait.Sleep`.** The prelude's `Wait.Sleep` counts whole seconds and can lose to
+  another request (`Effect<Wait>.Choose`); [`std/schedule`](#stdschedule) and [`std/workflow`](#stdworkflow) wait
+  with it. `Clock.Sleep` takes a `Duration` and only waits. `time.seconds(5)` is a `Duration`, the
+  prelude's `seconds(5)` an `Int`; the checker refuses to swap them.
+- **Hosts**: `telos-js/time` answers both effects in JavaScript
+  ([docs/embedding.md](../../docs/embedding.md#dates-and-times)). `telos run` does not
+  answer them: handle them in the program, as [the meeting example](../../examples/std/meeting.telos) does for `Zones`.
+
 ### `std/iterate`
 
 Generic consumers and lazy views over any source `S` with `Iterate` evidence (spec
@@ -1282,7 +1372,7 @@ handles them; `telos:app` grants none.
   `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses
   `std/codec` and `std/json`;
   `std/cache` uses `std/remote`;
-  `std/task` uses `std/int` and `std/list`.
+  `std/task` and `std/time` use `std/int` and `std/list`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers
@@ -1299,5 +1389,8 @@ handles them; `telos:app` grants none.
 - `Float` helpers.
 - A public number parser. `std/cli` has its own. It becomes `int.parse` once a second module needs it
   and its rules for spaces, signs and digits are decided.
+- In `std/time`: text with a zone (`...[Europe/Paris]`), weekdays, a combined zoned type,
+  differences in months, a steady clock for timeouts, and a native host adapter. Month names
+  and local formats are the host's job.
 - Native shortcuts for traversals. One has to keep the scoped `Iterate`, the order of the callbacks and
   where they stop.

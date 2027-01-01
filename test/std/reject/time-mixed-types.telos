@@ -1,0 +1,8 @@
+// A calendar day is not a point on the timeline: adding hours to a Date is a mistake.
+
+import std/time
+
+fn tomorrow(d: time.Date) -> time.Instant {
+    // expect-error: type-mismatch "expected time.Instant, found time.Date"
+    time.plus(d, time.hours(24))
+}

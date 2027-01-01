@@ -1072,6 +1072,32 @@ bindings 09b0ececc8f0 ce0bd7248fc0 f7cbc9a235dc
 < {"int":"1"} 1
 > {"call":"score_of","args":[{"tuple":[{"string":"a é\n"},{"int":"12"}]}]}
 < {"int":"12"} 12
+=== examples/std/meeting.telos
+parse 79c91f30eacd
+check: verified
+  NewYork2026: NewYork2026 for time.Zones
+  main: fn() -> Result<String, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  meetings: fn(Int) -> Result<List<String>, time.BadZoneRules | time.InvalidDate | time.InvalidTime | time.OutsideRules | time.RepeatedTime | time.SkippedTime | time.UnknownZone>
+  and 96 imported 0f3b23024bef
+signatures 0ad3730dfbfb
+format same
+artifact v10 20336 a6064153025e
+contract 786cf9fae72a
+bindings 45c9e1ca0949 de6ab53e0ff6 b44a6df40de9
+> {"call":"main","args":[]}
+< {"ok":{"string":"2026-03-02T14:00:00Z, 2026-03-09T13:00:00Z, 2026-03-16T13:00:00Z"}} Ok(\"2026-03-02T14:00:00Z, 2026-03-09T13:00:00Z, 2026-03-16T13:00:00Z\")
+> {"call":"meetings","args":[{"int":"3"}],"grant":["Zones@std/time"]}
+< {"suspended":{"args":[{"string":"America/New_York"}],"effect":"Zones@std/time","op":"Rules"}}
+> {"resume":{"variant":{"family":"Option","tag":"None","fields":[]}}}
+< {"err":{"error":{"fields":[{"string":"America/New_York"}],"name":"UnknownZone@std/time"}}} Err(UnknownZone(\"America/New_York\"))
+> {"call":"meetings","args":[{"int":"3"}],"grant":["Zones@std/time"]}
+< {"suspended":{"args":[{"string":"America/New_York"}],"effect":"Zones@std/time","op":"Rules"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"meetings","args":[{"int":"0"}],"grant":["Zones@std/time"]}
+< {"suspended":{"args":[{"string":"America/New_York"}],"effect":"Zones@std/time","op":"Rules"}}
+> {"call":"meetings","args":[{"int":"1"}],"grant":["Zones@std/time"]}
+< {"suspended":{"args":[{"string":"America/New_York"}],"effect":"Zones@std/time","op":"Rules"}}
 === examples/std/properties.telos
 parse 6c498f4ea0f8
 check: verified
