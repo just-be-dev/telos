@@ -415,6 +415,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         }
         .Match(m) => {
             if m.view().is_branch() { return branch(p, mut k, m.view())? }
+            if syntax.is_fallback(m.view()) { fail no("it uses a value that may be absent") }
             let subject = expr(p, mut k, m.view().scrutinee)?
             arms(p, mut k, m.view(), 0, subject)?
         }
@@ -457,7 +458,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         .List(_) | .Index { .. } | .Spread(_) => fail no("it uses a list")
         .Str(_) | .Interp(_) => fail no("it uses text")
         .Return(_) => fail no("it returns early")
-        .Coalesce { .. } | .Absent { .. } | .OptionalMember { .. } => fail no("it uses a value that may be absent")
+        .Absent { .. } | .OptionalMember { .. } => fail no("it uses a value that may be absent")
         .Lambda(_) => fail no("it makes a function")
         _ => fail no("it does more than compute")
     }

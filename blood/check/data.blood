@@ -400,11 +400,17 @@ fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core
 }
 
 /// `value ?? fallback`.
-fn Checker.coalesce(mut c: Checker, value: ast.Expr, fallback: ast.Expr, at: core.Span) -> Ty {
-    let t = c.expr(value)
+fn Checker.coalesce(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
+    let t = c.expr(m.scrutinee)
     let payload = c.option_payload(t, "??", at)
-    if payload is .Some(item) { c.context = c.literal_context(item) }
-    let f = c.expr(fallback)
+    if payload is .Some(item) {
+        c.scope.enter()
+        c.scope.define(syntax.HELD, item.clone())
+        let _ = c.expr(m.arms[0].body)
+        c.scope.leave()
+        c.context = c.literal_context(item)
+    }
+    let f = c.expr(m.arms[1].body)
     let .Some(item) = payload else { return .Unknown }
     c.joined(TYPE_MISMATCH, at, "The fallback of ??", item, f) ?? .Unknown
 }
