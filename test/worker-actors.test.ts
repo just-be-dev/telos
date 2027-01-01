@@ -434,7 +434,8 @@ export default {
   it("do each message that was sent once, however often the runtime is killed", async () => {
     // In the meantime nobody hears what they asked, because the runtime is busy or gone.
     const poke = (path: string, body: string) => void ask(path, body).catch(() => undefined);
-    poke("/pass", "");
+    // Only what was answered is sent for sure, and the first crash can come before that on a slow machine.
+    expect(await ask("/pass", "")).toBe("sent");
     for (const wait of [150, 60, 90, 70, 120]) {
       // oxlint-disable no-await-in-loop -- one crash after the other
       await sleep(wait);
