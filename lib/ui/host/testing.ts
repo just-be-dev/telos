@@ -2,6 +2,7 @@
 // asked for, and replays events as a browser would report them. Used by
 // test/ui-tasks.test.ts and test/ui-components.test.ts; no DOM needed.
 import { Cause, Effect, Fiber, Queue } from "effect";
+import type * as Telos from "../../../src/wasm/effect.ts";
 import type { Program } from "../../../src/wasm/index.ts";
 import { mount } from "./mount.ts";
 import type { Command, DomEvent, HostElement, HostNode } from "./protocol.ts";
@@ -22,6 +23,8 @@ export const attrOf = (e: HostElement, name: string): string | undefined =>
 export const elements = (nodes: ReadonlyArray<HostNode>): Array<HostElement> =>
   nodes.flatMap((n) => (n._tag === "HostText" ? [] : [n.value, ...elements(n.value.children)]));
 
+type Others = Telos.Handlers<never, never>;
+
 export class Page {
   readonly #events: Queue.Queue<DomEvent>;
   readonly #fiber: Fiber.Fiber<unknown, unknown>;
@@ -31,23 +34,29 @@ export class Page {
   #ended: Error | undefined;
   renders = 0;
 
-  private constructor(program: Program, entry: string, ready: Waiter) {
+  private constructor(program: Program, entry: string, others: Others, ready: Waiter) {
     this.#events = Effect.runSync(Queue.unbounded<DomEvent>());
     this.#idle = ready;
     this.#fiber = Effect.runFork(
-      mount(program, entry, {
-        render: (nodes) =>
-          Effect.sync(() => {
-            this.#tree = nodes;
-            this.#commands = [];
-            this.renders++;
-          }),
-        perform: (command) => Effect.sync(() => void this.#commands.push(command)),
-        next: Effect.flatMap(
-          Effect.sync(() => this.#settle()),
-          () => Queue.take(this.#events),
-        ),
-      }).pipe(
+      mount(
+        program,
+        entry,
+        {
+          render: (nodes) =>
+            Effect.sync(() => {
+              this.#tree = nodes;
+              this.#commands = [];
+              this.renders++;
+            }),
+          perform: (command) => Effect.sync(() => void this.#commands.push(command)),
+          report: (event) => Queue.offer(this.#events, event),
+          next: Effect.flatMap(
+            Effect.sync(() => this.#settle()),
+            () => Queue.take(this.#events),
+          ),
+        },
+        others,
+      ).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
             this.#ended = new Error(
@@ -61,10 +70,10 @@ export class Page {
     );
   }
 
-  /** Start `entry` and wait until it waits for its first event. */
-  static async open(program: Program, entry: string): Promise<Page> {
+  /** Start `entry` and wait until it waits for its first event. `others` answers what it needs besides `Dom`. */
+  static async open(program: Program, entry: string, others: Others = {}): Promise<Page> {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const page = new Page(program, entry, { resolve, reject });
+    const page = new Page(program, entry, others, { resolve, reject });
     await promise;
     return page;
   }
@@ -135,6 +144,14 @@ export class Page {
     await new Promise<void>((resolve, reject) => {
       this.#idle = { resolve, reject };
       Effect.runSync(Queue.offer(this.#events, event));
+    });
+  }
+
+  /** Wait until work that was under way has given its message, and what that changed is drawn. */
+  async answered(): Promise<void> {
+    if (this.#ended !== undefined) throw this.#ended;
+    await new Promise<void>((resolve, reject) => {
+      this.#idle = { resolve, reject };
     });
   }
 

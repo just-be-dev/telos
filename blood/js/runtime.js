@@ -5287,7 +5287,8 @@ class Program {
   }
 
   /**
-   * Run an entry to its end, answering each request with `handlers[Effect][Op](...args)`, which may be async. A handler
+   * Run an entry to its end, answering each request with `handlers[Effect][Op](...args)`, which may be async. One that
+   * takes another parameter gets `{ signal }` there, which aborts when nobody wants the answer any more. A handler
    * that throws cancels the run, whose cleanup goes on with the same handlers, and is what `run` throws. Handlers that
    * still run keep their request if the run needs it: an acquire that began is finished, and released.
    */
@@ -5299,7 +5300,7 @@ class Program {
     let settled = [];
     let wake = null;
     const ask = ({ token, request: { effect, op, args: given } }) => {
-      asked.set(token, true);
+      asked.set(token, null);
       const arrive = (s) => {
         settled.push(s);
         wake?.();
@@ -5311,7 +5312,10 @@ class Program {
           // The `toString` that every object has answers nothing.
           if (typeof f !== "function" || f === Object.prototype[op])
             throw refuse(`Host provides ${effect} but has no function for ${effect}.${op}`);
-          return f.apply(table, given);
+          if (f.length <= given.length) return f.apply(table, given);
+          const wanted = new AbortController();
+          asked.set(token, wanted);
+          return f.call(table, ...given, { signal: wanted.signal });
         })
         .then(
           (v) => arrive({ token, v }),
@@ -5343,7 +5347,10 @@ class Program {
         if (s.status === "done") return s.value;
         if (s.status === "cancelled")
           throw thrown === null ? refuse("The run was cancelled") : thrown.error;
-        for (const w of x.news().withdrawn ?? []) asked.delete(w.token);
+        for (const w of x.news().withdrawn ?? []) {
+          asked.get(w.token)?.abort();
+          asked.delete(w.token);
+        }
         for (const w of x.waiting) if (!asked.has(`${id}:${w.index}`)) ask(x.shown(w));
         if (settled.length === 0) await new Promise((resolve) => (wake = resolve));
         wake = null;
@@ -5356,6 +5363,7 @@ class Program {
     } catch (error) {
       throw thrown === null ? error : thrown.error;
     } finally {
+      for (const wanted of asked.values()) wanted?.abort();
       this.request("drop_execution", { execution: id });
     }
   }

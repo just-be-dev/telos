@@ -1,6 +1,6 @@
 # Islands
 
-A small site whose pages are HTML. Three parts of it can be used, and only those bring code to the browser.
+A small site whose pages are HTML. Four parts of it can be used, and only those bring code to the browser.
 
 ```sh
 bun install && bun scripts/ensure-wasm.ts            # once
@@ -13,15 +13,18 @@ Save a file, and the site changes with it.
 | Page | Islands | Code, gzipped |
 | --- | --- | --- |
 | `/about` | none | none |
-| `/` | the list of posts, with a box that filters it | 35 KB |
-| `/posts/rye` | a button that counts, and the comments with their form | 38 KB |
+| `/` | the list of posts, with a box that filters it | 43 KB |
+| `/search` | a box that finds posts by what's in them, which only the server knows | 57 KB |
+| `/posts/rye` | a button that counts, and the comments with their form | 46 KB |
 
 | File | What |
 | --- | --- |
 | [app.telos](app.telos) | The pages |
 | [islands/likes.telos](islands/likes.telos), [islands/choose.telos](islands/choose.telos) | State that is one value: `ui.local` |
 | [islands/comments.telos](islands/comments.telos) | A form with rules: messages and an `update` |
-| [worker.ts](worker.ts) | The Worker that answers with the pages |
+| [islands/search.telos](islands/search.telos) | A component that asks the server while somebody types, and stops asking for what they typed before: `ui.mount_with` |
+| [finding.telos](finding.telos) | What it asks, as an effect that both sides import |
+| [worker.ts](worker.ts) | The Worker that answers with the pages, and what the islands ask |
 | [build.ts](build.ts), [alchemy.run.ts](alchemy.run.ts) | Compile it all, and say what to deploy |
 
 A click or a comment stays in the browser and is gone after a reload, since nothing is saved here.

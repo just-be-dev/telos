@@ -1,6 +1,6 @@
 // Runs the program of an island on what the server drew (./islands.ts loads this with the first one).
 import type { CompiledModule } from "../../../src/compiled.ts";
-import { toPlain, type DomEvent, type HostNode } from "./nodes.ts";
+import { finished, Stops, toPlain, type DomEvent, type HostNode } from "./nodes.ts";
 import { Renderer } from "./renderer.ts";
 
 /** What an island's own module gives: it starts the program in `root`, and `missed` tells what happened there before. */
@@ -10,9 +10,12 @@ export type Wake = (root: HTMLElement, missed: () => ReadonlyArray<Missed>) => P
 export type Missed = readonly [string, EventTarget | null];
 
 export interface Awake {
-  /** Ends the program, and lets it clean up. */
+  /** Ends the program and what it has under way, and lets it clean up. */
   stop(): void;
 }
+
+/** What answers an effect: a function for each of its operations. */
+type Answers = Readonly<Record<string, (...args: Array<unknown>) => unknown>>;
 
 /** What this uses of a compiled module, which brings its own classes. */
 export interface IslandProgram {
@@ -22,9 +25,7 @@ export interface IslandProgram {
     run(
       entry: string,
       args: ReadonlyArray<unknown>,
-      handlers: Readonly<
-        Record<string, Readonly<Record<string, (...args: Array<unknown>) => unknown>>>
-      >,
+      handlers: Readonly<Record<string, Answers>>,
     ): Promise<unknown>;
   };
 }
@@ -34,13 +35,17 @@ const isNodes = (v: unknown): v is ReadonlyArray<HostNode> => Array.isArray(v);
 const isFocus = (v: unknown): v is { readonly value: string } =>
   typeof v === "object" && v !== null && "value" in v && typeof v.value === "string";
 
-/** Starts `entry` in `root`. `props` makes its argument of the JSON that the page has. */
+/**
+ * Starts `entry` in `root`. `props` makes its argument of the JSON that the page has, and `others` answers what the
+ * island needs besides `Dom`.
+ */
 export const wake = async (
   module: IslandProgram,
   entry: string,
   props: (json: unknown) => unknown,
   root: HTMLElement,
   missed: () => ReadonlyArray<Missed>,
+  others: Readonly<Record<string, Answers>> = {},
 ): Promise<Awake> => {
   const { UNIT, RecordValue, default: program } = module;
   const events: Array<DomEvent> = [];
@@ -48,20 +53,21 @@ export const wake = async (
   let next: { give(event: DomEvent): void; end(error: Error): void } | undefined;
   let idle: () => void = () => {};
   const waiting = (): Promise<void> => new Promise((resolve) => (idle = resolve));
-  const renderer = new Renderer(
-    root,
-    (event) => {
-      if (next === undefined) events.push(event);
-      else next.give(event);
-    },
-    { adopt: true },
-  );
+  const report = (event: DomEvent): void => {
+    if (next === undefined) events.push(event);
+    else next.give(event);
+  };
+  const renderer = new Renderer(root, report, { adopt: true });
   const stopped = new Error("The island was taken out of the page");
   let ended = false;
-  const value = (event: DomEvent): unknown =>
-    new RecordValue({ ...event, handler: BigInt(event.handler) });
+  const stops = new Stops();
+  const value = (event: DomEvent): unknown => {
+    stops.heard(event);
+    return new RecordValue({ ...event, handler: BigInt(event.handler) });
+  };
   const first = waiting();
   const run = program.run(entry, [props(JSON.parse(root.getAttribute("props") ?? "null"))], {
+    ...others,
     "Dom@ui": {
       Render: (nodes) => {
         const plain = toPlain(nodes);
@@ -86,6 +92,18 @@ export const wake = async (
       Perform: (command) => {
         const plain = toPlain(command);
         if (isFocus(plain)) renderer.focus(plain.value);
+        return UNIT;
+      },
+      Finished: (work) => {
+        report(finished(work));
+        return UNIT;
+      },
+      Stopped: async (work) => {
+        await stops.of(work).asked;
+        return UNIT;
+      },
+      Stop: (work) => {
+        stops.of(work).ask();
         return UNIT;
       },
     },

@@ -3,15 +3,25 @@ import http
 import http {Request, Response}
 import ui
 import ui {Page, View}
+import finding {Finding, InPosts}
 import posts
 import posts {Post}
 import islands/choose
 import islands/comments
 import islands/likes
+import islands/search
+import std/codec {DecodeError}
+import std/json {Json}
+import std/protocol {Protocol, perform_encoded}
+import std/remote {Unreachable, Wire}
 
 fn fetch(request: Request) -> Response requires Page {
     match request.path {
         "/" => shown("Notes from a small kitchen", home)
+        "/search" => shown("Search") {
+            // "/search?words=rye" has the island ask for that as soon as it wakes up.
+            ui.island("search", search.main, http.find(request.query, "words") ?? "") given Here
+        }
         "/about" => shown("About", about)
         path => match post_at(path) {
             Some(post) => shown(post.title) {
@@ -19,6 +29,23 @@ fn fetch(request: Request) -> Response requires Page {
             }
             None => shown("Not here", missing) |> http.status(404)
         }
+    }
+}
+
+// What the search asks from the browser. worker.ts calls this for a POST to /ask. Anybody can send one, so it only does what a
+// visitor may.
+fn answer(operation: String, arguments: Json) -> Result<Json, DecodeError> {
+    match operation {
+        "finding.Find" => perform_encoded(Protocol<Finding>.request("Find", arguments)!) given InPosts
+        _ => DecodeError("unknown operation {operation}")
+    }
+}
+
+// The page is drawn here, so an island on it has nobody else to ask.
+impl Here for Wire {
+    Call(operation, arguments) => match answer(operation, arguments) {
+        Ok(json) => json
+        Err(DecodeError(reason)) => Unreachable(reason)
     }
 }
 
@@ -37,6 +64,9 @@ fn shown(title: String, content: fn() -> Unit requires View<Never>) -> Response 
         ui.header {
             ui.link("/") {
                 ui.text("Small kitchen")
+            }
+            ui.link("/search") {
+                ui.text("Search")
             }
             ui.link("/about") {
                 ui.text("About")
