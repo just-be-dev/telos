@@ -453,6 +453,37 @@ describe("the example", () => {
       expect(chrome.problems).toEqual([]);
     });
 
+    it("opens a dialog with a form of all kinds of fields", async () => {
+      await chrome.goto(`${origin}/posts/rye`);
+      const open = async () => {
+        await chrome.click("#attempt");
+        await chrome.until("document.querySelector('dialog:modal')", "the dialog");
+      };
+      const gone = async () => {
+        await chrome.until("document.querySelector('dialog') === null", "the end of it");
+        expect(await chrome.page("document.activeElement.id")).toBe("attempt");
+      };
+      await open();
+      expect(await chrome.page("document.activeElement.id")).toBe("attempt-people");
+      await chrome.click("dialog [value=no]");
+      await chrome.key("Escape", "Escape", 27);
+      await gone();
+      await open();
+      expect(await chrome.page("document.querySelector('dialog [value=yes]').checked")).toBe(true);
+      await chrome.page(`(() => {
+        const people = document.querySelector("#attempt-people");
+        people.value = "a crowd";
+        people.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      await chrome.click("dialog [value=no]");
+      await chrome.click("#attempt-changed");
+      await chrome.type("More salt.");
+      await chrome.click("dialog [type=submit]");
+      await gone();
+      expect(await text("#attempt + p")).toBe("I made it for a crowd. Once was enough. More salt.");
+      expect(chrome.problems).toEqual([]);
+    });
+
     it("loses nothing that is done before the code is there", async () => {
       delay = 700;
       try {

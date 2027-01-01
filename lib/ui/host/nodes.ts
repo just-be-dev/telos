@@ -110,23 +110,32 @@ export const toPlain = (v: unknown, special: (v: object) => unknown = () => unde
 const words = (list: string): ReadonlySet<string> => new Set(list.split(" "));
 
 const TAGS = words(
-  "div span p a img button input label form ul ol li header footer main section article aside nav h1 h2 h3 h4 " +
+  "div span p a img button input textarea select option fieldset legend label form dialog ul ol li header footer main section article aside nav h1 h2 h3 h4 " +
     "strong em small code pre blockquote time br hr",
 );
 
 /** Elements that have no end tag, and nothing in them. */
 export const VOID = words("input img br hr");
 
+/** Elements that can't have anything in them. A text area shows its `value`. */
+const EMPTY = new Set([...VOID, "textarea"]);
+
 const ATTRS = words(
-  "id class type for role title placeholder autocomplete name tabindex href src alt width height loading lang datetime",
+  "id class type for role title placeholder autocomplete name tabindex href src alt width height loading lang datetime " +
+    "value rows min max step minlength maxlength pattern required readonly inputmode closedby",
 );
 
-export const EVENTS = words("click input change submit keydown focusout");
+export const EVENTS = words("click input change submit keydown focusout close");
 
-const INPUT_TYPES = words("text search checkbox submit button");
+const INPUT_TYPES = words(
+  "text search checkbox radio number range email password tel url date time submit button",
+);
 
 /** Attributes that hold an address, and the elements that may have them. */
 const ADDRESSES: Readonly<Record<string, string>> = { href: "a", src: "img" };
+
+/** Attributes that only one element may have. What a field holds is a property, and not its `value` here. */
+const ONLY: Readonly<Record<string, string>> = { ...ADDRESSES, value: "option" };
 
 /** Whether `address` is a path or for one of the usual schemes. Browsers drop spaces and control characters in one. */
 const isSafe = (address: string): boolean => {
@@ -150,12 +159,11 @@ export const audit = (nodes: ReadonlyArray<HostNode | HostIsland>, page = false)
     }
     const e = node.value;
     if (!TAGS.has(e.tag)) throw new UnsafeTree(`tag <${e.tag}> is not drawn`);
-    if (VOID.has(e.tag) && e.children.length > 0)
+    if (EMPTY.has(e.tag) && e.children.length > 0)
       throw new UnsafeTree(`<${e.tag}> can't have anything in it`);
     for (const a of e.attrs) {
       const ok =
-        /^aria-[a-z]+$/.test(a.name) ||
-        (ATTRS.has(a.name) && (ADDRESSES[a.name] ?? e.tag) === e.tag);
+        /^aria-[a-z]+$/.test(a.name) || (ATTRS.has(a.name) && (ONLY[a.name] ?? e.tag) === e.tag);
       if (!ok) throw new UnsafeTree(`attribute ${a.name} on <${e.tag}> is not drawn`);
       if (a.name === "type" && e.tag === "input" && !INPUT_TYPES.has(a.value))
         throw new UnsafeTree(`input type ${a.value} is not drawn`);

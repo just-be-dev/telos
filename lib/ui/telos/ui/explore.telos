@@ -12,7 +12,7 @@
 //
 //     click "Reset", click "Less": it's -1
 //
-// A button that isn't drawn or is disabled can't be clicked, so that isn't tried. See the README.md of lib/ui.
+// A button that isn't drawn or is disabled can't be clicked, and neither can one behind a dialog, so that isn't tried. See the README.md of lib/ui.
 
 import std/display {Display}
 import std/equal {Equal}
@@ -215,7 +215,7 @@ fn choices<S, M, J>(tries: Tries<M, J>, place: Place<S, M>, view: fn(S) -> Unit 
         view(place.model)
     }
     mut out: List<Choice<M>> = []
-    for (name, message) in actions(tries, node) {
+    for (name, message) in actions(tries, in_front(node)) {
         out = [..out, { name, message, asked: place.asked }]
     }
     mut at = 0
@@ -235,11 +235,25 @@ fn choices<S, M, J>(tries: Tries<M, J>, place: Place<S, M>, view: fn(S) -> Unit 
     out
 }
 
+// What somebody can reach: a dialog keeps them from the rest.
+fn in_front<M>(node: Node<M>) -> Node<M> {
+    mut front = node
+    for element in within([node]) {
+        element.tag == "dialog" ? {
+            front = El(element)
+        }
+    }
+    front
+}
+
 // Everything that somebody can do to `node`, with the message that each sends.
 fn actions<M, J>(tries: Tries<M, J>, node: Node<M>) -> List<(String, M)> {
     match node {
         El(element) => {
-            mut out = is_disabled(element) ? [] ?? own(tries, element)
+            is_disabled(element) ? {
+                return []
+            }
+            mut out = own(tries, element)
             for child in element.children {
                 out = [..out, ..actions(tries, child)]
             }
@@ -258,7 +272,7 @@ fn actions<M, J>(tries: Tries<M, J>, node: Node<M>) -> List<(String, M)> {
 
 fn own<M, J>(tries: Tries<M, J>, element: Element<M>) -> List<(String, M)> {
     let name = named(element)
-    let nothing = { value: value_of(element), key: "", checked: is_checked(element) }
+    let nothing = event_of(element)
     mut out = []
     for handler in element.handlers {
         let ways: List<(String, Event)> = match handler.event {
@@ -268,15 +282,13 @@ fn own<M, J>(tries: Tries<M, J>, element: Element<M>) -> List<(String, M)> {
             "keydown" => list.map(tries.keys) fn(key) {
                 ("press {key} in {name}", { ..nothing, key })
             }
-            "change" => match {
-                attribute(element, "type") == "checkbox" => {
-                    [("tick {name}", { ..nothing, checked: nothing.checked == false })]
+            "change" | "input" => {
+                mut all = []
+                for field in fields(element, handler.event) {
+                    all = [..all, ..changed(tries.texts, field)]
                 }
-                attribute(element, "type") == "radio" => [("choose {name}", { ..nothing, checked: true })]
-                element.tag == "select" => chosen(element, nothing)
-                _ => typed(tries.texts, name, nothing)
+                all
             }
-            "input" => element.tag == "select" ? chosen(element, nothing) ?? typed(tries.texts, name, nothing)
             event => [("{event} on {name}", nothing)]
         }
         let handle = handler.handle
@@ -290,6 +302,46 @@ fn own<M, J>(tries: Tries<M, J>, element: Element<M>) -> List<(String, M)> {
         }
     }
     out
+}
+
+fn event_of<M>(element: Element<M>) -> Event {
+    { value: value_of(element), key: "", checked: is_checked(element) }
+}
+
+// The fields whose `event` a handler on `element` hears: itself, or those in it that have no handler of their own.
+fn fields<M>(element: Element<M>, event: String) -> List<Element<M>> {
+    is_field(element) ? {
+        return [element]
+    }
+    let (some, _) = list.partition(within(element.children)) fn(inner) {
+        is_field(inner) && is_disabled(inner) == false && hears(inner, event) == false
+    }
+    some
+}
+
+fn is_field<M>(element: Element<M>) -> Bool {
+    element.tag == "input" || element.tag == "textarea" || element.tag == "select"
+}
+
+fn hears<M>(element: Element<M>, event: String) -> Bool {
+    for handler in element.handlers {
+        handler.event == event ? {
+            return true
+        }
+    }
+    false
+}
+
+// The ways to give `field` another value.
+fn changed<M>(texts: List<String>, field: Element<M>) -> List<(String, Event)> {
+    let name = named(field)
+    let before = event_of(field)
+    match {
+        attribute(field, "type") == "checkbox" => [("tick {name}", { ..before, checked: before.checked == false })]
+        attribute(field, "type") == "radio" => before.checked ? [] ?? [("choose {name}", { ..before, checked: true })]
+        field.tag == "select" => chosen(field, before)
+        _ => typed(texts, name, before)
+    }
 }
 
 fn chosen<M>(select: Element<M>, before: Event) -> List<(String, Event)> {
@@ -318,8 +370,9 @@ fn typed(texts: List<String>, name: String, before: Event) -> List<(String, Even
 
 // As a visitor would call it: its label for a screen reader, its text, or else its id or what it is.
 fn named<M>(element: Element<M>) -> String {
-    let has_text = element.tag != "form" && element.tag != "select"
-    let names = [attribute(element, "aria-label"), has_text ? string.trim(text_of(element.children)) ?? ""]
+    let holds_others = element.tag == "form" || element.tag == "select" || element.tag == "dialog"
+    let radio = attribute(element, "type") == "radio" ? value_of(element) ?? ""
+    let names = [attribute(element, "aria-label"), radio, holds_others ? "" ?? string.trim(text_of(element.children))]
     for name in names {
         name != "" ? {
             return "\"{name}\""
