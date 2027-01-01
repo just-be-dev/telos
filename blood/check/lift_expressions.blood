@@ -314,7 +314,6 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
 fn Lifter.loop_kind(mut w: Lifter, move kind: ast.LoopKind, span: core.Span) -> ast.LoopKind {
     match move kind {
         .Loop => .Loop
-        .While(c) => .While(w.walked(move c))
         .For { binder, items, traversal } => {
             let source = w.walked(move items)
             w.pattern(binder)

@@ -118,7 +118,6 @@ fn visited(move e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()
 fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
     l.kind = match move std.mem.replace(mut l.kind, .Loop) {
         .Loop => .Loop
-        .While(c) => .While(visited(move c, f, p, first))
         .For { binder, items, traversal } => {
             let walked = visited(move items, f, p, first)
             let next: Option<Box<ast.Traversal>> = .None

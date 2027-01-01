@@ -109,6 +109,7 @@ fn parse_tokens(source: core.Source, options: ParseOptions, move tokens: Tokens,
         max_depth: options.max_depth
         grouped: Set.new()
         header: .Open
+        passing: 0
         trailing: Set.new()
         regroupings: []
         direct: move direct
@@ -175,6 +176,8 @@ pub struct Parser {
     grouped: Set<core.Span>
     /// Parsing the header of a `while`, `for` or `match`, outside any bracket.
     header: Header
+    /// How many conditions of a `while` this is in, one in another, since the last body of a loop began.
+    passing: u32
     /// Spans of calls written with a trailing closure, which must stay their last argument.
     trailing: Set<core.Span>
     /// Filled along with `roles`.

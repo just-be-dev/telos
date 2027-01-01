@@ -506,13 +506,17 @@ fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<
 }
 
 fn Printer.loop_expr(mut d: Printer, l: ast.Loop, at: core.Span) {
+    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) && m.view().form is .While {
+        d.head("(while", at)
+        d.w(" ")
+        d.expr(m.view().scrutinee)
+        d.w(" ")
+        d.expr(m.view().arms[0].body)
+        d.w(")")
+        return
+    } }
     match l.kind {
         .Loop => d.head("(loop", at)
-        .While(cond) => {
-            d.head("(while", at)
-            d.w(" ")
-            d.expr(cond)
-        }
         .For { binder, items, .. } => {
             d.w("(for ")
             match binder.kind {
@@ -571,7 +575,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         .Fit(x, _) => d.one("(fit", at, x.view())
         .Row(_) => d.leaf("(row", at)
         .Loop(l) => d.loop_expr(l.view(), at)
-        .Break(value) => d.transfer("(break", at, value)
+        .Break(value, _) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)
         .Incoming { effect, .. } => {
             d.w("(incoming ")
@@ -590,7 +594,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w(")")
         }
         .Request(operand, _) => d.one("(request", at, operand.view())
-        .Continue => d.leaf("(continue", at)
+        .Continue(_) => d.leaf("(continue", at)
         .Bool(value) => d.leaf(if value { "(bool true" } else { "(bool false" }, at)
         .Unit => d.leaf("(unit", at)
         .Tuple(items) => {

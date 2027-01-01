@@ -53,7 +53,7 @@ pub fn in_block(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
 }
 
 /// Whether there is no expression in `kind`, so that a walk can leave it where it is. Most are.
-pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue | .Row(_) }
+pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue(_) | .Row(_) }
 
 /// `kind` after `f` took what is directly in it, in the order it is written: each expression, and each block as an expression,
 /// of which `f` is told. The kinds that bind names stay as they are: a walk has its own way with a lambda, `given`, `match`,
@@ -99,7 +99,7 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
             }
             .Record(move out)
         }
-        .Break(v) => .Break(maybe_boxed(move v, f))
+        .Break(v, past) => .Break(maybe_boxed(move v, f), past)
         .Return(v) => .Return(maybe_boxed(move v, f))
         other => move other
     }
@@ -123,7 +123,7 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
             for a in args { if a is .Expr(x) { f(x) } }
         }
         .Record(entries) => for entry in entries { match entry { .Field { value, .. } | .Spread(value) => f(value) } }
-        .Break(v) | .Return(v) => if v is .Some(x) { f(x.view()) }
+        .Break(v, _) | .Return(v) => if v is .Some(x) { f(x.view()) }
         _ => {}
     }
 }

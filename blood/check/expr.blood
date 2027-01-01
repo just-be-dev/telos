@@ -373,9 +373,9 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             c.list_(items, item, expected)
         }
         .Loop(l) => c.loop_(l.view())
-        .Break(value) => c.break_(value, e.span)
-        .Continue => {
-            if c.loops.is_empty() { c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot continue a loop outside it" } else { "continue outside a loop" }, e.span) }
+        .Break(value, past) => c.break_(value, past, e.span)
+        .Continue(past) => {
+            if c.loops.len() <= past.to_u64() { c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot continue a loop outside it" } else { "continue outside a loop" }, e.span) }
             .Never
         }
         .Return(value) => c.return_(value, e.span)
@@ -444,14 +444,11 @@ fn Checker.spread_items(mut c: Checker, x: ast.Expr, item: Ty, expected: Option<
 /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never` without
 /// one); `while` and `for` complete with `()`.
 fn Checker.loop_(mut c: Checker, l: ast.Loop) -> Ty {
+    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) && m.view().form is .While { return c.while_(m.view()) } }
     c.scope.enter()
     let carries_value = false
     match l.kind {
         .Loop => { carries_value = true }
-        .While(cond) => {
-            let t = c.expr(cond)
-            let _ = c.flow(TYPE_MISMATCH, cond.anchor(), "while condition", t, .Bool)
-        }
         .For { binder, items, traversal } => {
             let t = c.expr(items)
             let item = c.for_item(items, t, traversal)
@@ -459,14 +456,28 @@ fn Checker.loop_(mut c: Checker, l: ast.Loop) -> Ty {
         }
     }
     c.loops.push(LoopCtx { carries_value, ty: .Never })
-    let body = c.block(l.body, false)
-    if c.discards_result(body) {
-        c.error(UNUSED_RESULT, "This ${c.fmt(body)} is discarded at the end of the loop body; handle it, propagate it with !, or write let _ = ... (§8.2)", l.body.span)
-    }
+    c.discarded(c.block(l.body, false), l.body.span)
     let result: Ty = .Unit
     if (try c.loops.pop()).ok() is .Some(ctx) { if carries_value { result = ctx.ty.clone() } }
     c.scope.leave()
     result
+}
+
+/// A `while`, whose one step is `m`.
+fn Checker.while_(mut c: Checker, m: ast.Match) -> Ty {
+    c.scope.enter()
+    c.loops.push(LoopCtx { carries_value: false, ty: .Never })
+    let t = c.expr(m.scrutinee)
+    let _ = c.flow(TYPE_MISMATCH, m.scrutinee.anchor(), "while condition", t, .Bool)
+    c.discarded(c.expr(m.arms[0].body), m.arms[0].body.span)
+    let _ = try c.loops.pop()
+    c.scope.leave()
+    .Unit
+}
+
+/// What the body of a loop gives, at `span`, goes nowhere.
+fn Checker.discarded(mut c: Checker, body: Ty, span: core.Span) {
+    if c.discards_result(body) { c.error(UNUSED_RESULT, "This ${c.fmt(body)} is discarded at the end of the loop body; handle it, propagate it with !, or write let _ = ... (§8.2)", span) }
 }
 
 /// The type of the items `for` binds from a source of type `t` (spec §2.2). The loop's
@@ -506,14 +517,14 @@ fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, traversal: Option<Bo
 }
 
 /// `break` or `break value`: leaves the innermost loop of this function.
-fn Checker.break_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span) -> Ty {
+fn Checker.break_(mut c: Checker, value: Option<Box<ast.Expr>>, past: u32, span: core.Span) -> Ty {
     let t: Ty = .Unit
     let at = span
     if value is .Some(v) {
         t = c.expr(v.view())
         at = v.view().anchor()
     }
-    let n = c.loops.len()
+    let n = c.loops.len().saturating_sub(past.to_u64())
     if n == 0 {
         c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot break out of a loop" } else { "break outside a loop" }, span)
         return .Never

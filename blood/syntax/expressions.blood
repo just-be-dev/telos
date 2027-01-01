@@ -773,28 +773,36 @@ fn Parser.control(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     p.enter()?
     let token = p.next()
     let start = token.span.start
-    let kind: ast.ExprKind = .Continue
+    let kind: ast.ExprKind = .Unit
     if token.kind == TokenKind.Keyword(.Break) || token.kind == TokenKind.Keyword(.Return) {
         let value: Option<Box<ast.Expr>> = .None
         if p.starts_transfer_value() { value = .Some(Box.new(p.expression()?)) }
-        kind = if token.kind == TokenKind.Keyword(.Break) { .Break(move value) } else { .Return(move value) }
+        kind = if token.kind == TokenKind.Keyword(.Break) { .Break(move value, p.passing) } else { .Return(move value) }
     } else if token.kind == TokenKind.Keyword(.Loop) {
-        let body = p.block()?
-        kind = .Loop(Box.new(ast.Loop { kind: .Loop, body: move body }))
+        kind = .Loop(Box.new(ast.Loop { kind: .Loop, body: p.loop_body()? }))
     } else if token.kind == TokenKind.Keyword(.While) {
+        p.passing += 1
         let cond = p.header_expression(.Block)?
-        let body = p.block()?
-        kind = .Loop(Box.new(ast.Loop { kind: .While(move cond), body: move body }))
+        p.passing -= 1
+        let body = p.loop_body()?
+        kind = while_loop(move cond, move body, p.span_from(start))
     } else {
         // The binder is a pattern; the checker requires it to be irrefutable (spec §2.2).
         let binder = p.pattern()?
         let _ = p.expect_kw(.In)?
         let items = p.header_expression(.Block)?
-        let body = p.block()?
+        let body = p.loop_body()?
         kind = .Loop(Box.new(ast.Loop { kind: .For { binder: move binder, items: move items, traversal: .None }, body: move body }))
     }
     p.depth -= 1
     ast.Expr { kind: move kind, span: p.span_from(start) }
+}
+
+fn Parser.loop_body(mut p: Parser) -> ast.Block fails { core.Diagnostic } {
+    let around = std.mem.replace(mut p.passing, 0)
+    let body = p.block()?
+    p.passing = around
+    body
 }
 
 /// Whether a value follows `break` or `return`: it must start on the keyword's line, and a closing
@@ -913,7 +921,7 @@ fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         .Float => .Float(p.text(token))
         .Str => .Str(p.str_value(token))
         .Interp => .Interp(interp_parts(p.tokens.interps[token.value.to_u64()]))
-        .Keyword(.Continue) => .Continue
+        .Keyword(.Continue) => .Continue(p.passing)
         .Ident | .Upper => .Var(p.text(token))
         .Keyword(.True) => .Bool(true)
         .Keyword(.False) => .Bool(false)

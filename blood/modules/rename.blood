@@ -741,7 +741,6 @@ fn Renamer.expr(mut r: Renamer, mut e: ast.Expr) {
 fn Renamer.loop_kind(mut r: Renamer, move kind: ast.LoopKind) -> ast.LoopKind {
     match move kind {
         .Loop => .Loop
-        .While(c) => .While(r.in_expr(move c))
         .For { binder, items, traversal } => {
             let walked = r.in_expr(move items)
             let p = move binder

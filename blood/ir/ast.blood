@@ -247,8 +247,9 @@ pub enum ExprKind {
         op_span: core.Span
     }
     Loop(Box<Loop>)
-    Break(Option<Box<Expr>>)
-    Continue
+    /// With how many loops between it and the one it leaves: one for each `while` whose condition it is in.
+    Break(Option<Box<Expr>>, u32)
+    Continue(u32)
     Return(Option<Box<Expr>>)
     TypePath(Box<Type>, str)
     Request(Box<Expr>, Option<Box<Type>>)
@@ -293,7 +294,6 @@ pub struct Loop {
 @derive(Eq)
 pub enum LoopKind {
     Loop
-    While(Expr)
     For {
         binder: Pattern
         items: Expr
@@ -329,6 +329,8 @@ pub enum MatchForm {
     /// `a && b`, with the span of the operator.
     And(core.Span)
     Or(core.Span)
+    /// The whole body of the `loop` that `while a { b }` is: `b`, or `break`.
+    While
 }
 
 @derive(Eq)
@@ -661,6 +663,14 @@ pub fn Expr.anchor(e: Expr) -> core.Span {
 /// Whether its arms are `true` and then `false`, so that one of them runs.
 pub fn Match.is_branch(m: Match) -> bool {
     m.arms.len() == 2 && m.arms[0].guard.is_none() && m.arms[1].guard.is_none() && m.arms[0].pattern.kind is .Lit(.Bool(true)) && m.arms[1].pattern.kind is .Lit(.Bool(false))
+}
+
+/// The `match` that is the whole body of a `loop`, if a `while` is what it means: its arms are a block and `break`.
+pub fn Loop.is_while(l: Loop) -> bool {
+    if !(l.kind is .Loop) || l.body.stmts.len() != 1 { return false }
+    let .Expr(e) = l.body.stmts[0].kind else { return false }
+    let .Match(m) = e.kind else { return false }
+    m.view().is_branch() && m.view().arms[0].body.kind is .Block(_) && m.view().arms[1].body.kind is .Break(.None, 0)
 }
 
 /// Whether what an arm gives is what the whole gives, so that each arm of one in return position is in return position too.
