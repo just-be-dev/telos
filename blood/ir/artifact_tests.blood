@@ -5,13 +5,11 @@ fn name_at(name: str, span: core.Span) -> ast.Ident { ast.Ident { name: name.clo
 fn sample() -> CheckedProgram {
     let span = core.Span.new(0, 3)
     let int = ast.IntLiteral.parse("-42") ?? ast.IntLiteral { negative: false, digits: "bad" }
-    let fit = ast.Expr { kind: .Fit(Box.new(ast.Expr { kind: .Int(move int), span }), .UInt8), span }
-    let whole = ast.Expr { kind: .Complete(Box.new(move fit), .Known(.Some(.OkSome))), span }
-    let body = ast.Block { stmts: [ast.Stmt { kind: .Expr(ast.Expr { kind: .Row(.Inherited), span }), span }, ast.Stmt { kind: .Expr(move whole), span }], span }
-    let main = ast.FnDecl {
-        name: name_at("main", span), type_params: [], params: [], ret: .None, reqs: .None, body: move body, span
-    }
-    let p = CheckedProgram.new(ast.Program { decls: [.Fn(move main)] })
+    let fit = Expr { kind: .Fit(Box.new(Expr { kind: .Int(move int), span }), .UInt8), span }
+    let whole = Expr { kind: .Complete(Box.new(move fit), .Known(.Some(.OkSome))), span }
+    let body = Block { stmts: [Stmt { kind: .Expr(Expr { kind: .Row(.Inherited), span }), span }, Stmt { kind: .Expr(move whole), span }], span }
+    let main = FnDecl { name: name_at("main", span), type_params: [], params: [], ret: .None, reqs: .None, body: move body, span, constant: false }
+    let p = CheckedProgram.new(Program { decls: [.Fn(move main)] })
     p.row_functions.insert("main")
     p.requirements.insert("main", ["Log"])
     move p

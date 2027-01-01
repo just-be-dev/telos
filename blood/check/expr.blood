@@ -388,7 +388,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Request(operand, path) => c.request_expr(operand.view(), path, e.anchor())
         // Added by the elaboration after checking.
-        .Evidence(_) | .Complete(_, _) | .Fit(_, _) | .Row(_) => .Unknown
+        .Evidence(_) | .Present(_) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
     }
 }
@@ -441,7 +441,7 @@ fn Checker.spread_items(mut c: Checker, x: ast.Expr, item: Ty, expected: Option<
 /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never` without
 /// one); `while` and `for` complete with `()`.
 fn Checker.loop_(mut c: Checker, l: ast.Loop) -> Ty {
-    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) && m.view().form is .While { return c.while_(m.view()) } }
+    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) { return c.while_(m.view()) } }
     c.scope.enter()
     let carries_value = false
     match l.kind {
@@ -491,9 +491,9 @@ fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, traversal: Option<Bo
         let v = boxed.view()
         c.traversal_sources.insert(v.anchor, items.span)
         c.extend_site(v.anchor, items.span)
-        c.scope.define(ast.TRAVERSAL_SOURCE, t.clone())
+        c.scope.define(ir.SOURCE, t.clone())
         let state = c.expr(v.start)
-        c.scope.define(ast.TRAVERSAL_STATE, state.clone())
+        c.scope.define(ir.STATE, state.clone())
         let step = c.expr(v.next)
         // The evidence decides the item type, even for a list.
         let item = c.store.fresh()
@@ -776,7 +776,7 @@ fn Checker.branch(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hin
     let _ = c.flow(TYPE_MISMATCH, m.scrutinee.anchor(), "conditional predicate", cond, .Bool)
     if m.form is .When {
         if hint is .Some(h) { if h is .Option(t) { c.context = .Some(t.view().to_owned()) } }
-        return ty_option(if m.arms[0].body.kind is .Complete(x, _) { c.expr(x.view()) } else { .Unknown })
+        return ty_option(if m.arms[0].body.kind is .Present(x) { c.expr(x.view()) } else { .Unknown })
     }
     if tail {
         c.tail_sites.push(TailSite { key: span, at: span, is_if: true })

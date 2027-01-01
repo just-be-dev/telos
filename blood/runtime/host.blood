@@ -8,7 +8,7 @@ pub struct Refused { pub message: str }
 /// What the check needs from the program's declarations. A copy belongs to every execution, so
 /// `program` holds the types and errors only.
 pub struct Types {
-    pub program: ast.Program
+    pub program: ir.Program
     /// `type` declarations by name, as declaration indices.
     pub decls: Map<str, u64>
     pub errors: Map<str, u64>
@@ -17,8 +17,8 @@ pub struct Types {
     pub effects: Set<str>
 }
 
-pub fn Types.of(whole: ast.Program) -> Types {
-    let kept: Vec<ast.Decl> = []
+pub fn Types.of(whole: ir.Program) -> Types {
+    let kept: Vec<ir.Decl> = []
     let effects: Set<str> = Set.new()
     for d in whole.decls {
         match d {
@@ -27,7 +27,7 @@ pub fn Types.of(whole: ast.Program) -> Types {
             _ => {}
         }
     }
-    let p = ast.Program { decls: move kept }
+    let p = ir.Program { decls: move kept }
     let decls: Map<str, u64> = Map.new()
     let errors: Map<str, u64> = Map.new()
     let raw_sets: Map<str, u64> = Map.new()
@@ -52,7 +52,7 @@ pub fn Types.of(whole: ast.Program) -> Types {
     Types { program: move p, decls: move decls, errors: move errors, sets: move sets, effects: move effects }
 }
 
-fn expand_set(p: ast.Program, sets: Map<str, u64>, name: str, mut visiting: Vec<str>, mut out: Vec<str>) {
+fn expand_set(p: ir.Program, sets: Map<str, u64>, name: str, mut visiting: Vec<str>, mut out: Vec<str>) {
     let .Some(i) = sets.get_cloned(name) else { return }
     if p.decls[i] is .ErrorSet(s) {
         for member in s.members {

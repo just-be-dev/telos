@@ -25,12 +25,69 @@ test "completions name each tail once, in source order" {
     assert shown_insertions(t, text) == "None: Ok; n: OkSome; f(n)!?: Ok absence; f(n)!?: OkSome; 4: Discard; "
 }
 
+/// Put `e` and every expression in it in `out`, each after those in it.
+fn add_expressions(e: ir.Expr, mut out: Vec<ir.Expr>) {
+    match e.kind {
+        .Interp(es) | .Tuple(es) => for x in es { add_expressions(x, mut out) }
+        .List(items) => for x in items { match x { .One(y) | .All(y) => add_expressions(y, mut out) } }
+        .Record(entries) => for x in entries { match x { .Field { value, .. } | .All(value) => add_expressions(value, mut out) } }
+        .Lambda(l) => add_expressions_in(l.view().body, mut out)
+        .Negate(x) | .Forward(x) | .Request(x) | .Complete(x, _) | .Fit(x, _) | .Break(.Some(x), _) | .Return(.Some(x)) => add_expressions(x.view(), mut out)
+        .Binary { left, right, .. } => {
+            add_expressions(left.view(), mut out)
+            add_expressions(right.view(), mut out)
+        }
+        .Member { object, .. } | .OptionalMember { object, .. } => add_expressions(object.view(), mut out)
+        .Index { object, index } => {
+            add_expressions(object.view(), mut out)
+            add_expressions(index.view(), mut out)
+        }
+        .Call { callee, args } => {
+            add_expressions(callee.view(), mut out)
+            for x in args { add_expressions(x, mut out) }
+        }
+        .With(w) => {
+            add_expressions(w.view().implementation, mut out)
+            add_expressions(w.view().body, mut out)
+        }
+        .Match(m) => {
+            add_expressions(m.view().scrutinee, mut out)
+            for a in m.view().arms {
+                if a.guard is .Some(g) { add_expressions(g, mut out) }
+                add_expressions(a.body, mut out)
+            }
+        }
+        .Block(b) | .Loop(b) => add_expressions_in(b, mut out)
+        _ => {}
+    }
+    out.push(e.clone())
+}
+
+fn add_expressions_in(b: ir.Block, mut out: Vec<ir.Expr>) {
+    for s in b.stmts { match s.kind {
+        .Let { init, .. } | .LetPattern { init, .. } => add_expressions(init, mut out)
+        .Assign { value, .. } => add_expressions(value, mut out)
+        .SetPart { path, value, .. } => {
+            for x in path { if x is .Index(i, _) { add_expressions(i, mut out) } }
+            add_expressions(value, mut out)
+        }
+        .Expr(e) => add_expressions(e, mut out)
+    } }
+}
+
+/// Every expression in the functions of `p`.
+fn expressions_of(p: ir.CheckedProgram) -> Vec<ir.Expr> {
+    let out: Vec<ir.Expr> = []
+    for d in p.program.decls { if d is .Fn(f) { add_expressions_in(f.body, mut out) } }
+    out
+}
+
 /// Each decision in the compiled program of `text`: its node's name and the text that it is about.
 fn decided(text: str) -> str {
     let t = tree_of(text)
     let p = compile(t.program, t.report)
     let out: Vec<str> = []
-    syntax.visit_expressions(mut p.program) { e =>
+    for e in expressions_of(p) {
         let name = match e.kind {
             .Complete(_, .Known(w)) => if w is .Some(x) { wrap_name(x) } else { "nothing" }
             .Complete(_, .Inherited) => "row"
@@ -55,8 +112,8 @@ test "a checked program doesn't say how a choice was written" {
     let t = tree_of("fn f(a: Bool, b: Bool) {\n  let c = a ? { 1 }\n  a && b || c == None ? { 1 } ?? { 2 }\n}\n")
     let p = compile(t.program, t.report)
     let (matches, others): (u64, u64) = (0, 0)
-    syntax.visit_expressions(mut p.program) { e =>
-        if e.kind is .Match(m) { if m.view().is_branch() && m.view().form is .Match { matches += 1 } else { others += 1 } }
+    for e in expressions_of(p) {
+        if e.kind is .Match(m) { if m.view().is_branch() { matches += 1 } else { others += 1 } }
     }
     assert matches == 4 && others == 0
 }

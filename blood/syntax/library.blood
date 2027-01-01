@@ -17,11 +17,6 @@ pub const ITERATE: str = "Iterate"
 pub const REVERSE: str = "Reverse"
 pub const STANDARD_ITERATE: str = "impl Iterate#std/"
 pub const STANDARD_REVERSE: str = "impl Reverse#std/"
-pub const ITERATE_START: str = "#iterate_start"
-pub const ITERATE_STEP: str = "#iterate_step"
-pub const REVERSE_START: str = "#reverse_start"
-pub const REVERSE_STEP: str = "#reverse_step"
-pub const REVERSED_VIEW: str = "#reversed"
 pub const REVERSED: str = "Reversed"
 
 /// The prelude's functions, and the names that only mean those: a program can have a declaration of its own that hides the
@@ -312,7 +307,7 @@ pub fn iterate_declarations(base: u32) -> Vec<ast.Decl> {
             }
             .Type(moved) => {
                 let d = move moved
-                d.body = hide_alternative(std.mem.replace(mut d.body, .Union([])), "ReversedView", REVERSED_VIEW)
+                d.body = hide_alternative(std.mem.replace(mut d.body, .Union([])), "ReversedView", ir.REVERSED)
                 decls.push(.Type(move d))
             }
             other => decls.push(move other)
@@ -329,11 +324,11 @@ pub fn iterate_declarations(base: u32) -> Vec<ast.Decl> {
 
 fn hidden_name(name: str) -> str {
     match name {
-        "iterate_start" => ITERATE_START.clone()
-        "iterate_step" => ITERATE_STEP.clone()
-        "reverse_start" => REVERSE_START.clone()
-        "reverse_step" => REVERSE_STEP.clone()
-        "ReversedView" => REVERSED_VIEW.clone()
+        "iterate_start" => ir.ITERATE_START.clone()
+        "iterate_step" => ir.ITERATE_STEP.clone()
+        "reverse_start" => ir.REVERSE_START.clone()
+        "reverse_step" => ir.REVERSE_STEP.clone()
+        "ReversedView" => ir.REVERSED.clone()
         _ => ""
     }
 }
@@ -360,7 +355,7 @@ fn hide_alternative(move body: ast.TypeBody, from: str, to: str) -> ast.TypeBody
 fn hide_view_ctor(mut p: ast.Pattern) {
     let hidden: Option<ast.PatternKind> = .None
     if p.kind is .Ctor { name, args } {
-        if name.name == "ReversedView" { hidden = .Some(.Ctor { name: ident(REVERSED_VIEW, name.span), args: args.clone() }) }
+        if name.name == "ReversedView" { hidden = .Some(.Ctor { name: ident(ir.REVERSED, name.span), args: args.clone() }) }
     }
     if move hidden is .Some(kind) { p.kind = move kind }
 }

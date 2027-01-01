@@ -75,106 +75,6 @@ impl Codec for ast.Requires {
     }
 }
 
-impl Codec for ast.Lambda {
-    fn put(x: ast.Lambda, mut out: std.bytes.Bytes) {
-        Codec.put(x.params, mut out)
-        Codec.put(x.ret, mut out)
-        Codec.put(x.reqs, mut out)
-        Codec.put(x.body, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Lambda fails { ArtifactError } {
-        ast.Lambda {
-            params: Codec.get(src, mut r)?
-            ret: Codec.get(src, mut r)?
-            reqs: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.MatchArm {
-    fn put(x: ast.MatchArm, mut out: std.bytes.Bytes) {
-        Codec.put(x.pattern, mut out)
-        Codec.put(x.guard, mut out)
-        Codec.put(x.body, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.MatchArm fails { ArtifactError } {
-        ast.MatchArm {
-            pattern: Codec.get(src, mut r)?
-            guard: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.Loop {
-    fn put(x: ast.Loop, mut out: std.bytes.Bytes) {
-        Codec.put(x.kind, mut out)
-        Codec.put(x.body, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Loop fails { ArtifactError } {
-        ast.Loop {
-            kind: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.Traversal {
-    fn put(x: ast.Traversal, mut out: std.bytes.Bytes) {
-        Codec.put(x.anchor, mut out)
-        Codec.put(x.start, mut out)
-        Codec.put(x.next, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Traversal fails { ArtifactError } {
-        ast.Traversal {
-            anchor: Codec.get(src, mut r)?
-            start: Codec.get(src, mut r)?
-            next: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.With {
-    fn put(x: ast.With, mut out: std.bytes.Bytes) {
-        Codec.put(x.body, mut out)
-        Codec.put(x.implementation, mut out)
-        Codec.put(x.alias, mut out)
-        Codec.put(x.with_span, mut out)
-        Codec.put(x.only, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.With fails { ArtifactError } {
-        ast.With {
-            body: Codec.get(src, mut r)?
-            implementation: Codec.get(src, mut r)?
-            alias: Codec.get(src, mut r)?
-            with_span: Codec.get(src, mut r)?
-            only: Codec.get(src, mut r)?
-        }
-    }
-}
-
-/// Its form is always `Match`: a checked program doesn't say how it was written (check/compile.blood).
-impl Codec for ast.Match {
-    fn put(x: ast.Match, mut out: std.bytes.Bytes) {
-        Codec.put(x.selected_row, mut out)
-        Codec.put(x.impossible_operations, mut out)
-        Codec.put(x.scrutinee, mut out)
-        Codec.put(x.arms, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Match fails { ArtifactError } {
-        ast.Match {
-            form: .Match
-            selected_row: Codec.get(src, mut r)?
-            impossible_operations: Codec.get(src, mut r)?
-            scrutinee: Codec.get(src, mut r)?
-            arms: Codec.get(src, mut r)?
-        }
-    }
-}
-
 impl Codec for ast.OpParam {
     fn put(x: ast.OpParam, mut out: std.bytes.Bytes) {
         Codec.put(x.name, mut out)
@@ -288,117 +188,6 @@ impl Codec for ast.ErrorSetMember {
     }
 }
 
-impl Codec for ast.Clause {
-    fn put(x: ast.Clause, mut out: std.bytes.Bytes) {
-        Codec.put(x.op, mut out)
-        Codec.put(x.patterns, mut out)
-        Codec.put(x.resume, mut out)
-        Codec.put(x.body, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Clause fails { ArtifactError } {
-        ast.Clause {
-            op: Codec.get(src, mut r)?
-            patterns: Codec.get(src, mut r)?
-            resume: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.ImplDecl {
-    fn put(x: ast.ImplDecl, mut out: std.bytes.Bytes) {
-        Codec.put(x.row, mut out)
-        Codec.put(x.kind, mut out)
-        Codec.put(x.name, mut out)
-        Codec.put(x.params, mut out)
-        Codec.put(x.type_params, mut out)
-        Codec.put(x.effect, mut out)
-        Codec.put(x.effect_args, mut out)
-        Codec.put(x.reqs, mut out)
-        Codec.put(x.spreads, mut out)
-        Codec.put(x.init, mut out)
-        Codec.put(x.clauses, mut out)
-        Codec.put(x.completion, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.ImplDecl fails { ArtifactError } {
-        ast.ImplDecl {
-            row: Codec.get(src, mut r)?
-            kind: Codec.get(src, mut r)?
-            name: Codec.get(src, mut r)?
-            params: Codec.get(src, mut r)?
-            type_params: Codec.get(src, mut r)?
-            effect: Codec.get(src, mut r)?
-            effect_args: Codec.get(src, mut r)?
-            reqs: Codec.get(src, mut r)?
-            spreads: Codec.get(src, mut r)?
-            init: Codec.get(src, mut r)?
-            clauses: Codec.get(src, mut r)?
-            completion: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.Completion {
-    fn put(x: ast.Completion, mut out: std.bytes.Bytes) {
-        Codec.put(x.pattern, mut out)
-        Codec.put(x.body, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Completion fails { ArtifactError } {
-        ast.Completion {
-            pattern: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.FnDecl {
-    fn put(x: ast.FnDecl, mut out: std.bytes.Bytes) {
-        Codec.put(x.name, mut out)
-        Codec.put(x.type_params, mut out)
-        Codec.put(x.params, mut out)
-        Codec.put(x.ret, mut out)
-        Codec.put(x.reqs, mut out)
-        Codec.put(x.body, mut out)
-        Codec.put(x.span, mut out)
-        Codec.put(x.constant, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.FnDecl fails { ArtifactError } {
-        ast.FnDecl {
-            name: Codec.get(src, mut r)?
-            type_params: Codec.get(src, mut r)?
-            params: Codec.get(src, mut r)?
-            ret: Codec.get(src, mut r)?
-            reqs: Codec.get(src, mut r)?
-            body: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-            constant: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.LetDecl {
-    fn put(x: ast.LetDecl, mut out: std.bytes.Bytes) {
-        Codec.put(x.name, mut out)
-        Codec.put(x.ty, mut out)
-        Codec.put(x.init, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.LetDecl fails { ArtifactError } {
-        ast.LetDecl {
-            name: Codec.get(src, mut r)?
-            ty: Codec.get(src, mut r)?
-            init: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-    }
-}
-
 impl Codec for ast.TypeDecl {
     fn put(x: ast.TypeDecl, mut out: std.bytes.Bytes) {
         Codec.put(x.name, mut out)
@@ -412,34 +201,6 @@ impl Codec for ast.TypeDecl {
             params: Codec.get(src, mut r)?
             body: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.Program {
-    fn put(x: ast.Program, mut out: std.bytes.Bytes) {
-        Codec.put(x.decls, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Program fails { ArtifactError } {
-        ast.Program {
-            decls: Codec.get(src, mut r)?
-        }
-    }
-}
-
-impl Codec for ast.RowPattern {
-    fn put(x: ast.RowPattern, mut out: std.bytes.Bytes) {
-        Codec.put(x.payload_requirements, mut out)
-        put_sorted(x.hidden.clone(), mut out)
-        Codec.put(x.member, mut out)
-        Codec.put(x.alias, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.RowPattern fails { ArtifactError } {
-        ast.RowPattern {
-            payload_requirements: Codec.get(src, mut r)?
-            hidden: get_sorted(src, mut r)?
-            member: Codec.get(src, mut r)?
-            alias: Codec.get(src, mut r)?
         }
     }
 }
@@ -468,54 +229,6 @@ impl Codec for ast.Pattern {
     fn get(src: [u8], mut r: Reader) -> ast.Pattern fails { ArtifactError } {
         r.enter()?
         let x = ast.Pattern {
-            kind: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-        r.leave()
-        move x
-    }
-}
-
-impl Codec for ast.Block {
-    fn put(x: ast.Block, mut out: std.bytes.Bytes) {
-        Codec.put(x.stmts, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Block fails { ArtifactError } {
-        r.enter()?
-        let x = ast.Block {
-            stmts: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-        r.leave()
-        move x
-    }
-}
-
-impl Codec for ast.Expr {
-    fn put(x: ast.Expr, mut out: std.bytes.Bytes) {
-        Codec.put(x.kind, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Expr fails { ArtifactError } {
-        r.enter()?
-        let x = ast.Expr {
-            kind: Codec.get(src, mut r)?
-            span: Codec.get(src, mut r)?
-        }
-        r.leave()
-        move x
-    }
-}
-
-impl Codec for ast.Stmt {
-    fn put(x: ast.Stmt, mut out: std.bytes.Bytes) {
-        Codec.put(x.kind, mut out)
-        Codec.put(x.span, mut out)
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Stmt fails { ArtifactError } {
-        r.enter()?
-        let x = ast.Stmt {
             kind: Codec.get(src, mut r)?
             span: Codec.get(src, mut r)?
         }
@@ -716,379 +429,6 @@ impl Codec for ast.BinaryOp {
     }
 }
 
-impl Codec for ast.Arg {
-    fn put(x: ast.Arg, mut out: std.bytes.Bytes) {
-        match x {
-            .Expr(e) => {
-                put_uint(mut out, 0)
-                Codec.put(e, mut out)
-            }
-            .Hole(s) => {
-                put_uint(mut out, 1)
-                Codec.put(s, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Arg fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Expr(Codec.get(src, mut r)?)
-            _ => .Hole(Codec.get(src, mut r)?)
-        }
-    }
-}
-
-impl Codec for ast.ExprKind {
-    fn put(x: ast.ExprKind, mut out: std.bytes.Bytes) {
-        match x {
-            .Int(i) => {
-                put_uint(mut out, 0)
-                Codec.put(i, mut out)
-            }
-            .Float(f) => {
-                put_uint(mut out, 1)
-                Codec.put(f, mut out)
-            }
-            .Str(s) => {
-                put_uint(mut out, 2)
-                Codec.put(s, mut out)
-            }
-            .Interp(parts) => {
-                put_uint(mut out, 3)
-                Codec.put(parts, mut out)
-            }
-            .List(items) => {
-                put_uint(mut out, 4)
-                Codec.put(items, mut out)
-            }
-            .Bool(b) => {
-                put_uint(mut out, 5)
-                Codec.put(b, mut out)
-            }
-            .Unit => put_uint(mut out, 6)
-            .Tuple(items) => {
-                put_uint(mut out, 7)
-                Codec.put(items, mut out)
-            }
-            .Var(name) => {
-                put_uint(mut out, 8)
-                Codec.put(name, mut out)
-            }
-            .Block(b) => {
-                put_uint(mut out, 9)
-                Codec.put(b, mut out)
-            }
-            .Lambda(l) => {
-                put_uint(mut out, 10)
-                Codec.put(l, mut out)
-            }
-            .Negate(e) => {
-                put_uint(mut out, 11)
-                Codec.put(e, mut out)
-            }
-            .Binary { op, op_span, left, right } => {
-                put_uint(mut out, 12)
-                Codec.put(op, mut out)
-                Codec.put(op_span, mut out)
-                Codec.put(left, mut out)
-                Codec.put(right, mut out)
-            }
-            .Member { object, name } => {
-                put_uint(mut out, 13)
-                Codec.put(object, mut out)
-                Codec.put(name, mut out)
-            }
-            .CausedBy { error, cause, keyword } => {
-                put_uint(mut out, 14)
-                Codec.put(error, mut out)
-                Codec.put(cause, mut out)
-                Codec.put(keyword, mut out)
-            }
-            .Forward { operand, star } => {
-                put_uint(mut out, 15)
-                Codec.put(operand, mut out)
-                Codec.put(star, mut out)
-            }
-            .Call { callee, args, open } => {
-                put_uint(mut out, 16)
-                Codec.put(callee, mut out)
-                Codec.put(args, mut out)
-                Codec.put(open, mut out)
-            }
-            .Index { object, index, open } => {
-                put_uint(mut out, 17)
-                Codec.put(object, mut out)
-                Codec.put(index, mut out)
-                Codec.put(open, mut out)
-            }
-            .With(with) => {
-                put_uint(mut out, 18)
-                Codec.put(with, mut out)
-            }
-            .Provision(items) => {
-                put_uint(mut out, 19)
-                Codec.put(items, mut out)
-            }
-            .Impl(i) => {
-                put_uint(mut out, 20)
-                Codec.put(i, mut out)
-            }
-            .Match(m) => {
-                put_uint(mut out, 21)
-                Codec.put(m, mut out)
-            }
-            .Record(entries) => {
-                put_uint(mut out, 22)
-                Codec.put(entries, mut out)
-            }
-            .OptionalMember { object, name, question } => {
-                put_uint(mut out, 23)
-                Codec.put(object, mut out)
-                Codec.put(name, mut out)
-                Codec.put(question, mut out)
-            }
-            .Loop(l) => {
-                put_uint(mut out, 24)
-                Codec.put(l, mut out)
-            }
-            .Break(e, past) => {
-                put_uint(mut out, 25)
-                Codec.put(e, mut out)
-                Codec.put(past, mut out)
-            }
-            .Continue(past) => {
-                put_uint(mut out, 26)
-                Codec.put(past, mut out)
-            }
-            .Return(e) => {
-                put_uint(mut out, 27)
-                Codec.put(e, mut out)
-            }
-            .TypePath(ty, name) => {
-                put_uint(mut out, 28)
-                Codec.put(ty, mut out)
-                Codec.put(name, mut out)
-            }
-            .Request(e, ty) => {
-                put_uint(mut out, 29)
-                Codec.put(e, mut out)
-                Codec.put(ty, mut out)
-            }
-            .Evidence(name) => {
-                put_uint(mut out, 30)
-                Codec.put(name, mut out)
-            }
-            .Incoming { effect, slot } => {
-                put_uint(mut out, 31)
-                Codec.put(effect, mut out)
-                Codec.put(slot, mut out)
-            }
-            .Spread(e) => {
-                put_uint(mut out, 32)
-                Codec.put(e, mut out)
-            }
-            .Complete(e, how) => {
-                put_uint(mut out, 33)
-                Codec.put(e, mut out)
-                Codec.put(how, mut out)
-            }
-            .Fit(e, ty) => {
-                put_uint(mut out, 34)
-                Codec.put(e, mut out)
-                Codec.put(ty, mut out)
-            }
-            .Row(row) => {
-                put_uint(mut out, 35)
-                Codec.put(row, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.ExprKind fails { ArtifactError } {
-        match r.tag(src, 36)? {
-            0 => .Int(Codec.get(src, mut r)?)
-            1 => .Float(Codec.get(src, mut r)?)
-            2 => .Str(Codec.get(src, mut r)?)
-            3 => .Interp(Codec.get(src, mut r)?)
-            4 => .List(Codec.get(src, mut r)?)
-            5 => .Bool(Codec.get(src, mut r)?)
-            6 => .Unit
-            7 => .Tuple(Codec.get(src, mut r)?)
-            8 => .Var(Codec.get(src, mut r)?)
-            9 => .Block(Codec.get(src, mut r)?)
-            10 => .Lambda(Codec.get(src, mut r)?)
-            11 => .Negate(Codec.get(src, mut r)?)
-            12 => .Binary { op: Codec.get(src, mut r)?, op_span: Codec.get(src, mut r)?, left: Codec.get(src, mut r)?, right: Codec.get(src, mut r)? }
-            13 => .Member { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)? }
-            14 => .CausedBy { error: Codec.get(src, mut r)?, cause: Codec.get(src, mut r)?, keyword: Codec.get(src, mut r)? }
-            15 => .Forward { operand: Codec.get(src, mut r)?, star: Codec.get(src, mut r)? }
-            16 => .Call { callee: Codec.get(src, mut r)?, args: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
-            17 => .Index { object: Codec.get(src, mut r)?, index: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
-            18 => .With(Codec.get(src, mut r)?)
-            19 => .Provision(Codec.get(src, mut r)?)
-            20 => .Impl(Codec.get(src, mut r)?)
-            21 => .Match(Codec.get(src, mut r)?)
-            22 => .Record(Codec.get(src, mut r)?)
-            23 => .OptionalMember { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)?, question: Codec.get(src, mut r)? }
-            24 => .Loop(Codec.get(src, mut r)?)
-            25 => .Break(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            26 => .Continue(Codec.get(src, mut r)?)
-            27 => .Return(Codec.get(src, mut r)?)
-            28 => .TypePath(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            29 => .Request(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            30 => .Evidence(Codec.get(src, mut r)?)
-            31 => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
-            32 => .Spread(Codec.get(src, mut r)?)
-            33 => .Complete(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            34 => .Fit(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
-            _ => .Row(Codec.get(src, mut r)?)
-        }
-    }
-}
-
-impl Codec for ast.RecordEntry {
-    fn put(x: ast.RecordEntry, mut out: std.bytes.Bytes) {
-        match x {
-            .Field { name, value } => {
-                put_uint(mut out, 0)
-                Codec.put(name, mut out)
-                Codec.put(value, mut out)
-            }
-            .Spread(e) => {
-                put_uint(mut out, 1)
-                Codec.put(e, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.RecordEntry fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Field { name: Codec.get(src, mut r)?, value: Codec.get(src, mut r)? }
-            _ => .Spread(Codec.get(src, mut r)?)
-        }
-    }
-}
-
-impl Codec for ast.InterpPart {
-    fn put(x: ast.InterpPart, mut out: std.bytes.Bytes) {
-        match x {
-            .Text(s) => {
-                put_uint(mut out, 0)
-                Codec.put(s, mut out)
-            }
-            .Expr(e) => {
-                put_uint(mut out, 1)
-                Codec.put(e, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.InterpPart fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Text(Codec.get(src, mut r)?)
-            _ => .Expr(Codec.get(src, mut r)?)
-        }
-    }
-}
-
-impl Codec for ast.LoopKind {
-    fn put(x: ast.LoopKind, mut out: std.bytes.Bytes) {
-        match x {
-            .Loop => put_uint(mut out, 0)
-            .For { binder, items, traversal } => {
-                put_uint(mut out, 1)
-                Codec.put(binder, mut out)
-                Codec.put(items, mut out)
-                Codec.put(traversal, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.LoopKind fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Loop
-            _ => .For { binder: Codec.get(src, mut r)?, items: Codec.get(src, mut r)?, traversal: Codec.get(src, mut r)? }
-        }
-    }
-}
-
-impl Codec for ast.StmtKind {
-    fn put(x: ast.StmtKind, mut out: std.bytes.Bytes) {
-        match x {
-            .Let { name, mutable, ty, init } => {
-                put_uint(mut out, 0)
-                Codec.put(name, mut out)
-                Codec.put(mutable, mut out)
-                Codec.put(ty, mut out)
-                Codec.put(init, mut out)
-            }
-            .Assign { name, value } => {
-                put_uint(mut out, 1)
-                Codec.put(name, mut out)
-                Codec.put(value, mut out)
-            }
-            .Expr(e) => {
-                put_uint(mut out, 2)
-                Codec.put(e, mut out)
-            }
-            .LetPattern { pattern, init } => {
-                put_uint(mut out, 3)
-                Codec.put(pattern, mut out)
-                Codec.put(init, mut out)
-            }
-            .SetField { root, path, value } => {
-                put_uint(mut out, 4)
-                Codec.put(root, mut out)
-                Codec.put(path, mut out)
-                Codec.put(value, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.StmtKind fails { ArtifactError } {
-        match r.tag(src, 5)? {
-            0 => .Let { name: Codec.get(src, mut r)?, mutable: Codec.get(src, mut r)?, ty: Codec.get(src, mut r)?, init: Codec.get(src, mut r)? }
-            1 => .Assign { name: Codec.get(src, mut r)?, value: Codec.get(src, mut r)? }
-            2 => .Expr(Codec.get(src, mut r)?)
-            3 => .LetPattern { pattern: Codec.get(src, mut r)?, init: Codec.get(src, mut r)? }
-            _ => .SetField { root: Codec.get(src, mut r)?, path: Codec.get(src, mut r)?, value: Codec.get(src, mut r)? }
-        }
-    }
-}
-
-impl Codec for ast.Selector {
-    fn put(x: ast.Selector, mut out: std.bytes.Bytes) {
-        match x {
-            .Field(name) => {
-                put_uint(mut out, 0)
-                Codec.put(name, mut out)
-            }
-            .Index { index, open } => {
-                put_uint(mut out, 1)
-                Codec.put(index, mut out)
-                Codec.put(open, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Selector fails { ArtifactError } {
-        match r.tag(src, 2)? {
-            0 => .Field(Codec.get(src, mut r)?)
-            _ => .Index { index: Codec.get(src, mut r)?, open: Codec.get(src, mut r)? }
-        }
-    }
-}
-
-impl Codec for ast.ImplKind {
-    fn put(x: ast.ImplKind, mut out: std.bytes.Bytes) {
-        match x {
-            .Named => put_uint(mut out, 0)
-            .Canonical => put_uint(mut out, 1)
-            .Expression => put_uint(mut out, 2)
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.ImplKind fails { ArtifactError } {
-        match r.tag(src, 3)? {
-            0 => .Named
-            1 => .Canonical
-            _ => .Expression
-        }
-    }
-}
-
 impl Codec for ast.TypeBody {
     fn put(x: ast.TypeBody, mut out: std.bytes.Bytes) {
         match x {
@@ -1133,72 +473,6 @@ impl Codec for ast.Alternative {
     }
 }
 
-impl Codec for ast.Decl {
-    fn put(x: ast.Decl, mut out: std.bytes.Bytes) {
-        match x {
-            .Effect(d) => {
-                put_uint(mut out, 0)
-                Codec.put(d, mut out)
-            }
-            .Error(d) => {
-                put_uint(mut out, 1)
-                Codec.put(d, mut out)
-            }
-            .ErrorSet(d) => {
-                put_uint(mut out, 2)
-                Codec.put(d, mut out)
-            }
-            .Impl(d) => {
-                put_uint(mut out, 3)
-                Codec.put(d, mut out)
-            }
-            .Fn(d) => {
-                put_uint(mut out, 4)
-                Codec.put(d, mut out)
-            }
-            .Type(d) => {
-                put_uint(mut out, 5)
-                Codec.put(d, mut out)
-            }
-            .Let(d) => {
-                put_uint(mut out, 6)
-                Codec.put(d, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.Decl fails { ArtifactError } {
-        match r.tag(src, 7)? {
-            0 => .Effect(Codec.get(src, mut r)?)
-            1 => .Error(Codec.get(src, mut r)?)
-            2 => .ErrorSet(Codec.get(src, mut r)?)
-            3 => .Impl(Codec.get(src, mut r)?)
-            4 => .Fn(Codec.get(src, mut r)?)
-            5 => .Type(Codec.get(src, mut r)?)
-            _ => .Let(Codec.get(src, mut r)?)
-        }
-    }
-}
-
-impl Codec for ast.RowMember {
-    fn put(x: ast.RowMember, mut out: std.bytes.Bytes) {
-        match x {
-            .Field => put_uint(mut out, 0)
-            .Constructor => put_uint(mut out, 1)
-            .Operation(op) => {
-                put_uint(mut out, 2)
-                Codec.put(op, mut out)
-            }
-        }
-    }
-    fn get(src: [u8], mut r: Reader) -> ast.RowMember fails { ArtifactError } {
-        match r.tag(src, 3)? {
-            0 => .Field
-            1 => .Constructor
-            _ => .Operation(Codec.get(src, mut r)?)
-        }
-    }
-}
-
 impl Codec for Wrap {
     fn put(x: Wrap, mut out: std.bytes.Bytes) {
         match x {
@@ -1232,6 +506,535 @@ impl Codec for RowArg {
         match r.tag(src, 2)? {
             0 => .Known(Codec.get(src, mut r)?)
             _ => .Inherited
+        }
+    }
+}
+
+// --- the core (tree.blood) --------------------------------------------------------
+
+impl Codec for Expr {
+    fn put(x: Expr, mut out: std.bytes.Bytes) {
+        Codec.put(x.kind, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Expr fails { ArtifactError } {
+        r.enter()?
+        let x = Expr {
+            kind: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+        }
+        r.leave()
+        move x
+    }
+}
+
+impl Codec for ExprKind {
+    fn put(x: ExprKind, mut out: std.bytes.Bytes) {
+        match x {
+            .Unit => put_uint(mut out, 0)
+            .Bool(a) => {
+                put_uint(mut out, 1)
+                Codec.put(a, mut out)
+            }
+            .Int(a) => {
+                put_uint(mut out, 2)
+                Codec.put(a, mut out)
+            }
+            .Float(a) => {
+                put_uint(mut out, 3)
+                Codec.put(a, mut out)
+            }
+            .Str(a) => {
+                put_uint(mut out, 4)
+                Codec.put(a, mut out)
+            }
+            .Interp(a) => {
+                put_uint(mut out, 5)
+                Codec.put(a, mut out)
+            }
+            .Var(a) => {
+                put_uint(mut out, 6)
+                Codec.put(a, mut out)
+            }
+            .Owner(a) => {
+                put_uint(mut out, 7)
+                Codec.put(a, mut out)
+            }
+            .Tuple(a) => {
+                put_uint(mut out, 8)
+                Codec.put(a, mut out)
+            }
+            .List(a) => {
+                put_uint(mut out, 9)
+                Codec.put(a, mut out)
+            }
+            .Record(a) => {
+                put_uint(mut out, 10)
+                Codec.put(a, mut out)
+            }
+            .Lambda(a) => {
+                put_uint(mut out, 11)
+                Codec.put(a, mut out)
+            }
+            .Negate(a) => {
+                put_uint(mut out, 12)
+                Codec.put(a, mut out)
+            }
+            .Binary { op, left, right } => {
+                put_uint(mut out, 13)
+                Codec.put(op, mut out)
+                Codec.put(left, mut out)
+                Codec.put(right, mut out)
+            }
+            .Member { object, name } => {
+                put_uint(mut out, 14)
+                Codec.put(object, mut out)
+                Codec.put(name, mut out)
+            }
+            .OptionalMember { object, name } => {
+                put_uint(mut out, 15)
+                Codec.put(object, mut out)
+                Codec.put(name, mut out)
+            }
+            .Index { object, index } => {
+                put_uint(mut out, 16)
+                Codec.put(object, mut out)
+                Codec.put(index, mut out)
+            }
+            .Call { callee, args } => {
+                put_uint(mut out, 17)
+                Codec.put(callee, mut out)
+                Codec.put(args, mut out)
+            }
+            .Forward(a) => {
+                put_uint(mut out, 18)
+                Codec.put(a, mut out)
+            }
+            .Request(a) => {
+                put_uint(mut out, 19)
+                Codec.put(a, mut out)
+            }
+            .With(a) => {
+                put_uint(mut out, 20)
+                Codec.put(a, mut out)
+            }
+            .Evidence(a) => {
+                put_uint(mut out, 21)
+                Codec.put(a, mut out)
+            }
+            .Incoming { effect, slot } => {
+                put_uint(mut out, 22)
+                Codec.put(effect, mut out)
+                Codec.put(slot, mut out)
+            }
+            .Match(a) => {
+                put_uint(mut out, 23)
+                Codec.put(a, mut out)
+            }
+            .Block(a) => {
+                put_uint(mut out, 24)
+                Codec.put(a, mut out)
+            }
+            .Loop(a) => {
+                put_uint(mut out, 25)
+                Codec.put(a, mut out)
+            }
+            .Break(a, b) => {
+                put_uint(mut out, 26)
+                Codec.put(a, mut out)
+                Codec.put(b, mut out)
+            }
+            .Continue(a) => {
+                put_uint(mut out, 27)
+                Codec.put(a, mut out)
+            }
+            .Return(a) => {
+                put_uint(mut out, 28)
+                Codec.put(a, mut out)
+            }
+            .Complete(a, b) => {
+                put_uint(mut out, 29)
+                Codec.put(a, mut out)
+                Codec.put(b, mut out)
+            }
+            .Fit(a, b) => {
+                put_uint(mut out, 30)
+                Codec.put(a, mut out)
+                Codec.put(b, mut out)
+            }
+            .Row(a) => {
+                put_uint(mut out, 31)
+                Codec.put(a, mut out)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> ExprKind fails { ArtifactError } {
+        match r.tag(src, 32)? {
+            0 => .Unit
+            1 => .Bool(Codec.get(src, mut r)?)
+            2 => .Int(Codec.get(src, mut r)?)
+            3 => .Float(Codec.get(src, mut r)?)
+            4 => .Str(Codec.get(src, mut r)?)
+            5 => .Interp(Codec.get(src, mut r)?)
+            6 => .Var(Codec.get(src, mut r)?)
+            7 => .Owner(Codec.get(src, mut r)?)
+            8 => .Tuple(Codec.get(src, mut r)?)
+            9 => .List(Codec.get(src, mut r)?)
+            10 => .Record(Codec.get(src, mut r)?)
+            11 => .Lambda(Codec.get(src, mut r)?)
+            12 => .Negate(Codec.get(src, mut r)?)
+            13 => .Binary { op: Codec.get(src, mut r)?, left: Codec.get(src, mut r)?, right: Codec.get(src, mut r)? }
+            14 => .Member { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)? }
+            15 => .OptionalMember { object: Codec.get(src, mut r)?, name: Codec.get(src, mut r)? }
+            16 => .Index { object: Codec.get(src, mut r)?, index: Codec.get(src, mut r)? }
+            17 => .Call { callee: Codec.get(src, mut r)?, args: Codec.get(src, mut r)? }
+            18 => .Forward(Codec.get(src, mut r)?)
+            19 => .Request(Codec.get(src, mut r)?)
+            20 => .With(Codec.get(src, mut r)?)
+            21 => .Evidence(Codec.get(src, mut r)?)
+            22 => .Incoming { effect: Codec.get(src, mut r)?, slot: Codec.get(src, mut r)? }
+            23 => .Match(Codec.get(src, mut r)?)
+            24 => .Block(Codec.get(src, mut r)?)
+            25 => .Loop(Codec.get(src, mut r)?)
+            26 => .Break(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            27 => .Continue(Codec.get(src, mut r)?)
+            28 => .Return(Codec.get(src, mut r)?)
+            29 => .Complete(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            30 => .Fit(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+            _ => .Row(Codec.get(src, mut r)?)
+        }
+    }
+}
+
+impl Codec for Item {
+    fn put(x: Item, mut out: std.bytes.Bytes) {
+        match x {
+            .One(a) => {
+                put_uint(mut out, 0)
+                Codec.put(a, mut out)
+            }
+            .All(a) => {
+                put_uint(mut out, 1)
+                Codec.put(a, mut out)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> Item fails { ArtifactError } {
+        match r.tag(src, 2)? {
+            0 => .One(Codec.get(src, mut r)?)
+            _ => .All(Codec.get(src, mut r)?)
+        }
+    }
+}
+
+impl Codec for Entry {
+    fn put(x: Entry, mut out: std.bytes.Bytes) {
+        match x {
+            .Field { name, value } => {
+                put_uint(mut out, 0)
+                Codec.put(name, mut out)
+                Codec.put(value, mut out)
+            }
+            .All(a) => {
+                put_uint(mut out, 1)
+                Codec.put(a, mut out)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> Entry fails { ArtifactError } {
+        match r.tag(src, 2)? {
+            0 => .Field { name: Codec.get(src, mut r)?, value: Codec.get(src, mut r)? }
+            _ => .All(Codec.get(src, mut r)?)
+        }
+    }
+}
+
+impl Codec for Lambda {
+    fn put(x: Lambda, mut out: std.bytes.Bytes) {
+        Codec.put(x.params, mut out)
+        Codec.put(x.body, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Lambda fails { ArtifactError } {
+        Lambda {
+            params: Codec.get(src, mut r)?
+            body: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for Match {
+    fn put(x: Match, mut out: std.bytes.Bytes) {
+        Codec.put(x.scrutinee, mut out)
+        Codec.put(x.arms, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Match fails { ArtifactError } {
+        Match {
+            scrutinee: Codec.get(src, mut r)?
+            arms: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for Arm {
+    fn put(x: Arm, mut out: std.bytes.Bytes) {
+        Codec.put(x.pattern, mut out)
+        Codec.put(x.guard, mut out)
+        Codec.put(x.body, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Arm fails { ArtifactError } {
+        Arm {
+            pattern: Codec.get(src, mut r)?
+            guard: Codec.get(src, mut r)?
+            body: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for With {
+    fn put(x: With, mut out: std.bytes.Bytes) {
+        Codec.put(x.body, mut out)
+        Codec.put(x.implementation, mut out)
+        Codec.put(x.alias, mut out)
+        Codec.put(x.only, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> With fails { ArtifactError } {
+        With {
+            body: Codec.get(src, mut r)?
+            implementation: Codec.get(src, mut r)?
+            alias: Codec.get(src, mut r)?
+            only: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for Block {
+    fn put(x: Block, mut out: std.bytes.Bytes) {
+        Codec.put(x.stmts, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Block fails { ArtifactError } {
+        r.enter()?
+        let x = Block {
+            stmts: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+        }
+        r.leave()
+        move x
+    }
+}
+
+impl Codec for Stmt {
+    fn put(x: Stmt, mut out: std.bytes.Bytes) {
+        Codec.put(x.kind, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Stmt fails { ArtifactError } {
+        r.enter()?
+        let x = Stmt {
+            kind: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+        }
+        r.leave()
+        move x
+    }
+}
+
+impl Codec for StmtKind {
+    fn put(x: StmtKind, mut out: std.bytes.Bytes) {
+        match x {
+            .Let { name, mutable, init } => {
+                put_uint(mut out, 0)
+                Codec.put(name, mut out)
+                Codec.put(mutable, mut out)
+                Codec.put(init, mut out)
+            }
+            .LetPattern { pattern, init } => {
+                put_uint(mut out, 1)
+                Codec.put(pattern, mut out)
+                Codec.put(init, mut out)
+            }
+            .Assign { name, value } => {
+                put_uint(mut out, 2)
+                Codec.put(name, mut out)
+                Codec.put(value, mut out)
+            }
+            .SetPart { root, path, value } => {
+                put_uint(mut out, 3)
+                Codec.put(root, mut out)
+                Codec.put(path, mut out)
+                Codec.put(value, mut out)
+            }
+            .Expr(a) => {
+                put_uint(mut out, 4)
+                Codec.put(a, mut out)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> StmtKind fails { ArtifactError } {
+        match r.tag(src, 5)? {
+            0 => .Let { name: Codec.get(src, mut r)?, mutable: Codec.get(src, mut r)?, init: Codec.get(src, mut r)? }
+            1 => .LetPattern { pattern: Codec.get(src, mut r)?, init: Codec.get(src, mut r)? }
+            2 => .Assign { name: Codec.get(src, mut r)?, value: Codec.get(src, mut r)? }
+            3 => .SetPart { root: Codec.get(src, mut r)?, path: Codec.get(src, mut r)?, value: Codec.get(src, mut r)? }
+            _ => .Expr(Codec.get(src, mut r)?)
+        }
+    }
+}
+
+impl Codec for Part {
+    fn put(x: Part, mut out: std.bytes.Bytes) {
+        match x {
+            .Field(a) => {
+                put_uint(mut out, 0)
+                Codec.put(a, mut out)
+            }
+            .Index(a, b) => {
+                put_uint(mut out, 1)
+                Codec.put(a, mut out)
+                Codec.put(b, mut out)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> Part fails { ArtifactError } {
+        match r.tag(src, 2)? {
+            0 => .Field(Codec.get(src, mut r)?)
+            _ => .Index(Codec.get(src, mut r)?, Codec.get(src, mut r)?)
+        }
+    }
+}
+
+impl Codec for FnDecl {
+    fn put(x: FnDecl, mut out: std.bytes.Bytes) {
+        Codec.put(x.name, mut out)
+        Codec.put(x.type_params, mut out)
+        Codec.put(x.params, mut out)
+        Codec.put(x.ret, mut out)
+        Codec.put(x.reqs, mut out)
+        Codec.put(x.body, mut out)
+        Codec.put(x.span, mut out)
+        Codec.put(x.constant, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> FnDecl fails { ArtifactError } {
+        FnDecl {
+            name: Codec.get(src, mut r)?
+            type_params: Codec.get(src, mut r)?
+            params: Codec.get(src, mut r)?
+            ret: Codec.get(src, mut r)?
+            reqs: Codec.get(src, mut r)?
+            body: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+            constant: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for ImplDecl {
+    fn put(x: ImplDecl, mut out: std.bytes.Bytes) {
+        Codec.put(x.name, mut out)
+        Codec.put(x.canonical, mut out)
+        Codec.put(x.effect, mut out)
+        Codec.put(x.params, mut out)
+        Codec.put(x.init, mut out)
+        Codec.put(x.clauses, mut out)
+        Codec.put(x.completion, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> ImplDecl fails { ArtifactError } {
+        ImplDecl {
+            name: Codec.get(src, mut r)?
+            canonical: Codec.get(src, mut r)?
+            effect: Codec.get(src, mut r)?
+            params: Codec.get(src, mut r)?
+            init: Codec.get(src, mut r)?
+            clauses: Codec.get(src, mut r)?
+            completion: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for Clause {
+    fn put(x: Clause, mut out: std.bytes.Bytes) {
+        Codec.put(x.op, mut out)
+        Codec.put(x.patterns, mut out)
+        Codec.put(x.resume, mut out)
+        Codec.put(x.body, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Clause fails { ArtifactError } {
+        Clause {
+            op: Codec.get(src, mut r)?
+            patterns: Codec.get(src, mut r)?
+            resume: Codec.get(src, mut r)?
+            body: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for Completion {
+    fn put(x: Completion, mut out: std.bytes.Bytes) {
+        Codec.put(x.pattern, mut out)
+        Codec.put(x.body, mut out)
+        Codec.put(x.span, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Completion fails { ArtifactError } {
+        Completion {
+            pattern: Codec.get(src, mut r)?
+            body: Codec.get(src, mut r)?
+            span: Codec.get(src, mut r)?
+        }
+    }
+}
+
+impl Codec for Decl {
+    fn put(x: Decl, mut out: std.bytes.Bytes) {
+        match x {
+            .Effect(a) => {
+                put_uint(mut out, 0)
+                Codec.put(a, mut out)
+            }
+            .Error(a) => {
+                put_uint(mut out, 1)
+                Codec.put(a, mut out)
+            }
+            .ErrorSet(a) => {
+                put_uint(mut out, 2)
+                Codec.put(a, mut out)
+            }
+            .Type(a) => {
+                put_uint(mut out, 3)
+                Codec.put(a, mut out)
+            }
+            .Impl(a) => {
+                put_uint(mut out, 4)
+                Codec.put(a, mut out)
+            }
+            .Fn(a) => {
+                put_uint(mut out, 5)
+                Codec.put(a, mut out)
+            }
+        }
+    }
+    fn get(src: [u8], mut r: Reader) -> Decl fails { ArtifactError } {
+        match r.tag(src, 6)? {
+            0 => .Effect(Codec.get(src, mut r)?)
+            1 => .Error(Codec.get(src, mut r)?)
+            2 => .ErrorSet(Codec.get(src, mut r)?)
+            3 => .Type(Codec.get(src, mut r)?)
+            4 => .Impl(Codec.get(src, mut r)?)
+            _ => .Fn(Codec.get(src, mut r)?)
+        }
+    }
+}
+
+impl Codec for Program {
+    fn put(x: Program, mut out: std.bytes.Bytes) {
+        Codec.put(x.decls, mut out)
+    }
+    fn get(src: [u8], mut r: Reader) -> Program fails { ArtifactError } {
+        Program {
+            decls: Codec.get(src, mut r)?
         }
     }
 }

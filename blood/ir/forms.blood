@@ -1,0 +1,68 @@
+/// The shapes that the checker gives `&&`, `if`, `??`, `a?`, `a!`, `while` and `for` (check/core.blood). Whoever has shorter code
+/// for one tells it by its shape, and one that it doesn't know still means the same.
+namespace ir
+
+/// The prelude's constructors and functions, whatever a program declares.
+pub const NONE: str = "#none"
+pub const SOME: str = "#some"
+pub const OK: str = "#ok"
+pub const ERR: str = "#err"
+pub const REVERSED: str = "#reversed"
+pub const CAUSED_BY: str = "#caused_by"
+/// The runtime's own traversal of a list, a range, a `Range.by` view or the scalars of a string, and the one backwards.
+pub const ITERATE_START: str = "#iterate_start"
+pub const ITERATE_STEP: str = "#iterate_step"
+pub const REVERSE_START: str = "#reverse_start"
+pub const REVERSE_STEP: str = "#reverse_step"
+
+/// What a pattern with one of them holds.
+pub const HELD: str = "#held"
+pub const FAILED: str = "#failed"
+/// What a `for` goes through, where it is, and where it is after this item.
+pub const SOURCE: str = "#source"
+pub const STATE: str = "#state"
+pub const LATER: str = "#later"
+
+/// Whether its arms are `true` and then `false`, so that one of them runs.
+pub fn Match.is_branch(m: Match) -> bool {
+    m.arms.len() == 2 && m.arms[0].guard.is_none() && m.arms[1].guard.is_none() && m.arms[0].pattern.kind is .Lit(.Bool(true)) && m.arms[1].pattern.kind is .Lit(.Bool(false))
+}
+
+/// Whether `m` means `a ?? b`, of which the second arm is `b`, or `a?`.
+pub fn Match.takes_held(m: Match) -> bool { m.gives_held(SOME) }
+
+/// Whether `m` means `a!`.
+pub fn Match.unwraps(m: Match) -> bool { m.gives_held(OK) && m.arms[1].body.kind is .Var(n) && n == FAILED }
+
+fn Match.gives_held(m: Match, of: str) -> bool {
+    if m.arms.len() != 2 || !(m.arms[0].body.kind is .Var(n) && n == HELD) { return false }
+    m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == of
+}
+
+/// Whether `m`, one that `takes_held`, means `a?`, and then whether the `None` goes out as `Ok(None)`.
+pub fn Match.leaves_absent(m: Match) -> Option<bool> {
+    let .Return(.Some(v)) = m.arms[1].body.kind else { return .None }
+    match v.view().kind {
+        .Var(n) => if n == NONE { .Some(false) } else { .None }
+        .Complete(x, .Known(.Some(.Ok))) => if x.view().kind is .Var(n) && n == NONE { .Some(true) } else { .None }
+        _ => .None
+    }
+}
+
+/// The `match` that a `loop` with the body `b` is, if a `while` is what it means: its arms are a block and `break`.
+pub fn Block.is_while(b: Block) -> bool {
+    if b.stmts.len() != 1 { return false }
+    let .Expr(e) = b.stmts[0].kind else { return false }
+    let .Match(m) = e.kind else { return false }
+    m.view().is_branch() && m.view().arms[0].body.kind is .Block(_) && m.view().arms[1].body.kind is .Break(.None, 0)
+}
+
+/// Whether `b` is what a `for` is.
+pub fn Block.is_for(b: Block) -> bool { b.stmts.len() == 3 && b.stmts[1].kind is .Let { name, .. } && name == STATE }
+
+/// Whether `start`, of a `for`, is the runtime's own, and then whether the loop goes backwards.
+pub fn own_start(start: Expr) -> Option<bool> {
+    let .Call { callee, .. } = start.kind else { return .None }
+    let .Var(n) = callee.view().kind else { return .None }
+    if n == ITERATE_START { .Some(false) } else if n == REVERSE_START { .Some(true) } else { .None }
+}

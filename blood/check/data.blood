@@ -405,7 +405,7 @@ fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core
 /// The first arm of `a ?? b` and of `a?`, where `a` holds an `item`.
 fn Checker.held(mut c: Checker, m: ast.Match, item: Ty) {
     c.scope.enter()
-    c.scope.define(syntax.HELD, item.clone())
+    c.scope.define(ir.HELD, item.clone())
     let _ = c.expr(m.arms[0].body)
     c.scope.leave()
 }

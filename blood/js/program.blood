@@ -53,7 +53,7 @@ pub fn compile(m: rt.Machine, p: ir.CheckedProgram, o: Options) -> str fails { c
 struct Own {
     /// Each declares one name, and uses those in front of it or functions.
     declarations: Vec<str>
-    entries: Vec<ast.FnDecl>
+    entries: Vec<ir.FnDecl>
     /// What `P.entries` has for each entry.
     listed: Vec<str>
     /// `P` up to its entries, and from there.
@@ -119,7 +119,7 @@ const TAKEN: [str; 10] = ["then", "default", "display", "UNIT", "Tuple", "Varian
 
 /// What the module gives whoever imports it: the program, a function for each entry that needs nothing of the host, and the
 /// classes of the values.
-fn exports(entries: Vec<ast.FnDecl>) -> str {
+fn exports(entries: Vec<ir.FnDecl>) -> str {
     let out: str = "const $$program = new Program();\nexport default $$program;\nexport const UNIT = H.UNIT;\nexport { Tuple, Variant, RecordValue, RangeValue, Opaque, TelosFailure, display };\n"
     for i in 0..entries.len() {
         let name: str = entries[i].name.name.clone()
@@ -132,8 +132,8 @@ fn exports(entries: Vec<ast.FnDecl>) -> str {
 fn is_exported(name: str) -> bool { plain_name(name) && !TAKEN.any({ t => t == name }) }
 
 /// The functions a host may call.
-fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ast.FnDecl> fails { core.Diagnostic } {
-    let out: Vec<ast.FnDecl> = []
+fn entries_of(p: ir.CheckedProgram, o: Options) -> Vec<ir.FnDecl> fails { core.Diagnostic } {
+    let out: Vec<ir.FnDecl> = []
     for d in p.program.decls {
         if d is .Fn(f) && embed.is_entry(f) {
             let name = f.name.name
@@ -578,7 +578,7 @@ fn reach(mut r: Reached, ty: ast.Type) {
     }
 }
 
-fn types_text(m: rt.Machine, c: Compiler, p: ir.CheckedProgram, entries: Vec<ast.FnDecl>) -> str {
+fn types_text(m: rt.Machine, c: Compiler, p: ir.CheckedProgram, entries: Vec<ir.FnDecl>) -> str {
     let t = rt.Types.of(p.program)
     let r = Reached { names: Set.new(), todo: [], all: false, own: [] }
     for f in entries {

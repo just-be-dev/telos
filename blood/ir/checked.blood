@@ -1,10 +1,10 @@
 /// What the compile side hands the runtime.
 namespace ir
 
-/// An executable checked program: the elaborated tree with the checker's decisions in it (check/decide.blood).
+/// An executable checked program.
 @derive(Eq)
 pub struct CheckedProgram {
-    pub program: ast.Program
+    pub program: Program
     /// The full-row functions, by name (spec §5.8.1). Each takes the evidence of its row as one more argument.
     pub row_functions: Set<str>
     /// The host-facing requirement row of each function, by name.
@@ -12,7 +12,7 @@ pub struct CheckedProgram {
 }
 
 /// `program` with no full-row functions or requirement rows.
-pub fn CheckedProgram.new(move program: ast.Program) -> CheckedProgram {
+pub fn CheckedProgram.new(move program: Program) -> CheckedProgram {
     CheckedProgram { program: move program, row_functions: Set.new<str>(), requirements: Map.new<str, Vec<str>>() }
 }
 

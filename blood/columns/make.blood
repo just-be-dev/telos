@@ -146,7 +146,7 @@ fn Maker.lookup(k: Maker, name: str) -> Option<u64> {
 }
 
 /// Make `e` for the rows where `c` is as `so` says.
-fn expr_when(p: ir.CheckedProgram, mut k: Maker, c: u32, so: bool, e: ast.Expr) -> Val fails { No } {
+fn expr_when(p: ir.CheckedProgram, mut k: Maker, c: u32, so: bool, e: ir.Expr) -> Val fails { No } {
     k.when.push((c, so))
     let v = expr(p, mut k, e)?
     k.when.truncate(k.when.len() - 1)
@@ -154,7 +154,7 @@ fn expr_when(p: ir.CheckedProgram, mut k: Maker, c: u32, so: bool, e: ast.Expr) 
 }
 
 /// The operation `owner.name`, unless a variable has the owner's name.
-fn asked(k: Maker, owner: ast.Expr, name: str) -> Option<u64> {
+fn asked(k: Maker, owner: ir.Expr, name: str) -> Option<u64> {
     let .Var(e) = owner.kind else { return .None }
     if k.lookup(e).is_some() { return .None }
     k.operations.find_index({ o => o.effect == e && o.name == name })
@@ -170,9 +170,9 @@ fn Maker.ask(mut k: Maker, operation: u64, move values: Vec<(Kind, u32)>) -> Val
     .Nothing
 }
 
-fn function_at(p: ast.Program, name: str) -> Option<u64> { p.decls.find_index({ d => d is .Fn(f) && f.name.name == name }) }
+fn function_at(p: ir.Program, name: str) -> Option<u64> { p.decls.find_index({ d => d is .Fn(f) && f.name.name == name }) }
 
-fn block(p: ir.CheckedProgram, mut k: Maker, b: ast.Block) -> Val fails { No } {
+fn block(p: ir.CheckedProgram, mut k: Maker, b: ir.Block) -> Val fails { No } {
     let mark = k.env.len()
     let last: Val = .Nothing
     for s in b.stmts {
@@ -180,7 +180,7 @@ fn block(p: ir.CheckedProgram, mut k: Maker, b: ast.Block) -> Val fails { No } {
         match s.kind {
             .Let { name, init, .. } => {
                 let v = expr(p, mut k, init)?
-                k.env.push((name.name.clone(), move v))
+                k.env.push((name.clone(), move v))
             }
             .LetPattern { pattern, init } => {
                 let v = expr(p, mut k, init)?
@@ -188,14 +188,14 @@ fn block(p: ir.CheckedProgram, mut k: Maker, b: ast.Block) -> Val fails { No } {
             }
             .Assign { name, value } => {
                 let v = expr(p, mut k, value)?
-                let .Some(i) = k.lookup(name.name) else { fail no("it changes `${name.name}` from outside") }
-                k.env[i] = (name.name.clone(), move v)
+                let .Some(i) = k.lookup(name) else { fail no("it changes `$name` from outside") }
+                k.env[i] = (name.clone(), move v)
             }
-            .SetField { root, path, value } => {
+            .SetPart { root, path, value } => {
                 let v = expr(p, mut k, value)?
-                let .Some(i) = k.lookup(root.name) else { fail no("it changes `${root.name}` from outside") }
+                let .Some(i) = k.lookup(root) else { fail no("it changes `$root` from outside") }
                 let next = with_field(k.env[i].1, path[..], v)?
-                k.env[i] = (root.name.clone(), move next)
+                k.env[i] = (root.clone(), move next)
             }
             .Expr(e) => last = expr(p, mut k, e)?
         }
@@ -204,12 +204,12 @@ fn block(p: ir.CheckedProgram, mut k: Maker, b: ast.Block) -> Val fails { No } {
     last
 }
 
-fn with_field(at: Val, path: [ast.Selector], v: Val) -> Val fails { No } {
+fn with_field(at: Val, path: [ir.Part], v: Val) -> Val fails { No } {
     if path.is_empty() { return copied(v) }
     let .Field(name) = path[0] else { fail no("it changes an item of a list") }
     let .Record(fs) = at else { fail no("it changes a part of something that isn't a record") }
     let out: Vec<(str, Val)> = []
-    for f in fs { out.push((f.0.clone(), if f.0 == name.name { with_field(f.1, path[1..], v)? } else { copied(f.1) })) }
+    for f in fs { out.push((f.0.clone(), if f.0 == name { with_field(f.1, path[1..], v)? } else { copied(f.1) })) }
     .Record(move out)
 }
 
@@ -291,7 +291,7 @@ fn whole(mut k: Maker, n: ast.IntLiteral) -> u32 fails { No } {
 }
 
 /// The arms of a `match` from `i` on, for the value `v`; `.Nothing` for one without a subject.
-fn arms(p: ir.CheckedProgram, mut k: Maker, m: ast.Match, i: u64, v: Val) -> Val fails { No } {
+fn arms(p: ir.CheckedProgram, mut k: Maker, m: ir.Match, i: u64, v: Val) -> Val fails { No } {
     let mark = k.env.len()
     let fits = matched(p, mut k, m.arms[i].pattern, v)?
     if m.arms[i].guard is .Some(g) {
@@ -317,7 +317,7 @@ fn arms(p: ir.CheckedProgram, mut k: Maker, m: ast.Match, i: u64, v: Val) -> Val
 }
 
 /// A `match` on `true` and `false`.
-fn branch(p: ir.CheckedProgram, mut k: Maker, m: ast.Match) -> Val fails { No } {
+fn branch(p: ir.CheckedProgram, mut k: Maker, m: ir.Match) -> Val fails { No } {
     let c = number(expr(p, mut k, m.scrutinee)?)?
     // What the right side of `&&` and `||` asks for, it asks only if it's needed.
     if m.arms[1].body.kind is .Bool(false) {
@@ -329,7 +329,7 @@ fn branch(p: ir.CheckedProgram, mut k: Maker, m: ast.Match) -> Val fails { No } 
         return .Number(k.emit(OR, .Bool, c, b, 0)?)
     }
     let before = copied_env(k.env)
-    if m.arms[0].body.kind is .Complete(x, .Known(.Some(.Some))) && m.arms[1].body.kind is .Var(n) && n == syntax.NO_VALUE {
+    if m.arms[0].body.kind is .Complete(x, .Known(.Some(.Some))) && m.arms[1].body.kind is .Var(n) && n == ir.NONE {
         let a = expr_when(p, mut k, c, true, x.view())?
         k.join(c, std.mem.replace(mut k.env, move before))?
         if a is .Nothing { return .Nothing }
@@ -342,7 +342,7 @@ fn branch(p: ir.CheckedProgram, mut k: Maker, m: ast.Match) -> Val fails { No } 
     k.pick(c, a, b)?
 }
 
-fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr) -> u32 fails { No } {
+fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ir.Expr, right: ir.Expr) -> u32 fails { No } {
     let a = number(expr(p, mut k, left)?)?
     let b = number(expr(p, mut k, right)?)?
     let kind = k.kinds[a.to_u64()]
@@ -363,13 +363,13 @@ fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ast.Expr, 
 }
 
 /// The instruction for a function of `Float`, unless the script has another `Float`.
-fn built_in(p: ir.CheckedProgram, callee: ast.Expr) -> Option<u8> {
+fn built_in(p: ir.CheckedProgram, callee: ir.Expr) -> Option<u8> {
     let .Member { object, name } = callee.kind else { return .None }
     if !(object.view().kind is .Var(owner) && owner == "Float") || p.program.decls.any({ d => d.name().name == "Float" }) { return .None }
-    match name.name { "sqrt" => .Some(SQRT), "floor" => .Some(FLOOR), "from" => .Some(FROM), _ => .None }
+    match name { "sqrt" => .Some(SQRT), "floor" => .Some(FLOOR), "from" => .Some(FROM), _ => .None }
 }
 
-fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
+fn expr(p: ir.CheckedProgram, mut k: Maker, e: ir.Expr) -> Val fails { No } {
     match e.kind {
         .Int(n) => .Number(whole(mut k, n)?)
         .Float(t) => .Number(k.constant(.Float(std.num.parse_f64(t.replace("_", "")) catch { _ => fail no("it has a number that can't be read") }))?)
@@ -379,7 +379,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             let .Some(i) = k.lookup(n) else { fail no("it uses `${n}` as a value") }
             copied(k.env[i].1)
         }
-        .Block(b) => if syntax.is_for(b) { fail no("it has a loop") } else { block(p, mut k, b)? }
+        .Block(b) => if b.is_for() { fail no("it has a loop") } else { block(p, mut k, b)? }
         .Tuple(es) => {
             let out: Vec<Val> = []
             for x in es { out.push(expr(p, mut k, x)?) }
@@ -389,25 +389,23 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             let a = number(expr(p, mut k, x.view())?)?
             .Number(k.emit(NEG, k.kinds[a.to_u64()], a, 0, 0)?)
         }
-        .Binary { op, left, right, .. } => {
-            .Number(binary(p, mut k, op, left.view(), right.view())?)
-        }
+        .Binary { op, left, right } => .Number(binary(p, mut k, op, left.view(), right.view())?)
         .Member { object, name } => {
-            if asked(k, object.view(), name.name) is .Some(o) && k.operations[o].params.is_empty() { return k.ask(o, [])? }
-            if expr(p, mut k, object.view())? is .Record(fs) { for f in fs { if f.0 == name.name { return copied(f.1) } } }
-            fail no("it uses `.${name.name}` of something that isn't a record")
+            if asked(k, object.view(), name) is .Some(o) && k.operations[o].params.is_empty() { return k.ask(o, [])? }
+            if expr(p, mut k, object.view())? is .Record(fs) { for f in fs { if f.0 == name { return copied(f.1) } } }
+            fail no("it uses `.$name` of something that isn't a record")
         }
         .Record(entries) => {
             let out: Vec<(str, Val)> = []
             for x in entries {
                 match x {
-                    .Spread(y) => {
+                    .All(y) => {
                         let .Record(fs) = expr(p, mut k, y)? else { fail no("it spreads something that isn't a record") }
                         for f in fs { put(mut out, f.0, copied(f.1)) }
                     }
                     .Field { name, value } => {
                         let v = expr(p, mut k, value)?
-                        put(mut out, name.name, move v)
+                        put(mut out, name, move v)
                     }
                 }
             }
@@ -415,22 +413,21 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         }
         .Match(m) => {
             if m.view().is_branch() { return branch(p, mut k, m.view())? }
-            if syntax.unwraps(m.view()) { fail no("it does more than compute") }
-            if syntax.takes_held(m.view()) { fail no("it uses a value that may be absent") }
+            if m.view().unwraps() { fail no("it does more than compute") }
+            if m.view().takes_held() { fail no("it uses a value that may be absent") }
             let subject = expr(p, mut k, m.view().scrutinee)?
             arms(p, mut k, m.view(), 0, subject)?
         }
-        .Call { callee, args, .. } => {
+        .Call { callee, args } => {
             let callee = callee.view()
-            if built_in(p, callee) is .Some(op) { if args.len() == 1 && args[0] is .Expr(x) {
-                let a = number(expr(p, mut k, x)?)?
+            if built_in(p, callee) is .Some(op) { if args.len() == 1 {
+                let a = number(expr(p, mut k, args[0])?)?
                 return .Number(k.emit(op, if op == FLOOR { .Int } else { .Float }, a, 0, 0)?)
             } }
-            if callee.kind is .Member { object, name } && asked(k, object.view(), name.name) is .Some(o) {
+            if callee.kind is .Member { object, name } && asked(k, object.view(), name) is .Some(o) {
                 let values: Vec<(Kind, u32)> = []
                 for x in args {
-                    let .Expr(y) = x else { fail no("it leaves an argument open") }
-                    let r = number(expr(p, mut k, y)?)?
+                    let r = number(expr(p, mut k, x)?)?
                     values.push((k.kinds[r.to_u64()], r))
                 }
                 return k.ask(o, move values)?
@@ -442,10 +439,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
             if !f.type_params.is_empty() || !p.requirements_of(name).all({ e => k.operations.any({ o => o.effect == e }) }) || args.len() != f.params.len() { fail no("it calls `${name}`") }
             if k.depth >= 32 { fail no("it calls itself") }
             let env: Vec<(str, Val)> = []
-            for j in 0..args.len() {
-                let .Expr(x) = args[j] else { fail no("it leaves an argument open") }
-                env.push((f.params[j].name.name.clone(), expr(p, mut k, x)?))
-            }
+            for j in 0..args.len() { env.push((f.params[j].name.name.clone(), expr(p, mut k, args[j])?)) }
             let outer = std.mem.replace(mut k.env, move env)
             k.depth += 1
             let v = block(p, mut k, f.body)?
@@ -456,7 +450,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ast.Expr) -> Val fails { No } {
         .Complete(_, _) => fail no("it gives a value that may be absent or an error")
         .Fit(_, _) => fail no("it uses integers of a fixed width")
         .Loop(_) => fail no("it has a loop")
-        .List(_) | .Index { .. } | .Spread(_) => fail no("it uses a list")
+        .List(_) | .Index { .. } => fail no("it uses a list")
         .Str(_) | .Interp(_) => fail no("it uses text")
         .Return(_) => fail no("it returns early")
         .OptionalMember { .. } => fail no("it uses a value that may be absent")

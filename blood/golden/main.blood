@@ -29,8 +29,8 @@ fn name(i: ast.Ident) -> str { "${i.name}@${place(i.span)}" }
 
 fn alias(a: Option<ast.Ident>) -> str { if a is .Some(i) { " as ${name(i)}" } else { "" } }
 
-/// What `parse` leaves out: imports, visibility, the tokens as the formatter sees them, and the whole tree with
-/// every span, as an artifact holds it. Nothing for a source that does not parse.
+/// What `parse` leaves out: imports, visibility, the tokens as the formatter sees them, and a hash of the
+/// whole tree with every span. Nothing for a source that does not parse.
 fn tree(source: core.Source) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     let parsed = try syntax.parse_module_with(source, syntax.ParseOptions {})
@@ -51,8 +51,7 @@ fn tree(source: core.Source) -> std.bytes.Bytes {
     }
     out.push_str("\n")
     if (try syntax.layout_tokens(source)) is .Ok(tokens) { for t in tokens { out.push_str("${t.role.constructor()} ${t.breaks} ${t.adjacent} ${t.text}\n") } }
-    let program = std.mem.replace(mut module.program, ast.Program { decls: [] })
-    if (try ir.encode(ir.CheckedProgram.new(move program))) is .Ok(bytes) { out.push_bytes(bytes) }
+    out.push_str("${Hash.hash(module.program)}\n")
     out
 }
 

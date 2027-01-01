@@ -469,7 +469,7 @@ fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
             d.w(" ")
             d.expr(m.scrutinee)
             d.w(" ")
-            if m.arms[0].body.kind is .Complete(x, _) { d.expr(x.view()) } else { d.expr(m.arms[0].body) }
+            if m.arms[0].body.kind is .Present(x) { d.expr(x.view()) } else { d.expr(m.arms[0].body) }
             d.w(" ")
             if m.form is .When { d.w("-") } else { d.expr(m.arms[1].body) }
             d.w(")")
@@ -509,7 +509,7 @@ fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<
 }
 
 fn Printer.loop_expr(mut d: Printer, l: ast.Loop, at: core.Span) {
-    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) && m.view().form is .While {
+    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) {
         d.head("(while", at)
         d.w(" ")
         d.expr(m.view().scrutinee)
@@ -574,9 +574,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.expr(x.view())
             d.w(")")
         }
-        .Complete(x, _) => d.one("(complete", at, x.view())
-        .Fit(x, _) => d.one("(fit", at, x.view())
-        .Row(_) => d.leaf("(row", at)
+        .Present(x) => d.one("(complete", at, x.view())
         .Loop(l) => d.loop_expr(l.view(), at)
         .Break(value, _) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)
