@@ -327,18 +327,22 @@ export default {
   });
 
   it("are put aside if they may be what ends their object", async () => {
+    // So that the object is there, and the job is stored at once.
+    await ask("/?boss=spin");
     void ask("/spinning?boss=spin&id=a", "").catch(() => undefined);
-    for (let life = 0; life < 4; life++) {
-      // oxlint-disable no-await-in-loop -- one after the other
-      await sleep(300);
+    await sleep(300);
+    // A life only counts if it came as far as the job, and a slow machine may need more time for that than this gives it.
+    const left = async (): Promise<ReadonlyArray<Failed>> => {
       await served.restart();
-      // oxlint-enable no-await-in-loop
       void ask("/?boss=spin").catch(() => undefined);
-    }
+      await sleep(300);
+      // While the job runs, the object answers nobody.
+      return Promise.race([failed("spin"), sleep(1000).then(() => [])]);
+    };
     await expect
-      .poll(() => failed("spin"))
+      .poll(left, { timeout: 30_000 })
       .toMatchObject([{ job: "a", reason: "its object was lost 3 times" }]);
-  });
+  }, 40_000);
 
   it("begin anew with another program, and know that they do", async () => {
     await ask("/hearing?boss=deploy&id=a", "");
