@@ -76,16 +76,6 @@ class $Fn {
     this.more = more;
   }
 }
-class $Partial {
-  constructor(f, holes, args) {
-    this.f = f;
-    this.holes = holes;
-    this.args = args;
-  }
-}
-/** An open place of a partial call. */
-const $HOLE = { hole: true };
-
 class $Tuple {}
 class $T2 extends $Tuple {
   constructor(a, b) {
@@ -651,7 +641,6 @@ function showPart(v, put) {
   if (v instanceof $Stepped) return `Range.by(${v._0}..${v._1}, ${v._2})`;
   if (v instanceof $Scalars) return `String.scalars(${quote(v._0)})`;
   if (v instanceof $Fn) return v.name === "" ? "<closure>" : `<fn ${sourceName(v.name)}>`;
-  if (v instanceof $Partial) return "<partial>";
   if (v instanceof Ctor) return `<constructor ${sourceName(v.tag)}>`;
   if (v instanceof Builtin) return `<fn ${v.name}>`;
   if (v instanceof Effect) return `<effect ${v.name}>`;
@@ -1165,10 +1154,7 @@ function $tail() {
 /** The same for a body, which lets it pass. */
 const $tailBody = () => ($caught() ? $fail(M.val, null) : $S);
 /** Whether calling `f` calls a function of the program. */
-function $isUnit(f) {
-  while (f instanceof $Partial) f = f.f;
-  return f instanceof $Fn;
-}
+const $isUnit = (f) => f instanceof $Fn;
 /**
  * Keep the frame of a function that got `$S` at place `pc`, unless that was an error, which it fails with. `around`:
  * the anchor of the unit around a `given` body.
@@ -1663,39 +1649,18 @@ function $fixedFn(type, op, n) {
 const arityOf = (f) =>
   f instanceof $Fn || f instanceof Builtin || f instanceof Ctor
     ? f.n
-    : f instanceof $Partial
-      ? f.holes
-      : f instanceof Def
-        ? f.params
-        : f instanceof OpRef
-          ? f.effect.ops[f.op].n
-          : f instanceof Resume
-            ? 1
-            : -1;
+    : f instanceof Def
+      ? f.params
+      : f instanceof OpRef
+        ? f.effect.ops[f.op].n
+        : f instanceof Resume
+          ? 1
+          : -1;
 /** Whether a callee takes `error` values as data. */
 const $takes = (f) => f === $ERR || f === $b.caused_by;
 
-/** A partial call: `args` holds `$HOLE` where one is left out. */
-function $partial(f, args, site) {
-  if (arityOf(f) !== args.length)
-    throw trap("arity-mismatch", "Invalid partial application: account for every parameter", site);
-  return new $Partial(f, args.filter((x) => x === $HOLE).length, args);
-}
-
 /** Call any value. Gives what a function gives: the value, or `$S`. `d` is how deep the JavaScript stack is. */
 function $call(d, f, args, site, capture) {
-  while (f instanceof $Partial) {
-    if (args.length !== f.holes)
-      throw trap(
-        "arity-mismatch",
-        `partial expects ${f.holes} argument(s), got ${args.length}`,
-        site,
-      );
-    let next = 0;
-    const given = args;
-    args = f.args.map((x) => (x === $HOLE ? given[next++] : x));
-    f = f.f;
-  }
   if (f instanceof $Fn) {
     if (args.length !== f.n)
       throw trap(

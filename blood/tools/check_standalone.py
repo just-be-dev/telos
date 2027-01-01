@@ -109,8 +109,8 @@ def main():
         refused("another length", whole[:-16] + struct.pack("<Q", 1 << 63) + whole[-8:], damaged + "its program is longer than the file")
         refused("a flipped bit", whole[: base + 100] + bytes([whole[base + 100] ^ 1]) + whole[base + 101 :], damaged + "the artifact's checksum does not match: it is damaged")
         header = bytearray(whole[base : base + 24])
-        header[8] = 15
-        refused("another version", whole[:base] + bytes(header) + whole[base + 24 :], damaged + "artifact format version 15 is not supported (this runtime reads version 14); recompile it from source")
+        header[8] = 16
+        refused("another version", whole[:base] + bytes(header) + whole[base + 24 :], damaged + "artifact format version 16 is not supported (this runtime reads version 15); recompile it from source")
         payload = whole[base + 24 : -16]
         expect("the checksum of this script", struct.pack("<Q", fnv(payload)), whole[base + 16 : base + 24])
         for i in range(400):
