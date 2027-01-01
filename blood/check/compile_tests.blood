@@ -37,7 +37,6 @@ fn decided(text: str) -> str {
             .Fit(_, w) => w.name()
             .Row(.Known(w)) => if w is .Some(x) { "passes ${wrap_name(x)}" } else { "passes nothing" }
             .Row(.Inherited) => "passes its own"
-            .Absent { ok: true, .. } => "Ok(None)"
             _ => ""
         }
         if name != "" { out.push("${text[e.span.start.to_u64()..e.span.end.to_u64()]}: $name") }
@@ -46,7 +45,7 @@ fn decided(text: str) -> str {
 }
 
 test "each decision is at its expression" {
-    assert decided("error Zero\nfn f(n: Int) -> Result<Int?, Zero> {\n  n == 0 ? { Zero } ?? { n == 1 ? { None } ?? { n } }\n}\nfn g(n) { f(n)!? }\n") == "None: Ok; n: OkSome; f(n)!?: Ok(None); f(n)!?: OkSome"
+    assert decided("error Zero\nfn f(n: Int) -> Result<Int?, Zero> {\n  n == 0 ? { Zero } ?? { n == 1 ? { None } ?? { n } }\n}\nfn g(n) { f(n)!? }\n") == "None: Ok; n: OkSome; ?: Ok; f(n)!?: OkSome"
     // A tail without a value has a `()` of its own.
     assert decided("fn f(go: Bool) -> Int? {\n  while go { return 1 }\n  None\n}\nfn g() -> ()? { let a = 1 }\nfn h() -> ()? {}\n") == "1: Some; let a = 1: Some; {}: Some"
     assert decided("fn f(a: Int8, b: Int8) -> Int8? { -(a + b) }\nfn g(a: Int) { a + 1 }\n") == "a + b: Int8; -(a + b): Int8; -(a + b): Some"

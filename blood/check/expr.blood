@@ -361,7 +361,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             c.raise_if_error(t, e.anchor(), capture)
         }
         .Record(entries) => c.record(entries, hint)
-        .Absent { operand, .. } => c.absent(operand.view(), e.span, e.anchor())
         .OptionalMember { object, name, .. } => c.optional_member(object.view(), name.name, e.anchor())
         .Interp(parts) => c.interp(parts)
         .List(items) => {
@@ -761,6 +760,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
 /// A `match` on `true` and `false`, whose messages say what it is written as.
 fn Checker.branch(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hint: Option<Ty>) -> Ty {
     if m.form is .Fallback(at) { return c.coalesce(m, at) }
+    if m.form is .Absent(at) { return c.absent(m, span, at) }
     let cond = c.expr(m.scrutinee)
     match m.form {
         .And(_) => {

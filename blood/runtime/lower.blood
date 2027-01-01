@@ -497,10 +497,6 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ast.Expr) -> u64 {
             operands(mut m, ids)
             id
         }
-        .Absent { operand: x, ok, .. } => {
-            let v = lower_expr(mut m, mut lw, x.view())
-            emit2(mut m, N_ABSENT, span, v, if ok { WRAP_OK } else { WRAP_NONE })
-        }
         .OptionalMember { object, name, .. } => {
             let v = lower_expr(mut m, mut lw, object.view())
             let s = sym(mut m, name.name)

@@ -461,6 +461,7 @@ fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
             d.w("(binary ")
             d.two("||", at, m.scrutinee, m.arms[1].body)
         }
+        .Absent(_) => d.one("(absent", at, m.scrutinee)
         .Fallback(_) => d.two("(coalesce", at, m.scrutinee, m.arms[1].body)
         _ => {
             d.head("(if", at)
@@ -690,7 +691,6 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             }
             d.w(")")
         }
-        .Absent { operand, .. } => d.one("(absent", at, operand.view())
         .OptionalMember { object, name, .. } => {
             d.w("(optmember ")
             d.one(name.name, at, object.view())

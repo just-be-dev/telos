@@ -230,12 +230,6 @@ pub enum ExprKind {
     Impl(Box<ImplDecl>)
     Match(Box<Match>)
     Record(Vec<RecordEntry>)
-    Absent {
-        operand: Box<Expr>
-        question: core.Span
-        /// Whether the `None` that leaves the function goes out as `Ok(None)`. The checker decides that.
-        ok: bool
-    }
     OptionalMember {
         object: Box<Expr>
         name: Ident
@@ -312,8 +306,8 @@ pub struct With {
     pub only: Option<str>
 }
 
-/// What a `Match` is written as. Only messages, and how the checker treats return position, depend on it. All but `Match` and
-/// `Fallback` have the two arms `true` and `false`, in this order (`Match.is_branch`).
+/// What a `Match` is written as. Only messages, and how the checker treats return position, depend on it. All but `Match`,
+/// `Fallback` and `Absent` have the two arms `true` and `false`, in this order (`Match.is_branch`).
 @derive(Copy, Eq)
 pub enum MatchForm {
     Match
@@ -326,6 +320,8 @@ pub enum MatchForm {
     Or(core.Span)
     /// `a ?? b`: what `a` holds, or `b`.
     Fallback(core.Span)
+    /// `a?`: what `a` holds, or the function returns `None`.
+    Absent(core.Span)
     /// The whole body of the `loop` that `while a { b }` is: `b`, or `break`.
     While
 }
@@ -646,12 +642,11 @@ pub fn Expr.anchor(e: Expr) -> core.Span {
         .Propagate { bang, .. } => bang
         .Forward { star, .. } => star
         .CausedBy { keyword, .. } => keyword
-        .Absent { question, .. } => question
         .OptionalMember { name, .. } => name.span
         .Call { open, .. } => open
         .Index { open, .. } => open
         .With(w) => w.view().with_span
-        .Match(m) => match m.view().form { .And(at) | .Or(at) | .Fallback(at) => at, _ => e.span }
+        .Match(m) => match m.view().form { .And(at) | .Or(at) | .Fallback(at) | .Absent(at) => at, _ => e.span }
         _ => e.span
     }
 }

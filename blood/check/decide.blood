@@ -52,14 +52,14 @@ fn Decisions.expression(d: Decisions, mut x: ast.Expr) {
         if d.widths.lookup(at) is .Some(t) { x = syntax.node(.Fit(Box.new(std.mem.replace(mut x, syntax.node(.Unit, span))), t), span) }
         return
     }
-    if !(x.kind is .Call { .. } | .Absent { .. } | .Return(_) | .Lambda(_)) { return }
+    if !(x.kind is .Call { .. } | .Match(_) | .Return(_) | .Lambda(_)) { return }
     x.kind = match move std.mem.replace(mut x.kind, .Unit) {
         .Call { callee, args, open } => {
             let given = move args
             if d.evidence.lookup(open) is .Some(row) { given.push(.Expr(syntax.node(.Row(row), open))) }
             .Call { callee: move callee, args: move given, open }
         }
-        .Absent { operand, question, .. } => .Absent { operand: move operand, question, ok: d.ok_absent.contains(span) }
+        .Match(m) => .Match(if m.view().form is .Absent(_) && d.ok_absent.contains(span) { syntax.edited(move m) { y => returns_ok(mut y.arms[1].body) } } else { move m })
         // The returned value is a tail of the function.
         .Return(value) => .Return(match move value {
             .Some(v) => .Some(syntax.edited(move v) { y => d.complete(mut y) })
@@ -67,6 +67,14 @@ fn Decisions.expression(d: Decisions, mut x: ast.Expr) {
         })
         .Lambda(l) => .Lambda(syntax.edited(move l) { f => d.block(mut f.body) })
         other => move other
+    }
+}
+
+/// The value that `x`, a `return`, returns goes out in `Ok`.
+fn returns_ok(mut x: ast.Expr) {
+    if move std.mem.replace(mut x.kind, .Unit) is .Return(.Some(v)) {
+        let at = v.view().span
+        x.kind = .Return(.Some(Box.new(syntax.node(.Complete(move v, .Known(.Some(.Ok))), at))))
     }
 }
 

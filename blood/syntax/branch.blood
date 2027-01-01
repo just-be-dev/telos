@@ -1,4 +1,4 @@
-/// `&&`, `||`, `if`, `? ??` and `??` as what they mean: a `match`. And `while`, a `loop` around one.
+/// `&&`, `||`, `if`, `? ??`, `??` and `a?` as what they mean: a `match`. And `while`, a `loop` around one.
 namespace syntax
 
 /// The prelude's `None`, whatever a program declares.
@@ -38,21 +38,37 @@ fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> a
 fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or(at), move a, node(.Bool(true), at), move b, span) }
 
 /// `value ?? fallback`, with the operator at `at`.
-fn or_else(move value: ast.Expr, move fallback: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
-    let (held, otherwise) = (value.span, fallback.span)
+fn or_else(move value: ast.Expr, move fallback: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Fallback(at), move value, move fallback, at, span) }
+
+/// `value?`, with the operator at `at`. The checker decides whether the `None` goes out as `Ok(None)`.
+fn or_leave(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Absent(at), move value, node(.Return(.Some(Box.new(var(NO_VALUE, at)))), at), at, span) }
+
+/// What `value` holds, or `otherwise`.
+fn on_option(form: ast.MatchForm, move value: ast.Expr, move otherwise: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
+    let (held, other) = (value.span, otherwise.span)
     let arms: Vec<ast.MatchArm> = [
         ast.MatchArm { pattern: case(SOME, [ast.Pattern { kind: .Bind(ident(HELD, at)), span: at }], at), guard: .None, body: var(HELD, at), span: held }
-        ast.MatchArm { pattern: case(NO_VALUE, [], at), guard: .None, body: move fallback, span: otherwise }
+        ast.MatchArm { pattern: case(NO_VALUE, [], at), guard: .None, body: move otherwise, span: other }
     ]
-    node(.Match(Box.new(ast.Match { form: .Fallback(at), scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+    node(.Match(Box.new(ast.Match { form, scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
 }
 
 fn case(name: str, move args: Vec<ast.Pattern>, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Ctor { name: ident(name, at), args: move args }, span: at } }
 
-/// Whether `a ?? b` is what `m` means. Its second arm is `b`.
-pub fn is_fallback(m: ast.Match) -> bool {
+/// Whether `m` means `a ?? b`, of which the second arm is `b`, or `a?`.
+pub fn takes_held(m: ast.Match) -> bool {
     if m.arms.len() != 2 || !(m.arms[0].body.kind is .Var(n) && n == HELD) { return false }
     m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == SOME
+}
+
+/// Whether `m`, one that `takes_held`, means `a?`, and then whether the `None` goes out as `Ok(None)`.
+pub fn leaves_absent(m: ast.Match) -> Option<bool> {
+    let .Return(.Some(v)) = m.arms[1].body.kind else { return .None }
+    match v.view().kind {
+        .Var(n) => if n == NO_VALUE { .Some(false) } else { .None }
+        .Complete(x, .Known(.Some(.Ok))) => if x.view().kind is .Var(n) && n == NO_VALUE { .Some(true) } else { .None }
+        _ => .None
+    }
 }
 
 /// `f(a, _)`, whose `(` is at `open`: `{ let g = f; let x = a; fn(y) { g(x, y) } }`. The callee and what is given run once, here.
