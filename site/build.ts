@@ -4,9 +4,10 @@ import { HtmlServer } from "@effect/ui/html";
 import { Effect } from "effect";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { build as buildRepl } from "../repl/build.ts";
+import { verifiedArtifact } from "../scripts/wasm-artifact.ts";
 import { Landing } from "./Landing.ts";
-import { lessonSocial, REPL_SOCIAL, SOCIAL_IMAGE, withSocialTags } from "./social.ts";
-import { lessons, pathFor } from "./tour/lessons.ts";
+import { REPL_SOCIAL, SOCIAL_IMAGE, withSocialTags } from "./social.ts";
+import { buildTour } from "./tour/build.ts";
 
 const here = new URL(".", import.meta.url).pathname;
 const dist = new URL("../dist/", import.meta.url).pathname;
@@ -60,23 +61,7 @@ ${page.head}
     });
     const repl = `${await buildRepl()}index.html`;
     await Bun.write(repl, withSocialTags(await Bun.file(repl).text(), REPL_SOCIAL));
-    await Bun.build({
-      entrypoints: [`${here}tour/main.ts`],
-      outdir: `${dist}tour`,
-      target: "browser",
-      format: "esm",
-      minify: true,
-      sourcemap: "linked",
-      naming: "[name].js",
-    });
-    await cp(`${here}tour/style.css`, `${dist}tour/style.css`);
-    // Real static paths: a reload, a shared link and Back all work without a router.
-    const tourHtml = await Bun.file(`${here}tour/index.html`).text();
-    for (const lesson of lessons) {
-      const dir = dist + pathFor(lesson).slice(1);
-      await mkdir(dir, { recursive: true });
-      await Bun.write(`${dir}index.html`, withSocialTags(tourHtml, lessonSocial(lesson)));
-    }
+    await buildTour(dist, verifiedArtifact("compiler").manifest);
     await cp(`${here}../repl/_headers`, `${dist}_headers`);
   });
   return dist;

@@ -989,14 +989,14 @@ fn Store.mentions(s: Store, t: Ty, v: u64) -> bool {
 pub fn Store.flow(mut s: Store, actual: Ty, expected: Ty) fails { Mismatch } { s.relate(actual, expected, .Flow)? }
 
 /// The common type of two branches. `Never` gives way to the other branch. Two results
-/// join their error rows into a fresh inferred row.
+/// join their error rows into a fresh inferred row. `b` is the one that came later, so a message says that `a` was expected.
 pub fn Store.join(mut s: Store, a: Ty, b: Ty) -> Ty fails { Mismatch } {
     let x = s.prune(a)
     let y = s.prune(b)
     if x is .Never { return y }
     if y is .Never { return x }
     if x is .Result(xo, xr) { if y is .Result(yo, yr) {
-        s.unify(xo.view(), yo.view())?
+        s.unify(yo.view(), xo.view())?
         let rx = s.find_row(xr)
         let ry = s.find_row(yr)
         if rx == ry { return x.clone() }
@@ -1013,10 +1013,10 @@ pub fn Store.join(mut s: Store, a: Ty, b: Ty) -> Ty fails { Mismatch } {
     } }
     if x is .Handler(_) | .Config(_) {
         let one = answering(x, y)
-        s.unify(one, answering(y, x))?
+        s.unify(answering(y, x), one)?
         return one
     }
-    s.unify(x, y)?
+    s.unify(y, x)?
     x
 }
 

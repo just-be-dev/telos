@@ -82,6 +82,11 @@ and no network connections. Only `worker.js` gets more: `connect-src 'self'` to
 fetch `telos-compiler.<sha>.wasm` beside it, `'wasm-unsafe-eval'` to compile it, and `blob:`
 scripts for what it writes (never `'unsafe-eval'`). The worker checks the module's SHA-256 against the one it was
 built with before compiling it.
+
+A UI lesson of the tour shows what its program draws in a frame, `/tour/live/`, which only pages of the
+site may frame. The program runs in a worker of its own, `/tour/live/worker.js`, with the same policy as the
+REPL's. The frame draws only the tags and attributes that [lib/ui](../lib/ui/README.md#the-host-boundary)
+allows. It ends a worker that hasn't paused for 5 seconds.
 The deployed site sends the same policy (plus `frame-ancestors 'none'`,
 `nosniff`, and a few isolation headers) from `repl/_headers`; see
 [Deployment](#deployment).
@@ -147,7 +152,8 @@ and `mise run wasm:check --rebuild` compares them with a fresh build.
 ```
 engine.ts    session logic over the compiler: classify input, re-load, compile, run,
              answers, error positions (no DOM; test/repl-engine.test.ts)
-worker.ts    web worker: fetches, verifies and compiles the module, runs the engine
+worker.ts    web worker: runs the engine, one step at a time
+load.ts      what its start takes: fetches, verifies and compiles the module (the tour's live view too)
 libraries.ts the libraries besides std/ that a session can import
 headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)
 protocol.ts  page <-> worker messages
@@ -164,7 +170,8 @@ bun.d.ts     the few Bun types used, so no @types/bun dependency
 
 `mise run build:site` (`site/build.ts`) renders the landing page (Effect UI, `site/Landing.ts`) to
 `dist/index.html` and bundles the tour and the REPL, served at `/tour/` and `/repl/`. Projects deploys
-`dist/` (see `alchemy.run.ts`); all three are plain static paths.
+`dist/` (see `alchemy.run.ts`); all three are plain static paths. `site/tour/ui.ts` has the UI lessons, and
+`site/tour/live/` their live view, which the other lessons don't load.
 
 The REPL page is an Effect UI component (`Page.ts`); the worker sits behind the `Interpreter` service
 (`Interpreter.ts`: timeouts and crashes restart the worker, definitions kept). The editor is CodeMirror 6

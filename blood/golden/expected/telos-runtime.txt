@@ -1558,7 +1558,7 @@ bindings daec67d215f8 f922c677418c 2c00fc99ac39
 === corpus-d3d2daea
 parse b47d9aa60064 0ed4acf960db
 check: rejected
-:17:44: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Int, found (Int, Int)
+:17:44: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected (Int, Int), found Int
   CountingFrom: CountingFrom(Int) for Counter
   Stop: Stop for Counter
   main: fn() -> Never
@@ -2467,7 +2467,7 @@ format aff133795a07
 === fast_path-09600649
 parse e018571fd237 9495690aa95e
 check: rejected
-:2:20: error[type-mismatch]: The conditional branches disagree: expected Int, found String
+:2:20: error[type-mismatch]: The conditional branches disagree: expected String, found Int
   main: fn() -> Int
 signatures 12f4e38564c7
 format 5d31f0729839
@@ -5368,7 +5368,7 @@ bindings 0eb08c69e984 9fa515456a86 cb5b745d0e74
 === patterns-1b04d13a
 parse fce8539e5a1b c9134408facc
 check: rejected
-:1:14: error[type-mismatch]: The conditional branches disagree: expected (), found Int (expected ()?, found Int?)
+:1:14: error[type-mismatch]: The conditional branches disagree: expected Int, found () (expected Int?, found ()?)
   f: fn(Bool, Bool) -> Int?
   main: fn() -> (Int?, Int?, Int?)
 signatures 08783b07dc5c
@@ -5400,9 +5400,9 @@ format 3bdaa3c3a61e
 === patterns-5c22c7a6
 parse d060d08e7c7d 37475e8e8d67
 check: rejected
-:12:26: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound | 'a> (expected (Int, Int), found (Int, Result<Int, NotFound | 'a>))
-:13:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound | 'a> (expected (Int, Int), found (Int, Result<Int, NotFound | 'a>))
-:14:11: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, NotFound | 'a> (expected (Int, Int), found (Int, Result<Int, NotFound | 'a>))
+:12:26: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Result<Int, NotFound | 'a>, found Int (expected (Int, Result<Int, NotFound | 'a>), found (Int, Int))
+:13:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Result<Int, NotFound | 'a>, found Int (expected (Int, Result<Int, NotFound | 'a>), found (Int, Int))
+:14:11: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Result<Int, NotFound | 'a>, found Int (expected (Int, Result<Int, NotFound | 'a>), found (Int, Int))
   classify: fn((Int, Bool)) -> String
   describe: fn(Int, 'a) -> String
   main: fn() -> (String, String, String, Int, Int)

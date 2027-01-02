@@ -84,7 +84,7 @@ test "a conditional implementation fails and answers like either branch" {
     let ok = "impl Clock { Now => 1 }"
     let main = "fn pick(b: Bool) { b ? { $ok } ?? { impl Clock"
     assert installs("$main { let n = boot()!\n Now => n } } }\nfn main() -> Int { Clock.Now given pick(true) }").contains("(fails with Broken)")
-    assert installs("$main { Now, _ => \"x\" } } }\nfn main() -> Int { Clock.Now given pick(true) }").contains("expected String, found Int")
+    assert installs("$main { Now, _ => \"x\" } } }\nfn main() -> Int { Clock.Now given pick(true) }").contains("expected Int, found String")
     assert installs("$main { Now, _ => \"x\" } } }\nfn main() -> String { { let n = Clock.Now\n \"{n}\" } given pick(true) }").ends_with("; verified")
 }
 

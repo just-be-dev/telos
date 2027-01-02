@@ -39,6 +39,7 @@ const main = document.querySelector("main");
 const renderer = new Renderer(main, (event) => events.push(event));
 Object.assign(window, {
   events,
+  renderer,
   h,
   adopt: (html, ...nodes) => {
     main.replaceChildren();
@@ -131,6 +132,18 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
     expect(chrome.problems).toEqual([]);
   });
 
+  it("drops a click on a button that's disabled by the time the program hears of it", async () => {
+    await chrome.page(`window.send = (off) => h("button", { on: "click", Disabled: off });
+      draw(p("one"), send(false)); window.button = document.querySelector("button")`);
+    await chrome.page("button.click(); draw(p('two'), send(true))");
+    expect(await chrome.page("events.map((e) => e.handler)")).toEqual([0]);
+    // An island gives the clicks from before it was awake again with `tell`, one after another.
+    expect(await chrome.page("renderer.tell('click', button)")).toBe(false);
+    await chrome.page("draw(p('three'), send(false))");
+    expect(await chrome.page("renderer.tell('click', button)")).toBe(true);
+    expect(await chrome.page("events.length")).toBe(2);
+  });
+
   it("has a select hold a value that came with its option", async () => {
     const value = () => chrome.page("document.querySelector('select').value");
     await chrome.page(
@@ -151,6 +164,23 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
     expect(await chrome.page("events.map((e) => [e.value, e.checked])")).toEqual([["no", true]]);
     await chrome.page(`draw(radios("yes"))`);
     expect(await chrome.page("document.querySelector('#yes').checked")).toBe(true);
+  });
+
+  it("keeps an edit that the program hasn't heard of", async () => {
+    await chrome.page(`window.fields = (name, again) => [
+      h("input", { attrs: { id: "name" }, on: "input", Value: name }), radios(again)];
+      draw(...fields("", "yes")); document.querySelector("#name").focus()`);
+    await chrome.type("ab");
+    await chrome.click("#no");
+    // What it draws for the `a`, while it still has to hear of the rest.
+    await chrome.page(
+      `renderer.render(fields("a", "yes"), { ahead: [document.querySelector("#name"), document.querySelector("#no")] })`,
+    );
+    const held = () =>
+      chrome.page("[document.querySelector('#name').value, document.querySelector('#no').checked]");
+    expect(await held()).toEqual(["ab", true]);
+    await chrome.page(`draw(...fields("a", "yes"))`);
+    expect(await held()).toEqual(["a", false]);
   });
 
   it("opens a dialog in front of the page, and gives the focus back after", async () => {

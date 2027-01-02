@@ -9,7 +9,7 @@ import { DrawingOut } from "../../repl/DrawingOut.ts";
 import { AttachEditor } from "../../repl/Editor.ts";
 import { answerPrompt } from "../../repl/hint.ts";
 import { layer } from "../../repl/Interpreter.ts";
-import type { RequestSchema } from "../../repl/schema.ts";
+import type { ReplErrorSchema, RequestSchema } from "../../repl/schema.ts";
 import { REPL_PATH } from "../source.ts";
 import { Evaluate, Message, Model, start } from "./Session.ts";
 
@@ -64,6 +64,23 @@ const prompt = (h: H, model: Model, request: typeof RequestSchema.Type) => {
   );
 };
 
+export const problem = (h: H, error: typeof ReplErrorSchema.Type) =>
+  h.div
+    .class("problem")
+    .children(
+      ...(error.drawing
+        ? [DrawingOut(h, error, error.drawing)]
+        : [
+            h.strong.children(
+              `${error.kind} error`,
+              error.inDefinition ? ` in ${error.inDefinition}` : "",
+              error.line ? ` · ${error.line}:${error.col ?? 1}` : "",
+            ),
+            h.pre.children(error.message),
+          ]),
+      error.hint ? h.p.children(error.hint) : null,
+    );
+
 const output = (h: H, model: Model) => {
   const out = model.outcome;
   const request = out?.type === "request" ? out : model.answering;
@@ -90,23 +107,7 @@ const output = (h: H, model: Model) => {
         .class("response")
         .children(
           request ? prompt(h, model, request) : null,
-          error
-            ? h.div
-                .class("problem")
-                .children(
-                  ...(error.drawing
-                    ? [DrawingOut(h, error, error.drawing)]
-                    : [
-                        h.strong.children(
-                          `${error.kind} error`,
-                          error.inDefinition ? ` in ${error.inDefinition}` : "",
-                          error.line ? ` · ${error.line}:${error.col ?? 1}` : "",
-                        ),
-                        h.pre.children(error.message),
-                      ]),
-                  error.hint ? h.p.children(error.hint) : null,
-                )
-            : null,
+          error ? problem(h, error) : null,
           out?.type === "value" ? h.pre.class("value").children(out.text) : null,
           out?.type === "defined"
             ? h.p.children(`Defined ${out.names.join(", ")}. Add main() to run it.`)
@@ -117,58 +118,63 @@ const output = (h: H, model: Model) => {
     );
 };
 
+/** The code and its buttons. `stop` and `run` say which of them there are. */
+export const editor = (h: H, model: Model, { stop, run }: { stop: boolean; run: boolean }) =>
+  h.section.attrs({ "aria-label": "Editable example" }).children(
+    h.div
+      .class("tools")
+      .children(
+        h.strong.children("Editor"),
+        h.button.class("restore").on("click", Message.Restore()).children("Restore"),
+        stop ? h.button.on("click", Message.Stop()).children("Stop") : null,
+        run
+          ? h.button
+              .class("run")
+              .attr("aria-label", "Run")
+              .on("click", Message.Run())
+              .children("Run")
+          : null,
+      ),
+    h.div
+      .class("editor")
+      .attr("data-tour", "true")
+      .onMount(
+        AttachEditor({ text: model.source, rev: model.rev, focus: 0 }).pipe(
+          Mount.map((event) => {
+            switch (event._tag) {
+              case "Changed":
+                return Message.Edit({ text: event.text });
+              case "Run":
+                return Message.Run();
+              case "Stop":
+                return Message.Stop();
+              case "History":
+                return Message.Ignore();
+            }
+          }),
+        ),
+      ),
+  );
+
 export const workspace = (h: H, model: Model) => {
   const running = model.outcome === null;
   const waiting = model.outcome?.type === "request" || model.answering !== null;
-  return h.div.class("workbench").children(
-    h.div.class("panes").children(
-      h.section.attrs({ "aria-label": "Editable example" }).children(
-        h.div
-          .class("tools")
-          .children(
-            h.strong.children("Editor"),
-            h.button.class("restore").on("click", Message.Restore()).children("Restore"),
-            running || waiting ? h.button.on("click", Message.Stop()).children("Stop") : null,
-            !running
-              ? h.button
-                  .class("run")
-                  .attr("aria-label", "Run")
-                  .on("click", Message.Run())
-                  .children("Run")
-              : null,
+  return h.div
+    .class("workbench")
+    .children(
+      h.div
+        .class("panes")
+        .children(editor(h, model, { stop: running || waiting, run: !running }), output(h, model)),
+      h.div
+        .class("work-foot")
+        .children(
+          h.span.children(
+            "Runs as you edit",
+            h.span.class("keys").children(" · Ctrl / ⌘ + Enter to rerun"),
           ),
-        h.div
-          .class("editor")
-          .attr("data-tour", "true")
-          .onMount(
-            AttachEditor({ text: model.source, rev: model.rev, focus: 0 }).pipe(
-              Mount.map((event) => {
-                switch (event._tag) {
-                  case "Changed":
-                    return Message.Edit({ text: event.text });
-                  case "Run":
-                    return Message.Run();
-                  case "Stop":
-                    return Message.Stop();
-                  case "History":
-                    return Message.Ignore();
-                }
-              }),
-            ),
-          ),
-      ),
-      output(h, model),
-    ),
-    h.div
-      .class("work-foot")
-      .children(
-        h.span.children(
-          "Runs as you edit",
-          h.span.class("keys").children(" · Ctrl / ⌘ + Enter to rerun"),
+          replLink(h, model.source),
         ),
-        replLink(h, model.source),
-      ),
-  );
+    );
 };
 
 export const workbench = ({ name, source, head, view }: Options) =>
@@ -188,6 +194,8 @@ export const workbench = ({ name, source, head, view }: Options) =>
       update: {
         ToggleContents: ($) => $.evolve({ contents: !$.model.contents }),
         Ignore: ($) => $.model,
+        // Only the live view has any (LiveWorkbench.ts).
+        Live: ($) => $.model,
         Edit: ($, { text }) => {
           if (text === $.model.source) return $.model;
           const id = $.model.id + 1;
