@@ -1597,7 +1597,6 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
                 a.leaves_early("?", a.frames[a.here()].with_base, e.span)
                 return v
             }
-            if e.form is .Optional && m.view().arms[0].body.kind is .Member { name, .. } { return v.project(name, "field `$name`") }
             if e.form is .Propagate {
                 if !a.checked.succeeds(m.view().scrutinee) { a.leave_frame(v, e.at, "The error propagated here") }
                 return v

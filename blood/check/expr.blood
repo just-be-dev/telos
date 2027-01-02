@@ -997,13 +997,13 @@ fn Checker.propagate(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
             let row = c.store.open_row()
             let _ = c.unify(TYPE_MISMATCH, at, "", t, ty_result(ok.clone(), row))
             c.fail_at(row, at)
-            let _ = c.held(m, ok)
+            c.held(m, ok)
             ok
         }
         .Result(ok, row) => {
             // A statically infallible result (`Result<A, Never>`) still unwraps.
             if !(c.store.row_fixed(row) && c.store.row_names(row).is_empty()) { c.fail_at(row, at) }
-            let _ = c.held(m, ok.view().to_owned())
+            c.held(m, ok.view().to_owned())
             ok.view().to_owned()
         }
         _ => {
