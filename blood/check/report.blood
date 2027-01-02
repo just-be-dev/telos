@@ -91,6 +91,8 @@ pub struct Elaboration {
     pub insertions: Vec<ir.Insertion>
     /// The operators and integer patterns that work on a fixed-width type (§2.3.9).
     pub widths: Map<core.Span, ir.FixedInt>
+    /// The `a?.b` whose `b` is an `Option` already, by the span of `b`: it gives that, and not one in `Some` (§2.3.1).
+    pub optional_fields: Set<core.Span>
     /// Functions declared `-> B ..R`.
     pub row_functions: Vec<str>
     pub evidence: Vec<RowEvidence>
@@ -114,7 +116,7 @@ pub struct Projection {
     pub provider: str
 }
 
-pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), projections: Map.new() } }
+pub fn Elaboration.new() -> Elaboration { Elaboration { insertions: [], widths: Map.new(), optional_fields: Set.new(), row_functions: [], evidence: [], row_tails: [], canonical: [], labels: [], operators: Map.new(), cell_reads: Set.new(), data_callbacks: Set.new(), projections: Map.new() } }
 
 /// `declaration: type`, sorted by name.
 @derive(Eq)

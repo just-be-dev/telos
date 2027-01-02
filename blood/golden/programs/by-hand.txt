@@ -368,3 +368,34 @@ fn acquired() -> String {
 }
 fn in_scope() { scoped() given ByChild }
 fn in_acquire() { acquired() given ByChild }
+
+=== optional-fields
+// The type of a field says whether `?.` puts it in `Some`, also for a generic function whose field is optional only in some calls.
+type Named<T> = { name: String, value: T }
+fn generic<T>(r: Named<T>?) -> T? {
+    r?.value
+}
+fn inferred(r) {
+    r?.value
+}
+fn plain(r: Named<Int?>?) -> Int? {
+    r?.value
+}
+fn said(x: Int??) -> String {
+    match x {
+        None => "no record"
+        Some(None) => "no value"
+        Some(Some(n)) => "{n}"
+    }
+}
+fn main() -> List<String> {
+    let absent: Named<Int?> = { name: "a", value: None }
+    let present: Named<Int?> = { name: "b", value: Some(1) }
+    let all = [None, Some(absent), Some(present)]
+    [
+        ..List.map(all, fn(r) { said(generic(r)) }),
+        ..List.map(all, fn(r) { said(inferred(r)) }),
+        ..List.map(all, fn(r) { said(Some(plain(r))) }),
+        Some(present)?.name ?? "nobody"
+    ]
+}

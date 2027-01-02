@@ -158,7 +158,7 @@ fn value(m: rt.Machine, mut c: Compiler, node: u64, cap: Cap) -> Ex {
         }
         rt.N_OPT_FIELD => {
             let v = value(m, mut c, arg(m, node, 0), .Fails)
-            ex("$$optField(${v.text}, ${quoted(m.syms[arg(m, node, 1)])}, ${site(m, mut c, node)})")
+            ex("$$optField(${v.text}, ${quoted(m.syms[arg(m, node, 1)])}, ${arg(m, node, 2) == 1}, ${site(m, mut c, node)})")
         }
         rt.N_ABSENT => {
             let v = value(m, mut c, arg(m, node, 0), .Fails)

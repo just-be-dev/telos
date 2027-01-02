@@ -1,4 +1,4 @@
-/// The shapes that the checker gives `&&`, `if`, `??`, `a?`, `a!`, `while` and `for` (check/core.blood). Whoever has shorter code
+/// The shapes that the checker gives `&&`, `if`, `??`, `a?`, `a?.b`, `a!`, `while` and `for` (check/core.blood). Whoever has shorter code
 /// for one tells it by its shape, and one that it doesn't know still means the same.
 namespace ir
 
@@ -48,6 +48,17 @@ pub fn Match.leaves_absent(m: Match) -> Option<bool> {
         _ => .None
     }
 }
+
+/// The field `b` that `m` reads if it means `a?.b`, and whether it puts that in `Some`: a field that is an `Option` stays as it is.
+pub fn Match.reads_field(m: Match) -> Option<(str, bool)> {
+    if m.arms.len() != 2 || !(m.arms[0].pattern.kind is .Ctor { name, .. } && name.name == SOME) || !(m.arms[1].body.kind is .Var(n) && n == NONE) { return .None }
+    match m.arms[0].body.kind {
+        .Complete(x, .Known(.Some(.Some))) => if x.view().held_field() is .Some(name) { .Some((name, true)) } else { .None }
+        _ => if m.arms[0].body.held_field() is .Some(name) { .Some((name, false)) } else { .None }
+    }
+}
+
+fn Expr.held_field(e: Expr) -> Option<str> { if e.kind is .Member { object, name } && object.view().kind is .Var(n) && n == HELD { .Some(name.clone()) } else { .None } }
 
 /// The `match` that a `loop` with the body `b` is, if a `while` is what it means: its arms are a block and `break`.
 pub fn Block.is_while(b: Block) -> bool {

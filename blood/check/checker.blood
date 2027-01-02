@@ -325,6 +325,8 @@ struct Checker {
     insertions: Vec<ir.Insertion> = []
     /// The fixed-width operators and patterns (§2.3.9).
     widths: Map<core.Span, ir.FixedInt>
+    /// `Elaboration.optional_fields`.
+    optional_fields: Set<core.Span>
     error_sets: Map<str, Vec<str>>
     req_frames: Vec<ReqFrame> = []
     /// The `requires` clauses that bound a body, for the help of their errors.
@@ -515,7 +517,7 @@ struct NamedTys {
 fn Checker.new() -> Checker {
     Checker {
         store: Store.new(), seen: Set.new(), decls: Map.new(), effects: Map.new(), globals: Map.new(), scope: Scope.root()
-        widths: Map.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
+        widths: Map.new(), optional_fields: Set.new(), error_sets: Map.new(), cell_sites: Map.new(), types: Map.new(), expr_types: Map.new()
         kind_params: Set.new(), error_kinds: Set.new(), interfaces: Set.new(), effect_vars: Set.new(), effect_arity: Map.new(), omitted_vars: Set.new(), decl_effect_args: Map.new()
         canonical_effects: Set.new(), asleep: Map.new(), self_users: Set.new(), decl_param_needs: Map.new(), site_env: SiteEnv {}, inferred_exports: Map.new()
         traversal_sources: Map.new(), group_tracked: Map.new(), group_alias: Map.new(), group_written: Set.new(), site_extents: Map.new(), library: Set.new(), result_effects: Set.new()

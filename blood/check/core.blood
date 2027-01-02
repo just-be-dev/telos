@@ -3,8 +3,8 @@
 /// a fixed-width type (§2.3.9).
 ///
 /// The parser has written `if`, `??`, `a?`, `a!` and `while` as what they mean already (syntax/branch.blood). What is left needs
-/// the checker first: a `for`, whose items come from the implementation it found, and a call with a `_`, whose arguments have
-/// their types from the callee.
+/// the checker first: a `for`, whose items come from the implementation it found, `a?.b`, which depends on the type of the field,
+/// and a call with a `_`, whose arguments have their types from the callee.
 namespace check
 
 /// While it checks, the checker keeps each decision by the position of the expression that it is about.
@@ -16,10 +16,12 @@ struct Decisions {
     row_tails: Set<core.Span>
     evidence: Map<core.Span, ir.RowArg>
     widths: Map<core.Span, ir.FixedInt>
+    /// The `a?.b` whose `b` is an `Option` already.
+    optional_fields: Set<core.Span>
 }
 
 fn Decisions.new(e: Elaboration) -> Decisions {
-    let d = Decisions { wraps: Map.new(), ok_absent: Set.new(), row_tails: Set.new(), evidence: Map.new(), widths: e.widths.clone() }
+    let d = Decisions { wraps: Map.new(), ok_absent: Set.new(), row_tails: Set.new(), evidence: Map.new(), widths: e.widths.clone(), optional_fields: e.optional_fields.clone() }
     for i in e.insertions { if i.target is .Value { d.wraps.insert(i.span, i.wrap) } else { let _ = d.ok_absent.insert(i.span) } }
     for t in e.row_tails { let _ = d.row_tails.insert(t) }
     for ev in e.evidence { d.evidence.insert(ev.span, ev.shape) }
@@ -52,7 +54,7 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .Negate(x) => return d.fitted(at, e.span, .Negate(d.boxed(x)))
         .Binary { op, left, right, .. } => return d.fitted(at, e.span, .Binary { op, left: d.boxed(left), right: d.boxed(right) })
         .Member { object, name } => .Member { object: d.boxed(object), name: name.name.clone() }
-        .OptionalMember { object, name, .. } => .OptionalMember { object: d.boxed(object), name: name.name.clone() }
+        .OptionalMember { object, name, .. } => return d.optional_member(object.view(), name)
         .Index { object, index, .. } => .Index { object: d.boxed(object), index: d.boxed(index) }
         .Call { callee, args, open } => return d.call(callee.view(), args, open, e.span)
         // The cause is for a person to read only (§8.5).
@@ -87,6 +89,17 @@ fn Decisions.boxed(d: Decisions, e: Box<ast.Expr>) -> Box<ir.Expr> { Box.new(d.e
 fn Decisions.fitted(d: Decisions, at: core.Span, span: core.Span, move kind: ir.ExprKind) -> ir.Expr {
     let value = made(move kind, at)
     if d.widths.lookup(at) is .Some(t) { made(.Fit(Box.new(move value), t), span) } else { value }
+}
+
+/// `a?.b`: `match a { Some(#held) => Some(#held.b), None => None }`, or without the `Some` around a field that is an `Option`.
+fn Decisions.optional_member(d: Decisions, object: ast.Expr, name: ast.Ident) -> ir.Expr {
+    let at = name.span
+    let field = made(.Member { object: Box.new(named(ir.HELD, at)), name: name.name.clone() }, at)
+    let arms: Vec<ir.Arm> = [
+        ir.Arm { pattern: syntax.case(ir.SOME, [syntax.bound(ir.HELD, at)], at), guard: .None, body: if d.optional_fields.contains(at) { move field } else { made(.Complete(Box.new(move field), .Known(.Some(.Some))), at) } }
+        ir.Arm { pattern: syntax.case(ir.NONE, [], at), guard: .None, body: named(ir.NONE, at) }
+    ]
+    made(.Match(Box.new(ir.Match { scrutinee: d.expr(object), arms: move arms })), at)
 }
 
 /// A call whose `(` is at `open`. `f(a, _)` is `{ let g = f; let x = a; fn(y) { g(x, y) } }`: the callee and what is given run

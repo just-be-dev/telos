@@ -149,6 +149,11 @@ pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ir.Match, span: core.Span
         let v = lower_expr(mut m, mut lw, x.scrutinee)
         return emit1(mut m, N_PROPAGATE, span, v)
     }
+    if x.reads_field() is .Some((name, wraps)) {
+        let v = lower_expr(mut m, mut lw, x.scrutinee)
+        let s = sym(mut m, name)
+        return emit3(mut m, N_OPT_FIELD, span, v, s, if wraps { 1 } else { 0 })
+    }
     if x.takes_held() {
         let a = lower_expr(mut m, mut lw, x.scrutinee)
         if x.leaves_absent() is .Some(ok) { return emit2(mut m, N_ABSENT, span, a, if ok { WRAP_OK } else { WRAP_NONE }) }
