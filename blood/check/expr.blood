@@ -905,7 +905,8 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
         if name == "slice" { return c.store.pure_fn([.Str, .Int, .Int], .Str) }
         if name == "split" { return c.store.pure_fn([.Str, .Str], ty_list(.Str)) }
         if name == "join" { return c.store.pure_fn([ty_list(.Str), .Str], .Str) }
-        c.error(UNKNOWN_NAME, "String has no function $name; it has scalars, length, find, slice, split and join", at)
+        if name == "from_scalar" { return c.store.pure_fn([.Int], ty_option(.Str)) }
+        c.error(UNKNOWN_NAME, "String has no function $name; it has scalars, from_scalar, length, find, slice, split and join", at)
         return .Unknown
     }
     if c.names_prelude(object, "Float") {

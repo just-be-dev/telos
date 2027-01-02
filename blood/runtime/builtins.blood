@@ -56,6 +56,8 @@ pub const B_FLOAT_SQRT: u64 = 34
 /// `Task.scope` and `Task.Fork` of a callback whose value is data, also when that is an `Err` (§8.3.3).
 pub const B_DATA_SCOPE: u64 = 35
 pub const B_DATA_FORK: u64 = 36
+/// `String.from_scalar` (strings.blood).
+pub const B_STR_FROM_SCALAR: u64 = 37
 
 pub fn builtin_name(f: u64) -> str {
     match f & 63 {
@@ -67,7 +69,7 @@ pub fn builtin_name(f: u64) -> str {
         B_CAUSED_BY => "caused_by", B_TASK_SCOPE | B_DATA_SCOPE => "Task.scope", B_TASK_FORK | B_DATA_FORK => "Task.Fork"
         B_ACTOR => "actor", B_SECONDS => "seconds", B_TASK_HANDLE => "task", B_TASK_SCOPE_VALUE => "task scope", B_RESOLVE => "resolve", B_TASK_DELEGATE => "Task.Delegate"
         B_STR_LENGTH => "String.length", B_STR_FIND => "String.find", B_STR_SLICE => "String.slice"
-        B_STR_SPLIT => "String.split", B_STR_JOIN => "String.join"
+        B_STR_SPLIT => "String.split", B_STR_JOIN => "String.join", B_STR_FROM_SCALAR => "String.from_scalar"
         B_FLOAT_FROM => "Float.from", B_FLOAT_FLOOR => "Float.floor", B_FLOAT_SQRT => "Float.sqrt"
         B_FIXED => fixed_op(f).name(), _ => "?"
     }
@@ -181,6 +183,10 @@ fn run_builtin(mut m: Machine, f: u64, site: u64, capture: bool) fails { Trap } 
         }
         B_STR_LENGTH | B_STR_FIND | B_STR_SLICE | B_STR_SPLIT | B_STR_JOIN => {
             let v = string_function(mut m, b, site)?
+            give(mut m, v)
+        }
+        B_STR_FROM_SCALAR => {
+            let v = scalar_text(mut m, a, site)?
             give(mut m, v)
         }
         B_FLOAT_FROM | B_FLOAT_FLOOR | B_FLOAT_SQRT => {

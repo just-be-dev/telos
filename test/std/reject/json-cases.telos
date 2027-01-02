@@ -1,0 +1,10 @@
+import std/json
+import std/json {Invalid}
+
+type State = Open | Closed
+
+// A union says itself which JSON each of its cases is.
+fn main(body: String) -> Result<State, Invalid> requires {} {
+    // expect-error: requirements "json.Cases"
+    json.parse(body)
+}

@@ -148,11 +148,155 @@ no default equality or display. Derivation rejects growing type arguments
 such as `type Grow<T> = End(T) | More(Grow<List<T>>)` when the instance
 is requested. An unused definition does not prevent importing either module.
 
-### `std/json` and `std/codec`
+### `std/json`
 
-`Json` represents a parsed value. The host supplies parsing and printing.
-`Object` holds a list of name/value pairs so duplicate names remain visible
-to the decoder. Preserve them when converting from JSON text.
+JSON text as values of your own types, for JSON that Telos didn't write: an API's answer, a webhook, a settings file.
+
+```telos
+import std/json
+import std/json {Invalid}
+
+type User = { id: Int, name: String, site: String? }
+
+fn user(body: String) -> Result<User, Invalid> requires {} {
+    json.parse(body)
+}
+
+fn main() requires {} {
+    let good = user("\{\"id\": 7, \"name\": \"Ada\", \"admin\": true}")
+    let bad = user("\{\"id\": \"7\", \"name\": \"Ada\"}")
+    // (Ok({ id: 7, name: "Ada", site: None }), Err(Invalid("id", "expected an integer, found a string")))
+    (good, bad)
+}
+```
+
+| Name | Type | Notes |
+| --- | --- | --- |
+| `parse(body)` | `fn(String) -> Result<T, Invalid> requires Shape<T>` | the type that is expected decides what the JSON must look like |
+| `print(value)` | `fn(T) -> String requires Shape<T>` | on one line, without spaces |
+| `decode(json)`, `encode(value)` | `fn(Json) -> Result<T, Invalid>`, `fn(T) -> Json` | the same from and to a `Json` value |
+| `Shape<T>.Schema(depth)` | `Json` | JSON Schema for a `T`, down to `depth` levels. Below that anything fits |
+| `Invalid(at, reason)` | | `at` is where it went wrong, like `users[3].id` |
+
+**`std/json` or `std/codec`.** Use `std/json` for JSON that someone else decides about. It skips what you didn't ask for. Use
+[`std/codec`](#stdcodec) when both sides are Telos: every value has one form there, and anything else is refused.
+
+| Telos value | JSON |
+| --- | --- |
+| Record | an object. Fields that the type doesn't have are skipped, and the last of two with the same name counts |
+| `T?` | `null`, or in a record no field at all. `None` is left out when it's written. In a `T??`, `null` is `Some(None)` |
+| `Int`, `Float` | a number. `20.0` is an `Int` too, and `20` a `Float` |
+| `List<T>` | an array |
+| Pair or triple | an array, which may have more items |
+| `()` | anything, or nothing |
+| `Entries<T>` | an object with any names, as `Entries([(name, value), ..])` |
+| `Json` | anything, as it is |
+| `Instant` of `std/time` | `"2011-04-22T13:33:48Z"` |
+| Union | what its `Cases` says, below |
+
+**Unions.** JSON has many ways to say which case it is, so each union says its own. `Cases` gets the name of a case and answers
+what it looks like:
+
+```telos
+import std/json
+import std/json {Cases, Field, Invalid, Json, Otherwise, Word, snake}
+
+type State = Open | Closed
+
+// "open" and "closed"
+impl Cases<State> {
+    Tag(case) => Word(snake(case))
+}
+
+type Block =
+    | Words({ text: String })
+    | ToolUse({ id: String, name: String, input: Json })
+    | Unknown(Json)
+
+// {"type": "text", "text": ".."}, {"type": "tool_use", "id": ..}, and any other
+impl Cases<Block> {
+    Tag(case) => match case {
+        "Words" => Field("type", "text")
+        "Unknown" => Otherwise
+        _ => Field("type", snake(case))
+    }
+}
+
+fn blocks(body: String) -> Result<List<Block>, Invalid> requires {} {
+    json.parse(body)
+}
+```
+
+| Tag | The case is | Its payload |
+| --- | --- | --- |
+| `Word("open")` | the text `"open"` | none |
+| `Field("type", "text")` | an object whose `type` is `"text"` | a record, whose fields are in the same object |
+| `Beside("type", "push", "data")` | an object whose `type` is `"push"` | the field `data` |
+| `Bare` | whatever its payload fits, in the order of the cases' names | the JSON itself |
+| `Otherwise` | what no other case is | the JSON itself |
+
+Without an `Otherwise`, a case that the service adds later is an `Invalid`. With one it goes there. JSON that has the name of a case but
+not its payload is always an `Invalid`.
+
+**Names.** A record's fields have the same names in JSON. `json.parse(body) given CamelCase` reads `file_count` from `fileCount`, in
+records inside records too. For a name that follows no rule, write an implementation of your own:
+
+```telos
+import std/json
+import std/json {Invalid, Names, camel}
+
+type Package = { dist_tags: { latest: String }, file_count: Int? }
+
+impl Npm for Names {
+    Name(field) => field == "dist_tags" ? "dist-tags" ?? camel(field)
+}
+
+fn package(body: String) -> Result<Package, Invalid> requires {} {
+    json.parse(body) given Npm
+}
+```
+
+**Defaults and checks.** A type of your own can have its own `Shape`. `Missing` is the value of a field that isn't there, and `None`
+makes the field required.
+
+```telos
+import std/json
+import std/json {Integer, Invalid, Object, Shape, Text}
+
+type Retries = Retries(Int)
+
+impl Shape<Retries> {
+    Decode(from) => match json.decode(from)! {
+        n ?> n > 0 => Retries(n)
+        _ => Invalid("", "expected a positive number")
+    }
+    Missing => Retries(3)
+    Encode(Retries(n)) => Integer(n)
+    Schema(depth) => Object([("type", Text("integer")), ("minimum", Integer(1))])
+}
+
+type Settings = { url: String, retries: Retries }
+
+fn settings(body: String) -> Result<Settings, Invalid> requires {} {
+    json.parse(body)
+}
+```
+
+**The text.** `parse` takes what JavaScript's `JSON.parse` takes, apart from these:
+
+- More than 500 levels of arrays and objects, a number of more than 4000 digits in a row, or one too large for a `Float` is an
+  `Invalid`.
+- A `\uD83D` without its other half becomes `�`, since a `String` holds whole characters.
+- An `Int` keeps every digit, also past 2^53.
+
+`Json` holds the entries of an object in order, also two with the same name. See [an example](../../examples/std/issues.telos) that reads
+GitHub's issues and their events.
+
+### `std/codec`
+
+`Codec<T>` writes a value as `Json` and reads it back, for two sides that are both Telos. `std/remote`, `std/cache` and `std/protocol` use
+it. A host turns the `Json` into text, or `json.print` and `json.parse` do. A host that does it keeps duplicate names in an
+`Object`, so that the decoder can refuse them.
 
 ```telos
 import std/json {Object, Text, Integer}
@@ -1371,9 +1515,9 @@ handles them; `telos:app` grants none.
   modules (`list.map(pairs, pair.swap)`).
 - Standard modules can import one another without cycles. For example,
   `std/protocol` uses `std/codec`, `std/json` and `std/list`; `std/remote` uses
-  `std/codec` and `std/json`;
+  `std/codec` and `std/json`; `std/json` uses `std/list`, `std/option` and `std/string`;
   `std/cache` uses `std/remote`;
-  `std/task` and `std/time` use `std/int` and `std/list`.
+  `std/task` and `std/time` use `std/int` and `std/list`, and `std/time` uses `std/json`.
 - An `impl` in a std module (`std/iterate`'s views) is canonical evidence wherever
   the module is imported.
 - Private helpers such as `list.smaller` are unreachable from importers
