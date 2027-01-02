@@ -3064,6 +3064,14 @@ bindings e85d25082db7 bb10a4553ac4 962e88d7da9d
 < {"tuple":[{"int":"3"},{"int":"9223372036854775807"},{"int":"36893488147419103231"}]} (3, 9223372036854775807, 36893488147419103231)
 > {"call":"min_endpoint","args":[]}
 < {"tuple":[{"int":"3"},{"range":{"first":"-9223372036854775809","last":"-9223372036854775807"}}]} (3, -9223372036854775809..-9223372036854775807)
+=== conformance/extensions/cases/data/record-duplicate-call.telos
+parse 2340c576697d 4b991f24a56a
+check: rejected
+:3:17: error[record]: Field quote is written twice
+  f: fn() -> { quote: Int }
+  quote: fn(Int) -> Int
+signatures 79dfce3fe05b
+format ad0da9b6ad3c
 === conformance/extensions/cases/data/record-duplicate-field.telos
 parse be08f5255157 b32e916adf76
 check: rejected
@@ -3071,6 +3079,86 @@ check: rejected
   f: fn() -> { id: Int }
 signatures 0d2370c13874
 format same
+=== conformance/extensions/cases/data/record-fields-from-calls.telos
+parse 5db97b142781 91f5fece559c
+check: verified
+  absent: fn(Int) -> (Int, Int)?
+  block: fn() -> Int
+  closures: fn() -> (List<Int>, Int, Int)
+  each: fn(List<'a>, fn('a) -> 'b) -> List<'b>
+  find: fn(Int) -> Result<Int, Missing>
+  local: fn() -> (Int, Int)
+  mixed: fn('a) -> ('a, String, Int)
+  named: fn() -> (Int, String)
+  on_lines: fn() -> (Int, String)
+  one: fn() -> Int
+  partial: fn() -> Int
+  passes: fn(Int) -> Result<(Int, Int), Missing>
+  quote: fn(Int) -> Int
+  run: fn(fn() -> 'a) -> 'a
+  sign: fn(Int) -> String
+  spare: fn(Int) -> Int?
+  spread: fn() -> (Int, Int)
+signatures bc828389aa58
+format ece0d3be7719
+artifact v19 3206 10de31bf3000
+contract c1e7f566a7e9
+bindings 5e4dd12f45ba 79af43f3cd4b fea2385241b1
+> {"call":"absent","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"3"},{"int":"30"}]}],"tag":"Some"}} Some((3, 30))
+> {"call":"absent","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"absent","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"1"},{"int":"10"}]}],"tag":"Some"}} Some((1, 10))
+> {"call":"block","args":[]}
+< {"int":"30"} 30
+> {"call":"closures","args":[]}
+< {"tuple":[{"list":[{"int":"2"},{"int":"3"}]},{"int":"7"},{"int":"10"}]} ([2, 3], 7, 10)
+> {"call":"find","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"find","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"local","args":[]}
+< {"tuple":[{"int":"101"},{"int":"102"}]} (101, 102)
+> {"call":"named","args":[]}
+< {"tuple":[{"int":"30"},{"string":"ticket 2"}]} (30, \"ticket 2\")
+> {"call":"on_lines","args":[]}
+< {"tuple":[{"int":"30"},{"string":"ticket 20"}]} (30, \"ticket 20\")
+> {"call":"one","args":[]}
+< {"int":"30"} 30
+> {"call":"partial","args":[]}
+< {"int":"50"} 50
+> {"call":"passes","args":[{"int":"3"}]}
+< {"ok":{"tuple":[{"int":"3"},{"int":"30"}]}} Ok((3, 30))
+> {"call":"passes","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"passes","args":[{"int":"1"}]}
+< {"ok":{"tuple":[{"int":"1"},{"int":"10"}]}} Ok((1, 10))
+> {"call":"quote","args":[{"int":"3"}]}
+< {"int":"30"} 30
+> {"call":"quote","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"quote","args":[{"int":"1"}]}
+< {"int":"10"} 10
+> {"call":"sign","args":[{"int":"3"}]}
+< {"string":"ticket 3"} \"ticket 3\"
+> {"call":"sign","args":[{"int":"0"}]}
+< {"string":"ticket 0"} \"ticket 0\"
+> {"call":"sign","args":[{"int":"1"}]}
+< {"string":"ticket 1"} \"ticket 1\"
+> {"call":"spare","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"spare","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"spare","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+> {"call":"spread","args":[]}
+< {"tuple":[{"int":"40"},{"int":"2"}]} (40, 2)
+=== conformance/extensions/cases/data/record-member-call-unnamed.telos
+check: rejected
+:2:13: error[syntax]: Expected a name that starts with a lowercase letter but found 'List'
 === conformance/extensions/cases/data/record-missing-field.telos
 parse 911a3fc85812 2e99df40f2c6
 check: rejected

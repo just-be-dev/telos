@@ -1,0 +1,74 @@
+/// Records whose fields take their names from variables and calls (spec §2.3.2), and the blocks that look like them.
+namespace syntax
+
+const NAME: str = "write the field's name, as in `name: value`: only a variable or the call of a plain name, such as `price(3)`, gives a field its own"
+const BRACES: str = "these braces hold a block: write a record in braces of its own, as in `{ { x, y } }`"
+
+/// What is wrong with the one line of a body, the column in that line, and the help with it.
+fn refused_with(line: str, message: str, column: u32, help: str) fails { core.SourceTooLarge } {
+    let text = "fn main() {\n$line\n}"
+    assert_rejected(text, message, 2, column)?
+    let said: Vec<core.Help> = if (try parse(src(text)?)) is .Err(d) { d.advice().help } else { [] }
+    assert said.len() == if help == "" { 0 } else { 1 }
+    for h in said { assert h.message == help }
+}
+
+test "a call of a plain name gives its field the name" {
+    all_mean([
+        ("{ quote(3), sign(2) }", "{ quote: quote(3), sign: sign(2) }")
+        ("{ quote(3), }", "{ quote: quote(3), }")
+        ("{ x, quote(3) }", "{ x: x, quote: quote(3) }")
+        ("{ quote(3), x }", "{ quote: quote(3), x: x }")
+        ("{ x: 1, quote(3), ..rest }", "{ x: 1, quote: quote(3), ..rest }")
+        ("{ load(1)!, find(2)?, work()*, both()!? }", "{ load: load(1)!, find: find(2)?, work: work()*, both: both()!? }")
+        ("{ quote(\n3,\n), sign(2)\n, x }", "{ quote: quote(3), sign: sign(2), x: x }")
+        ("{ quote((1, 2), { a, b }, [3]), x }", "{ quote: quote((1, 2), { a, b }, [3]), x: x }")
+        ("{ quote(_), x }", "{ quote: quote(_), x: x }")
+        ("{ inner({ quote(3), x }), x }", "{ inner: inner({ quote: quote(3), x: x }), x: x }")
+        ("f({ quote(3), x }) |y| { y }", "f({ quote: quote(3), x: x }, fn(y) { y })")
+        ("a ? { quote(3), x } ?? { x, quote(4) }", "a ? { quote: quote(3), x: x } ?? { x: x, quote: quote(4) }")
+    ])?
+}
+
+test "so does a call with a trailing closure" {
+    all_mean([
+        ("{ run { 1 }, x }", "{ run: run { 1 }, x: x }")
+        ("{ run() { 1 }!, x }", "{ run: run() { 1 }!, x: x }")
+        ("{ each(xs) |{ a }, b| { { a, b } }, x }", "{ each: each(xs) |{ a }, b| { { a, b } }, x: x }")
+        ("{ each |(A(y) | B(y))| { y }, x }", "{ each: each |(A(y) | B(y))| { y }, x: x }")
+        ("{ each(xs) fn(a) -> { k: Int } requires { Log } { { k: a } }, x }", "{ each: each(xs) fn(a) -> { k: Int } requires { Log } { { k: a } }, x: x }")
+        ("{ each(xs) fn(a) -> List<{ k: Int }?> { a }, x }", "{ each: each(xs) fn(a) -> List<{ k: Int }?> { a }, x: x }")
+        ("{ each(xs) fn { 1 }, x }", "{ each: each(xs) fn { 1 }, x: x }")
+    ])?
+}
+
+test "without the comma the braces are a block" {
+    all_mean([
+        ("{ quote(3) }", "{\nquote(3)\n}")
+        ("{ quote(3)\nsign(2) }", "{\nquote(3)\nsign(2)\n}")
+        ("{ run { 1 } }", "{\nrun { 1 }\n}")
+        ("{ quote\n(3, x) }", "{\nquote\n(3, x)\n}")
+    ])?
+    assert grouped("{ quote(3) }")? != grouped("{ quote(3), }")?
+}
+
+test "a field that nothing names says so" {
+    for field in ["List.map(xs, f)", "Some(3)", "3", "(quote(3))", "-quote(3)", "Clock.Now"] { refused_with("{ x, $field }", "Expected a name${if field.byte(0) >= 'A' && field.byte(0) <= 'Z' { " that starts with a lowercase letter" } else { "" }} but found '${first_word(field)}'", 6, NAME)? }
+    for field in ["quote(3) + 1", "quote(3).a", "quote(3)(4)", "quote(3)[0]", "quote(3) |> f"] { refused_with("{ x, $field }", "Expected : but found '('", 11, NAME)? }
+    refused_with("{ List.map(xs, f), x }", "Expected a new line but found ','", 18, NAME)?
+    refused_with("{ quote(3) + 1, x }", "Expected a new line but found ','", 15, NAME)?
+    refused_with("{ x, Wrong: 3 }", "Expected a name that starts with a lowercase letter but found 'Wrong'", 6, "")?
+    refused_with("{ x, y 3 }", "Expected : but found '3'", 8, "")?
+    refused_with("{ x, quote(3 }", "Expected , but found '}'", 14, "")?
+}
+
+test "a record in the braces of a block says so" {
+    for line in ["quote(3), sign(2)", "x, y"] { refused_with(line, "Expected a new line but found ','", if line == "x, y" { 2 } else { 9 }, BRACES)? }
+    refused_with("let x = 1, y = 2", "Expected a new line but found ','", 10, "")?
+    for call in ["f(1)", "f()", "f"] { refused_with("$call { quote(3), x }", "A block after a call starts a trailing closure, not a record: pass the record inside the parentheses", (call.len() + 2).to_u32(), "")? }
+}
+
+fn first_word(text: str) -> str {
+    for i in 1..text.len() { if text.byte(i) == '.' || text.byte(i) == '(' || text.byte(i) == 'q' { return text[..i].clone() } }
+    text.clone()
+}

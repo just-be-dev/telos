@@ -555,7 +555,8 @@ fn offer(first: Int, second: Int) -> String {
 }
 
 fn main() {
-    { quote: quote(3), sign: sign(2), deposit: deposit(3), offer: offer(1, 2) }
+    // Each field takes the name of the function it calls.
+    { quote(3), sign(2), deposit(3), offer(1, 2) }
 }`,
     sections: recovery,
   },
