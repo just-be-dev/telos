@@ -23,4 +23,5 @@ fn main() {
 export const LANDING_RESULT = '"tea: last one"';
 
 export const GITHUB_URL = "https://github.com/just-be-dev/telos";
+export const UI_URL = `${GITHUB_URL}/tree/main/lib/ui#readme`;
 export const REPL_PATH = "/repl/";

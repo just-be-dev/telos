@@ -3,6 +3,16 @@ import { Effect, Schema } from "effect";
 import { Interpreter } from "../../repl/Interpreter.ts";
 import { OutcomeSchema, RequestSchema } from "../../repl/schema.ts";
 
+/** What the live view of a UI lesson says of its programs (live/protocol.ts). */
+export const LiveEvent = Schema.Struct({
+  type: Schema.Literal("news"),
+  id: Schema.Finite,
+  outcome: Schema.NullOr(OutcomeSchema),
+  alive: Schema.Boolean,
+  drawn: Schema.Boolean,
+});
+export type LiveEvent = typeof LiveEvent.Type;
+
 export const Message = UiSchema.TaggedEnum({
   Edit: { text: Schema.String },
   Run: {},
@@ -13,6 +23,7 @@ export const Message = UiSchema.TaggedEnum({
   ToggleContents: {},
   Ignore: {},
   Completed: { id: Schema.Finite, outcome: OutcomeSchema, pending: Schema.Boolean },
+  Live: { event: LiveEvent },
 });
 
 const Action = Schema.Union([
