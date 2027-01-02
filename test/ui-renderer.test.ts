@@ -39,6 +39,7 @@ const main = document.querySelector("main");
 const renderer = new Renderer(main, (event) => events.push(event));
 Object.assign(window, {
   events,
+  renderer,
   h,
   adopt: (html, ...nodes) => {
     main.replaceChildren();
@@ -129,6 +130,18 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
     await press("");
     expect(await chrome.page("events.length")).toBe(1);
     expect(chrome.problems).toEqual([]);
+  });
+
+  it("drops a click on a button that's disabled by the time the program hears of it", async () => {
+    await chrome.page(`window.send = (off) => h("button", { on: "click", Disabled: off }, text("Send"));
+      draw(p("one"), send(false)); window.button = document.querySelector("button")`);
+    await chrome.page("button.click(); draw(p('two'), send(true))");
+    expect(await chrome.page("events.map((e) => e.handler)")).toEqual([0]);
+    // An island gives the clicks from before it was awake again with `tell`, one after another.
+    expect(await chrome.page("renderer.tell('click', button)")).toBe(false);
+    await chrome.page("draw(p('three'), send(false))");
+    expect(await chrome.page("renderer.tell('click', button)")).toBe(true);
+    expect(await chrome.page("events.length")).toBe(2);
   });
 
   it("has a select hold a value that came with its option", async () => {
