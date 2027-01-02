@@ -367,7 +367,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     const end = performance.now() + 20_000;
     while (!(await chrome.page<boolean>(`!!(${expression})`))) {
       if (performance.now() > end)
-        throw new Error(`no ${what}: ${await chrome.page(state)}, ${await drawn()}`);
+        throw new Error(`no ${what}: ${await chrome.page(`document.querySelector(".workbench").innerText + document.querySelector(".editor").shadowRoot.querySelector(".cm-content").innerText`)}, ${await drawn()}`);
       await sleep(30);
     }
   };
