@@ -77,7 +77,16 @@ const checkFile = (file: string, showTypes: boolean) =>
     const telos = yield* WasmCheck.TelosWasm;
     const { name } = parse(file);
     const report = telos.checkModulesSync(name, modulesOf(file, name, source));
-    for (const d of report.diagnostics) say(WasmCheck.formatDiagnostic(d, d.origin ?? file));
+    for (const d of report.diagnostics) {
+      const origin = d.origin ?? file;
+      say(WasmCheck.formatDiagnostic(d, origin));
+      for (const place of d.related ?? []) {
+        const at = place.line === undefined ? "" : `:${place.line}:${place.col ?? 1}`;
+        const text = place.text ? `${place.text}  ` : "";
+        say(`    ${place.origin ?? origin}${at}  ${text}${place.message}`);
+      }
+      if (d.help) say(`    help: ${d.help.message}`);
+    }
     if (showTypes)
       for (const [declared, type] of Object.entries(report.types)) say(`  ${declared}: ${type}`);
     say(`${file}: ${report.status}`);

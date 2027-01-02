@@ -70,11 +70,11 @@ describe("static checker: Effect API and CLI", () => {
 
   it.effect("the CLI exits 0, 1, 2 or 64", () =>
     Effect.gen(function* () {
-      const quiet = <A, E>(eff: Effect.Effect<A, E>) =>
+      const quiet = <A, E>(eff: Effect.Effect<A, E>, lines?: Array<string>) =>
         Effect.acquireUseRelease(
           Effect.sync(() => {
             const log = console.log;
-            console.log = () => {};
+            console.log = (line: string) => void lines?.push(line);
             return log;
           }),
           () => eff,
@@ -93,17 +93,29 @@ describe("static checker: Effect API and CLI", () => {
         const hostile = join(tmp, "a\x1b[2J.telos");
         writeFileSync(hostile, "fn main() { \x07 }");
         const lines: Array<string> = [];
-        yield* quiet(
-          Effect.suspend(() => {
-            console.log = (line: string) => void lines.push(line);
-            return cli([hostile, `${dir}atm.telos`]);
-          }),
-        );
+        yield* quiet(cli([hostile, `${dir}atm.telos`]), lines);
         const shown = join(tmp, "a␛[2J.telos");
         assert.deepStrictEqual(lines, [
           `${shown}:1:13: error[syntax]: Unexpected character '␇'`,
           `${shown}: rejected`,
           `${dir}atm.telos: verified`,
+        ]);
+        // Show the checker's advice and point to the declaration, even in a second file.
+        const typo = join(tmp, "typo.telos");
+        const use = join(tmp, "use.telos");
+        const calcs = join(tmp, "calcs.telos");
+        writeFileSync(typo, "fn main() { let colour = 3\n color }");
+        writeFileSync(use, "import calcs\nfn main() { calcs.plus(1) }");
+        writeFileSync(calcs, "pub fn plus(a: Int, b: Int) { a + b }");
+        const details: Array<string> = [];
+        assert.strictEqual(yield* quiet(cli([typo, use]), details), 1);
+        assert.deepStrictEqual(details, [
+          `${typo}:2:2: error[unknown-name]: Unknown name color`,
+          "    help: did you mean `colour`?",
+          `${typo}: rejected`,
+          `${use}:2:23: error[arity]: calcs.plus expects 2 argument(s), got 1`,
+          `    ${calcs}:1:8  plus  declared here`,
+          `${use}: rejected`,
         ]);
         // Imports come from the script's folder and the standard library.
         assert.strictEqual(yield* quiet(cli([`${dir}modules/counter/main.telos`])), 0);
