@@ -444,7 +444,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await shows("Spin");
     await click("Spin");
     // The worker is busy and the page isn't.
-    await chrome.click(".toggle, .restore");
+    await chrome.click(".restore");
     await live();
     await write(SPIN);
     await shows("Spin");
@@ -471,6 +471,19 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await click("Add a loaf");
     await shows("2 loaves");
   }, 60_000);
+
+  it("has nothing of the program before it once one is over without drawing", async () => {
+    await open("ui");
+    await write("fn main() {\n    3\n}");
+    await status("Finished");
+    expect(await chrome.page(`document.querySelector(".value").textContent`)).toBe("3");
+    expect(await drawn()).toBe("");
+    await write("fn main() {\n    three\n}");
+    await status("Error");
+    expect(await chrome.page(`document.querySelector(".response").innerText`)).not.toContain(
+      "Below",
+    );
+  }, 30_000);
 
   it("keeps a dialog in its frame", async () => {
     await open("ui");

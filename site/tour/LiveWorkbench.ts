@@ -99,7 +99,7 @@ const notice = (h: H, { outcome, alive, drawn, busy }: LiveModel) => {
         alive
           ? h.p.children("Below is your last version that worked. It’s still running.")
           : drawn
-            ? h.p.children("Below is the last thing it drew. Press Run to start again.")
+            ? h.p.children("Below is the last thing that was drawn. It doesn’t react any more.")
             : null,
       ];
     case "value":
@@ -251,7 +251,13 @@ export const liveWorkbench = ({ name, source, head, view }: Options) =>
             : $.model;
         // An earlier program, still on the screen, can end too while the new one is checked or has an error.
         return current
-          ? $.evolve({ outcome: event.outcome, busy: false, alive: event.shown })
+          ? $.evolve({
+              outcome: event.outcome,
+              busy: false,
+              alive: event.shown,
+              // The frame is empty once a program is over without an error.
+              drawn: $.model.drawn && event.outcome.type === "error",
+            })
           : $.evolve({ alive: event.shown });
       },
       // A live view asks nothing, and its programs answer by `Live`.
