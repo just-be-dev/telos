@@ -548,15 +548,24 @@ module.exports = grammar({
 
     rest_pattern: ($) => prec.right(seq('..', optional(field('name', choice($.identifier, $.wildcard_pattern))))),
 
-    // A lone identifier is a block. Its comma commits to a record.
+    // A lone identifier or call is a block. Its comma commits to a record.
     record_expression: ($) => seq('{', choice(
-      seq($._record_entry, repeat(seq(',', choice($._record_entry, $.identifier))), optional(',')),
-      seq($.identifier, ',', optional(seq(commaSep1(choice($._record_entry, $.identifier)), optional(',')))),
+      seq($._record_entry, repeat(seq(',', $._any_record_entry)), optional(',')),
+      seq(choice($.identifier, $._called_field), ',', optional(seq(commaSep1($._any_record_entry), optional(',')))),
     ), '}'),
 
+    _any_record_entry: ($) => choice($._record_entry, $.identifier, $._called_field),
     _record_entry: ($) => choice(
       seq('..', $._expression),
       seq(choice($.identifier, $.field_label), ':', $._expression),
+    ),
+
+    // { quote(3), sign(2)! }: the field has the name of the function it calls (spec 2.3.2). Telos
+    // takes only a plain name there, so `List.map(xs, f)` needs `name:` before it.
+    _called_field: ($) => choice(
+      $.call_expression,
+      $.postfix_expression,
+      alias($._optional_postfix_expression, $.postfix_expression),
     ),
 
     optional_type: ($) => seq($._type, '?'),

@@ -9,13 +9,12 @@ import { buildWorker } from "telos-js/worker/build";
 import type { Failed } from "telos-js/worker/actors";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, History, Letter, Reaching, Reply, after, answer, append, entries, receive, send, stop, Upgrading}
+const SOURCE = `import actor {Actor, ActorContext, Actors, Answering, At, History, Letter, Reaching, Receiver, Reply, after, answer, append, entries, send, stop, Upgrading}
 import http
 import http {Request, Response}
 import std/codec {Codec, DecodeError}
 import std/json {Json}
 import std/machine {or_stay}
-import std/protocol {Protocol}
 
 effect Jobs =
     | Put(job: String)
@@ -24,7 +23,7 @@ effect Jobs =
 
 type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
 
-let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
+pub let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
     match message {
         Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
         Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
@@ -40,10 +39,6 @@ fn hand_out(queue: Queue) -> Queue requires ActorContext {
         }
         _ => queue
     }
-}
-
-pub fn jobs_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Jobs>.request, letter) given job_queue
 }
 
 error Taken(by: String)
@@ -75,7 +70,7 @@ effect Seat =
     | Break -> Int
     | Trip
 
-let seats = Actor<Seat>({ place: Open, times: 0 }) |seat, message| {
+pub let seats = Actor<Seat>({ place: Open, times: 0 }) |seat, message| {
     match message {
         Seat.Hold(who) => or_stay(seat) {
             let (place, held) = holding(seat.place, Effect<Holding>.Hold(who))
@@ -102,10 +97,6 @@ let seats = Actor<Seat>({ place: Open, times: 0 }) |seat, message| {
     }
 }
 
-pub fn seat_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Seat>.request, letter) given seats
-}
-
 effect Purse =
     | Add(n: Int)
     // Takes a coin, and has another purse do the same until nothing is left.
@@ -114,7 +105,7 @@ effect Purse =
     | Coins -> Int
     | WhoAmI -> String
 
-let purses = Actor<Purse>(0) |coins, message| {
+pub let purses = Actor<Purse>(0) |coins, message| {
     match message {
         Purse.Add(n) => (coins + n, ())
         Purse.Pass(left) => {
@@ -129,10 +120,6 @@ let purses = Actor<Purse>(0) |coins, message| {
         Purse.Coins => (coins, coins)
         Purse.WhoAmI => (coins, ActorContext.Name)
     }
-}
-
-pub fn purse_object(letter: Letter) requires { ActorContext, Actors } {
-    receive(Protocol<Purse>.request, letter) given purses
 }
 
 effect Note =
@@ -153,7 +140,7 @@ fn upgrade(_: Int, state: Json) {
 }
 
 pub fn note_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Note>.request, letter) given { notes, Upgrading(1, upgrade) }
+    Receiver.Receive(letter) given { notes, Upgrading(1, upgrade) }
 }
 
 effect Diary =
@@ -163,7 +150,7 @@ effect Diary =
     | Page(from: Int, to: Int) -> List<String>
     | Burn
 
-let diaries = Actor<Diary>(()) |_, message| {
+pub let diaries = Actor<Diary>(()) |_, message| {
     match message {
         Diary.Write(text) => ((), append(text))
         Diary.Smudge(n) => {
@@ -182,10 +169,6 @@ fn page(from: Int, to: Int) -> List<String> requires { ActorContext, History } {
         Ok(lines) => lines
         Err(DecodeError(reason)) => [reason]
     }
-}
-
-pub fn diary_object(letter: Letter) requires { ActorContext, History } {
-    receive(Protocol<Diary>.request, letter) given diaries
 }
 
 fn diary(path: String, text: String) {
@@ -313,20 +296,20 @@ describe("actors in workerd", () => {
     await buildWorker(file, {
       entries: [
         "fetch",
-        "jobs_object",
-        "seat_object",
-        "purse_object",
+        "job_queue.Receive",
+        "seats.Receive",
+        "purses.Receive",
         "note_object",
-        "diary_object",
+        "diaries.Receive",
       ],
     });
     served = await serveWorker(
       `import { worker } from "telos-js/worker";
 import { actor, places } from "telos-js/worker/actors";
 import * as app from ${JSON.stringify(`${file}.js`)};
-export class Jobs extends actor(app, "jobs_object") {}
-export class Seat extends actor(app, "seat_object") {}
-export class Old extends actor(app, "seat_object") {
+export class Jobs extends actor(app, "job_queue") {}
+export class Seat extends actor(app, "seats") {}
+export class Old extends actor(app, "seats") {
   constructor(ctx: ConstructorParameters<typeof Seat>[0], env: unknown) {
     super(ctx, env);
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '{"place":{"Held":"ada"}}');
@@ -338,9 +321,9 @@ export class Note extends actor(app, "note_object") {
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '["hi"]');
   }
 }
-export class Diary extends actor(app, "diary_object") {}
-export class Tired extends actor(app, "seat_object") {}
-export class Purse extends actor(app, "purse_object") {
+export class Diary extends actor(app, "diaries") {}
+export class Tired extends actor(app, "seats") {}
+export class Purse extends actor(app, "purses") {
   // For the test, which gets JSON.
   async fetch(request: Request) {
     const id = new URL(request.url).searchParams.get("retry");
@@ -348,7 +331,7 @@ export class Purse extends actor(app, "purse_object") {
   }
 }
 // Its state is from another program, until the test mends it.
-export class Stuck extends actor(app, "purse_object") {
+export class Stuck extends actor(app, "purses") {
   constructor(ctx: ConstructorParameters<typeof Purse>[0], env: unknown) {
     super(ctx, env);
     if (ctx.storage.kv.get("state") === undefined) ctx.storage.kv.put("state", '"rags"');
@@ -424,7 +407,7 @@ export default {
     await ask("/trip");
     expect(await ask("/tired")).toBe("ada");
     await expect.poll(() => ask("/tired"), { timeout: 10_000 }).toBe("nobody");
-    await expect.poll(served.log, { timeout: 20_000 }).toMatch(/seat_object gave up on Break/);
+    await expect.poll(served.log, { timeout: 20_000 }).toMatch(/seats gave up on Break/);
   }, 40_000);
 
   it("know their name", async () => {
@@ -474,7 +457,7 @@ export default {
 
   it("keep what is sent to them until they can read their state again", async () => {
     await ask("/stuck");
-    await expect.poll(served.log).toMatch(/purse_object can't go on/);
+    await expect.poll(served.log).toMatch(/purses can't go on/);
     for (let start = 0; start < 4; start++) {
       // oxlint-disable no-await-in-loop -- one start after the other
       await served.restart();

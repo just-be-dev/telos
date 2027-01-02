@@ -264,6 +264,21 @@ fn city_label(user: User?) -> String {
 
 A bare field name in a record expression reads the same-named variable. For example, `{ x, y, color: "red" }` means `{ x: x, y: y, color: "red" }`. Shorthand fields follow the same evaluation, duplicate and spread rules as explicit fields. Write `{ x, }` for a one-field record. The expression `{ x }` remains a block yielding `x`. In pattern position `{ x }` binds the field directly. Computed labels still require an explicit value.
 
+A call of a plain name can also stand without a field name, and its field has the name of the function: `{ quote(3), sign(2) }` means `{ quote: quote(3), sign: sign(2) }`. The call may have a trailing closure (§3.1.1), and `!`, `?` or `*` may follow it: `{ load(id)!, total(xs) |x| { x.price } }` has the fields `load` and `total`. The function may be a declaration, a local variable or a parameter, since only its spelling counts. Anything else needs a written name, such as the call of a member (`List.map(xs, f)`), a constructor or an operation, a call in parentheses, the result of a pipe and a call followed by a selection or an operator. As with a variable, the comma makes the record: `{ quote(3), }` has one field and `{ quote(3) }` is a block. Two calls of one function are two fields of one name, which is an error. Renaming a function renames the fields that take their name from it, so write the name where the field has to keep it.
+
+```telos
+fn price(seats: Int) -> Int {
+    seats * 12
+}
+fn label(seats: Int) -> String {
+    "{seats} seats"
+}
+
+fn order(seats: Int) -> { price: Int, label: String, paid: Bool } {
+    { price(seats), label(seats), paid: false }
+}
+```
+
 **Core.** In a record type, `..R` stands for additional fields. In a value, `..record` contributes the fields of an existing value. In a record pattern, `..rest` binds the fields left after the named fields have been extracted. A row variable is a type-level remainder. A pattern binding is an ordinary record value.
 
 ```telos
@@ -749,7 +764,7 @@ fn main() {
 
 #### 2.3.12 Functions of `String`
 
-**Proposed.** Five prelude functions measure, search, cut and join text without a traversal:
+**Proposed.** Six prelude functions measure, search, cut, join and make text without a traversal:
 
 ```telos nofmt (signatures only)
 String.length(text: String) -> Int
@@ -757,6 +772,7 @@ String.find(text: String, part: String) -> Int?
 String.slice(text: String, start: Int, end: Int) -> String
 String.split(text: String, separator: String) -> List<String>
 String.join(parts: List<String>, separator: String) -> String
+String.from_scalar(n: Int) -> String?
 ```
 
 A length or a position counts Unicode scalar values, the items of `String.scalars(text)` (§2.3.8), from 0. No function counts bytes, UTF-16 units or grapheme clusters, so every target gives the same numbers (§2.4). Nothing is normalized: `find` compares scalar by scalar, as `==` does.
@@ -768,6 +784,8 @@ A length or a position counts Unicode scalar values, the items of `String.scalar
 **Slice.** `String.slice(text, start, end)` is the scalars from position `start` up to `end`, which is not included. It never fails: a position before the first scalar or after the last one is taken as that end of the string, and an `end` that is not after `start` gives `""`.
 
 **Split and join.** `String.split(text, separator)` is the pieces between one separator and the next, so one more than there are separators. The separators are found from the left and do not overlap. An empty separator separates nothing and gives `[text]`. `String.join(parts, separator)` is the parts with `separator` between each two, and `""` for no parts. Joining what `split` gave with the same separator gives the text again. A split that would exceed the run's limit on list items is the `list-limit` defect at the call, as for `List.filled` (§5.3.1).
+
+**From a scalar.** `String.from_scalar(n)` is the text of the one scalar value numbered `n`: `String.from_scalar(233)` is `Some("é")`. It is `None` for a number that no scalar value has, which is one below 0, above 1,114,111 (0x10FFFF) or from 55,296 to 57,343 (0xD800 to 0xDFFF, the halves of UTF-16 pairs).
 
 The functions are available while no binding or declaration named `String` hides the prelude name, and each is an ordinary function value.
 

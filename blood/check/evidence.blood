@@ -1155,14 +1155,30 @@ fn Checker.unresolved(mut c: Checker, env: SiteEnv, span: core.Span, effect: str
     let shown = c.fmt_instance(effect, args)
     // A name-only row bound cannot authorize a different key.
     if generic { for d in env.declared { if d.name == effect {
+        if c.nothing_implements(effect, args, span) {
+            plan.failed = true
+            return
+        }
         c.unroutable("No declared key matches $shown (spec §5.6.1)", span, mut plan)
         return
     } } }
+    // A function made of an implementation has no clause to say so, and no host gives what only a type can lack.
+    if generic && c.members.picked.contains(span) && c.nothing_implements(effect, args, span) { return }
     // Otherwise it joins the row.
     if env.kind == BodyKind.Fn || generic && (env.kind == BodyKind.Closure || env.kind == BodyKind.Installer) {
         let slot = c.residual_slot(env, effect, args, span)
         c.dynamic(env, effect, args, start, .Incoming(slot), mut plan, mut leftover)
     } else { c.dynamic(env, effect, args, start, .Incoming(0), mut plan, mut leftover) }
+}
+
+/// Reports that `effect` has implementations for other types than the one that an implementation needs it for which the
+/// program names, if that is so.
+fn Checker.nothing_implements(mut c: Checker, effect: str, args: Vec<Ty>, span: core.Span) -> bool {
+    let .Some(use) = c.members.named_use(span) else { return false }
+    if c.stays_open(Inst { name: effect.clone(), args: args.clone() }) || !c.canonicals.any({ k => k.effect == effect }) { return false }
+    let message = "${use.name} needs ${c.fmt_instance(effect, args)}, and nothing implements that (spec §5.6.1)"
+    if !c.diags.any({ d => d.message == message && d.span == Option.Some(use.at) }) { c.error(CANONICAL, message, use.at) }
+    true
 }
 
 struct TraversalMiss {

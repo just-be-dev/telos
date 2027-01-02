@@ -1,0 +1,72 @@
+error Missing
+
+fn quote(id: Int) -> Int { id * 10 }
+
+fn sign(id: Int) -> String { "ticket {id}" }
+
+fn find(id: Int) -> Result<Int, Missing> { id > 0 ? id ?? Missing }
+
+fn spare(id: Int) -> Int? { id > 0 ? Some(id) ?? None }
+
+fn each(xs, f) { List.map(xs, f) }
+
+fn run(f) { f() }
+
+fn named() {
+    let r = { quote(3), sign(2) }
+    (r.quote, r.sign)
+}
+
+fn one() {
+    let r = { quote(3), }
+    r.quote
+}
+
+fn block() { { quote(3) } }
+
+fn mixed(id) {
+    let r = { id, sign: "none", quote(1) }
+    (r.id, r.sign, r.quote)
+}
+
+fn spread() {
+    let base = { quote: "old", left: 2 }
+    let r = { ..base, quote(4) }
+    (r.quote, r.left)
+}
+
+fn on_lines() {
+    let r = {
+        quote(
+            3,
+        ),
+        sign(quote(2)), // the call in a call names nothing
+    }
+    (r.quote, r.sign)
+}
+
+fn closures() {
+    let r = { each([{ n: 1 }, { n: 2 }]) |{ n }| { n + 1 }, run { 7 }, quote(1) }
+    (r.each, r.run, r.quote)
+}
+
+fn passes(id) -> Result<(Int, Int), Missing> {
+    let r = { find(id)!, quote(id) }
+    (r.find, r.quote)
+}
+
+fn absent(id) -> (Int, Int)? {
+    let r = { spare(id)?, quote(id) }
+    Some((r.spare, r.quote))
+}
+
+fn local() {
+    let quote = fn(id) { id + 100 }
+    let r = { quote(1), quote_later: quote(2) }
+    (r.quote, r.quote_later)
+}
+
+fn partial() {
+    let r = { quote(_), id: 5 }
+    r.quote(r.id)
+}

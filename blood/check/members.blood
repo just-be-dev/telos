@@ -77,6 +77,11 @@ struct MemberExpansion {
     origins: Map<core.Span, core.Span>
     /// Where each site in a copy that lift_any_effect.blood made is used, which is whose text asks for what it needs.
     askers: Map<core.Span, u32>
+    /// The uses at those places, and how they are written: `Remote<Counter>`.
+    uses: Map<u32, NamedUse>
+    /// The same for an implementation whose operation is taken as a function, by where it is installed for that
+    /// (operations.blood).
+    picked: Map<core.Span, NamedUse>
     /// The one for the sites that are made now.
     asker: Option<u32> = .None
     /// The fixed-width type of each operator inside a copy, by the span of its expression.
@@ -86,7 +91,13 @@ struct MemberExpansion {
     any_effect: Set<str>
 }
 
-fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { any_effect: Set.new(), rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), errors: Map.new(), arms: Map.new(), origins: Map.new(), askers: Map.new(), widths: Map.new(), count: 0 } }
+/// An implementation as a program names it, for errors about what it needs.
+struct NamedUse {
+    name: str
+    at: core.Span
+}
+
+fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { uses: Map.new(), picked: Map.new(), any_effect: Set.new(), rows: MemberRows.new(), dots: Map.new(), requests: Map.new(), errors: Map.new(), arms: Map.new(), origins: Map.new(), askers: Map.new(), widths: Map.new(), count: 0 } }
 
 /// The label and the payload binding of `[key](payload)`.
 struct LabelArm {
@@ -198,6 +209,12 @@ fn MemberExpansion.restore(x: MemberExpansion, span: core.Span) -> core.Span { x
 /// whoever named the effect.
 fn MemberExpansion.asked_at(x: MemberExpansion, span: core.Span) -> u32 { x.askers.lookup(span) ?? x.restore(span).start }
 
+/// The implementation that a program names and that needs what `span` asks for.
+fn MemberExpansion.named_use(x: MemberExpansion, span: core.Span) -> Option<NamedUse> {
+    if x.picked.lookup(span) is .Some(n) { return .Some(n) }
+    if x.askers.lookup(span) is .Some(at) { x.uses.lookup(at) } else { Option.None }
+}
+
 /// A site of its own for a copy of `span`: evidence and implicit conversions are keyed by site. The
 /// start is kept for source locations, and copies differ by a synthetic end.
 fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
@@ -212,7 +229,7 @@ fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
 
 fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
     e.span = x.site(e.span)
-    if !(e.kind is .Call { .. } | .Index { .. } | .Member { .. } | .OptionalMember { .. } | .Loop(_) | .Impl(_)) { return }
+    if !(e.kind is .Call { .. } | .Index { .. } | .Member { .. } | .OptionalMember { .. } | .Loop(_) | .Impl(_) | .With(_) | .Lambda(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Call { callee, args, open } => .Call { callee: move callee, args: move args, open: x.site(open) }
         .Index { object, index, open } => .Index { object: move object, index: move index, open: x.site(open) }
@@ -236,6 +253,20 @@ fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
             }
             held.set(move l)
             .Loop(move held)
+        }
+        .With(boxed) => {
+            let held = move boxed
+            let w = held.take()
+            w.with_span = x.site(w.with_span)
+            held.set(move w)
+            .With(move held)
+        }
+        .Lambda(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            l.body.span = x.site(l.body.span)
+            held.set(move l)
+            .Lambda(move held)
         }
         .Impl(boxed) => {
             let held = move boxed

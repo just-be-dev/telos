@@ -99,7 +99,7 @@ long as you like, and its plugins can change in between. On Cloudflare each one 
 
 ```telos nofmt (part of a program)
 import agent {Added, Turn, asking, open, step}
-import conversation {conversing, stepping}
+import conversation {conversations, stepping}
 import shell {shell}
 import todo {todo}
 
@@ -111,9 +111,7 @@ fn build(turn: Turn) -> Added {
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
 }
 
-pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
-    conversing(letter)
-}
+pub let chats = conversations
 
 // "Chat" is what the actor is bound as.
 pub fn chat_work(work: Work) {
@@ -125,7 +123,7 @@ pub fn chat_work(work: Work) {
 import { CONVERSATION, conversationHost } from "telos-js/agent/conversation";
 
 const jobs = { work: "chat_work", bindings: CONVERSATION };
-export class Chat extends actor(app, "chat_object", () => conversationHost(generate), jobs) {}
+export class Chat extends actor(app, "chats", () => conversationHost(generate), jobs) {}
 ```
 
 `generate` is the same as [above](#running-one). Build it with `buildWorker(file, { modules: conversationModules })`.

@@ -3,19 +3,16 @@
 // The actor hears what people say, and its log is the conversation. Each step of the agent is a job beside it, so it hears a
 // message while the model writes.
 //
-//     pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
-//         conversing(letter)
-//     }
+//     pub let chats = conversations
 //
 //     pub fn chat_work(work: Work) {
 //         stepping("Chat", main, work)
 //     }
-import actor {Actor, ActorContext, Actors, History, Letter, Work, notify, perform, receive, send, start}
+import actor {Actor, ActorContext, Actors, History, Work, notify, perform, send, start}
 import agent {Added, Again, Call, Ended, Entry, Hold, Person, Rest, Said, Signals, Stopped, Turn}
 import std/codec {Codec}
 import std/json {Json}
 import std/list
-import std/protocol {Protocol}
 import std/schedule {TimedOut, timeout}
 
 // --- what it hears
@@ -85,7 +82,7 @@ type State = {
     from: Int
 }
 
-let conversations = Actor<Conversation>({
+pub let conversations = Actor<Conversation>({
     waiting: [],
     before: [],
     known: [],
@@ -251,11 +248,6 @@ fn has(ids: List<String>, id: String) -> Bool {
 
 fn job_of(step: Int) -> String {
     "step {step}"
-}
-
-// Hears one message. The host calls it for each.
-pub fn conversing(letter: Letter) requires { ActorContext, Actors, History } {
-    receive(Protocol<Conversation>.request, letter) given conversations
 }
 
 // --- a step

@@ -1,0 +1,261 @@
+{
+  "format": "telos-conformance/1",
+  "title": "A call of a plain name gives its record field the name",
+  "source": "record-fields-from-calls.telos",
+  "tier": "normative",
+  "spec": ["§2.3.2", "§3.1.1"],
+  "load": "ok",
+  "runs": [
+    {
+      "name": "a call names its field",
+      "mode": "call",
+      "entry": "named",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "30"
+            },
+            {
+              "string": "ticket 2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a comma makes a record of one call",
+      "mode": "call",
+      "entry": "one",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "30"
+        }
+      }
+    },
+    {
+      "name": "without it the braces are a block",
+      "mode": "call",
+      "entry": "block",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "30"
+        }
+      }
+    },
+    {
+      "name": "calls stand among variables and written names",
+      "mode": "call",
+      "entry": "mixed",
+      "args": [
+        {
+          "int": "4"
+        }
+      ],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "4"
+            },
+            {
+              "string": "none"
+            },
+            {
+              "int": "10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a call replaces a spread field",
+      "mode": "call",
+      "entry": "spread",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "40"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a call on several lines",
+      "mode": "call",
+      "entry": "on_lines",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "30"
+            },
+            {
+              "string": "ticket 20"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "calls with trailing closures",
+      "mode": "call",
+      "entry": "closures",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "list": [
+                {
+                  "int": "2"
+                },
+                {
+                  "int": "3"
+                }
+              ]
+            },
+            {
+              "int": "7"
+            },
+            {
+              "int": "10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a local function names its field",
+      "mode": "call",
+      "entry": "local",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "101"
+            },
+            {
+              "int": "102"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a partial call is a function under that name",
+      "mode": "call",
+      "entry": "partial",
+      "args": [],
+      "expect": {
+        "value": {
+          "int": "50"
+        }
+      }
+    },
+    {
+      "name": "`!` after the call gives the field the success",
+      "mode": "call",
+      "entry": "passes",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "ok": {
+            "tuple": [
+              {
+                "int": "1"
+              },
+              {
+                "int": "10"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "`!` passes the error on",
+      "mode": "call",
+      "entry": "passes",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "err": {
+            "error": {
+              "name": "Missing",
+              "fields": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "`?` after the call gives the field the value",
+      "mode": "call",
+      "entry": "absent",
+      "args": [
+        {
+          "int": "1"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "Some",
+            "fields": [
+              {
+                "tuple": [
+                  {
+                    "int": "1"
+                  },
+                  {
+                    "int": "10"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "`?` passes the absence on",
+      "mode": "call",
+      "entry": "absent",
+      "args": [
+        {
+          "int": "0"
+        }
+      ],
+      "expect": {
+        "value": {
+          "variant": {
+            "family": "Option",
+            "tag": "None",
+            "fields": []
+          }
+        }
+      }
+    }
+  ]
+}

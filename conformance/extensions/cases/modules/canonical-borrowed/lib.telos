@@ -1,0 +1,18 @@
+import colors {Color}
+
+pub effect Name<T> = name(value: T) -> String
+
+impl Name<Color> {
+    name(value) => "a color"
+}
+
+impl Name<Never> {
+    name(value) => value
+}
+
+impl<k, T, R> Name<{ [k](T), ..R }> requires rest: Name<R> {
+    name(value) => match value {
+        [k](payload) => k
+        ..other => rest.name(other)
+    }
+}

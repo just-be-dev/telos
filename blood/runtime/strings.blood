@@ -51,6 +51,18 @@ fn string_function(mut m: Machine, b: u64, site: u64) -> u64 fails { Trap } {
     split_text(mut m, a, part, site)?
 }
 
+/// `String.from_scalar(n)`: the text of one scalar value, or `None` for a number that isn't one.
+fn scalar_text(mut m: Machine, n: u64, site: u64) -> u64 fails { Trap } {
+    if !is_int(n) { fail trap(mut m, "type-mismatch", "String.from_scalar expects an Int, got ${show_value(m, n)}", site) }
+    let c = text_position(m, n)
+    // The numbers from 0xD800 to 0xDFFF are halves of UTF-16 pairs.
+    if int_is_negative(m, n) || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF) { return NONE }
+    let out: str = ""
+    std.text.push_char(mut out, std.text.Char(c.to_u32()))
+    let text = str_new(mut m, move out)
+    some_value(mut m, text)
+}
+
 fn split_text(mut m: Machine, text: u64, separator: u64, site: u64) -> u64 fails { Trap } {
     let cuts: Vec<u64> = []
     let step = m.strs[separator >> 3].len()

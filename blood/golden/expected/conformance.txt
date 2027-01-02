@@ -3064,6 +3064,14 @@ bindings e85d25082db7 bb10a4553ac4 962e88d7da9d
 < {"tuple":[{"int":"3"},{"int":"9223372036854775807"},{"int":"36893488147419103231"}]} (3, 9223372036854775807, 36893488147419103231)
 > {"call":"min_endpoint","args":[]}
 < {"tuple":[{"int":"3"},{"range":{"first":"-9223372036854775809","last":"-9223372036854775807"}}]} (3, -9223372036854775809..-9223372036854775807)
+=== conformance/extensions/cases/data/record-duplicate-call.telos
+parse 2340c576697d 4b991f24a56a
+check: rejected
+:3:17: error[record]: Field quote is written twice
+  f: fn() -> { quote: Int }
+  quote: fn(Int) -> Int
+signatures 79dfce3fe05b
+format ad0da9b6ad3c
 === conformance/extensions/cases/data/record-duplicate-field.telos
 parse be08f5255157 b32e916adf76
 check: rejected
@@ -3071,6 +3079,86 @@ check: rejected
   f: fn() -> { id: Int }
 signatures 0d2370c13874
 format same
+=== conformance/extensions/cases/data/record-fields-from-calls.telos
+parse 5db97b142781 91f5fece559c
+check: verified
+  absent: fn(Int) -> (Int, Int)?
+  block: fn() -> Int
+  closures: fn() -> (List<Int>, Int, Int)
+  each: fn(List<'a>, fn('a) -> 'b) -> List<'b>
+  find: fn(Int) -> Result<Int, Missing>
+  local: fn() -> (Int, Int)
+  mixed: fn('a) -> ('a, String, Int)
+  named: fn() -> (Int, String)
+  on_lines: fn() -> (Int, String)
+  one: fn() -> Int
+  partial: fn() -> Int
+  passes: fn(Int) -> Result<(Int, Int), Missing>
+  quote: fn(Int) -> Int
+  run: fn(fn() -> 'a) -> 'a
+  sign: fn(Int) -> String
+  spare: fn(Int) -> Int?
+  spread: fn() -> (Int, Int)
+signatures bc828389aa58
+format ece0d3be7719
+artifact v19 3206 10de31bf3000
+contract c1e7f566a7e9
+bindings 5e4dd12f45ba 79af43f3cd4b fea2385241b1
+> {"call":"absent","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"3"},{"int":"30"}]}],"tag":"Some"}} Some((3, 30))
+> {"call":"absent","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"absent","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"tuple":[{"int":"1"},{"int":"10"}]}],"tag":"Some"}} Some((1, 10))
+> {"call":"block","args":[]}
+< {"int":"30"} 30
+> {"call":"closures","args":[]}
+< {"tuple":[{"list":[{"int":"2"},{"int":"3"}]},{"int":"7"},{"int":"10"}]} ([2, 3], 7, 10)
+> {"call":"find","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"find","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"local","args":[]}
+< {"tuple":[{"int":"101"},{"int":"102"}]} (101, 102)
+> {"call":"named","args":[]}
+< {"tuple":[{"int":"30"},{"string":"ticket 2"}]} (30, \"ticket 2\")
+> {"call":"on_lines","args":[]}
+< {"tuple":[{"int":"30"},{"string":"ticket 20"}]} (30, \"ticket 20\")
+> {"call":"one","args":[]}
+< {"int":"30"} 30
+> {"call":"partial","args":[]}
+< {"int":"50"} 50
+> {"call":"passes","args":[{"int":"3"}]}
+< {"ok":{"tuple":[{"int":"3"},{"int":"30"}]}} Ok((3, 30))
+> {"call":"passes","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"passes","args":[{"int":"1"}]}
+< {"ok":{"tuple":[{"int":"1"},{"int":"10"}]}} Ok((1, 10))
+> {"call":"quote","args":[{"int":"3"}]}
+< {"int":"30"} 30
+> {"call":"quote","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"quote","args":[{"int":"1"}]}
+< {"int":"10"} 10
+> {"call":"sign","args":[{"int":"3"}]}
+< {"string":"ticket 3"} \"ticket 3\"
+> {"call":"sign","args":[{"int":"0"}]}
+< {"string":"ticket 0"} \"ticket 0\"
+> {"call":"sign","args":[{"int":"1"}]}
+< {"string":"ticket 1"} \"ticket 1\"
+> {"call":"spare","args":[{"int":"3"}]}
+< {"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}} Some(3)
+> {"call":"spare","args":[{"int":"0"}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"spare","args":[{"int":"1"}]}
+< {"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}} Some(1)
+> {"call":"spread","args":[]}
+< {"tuple":[{"int":"40"},{"int":"2"}]} (40, 2)
+=== conformance/extensions/cases/data/record-member-call-unnamed.telos
+check: rejected
+:2:13: error[syntax]: Expected a name that starts with a lowercase letter but found 'List'
 === conformance/extensions/cases/data/record-missing-field.telos
 parse 911a3fc85812 2e99df40f2c6
 check: rejected
@@ -3111,19 +3199,20 @@ bindings refused 575b21918d14 refused
 > {"call":"update","args":[]}
 < {"tuple":[{"int":"2"},{"int":"1"}]} (2, 1)
 === conformance/extensions/cases/data/string-functions.telos
-parse ff3b40c1ccc2 f2140d4f3324
+parse 2741e2a1687d 67d2b835ac86
 check: verified
   finds: fn() -> (Int?, Int?, Int?, Int?, Int?, Int?)
   joins: fn() -> List<String>
   lengths: fn() -> (Int, Int, Int)
+  made: fn() -> List<String?>
   passed: fn() -> List<Int>
   slices: fn() -> List<String>
   splits: fn() -> List<List<String>>
-signatures 431c4005379f
+signatures 2a01c18d04c7
 format same
-artifact v19 2336 4cc12122eae7
-contract 86fc6888e10b
-bindings 703e1a31c2d8 e060a97153f4 7dff0136459a
+artifact v19 2573 f3ce12687e41
+contract 1171bf4fc9f5
+bindings a39f1eb20895 6ff6612caba6 2a8cde76cd68
 > {"call":"finds","args":[]}
 < {"tuple":[{"variant":{"family":"Option","fields":[{"int":"1"}],"tag":"Some"}},{"variant":{"family":"Option","fields":[{"int":"3"}],"tag":"Some"}},{"variant":{"family":"Option","fields":... 448 characters b9afa0fb8973
 > {"call":"joins","args":[]}
@@ -3160,7 +3249,7 @@ format same
 === conformance/extensions/cases/data/string-unknown-function.telos
 parse 15df86b10070 1b8406f83027
 check: rejected
-:3:12: error[unknown-name]: String has no function trim; it has scalars, length, find, slice, split and join
+:3:12: error[unknown-name]: String has no function trim; it has scalars, from_scalar, length, find, slice, split and join
   main: fn() -> Never
 signatures acca2cf5a9ce
 format same
@@ -5151,7 +5240,7 @@ bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 > {"call":"given_second","args":[]}
 < {"list":[{"tuple":[{"string":"a"},{"int":"0"}]},{"tuple":[{"string":"b"},{"int":"2"}]},{"tuple":[{"string":"c"},{"int":"4"}]}]} [(\"a\", 0), (\"b\", 2), (\"c\", 4)]
 === conformance/extensions/cases/modules/constants-computed.telos
-parse 52842b996343 ef01450561bd
+parse 52842b996343 bed0707828a8
 check: rejected
 :9:17: error[constant]: called is a top-level let, which holds a constant, a function or an implementation, and not the result of a call (spec §11.5)
 :10:15: error[constant]: added is a top-level let, which holds a constant, a function or an implementation, and not the result of an operator (spec §11.5)
@@ -5267,6 +5356,23 @@ contract dd3c4f7d01ba
 bindings 0464a0ae80e1 40a7eb98587f 7c8a48cb2db4
 > {"call":"shown","args":[]}
 < {"int":"1"} 1
+=== conformance/extensions/cases/modules/canonical-borrowed/colors.telos
+parse c4cb3b2dd373 7f24df4dc165
+check: verified
+signatures 18543882681b
+format same
+artifact v19 540 8e384ba0cfa5
+contract 492c5bfd2d4b
+=== conformance/extensions/cases/modules/canonical-borrowed/lib.telos
+parse 72ac76a6371e
+check: rejected
+:13:1: error[canonical]: This canonical implementation of Name overlaps an earlier one: both can match the same request (spec §5.6.3)
+  impl Name#121: impl Name#121 for Name
+  impl Name#168#colors_0.structColor: impl Name#168#colors_0.structColor for Name
+  impl Name#168#colors_1.structColor: impl Name#168#colors_1.structColor for Name
+  impl Name#70: impl Name#70 for Name
+signatures 7bb4b5f8a73c
+format same
 === conformance/extensions/cases/modules/canonical-elsewhere/cards.telos
 parse cddc10a18562 371c67411be3
 check: verified
@@ -5360,21 +5466,23 @@ check: rejected
 signatures df086525f122
 format same
 === conformance/extensions/cases/modules/constants/shapes.telos
-parse 83bae192581e
+parse 0b849f84bbe2
 check: verified
   Always: Always(Bool) for Gate
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
   bump: fn(Int) -> Int
   gate: machine.Machine<Gate> for Gate
+  gate.Pass: fn() -> Bool
+  gate.Ticket: fn() -> ()
   hidden: Int
   limit: Int
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   start: Phase
-signatures 191d37714f1f
+signatures 6fd27b7b336c
 format same
-artifact v19 767 1044b433e7c0
-contract 8b61d89d3ca8
-bindings 15e42ad151db ff4d16093a5c 317a545964ac
+artifact v19 1894 a3ddd6e03635
+contract e37cb70da6ad
+bindings 89a8f7e845cf 515aa1d6d94d 8750a57462d5
 > {"call":"bump","args":[{"int":"3"}]}
 < {"int":"8"} 8
 > {"call":"bump","args":[{"int":"0"}]}
