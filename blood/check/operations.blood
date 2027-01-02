@@ -1,0 +1,143 @@
+/// The operations of an implementation in a top-level `let` as functions (spec §6.1.9): with `let rooms = Actor<Room>(..)`,
+/// `rooms.Receive` is `fn(letter) { Receiver.Receive(letter) given rooms }`. Each call installs it anew, as each `given` does.
+///
+/// A host can call those of a `pub let` in the main file, as the entry `rooms.Receive`.
+namespace check
+
+/// The effect that an implementation answers.
+struct Supplied {
+    effect: ast.Ident
+    /// The type arguments of the effect, if they are written somewhere.
+    args: Option<Vec<ast.Type>>
+}
+
+struct Operations {
+    lets: Map<str, ast.LetDecl>
+    impls: Map<str, ast.ImplDecl>
+    effects: Map<str, ast.EffectDecl>
+}
+
+fn expand_operations(mut out: Lifted) {
+    let x = Operations { lets: Map.new(), impls: Map.new(), effects: Map.new() }
+    let offered: Vec<ast.LetDecl> = []
+    for d in out.program.decls { match d {
+        .Let(l) => {
+            x.lets.insert(l.name.name.clone(), l.clone())
+            // What an imported module declares has its name in it.
+            if l.public && !l.name.name.contains("@") { offered.push(l.clone()) }
+        }
+        .Impl(i) => if i.kind == ast.ImplKind.Named { x.impls.insert(i.name.name.clone(), i.clone()) }
+        .Effect(e) => x.effects.insert(e.name.name.clone(), e.clone())
+        _ => {}
+    } }
+    let named: Map<str, Supplied> = Map.new()
+    for name in x.lets.keys() { if x.answers(name) is .Some(a) { named.insert(name.clone(), a) } }
+    // `let plain = impl Log { .. }` is an implementation with that name already.
+    for name in x.impls.keys() { if starts_lowercase(name) && x.answers(name) is .Some(a) { named.insert(name.clone(), a) } }
+    if named.is_empty() { return }
+    let wanted: Set<str> = Set.new()
+    for n in named.keys() { let _ = wanted.insert(n.clone()) }
+    let m = Mentions { out: [], bound: [], wanted: move wanted }
+    for d in out.program.decls { m.decl(d) }
+    let places = std.mem.replace(mut m.places, Set.new())
+    let one = ast.Program { decls: std.mem.take(mut out.program.decls) }
+    syntax.visit_expressions(mut one) { e =>
+        let picked: Option<(str, core.Span, ast.Ident)> = .None
+        if e.kind is .Member { object, name } && object.view().kind is .Var(n) && places.contains(object.view().span) { picked = .Some((n.clone(), object.view().span, name.clone())) }
+        if picked is .Some(p) && named.lookup(p.0) is .Some(a) && x.operation(a.effect.name, p.2.name) is .Some(op) {
+            let params = [ast.Param { name: syntax.ident("#argument$i", op.params[i].span), ty: .None, span: p.2.span } for i in 0..op.params.len()]
+            let body = performed(a.effect.name, p.2, params, syntax.var(p.0, p.1), NamedUse { name: p.0.clone(), at: e.span }, mut out.members)
+            // One without arguments is asked at once, as everywhere (§6.1.3).
+            if params.is_empty() { e = body; return }
+            e.kind = .Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move body) }))
+        }
+    }
+    out.program.decls = std.mem.take(mut one.decls)
+    for l in offered {
+        let name = l.name.name
+        let .Some(a) = named.lookup(name) else { continue }
+        let .Some(effect) = x.effects.lookup(a.effect.name) else { continue }
+        let at = l.name.span
+        let map: Map<str, ast.Type> = Map.new()
+        let known = effect.type_params.is_empty()
+        if a.args is .Some(args) && args.len() == effect.type_params.len() {
+            known = true
+            for i in 0..args.len() { map.insert(effect.type_params[i].name.clone(), args[i].clone()) }
+        }
+        for op in x.all_operations(effect) {
+            let params = [ast.Param { name: param_name(op.params[i], i), ty: if known { .Some(substitute_type(op.params[i].ty, map)) } else { Option.None }, span: at } for i in 0..op.params.len()]
+            let body = performed(a.effect.name, ast.Ident { name: op.name.name.clone(), span: at }, params, syntax.var(name, out.members.site(at)), NamedUse { name: name.clone(), at }, mut out.members)
+            out.program.decls.push(.Fn(ast.FnDecl { name: ast.Ident { name: "$name.${op.name.name}", span: at }, type_params: [], params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move body), span: at }))
+        }
+    }
+}
+
+/// `effect.op(params) given implementation`.
+fn performed(effect: str, op: ast.Ident, params: Vec<ast.Param>, move implementation: ast.Expr, move use: NamedUse, mut sites: MemberExpansion) -> ast.Expr {
+    let at = op.span
+    let asked = syntax.node(.Member { object: Box.new(syntax.var(effect, sites.site(at))), name: ast.Ident { name: op.name.clone(), span: sites.site(at) } }, sites.site(at))
+    if !params.is_empty() { asked = syntax.node(.Call { callee: Box.new(move asked), args: [.Expr(syntax.var(p.name.name, sites.site(at))) for p in params], open: sites.site(at) }, sites.site(at)) }
+    let with_span = sites.site(at)
+    sites.picked.insert(with_span, move use)
+    syntax.node(.With(Box.new(ast.With { body: move asked, implementation: move implementation, alias: .None, with_span, only: .None })), sites.site(at))
+}
+
+/// What the implementation that `name` stands for answers. `None`: it stands for something else, or for an implementation
+/// that still needs arguments.
+fn Operations.answers(x: Operations, name: str) -> Option<Supplied> {
+    let n = name.clone()
+    for _ in 0..x.lets.len() + 1 {
+        if x.lets.lookup(n) is .Some(l) {
+            match l.init.kind {
+                .Var(to) => { n = to.clone() }
+                .TypePath(t, _) => return x.chosen(t.view(), false)
+                .Call { callee, .. } => return match callee.view().kind {
+                    .Var(to) => x.named(to, true)
+                    .TypePath(t, _) => x.chosen(t.view(), true)
+                    _ => Option.None
+                }
+                .Impl(d) => return if d.view().params.is_empty() { answered(d.view()) } else { Option.None }
+                _ => return .None
+            }
+        } else { return x.named(n, false) }
+    }
+    .None
+}
+
+fn answered(d: ast.ImplDecl) -> Option<Supplied> { .Some(Supplied { effect: d.effect.clone(), args: if d.type_params.is_empty() { .Some(d.effect_args.clone()) } else { Option.None } }) }
+
+/// `configured`: it is called, so that it may have parameters.
+fn Operations.named(x: Operations, name: str, configured: bool) -> Option<Supplied> {
+    let .Some(d) = x.impls.lookup(name) else { return .None }
+    if configured || d.params.is_empty() { answered(d) } else { Option.None }
+}
+
+/// The same for `Machine<Gate>`.
+fn Operations.chosen(x: Operations, t: ast.Type, configured: bool) -> Option<Supplied> {
+    let .Name { name, args } = t.kind else { return .None }
+    let .Some(d) = x.impls.lookup(name.name) else { return .None }
+    if !configured && !d.params.is_empty() || args.len() != 1 { return .None }
+    if !answers_any_effect(d) { return answered(d) }
+    let .Name { name: effect, args: given } = args[0].kind else { return .None }
+    .Some(Supplied { effect: effect.clone(), args: .Some(given.clone()) })
+}
+
+fn Operations.operation(x: Operations, effect: str, name: str) -> Option<ast.OpCase> {
+    let .Some(e) = x.effects.lookup(effect) else { return .None }
+    for op in x.all_operations(e) { if op.name.name == name { return .Some(op.clone()) } }
+    .None
+}
+
+/// The operations of `e`, and of the effects that it includes.
+fn Operations.all_operations(x: Operations, e: ast.EffectDecl) -> Vec<ast.OpCase> {
+    let out = e.cases.clone()
+    let work = e.includes.clone()
+    let seen: Set<str> = Set.new()
+    while (try work.pop()).ok() is .Some(i) {
+        if !seen.insert(i.name.name.clone()) { continue }
+        let .Some(more) = x.effects.lookup(i.name.name) else { continue }
+        for op in more.cases { if !out.any({ o => o.name.name == op.name.name }) { out.push(op.clone()) } }
+        work.append_move(more.includes.clone())
+    }
+    out
+}

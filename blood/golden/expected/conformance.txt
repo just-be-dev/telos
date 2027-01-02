@@ -5239,7 +5239,7 @@ bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 > {"call":"given_second","args":[]}
 < {"list":[{"tuple":[{"string":"a"},{"int":"0"}]},{"tuple":[{"string":"b"},{"int":"2"}]},{"tuple":[{"string":"c"},{"int":"4"}]}]} [(\"a\", 0), (\"b\", 2), (\"c\", 4)]
 === conformance/extensions/cases/modules/constants-computed.telos
-parse 52842b996343 ef01450561bd
+parse 52842b996343 bed0707828a8
 check: rejected
 :9:17: error[constant]: called is a top-level let, which holds a constant, a function or an implementation, and not the result of a call (spec §11.5)
 :10:15: error[constant]: added is a top-level let, which holds a constant, a function or an implementation, and not the result of an operator (spec §11.5)
@@ -5465,21 +5465,23 @@ check: rejected
 signatures df086525f122
 format same
 === conformance/extensions/cases/modules/constants/shapes.telos
-parse 83bae192581e
+parse 0b849f84bbe2
 check: verified
   Always: Always(Bool) for Gate
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
   bump: fn(Int) -> Int
   gate: machine.Machine<Gate> for Gate
+  gate.Pass: fn() -> Bool
+  gate.Ticket: fn() -> ()
   hidden: Int
   limit: Int
   machine.or_stay: fn('a, fn() -> Result<('a, 'b), E>) -> ('a, Result<'b, E>)
   start: Phase
-signatures 191d37714f1f
+signatures 6fd27b7b336c
 format same
-artifact v19 767 1044b433e7c0
-contract 8b61d89d3ca8
-bindings 15e42ad151db ff4d16093a5c 317a545964ac
+artifact v19 1894 a3ddd6e03635
+contract e37cb70da6ad
+bindings 89a8f7e845cf 515aa1d6d94d 8750a57462d5
 > {"call":"bump","args":[{"int":"3"}]}
 < {"int":"8"} 8
 > {"call":"bump","args":[{"int":"0"}]}

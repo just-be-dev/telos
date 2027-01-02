@@ -514,7 +514,7 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
         } else if p.is_word("opaque") && p.is_word_at("type", 1) {
             fail p.error_here("An opaque type is an exported type: write pub opaque type (spec §11.5)")
         }
-        let decl = p.declaration(mut decls)?
+        let decl = p.declaration(mut decls, public.is_some())?
         if std.mem.take(mut p.label) is .Some(label) {
             if !label_bound(decl, label.name) {
                 fail syntax_error("A label must be determined by a function input or canonical implementation head", label.span)
@@ -527,10 +527,10 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
 }
 
 /// One declaration. An error group's members go to `decls` before the set itself.
-fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails { core.Diagnostic } {
+fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>, public: bool) -> ast.Decl fails { core.Diagnostic } {
     if p.is_kw(.Effect) { return .Effect(p.effect_decl()?) }
     if p.is_kw(.Impl) { return .Impl(p.impl_decl()?) }
-    if p.is_kw(.Let) { return p.let_decl()? }
+    if p.is_kw(.Let) { return p.let_decl(public)? }
     if p.is_kw(.Mut) { fail p.error_here("A top-level binding can't change: write let, and keep what changes in an implementation (spec §11.5)") }
     if p.is_kw(.Fn) { return .Fn(p.fn_decl()?) }
     if p.is_word("error") {
@@ -1073,8 +1073,8 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
 }
 
 /// A module-level `let name = value` (spec §11.5). With `impl ...` as the value, and no type, it is an implementation with a
-/// name of its own (spec §6.1.6).
-fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
+/// name of its own (spec §6.1.6). One that is `public` stays a `let`, whose operations a host can call (spec §6.1.9).
+fn Parser.let_decl(mut p: Parser, public: bool) -> ast.Decl fails { core.Diagnostic } {
     let start = p.expect_kw(.Let)?
     // A reserved word is told as it is anywhere.
     if !p.is_ident() && !(p.peek().kind is .Keyword(k) && k != .Mut) { fail p.error_here("A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)") }
@@ -1085,7 +1085,7 @@ fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
         ty = .Some(p.ty()?)
     }
     let _ = p.expect_sym(.Eq)?
-    if ty.is_none() && p.is_kw(.Impl) {
+    if ty.is_none() && p.is_kw(.Impl) && !public {
         let decl = p.impl_expr()?
         decl.kind = .Named
         decl.name = move name
@@ -1093,7 +1093,7 @@ fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
         return .Impl(move decl)
     }
     let init = p.expression()?
-    .Let(ast.LetDecl { name: move name, ty: move ty, init: move init, span: p.span_from(start.start) })
+    .Let(ast.LetDecl { name: move name, ty: move ty, init: move init, span: p.span_from(start.start), public })
 }
 
 /// `impl Effect<Args> { ... }` or `impl<T>(params) for Effect<Args> { ... }` in expression position.

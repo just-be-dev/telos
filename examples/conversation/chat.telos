@@ -1,11 +1,10 @@
 // A conversation with two plugins that don't know about each other, and a person who is asked first.
-import actor {ActorContext, Actors, At, History, Letter, Work}
+import actor {At, Work}
 import agent {Added, Call, Turn, asking, open, step}
-import conversation {Asking, Conversation, Held, Paused, Resting, Standing, Working, conversing, stepping}
+import conversation {Asking, Conversation, Held, Paused, Resting, Standing, Working, conversations, stepping}
 import http
 import http {Request, Response}
 import shell {shell}
-import std/protocol {Protocol}
 import todo {todo}
 
 fn build(turn: Turn) -> Added {
@@ -16,10 +15,8 @@ fn build(turn: Turn) -> Added {
         <- step({ instructions: "You work in one directory.", turns: 20, at_once: 4 })
 }
 
-// The host calls this for each message to a conversation.
-pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
-    conversing(letter)
-}
+// The host hands this each message to a conversation.
+pub let chats = conversations
 
 // And this for each of its steps.
 pub fn chat_work(work: Work) {

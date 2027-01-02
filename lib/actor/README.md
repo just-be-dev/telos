@@ -5,8 +5,7 @@ An actor has a name, keeps a state, and takes one message at a time. Its state i
 [machine](../std/README.md#stdmachine).
 
 ```telos
-import actor {Actor, ActorContext, At, Letter, receive}
-import std/protocol {Protocol}
+import actor {Actor, At}
 
 // The messages are the operations of an effect.
 effect Room =
@@ -14,16 +13,11 @@ effect Room =
     | History -> List<String>
 
 // The first state, then what each message does to it: the next state, and the answer.
-let rooms = Actor<Room>([]) |lines, message| {
+pub let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(line) => ([..lines, line], ())
         Room.History => (lines, lines)
     }
-}
-
-// The host calls this for each message.
-pub fn room_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Room>.request, letter) given rooms
 }
 
 // Whoever sends messages says which room.
@@ -36,22 +30,22 @@ fn greet(name: String) {
 ```
 
 - **The compiler checks each message.** One that the actor leaves out is an error, and so is an answer of the wrong type.
-- **Any data can be the state,** as long as it can be saved: no functions, and no handlers. Write what `room_object`
-  `requires`, and the compiler checks that too.
-- **An actor can use any effect,** and send messages to other actors, which takes `requires { ActorContext, Actors }`. While it waits,
-  the next message waits too, so two actors that ask each other wait forever.
+- **Any data can be the state,** as long as it can be saved: no functions, and no handlers. The compiler checks that too.
+- **`rooms.Receive` does one message.** That's what runs an actor: `memory` takes the function, and a host calls it for a `pub let`.
+- **An actor can use any effect,** and send messages to other actors. While it waits, the next message waits too, so two actors
+  that ask each other wait forever.
 - **What a machine does, an actor can do.** Both take the same function. `Machine<Gate>(Locked, step)` has one gate that is
   gone afterwards, and `Actor<Gate>(Locked, step)` has one for each name, and keeps it.
 - **A top-level `let` takes constants.** For a first state that has to be worked out, or an actor with settings, write a
-  function that gives the actor: `fn rooms(welcome: String) { Actor<Room>([welcome], step) }`.
+  function that gives the actor, `fn rooms(welcome: String) { Actor<Room>([welcome], step) }`, and one that does its messages:
+  `pub fn welcoming(letter: Letter) requires ActorContext { Receiver.Receive(letter) given rooms("hi") }`.
 
 ## Sending without waiting
 
 `At` waits until the message is done. `send` leaves one and goes on:
 
 ```telos
-import actor {Actor, ActorContext, Actors, Letter, receive, send}
-import std/protocol {Protocol}
+import actor {Actor, ActorContext, send}
 
 effect Search =
     | Add(room: String, line: String)
@@ -60,7 +54,7 @@ effect Room =
     | Say(line: String)
     | History -> List<String>
 
-let rooms = Actor<Room>([]) |lines, message| {
+pub let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(line) => {
             send("Search", "all", Effect<Search>.Add(ActorContext.Name, line))
@@ -68,10 +62,6 @@ let rooms = Actor<Room>([]) |lines, message| {
         }
         Room.History => (lines, lines)
     }
-}
-
-pub fn room_object(letter: Letter) requires { ActorContext, Actors } {
-    receive(Protocol<Room>.request, letter) given rooms
 }
 ```
 
@@ -96,8 +86,7 @@ makes it again.
 A queue has no answer until there's a job. `Answering` is `Actor` with a `reply` to keep, and `None` in place of an answer:
 
 ```telos
-import actor {ActorContext, Answering, Letter, Reply, answer, receive}
-import std/protocol {Protocol}
+import actor {ActorContext, Answering, Reply, answer}
 
 effect Jobs =
     | Put(job: String)
@@ -105,7 +94,7 @@ effect Jobs =
 
 type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
 
-let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
+pub let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
     match message {
         Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
         Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
@@ -122,10 +111,6 @@ fn hand_out(queue: Queue) -> Queue requires ActorContext {
         _ => queue
     }
 }
-
-pub fn jobs_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Jobs>.request, letter) given job_queue
-}
 ```
 
 A `reply` that is no longer in the state after a message was forgotten, and its caller hears that no answer will come.
@@ -136,8 +121,7 @@ An actor does one message at a time. If it waited for a slow request, nobody els
 it. What the job gives is the next message for the actor:
 
 ```telos
-import actor {Actor, ActorContext, Interrupted, Letter, Work, cancel, perform, receive, start}
-import std/protocol {Protocol}
+import actor {Actor, Interrupted, Work, cancel, perform, start}
 
 effect Printer = Print(file: String) -> Result<(), Interrupted>
 
@@ -151,7 +135,7 @@ effect Shop =
     | Cancel(id: String)
     | Shelf -> List<String>
 
-let shops = Actor<Shop>([]) |shelf, message| {
+pub let shops = Actor<Shop>([]) |shelf, message| {
     match message {
         Shop.Order(id, job) => (shelf, start(id, job))
         Shop.Ready(file) => ([..shelf, file], ())
@@ -171,10 +155,6 @@ fn print(job: Job, lost: Bool) -> Effect<Shop> requires Printer {
         }
     }
     Effect<Shop>.Ready(job.file)
-}
-
-pub fn shop_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Shop>.request, letter) given shops
 }
 
 // The host calls this for each job.
@@ -203,9 +183,8 @@ The state is saved whole, every time it changes. That's fine for a counter or a 
 lines. Put those in the actor's log, which only grows. `append` stores the one entry:
 
 ```telos
-import actor {Actor, ActorContext, History, Letter, append, entries, receive}
+import actor {Actor, History, append, entries}
 import std/codec {DecodeError}
-import std/protocol {Protocol}
 
 type Line = { by: String, text: String }
 
@@ -213,7 +192,7 @@ effect Room =
     | Say(by: String, text: String)
     | Last(count: Int) -> List<Line>
 
-let rooms = Actor<Room>({ topic: "anything" }) |room, message| {
+pub let rooms = Actor<Room>({ topic: "anything" }) |room, message| {
     match message {
         Room.Say(by, text) => {
             let line: Line = { by, text }
@@ -230,10 +209,6 @@ fn last(count: Int) -> List<Line> requires History {
         Err(DecodeError(_)) => []
     }
 }
-
-pub fn room_object(letter: Letter) requires { ActorContext, History } {
-    receive(Protocol<Room>.request, letter) given rooms
-}
 ```
 
 - **It's stored together with the state,** so a step that crashes adds nothing.
@@ -247,17 +222,16 @@ before gets the new ones from the first state:
 
 ```telos nofmt (part of a program)
 // It was Actor<Room>({ lines: [] }). Rooms that were saved then keep their lines, and get the topic "anything".
-let rooms = Actor<Room>({ lines: [], topic: "anything" }) |room, message| { .. }
+pub let rooms = Actor<Room>({ lines: [], topic: "anything" }) |room, message| { .. }
 ```
 
 For every other change, put `Upgrading` around the actor, with a version and a function that turns an older state into what it
 is now:
 
 ```telos
-import actor {Actor, ActorContext, Letter, Upgrading, receive}
+import actor {Actor, ActorContext, Letter, Receiver, Upgrading}
 import std/codec {Codec, DecodeError}
 import std/json {Json}
-import std/protocol {Protocol}
 
 type Line = { by: String, text: String }
 
@@ -287,8 +261,9 @@ fn signed(room: { lines: List<String>, topic: String }) -> State {
     { lines: List.map(room.lines, fn(text) { { by: "somebody", text } }), topic: room.topic }
 }
 
-pub fn room_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Room>.request, letter) given { rooms, Upgrading(2, upgrade) }
+// What does the messages is no longer the actor alone, so it's a function.
+pub fn rooms_now(letter: Letter) requires ActorContext {
+    Receiver.Receive(letter) given { rooms, Upgrading(2, upgrade) }
 }
 ```
 
@@ -296,8 +271,9 @@ pub fn room_object(letter: Letter) requires ActorContext {
 - **A state from before the first `Upgrading`** is of version 0.
 - **There's no way back.** A program doesn't touch a state of a newer version, and neither does one without `Upgrading`. Such a
   message waits or fails until the newer program is there again.
-- **Messages can be old too:** those that were sent and the timers that were set before the change. The first argument of `receive`
-  is the function that reads them, so write one that knows the old ones, and gives the rest to `Protocol<Room>.request`.
+- **Messages can be old too:** those that were sent and the timers that were set before the change. `receive(read, letter)` in
+  place of `Receiver.Receive(letter)` takes a function that reads them. Write one that knows the old ones, and gives the rest to
+  `Protocol<Room>.request` of std/protocol.
 
 Without that, any change but a new field is an error for what's saved: the message fails, and the state stays as it was. That
 goes for a field that is renamed, gone or has another type, and for a new field in a record inside the state. Going back to the
@@ -327,7 +303,8 @@ program, as it does anywhere else in Telos.
 | `At<F>(actor, name)`, `Reaching<F>(actor, name)` | Send the messages in a block to one actor |
 | `send(actor, name, message)` | Leaves a message for an actor and goes on |
 | `Upgrading(version, upgrade)` | Around an actor whose state has had another shape |
-| `receive(decode, letter)` | Does one message, `given` the actor |
+| `rooms.Receive` | The function that does one message of the actor `rooms`. `Receiver.Receive(letter) given rooms` is the same. |
+| `receive(read, letter)` | The same with a function that reads the message, `given` the actor |
 | `answer(reply, value)` | Gives a message its answer. `Delivered`, or `Cancelled` when nobody waits any more. |
 | `after(seconds, message)` | Sends the actor a message later: `after(60, Effect<Room>.Close)`. The same message again replaces the first. |
 | `start(id, job)`, `cancel(id)` | Has a job done beside the actor, and ends it |
@@ -343,7 +320,7 @@ program, as it does anywhere else in Telos.
 **In the program,** which is how to test one. `memory` has each actor by the name that `At` gives:
 
 ```telos nofmt (part of a program)
-memory([("Room", room_object), ("Jobs", jobs_object)], fn {
+memory([("Room", rooms.Receive), ("Jobs", job_queue.Receive)], fn {
     greet("lobby")
 })
 ```
@@ -352,7 +329,8 @@ memory([("Room", room_object), ("Jobs", jobs_object)], fn {
 
 Nothing here is stored, so everything is gone when it ends, with the messages that are still under way. Its timers need `Wait`, so a test can answer that and not wait at all.
 
-**On Cloudflare,** as a Durable Object for each name: [lib/worker](../worker/README.md#actors), with
+**On Cloudflare,** as a Durable Object for each name: `class Room extends actor(app, "rooms") {}`. See
+[lib/worker](../worker/README.md#actors), and the
 [chat rooms](../../examples/rooms/README.md).
 
 The `telos` command looks for imports only below the file it runs, so it finds `import actor` when `actor.telos` is beside

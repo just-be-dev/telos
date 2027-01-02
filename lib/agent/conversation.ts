@@ -1,6 +1,6 @@
 // What a Worker answers for the steps of a conversation ("telos-js/agent/conversation"). See conversation.telos.
 //
-//   export class Chat extends actor(app, "chat_object", () => conversationHost(generate), {
+//   export class Chat extends actor(app, "chats", () => conversationHost(generate), {
 //     work: "chat_work",
 //     bindings: CONVERSATION,
 //   }) {}

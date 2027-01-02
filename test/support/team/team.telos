@@ -1,7 +1,7 @@
 // Agents that ask each other. Every one of them is a `Chat`, and they all have the same tools.
-import actor {ActorContext, Actors, History, Letter, Work}
+import actor {Work}
 import agent {Added, Turn, open, step, tools}
-import conversation {AnswerWithin, Others, conversing, stepping}
+import conversation {AnswerWithin, Others, conversations, stepping}
 import std/protocol {Protocol}
 
 effect Team =
@@ -28,9 +28,7 @@ fn build_hasty(turn: Turn) -> Added {
     build_with(turn) given { Crew, AnswerWithin(120) }
 }
 
-pub fn chat_object(letter: Letter) requires { ActorContext, Actors, History } {
-    conversing(letter)
-}
+pub let chats = conversations
 
 pub fn chat_work(work: Work) {
     stepping("Chat", build, work)

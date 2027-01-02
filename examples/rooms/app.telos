@@ -1,8 +1,7 @@
 // Chat rooms on Cloudflare Workers. Each room is an actor, which the Worker keeps in a Durable Object of its own.
-import actor {Actor, ActorContext, At, Letter, after, receive, stop}
+import actor {Actor, At, after, stop}
 import http
 import http {Request, Response}
-import std/protocol {Protocol}
 import std/string
 
 effect Room =
@@ -10,8 +9,8 @@ effect Room =
     | History -> List<String>
     | Close
 
-// What each message does to the lines of a room.
-let rooms = Actor<Room>([]) |lines, message| {
+// What each message does to the lines of a room. worker.ts makes a class of it.
+pub let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(line) => {
             // A room is gone an hour after its last line.
@@ -21,11 +20,6 @@ let rooms = Actor<Room>([]) |lines, message| {
         Room.History => (lines, lines)
         Room.Close => (lines, stop())
     }
-}
-
-// A room gets its messages here. worker.ts has it called.
-pub fn room_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Room>.request, letter) given rooms
 }
 
 pub fn fetch(request: Request) {

@@ -9,10 +9,9 @@ import { buildWorker } from "telos-js/worker/build";
 import type { Failed } from "telos-js/worker/actors";
 import { serveWorker, type LocalWorker } from "./support/workerd.ts";
 
-const SOURCE = `import actor {Actor, ActorContext, Actors, At, History, Interrupted, Letter, Work, append, cancel, notify, perform, receive, send, start}
+const SOURCE = `import actor {Actor, ActorContext, Actors, At, History, Interrupted, Work, append, cancel, notify, perform, send, start}
 import http
 import http {Request, Response}
-import std/protocol {Protocol}
 
 // A request that can be sent again, one that can't and says so, and one that can't.
 effect Model = Ask(question: String) -> String
@@ -37,7 +36,7 @@ effect Boss =
     | Drop(id: String)
     | Seen -> List<String>
 
-let bosses = Actor<Boss>([]) |seen, message| {
+pub let bosses = Actor<Boss>([]) |seen, message| {
     match message {
         Boss.Do(id, job) => (seen, start(id, job))
         Boss.Done(what, left) => {
@@ -55,7 +54,7 @@ effect Count =
     | Add
     | Sum -> Int
 
-let counts = Actor<Count>(0) |sum, message| {
+pub let counts = Actor<Count>(0) |sum, message| {
     match message {
         Count.Add => (sum + 1, ())
         Count.Sum => (sum, sum)
@@ -111,16 +110,8 @@ fn do_job(job: Job, lost: Bool) -> Effect<Boss> requires { Model, Shell, Till, W
     }
 }
 
-pub fn boss_object(letter: Letter) requires { ActorContext, History } {
-    receive(Protocol<Boss>.request, letter) given bosses
-}
-
 pub fn boss_work(work: Work) requires { Model, Shell, Till, Wait, Actors, History } {
     perform(do_job, work)
-}
-
-pub fn count_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Count>.request, letter) given counts
 }
 
 pub fn fetch(request: Request) -> Response {
@@ -204,14 +195,14 @@ const effects = (env: any) => {
   };
 };
 const again = { version: ${JSON.stringify(version)}, class: "observation" } as const;
-export class Boss extends actor(app, "boss_object", effects, { work: "boss_work", bindings: { Model: again } }) {
+export class Boss extends actor(app, "bosses", effects, { work: "boss_work", bindings: { Model: again } }) {
   // For the test, which gets JSON.
   async fetch(request: Request) {
     const id = new URL(request.url).searchParams.get("retry");
     return Response.json(id === null ? this.failed() : this.retry(id));
   }
 }
-export class Count extends actor(app, "count_object") {}
+export class Count extends actor(app, "counts") {}
 const program = worker(app, places);
 export default {
   async fetch(request: Request, env: any, context: any) {
@@ -225,7 +216,7 @@ export default {
   beforeAll(async () => {
     writeFileSync(file, SOURCE);
     await buildWorker(file, {
-      entries: ["fetch", "boss_object", "boss_work", "count_object"],
+      entries: ["fetch", "bosses.Receive", "boss_work", "counts.Receive"],
     });
     served = await serveWorker(entry("v1"), ["World", "Boss", "Count"]);
   }, 30_000);

@@ -660,7 +660,7 @@ fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {
     }
     if c.union_ctor(name, span) is .Some(t) { return t.clone() }
     if c.members.any_effect.contains(name) {
-        c.error(HANDLER, "$name can answer any effect: name the one it answers here, as in $name<Counter>", span)
+        c.error(HANDLER, "$name is for any effect: name the one it is for here, as in $name<Counter>", span)
         return .Unknown
     }
     c.unknown(UNKNOWN_NAME, "Unknown name $name", span, name, c.values_here(), .Some(span))

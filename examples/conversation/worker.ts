@@ -62,7 +62,7 @@ const again = { version: "v1", class: "observation" } as const;
 export const chat = (app: CompiledModule) =>
   actor<Env>(
     app,
-    "chat_object",
+    "chats",
     (env) => {
       const outside = env.Outside.getByName("");
       return {
