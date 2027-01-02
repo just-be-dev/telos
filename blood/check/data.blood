@@ -399,7 +399,13 @@ fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core
     let .Some(item) = c.option_payload(t, "?.", at) else { return .Unknown }
     let field = c.field(item, name, at)
     let q = c.store.prune(field)
-    if q is .Option(_) || q is .Unknown { field } else { ty_option(field) }
+    // Every instance of a generic function does the same, so this is decided once, here.
+    if q is .Option(_) {
+        let _ = c.optional_fields.insert(at)
+        return field
+    }
+    let _ = c.optional_fields.remove(at)
+    if q is .Unknown { field } else { ty_option(field) }
 }
 
 /// The first arm of `a ?? b` and of `a?`, where `a` holds an `item`.

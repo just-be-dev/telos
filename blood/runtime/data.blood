@@ -160,7 +160,7 @@ fn optional_field(mut m: Machine, node: u64, v: u64) -> u64 fails { Trap } {
     if !is_option(m, v) { fail option_expected(mut m, "?.", v, node) }
     if v == NONE { return NONE }
     let x = record_get(mut m, at(m, v, 0), m.code[node + 4].to_u64(), node)?
-    if is_option(m, x) { x } else { some_value(mut m, x) }
+    if m.code[node + 5] == 0 { x } else { some_value(mut m, x) }
 }
 
 fn record_get(mut m: Machine, r: u64, name: u64, node: u64) -> u64 fails { Trap } {

@@ -491,11 +491,6 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             operands(mut m, ids)
             id
         }
-        .OptionalMember { object, name } => {
-            let v = lower_expr(mut m, mut lw, object.view())
-            let s = sym(mut m, name)
-            emit2(mut m, N_OPT_FIELD, span, v, s)
-        }
         .With(w) => lower_with(mut m, mut lw, w.view(), span)
         .Request(x) => lower_request(mut m, mut lw, x.view(), span)
         .Incoming { effect, slot } => lower_incoming(mut m, lw, effect, slot, span)

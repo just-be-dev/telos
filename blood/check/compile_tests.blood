@@ -37,7 +37,7 @@ fn add_expressions(e: ir.Expr, mut out: Vec<ir.Expr>) {
             add_expressions(left.view(), mut out)
             add_expressions(right.view(), mut out)
         }
-        .Member { object, .. } | .OptionalMember { object, .. } => add_expressions(object.view(), mut out)
+        .Member { object, .. } => add_expressions(object.view(), mut out)
         .Index { object, index } => {
             add_expressions(object.view(), mut out)
             add_expressions(index.view(), mut out)
@@ -116,6 +116,16 @@ test "a checked program doesn't say how a choice was written" {
         if e.kind is .Match(m) { if m.view().is_branch() { matches += 1 } else { others += 1 } }
     }
     assert matches == 4 && others == 0
+}
+
+test "`a?.b` is a choice, and the type of the field says whether it goes in `Some`" {
+    let t = tree_of("type Named<T> = { name: T?, value: T }\nfn name<T>(r: Named<T>?) { r?.name }\nfn value<T>(r: Named<T>?) { r?.value }\nfn inferred(r) { r?.value ?? None ?? 1 }\n")
+    assert t.report.status == Status.Verified
+    let read: Vec<str> = []
+    for e in expressions_of(compile(t.program, t.report)) {
+        if e.kind is .Match(m) { if m.view().reads_field() is .Some((name, wraps)) { read.push("$name $wraps") } }
+    }
+    assert read == ["name false", "value true", "value true"]
 }
 
 test "a written row keeps its order, an inferred one is sorted" {

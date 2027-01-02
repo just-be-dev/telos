@@ -1,7 +1,7 @@
 /// The core: what a program is once it is checked, whatever it was written as and in whatever version of the syntax.
 ///
 /// Names that start with `#` are ones that no program can have. `&&`, `||` and an `if` are a `match` on `true` and `false`, and
-/// `??`, `a?` and `a!` are one on what holds the value. `while` and `for` are a `loop` around one. `f(a, _)` is an `fn`. The
+/// `??`, `a?`, `a?.b` and `a!` are one on what holds the value. `while` and `for` are a `loop` around one. `f(a, _)` is an `fn`. The
 /// checker builds all of it (check/core.blood), so nothing after it can meet a form that isn't here.
 ///
 /// What the checker decided is in the tree, at the expression that it is about: `Complete`, `Fit` and `Row`.
@@ -37,11 +37,6 @@ pub enum ExprKind {
         right: Box<Expr>
     }
     Member {
-        object: Box<Expr>
-        name: str
-    }
-    /// `a?.b`. Whether the field is in a `Some` of its own shows in its value.
-    OptionalMember {
         object: Box<Expr>
         name: str
     }

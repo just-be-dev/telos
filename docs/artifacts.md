@@ -128,18 +128,18 @@ the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f296
 
 ```text
 0..8    magic  89 54 45 4C 4F 53 0D 0A  ("\x89TELOS\r\n")
-8..12   format version, u32 LE           (currently 18)
+8..12   format version, u32 LE           (currently 19)
 12..16  payload length, u32 LE
 16..24  FNV-1a 64 of the payload, u64 LE
 24..    payload: the program in the core, the names of the full-row functions, and each
         function's requirement row
 ```
 
-The core (`blood/ir/tree.blood`) is the same whatever syntax a program was written in. But for the two forms named below, it
-has none that only says in a shorter way what others mean. The checker builds it (`blood/check/core.blood`), and the runtime
-and the compiler to JavaScript see nothing else. What the checker decided is in it, at the expression that it is about: what
-completes a tail (`Complete`), the fixed-width type that an operator's result has to fit (`Fit`), and the row that a call of a
-full-row function passes, as its last argument (`Row`).
+The core (`blood/ir/tree.blood`) is the same whatever syntax a program was written in. It has no form that only says in a
+shorter way what others mean. The checker builds it (`blood/check/core.blood`), and the runtime and the compiler to JavaScript
+see nothing else. What the checker decided is in it, at the expression that it is about: what completes a tail (`Complete`), the
+fixed-width type that an operator's result has to fit (`Fit`), and the row that a call of a full-row function passes, as its
+last argument (`Row`).
 
 A name that starts with `#` is one that no program can have. The other forms are written with what is there:
 
@@ -150,6 +150,7 @@ A name that starts with `#` is one that no program can have. The other forms are
 | `a ? { b }`        | a `match` on `a`: `b` in `Some` on `true` and `#none` on `false`, or with `?? { c }` just `b` and `c`                                                                                         |
 | `a ?? b`           | a `match` on `a`: `#held` on `#some(#held)` and `b` on `#none`                                                                                                                                |
 | `a?`               | the same with a `return` of `#none` for `b`                                                                                                                                                   |
+| `a?.b`             | a `match` on `a`: `#held.b` in `Some` on `#some(#held)` and `#none` on `#none`. A `b` that is an `Option` already is in no `Some`                                                             |
 | `a!`               | a `match` on `a`: `#held` on `#ok(#held)` and `#failed` on `#err(#failed)`. The error fails as a value does                                                                                   |
 | `f(a, _)`          | a block that keeps `f` and `a` in names and gives an `fn` of what is missing                                                                                                                  |
 | `a caused_by b`    | a call of `#caused_by`, which gives `a`                                                                                                                                                       |
@@ -160,8 +161,8 @@ A `break` and a `continue` say how many loops to pass, since one in the conditio
 first state and the steps of a `for` come from the implementation of `Iterate` that the checker found. For a list, a range, a
 `Range.by` view or the scalars of a string they're the runtime's `#iterate_start` and `#iterate_step`.
 
-Two forms are still there as they're written: `a?.b`, where the runtime looks at the value to see if it goes in a `Some` of its
-own, and `a*`.
+`a*` is a form of its own (`Forward`). It takes off what `Complete` put on for the function's own row, and only a run knows
+what that is.
 
 Types and the `requires` clause of a function are only there for a host. The clause is written out where a generic effect is in
 it: an inferred one too, each instance once, and without aliases. So a host is told the type arguments, and its answers can be
@@ -177,9 +178,9 @@ The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blo
 - The version changes whenever the bytes of some checked program would change
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
-- The version is pinned by `blood/golden/pinned/v18.telosc`. The committed
+- The version is pinned by `blood/golden/pinned/v19.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v18.telos` beside it (`blood/golden/pinned_tests.blood`). When the
+  compiler writes for `v19.telos` beside it (`blood/golden/pinned_tests.blood`). When the
   checker's elaboration of that program changes but the format does not, write it again with
   `telos compile`. When the format changes, bump `FORMAT_VERSION` and pin the new version.
 

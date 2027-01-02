@@ -686,11 +686,11 @@ function $field(r, name, site) {
   return v;
 }
 /** `r?.name`. */
-function $optField(r, name, site) {
+function $optField(r, name, wraps, site) {
   if (!isOption(r)) throw trap("type-mismatch", `?. expects an option, got ${show(r)}`, site);
   if (r === $NONE) return $NONE;
   const x = $field(r._0, name, site);
-  return isOption(x) ? x : $Some(x);
+  return wraps ? $Some(x) : x;
 }
 const notOption = (what, v, site) =>
   trap("type-mismatch", `${what} expects an option, got ${show(v)}`, site);
