@@ -1,0 +1,45 @@
+name: Scratch tour
+on:
+  push:
+    branches: [scratch-tour-ui]
+permissions:
+  contents: write
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --global bun@1.4.3 && bun install --frozen-lockfile
+      - run: npx tsrs --noEmit
+      - run: npx oxlint site repl test scripts lib && npx oxfmt --check site repl test scripts lib
+        if: always()
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --global bun@1.4.3 && bun install --frozen-lockfile
+      - run: node scripts/ensure-wasm.ts && node scratch/full.ts
+      - run: npx vitest run test/tour-live.test.ts test/site.test.ts test/tour-explorer.test.ts test/headers.test.ts test/social.test.ts test/repl-engine.test.ts test/repl-model.test.ts test/ui-renderer.test.ts
+        env:
+          TELOS_WASM: ${{ github.workspace }}/artifacts/telos.wasm
+          TELOS_RUNTIME_WASM: ${{ github.workspace }}/artifacts/none.wasm
+          TELOS_COMPILER_WASM: ${{ github.workspace }}/artifacts/telos-compiler.wasm
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --global bun@1.4.3 && bun install --frozen-lockfile
+      - run: bun run build
+      - run: node scratch/shots.ts 2>&1 | tee -a shots.out
+      - if: always()
+        run: |
+          mkdir -p shots && cp shots.out shots/ || true
+          cd shots && git init -q -b scratch-tour-ui-shots . && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Pictures for ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" scratch-tour-ui-shots
