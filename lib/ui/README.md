@@ -239,7 +239,7 @@ The component goes on meanwhile. An event also says what happens to the work bef
 | --- | --- |
 | `Start(job)` | does it at once, whatever else is under way |
 | `Replace(key, job)` | stops what has this key and does this one instead, as for a search while somebody types |
-| `Queue(key, job)` | does it once everything with this key before it is over, as for saving |
+| `Queue(key, job)` | starts it after earlier jobs with this key finish in this component |
 | `Stop(key)` | stops everything with this key, also what is still in the queue |
 
 Above, each letter stops the question that the one before it asked, so `Found` is always the price of what's in the field.
@@ -437,10 +437,15 @@ may, and an `impl` for `Wire` around the island settles that.
 **Give it a time limit.** A browser can wait for minutes on a connection that is gone. The browser answers the prelude's
 `Wait.Sleep`, so `timeout` of [`std/schedule`](../std/README.md) works, and it cuts off the request. `retry` tries again.
 
-**Stopping doesn't undo anything.** It means that nobody waits for the answer. The server may never have got the request, or it may
-have done all of it, and the same goes for `Unreachable` and `TimedOut`. For a question that doesn't matter. Something that
-changes data needs an id that the browser makes once and sends with every try, so that the server can tell that it has done this
-already. `Queue` keeps one save from passing another, and `Replace` doesn't, since the first may still be on its way.
+**Stopping doesn't undo a save.** `Queue` orders jobs in the component, not writes on the server. Say you queue saves A and B
+for the same note. The browser times out on A and starts B. The server can still finish B first, then overwrite it with A.
+Neither `TimedOut` nor `Unreachable` tells you whether a write happened.
+
+- **Retrying the same save:** make one ID for that save and reuse it on every try. The server can use it to avoid applying
+  the same write twice.
+- **Keeping the newer edit:** A and B have different IDs. For a single writer, number the edits and have the server accept
+  a save only if its number is newer than the stored one. Check the number and write the note in the same transaction.
+  With multiple writers, check the revision each writer edited and report a conflict if it changed.
 
 ### When an island loads
 
