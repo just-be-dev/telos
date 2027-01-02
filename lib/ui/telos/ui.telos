@@ -28,7 +28,7 @@ import std/json {Json}
 //
 //     ui.li {
 //         ui.class("task")
-//         ui.on_click(send(ClickedEdit))
+//         ui.on_click(ClickedEdit)
 //         ui.span { ui.text("Edit") }
 //     }
 //
@@ -122,6 +122,57 @@ fn collect<M>(tag: String, body: fn() -> Unit requires View<M>) -> Element<M> {
 // outside any element are dropped.
 pub fn build<M>(body: fn() -> Unit requires View<M>) -> Node<M> {
     Fragment(collect("", body).children)
+}
+
+// Draws a child's view in its parent's. `wrap` makes each message of the child one of the parent:
+//
+//     ui.embed(SentRow(key, _)) { task_row.view(row, task) }
+//
+// Everything else in `body` is as it would be without `embed`.
+pub fn embed<A, B>(wrap: fn(A) -> B, body: fn() -> Unit requires View<A>) -> Unit requires View<B> {
+    let drawn = collect("", body)
+    drawn.key != "" ? View.Keyed(drawn.key)
+    for a in drawn.attrs {
+        View.Attribute(a)
+    }
+    for p in drawn.props {
+        View.Property(p)
+    }
+    for h in drawn.handlers {
+        View.Listen(wrapped(h, wrap))
+    }
+    for child in drawn.children {
+        View.Child(embedded(child, wrap))
+    }
+}
+
+fn wrapped<A, B>(handler: Handler<A>, wrap: fn(A) -> B) -> Handler<B> {
+    let handle = handler.handle
+    {
+        event: handler.event,
+        handle: fn(event: Event) -> B? {
+            match handle(event) {
+                Some(message) => Some(wrap(message))
+                None => None
+            }
+        },
+    }
+}
+
+fn embedded<A, B>(node: Node<A>, wrap: fn(A) -> B) -> Node<B> {
+    match node {
+        Text(content) => Text(content)
+        Placed(island) => Placed(island)
+        Fragment(nodes) => Fragment(List.map(nodes, embedded(_, wrap)))
+        El(e) => El({
+            tag: e.tag,
+            key: e.key,
+            attrs: e.attrs,
+            props: e.props,
+            handlers: List.map(e.handlers, wrapped(_, wrap)),
+            children: List.map(e.children, embedded(_, wrap)),
+        })
+    }
 }
 
 // An element: `body` adds its attributes, handlers and children.

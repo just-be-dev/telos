@@ -43,19 +43,19 @@ fn submitted(event: ComposerEvent) -> Unit requires Registry {
 }
 
 fn counter(slot: String, label: String) -> Unit requires Registry {
-    let paint = fn(count: Int, send: fn(Message) -> Action) -> Unit requires View<Action> {
+    let paint = fn(count: Int) -> Unit requires View<Message> {
         ui.section {
             ui.key(label)
             ui.button {
                 ui.text("Add to {label}")
-                ui.on_click(send(Add))
+                ui.on_click(Add)
             }
             ui.span {
                 ui.text("{label} = {count}")
             }
             ui.button {
                 ui.text("Publish {label}")
-                ui.on_click(send(Publish))
+                ui.on_click(Publish)
             }
         }
     }

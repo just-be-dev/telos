@@ -73,7 +73,7 @@ fn entry<S, M, E>(
     revision: Int,
     model: S,
     transition: fn(S, M) -> Step<S, E>,
-    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    paint: fn(S) -> Unit requires View<M>,
     report: fn(E) -> Unit requires Registry,
     cancel: fn() -> Unit requires Registry,
 ) -> Entry {
@@ -96,7 +96,9 @@ fn entry<S, M, E>(
         revision,
         draw: fn {
             ui.build {
-                paint(model, send)
+                ui.embed(send) {
+                    paint(model)
+                }
             }
         },
         cancel,
@@ -107,7 +109,7 @@ pub fn create_with_cleanup<S, M, E>(
     slot: String,
     initial: S,
     transition: fn(S, M) -> Step<S, E>,
-    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    paint: fn(S) -> Unit requires View<M>,
     report: fn(E) -> Unit requires Registry,
     cancel: fn() -> Unit requires Registry,
 ) -> Instance requires Registry {
@@ -121,7 +123,7 @@ pub fn create<S, M, E>(
     slot: String,
     initial: S,
     transition: fn(S, M) -> Step<S, E>,
-    paint: fn(S, fn(M) -> Action) -> Unit requires View<Action>,
+    paint: fn(S) -> Unit requires View<M>,
     report: fn(E) -> Unit requires Registry,
 ) -> Instance requires Registry {
     create_with_cleanup(slot, initial, transition, paint, report) {}
