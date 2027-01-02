@@ -6,6 +6,7 @@ import { mutability } from "./mutability.ts";
 import { patterns } from "./patterns.ts";
 import { recovery } from "./recovery.ts";
 import { testing } from "./testing.ts";
+import { ui } from "./ui.ts";
 
 export interface Lesson {
   readonly slug: string;
@@ -15,6 +16,8 @@ export interface Lesson {
   readonly explanation: string;
   readonly challenge: string;
   readonly source: string;
+  /** The program draws, so a live view takes the place of the output. */
+  readonly live?: boolean;
   /** Pieces of syntax to step through, under the editor. */
   readonly sections?: ReadonlyArray<Section>;
 }
@@ -550,7 +553,8 @@ fn offer(first: Int, second: Int) -> String {
 }
 
 fn main() {
-    { quote: quote(3), sign: sign(2), deposit: deposit(3), offer: offer(1, 2) }
+    // Each field takes the name of the function it calls.
+    { quote(3), sign(2), deposit(3), offer(1, 2) }
 }`,
     sections: recovery,
   },
@@ -593,6 +597,7 @@ fn main() {
 }`,
     sections: testing,
   },
+  ...ui,
 ];
 
 export const pathFor = (lesson: Lesson) =>

@@ -3635,17 +3635,8 @@
                         "value": ","
                       },
                       {
-                        "type": "CHOICE",
-                        "members": [
-                          {
-                            "type": "SYMBOL",
-                            "name": "_record_entry"
-                          },
-                          {
-                            "type": "SYMBOL",
-                            "name": "identifier"
-                          }
-                        ]
+                        "type": "SYMBOL",
+                        "name": "_any_record_entry"
                       }
                     ]
                   }
@@ -3668,8 +3659,17 @@
               "type": "SEQ",
               "members": [
                 {
-                  "type": "SYMBOL",
-                  "name": "identifier"
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "identifier"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "_called_field"
+                    }
+                  ]
                 },
                 {
                   "type": "STRING",
@@ -3685,17 +3685,8 @@
                           "type": "SEQ",
                           "members": [
                             {
-                              "type": "CHOICE",
-                              "members": [
-                                {
-                                  "type": "SYMBOL",
-                                  "name": "_record_entry"
-                                },
-                                {
-                                  "type": "SYMBOL",
-                                  "name": "identifier"
-                                }
-                              ]
+                              "type": "SYMBOL",
+                              "name": "_any_record_entry"
                             },
                             {
                               "type": "REPEAT",
@@ -3707,17 +3698,8 @@
                                     "value": ","
                                   },
                                   {
-                                    "type": "CHOICE",
-                                    "members": [
-                                      {
-                                        "type": "SYMBOL",
-                                        "name": "_record_entry"
-                                      },
-                                      {
-                                        "type": "SYMBOL",
-                                        "name": "identifier"
-                                      }
-                                    ]
+                                    "type": "SYMBOL",
+                                    "name": "_any_record_entry"
                                   }
                                 ]
                               }
@@ -3750,6 +3732,23 @@
         {
           "type": "STRING",
           "value": "}"
+        }
+      ]
+    },
+    "_any_record_entry": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_record_entry"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "identifier"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_called_field"
         }
       ]
     },
@@ -3794,6 +3793,28 @@
               "name": "_expression"
             }
           ]
+        }
+      ]
+    },
+    "_called_field": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "call_expression"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "postfix_expression"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_optional_postfix_expression"
+          },
+          "named": true,
+          "value": "postfix_expression"
         }
       ]
     },

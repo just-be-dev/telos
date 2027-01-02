@@ -3286,7 +3286,7 @@ check: rejected
 :74:41: error[requirements]: requires names Audit, which is not an effect
 :75:19: error[unknown-name]: Unknown name Clock
 :78:13: error[unknown-effect]: Account is not an effect this program declares
-and 16 more 2ad80c716fca
+and 16 more f69bb8a87341
   Handler: Handler for ATM
   aliases: fn('a?) -> 'a?
   atm: fn(Atm, Effect<ATM, 'a>) -> (Atm, 'a)
@@ -3314,6 +3314,33 @@ check: rejected
   sum_to: fn(Int) -> Int
 signatures d051da6fed9a
 format same
+=== tree-sitter-telos/test/fixtures/record-calls.telos
+parse 5578c7077a88 c9cbf1c40003
+check: verified
+  each: fn(List<Int>, fn(Int) -> Int) -> List<Int>
+  find: fn(Int) -> Result<Int, Missing>
+  main: fn() -> Result<Int, Missing>
+  quote: fn(Int) -> Int
+  run: fn(fn() -> Int) -> Int
+signatures d3814e98394b
+format 99f81f685904
+artifact v19 1836 d7ac366139ec
+contract d86da921e046
+bindings b865af721bd1 3c0e9415aa69 a1e5254df0f1
+> {"call":"find","args":[{"int":"3"}]}
+< {"ok":{"int":"3"}} Ok(3)
+> {"call":"find","args":[{"int":"0"}]}
+< {"err":{"error":{"fields":[],"name":"Missing"}}} Err(Missing)
+> {"call":"find","args":[{"int":"1"}]}
+< {"ok":{"int":"1"}} Ok(1)
+> {"call":"main","args":[]}
+< {"ok":{"int":"87"}} Ok(87)
+> {"call":"quote","args":[{"int":"3"}]}
+< {"int":"30"} 30
+> {"call":"quote","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"quote","args":[{"int":"1"}]}
+< {"int":"10"} 10
 === tree-sitter-telos/test/fixtures/trailing.telos
 parse 76844bda050f bb77a5183454
 check: verified
@@ -3335,10 +3362,10 @@ bindings 568d78a0257c 1c69d4958995 694e4f971176
 > {"call":"ready","args":[]}
 < {"bool":true} true
 === tree-sitter-telos/test/highlight/core.telos
-parse f47994beaa28
+parse b8e92fd642c1
 check: rejected
 :187:12: error[unresolved-module]: cannot resolve module counters/local: no file tree-sitter-telos/test/highlight/counters/local.telos
-format def2cb0cc133
+format 8b13e0448ebe
 === tree-sitter-telos/test/highlight/newer.telos
 parse 5dcdec9ada17 07f746b63f9c
 check: rejected

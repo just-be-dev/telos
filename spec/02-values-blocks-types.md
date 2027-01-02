@@ -264,6 +264,21 @@ fn city_label(user: User?) -> String {
 
 A bare field name in a record expression reads the same-named variable. For example, `{ x, y, color: "red" }` means `{ x: x, y: y, color: "red" }`. Shorthand fields follow the same evaluation, duplicate and spread rules as explicit fields. Write `{ x, }` for a one-field record. The expression `{ x }` remains a block yielding `x`. In pattern position `{ x }` binds the field directly. Computed labels still require an explicit value.
 
+A call of a plain name can also stand without a field name, and its field has the name of the function: `{ quote(3), sign(2) }` means `{ quote: quote(3), sign: sign(2) }`. The call may have a trailing closure (§3.1.1), and `!`, `?` or `*` may follow it: `{ load(id)!, total(xs) |x| { x.price } }` has the fields `load` and `total`. The function may be a declaration, a local variable or a parameter, since only its spelling counts. Anything else needs a written name, such as the call of a member (`List.map(xs, f)`), a constructor or an operation, a call in parentheses, the result of a pipe and a call followed by a selection or an operator. As with a variable, the comma makes the record: `{ quote(3), }` has one field and `{ quote(3) }` is a block. Two calls of one function are two fields of one name, which is an error. Renaming a function renames the fields that take their name from it, so write the name where the field has to keep it.
+
+```telos
+fn price(seats: Int) -> Int {
+    seats * 12
+}
+fn label(seats: Int) -> String {
+    "{seats} seats"
+}
+
+fn order(seats: Int) -> { price: Int, label: String, paid: Bool } {
+    { price(seats), label(seats), paid: false }
+}
+```
+
 **Core.** In a record type, `..R` stands for additional fields. In a value, `..record` contributes the fields of an existing value. In a record pattern, `..rest` binds the fields left after the named fields have been extracted. A row variable is a type-level remainder. A pattern binding is an ordinary record value.
 
 ```telos

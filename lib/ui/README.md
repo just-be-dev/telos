@@ -5,8 +5,10 @@ built with it (`lib/ui/telos/tasks.telos` and `lib/ui/telos/tasks/`). Components
 event handlers and messages are all Telos. The host (TypeScript with Effect) draws
 trees and reports DOM events. Nothing else crosses the boundary.
 
-This is a prototype. It is not linked from the site or the REPL, and nothing here
-is published.
+This is a prototype, and it isn't published as a package. The UI lessons of the
+[language tour](../../site/tour/ui.ts) teach it on the site, where their programs run in a
+[live view](../../site/tour/live/protocol.ts) beside the code. The task list isn't on the site, and the REPL can't
+import `ui`.
 
 ```sh
 mise run ui:serve     # build dist/ui and serve it on http://127.0.0.1:4180/
@@ -17,6 +19,7 @@ npx vitest run test/ui-work.test.ts   # work beside the view
 npx vitest run test/ui-explore.test.ts   # trying everything in a component
 npx vitest run test/ui-pages.test.ts   # pages as HTML
 npx vitest run test/ui-renderer.test.ts   # what the renderer does to the focus, if there is a Chrome
+npx vitest run test/tour-live.test.ts   # the lessons of the tour, in Chrome too if there is one
 npx vitest run test/ui-islands.test.ts   # islands, in Chrome too if there is one (CHROME names it)
 blood/out/telos check lib/ui/telos/tasks.telos   # check the whole module graph
 ```
@@ -634,8 +637,8 @@ Capabilities that would make the library closer to Effect UI:
   sends many, like a clock or a socket, has to ask for the next one with each.
 - **Preemption or a step budget.** The demo runs the runtime on the page's thread,
   as `Program.run` is synchronous between host requests. A long `update` blocks the
-  page. The REPL moves the runtime to a worker for this reason; the same would work
-  here, with the renderer staying on the page.
+  page. The live view of the tour (`site/tour/live/`) has the program in a worker for this reason, and
+  the renderer stays on the page. An island or `host/main.ts` could do the same.
 
 ## Limits of the prototype
 

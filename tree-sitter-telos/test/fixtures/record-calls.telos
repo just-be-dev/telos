@@ -1,0 +1,26 @@
+// Record fields named by the calls that give them (spec 2.3.2), among blocks that start the same way.
+error Missing
+
+fn quote(id: Int) -> Int { id * 10 }
+
+fn find(id: Int) -> Result<Int, Missing> { id > 0 ? id ?? Missing }
+
+fn each(xs: List<Int>, f: fn(Int) -> Int) -> List<Int> { List.map(xs, f) }
+
+fn run(f: fn() -> Int) -> Int { f() }
+
+fn main() -> Result<Int, Missing> {
+    let a = { quote(3), find(2)! }
+    let b = { quote(3), }
+    let c = {
+        quote(3)
+        quote(4)
+    }
+    let d = { each([1, 2]) |n| { n + 1 }, run { 7 }, c, ..a }
+    let e = { x: 1, quote(
+        5,
+    ), }
+    { quote(a.quote) }
+    c > 0 ? { quote(1), c } ?? { c, quote(2) }
+    b.quote + d.run + e.quote
+}

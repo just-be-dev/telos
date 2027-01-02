@@ -197,3 +197,12 @@ test "an implementation that leaves values out is told which clause takes the re
     assert on.contains("help: add a clause for the rest: `Get(x) => b.Get(x)`") && on.contains("help: add a clause for the rest: `Put(x1, x2) => b.Put(x1, x2)`")
     assert explained("${ask}impl X(x: Ask) for Ask {\n ..x\n Get(1) => 1\n}\n").contains("`Get(y) => x.Get(y)`")
 }
+
+test "where two parts disagree, what the first one gives is expected" {
+    for t in [
+        ("let y = match b {\n true => 1\n false => \"a\"\n}", "This match arm disagrees with the earlier arms")
+        ("let y = b ? { 1 } ?? { \"a\" }", "The conditional branches disagree")
+        ("let y = Some(1) ?? \"a\"", "The fallback of ??")
+        ("let y = loop {\n b ? { break 1 }\n break \"a\"\n}", "This break disagrees with the loop's earlier breaks")
+    ] { assert explained("fn f(b: Bool) -> () {\n${t.0}\n}\n").contains("${t.1}: expected Int, found String") }
+}

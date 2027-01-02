@@ -59,15 +59,18 @@ export class Renderer {
   readonly #root: HTMLElement;
   readonly #doc: Document;
   readonly #drawn = new WeakMap<Node, Drawn>();
-  readonly #report: (event: DomEvent) => void;
+  readonly #report: (event: DomEvent, edited: EventTarget | null) => void;
   #adopting: boolean;
   /** What has the focus while a tree is drawn. */
   #focused: Element | null = null;
   readonly #edited = new Map<Field, string>();
+  /** Fields with an edit that the tree being drawn doesn't know of. */
+  #ahead: ReadonlyArray<EventTarget | null> = [];
 
   constructor(
     root: HTMLElement,
-    report: (event: DomEvent) => void,
+    /** `edited` is the field that an event changed, if it did. */
+    report: (event: DomEvent, edited: EventTarget | null) => void,
     { adopt = false }: RendererOptions = {},
   ) {
     this.#adopting = adopt;
@@ -89,8 +92,16 @@ export class Renderer {
     );
   }
 
-  render(nodes: ReadonlyArray<HostNode>): void {
+  /**
+   * Draws `nodes` in place of what's there. Somebody can go on typing while the program is at work elsewhere, in a worker.
+   * `ahead` has the fields whose last edit it hasn't heard of yet: those keep what's in them.
+   */
+  render(
+    nodes: ReadonlyArray<HostNode>,
+    { ahead = [] }: { readonly ahead?: ReadonlyArray<EventTarget | null> } = {},
+  ): void {
     audit(nodes);
+    this.#ahead = ahead;
     this.#focused = this.#doc.activeElement;
     this.#patchChildren(this.#root, nodes);
     this.#adopting = false;
@@ -137,22 +148,24 @@ export class Renderer {
     if (isField(target)) this.#edited.delete(target);
     // Of radio buttons, only the one that was chosen has news.
     if (type === "change" && isRadio(target) && !target.checked) return false;
-    if (owner === undefined) return false;
+    if (owner === undefined || (type === "click" && isDisabled(owner))) return false;
     // A handler around some fields hears which of them it was by its value.
     const field = isField(owner) ? owner : target;
     const value = isField(field) ? field.value : "";
     const checked = field instanceof HTMLInputElement ? field.checked : false;
     const listeners = (): Drawn["listeners"] | undefined => this.#drawn.get(owner)?.listeners;
-    this.#report({
+    const event: DomEvent = {
       value,
       key,
       checked,
       // Several things can happen before the program hears of the first, as when a password manager fills in a form. Each
       // render has new numbers, so it's the one of the last render that counts. No render after the first has a 0.
       get handler() {
+        if (type === "click" && isDisabled(owner)) return 0;
         return listeners()?.get(type) ?? 0;
       },
-    });
+    };
+    this.#report(event, type === "input" || type === "change" ? target : null);
     return true;
   }
 
@@ -299,15 +312,23 @@ export class Renderer {
       if (p._tag === "Checked" && "checked" in el && el.checked !== el.defaultChecked)
         this.#edited.set(el, "change");
     }
-    if (this.#edited.has(el)) return;
+    if (this.#edited.has(el) || this.#ahead.some((field) => field === el || together(field, el)))
+      return;
     if (p._tag === "Value") {
       if (el.value !== p.value) el.value = p.value;
     } else if ("checked" in el && el.checked !== p.value) el.checked = p.value;
   }
 }
 
+/** The browser has no clicks on a disabled button, and one from before it was disabled comes too late. */
+const isDisabled = (el: Node): boolean => "disabled" in el && el.disabled === true;
+
 const isRadio = (el: unknown): el is HTMLInputElement =>
   el instanceof HTMLInputElement && el.type === "radio";
+
+/** Whether choosing one of two radio buttons changes the other. */
+const together = (a: EventTarget | null, b: Field): boolean =>
+  isRadio(a) && isRadio(b) && a.name !== "" && a.name === b.name && a.form === b.form;
 
 /** What the field held when it came from the server. A select shows its first option if none is marked. */
 const servedValue = (el: Field): string => {

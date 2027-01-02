@@ -39,6 +39,18 @@ parse c83f2a445c9b
 check: rejected
 :2:13: error[duplicate-binding]: shown is bound twice in this module
 format same
+=== conformance/extensions/cases/modules/canonical-borrowed
+parse 6a3a66096dd9
+check: rejected
+:7:18: error[canonical]: 2 canonical implementations of lib.Name match this requirement; it is ambiguous (spec §5.6.3)
+modules/conformance/extensions/cases/modules/canonical-borrowed/lib.telos:13:1: error[canonical]: This canonical implementation of Name overlaps an earlier one: both can match the same request (spec §5.6.3)
+  impl Name#328: impl Name#328 for lib.Name
+  impl Name#379: impl Name#379 for lib.Name
+  impl Name#426#colors_0.structColor: impl Name#426#colors_0.structColor for lib.Name
+  impl Name#426#colors_1.structColor: impl Name#426#colors_1.structColor for lib.Name
+  main: fn() -> String
+signatures bfb58da71ed9
+format same
 === conformance/extensions/cases/modules/canonical-elsewhere
 parse 3d614391a3ff
 check: rejected

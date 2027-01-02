@@ -339,6 +339,21 @@ export class ReplEngine {
   }
 
   /**
+   * The function `name` of the session as a program of its own, for a host that answers what it asks for itself: the
+   * tour's live view. Nothing if there's no such function, or its parameters or types are up to a caller.
+   */
+  async program(name: string): Promise<Program | undefined> {
+    const called = this.#called(`${name}()`);
+    if (called === undefined) return undefined;
+    return compiled(await this.#evaluate(called.program.compile({ entries: [name] })));
+  }
+
+  /** The outcome for an error that ended the program of `program`. */
+  ended(error: unknown): Outcome {
+    return this.#failed(error, this.#compose(this.#defs, [], null, ""));
+  }
+
+  /**
    * Drop a waiting run (a new input replaces it): it is cancelled and its cleanup
    * runs; a release that asks the host is not waited for: the rest of the cleanup
    * is abandoned (§10.4), as nobody is there to answer.

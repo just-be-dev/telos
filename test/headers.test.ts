@@ -39,6 +39,23 @@ describe("repl/_headers", () => {
     expect(p.get("default-src")).toBe("'none'");
   });
 
+  it("lets the tour frame its live view, and nobody else", () => {
+    for (const path of ["/tour/", "/tour/ui/", "/tour/main.js"]) {
+      const p = csp(path);
+      expect(p.get("frame-src")).toBe("'self'");
+      expect(p.get("frame-ancestors")).toBe("'none'");
+      expect(p.get("script-src")).toBe("'self'");
+      expect(p.get("connect-src")).toBe("'none'");
+    }
+    const live = csp("/tour/live/");
+    expect(live.get("frame-ancestors")).toBe("'self'");
+    expect(headersFor(rules, "/tour/live/")["x-frame-options"]).toBe("SAMEORIGIN");
+    expect(live.has("frame-src")).toBe(false);
+    expect(live.get("script-src")).toBe("'self'");
+    expect(live.get("connect-src")).toBe("'none'");
+    expect([...csp("/tour/live/worker.js")]).toEqual([...csp("/repl/worker.js")]);
+  });
+
   it("never allows 'unsafe-eval' or inline code", () => {
     const text = readFileSync(new URL("../repl/_headers", import.meta.url), "utf8");
     const policies = text.split("\n").filter((l) => /^\s*Content-Security-Policy:/.test(l));

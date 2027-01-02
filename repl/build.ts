@@ -12,9 +12,13 @@ import { librarySources } from "./libraries.ts";
 const here = new URL(".", import.meta.url).pathname;
 const out = new URL("../dist/repl/", import.meta.url).pathname;
 
+/** What the compiler's module is called in dist/repl. */
+export const wasmFile = ({ sha256 }: { readonly sha256: string }): string =>
+  `telos-compiler.${sha256.slice(0, 16)}.wasm`;
+
 export async function build(): Promise<string> {
   const { bytes, manifest } = verifiedArtifact("compiler");
-  const wasmFile = `telos-compiler.${manifest.sha256.slice(0, 16)}.wasm`;
+  const file = wasmFile(manifest);
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
   await Bun.build({
@@ -26,12 +30,12 @@ export async function build(): Promise<string> {
     sourcemap: "linked",
     naming: "[name].js",
     define: {
-      TELOS_WASM_FILE: JSON.stringify(wasmFile),
+      TELOS_WASM_FILE: JSON.stringify(file),
       TELOS_WASM_SHA256: JSON.stringify(manifest.sha256),
       TELOS_LIBRARIES: JSON.stringify([...librarySources()]),
     },
   });
-  await writeFile(`${out}${wasmFile}`, bytes);
+  await writeFile(`${out}${file}`, bytes);
   await cp(`${here}index.html`, `${out}index.html`);
   await cp(`${here}style.css`, `${out}style.css`);
   return out;

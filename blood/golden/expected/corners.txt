@@ -255,7 +255,7 @@ bindings 88ea155507e9 6567a3c939e5 a7b9baacbe27
 parse 12024b25851c d6cce5b3da5d
 check: rejected
 :4:16: error[type-mismatch]: The Stop clause: expected String, found Int
-:6:24: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected String, found Int
+:6:24: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Int, found String
   StopImpl: StopImpl for Count
   main: fn() -> Never
 signatures 9b6cfeb0bb07
@@ -927,7 +927,7 @@ format 93690fbc585e
 parse 41e147ef07ae 3f27c4e4e736
 check: rejected
 :5:1: error[canonical]: Resolving Show through this canonical implementation does not terminate in general: its prerequisite Show can lead back to Show but is not structurally smaller than the head (spec §5.6.3)
-:5:97: error[type-mismatch]: The fallback of ??: expected Int, found T
+:5:97: error[type-mismatch]: The fallback of ??: expected T, found Int
 :6:96: error[type-mismatch]: Argument 1 of operation first: expected S, found (S, A)
 :8:65: error[requirements]: main needs Show, which its signature doesn't list
 :8:74: error[type-mismatch]: The canonical implementation for Iter<List<Int>> determines A = Int, but this request needs A = String: Iter determines A from its key, so no other implementation is tried (spec §5.6.6)
@@ -2155,9 +2155,9 @@ format 7179b0cb7a3c
 === blood/check/corners/capture-shared-contract.telos
 parse 8963fa3ebeff 32230bd76176
 check: rejected
-:13:17: error[type-mismatch]: The conditional branches disagree: expected fn(Int) -> Int, found Int (expected fn(fn(Int) -> Int) -> fn(Int) -> Int, found fn(fn(Int) -> Int) -> Int)
+:13:17: error[type-mismatch]: The conditional branches disagree: expected Int, found fn(Int) -> Int (expected fn(fn(Int) -> Int) -> Int, found fn(fn(Int) -> Int) -> fn(Int) -> Int)
 :22:8: error[capture]: The result of this `given` retains `c` (through the result of this callee, then a closure capturing `x`, then a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
-:27:17: error[type-mismatch]: The conditional branches disagree: expected Int, found Counter (expected (fn() -> Int, Int), found (fn() -> Int, Counter))
+:27:17: error[type-mismatch]: The conditional branches disagree: expected Counter, found Int (expected (fn() -> Int, Counter), found (fn() -> Int, Int))
 :29:8: error[capture]: The result of this `given` retains `c` (through position 1), but `c` is valid only inside its installation `given ... as c` (§6.3)
   From: From(Int) for Counter
   Keep: Keep for Counter
@@ -2261,7 +2261,7 @@ format d9054cb3b777
 === blood/check/corners/complete-called-closure.telos
 parse 84aba3efe5c9 9f0826da7e24
 check: rejected
-:8:19: error[type-mismatch]: The conditional branches disagree: expected String, found Int
+:8:19: error[type-mismatch]: The conditional branches disagree: expected Int, found String
   f: fn(Int) -> (Result<Int, Bad>, Int, Result<Int, Bad>, Result<Int, Bad>)
   may: fn(Int) -> Result<Int, Bad>
 signatures 6e04b3ca63d6
@@ -2304,9 +2304,9 @@ format b83c4a7e9f7f
 === blood/check/corners/complete-disagree-branches.telos
 parse daaadb784be3 1fbd3597246f
 check: rejected
-:3:9: error[type-mismatch]: The conditional branches disagree: expected String, found Int
-:11:14: error[type-mismatch]: The conditional branches disagree: expected Bool, found Int
-:12:14: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+:3:9: error[type-mismatch]: The conditional branches disagree: expected Int, found String
+:11:14: error[type-mismatch]: The conditional branches disagree: expected Int, found Bool
+:12:14: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
   f: fn(Int) -> Int
   g: fn(Int) -> Int
 signatures e9a44993c10e
@@ -2314,12 +2314,12 @@ format same
 === blood/check/corners/complete-disagree-nested-conditionals.telos
 parse 1fbb1f001b64 34c24c05f441
 check: rejected
-:2:5: error[type-mismatch]: The conditional branches disagree: expected String, found Int
-:14:14: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
-:21:5: error[type-mismatch]: The conditional branches disagree: expected String, found Int
-:26:5: error[type-mismatch]: The conditional branches disagree: expected Bool, found Int
-:29:18: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
-:34:18: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+:2:5: error[type-mismatch]: The conditional branches disagree: expected Int, found String
+:14:14: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
+:21:5: error[type-mismatch]: The conditional branches disagree: expected Int, found String
+:26:5: error[type-mismatch]: The conditional branches disagree: expected Int, found Bool
+:29:18: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
+:34:18: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
   a: fn(Int) -> Int
   b: fn(Int) -> Int
   c: fn(Int) -> Int
@@ -2329,15 +2329,15 @@ format same
 === blood/check/corners/complete-disagree-with-error.telos
 parse e47331a271ba c9acf06c4bf2
 check: rejected
-:4:26: error[type-mismatch]: f: this result disagrees with the earlier ones: expected Int, found String
+:4:26: error[type-mismatch]: f: this result disagrees with the earlier ones: expected String, found Int
   f: fn(Int) -> Result<String, Bad>
 signatures 92cdca8f60dc
 format same
 === blood/check/corners/complete-disagree-with-return.telos
 parse a68b6d6afcbb 9fd20f77fb0c
 check: rejected
-:3:5: error[type-mismatch]: f: this result disagrees with the earlier ones: expected Int, found String
-:6:40: error[type-mismatch]: g: this result disagrees with the earlier ones: expected Int, found String
+:3:5: error[type-mismatch]: f: this result disagrees with the earlier ones: expected String, found Int
+:6:40: error[type-mismatch]: g: this result disagrees with the earlier ones: expected String, found Int
   f: fn(Int) -> String
   g: fn(Int) -> String
 signatures f6991d6aab9e
@@ -2345,7 +2345,7 @@ format same
 === blood/check/corners/complete-forward-undeclared.telos
 parse f7739d3eece9 92da7b683f5b
 check: rejected
-:5:16: error[type-mismatch]: The conditional branches disagree: expected String, found Int
+:5:16: error[type-mismatch]: The conditional branches disagree: expected Int, found String
 :6:60: error[undeclared-error]: This failure: Worse is not in the declared error set Bad
 :7:34: error[type-mismatch]: h returns: expected Int, found String (expected Result<Int, Bad>, found Result<String, Worse>)
   f: fn(Int) -> Result<Int, Bad>
@@ -2500,9 +2500,9 @@ bindings 2058d98ff55b 7996ee5e7679 9f99424690ce
 === blood/check/corners/complete-result-mixes.telos
 parse 02b0ba7350fd da28cbee7778
 check: rejected
-:12:13: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Int?
-:17:16: error[type-mismatch]: The conditional branches disagree: expected Int, found Result<Int, Bad>?
-:20:5: error[type-mismatch]: The conditional branches disagree: expected Int, found Result<Int, Bad> (expected Int?, found Result<Int, Bad>?)
+:12:13: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int?, found Int
+:17:16: error[type-mismatch]: The conditional branches disagree: expected Result<Int, Bad>?, found Int
+:20:5: error[type-mismatch]: The conditional branches disagree: expected Result<Int, Bad>, found Int (expected Result<Int, Bad>?, found Int?)
   a: fn(Int) -> Result<Int, Bad>
   b: fn(Int) -> Result<Int, Bad | Low>
   c: fn(Int) -> Result<Int?, Bad>
@@ -3596,10 +3596,10 @@ format 05fd71e5b689
 === blood/check/corners/data-coalesce-disagree.telos
 parse 319c24dd59e5 16461d24b72b
 check: rejected
-:1:19: error[type-mismatch]: The fallback of ??: expected String, found Int
-:2:20: error[type-mismatch]: The fallback of ??: expected Int?, found Int
-:3:25: error[type-mismatch]: The fallback of ??: expected String, found Int
-:5:30: error[type-mismatch]: The fallback of ??: expected Int, found Result<Int, E>
+:1:19: error[type-mismatch]: The fallback of ??: expected Int, found String
+:2:20: error[type-mismatch]: The fallback of ??: expected Int, found Int?
+:3:25: error[type-mismatch]: The fallback of ??: expected Int, found String
+:5:30: error[type-mismatch]: The fallback of ??: expected Result<Int, E>, found Int
 :6:18: error[absence]: ?? expects an option, got Int
 :7:29: error[absence]: ?? expects an option, got Result<Int, E>; use ! to propagate a Result's error (§8.2)
 :9:30: error[absence]: ?? expects an option, got fn(Int) -> Int?
@@ -3746,8 +3746,8 @@ parse 7e13df10b5a9 7f8f82401000
 check: rejected
 :3:27: error[pattern]: Pattern { a, z } cannot match: field z is missing (expected { a: Int, z: 'a, ..'b }, found { a: Int })
 :5:20: error[pattern]: Pattern { a } cannot match: expected { a: 'a, ..'b }, found Int
-:9:22: error[type-mismatch]: This match arm disagrees with the earlier arms: field a is missing (expected { a: Int, ..'a }, found { b: Int, ..'a })
-:10:10: error[type-mismatch]: This match arm disagrees with the earlier arms: field a is missing (expected { a: Int, b: Int, ..'a }, found { b: Int, ..'a })
+:9:22: error[type-mismatch]: This match arm disagrees with the earlier arms: field b is missing (expected { b: Int, ..'a }, found { a: Int, ..'a })
+:10:10: error[type-mismatch]: This match arm disagrees with the earlier arms: unexpected field a (expected { b: Int, ..'a }, found { a: Int, b: Int, ..'a })
 :12:3: error[record]: { b: Int } has no field a
 :13:23: error[pattern]: a is bound twice in one pattern; use a different name
   f: fn({ a: 'a, b: ('b, 'c), ..'d }) -> ('a, 'b, 'c, { ..'d })
@@ -3790,7 +3790,7 @@ check: rejected
 :12:1: error[unknown-name]: Unknown variable zzz
 :13:1: error[unknown-name]: Unknown variable zzz
 :14:1: error[immutable-assign]: Cannot assign to immutable binding h
-:17:1: error[type-mismatch]: i: this result disagrees with the earlier ones: expected { a: Int }, found Int
+:17:1: error[type-mismatch]: i: this result disagrees with the earlier ones: expected Int, found { a: Int }
   f: fn() -> { a: Int, b: List<Int> }
   g: fn({ a: Int }) -> Never
   h: fn() -> Never
@@ -3982,7 +3982,7 @@ parse a9da982e3ffe 211c4591426e
 check: rejected
 :2:1: error[type-declaration]: B includes two constructors named X
 :3:1: error[type-declaration]: Union C expands to itself through spreads only (§2.3.5)
-:4:36: error[type-mismatch]: This match arm disagrees with the earlier arms: expected (), found Int
+:4:36: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found ()
 :5:27: error[pattern]: A label arm needs a known tagged union or effect interface
   one: fn(B) -> Int
   two: fn(C) -> Never
@@ -4148,14 +4148,14 @@ format 0b2ba8d771dd
 === blood/check/corners/expr-answers.telos
 parse c217f32563bd 74eeebab145d
 check: rejected
-:8:23: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected (Int, Int), found Int
+:8:23: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Int, found (Int, Int)
 :11:10: error[type-mismatch]: The handled body's value does not fit the completion clause: expected Int, found String
-:13:10: error[type-mismatch]: f: this result disagrees with the earlier ones: expected (Int, Int), found Int
+:13:10: error[type-mismatch]: f: this result disagrees with the earlier ones: expected Int, found (Int, Int)
 :14:25: error[type-mismatch]: + operand: expected Int, found String
-:14:29: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected (Int, Int), found Int
-:17:29: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected (Int, Int), found Result<Int, E>
-:18:31: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected (Int, Int), found Int
-:19:39: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected (Int, Int), found Int
+:14:29: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Int, found (Int, Int)
+:17:29: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Result<Int, E>, found (Int, Int)
+:18:31: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Int, found (Int, Int)
+:19:39: error[type-mismatch]: The handled body and the clauses that do not resume disagree: expected Int, found (Int, Int)
   All: All for Counter
   Collect: Collect for Counter
   Done: Done for Counter
@@ -4176,11 +4176,11 @@ format 943b84787311
 === blood/check/corners/expr-arms-disagree.telos
 parse c174971962da 3c82d8f8ea37
 check: rejected
-:3:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
-:4:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Bool, found Int
-:9:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
-:21:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Result<Int, E | F>
-:29:66: error[type-mismatch]: The conditional branches disagree: expected String, found Int
+:3:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
+:4:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Bool
+:9:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
+:21:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Result<Int, E | F | 'a>, found Int
+:29:66: error[type-mismatch]: The conditional branches disagree: expected Int, found String
   a: fn(Int) -> Int
   b: fn(Int) -> Int
   c: fn(Int) -> Result<Int, E | F>
@@ -4293,11 +4293,11 @@ check: rejected
 :4:29: error[control]: Only loop can break with a value; while and for complete with ()
 :5:31: error[unknown-name]: Unknown name zzz
 :5:31: error[control]: Only loop can break with a value; while and for complete with ()
-:7:11: error[type-mismatch]: This break disagrees with the loop's earlier breaks: expected String, found Int
-:9:11: error[type-mismatch]: This break disagrees with the loop's earlier breaks: expected Int, found ()
+:7:11: error[type-mismatch]: This break disagrees with the loop's earlier breaks: expected Int, found String
+:9:11: error[type-mismatch]: This break disagrees with the loop's earlier breaks: expected (), found Int
 :10:42: error[control]: break outside a loop
 :12:17: error[control]: break outside a loop
-:16:10: error[type-mismatch]: n: this result disagrees with the earlier ones: expected (), found List<Int>
+:16:10: error[type-mismatch]: n: this result disagrees with the earlier ones: expected List<Int>, found ()
   a: fn() -> Never
   b: fn() -> Never
   c: fn() -> Never
@@ -4481,11 +4481,11 @@ format 4ab94d53b03a
 === blood/check/corners/expr-conditions.telos
 parse 43fabc13ebab 0c147b8daf75
 check: rejected
-:2:17: error[type-mismatch]: The conditional branches disagree: expected String, found Int
+:2:17: error[type-mismatch]: The conditional branches disagree: expected Int, found String
 :4:16: error[type-mismatch]: conditional predicate: expected Bool, found Int
-:7:25: error[type-mismatch]: The conditional branches disagree: expected String?, found Int
+:7:25: error[type-mismatch]: The conditional branches disagree: expected Int, found String?
 :9:37: error[type-mismatch]: g returns: expected Int, found Int?
-:11:19: error[type-mismatch]: The conditional branches disagree: expected Int, found 'a?
+:11:19: error[type-mismatch]: The conditional branches disagree: expected 'a?, found Int
 :15:22: error[type-mismatch]: && operand: expected Bool, found Int
 :15:27: error[type-mismatch]: || operand: expected Bool, found String
   a: fn(Bool) -> Int?
@@ -4832,7 +4832,7 @@ check: rejected
 :9:14: error[type-mismatch]: Argument 1 of two: expected a function of 2 argument(s), found one of 1
 :10:27: error[type-mismatch]: Cannot compare with ==: expected String, found Int
 :12:14: error[type-mismatch]: Argument 1 of app: expected Int, found String (expected fn(Int) -> Int, found fn(Int) -> String)
-:13:5: error[type-mismatch]: This closure: this result disagrees with the earlier ones: expected Int, found String
+:13:5: error[type-mismatch]: This closure: this result disagrees with the earlier ones: expected String, found Int
 :15:42: error[record]: { a: Int } has no field z
 :17:19: error[unknown-name]: Unknown name zzz
 :19:14: error[type-mismatch]: Argument 1 of g: expected Int, found String
@@ -4950,18 +4950,18 @@ format abe66edc89f5
 parse b7fd1dee10ad 9aefadaf9388
 check: rejected
 :2:1: error[pattern]: A hidden member type cannot escape a label match
-:3:21: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+:3:21: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
 :4:1: error[pattern]: A hidden member type cannot escape a label match
 :7:29: error[pattern]: A hidden member type cannot escape a label match
-:8:21: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+:8:21: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
 :9:5: error[unreachable]: Unreachable label arm
 :9:5: error[unreachable]: This match arm _ is unreachable; earlier arms match first
-:9:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Payload
+:9:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Payload, found Int
 :11:1: error[pattern]: A hidden member type cannot escape a label match
 :13:33: error[pattern]: A hidden member type cannot escape a label match
 :16:1: error[pattern]: A hidden member type cannot escape a label match
 :16:29: error[pattern]: A hidden member type cannot escape a label match
-:17:21: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+:17:21: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
   a: fn('a) -> Payload
   b: fn('a) -> (String, List<Payload>)
   c: fn('a) -> Int
@@ -5038,7 +5038,7 @@ format 388f5b92bf46
 === blood/check/corners/expr-operators.telos
 parse 46f4f853e665 4530338b247f
 check: rejected
-:4:18: error[type-mismatch]: d: this result disagrees with the earlier ones: expected (Int, Int, Float, Int, Int), found Int
+:4:18: error[type-mismatch]: d: this result disagrees with the earlier ones: expected Int, found (Int, Int, Float, Int, Int)
 :4:19: error[type-mismatch]: % operand: expected Int, found Float
 :4:23: error[type-mismatch]: % operand: expected Int, found Float
 :4:28: error[type-mismatch]: % operand: expected Int, found Float
@@ -5059,7 +5059,7 @@ check: rejected
 :10:13: error[type-mismatch]: Cannot compare with ==: expected Float, found Int
 :10:23: error[type-mismatch]: Cannot compare with ==: expected String, found Int
 :10:38: error[type-mismatch]: Cannot compare with ==: expected String, found Int (expected (Int, String), found (Int, Int))
-:14:10: error[type-mismatch]: n: this result disagrees with the earlier ones: expected Bool, found Int
+:14:10: error[type-mismatch]: n: this result disagrees with the earlier ones: expected Int, found Bool
 :15:26: error[not-comparable]: fn() -> Int values cannot be compared with ==
   a: fn(Int, Int) -> Int
   b: fn(Float, Float) -> Float
@@ -5558,7 +5558,7 @@ format 35052c4bc730
 === blood/check/corners/expr-return.telos
 parse bfe5d5e4852d b23146e4648a
 check: rejected
-:3:1: error[type-mismatch]: b: this result disagrees with the earlier ones: expected String, found Int
+:3:1: error[type-mismatch]: b: this result disagrees with the earlier ones: expected Int, found String
 :4:15: error[type-mismatch]: c returns: expected Int, found String
 :5:18: error[type-mismatch]: d returns: expected String, found Int
 :11:10: error[control]: A guard cannot return; it is a Bool
@@ -6630,9 +6630,9 @@ check: rejected
 :2:5: error[pattern]: a in the alternatives of { a, b: "x" } | { b: a, ..r }: expected String, found Int
 :2:5: error[pattern]: The alternatives of a pattern must bind the same names: {a} vs {a, r}
 :3:5: error[unreachable]: This match arm { a: 1, b } | { a: 2, b } | { a: _, b } is unreachable; earlier arms match first
-:3:48: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
+:3:48: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
 :5:5: error[pattern]: r in the alternatives of { a: 1, ..r } | { b: "", ..r }: field a is missing (expected { a: Int }, found { b: String })
-:6:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found { b: String }
+:6:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected { b: String }, found Int
   l: fn({ a: Int, b: String }) -> Int
   m: fn({ a: Int, b: String }) -> { b: String }
 signatures 26663232295d
@@ -6645,7 +6645,7 @@ check: rejected
 :8:5: error[pattern]: s in the alternatives of (1, s) | (s, "x"): expected Int, found String
 :9:5: error[pattern]: a in the alternatives of (a, b) | (b, a): expected String, found Int
 :9:5: error[pattern]: b in the alternatives of (a, b) | (b, a): expected Int, found String
-:9:24: error[type-mismatch]: This match arm disagrees with the earlier arms: expected (Int, String), found String
+:9:24: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found (Int, String)
 :11:5: error[pattern]: s in the alternatives of (1, s) | (s, "x"): expected Int, found String
 :14:5: error[pattern]: n in the alternatives of A(n) as w | B(n) as w: expected String, found Int
 :17:5: error[pattern]: The alternatives of a pattern must bind the same names: {n} vs {m}
@@ -6905,11 +6905,11 @@ check: rejected
 :22:5: error[pattern]: Pattern R.Read(s) cannot match: expected Effect<R, 'a>, found Int
 :24:27: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
 :30:5: error[pattern]: Pattern R.Two(1, _) can never match: expected (), found Int
-:30:25: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<R, Int>, found Int
+:30:25: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Effect<R, Int>
 :32:5: error[pattern]: Pattern R.Read(s) can never match: expected Int, found String
 :34:33: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
 :38:22: error[non-exhaustive]: This match does not cover R.Two(_, _); add an arm for it or a catch-all _
-:44:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<R>, found Effect<R, Int>
+:44:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<R, Int>, found Effect<R>
 :45:26: error[pattern]: A binding pattern must be irrefutable, but R.Size does not match R.Read(_)
 :48:27: error[type-mismatch]: m returns: expected A, found Int
   a: fn(Effect<R>) -> Int
@@ -6933,7 +6933,7 @@ check: rejected
 :4:11: error[pattern]: Pattern "x" cannot match: expected String, found Int
 :5:33: error[non-exhaustive]: This match does not cover C.Put(_); add an arm for it or a catch-all _
 :15:5: error[pattern]: Pattern C.Get can never match: expected Int, found String
-:19:19: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found () (expected Effect<C<Int>, Int>, found Effect<C<Int>, ()>)
+:19:19: error[type-mismatch]: This match arm disagrees with the earlier arms: expected (), found Int (expected Effect<C<Int>, ()>, found Effect<C<Int>, Int>)
   a: fn(Effect<C<Int>>) -> Int
   b: fn(Effect<C<'a>, Int>) -> Int
   c: fn(Effect<C<'a>, 'b>, 'a) -> 'b
@@ -6947,8 +6947,8 @@ parse a941d3664e04 55c7e882dd06
 check: rejected
 :3:5: error[pattern]: Request pattern: expected String, found Int (expected C<String>, found C<Int>)
 :6:5: error[pattern]: Request pattern: expected String, found Int (expected C<String>, found C<Int>)
-:13:17: error[type-mismatch]: This match arm disagrees with the earlier arms: expected String, found Int
-:16:22: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<C<Int>, ()>, found Int
+:13:17: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found String
+:16:22: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Int, found Effect<C<Int>, ()>
   a: fn(Effect<C<Int>, Int>) -> Int
   b: fn(Effect<C<Int>>) -> Int
   c: fn(Effect<C<Int>>) -> Int
@@ -8083,7 +8083,7 @@ format 0e071e2eb8dd
 === blood/check/corners/types-handlers.telos
 parse a83695f9f1e0 b33988ef266e
 check: rejected
-:13:29: error[type-mismatch]: The conditional branches disagree: expected Two for E, found One for E
+:13:29: error[type-mismatch]: The conditional branches disagree: expected One for E, found Two for E
 :16:16: error[type-mismatch]: List item: expected Arg(Int) for E, found Str(String) for E
 :18:29: error[type-mismatch]: List item: expected Int, found String (expected Impl<Int, E>, found Str(String) for E)
 :19:49: error[type-mismatch]: List item: expected Int, found String (expected Impl<Int, E>, found Impl<String, E>)
@@ -8219,8 +8219,8 @@ format 229409fff25c
 === blood/check/corners/types-joins.telos
 parse 6fa8a1799b7c 083ee17fff3e
 check: rejected
-:5:66: error[type-mismatch]: The conditional branches disagree: expected String, found Int
-:17:55: error[type-mismatch]: The conditional branches disagree: field b is missing (expected { b: Int }, found { a: Int })
+:5:66: error[type-mismatch]: The conditional branches disagree: expected Int, found String
+:17:55: error[type-mismatch]: The conditional branches disagree: field a is missing (expected { a: Int }, found { b: Int })
   a: fn(Bool, Result<Int, A>, Result<String, A>) -> Never
   b: fn(Bool, Result<Int, A>, Result<Int, A>) -> Result<Int, A>
   c: fn(Bool, Result<Int, A>, Result<Int, B>) -> Result<Int, A | B>
@@ -8406,9 +8406,9 @@ check: rejected
 :4:5: error[pattern]: Pattern Q.Ask(v) can never match: expected A, found List<B>
 :5:5: error[pattern]: Pattern Q.List can never match: expected A, found List<A> (expected List<A>, found List<B>)
 :11:5: error[pattern]: Pattern Q.List can never match: expected List<A>, found A (expected List<B>, found List<A>)
-:11:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected List<'a>, found B
-:12:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected List<'a>, found B
-:13:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected List<'a>, found B
+:11:15: error[type-mismatch]: This match arm disagrees with the earlier arms: expected B, found List<'a>
+:12:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected B, found List<'a>
+:13:10: error[type-mismatch]: This match arm disagrees with the earlier arms: expected B, found List<'a>
 :14:68: error[non-exhaustive]: This match does not cover Q.List; add an arm for it or a catch-all _
 :16:5: error[pattern]: Pattern Q.Ask(w) can never match: expected B, found (A, Int)
 :17:5: error[pattern]: Pattern Q.Pair can never match: expected B, found (B, Int) (expected (B, Int), found (A, Int))
@@ -8457,7 +8457,7 @@ check: rejected
 :15:15: error[type-mismatch]: List item: a value would need an infinite type
 :17:9: error[type-mismatch]: List item: expected Effect<F, Int>, found Effect<F>
 :18:24: error[not-comparable]: Effect<A> values cannot be compared with ==
-:22:11: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<A, Int>, found Effect<A> (expected (Effect<A, Int>, Effect<A, Int>), found (Effect<A>, Effect<A, Int>))
+:22:11: error[type-mismatch]: This match arm disagrees with the earlier arms: expected Effect<A>, found Effect<A, Int> (expected (Effect<A>, Effect<A, Int>), found (Effect<A, Int>, Effect<A, Int>))
 :23:19: error[not-comparable]: Effect<A> values cannot be compared with ==
 :24:30: error[type-mismatch]: List item: expected A, found B (expected J<A>, found J<B>)
 :25:29: error[type-mismatch]: Argument 2 of Job: expected A, found B (expected Effect<A, Int>, found Effect<B, Int>)
@@ -8614,7 +8614,7 @@ check: rejected
 :11:29: error[type-mismatch]: k returns: Z is not a case of A (expected A, found B)
 :12:19: error[type-mismatch]: l returns: Z is not a case of A (expected A, found B)
 :13:24: error[type-mismatch]: List item: Z is not a case of A (expected A, found B)
-:15:29: error[type-mismatch]: The conditional branches disagree: expected B, found A
+:15:29: error[type-mismatch]: The conditional branches disagree: expected A, found B
 :16:36: error[type-mismatch]: p returns: expected Int, found String (expected D<Int>, found D<String>)
 :17:31: error[type-mismatch]: q returns: Z is not a case of A (expected A, found B)
 :19:43: error[type-mismatch]: r returns: Z is not a case of A (expected A, found B)
