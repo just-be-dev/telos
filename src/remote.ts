@@ -136,6 +136,10 @@ export function printJson(value: Value): string {
     if (value.tag === "Text" && typeof item === "string") return JSON.stringify(item);
     if (value.tag === "Boolean" || value.tag === "Integer") return String(item);
     if (value.tag === "Real" && typeof item === "number") return formatFloat(item);
+    if (value.tag === "Decimal" && typeof item === "bigint") {
+      const power = value.fields[1];
+      if (typeof power === "bigint") return `${item}e${power}`;
+    }
     if (value.tag === "Array" && Array.isArray(item)) return `[${item.map(printJson).join(",")}]`;
     if (value.tag === "Object" && Array.isArray(item))
       return `{${item.map(printMember).join(",")}}`;

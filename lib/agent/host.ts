@@ -6,7 +6,7 @@
 // `generate` gets a ModelRequest and gives a ModelReply. Calling a provider is its job.
 
 import { TelosError } from "../../src/errors.ts";
-import { parseJson } from "../../src/remote.ts";
+import { parseJson, printJson } from "../../src/remote.ts";
 import { Tuple, Variant, err, errorValue, ok, type Value } from "../../src/values.ts";
 import { RecordValue, type HostFunctions } from "../../src/wasm/runtime.ts";
 import type { Sent } from "../worker/jobs.ts";
@@ -141,6 +141,7 @@ const json = (value: Value): unknown => {
   const { tag, fields } = variant(value);
   const [inner] = fields;
   if (tag === "Null") return null;
+  if (tag === "Decimal") return JSON.rawJSON(printJson(value));
   if (tag === "Integer") {
     return Number.isSafeInteger(Number(inner)) ? Number(inner) : JSON.rawJSON(String(inner));
   }

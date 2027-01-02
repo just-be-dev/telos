@@ -287,7 +287,13 @@ fn settings(body: String) -> Result<Settings, Invalid> requires {} {
 - More than 500 levels of arrays and objects, a number of more than 4000 digits in a row, or one too large for a `Float` is an
   `Invalid`.
 - A `\uD83D` without its other half becomes `�`, since a `String` holds whole characters.
-- An `Int` keeps every digit, also past 2^53.
+- An `Int` keeps every digit, also past 2^53. `9007199254740993`, `9007199254740993.0` and `9007199254740993e0` give the
+  same `Int`. A fraction like `1.00000000000000001` is an `Invalid`, even though it rounds to `1.0` as a `Float`.
+
+If you match on `Json` itself, handle `Decimal(n, power)` as well as `Integer` and `Real`. It means `n` times ten to the power
+`power`. The parser keeps those digits when rounding to a `Real` would change an integer or make a fraction look whole.
+Use `json.decode` to read it as an `Int` or a `Float`. Pass the original text to `json.parse`: a host that has already
+rounded the number cannot recover the digits.
 
 `Json` holds the entries of an object in order, also two with the same name. See [an example](../../examples/std/issues.telos) that reads
 GitHub's issues and their events.

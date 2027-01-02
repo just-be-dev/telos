@@ -167,6 +167,17 @@ test("the caller's own headers and fetch are used", async () => {
   assert.deepEqual(seen[0], ["https://example.test/visits", "POST", "token", "application/json", "include"]);
 });
 
+test("a decimal kept by std/json reaches the host without a Number conversion", () => {
+  const reader = program(`
+import std/json
+import std/json {Json, Invalid}
+fn read(body: String) -> Result<Json, Invalid> { json.parse(body) }
+`);
+  const value = reader.call("read", "[9007199254740993.0,1e-400]");
+  assert.equal(value.tag, "Ok");
+  assert.equal(printJson(value.fields[0]), "[90071992547409930e-1,1e-400]");
+});
+
 test("Json text keeps integers, floats and repeated members", () => {
   for (const text of [
     "null", "true", "[]", "{}", '"a\\"\\\\\\n"', "9007199254740993", "-0.0", "1.0", "1e300", "0.1",

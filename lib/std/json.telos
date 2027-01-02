@@ -8,6 +8,8 @@ pub type Json =
     | Boolean(Bool)
     | Integer(Int)
     | Real(Float)
+    // n * 10^power, when a Float would turn it into a different whole number.
+    | Decimal(n: Int, power: Int)
     | Text(String)
     | Array(List<Json>)
     | Object(List<(String, Json)>)
@@ -59,6 +61,7 @@ fn kind(json: Json) -> String {
         Boolean(_) => "a boolean"
         Integer(n) => "{n}"
         Real(x) => "{x}"
+        Decimal(n, power) => "{n}e{power}"
         Text(_) => "a string"
         Array(_) => "an array"
         Object(_) => "an object"
@@ -88,6 +91,10 @@ fn typed(name: String) -> Json {
 impl Shape<Int> {
     Decode(json) => match json {
         Integer(n) => Ok(n)
+        Decimal(n, power) => match exact_int(n, power) {
+            Some(i) => Ok(i)
+            None => expected("an integer", json)
+        }
         Real(x) ?> Float.from(Float.floor(x)) == x => Ok(Float.floor(x))
         _ => expected("an integer", json)
     }
@@ -100,6 +107,10 @@ impl Shape<Int> {
 impl Shape<Float> {
     Decode(json) => match json {
         Real(x) => Ok(x)
+        Decimal(n, power) => match real(n < 0 ? 0 - n ?? n, power, 0) {
+            Ok(x) => Ok(signed(n < 0, x))
+            Err(_) => Invalid("", "expected a number, found one too large for a Float")
+        }
         Integer(-9007199254740992..9007199254740992 as n) => Ok(Float.from(n))
         Integer(n) ?> fits(n) => Ok(Float.from(n))
         Integer(_) => Invalid("", "expected a number, found one too large for a Float")
@@ -610,6 +621,7 @@ fn text_of(json: Json) -> String {
         Boolean(b) => b ? "true" ?? "false"
         Integer(n) => "{n}"
         Real(x) => "{x}"
+        Decimal(n, power) => "{n}e{power}"
         Text(s) => quoted(s)
         Array(items) => {
             let inside = String.join(List.map(items, text_of), ",")
@@ -892,10 +904,35 @@ fn number(chars: Chars, from: Int, minus: Bool) -> Read<Json> {
     match chars[end] {
         "e" | "E" => {
             let (power, stop) = exponent(chars, end + 1)!
-            (Real(signed(minus, real(n, power - places, from)!)), stop)
+            (decimal(n, power - places, minus, from)!, stop)
         }
         _ ?> end == dot => (Integer(minus ? 0 - whole ?? whole), end)
-        _ => (Real(signed(minus, real(n, 0 - places, from)!)), end)
+        _ => (decimal(n, 0 - places, minus, from)!, end)
+    }
+}
+
+// Keep the digits if rounding would make a fraction look whole or change an integer.
+// The ordinary cases, including negative zero, keep their Real representation.
+fn decimal(n: Int, power: Int, minus: Bool, at: Int) -> Result<Json, NotJson> {
+    let x = real(n, power, at)!
+    let i = Float.floor(x)
+    match {
+        Float.from(i) == x && exact_int(n, power) != Some(i) => Decimal(minus ? 0 - n ?? n, power)
+        _ => Real(signed(minus, x))
+    }
+}
+
+// Bound the exponent before raising 10: the input may have thousands of exponent digits.
+// A nonzero significand has at most 8000 digits and real has ruled out overflow.
+fn exact_int(n: Int, power: Int) -> Int? {
+    match {
+        n == 0 => Some(0)
+        power < -8000 || power > 400 => None
+        power >= 0 => Some(n * raised(10, power))
+        _ => {
+            let divisor = raised(10, 0 - power)
+            n % divisor == 0 ? Some(n / divisor) ?? None
+        }
     }
 }
 
