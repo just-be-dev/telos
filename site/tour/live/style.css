@@ -1,0 +1,160 @@
+/* How a program in the live view looks. It has no styles of its own to write, so every element that it can draw has some. */
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --fg: #171921;
+  --dim: #606573;
+  --accent: #283bbc;
+  --line: #d7dae2;
+  --paper: #f7f8fb;
+  --tint: #edf0ff;
+  --danger: #ab2915;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101116;
+    --fg: #f1f2fa;
+    --dim: #b3b9c8;
+    --accent: #aeb9ff;
+    --line: #5b6072;
+    --paper: #191c25;
+    --tint: #21284d;
+    --danger: #ffa48e;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--fg);
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+#view {
+  padding: 1rem;
+  /* Keeps the margins of what's in it inside, so that its height is all of it. */
+  display: flow-root;
+}
+#view > div > :first-child {
+  margin-top: 0;
+}
+#view > div > :last-child {
+  margin-bottom: 0;
+}
+/* The program is over: what it drew is only a picture. */
+[inert] {
+  opacity: 0.55;
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.25;
+  margin: 0 0 0.5rem;
+}
+h1 {
+  font-size: 1.5rem;
+}
+h2 {
+  font-size: 1.25rem;
+}
+h3,
+h4 {
+  font-size: 1rem;
+}
+p,
+ul,
+ol,
+form,
+fieldset {
+  margin: 0.75rem 0;
+}
+p:empty {
+  display: none;
+}
+ul,
+ol {
+  padding-left: 1.25rem;
+}
+li + li {
+  margin-top: 0.75rem;
+}
+li p {
+  margin: 0 0 0.25rem;
+}
+a {
+  color: var(--accent);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--dim);
+  border-radius: 5px;
+  padding: 0.4rem 0.75rem;
+  /* A finger needs this much. */
+  min-height: 2.5rem;
+  max-width: 100%;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+}
+button {
+  cursor: pointer;
+  margin: 0 0.35rem 0.35rem 0;
+}
+button:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+button:disabled {
+  cursor: default;
+  color: var(--dim);
+  border-color: var(--line);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+input,
+select,
+textarea {
+  margin: 0 0.35rem 0.5rem 0;
+}
+[role="alert"] {
+  color: var(--danger);
+}
+[role="status"] {
+  color: var(--dim);
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+dialog {
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--dim);
+  border-radius: 9px;
+  padding: 1rem;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+img {
+  max-width: 100%;
+}

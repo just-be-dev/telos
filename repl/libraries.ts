@@ -3,8 +3,12 @@
 import { readFileSync } from "node:fs";
 import type { Libraries } from "./engine.ts";
 
-/** Each library's file, by the path that imports it. */
-const FILES = [["actor", new URL("../lib/actor/actor.telos", import.meta.url)]] as const;
+const read = (file: string): string => readFileSync(new URL(file, import.meta.url), "utf8");
 
+/** Each library's source, by the path that imports it. */
 export const librarySources = (): Libraries =>
-  new Map(FILES.map(([path, file]) => [path, readFileSync(file, "utf8")]));
+  new Map([["actor", read("../lib/actor/actor.telos")]]);
+
+/** What the tour's UI lessons can import: the live view (site/tour/live/) can draw, and the REPL can't. */
+export const uiLibrarySources = (): Libraries =>
+  new Map([...librarySources(), ["ui", read("../lib/ui/telos/ui.telos")]]);
