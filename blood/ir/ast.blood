@@ -4,22 +4,20 @@ namespace ast
 pub const PIPE_INPUT: str = "#input"
 /// The other input of a call that two pipes point at.
 pub const SECOND_INPUT: str = "#second"
-pub const TRAVERSAL_SOURCE: str = "#source"
-pub const TRAVERSAL_STATE: str = "#state"
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Ident {
     pub name: str
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Type {
     pub kind: TypeKind
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum TypeKind {
     Name {
         name: Ident
@@ -49,26 +47,26 @@ pub enum TypeKind {
     }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct FieldType {
     pub name: Ident
     pub ty: Type
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Literal {
     Int(IntLiteral)
     Str(str)
     Bool(bool)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Pattern {
     pub kind: PatternKind
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum PatternKind {
     Wild
     Bind(Ident)
@@ -106,20 +104,20 @@ pub enum PatternKind {
     }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct FieldPattern {
     pub name: Ident
     pub pattern: Option<Pattern>
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Param {
     pub name: Ident
     pub ty: Option<Type>
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Requires {
     pub effects: Option<Vec<Ident>>
     pub args: Vec<Vec<Type>>
@@ -128,13 +126,13 @@ pub struct Requires {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Block {
     pub stmts: Vec<Stmt>
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Lambda {
     pub params: Vec<Param>
     pub ret: Option<Type>
@@ -142,7 +140,7 @@ pub struct Lambda {
     pub body: Block
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct MatchArm {
     pub pattern: Pattern
     pub guard: Option<Expr>
@@ -150,7 +148,7 @@ pub struct MatchArm {
     pub span: core.Span
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum BinaryOp {
     Eq
     NotEq
@@ -166,19 +164,19 @@ pub enum BinaryOp {
     Range
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Arg {
     Expr(Expr)
     Hole(core.Span)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Expr {
     pub kind: ExprKind
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum ExprKind {
     Int(IntLiteral)
     Float(str)
@@ -245,17 +243,11 @@ pub enum ExprKind {
     }
     /// `..xs`, only among the items of a `List`: the items of another list (spec §2.3.10).
     Spread(Box<Expr>)
-    /// The value of a tail with the constructors that complete it (spec §8.3.2), which the checker decides
-    /// (check/decide.blood), or the value of an `if` without `else`, which is in `Some`.
-    Complete(Box<Expr>, ir.RowArg)
-    // What else the checker decided, only in a checked program.
-    /// The value of an arithmetic operator, which has to fit the type (spec §2.3.9).
-    Fit(Box<Expr>, ir.FixedInt)
-    /// Only the last argument of a call: what the call of a full-row function passes for the row (spec §5.8.1).
-    Row(ir.RowArg)
+    /// The value of an `if` without `else`, which is in `Some`.
+    Present(Box<Expr>)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum RecordEntry {
     Field {
         name: Ident
@@ -264,19 +256,19 @@ pub enum RecordEntry {
     Spread(Expr)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum InterpPart {
     Text(str)
     Expr(Expr)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Loop {
     pub kind: LoopKind
     pub body: Block
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum LoopKind {
     Loop
     For {
@@ -286,14 +278,14 @@ pub enum LoopKind {
     }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Traversal {
     pub anchor: core.Span
     pub start: Expr
     pub next: Expr
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct With {
     pub body: Expr
     pub implementation: Expr
@@ -303,8 +295,8 @@ pub struct With {
 }
 
 /// What a `Match` is written as. Only messages, and how the checker treats return position, depend on it. All but `Match`,
-/// `Fallback`, `Absent` and `Propagate` have the two arms `true` and `false`, in this order (`Match.is_branch`).
-@derive(Copy, Eq)
+/// `Fallback`, `Absent` and `Propagate` have the two arms `true` and `false`, in this order.
+@derive(Copy, Eq, Hash)
 pub enum MatchForm {
     Match
     /// `a ? { b } ?? { c }`, or an arm of a `match` without a subject.
@@ -324,7 +316,7 @@ pub enum MatchForm {
     While
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Match {
     pub form: MatchForm
     pub selected_row: Option<(str, Option<core.Span>)>
@@ -333,13 +325,13 @@ pub struct Match {
     pub arms: Vec<MatchArm>
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Stmt {
     pub kind: StmtKind
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum StmtKind {
     Let {
         name: Ident
@@ -363,7 +355,7 @@ pub enum StmtKind {
     }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Selector {
     Field(Ident)
     Index {
@@ -372,14 +364,14 @@ pub enum Selector {
     }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct OpParam {
     pub name: Option<Ident>
     pub ty: Type
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct OpCase {
     pub name: Ident
     pub params: Vec<OpParam>
@@ -387,7 +379,7 @@ pub struct OpCase {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct EffectDecl {
     pub name: Ident
     pub type_params: Vec<Ident>
@@ -397,21 +389,21 @@ pub struct EffectDecl {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Include {
     pub name: Ident
     pub args: Vec<Type>
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct ErrorDecl {
     pub name: Ident
     pub fields: Vec<Param>
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct ErrorSetDecl {
     pub name: Ident
     pub members: Vec<ErrorSetMember>
@@ -419,13 +411,13 @@ pub struct ErrorSetDecl {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct ErrorSetMember {
     pub name: Ident
     pub spread: bool
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Clause {
     pub op: Ident
     pub patterns: Vec<Pattern>
@@ -434,14 +426,14 @@ pub struct Clause {
     pub span: core.Span
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum ImplKind {
     Named
     Canonical
     Expression
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct ImplDecl {
     pub row: Option<Box<RowPattern>>
     pub kind: ImplKind
@@ -458,14 +450,14 @@ pub struct ImplDecl {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Completion {
     pub pattern: Pattern
     pub body: Expr
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct FnDecl {
     pub name: Ident
     pub type_params: Vec<Ident>
@@ -480,7 +472,7 @@ pub struct FnDecl {
 }
 
 /// `let name: Type = value` outside a function (spec §11.5).
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct LetDecl {
     pub name: Ident
     pub ty: Option<Type>
@@ -488,7 +480,7 @@ pub struct LetDecl {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct TypeDecl {
     pub name: Ident
     pub params: Vec<Ident>
@@ -496,13 +488,13 @@ pub struct TypeDecl {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum TypeBody {
     Alias(Type)
     Union(Vec<Alternative>)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Alternative {
     Ctor {
         name: Ident
@@ -512,7 +504,7 @@ pub enum Alternative {
     Spread(Type)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Decl {
     Effect(EffectDecl)
     Error(ErrorDecl)
@@ -524,7 +516,7 @@ pub enum Decl {
     Let(LetDecl)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Program {
     pub decls: Vec<Decl>
     /// What the linker knows of the names in patterns that more than one declaration has. Not in artifacts:
@@ -539,7 +531,7 @@ pub struct Program {
 }
 
 /// A declaration that only its own module names, or whose cases only its own module names.
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Sealed {
     /// Its linked name.
     pub name: str
@@ -549,7 +541,7 @@ pub struct Sealed {
 
 /// A constructor in a pattern whose plain name other declarations have too, so that only its module says what
 /// it can mean.
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct SharedCase {
     /// The name in the pattern.
     pub at: core.Span
@@ -559,14 +551,14 @@ pub struct SharedCase {
     pub value: Option<str>
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Module {
     pub imports: Vec<Import>
     pub program: Program
     pub visibility: Vec<Visibility>
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Visibility {
     Private
     Public {
@@ -577,7 +569,7 @@ pub enum Visibility {
     }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Import {
     pub public: Option<core.Span>
     /// The module as the program names it, without quotes and escapes. Only a host knows what it means.
@@ -590,20 +582,20 @@ pub struct Import {
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct ImportItem {
     pub name: Ident
     pub alias: Option<Ident>
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum RowMember {
     Field
     Constructor
     Operation(Ident)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct RowPattern {
     pub payload_requirements: Vec<u64>
     pub hidden: Vec<str>
@@ -648,18 +640,8 @@ pub fn Expr.anchor(e: Expr) -> core.Span {
     }
 }
 
-/// Whether its arms are `true` and then `false`, so that one of them runs.
-pub fn Match.is_branch(m: Match) -> bool {
-    m.arms.len() == 2 && m.arms[0].guard.is_none() && m.arms[1].guard.is_none() && m.arms[0].pattern.kind is .Lit(.Bool(true)) && m.arms[1].pattern.kind is .Lit(.Bool(false))
-}
-
-/// The `match` that is the whole body of a `loop`, if a `while` is what it means: its arms are a block and `break`.
-pub fn Loop.is_while(l: Loop) -> bool {
-    if !(l.kind is .Loop) || l.body.stmts.len() != 1 { return false }
-    let .Expr(e) = l.body.stmts[0].kind else { return false }
-    let .Match(m) = e.kind else { return false }
-    m.view().is_branch() && m.view().arms[0].body.kind is .Block(_) && m.view().arms[1].body.kind is .Break(.None, 0)
-}
+/// Whether it was written as a `while`: then its whole body is a `match` whose arms are a block and `break`.
+pub fn Loop.is_while(l: Loop) -> bool { l.body.stmts.len() == 1 && l.body.stmts[0].kind is .Expr(e) && e.kind is .Match(m) && m.view().form is .While }
 
 /// Whether what an arm gives is what the whole gives, so that each arm of one in return position is in return position too.
 pub fn MatchForm.passes_on(f: MatchForm) -> bool { f is .Match | .If }

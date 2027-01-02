@@ -53,7 +53,7 @@ pub fn in_block(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
 }
 
 /// Whether there is no expression in `kind`, so that a walk can leave it where it is. Most are.
-pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue(_) | .Row(_) }
+pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .TypePath(_, _) | .Incoming { .. } | .Evidence(_) | .Continue(_) }
 
 /// `kind` after `f` took what is directly in it, in the order it is written: each expression, and each block as an expression,
 /// of which `f` is told. The kinds that bind names stay as they are: a walk has its own way with a lambda, `given`, `match`,
@@ -71,8 +71,7 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .Block(b) => .Block(walked_block(move b, f))
         .Negate(x) => .Negate(boxed(move x, f))
         .Spread(x) => .Spread(boxed(move x, f))
-        .Complete(x, how) => .Complete(boxed(move x, f), how)
-        .Fit(x, t) => .Fit(boxed(move x, f), t)
+        .Present(x) => .Present(boxed(move x, f))
         .Member { object, name } => .Member { object: boxed(move object, f), name: move name }
         .Forward { operand, star } => .Forward { operand: boxed(move operand, f), star }
         .OptionalMember { object, name, question } => .OptionalMember { object: boxed(move object, f), name: move name, question }
@@ -108,7 +107,7 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
     match kind {
         .Tuple(items) | .Provision(items) | .List(items) => for x in items { f(x) }
         .Interp(parts) => for part in parts { if part is .Expr(x) { f(x) } }
-        .Negate(x) | .Spread(x) | .Request(x, _) | .Complete(x, _) | .Fit(x, _) => f(x.view())
+        .Negate(x) | .Spread(x) | .Request(x, _) | .Present(x) => f(x.view())
         .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
         .Forward { operand, .. } => f(operand.view())
         .Binary { left: a, right: b, .. } | .Index { object: a, index: b, .. } | .CausedBy { error: a, cause: b, .. } => {

@@ -36,7 +36,7 @@ pub fn reached(m: Machine, entries: Vec<str>) -> Set<str> {
 /// errors and effects stay, because a host can give a value of any of them, and grant any effect.
 pub fn without_unused(m: Machine, p: ir.CheckedProgram, entries: Vec<str>) -> ir.CheckedProgram {
     let used = reached(m, entries)
-    let decls: Vec<ast.Decl> = []
+    let decls: Vec<ir.Decl> = []
     for d in p.program.decls {
         match d {
             .Fn(_) | .Impl(_) => if used.contains(d.name().name) { decls.push(d.clone()) }
@@ -45,5 +45,5 @@ pub fn without_unused(m: Machine, p: ir.CheckedProgram, entries: Vec<str>) -> ir
     }
     let requirements: Map<str, Vec<str>> = Map.new()
     for name in p.requirements.keys() { if used.contains(name) { if p.requirements.lookup(name) is .Some(row) { requirements.insert(name.clone(), move row) } } }
-    ir.CheckedProgram { program: ast.Program { decls: move decls }, row_functions: p.row_functions.clone(), requirements: move requirements }
+    ir.CheckedProgram { program: ir.Program { decls: move decls }, row_functions: p.row_functions.clone(), requirements: move requirements }
 }

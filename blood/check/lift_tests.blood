@@ -106,12 +106,12 @@ test "a callback is adapted without losing a permuted slot" {
     assert slots == ["read S", "read S#1", "bind S#1", "bind S"]
 }
 
-/// How each `for` of `text` gets its items, as `syntax.own_start` has it.
+/// How each `for` of `text` gets its items, as `ir.own_start` would have it.
 fn own_starts(text: str) -> Vec<Option<bool>> {
     let out: Vec<Option<bool>> = []
     let .Some(l) = (try admit(parsed(text))).ok() else { return out }
     let p = l.program
-    syntax.visit_expressions(mut p) { e => if e.kind is .Loop(m) { if m.view().kind is .For { traversal: .Some(t), .. } { out.push(syntax.own_start(t.view().start)) } } }
+    syntax.visit_expressions(mut p) { e => if e.kind is .Loop(m) { if m.view().kind is .For { traversal: .Some(t), .. } { if t.view().start.kind is .Call { callee, .. } && callee.view().kind is .Var(n) { out.push(if n == ir.ITERATE_START { .Some(false) } else if n == ir.REVERSE_START { .Some(true) } else { .None }) } else { out.push(.None) } } } }
     out
 }
 

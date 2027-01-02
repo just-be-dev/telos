@@ -25,7 +25,7 @@ fn expr_key(e: ast.Expr) -> ExprKey {
         .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24
         .OptionalMember { .. } => 26, .Loop(_) => 28, .Break(_, _) => 29, .Continue(_) => 30, .Return(_) => 31
         .TypePath(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Spread(_) => 36
-        .Complete(_, _) => 37, .Fit(_, _) => 38, .Row(_) => 39
+        .Present(_) => 37
     }
     ExprKey { start: e.span.start, end: e.span.end, kind }
 }
@@ -1478,7 +1478,7 @@ fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
             for q in after { a.bind_pattern(q, item) }
         }
         .Ctor { name, args } => {
-            let payload = if name.name == syntax.SOME { v.opaque() } else { v.opaque().via("the payload of `${name.name}`") }
+            let payload = if name.name == ir.SOME { v.opaque() } else { v.opaque().via("the payload of `${name.name}`") }
             for q in args { a.bind_pattern(q, payload) }
         }
         // The description retains its arguments (§5.9.1).
@@ -1572,7 +1572,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             let _ = a.expr(x.view())
             Val {}
         }
-        .Complete(x, _) => a.expr(x.view())
+        .Present(x) => a.expr(x.view())
         .Binary { left, right, .. } => {
             let _ = a.expr(left.view())
             let _ = a.expr(right.view())

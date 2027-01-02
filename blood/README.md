@@ -8,7 +8,7 @@ isn't obvious, and names the tests.
 
 | Folder | What it is |
 |---|---|
-| `core/`, `ir/` | sources, places, diagnostics and suggestions; the checked tree and its artifact |
+| `core/`, `ir/` | sources, places, diagnostics and suggestions; the tree that the parser makes, the core that the checker makes of it, and its artifact |
 | `syntax/` | the lexer, the parser and the tree as text |
 | `modules/`, `cli/load.blood`, `cli/check.blood` | the module graph, the linker and the standard library's sources; `telos check` ([NOTES-modules.md](NOTES-modules.md)) |
 | `check/`, `undo/` | the checker, and the table that takes back what a failed guess of it changed ([differences/checker.md](differences/checker.md)) |

@@ -127,7 +127,7 @@ pub fn binds_names(p: ast.Pattern) -> bool {
 fn any_binds(ps: Vec<ast.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
 
 /// Lower a `match` on `true` and `false`, whose one arm can be the scrutinee's own value: that is `&&` or `||`.
-fn lower_branch(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) -> u64 {
+fn lower_branch(mut m: Machine, mut lw: Lowerer, x: ir.Match, span: core.Span) -> u64 {
     let cond = lower_expr(mut m, mut lw, x.scrutinee)
     if x.arms[1].body.kind is .Bool(false) {
         let b = lower_expr(mut m, mut lw, x.arms[0].body)
@@ -143,15 +143,15 @@ fn lower_branch(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) 
 }
 
 /// Lower `match scrutinee { arms }`, the expression at `span`.
-pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ast.Match, span: core.Span) -> u64 {
+pub fn lower_match(mut m: Machine, mut lw: Lowerer, x: ir.Match, span: core.Span) -> u64 {
     if x.is_branch() { return lower_branch(mut m, mut lw, x, span) }
-    if syntax.unwraps(x) {
+    if x.unwraps() {
         let v = lower_expr(mut m, mut lw, x.scrutinee)
         return emit1(mut m, N_PROPAGATE, span, v)
     }
-    if syntax.takes_held(x) {
+    if x.takes_held() {
         let a = lower_expr(mut m, mut lw, x.scrutinee)
-        if syntax.leaves_absent(x) is .Some(ok) { return emit2(mut m, N_ABSENT, span, a, if ok { WRAP_OK } else { WRAP_NONE }) }
+        if x.leaves_absent() is .Some(ok) { return emit2(mut m, N_ABSENT, span, a, if ok { WRAP_OK } else { WRAP_NONE }) }
         let b = lower_expr(mut m, mut lw, x.arms[1].body)
         return emit2(mut m, N_COALESCE, span, a, b)
     }

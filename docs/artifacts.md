@@ -128,32 +128,44 @@ the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f296
 
 ```text
 0..8    magic  89 54 45 4C 4F 53 0D 0A  ("\x89TELOS\r\n")
-8..12   format version, u32 LE           (currently 17)
+8..12   format version, u32 LE           (currently 18)
 12..16  payload length, u32 LE
 16..24  FNV-1a 64 of the payload, u64 LE
-24..    payload: the elaborated tree with the checker's decisions in it, the names of the
-        full-row functions, and each function's requirement row
+24..    payload: the program in the core, the names of the full-row functions, and each
+        function's requirement row
 ```
 
-A decision is a node of the tree, at the expression that it is about (`blood/check/decide.blood`): what
-completes a tail (`Complete`), the fixed-width type that an operator's result has to fit (`Fit`), and the
-row that a call of a full-row function passes, as its last argument (`Row`).
+The core (`blood/ir/tree.blood`) is the same whatever syntax a program was written in. But for the two forms named below, it
+has none that only says in a shorter way what others mean. The checker builds it (`blood/check/core.blood`), and the runtime
+and the compiler to JavaScript see nothing else. What the checker decided is in it, at the expression that it is about: what
+completes a tail (`Complete`), the fixed-width type that an operator's result has to fit (`Fit`), and the row that a call of a
+full-row function passes, as its last argument (`Row`).
 
-The tree doesn't say how the program was written. `&&`, `||` and `if` are a `match` on `true` and `false`
-(`blood/syntax/branch.blood`), and `None` for an `if` without `else` is the name `#none`, which no program can declare.
-`a ?? b` and `a?` are a `match` too, whose patterns are `#some(#held)` and `#none`. The second arm of `a?` returns `#none`.
-`a!` is one with the patterns `#ok(#held)` and `#err(#failed)`, and its second arm is the error, which fails.
-`f(a, _)` is a block that keeps `f` and `a` in names and gives an `fn` of what is missing.
-`while a { b }` is a `loop` whose whole body is a `match` on `a`: `b` on `true` and `break` on `false`. A `break` and a
-`continue` say how many loops to pass, since one in the condition of a `while` leaves the loop around it.
-`for x in a { b }` is a block that keeps `a` as `#source` and a `#state`, around a `loop` whose whole body is a `match` on
-the next step: `#some((x, #later))` keeps the state and does `b`, and `#none` is `break`. The first state and the steps come
-from the implementation of `Iterate` that the checker found. For a list, a range, a `Range.by` view or the scalars of a string
-they're the runtime's `#iterate_start` and `#iterate_step`.
+A name that starts with `#` is one that no program can have. The other forms are written with what is there:
 
-The elaborated tree has the `requires` clause of a function written out where a generic effect is in
-it: an inferred one too, each instance once, and without aliases. So a host is told the type
-arguments, and its answers can be checked against them.
+| Written            | In the core                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `a && b`           | a `match` on `a`: `b` on `true` and `false` on `false`                                                                                                                                        |
+| `a \|\| b`         | a `match` on `a`: `true` on `true` and `b` on `false`                                                                                                                                         |
+| `a ? { b }`        | a `match` on `a`: `b` in `Some` on `true` and `#none` on `false`, or with `?? { c }` just `b` and `c`                                                                                         |
+| `a ?? b`           | a `match` on `a`: `#held` on `#some(#held)` and `b` on `#none`                                                                                                                                |
+| `a?`               | the same with a `return` of `#none` for `b`                                                                                                                                                   |
+| `a!`               | a `match` on `a`: `#held` on `#ok(#held)` and `#failed` on `#err(#failed)`. The error fails as a value does                                                                                   |
+| `f(a, _)`          | a block that keeps `f` and `a` in names and gives an `fn` of what is missing                                                                                                                  |
+| `a caused_by b`    | a call of `#caused_by`, which gives `a`                                                                                                                                                       |
+| `while a { b }`    | a `loop` whose whole body is a `match` on `a`: `b` on `true` and `break` on `false`                                                                                                           |
+| `for x in a { b }` | a block that keeps `a` as `#source` and a `#state`, around a `loop` whose whole body is a `match` on the next step: `#some((x, #later))` keeps the state and does `b`, and `#none` is `break` |
+
+A `break` and a `continue` say how many loops to pass, since one in the condition of a `while` leaves the loop around it. The
+first state and the steps of a `for` come from the implementation of `Iterate` that the checker found. For a list, a range, a
+`Range.by` view or the scalars of a string they're the runtime's `#iterate_start` and `#iterate_step`.
+
+Two forms are still there as they're written: `a?.b`, where the runtime looks at the value to see if it goes in a `Some` of its
+own, and `a*`.
+
+Types and the `requires` clause of a function are only there for a host. The clause is written out where a generic effect is in
+it: an inferred one too, each instance once, and without aliases. So a host is told the type arguments, and its answers can be
+checked against them.
 
 The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blood`.
 
@@ -165,9 +177,9 @@ The full layout is in `blood/ir/artifact.blood` and `blood/ir/artifact_nodes.blo
 - The version changes whenever the bytes of some checked program would change
   meaning. That covers a field or variant added to, removed from or reordered in
   the tree or a decision, and the runtime starting to read a decision differently.
-- The version is pinned by `blood/golden/pinned/v17.telosc`. The committed
+- The version is pinned by `blood/golden/pinned/v18.telosc`. The committed
   artifact must decode, re-encode byte for byte, run, and equal what the current
-  compiler writes for `v17.telos` beside it (`blood/golden/pinned_tests.blood`). When the
+  compiler writes for `v18.telos` beside it (`blood/golden/pinned_tests.blood`). When the
   checker's elaboration of that program changes but the format does not, write it again with
   `telos compile`. When the format changes, bump `FORMAT_VERSION` and pin the new version.
 

@@ -1,0 +1,250 @@
+/// The core: what a program is once it is checked, whatever it was written as and in whatever version of the syntax.
+///
+/// Names that start with `#` are ones that no program can have. `&&`, `||` and an `if` are a `match` on `true` and `false`, and
+/// `??`, `a?` and `a!` are one on what holds the value. `while` and `for` are a `loop` around one. `f(a, _)` is an `fn`. The
+/// checker builds all of it (check/core.blood), so nothing after it can meet a form that isn't here.
+///
+/// What the checker decided is in the tree, at the expression that it is about: `Complete`, `Fit` and `Row`.
+namespace ir
+
+@derive(Eq)
+pub struct Expr {
+    pub kind: ExprKind
+    /// What a message about it points at: the operator of `a + b`, the name of `a.b`, the `(` of `f(a)`.
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum ExprKind {
+    Unit
+    Bool(bool)
+    Int(ast.IntLiteral)
+    Float(str)
+    Str(str)
+    /// The parts of `"a ${b}"` in one text.
+    Interp(Vec<Expr>)
+    Var(str)
+    /// A type or an effect, of which something is taken: `Colour` in `Colour.Red`.
+    Owner(str)
+    Tuple(Vec<Expr>)
+    List(Vec<Item>)
+    Record(Vec<Entry>)
+    Lambda(Box<Lambda>)
+    Negate(Box<Expr>)
+    Binary {
+        op: ast.BinaryOp
+        left: Box<Expr>
+        right: Box<Expr>
+    }
+    Member {
+        object: Box<Expr>
+        name: str
+    }
+    /// `a?.b`. Whether the field is in a `Some` of its own shows in its value.
+    OptionalMember {
+        object: Box<Expr>
+        name: str
+    }
+    Index {
+        object: Box<Expr>
+        index: Box<Expr>
+    }
+    Call {
+        callee: Box<Expr>
+        args: Vec<Expr>
+    }
+    /// `a*`, the value of a full-row call completed for the function around it (spec §5.8.1).
+    Forward(Box<Expr>)
+    /// A request as a value: a call or a member that asks nobody (spec §5.9).
+    Request(Box<Expr>)
+    With(Box<With>)
+    /// What answers this effect, or this slot of one, here.
+    Evidence(str)
+    /// What answers it for the function, past everything that the function installs.
+    Incoming {
+        effect: str
+        slot: u64
+    }
+    Match(Box<Match>)
+    Block(Block)
+    Loop(Block)
+    /// With how many loops between it and the one it leaves.
+    Break(Option<Box<Expr>>, u32)
+    Continue(u32)
+    Return(Option<Box<Expr>>)
+    /// A value with the constructors that complete it (spec §8.3.2).
+    Complete(Box<Expr>, RowArg)
+    /// The value of an arithmetic operator, which has to fit the type (spec §2.3.9).
+    Fit(Box<Expr>, FixedInt)
+    /// Only the last argument of a call: what the call of a full-row function passes for the row (spec §5.8.1).
+    Row(RowArg)
+}
+
+@derive(Eq)
+pub enum Item {
+    One(Expr)
+    /// The items of another list (spec §2.3.10).
+    All(Expr)
+}
+
+@derive(Eq)
+pub enum Entry {
+    Field {
+        name: str
+        value: Expr
+    }
+    /// The fields of another record.
+    All(Expr)
+}
+
+@derive(Eq)
+pub struct Lambda {
+    pub params: Vec<str>
+    pub body: Block
+}
+
+@derive(Eq)
+pub struct Match {
+    pub scrutinee: Expr
+    pub arms: Vec<Arm>
+}
+
+@derive(Eq)
+pub struct Arm {
+    pub pattern: ast.Pattern
+    pub guard: Option<Expr>
+    pub body: Expr
+}
+
+/// `body given implementation`.
+@derive(Eq)
+pub struct With {
+    pub body: Expr
+    pub implementation: Expr
+    pub alias: Option<str>
+    /// The one interface that it answers, if it isn't every one that it has.
+    pub only: Option<str>
+}
+
+@derive(Eq)
+pub struct Block {
+    pub stmts: Vec<Stmt>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Stmt {
+    pub kind: StmtKind
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum StmtKind {
+    Let {
+        name: str
+        mutable: bool
+        init: Expr
+    }
+    LetPattern {
+        pattern: ast.Pattern
+        init: Expr
+    }
+    Assign {
+        name: str
+        value: Expr
+    }
+    SetPart {
+        root: str
+        path: Vec<Part>
+        value: Expr
+    }
+    Expr(Expr)
+}
+
+@derive(Eq)
+pub enum Part {
+    Field(str)
+    /// With the span of the `[`.
+    Index(Expr, core.Span)
+}
+
+/// A function. Its types and its row are for the host (§5.7.1).
+@derive(Eq)
+pub struct FnDecl {
+    pub name: ast.Ident
+    pub type_params: Vec<ast.Ident>
+    pub params: Vec<ast.Param>
+    pub ret: Option<ast.Type>
+    pub reqs: Option<ast.Requires>
+    pub body: Block
+    pub span: core.Span
+    /// Made of a top-level `let` (runtime/constants.blood).
+    pub constant: bool
+}
+
+@derive(Eq)
+pub struct ImplDecl {
+    pub name: ast.Ident
+    /// Whether it is picked by default (spec §5.6.3).
+    pub canonical: bool
+    pub effect: str
+    pub params: Vec<str>
+    pub init: Vec<Stmt>
+    pub clauses: Vec<Clause>
+    pub completion: Option<Completion>
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Clause {
+    pub op: str
+    pub patterns: Vec<ast.Pattern>
+    pub resume: Option<str>
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub struct Completion {
+    pub pattern: ast.Pattern
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Eq)
+pub enum Decl {
+    Effect(ast.EffectDecl)
+    Error(ast.ErrorDecl)
+    ErrorSet(ast.ErrorSetDecl)
+    Type(ast.TypeDecl)
+    Impl(ImplDecl)
+    Fn(FnDecl)
+}
+
+@derive(Eq)
+pub struct Program { pub decls: Vec<Decl> }
+
+pub fn Decl.name(d: Decl) -> ast.Ident {
+    match d {
+        .Effect(x) => x.name.clone()
+        .Error(x) => x.name.clone()
+        .ErrorSet(x) => x.name.clone()
+        .Type(x) => x.name.clone()
+        .Impl(x) => x.name.clone()
+        .Fn(x) => x.name.clone()
+    }
+}
+
+pub fn Decl.span(d: Decl) -> core.Span {
+    match d {
+        .Effect(x) => x.span
+        .Error(x) => x.span
+        .ErrorSet(x) => x.span
+        .Type(x) => x.span
+        .Impl(x) => x.span
+        .Fn(x) => x.span
+    }
+}
+
+/// Whether a declaration of the program hides the prelude's effect `name` (§9.5). A type has a namespace of its own.
+pub fn Program.hides(p: Program, name: str) -> bool { p.decls.any({ d => !(d is .Type(_)) && d.name().name == name }) }

@@ -9,8 +9,8 @@
 namespace rt
 
 /// The constants of `p` that are built here, each with a place in `m.consts`.
-fn load_constants(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
-    let bodies: Map<str, ast.Expr> = Map.new()
+fn load_constants(mut m: Machine, mut lw: Lowerer, p: ir.Program) {
+    let bodies: Map<str, ir.Expr> = Map.new()
     for d in p.decls { if d is .Fn(f) && f.constant && initial(f) is .Some(e) { bodies.insert(f.name.name.clone(), e.clone()) } }
     // One that needs a constant which stays a function stays one too.
     let more = true
@@ -25,39 +25,39 @@ fn load_constants(mut m: Machine, mut lw: Lowerer, p: ast.Program) {
 }
 
 /// The value that the constant `f` gives, written with or without a type.
-fn initial(f: ast.FnDecl) -> Option<ast.Expr> {
+fn initial(f: ir.FnDecl) -> Option<ir.Expr> {
     let n = f.body.stmts.len()
     if n == 0 || n > 2 || !f.params.is_empty() { return .None }
     let .Expr(e) = f.body.stmts[n - 1].kind else { return .None }
     if n == 1 { return .Some(e.clone()) }
-    if f.body.stmts[0].kind is .Let { name, init, .. } && e.kind is .Var(v) && v == name.name { .Some(init.clone()) } else { .None }
+    if f.body.stmts[0].kind is .Let { name, init, .. } && e.kind is .Var(v) && v == name { .Some(init.clone()) } else { .None }
 }
 
-fn all_built(es: Vec<ast.Expr>, constants: Map<str, ast.Expr>) -> bool { es.all({ e => is_built(e, constants) }) }
+fn all_built(es: Vec<ir.Expr>, constants: Map<str, ir.Expr>) -> bool { es.all({ e => is_built(e, constants) }) }
 
 /// Whether `build` can make the value of `e`.
-fn is_built(e: ast.Expr, constants: Map<str, ast.Expr>) -> bool {
+fn is_built(e: ir.Expr, constants: Map<str, ir.Expr>) -> bool {
     match e.kind {
         .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Var(_) | .Row(_) => true
         .Negate(x) | .Fit(x, _) | .Complete(x, _) => is_built(x.view(), constants)
-        .Tuple(items) | .List(items) => all_built(items, constants)
+        .Tuple(items) => all_built(items, constants)
+        .List(items) => items.all({ x => match x { .One(y) => is_built(y, constants), .All(_) => false } })
         .Record(entries) => {
-            for x in entries { match x { .Field { value, .. } | .Spread(value) => if !is_built(value, constants) { return false } } }
+            for x in entries { match x { .Field { value, .. } | .All(value) => if !is_built(value, constants) { return false } } }
             true
         }
-        .Binary { op, left, right, .. } => op == ast.BinaryOp.Range && is_built(left.view(), constants) && is_built(right.view(), constants)
-        .Member { object, .. } => object.view().kind is .Var(_) | .TypePath(_, _)
-        .Call { callee, args, .. } => {
+        .Binary { op, left, right } => op == ast.BinaryOp.Range && is_built(left.view(), constants) && is_built(right.view(), constants)
+        .Member { object, .. } => object.view().kind is .Var(_) | .Owner(_)
+        .Call { callee, args } => {
             if args.is_empty() { return if callee.view().kind is .Var(n) { constants.contains(n) } else { false } }
-            for a in args { match a { .Expr(x) => if !is_built(x, constants) { return false }, .Hole(_) => return false } }
-            is_built(callee.view(), constants)
+            all_built(args, constants) && is_built(callee.view(), constants)
         }
         _ => false
     }
 }
 
 /// Build every constant, each after those that it needs. `functions` has the function of each, by its place in `m.consts`.
-fn build_constants(mut m: Machine, p: ast.Program, lw: Lowerer) fails { core.Diagnostic } {
+fn build_constants(mut m: Machine, p: ir.Program, lw: Lowerer) fails { core.Diagnostic } {
     for d in p.decls {
         if d is .Fn(f) && lw.constants.lookup(f.name.name) is .Some(at_) {
             m.constants.insert(at_, m.globals[sym(mut m, f.name.name)])

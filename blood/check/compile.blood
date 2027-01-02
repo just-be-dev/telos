@@ -2,37 +2,29 @@
 /// tree and the report.
 namespace check
 
-/// The executable checked program: `program`, as `Verdict.elaborated` gives it, with the checker's decisions in it
-/// (decide.blood) and requirement rows.
+/// The executable checked program: the core of `program`, which is as `Verdict.elaborated` gives it, and requirement rows.
 pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
-    let out = ir.CheckedProgram.new(program.clone())
-    decide(mut out.program, report.elaboration)
-    // Only the checker cares what a `match` was written as.
-    syntax.visit_expressions(mut out.program) { e => if e.kind is .Match(_) { forget_form(mut e) } }
-    syntax.visit_expressions(mut out.program) { e => if e.kind is .Call { args, .. } { if has_hole(args) { give_holes(mut e) } } }
-    syntax.visit_expressions(mut out.program) { e => if e.kind is .Loop(l) { if l.view().kind is .For { .. } { give_items(mut e) } } }
-    for i in 0..out.program.decls.len() { if out.program.decls[i] is .Fn(f) { if report.signatures.lookup(f.name.name) is .Some(s) { if plain_row(f, s) is .Some(q) { out.program.decls[i] = .Fn(ast.FnDecl { reqs: .Some(q), ..f.clone() }) } } } }
+    let d = Decisions.new(report.elaboration)
+    let decls: Vec<ir.Decl> = []
+    for x in program.decls {
+        match x {
+            .Effect(e) => decls.push(.Effect(e.clone()))
+            .Error(e) => decls.push(.Error(e.clone()))
+            .ErrorSet(e) => decls.push(.ErrorSet(e.clone()))
+            .Type(t) => decls.push(.Type(t.clone()))
+            .Impl(i) => decls.push(.Impl(d.implementation(i)))
+            .Fn(f) => {
+                let row: Option<ast.Requires> = if report.signatures.lookup(f.name.name) is .Some(s) { plain_row(f, s) } else { .None }
+                decls.push(.Fn(d.function(f, if row.is_some() { move row } else { f.reqs.clone() })))
+            }
+            // The checker has made functions of the constants.
+            .Let(_) => {}
+        }
+    }
+    let out = ir.CheckedProgram.new(ir.Program { decls: move decls })
     for f in report.elaboration.row_functions { let _ = out.row_functions.insert(f.clone()) }
     out.requirements = requirement_rows(report)
     out
-}
-
-fn forget_form(mut e: ast.Expr) { if move std.mem.replace(mut e.kind, .Unit) is .Match(m) { e.kind = .Match(syntax.edited(move m) { x => x.form = .Match }) } }
-
-/// `e`, a call with a `_` in it, as the function that it is.
-fn give_holes(mut e: ast.Expr) {
-    let span = e.span
-    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } { e = syntax.open_call(callee.take(), move args, open, span) }
-}
-
-/// `e`, a `for`, as the `loop` that it is.
-fn give_items(mut e: ast.Expr) {
-    let span = e.span
-    let .Loop(moved) = move std.mem.replace(mut e.kind, .Unit) else { return }
-    let ast.Loop { kind, body } = moved.take()
-    let .For { binder, items, traversal: .Some(t) } = move kind else { return }
-    let ast.Traversal { start, next, .. } = t.take()
-    e = syntax.for_loop(move binder, move items, move start, move next, move body, span)
 }
 
 /// The host-facing requirement row of every function: a written row in its written order

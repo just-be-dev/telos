@@ -140,7 +140,7 @@ fn made(move program: bound.Program) -> Script {
     let readers: Vec<Reader> = []
     for i in 0..linked.program.decls.len() {
         let .Fn(f) = linked.program.decls[i] else { continue }
-        if !embed.is_entry(f) { continue }
+        if !embed.is_own(f.name.name) { continue }
         let public = false
         for d in linked.declarations { if d.linked == f.name.name && d.visibility.is_public() { public = true } }
         let ran = try function_of(p, linked.program, shapes, operations, f, public)

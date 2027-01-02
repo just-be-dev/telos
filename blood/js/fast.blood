@@ -18,7 +18,7 @@ struct Floats {
 
 fn is_float_type(t: ast.Type) -> bool { t.kind is .Name { name, args } && name.name == "Float" && args.is_empty() }
 
-fn floats_of(p: ast.Program) -> Floats {
+fn floats_of(p: ir.Program) -> Floats {
     let out = Floats { ctors: Set.new(), fields: Set.new(), functions: Set.new() }
     // A name that is something else in another record is no hint.
     let others: Set<str> = Set.new()

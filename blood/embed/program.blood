@@ -63,17 +63,20 @@ pub fn effects_of(checked: ir.CheckedProgram) -> Vec<str> {
 }
 
 /// Whether a host may call `f`: a function of the main file. One of an imported module has a linked name, `name@module`.
-pub fn is_entry(f: ast.FnDecl) -> bool { !f.constant && !f.name.name.starts_with("#") && !f.name.name.contains("@") && !is_library_reversed(f) }
+pub fn is_entry(f: ir.FnDecl) -> bool { !f.constant && is_own(f.name.name) && !is_library_reversed(f) }
+
+/// Whether `name` is one that the main file gives something, not an imported module or the checker.
+pub fn is_own(name: str) -> bool { !name.starts_with("#") && !name.contains("@") }
 
 /// The parameters of `f` as its host sees them, for whom a type parameter of `f` is any type.
-pub fn params_of(f: ast.FnDecl) -> Vec<ast.Param> {
+pub fn params_of(f: ir.FnDecl) -> Vec<ast.Param> {
     let out = f.params.clone()
     for i in 0..out.len() { if out[i].ty is .Some(t) { out[i].ty = .Some(rt.substitute(t, f.type_params, [])) } }
     out
 }
 
 /// The instances of generic effects that `f` needs, in the order of its row.
-pub fn instances_of(f: ast.FnDecl) -> Vec<Instance> {
+pub fn instances_of(f: ir.FnDecl) -> Vec<Instance> {
     let out: Vec<Instance> = []
     let .Some(r) = f.reqs else { return out }
     let names = r.effects ?? []
@@ -106,7 +109,7 @@ pub fn Program.use_native(mut p: Program, warm: u32 = rt.WARM) { rt.use_native(m
 /// Is `f` the traversal prelude's `reversed` (§2.3.8), which the checker links into a program that
 /// declares none? It is no entry. An artifact does not record what was linked, so tell by the
 /// body: no program can name the hidden constructor `#reversed`.
-fn is_library_reversed(f: ast.FnDecl) -> bool {
+fn is_library_reversed(f: ir.FnDecl) -> bool {
     f.name.name == "reversed" && f.body.stmts.len() == 1 && f.body.stmts[0].kind is .Expr(e) && e.kind is .Call { callee, .. } && callee.view().kind is .Var(name) && name == "#reversed"
 }
 

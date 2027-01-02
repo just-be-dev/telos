@@ -1,0 +1,260 @@
+/// The core (ir/tree.blood) of a program that is checked: what each form means, with the checker's decisions in it. Those are what
+/// completes a tail (spec §8.3.2), what a call of a full-row function passes for the row (§5.8.1) and which operators have to fit
+/// a fixed-width type (§2.3.9).
+///
+/// The parser has written `if`, `??`, `a?`, `a!` and `while` as what they mean already (syntax/branch.blood). What is left needs
+/// the checker first: a `for`, whose items come from the implementation it found, and a call with a `_`, whose arguments have
+/// their types from the callee.
+namespace check
+
+/// While it checks, the checker keeps each decision by the position of the expression that it is about.
+struct Decisions {
+    wraps: Map<core.Span, ir.Wrap>
+    /// The `?` whose `None` leaves as `Ok(None)`.
+    ok_absent: Set<core.Span>
+    /// The tails that get the layers of the function's own row.
+    row_tails: Set<core.Span>
+    evidence: Map<core.Span, ir.RowArg>
+    widths: Map<core.Span, ir.FixedInt>
+}
+
+fn Decisions.new(e: Elaboration) -> Decisions {
+    let d = Decisions { wraps: Map.new(), ok_absent: Set.new(), row_tails: Set.new(), evidence: Map.new(), widths: e.widths.clone() }
+    for i in e.insertions { if i.target is .Value { d.wraps.insert(i.span, i.wrap) } else { let _ = d.ok_absent.insert(i.span) } }
+    for t in e.row_tails { let _ = d.row_tails.insert(t) }
+    for ev in e.evidence { d.evidence.insert(ev.span, ev.shape) }
+    d
+}
+
+fn made(move kind: ir.ExprKind, span: core.Span) -> ir.Expr { ir.Expr { kind: move kind, span } }
+
+fn named(name: str, span: core.Span) -> ir.Expr { made(.Var(name.clone()), span) }
+
+fn stated(move e: ir.Expr, span: core.Span) -> ir.Stmt { ir.Stmt { kind: .Expr(move e), span } }
+
+// --- expressions ---------------------------------------------------------------------------------
+
+fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
+    let at = e.anchor()
+    let kind: ir.ExprKind = match e.kind {
+        .Unit => .Unit
+        .Bool(b) => .Bool(b)
+        .Int(n) => .Int(n.clone())
+        .Float(t) => .Float(t.clone())
+        .Str(s) => .Str(s.clone())
+        .Interp(parts) => .Interp([match p { .Text(t) => made(.Str(t.clone()), at), .Expr(x) => d.expr(x) } for p in parts])
+        .Var(n) => .Var(n.clone())
+        .TypePath(_, n) => .Owner(n.clone())
+        .Tuple(items) => .Tuple(d.exprs(items))
+        .List(items) => .List([if x.kind is .Spread(all) { ir.Item.All(d.expr(all.view())) } else { ir.Item.One(d.expr(x)) } for x in items])
+        .Record(entries) => .Record([match x { .Field { name, value } => ir.Entry.Field { name: name.name.clone(), value: d.expr(value) }, .Spread(all) => ir.Entry.All(d.expr(all)) } for x in entries])
+        .Lambda(l) => .Lambda(Box.new(ir.Lambda { params: [p.name.name.clone() for p in l.view().params], body: d.block(l.view().body, true) }))
+        .Negate(x) => return d.fitted(at, e.span, .Negate(d.boxed(x)))
+        .Binary { op, left, right, .. } => return d.fitted(at, e.span, .Binary { op, left: d.boxed(left), right: d.boxed(right) })
+        .Member { object, name } => .Member { object: d.boxed(object), name: name.name.clone() }
+        .OptionalMember { object, name, .. } => .OptionalMember { object: d.boxed(object), name: name.name.clone() }
+        .Index { object, index, .. } => .Index { object: d.boxed(object), index: d.boxed(index) }
+        .Call { callee, args, open } => return d.call(callee.view(), args, open, e.span)
+        // The cause is for a person to read only (§8.5).
+        .CausedBy { error, cause, .. } => .Call { callee: Box.new(named(ir.CAUSED_BY, at)), args: [d.expr(error.view()), d.expr(cause.view())] }
+        .Forward { operand, .. } => .Forward(d.boxed(operand))
+        .Request(x, _) => .Request(d.boxed(x))
+        .With(w) => .With(Box.new(d.with(w.view(), false)))
+        .Evidence(name) => .Evidence(name.clone())
+        .Incoming { effect, slot } => .Incoming { effect: effect.name.clone(), slot }
+        .Match(m) => return d.matched(m.view(), e.span, false)
+        .Block(b) => .Block(d.block(b, false))
+        .Loop(l) => return d.loop_(l.view(), e.span)
+        .Break(value, past) => .Break(if value is .Some(x) { .Some(d.boxed(x)) } else { .None }, past)
+        .Continue(past) => .Continue(past)
+        // The returned value is a tail of the function.
+        .Return(value) => .Return(if value is .Some(x) { .Some(Box.new(d.complete(x.view().span, d.expr(x.view())))) } else if d.completes(e.span) { .Some(Box.new(d.unit(e.span))) } else { .None })
+        .Present(x) => .Complete(d.boxed(x), .Known(.Some(.Some)))
+        // Spreads are in lists only, and the checker has made declarations and installations of the others.
+        .Spread(_) | .Impl(_) | .Provision(_) => {
+            assert false
+            .Unit
+        }
+    }
+    made(move kind, at)
+}
+
+fn Decisions.exprs(d: Decisions, es: Vec<ast.Expr>) -> Vec<ir.Expr> { [d.expr(e) for e in es] }
+
+fn Decisions.boxed(d: Decisions, e: Box<ast.Expr>) -> Box<ir.Expr> { Box.new(d.expr(e.view())) }
+
+/// The operator at `at`, whose value may have to fit a type.
+fn Decisions.fitted(d: Decisions, at: core.Span, span: core.Span, move kind: ir.ExprKind) -> ir.Expr {
+    let value = made(move kind, at)
+    if d.widths.lookup(at) is .Some(t) { made(.Fit(Box.new(move value), t), span) } else { value }
+}
+
+/// A call whose `(` is at `open`. `f(a, _)` is `{ let g = f; let x = a; fn(y) { g(x, y) } }`: the callee and what is given run
+/// once, here.
+fn Decisions.call(d: Decisions, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span, span: core.Span) -> ir.Expr {
+    let row = d.evidence.lookup(open)
+    if !has_hole(args) {
+        let all: Vec<ir.Expr> = []
+        for a in args { if a is .Expr(x) { all.push(d.expr(x)) } }
+        if row is .Some(r) { all.push(made(.Row(r), open)) }
+        return made(.Call { callee: Box.new(d.expr(callee)), args: move all }, open)
+    }
+    let stmts: Vec<ir.Stmt> = [held(0, d.expr(callee), callee.span)]
+    let params: Vec<str> = []
+    let all: Vec<ir.Expr> = []
+    for a in args {
+        let n = all.len() + 1
+        match a {
+            .Expr(x) => {
+                all.push(named(held_name(n), x.span))
+                stmts.push(held(n, d.expr(x), x.span))
+            }
+            .Hole(at) => {
+                all.push(named(held_name(n), at))
+                params.push(held_name(n))
+            }
+        }
+    }
+    if row is .Some(r) {
+        let n = all.len() + 1
+        all.push(named(held_name(n), open))
+        stmts.push(held(n, made(.Row(r), open), open))
+    }
+    let inner = made(.Call { callee: Box.new(named(held_name(0), callee.span)), args: move all }, open)
+    let body = ir.Block { stmts: [stated(move inner, span)], span }
+    stmts.push(stated(made(.Lambda(Box.new(ir.Lambda { params: move params, body: move body })), span), span))
+    made(.Block(ir.Block { stmts: move stmts, span }), span)
+}
+
+fn held_name(n: u64) -> str { "#held$n" }
+
+fn held(n: u64, move x: ir.Expr, span: core.Span) -> ir.Stmt { ir.Stmt { kind: .Let { name: held_name(n), mutable: false, init: move x }, span } }
+
+/// `tail`: the body is in return position.
+fn Decisions.with(d: Decisions, w: ast.With, tail: bool) -> ir.With {
+    ir.With {
+        body: if tail { d.tail(w.body) } else { d.expr(w.body) }
+        implementation: d.expr(w.implementation)
+        alias: if w.alias is .Some(a) { .Some(a.name.clone()) } else { .None }
+        only: w.only.clone()
+    }
+}
+
+/// `tail`: the arms are in return position.
+fn Decisions.matched(d: Decisions, m: ast.Match, span: core.Span, tail: bool) -> ir.Expr {
+    let arms = [ir.Arm { pattern: a.pattern.clone(), guard: if a.guard is .Some(g) { .Some(d.expr(g)) } else { .None }, body: if tail { d.tail(a.body) } else { d.expr(a.body) } } for a in m.arms]
+    if m.form is .Absent(_) && d.ok_absent.contains(span) { returns_ok(mut arms[1].body) }
+    made(.Match(Box.new(ir.Match { scrutinee: d.expr(m.scrutinee), arms: move arms })), span)
+}
+
+/// The value that `x`, a `return`, returns goes out in `Ok`.
+fn returns_ok(mut x: ir.Expr) {
+    if move std.mem.replace(mut x.kind, .Unit) is .Return(.Some(v)) {
+        let at = v.view().span
+        x.kind = .Return(.Some(Box.new(made(.Complete(move v, .Known(.Some(.Ok))), at))))
+    }
+}
+
+// --- loops ---------------------------------------------------------------------------------------
+
+/// A `loop`, or a `for`, which is
+/// `{ let #source = items; let mut #state = start; loop { match next { Some((binder, #later)) => { #state = #later; body }, None => break } } }`.
+fn Decisions.loop_(d: Decisions, l: ast.Loop, span: core.Span) -> ir.Expr {
+    let body = d.block(l.body, false)
+    let .For { binder, items, traversal } = l.kind else { return made(.Loop(move body), span) }
+    // The checker has given every `for` of a verified program one.
+    let .Some(t) = traversal else { assert false; return made(.Unit, span) }
+    let (at, inside, source) = (binder.span, l.body.span, items.span)
+    let keep = ir.Stmt { kind: .Assign { name: ir.STATE.clone(), value: named(ir.LATER, at) }, span: at }
+    let step = ir.Block { stmts: [move keep, stated(made(.Block(move body), inside), inside)], span: inside }
+    let pair = ast.Pattern { kind: .Tuple([binder.clone(), syntax.bound(ir.LATER, at)]), span: at }
+    let arms: Vec<ir.Arm> = [
+        ir.Arm { pattern: syntax.case(ir.SOME, [move pair], at), guard: .None, body: made(.Block(move step), inside) }
+        ir.Arm { pattern: syntax.case(ir.NONE, [], at), guard: .None, body: made(.Break(.None, 0), at) }
+    ]
+    let each = made(.Match(Box.new(ir.Match { scrutinee: d.expr(t.view().next), arms: move arms })), span)
+    let around = made(.Loop(ir.Block { stmts: [stated(move each, span)], span }), span)
+    let stmts: Vec<ir.Stmt> = [
+        ir.Stmt { kind: .Let { name: ir.SOURCE.clone(), mutable: false, init: d.expr(items) }, span: source }
+        ir.Stmt { kind: .Let { name: ir.STATE.clone(), mutable: true, init: d.expr(t.view().start) }, span: at }
+        stated(move around, span)
+    ]
+    made(.Block(ir.Block { stmts: move stmts, span }), span)
+}
+
+// --- tails ---------------------------------------------------------------------------------------
+
+fn Decisions.completes(d: Decisions, at: core.Span) -> bool { d.row_tails.contains(at) || d.wraps.contains(at) }
+
+/// `x`, which is written at `span`, with what completes its value, if anything does.
+fn Decisions.complete(d: Decisions, span: core.Span, move x: ir.Expr) -> ir.Expr {
+    let how: ir.RowArg = if d.row_tails.contains(span) { .Inherited } else if d.wraps.lookup(span) is .Some(w) { .Known(.Some(w)) } else { return x }
+    made(.Complete(Box.new(move x), how), span)
+}
+
+/// The `()` that a tail without a value has, completed.
+fn Decisions.unit(d: Decisions, at: core.Span) -> ir.Expr { d.complete(at, made(.Unit, at)) }
+
+/// `e` in return position: blocks and the arms of a `match`, an `if` with `else` among them, pass the position on.
+fn Decisions.tail(d: Decisions, e: ast.Expr) -> ir.Expr {
+    match e.kind {
+        .Block(b) => made(.Block(d.block(b, true)), e.span)
+        .Match(m) => if m.view().form.passes_on() { d.matched(m.view(), e.span, true) } else { d.complete(e.span, d.expr(e)) }
+        // The checker's own `given` around a whole body.
+        .With(w) => if w.view().only.is_some() && w.view().body.kind is .Block(_) { made(.With(Box.new(d.with(w.view(), true))), e.anchor()) } else { d.complete(e.span, d.expr(e)) }
+        _ => d.complete(e.span, d.expr(e))
+    }
+}
+
+// --- statements ----------------------------------------------------------------------------------
+
+/// `tail`: what the block gives is in return position.
+fn Decisions.block(d: Decisions, b: ast.Block, tail: bool) -> ir.Block {
+    let stmts: Vec<ir.Stmt> = []
+    let last = b.stmts.len()
+    for i in 0..last {
+        let s = b.stmts[i]
+        stmts.push(if tail && i + 1 == last && s.kind is .Expr(e) { stated(d.tail(e), s.span) } else { d.stmt(s) })
+    }
+    // A final `let` or assignment, or no statement at all, completes with `()`.
+    if tail && (last == 0 || !(b.stmts[last - 1].kind is .Expr(_))) {
+        let at = if last == 0 { b.span } else { b.stmts[last - 1].span }
+        if d.completes(at) { stmts.push(stated(d.unit(at), at)) }
+    }
+    ir.Block { stmts: move stmts, span: b.span }
+}
+
+fn Decisions.stmt(d: Decisions, s: ast.Stmt) -> ir.Stmt {
+    let kind: ir.StmtKind = match s.kind {
+        .Let { name, mutable, init, .. } => .Let { name: name.name.clone(), mutable, init: d.expr(init) }
+        .LetPattern { pattern, init } => .LetPattern { pattern: pattern.clone(), init: d.expr(init) }
+        .Assign { name, value } => .Assign { name: name.name.clone(), value: d.expr(value) }
+        .SetField { root, path, value } => .SetPart {
+            root: root.name.clone()
+            path: [match p { .Field(name) => ir.Part.Field(name.name.clone()), .Index { index, open } => ir.Part.Index(d.expr(index), open) } for p in path]
+            value: d.expr(value)
+        }
+        .Expr(e) => .Expr(d.expr(e))
+    }
+    ir.Stmt { kind: move kind, span: s.span }
+}
+
+// --- declarations --------------------------------------------------------------------------------
+
+/// The function `f`, with the row that a host is told.
+fn Decisions.function(d: Decisions, f: ast.FnDecl, move reqs: Option<ast.Requires>) -> ir.FnDecl {
+    ir.FnDecl { name: f.name.clone(), type_params: f.type_params.clone(), params: f.params.clone(), ret: f.ret.clone(), reqs: move reqs, body: d.block(f.body, true), span: f.span, constant: f.constant }
+}
+
+fn Decisions.implementation(d: Decisions, i: ast.ImplDecl) -> ir.ImplDecl {
+    ir.ImplDecl {
+        name: i.name.clone()
+        canonical: i.kind is .Canonical
+        effect: i.effect.name.clone()
+        params: [p.name.name.clone() for p in i.params]
+        init: [d.stmt(s) for s in i.init]
+        clauses: [ir.Clause { op: c.op.name.clone(), patterns: c.patterns.clone(), resume: if c.resume is .Some(k) { .Some(k.name.clone()) } else { .None }, body: d.tail(c.body), span: c.span } for c in i.clauses]
+        completion: if i.completion is .Some(c) { .Some(ir.Completion { pattern: c.pattern.clone(), body: d.expr(c.body), span: c.span }) } else { .None }
+        span: i.span
+    }
+}
