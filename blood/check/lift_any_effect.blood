@@ -117,7 +117,7 @@ fn EffectChoices.choose(mut x: EffectChoices, mut e: ast.Expr, generics: Vec<ast
     if e.kind is .Impl(d) { if answers_any_effect(d.view()) { unnamed = .Some(d.view().effect.clone()) } }
     if unnamed is .Some(f) {
         x.fail_(HANDLER, "An implementation for the effect parameter ${f.name} needs a name, to be used as Name<Counter>", f.span)
-        e.kind = .TypePath(Box.new(named_type(syntax.ident("impl", f.span), [])), syntax.VALUE_PATH.clone())
+        e = syntax.node(.TypePath(Box.new(named_type(syntax.ident("impl", f.span), [])), syntax.VALUE_PATH.clone()), e.span)
         return
     }
     let written: Option<ast.Type> = .None

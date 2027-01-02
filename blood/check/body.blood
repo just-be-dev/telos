@@ -203,7 +203,7 @@ fn Checker.completion_clause(mut c: Checker, k: ast.Completion, h: HandlerTy, na
     c.context = c.literal_context(answer)
     let body = c.expr(k.body)
     let _ = c.pop_boundary()
-    let _ = c.flow(TYPE_MISMATCH, k.body.anchor(), "The completion clause of $name", body, answer)
+    let _ = c.flow(TYPE_MISMATCH, k.body.at, "The completion clause of $name", body, answer)
     c.scope.leave()
 }
 
@@ -234,7 +234,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             c.context = c.literal_context(result)
             let body = c.expr(clause.body)
             let _ = c.pop_boundary()
-            let _ = c.flow(TYPE_MISMATCH, clause.body.anchor(), "The ${op.name} clause", body, result)
+            let _ = c.flow(TYPE_MISMATCH, clause.body.at, "The ${op.name} clause", body, result)
         } else {
             let b = c.clause_boundary(op, "impl $name")
             b.expected = c.literal_context(op.answer)

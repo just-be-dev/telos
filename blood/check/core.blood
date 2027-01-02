@@ -37,7 +37,7 @@ fn stated(move e: ir.Expr, span: core.Span) -> ir.Stmt { ir.Stmt { kind: .Expr(m
 // --- expressions ---------------------------------------------------------------------------------
 
 fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
-    let at = e.anchor()
+    let at = e.at
     let kind: ir.ExprKind = match e.kind {
         .Unit => .Unit
         .Bool(b) => .Bool(b)
@@ -53,18 +53,18 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .Lambda(l) => .Lambda(Box.new(ir.Lambda { params: [p.name.name.clone() for p in l.view().params], body: d.block(l.view().body, true) }))
         .Negate(x) => return d.fitted(at, e.span, .Negate(d.boxed(x)))
         .Binary { op, left, right, .. } => return d.fitted(at, e.span, .Binary { op, left: d.boxed(left), right: d.boxed(right) })
-        .Member { object, name } => .Member { object: d.boxed(object), name: name.name.clone() }
-        .OptionalMember { object, name, .. } => return d.optional_member(object.view(), name)
-        .Index { object, index, .. } => .Index { object: d.boxed(object), index: d.boxed(index) }
-        .Call { callee, args, open } => return d.call(callee.view(), args, open, e.span)
+        .Member { object, name } => .Member { object: d.boxed(object), name: name.clone() }
+        .OptionalMember { object, name } => return d.optional_member(object.view(), name, at)
+        .Index { object, index } => .Index { object: d.boxed(object), index: d.boxed(index) }
+        .Call { callee, args } => return d.call(callee.view(), args, at, e.span)
         // The cause is for a person to read only (§8.5).
         .CausedBy { error, cause, .. } => .Call { callee: Box.new(named(ir.CAUSED_BY, at)), args: [d.expr(error.view()), d.expr(cause.view())] }
-        .Forward { operand, .. } => .Forward(d.boxed(operand))
+        .Forward(operand) => .Forward(d.boxed(operand))
         .Request(x, _) => .Request(d.boxed(x))
         .With(w) => .With(Box.new(d.with(w.view(), false)))
         .Evidence(name) => .Evidence(name.clone())
         .Incoming { effect, slot } => .Incoming { effect: effect.name.clone(), slot }
-        .Match(m) => return d.matched(m.view(), e.span, false)
+        .Match(m) => return d.matched(m.view(), e, false)
         .Block(b) => .Block(d.block(b, false))
         .Loop(l) => return d.loop_(l.view(), e.span)
         .Break(value, past) => .Break(if value is .Some(x) { .Some(d.boxed(x)) } else { .None }, past)
@@ -92,9 +92,8 @@ fn Decisions.fitted(d: Decisions, at: core.Span, span: core.Span, move kind: ir.
 }
 
 /// `a?.b`: `match a { Some(#held) => Some(#held.b), None => None }`, or without the `Some` around a field that is an `Option`.
-fn Decisions.optional_member(d: Decisions, object: ast.Expr, name: ast.Ident) -> ir.Expr {
-    let at = name.span
-    let field = made(.Member { object: Box.new(named(ir.HELD, at)), name: name.name.clone() }, at)
+fn Decisions.optional_member(d: Decisions, object: ast.Expr, name: str, at: core.Span) -> ir.Expr {
+    let field = made(.Member { object: Box.new(named(ir.HELD, at)), name: name.clone() }, at)
     let arms: Vec<ir.Arm> = [
         ir.Arm { pattern: syntax.case(ir.SOME, [syntax.bound(ir.HELD, at)], at), guard: .None, body: if d.optional_fields.contains(at) { move field } else { made(.Complete(Box.new(move field), .Known(.Some(.Some))), at) } }
         ir.Arm { pattern: syntax.case(ir.NONE, [], at), guard: .None, body: named(ir.NONE, at) }
@@ -154,10 +153,10 @@ fn Decisions.with(d: Decisions, w: ast.With, tail: bool) -> ir.With {
 }
 
 /// `tail`: the arms are in return position.
-fn Decisions.matched(d: Decisions, m: ast.Match, span: core.Span, tail: bool) -> ir.Expr {
+fn Decisions.matched(d: Decisions, m: ast.Match, e: ast.Expr, tail: bool) -> ir.Expr {
     let arms = [ir.Arm { pattern: a.pattern.clone(), guard: if a.guard is .Some(g) { .Some(d.expr(g)) } else { .None }, body: if tail { d.tail(a.body) } else { d.expr(a.body) } } for a in m.arms]
-    if m.form is .Absent(_) && d.ok_absent.contains(span) { returns_ok(mut arms[1].body) }
-    made(.Match(Box.new(ir.Match { scrutinee: d.expr(m.scrutinee), arms: move arms })), span)
+    if e.form is .Absent && d.ok_absent.contains(e.span) { returns_ok(mut arms[1].body) }
+    made(.Match(Box.new(ir.Match { scrutinee: d.expr(m.scrutinee), arms: move arms })), e.span)
 }
 
 /// The value that `x`, a `return`, returns goes out in `Ok`.
@@ -212,9 +211,9 @@ fn Decisions.unit(d: Decisions, at: core.Span) -> ir.Expr { d.complete(at, made(
 fn Decisions.tail(d: Decisions, e: ast.Expr) -> ir.Expr {
     match e.kind {
         .Block(b) => made(.Block(d.block(b, true)), e.span)
-        .Match(m) => if m.view().form.passes_on() { d.matched(m.view(), e.span, true) } else { d.complete(e.span, d.expr(e)) }
+        .Match(m) => if e.form.passes_on() { d.matched(m.view(), e, true) } else { d.complete(e.span, d.expr(e)) }
         // The checker's own `given` around a whole body.
-        .With(w) => if w.view().only.is_some() && w.view().body.kind is .Block(_) { made(.With(Box.new(d.with(w.view(), true))), e.anchor()) } else { d.complete(e.span, d.expr(e)) }
+        .With(w) => if w.view().only.is_some() && w.view().body.kind is .Block(_) { made(.With(Box.new(d.with(w.view(), true))), e.at) } else { d.complete(e.span, d.expr(e)) }
         _ => d.complete(e.span, d.expr(e))
     }
 }

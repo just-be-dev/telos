@@ -37,7 +37,7 @@ fn Parser.record_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let _ = p.expect_sym(.RBrace)?
     p.depth -= 1
     p.header = saved
-    ast.Expr { kind: .Record(move entries), span: p.span_from(start) }
+    node(.Record(move entries), p.span_from(start))
 }
 
 /// `name` followed by `.field` and same-line `[index]` selectors, then `=`, at the start of a
@@ -327,9 +327,9 @@ fn Parser.compound_assignment(mut p: Parser, op: ast.BinaryOp) -> ast.Stmt fails
     let op_start = p.next().span.start
     let op_span = core.Span { start: op_start, end: p.next_as(.Joined).span.end }
     let right = p.expression()?
-    let left = ast.Expr { kind: .Var(name.name.clone()), span: op_span }
+    let left = node(.Var(name.name.clone()), op_span)
     let span = p.span_from(start)
-    let value = ast.Expr { kind: .Binary { op, op_span, left: Box.new(move left), right: Box.new(move right) }, span }
+    let value = node_at(.Binary { op, left: Box.new(move left), right: Box.new(move right) }, span, op_span)
     ast.Stmt { kind: .Assign { name: move name, value: move value }, span }
 }
 
@@ -383,8 +383,8 @@ fn Parser.expression_tail(mut p: Parser, start: u32, move first: ast.Expr, exten
             let _ = p.next()
             alias = .Some(p.expect_ident()?)
         }
-        let installed = ast.With { body: move left, implementation: move implementation, alias: move alias, with_span, only: .None }
-        left = ast.Expr { kind: .With(Box.new(move installed)), span: p.span_from(start) }
+        let installed = ast.With { body: move left, implementation: move implementation, alias: move alias, only: .None }
+        left = node_at(.With(Box.new(move installed)), p.span_from(start), with_span)
         if p.is_kw(.Given) { fail p.error_here("Use given { a, b } to combine implementations, or parentheses for nested installations") }
     }
     p.depth -= wraps
@@ -397,7 +397,7 @@ fn Parser.supplied(mut p: Parser, move e: ast.Expr) -> ast.Expr {
     if !bare || p.tokens.list[p.pos - 2].kind != TokenKind.Symbol(.LParen) { return e }
     p.mark_empty(p.pos - 2)
     let span = e.span
-    if move e.kind is .Call { callee, .. } { callee.take() } else { ast.Expr { kind: .Unit, span } }
+    if move e.kind is .Call { callee, .. } { callee.take() } else { node(.Unit, span) }
 }
 
 /// Whether `e` can only name a declaration with a capital: `Name`, `Name<Effect>`, or `module.Name`.
@@ -408,7 +408,7 @@ fn Parser.names_installer(p: Parser, e: ast.Expr) -> bool {
             let path = name.name.split(".")
             is_upper(path[path.len() - 1].byte(0))
         } else { false }
-        .Member { object, name } => if object.view().kind is .Var(module) { p.modules.contains(module) && is_upper(name.name.byte(0)) } else { false }
+        .Member { object, name } => if object.view().kind is .Var(module) { p.modules.contains(module) && is_upper(name.byte(0)) } else { false }
         _ => false
     }
 }
@@ -429,7 +429,7 @@ fn Parser.provision_list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     }
     let _ = p.expect_sym(.RBrace)?
     p.depth -= items.len().to_u32() + 1
-    ast.Expr { kind: .Provision(move items), span: p.span_from(start) }
+    node(.Provision(move items), p.span_from(start))
 }
 
 fn Parser.pipe_operator(p: Parser) -> Option<Symbol> {
@@ -518,7 +518,7 @@ fn Parser.binary_tail(mut p: Parser, start: u32, min_precedence: u8, move first:
         left = match op {
             .And => both(move left, move right, op_span, span)
             .Or => either(move left, move right, op_span, span)
-            .Op(op) => node(.Binary { op, op_span, left: Box.new(move left), right: Box.new(move right) }, span)
+            .Op(op) => node_at(.Binary { op, left: Box.new(move left), right: Box.new(move right) }, span, op_span)
         }
         // `..` does not associate (spec §2.3.7).
         if range && p.binary_operator() == Option.Some(ast.BinaryOp.Range) { fail p.error_here("Ranges do not chain: write a..b, not a..b..c") }
@@ -539,7 +539,7 @@ fn Parser.negation(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let operand = p.postfix()?
     while (try starts.pop()).ok() is .Some(start) {
         p.depth -= 1
-        operand = ast.Expr { kind: .Negate(Box.new(move operand)), span: p.span_from(start) }
+        operand = node(.Negate(Box.new(move operand)), p.span_from(start))
     }
     operand
 }
@@ -577,7 +577,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             p.enter()?
             let cause = p.postfix()?
             wraps += 1
-            expr = ast.Expr { kind: .CausedBy { error: Box.new(move expr), cause: Box.new(move cause), keyword }, span: p.span_from(start) }
+            expr = node_at(.CausedBy { error: Box.new(move expr), cause: Box.new(move cause) }, p.span_from(start), keyword)
             continue
         }
         if p.at_trailing_closure() && p.named_callee(expr) {
@@ -587,7 +587,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             let whole = p.span_from(start)
             let _ = p.trailing.insert(whole)
             wraps += 1
-            expr = ast.Expr { kind: .Call { callee: Box.new(move expr), args: move args, open: span }, span: whole }
+            expr = node_at(.Call { callee: Box.new(move expr), args: move args }, whole, span)
             continue
         }
         let .Symbol(symbol) = token.kind else { break }
@@ -595,7 +595,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             p.enter()?
             let _ = p.next()
             let name = if p.is_sym(.LBracket) && p.label.is_some() { p.field_label()? } else { p.member_name()? }
-            expr = ast.Expr { kind: .Member { object: Box.new(move expr), name: move name }, span: p.span_from(start) }
+            expr = member(move expr, name.name, p.span_from(start), name.span)
         } else if symbol == Symbol.LParen {
             p.enter()?
             let open = p.pos
@@ -609,7 +609,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
                 let whole = p.span_from(start)
                 let _ = p.trailing.insert(whole)
             }
-            expr = ast.Expr { kind: .Call { callee: Box.new(move expr), args: move args, open: span }, span: p.span_from(start) }
+            expr = node_at(.Call { callee: Box.new(move expr), args: move args }, p.span_from(start), span)
         } else if symbol == Symbol.LBracket {
             p.enter()?
             let index = p.index_brackets()?
@@ -619,8 +619,8 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             }
             let whole = p.span_from(start)
             if move labelled is .Some(name) {
-                expr = ast.Expr { kind: .Member { object: Box.new(move expr), name: move name }, span: whole }
-            } else { expr = ast.Expr { kind: .Index { object: Box.new(move expr), index: Box.new(move index), open: span }, span: whole } }
+                expr = member(move expr, name.name, whole, name.span)
+            } else { expr = node_at(.Index { object: Box.new(move expr), index: Box.new(move index) }, whole, span) }
         } else if symbol == Symbol.Bang {
             p.enter()?
             let _ = p.next()
@@ -628,7 +628,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
         } else if symbol == Symbol.Star && p.at_forward() {
             p.enter()?
             let _ = p.next_as(.Postfix)
-            expr = ast.Expr { kind: .Forward { operand: Box.new(move expr), star: span }, span: p.span_from(start) }
+            expr = node_at(.Forward(Box.new(move expr)), p.span_from(start), span)
         } else if symbol == Symbol.Question && span.start == p.prev_end {
             let after = p.peek_at(1)
             let adjacent = after.span.start == span.end
@@ -641,7 +641,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             if adjacent && after.kind == TokenKind.Symbol(.Dot) {
                 let _ = p.next()
                 let name = p.member_name()?
-                expr = ast.Expr { kind: .OptionalMember { object: Box.new(move expr), name: move name, question: span }, span: p.span_from(start) }
+                expr = node_at(.OptionalMember { object: Box.new(move expr), name: name.name.clone() }, p.span_from(start), name.span)
             } else { expr = or_leave(move expr, span, p.span_from(start)) }
         } else { break }
         wraps += 1
@@ -782,13 +782,13 @@ fn Parser.bar_closure(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     }
     let body = p.block()?
     let installed = Parameters.install(move params, .None, mut body.stmts)?
-    ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: move installed, ret: .None, reqs: .None, body: move body })), span: p.span_from(start) }
+    node(.Lambda(Box.new(ast.Lambda { params: move installed, ret: .None, reqs: .None, body: move body })), p.span_from(start))
 }
 
 fn Parser.zero_arg_lambda(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let body = p.block()?
     let span = body.span
-    ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span }
+    node(.Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span)
 }
 
 pub fn Parser.member_name(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
@@ -811,7 +811,7 @@ fn Parser.call_args(mut p: Parser) -> Vec<ast.Arg> fails { core.Diagnostic } {
 fn Parser.contextual_primary(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let start = p.next_as(.ConstructorDot).span.start
     let name = p.expect_upper()?
-    ast.Expr { kind: .Var(".${name.name}"), span: p.span_from(start) }
+    node(.Var(".${name.name}"), p.span_from(start))
 }
 
 fn Parser.primary(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
@@ -824,7 +824,7 @@ fn Parser.primary(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         .Keyword(.Impl) => {
             let decl = p.impl_expr()?
             let span = decl.span
-            ast.Expr { kind: .Impl(Box.new(move decl)), span }
+            node(.Impl(Box.new(move decl)), span)
         }
         .Keyword(.Loop) | .Keyword(.While) | .Keyword(.For) | .Keyword(.Break) | .Keyword(.Return) => p.control()?
         .Symbol(.LBracket) => p.list()?
@@ -849,7 +849,8 @@ fn Parser.control(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         let cond = p.header_expression(.Block)?
         p.passing -= 1
         let body = p.loop_body()?
-        kind = while_loop(move cond, move body, p.span_from(start))
+        p.depth -= 1
+        return while_loop(move cond, move body, p.span_from(start))
     } else {
         // The binder is a pattern; the checker requires it to be irrefutable (spec §2.2).
         let binder = p.pattern()?
@@ -859,7 +860,7 @@ fn Parser.control(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         kind = .Loop(Box.new(ast.Loop { kind: .For { binder: move binder, items: move items, traversal: .None }, body: move body }))
     }
     p.depth -= 1
-    ast.Expr { kind: move kind, span: p.span_from(start) }
+    node(move kind, p.span_from(start))
 }
 
 fn Parser.loop_body(mut p: Parser) -> ast.Block fails { core.Diagnostic } {
@@ -889,14 +890,14 @@ fn Parser.list(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         if p.is_sym(.DotDot) {
             let from = p.next().span.start
             let list = p.header_expression(.Open)?
-            items.push(ast.Expr { kind: .Spread(Box.new(move list)), span: p.span_from(from) })
+            items.push(node(.Spread(Box.new(move list)), p.span_from(from)))
         } else { items.push(p.header_expression(.Open)?) }
         if !p.is_sym(.Comma) { break }
         let _ = p.next()
     }
     let _ = p.expect_sym(.RBracket)?
     p.depth -= 1
-    ast.Expr { kind: .List(move items), span: p.span_from(start) }
+    node(.List(move items), p.span_from(start))
 }
 
 /// A type qualifier `Name<Args>.`, or `.None` with the parser where it was. `prev_end`, `label` and token roles keep what the attempt left in them.
@@ -909,7 +910,7 @@ fn Parser.type_path(mut p: Parser) -> Option<ast.Expr> {
         let applied = if ty.kind is .Name { args, .. } { args.len() > 0 } else { false }
         if applied && p.is_sym(.Dot) {
             let span = ty.span
-            return .Some(ast.Expr { span, kind: .TypePath(Box.new(move ty), "") })
+            return .Some(node(.TypePath(Box.new(move ty), ""), span))
         }
     }
     p.pos = pos
@@ -950,7 +951,7 @@ fn Parser.effect_choice(mut p: Parser) -> Option<ast.Expr> {
     if move attempt is .Ok(args) {
         if p.at_same_line_paren() || capital && p.at_operand_end() {
             let span = p.span_from(start)
-            return .Some(ast.Expr { span, kind: .TypePath(Box.new(ast.Type { span, kind: .Name { name: named, args: move args } }), VALUE_PATH.clone()) })
+            return .Some(node(.TypePath(Box.new(ast.Type { span, kind: .Name { name: named, args: move args } }), VALUE_PATH.clone()), span))
         }
     }
     p.pos = pos
@@ -992,13 +993,13 @@ fn Parser.atom(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         _ => fail p.error_here("Unexpected ${p.describe(token)}")
     }
     let _ = p.next()
-    ast.Expr { kind: move kind, span: token.span }
+    node(move kind, token.span)
 }
 
 fn Parser.block_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let block = p.block()?
     let span = block.span
-    ast.Expr { kind: .Block(move block), span }
+    node(.Block(move block), span)
 }
 
 fn Parser.parenthesized(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
@@ -1012,7 +1013,7 @@ fn Parser.parenthesized_inner(mut p: Parser) -> ast.Expr fails { core.Diagnostic
     let open = p.expect_sym(.LParen)?
     if p.is_sym(.RParen) {
         let _ = p.next()
-        return ast.Expr { kind: .Unit, span: p.span_from(open.start) }
+        return node(.Unit, p.span_from(open.start))
     }
     let first = p.expression()?
     if p.is_sym(.RParen) {
@@ -1027,7 +1028,7 @@ fn Parser.parenthesized_inner(mut p: Parser) -> ast.Expr fails { core.Diagnostic
         items.push(p.expression()?)
     }
     let _ = p.expect_sym(.RParen)?
-    ast.Expr { kind: .Tuple(move items), span: p.span_from(open.start) }
+    node(.Tuple(move items), p.span_from(open.start))
 }
 
 struct PredicateCase {
@@ -1090,7 +1091,7 @@ fn Parser.match_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let arms = p.arm_list()?
     p.header = saved
     p.depth -= 1
-    ast.Expr { kind: .Match(Box.new(ast.Match { scrutinee: move scrutinee, arms: move arms, form: .Match, selected_row: .None, impossible_operations: [] })), span: p.span_from(start) }
+    node(.Match(Box.new(ast.Match { scrutinee: move scrutinee, arms: move arms, selected_row: .None, impossible_operations: [] })), p.span_from(start))
 }
 
 /// `catch {` on the line of an operand: the recovery form `match` replaced. `catch` is an ordinary
@@ -1200,7 +1201,7 @@ fn Parser.lambda(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
     let body = p.block()?
     let installed = Parameters.install(move params, reqs, mut body.stmts)?
     bind_requirements(reqs, installed, mut body.stmts)?
-    ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: move installed, ret: move ret, reqs: move reqs, body: move body })), span: p.span_from(start) }
+    node(.Lambda(Box.new(ast.Lambda { params: move installed, ret: move ret, reqs: move reqs, body: move body })), p.span_from(start))
 }
 
 /// The parts of an interpolated string: each path becomes a variable read and member accesses on it.
@@ -1211,10 +1212,10 @@ fn interp_parts(pieces: Vec<InterpPiece>) -> Vec<ast.InterpPart> {
             .Text(text) => parts.push(.Text(text.clone()))
             .Path(names) => {
                 let first = names[0].span
-                let expr = ast.Expr { kind: .Var(names[0].name.clone()), span: first }
+                let expr = node(.Var(names[0].name.clone()), first)
                 for i in 1..names.len() {
                     let at_name = names[i].span
-                    expr = ast.Expr { kind: .Member { object: Box.new(move expr), name: ident(names[i].name, at_name) }, span: core.Span { start: first.start, end: at_name.end } }
+                    expr = member(move expr, names[i].name, core.Span { start: first.start, end: at_name.end }, at_name)
                 }
                 parts.push(.Expr(move expr))
             }

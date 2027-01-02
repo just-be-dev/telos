@@ -140,9 +140,9 @@ fn abandoned() {
 """
 
 /// `scope.Delegate`, with what it takes.
-pub fn delegate(scope: str, at: core.Span) -> ast.ExprKind {
+pub fn delegate(scope: str, at: core.Span) -> ast.Expr {
     let args: Vec<ast.Expr> = [var("#outcome", at), call(var("#abandoned", at), [], at, at)]
-    call(node(.Member { object: Box.new(var(scope, at)), name: ident(DELEGATE, at) }, at), move args, at, at).kind
+    call(member(var(scope, at), DELEGATE, at, at), move args, at, at)
 }
 
 /// Whether the program has a declaration of its own that hides the prelude's `Task`. A type of that name does not.
@@ -168,7 +168,7 @@ fn link_delegate(mut program: ast.Program, meant: Set<str>) {
     let used = means(meant, [RESOLVER, RESOLUTION, "Delivered", "Cancelled", ALREADY_RESOLVED, "Abandoned"])
     visit_expressions(mut program) { e => if scope_name(e) is .Some(n) { let _ = scopes.insert(n.clone()) } }
     visit_expressions(mut program) { e =>
-        if e.kind is .Member { object, name } && name.name == "Delegate" { if object.view().kind is .Var(n) && scopes.contains(n) { used = true } }
+        if e.kind is .Member { object, name } && name == "Delegate" { if object.view().kind is .Var(n) && scopes.contains(n) { used = true } }
     }
     if !used { return }
     for d in move parse_fixed("<telos library: Task>", DELEGATE_DECLARATIONS, program.past()) {
@@ -203,7 +203,7 @@ fn scope_name(e: ast.Expr) -> Option<str> {
 pub fn names_scope(callee: ast.Expr, args: Vec<ast.Arg>) -> bool {
     let .Member { object, name } = callee.kind else { return false }
     let .Var(n) = object.view().kind else { return false }
-    if n != "Task" || name.name != "scope" || args.len() != 1 { return false }
+    if n != "Task" || name != "scope" || args.len() != 1 { return false }
     let .Expr(f) = args[0] else { return false }
     let .Lambda(l) = f.kind else { return false }
     l.view().params.len() == 1
@@ -411,25 +411,33 @@ fn is_file_open(e: ast.Expr) -> bool {
     if e.kind is .Call { callee, args, .. } {
         if callee.view().kind is .Member { object, name } {
             let file = if object.view().kind is .Var(n) { n == FILE } else { false }
-            if name.name != "open" || !file || args.len() != 2 { return false }
+            if name != "open" || !file || args.len() != 2 { return false }
             return args[0] is .Expr(_) && args[1] is .Expr(_)
         }
     }
     false
 }
 
-fn node(move kind: ast.ExprKind, at: core.Span) -> ast.Expr { ast.Expr { kind: move kind, span: at } }
+fn node(move kind: ast.ExprKind, span: core.Span) -> ast.Expr { ast.Expr { kind: move kind, span, at: span } }
+
+/// The same with a place for messages.
+fn node_at(move kind: ast.ExprKind, span: core.Span, at: core.Span) -> ast.Expr { ast.Expr { kind: move kind, span, at } }
+
+/// The same, written as `form`.
+fn node_as(form: ast.Form, move kind: ast.ExprKind, span: core.Span, at: core.Span) -> ast.Expr { ast.Expr { kind: move kind, span, at, form } }
+
+fn member(move object: ast.Expr, name: str, span: core.Span, at: core.Span) -> ast.Expr { node_at(.Member { object: Box.new(move object), name: name.clone() }, span, at) }
 
 fn var(name: str, at: core.Span) -> ast.Expr { node(.Var(name.clone()), at) }
 
 fn call(move callee: ast.Expr, move args: Vec<ast.Expr>, at: core.Span, open: core.Span) -> ast.Expr {
     let out: Vec<ast.Arg> = []
     for a in move args { out.push(.Expr(move a)) }
-    node(.Call { callee: Box.new(move callee), args: move out, open }, at)
+    node_at(.Call { callee: Box.new(move callee), args: move out }, at, open)
 }
 
 /// `File.<name>`.
-fn file_op(name: str, at: core.Span) -> ast.Expr { node(.Member { object: Box.new(var(FILE, at)), name: ident(name, at) }, at) }
+fn file_op(name: str, at: core.Span) -> ast.Expr { member(var(FILE, at), name, at, at) }
 
 /// `fn(params) { body }`.
 fn lambda_of(params: Vec<str>, move body: ast.Expr, at: core.Span) -> ast.Expr {
@@ -458,8 +466,8 @@ fn annotate_use(mut used: ast.Expr) {
 /// what calls `use` with a capability of the file.
 fn lower(mut e: ast.Expr) -> bool {
     if !is_file_open(e) { return false }
-    let at = e.span
-    if std.mem.replace(mut e.kind, .Unit) is .Call { args, open, .. } {
+    let (at, open) = (e.span, e.at)
+    if std.mem.replace(mut e.kind, .Unit) is .Call { args, .. } {
         let taken: Vec<ast.Expr> = []
         for a in move args { if move a is .Expr(x) { taken.push(move x) } }
         let used = (try taken.pop()).unwrap_or(node(.Unit, at))
@@ -473,7 +481,6 @@ fn lower(mut e: ast.Expr) -> bool {
             body: call(var("#file_use", at), [var("#file_capability", at)], at, open)
             implementation: call(var(OPENED, at), [var("#file", at)], at, open)
             alias: .Some(ident("#file_capability", at))
-            with_span: at
             only: .None
         }
         let body = lambda_of(file, node(.With(Box.new(move installed)), at), at)
@@ -482,7 +489,7 @@ fn lower(mut e: ast.Expr) -> bool {
         stmts.push(let_stmt(ident("#file_path", at), false, move path, at))
         stmts.push(let_stmt(ident("#file_use", at), false, move used, at))
         stmts.push(ast.Stmt { kind: .Expr(move bracket), span: at })
-        e.kind = .Block(ast.Block { stmts: move stmts, span: at })
+        e = node(.Block(ast.Block { stmts: move stmts, span: at }), at)
     }
     true
 }

@@ -266,7 +266,7 @@ fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> 
         given.push(g)
     } }
     let out = v.opaque()
-    if given.len() == 2 { if callee.kind is .Member { object, name } { if name.name == "Map" && a.is_wait(object.view()) {
+    if given.len() == 2 { if callee.kind is .Member { object, name } { if name == "Map" && a.is_wait(object.view()) {
         // Performing it gives what the transform makes of the answer (§9.5.1).
         let answer = a.invoked(given[0]).opaque()
         let ret = answer.join(a.invoked(given[1]).opaque())
@@ -308,7 +308,7 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
 
 /// `body given { entries }`: the surviving entries are installed in dependency order, as the
 /// checker planned; without a plan, as written.
-fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>) -> Val {
+fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>, at: core.Span) -> Val {
     let vals: Vec<Val> = []
     for e in entries {
         let v = a.expr(e)
@@ -323,7 +323,7 @@ fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>)
     let before = a.errors_raised()
     let v = a.expr(w.body)
     while a.withs.len() > base { a.end_given() }
-    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
+    let reported = a.transfer(v, outside, at, "The result of this `given`")
     a.raised_out_of(before, outside, reported)
     a.reported(v, reported)
 }

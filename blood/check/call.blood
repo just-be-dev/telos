@@ -20,12 +20,12 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
     if c.conversion(callee, args, at) is .Some(t) { return t.clone() }
     let member = c.task_member(callee)
-    if member == "scope" { return c.task_scope(args, at, callee.anchor()) }
-    if member == "Fork" { return c.task_fork(args, at, callee.anchor()) }
+    if member == "scope" { return c.task_scope(args, at, callee.at) }
+    if member == "Fork" { return c.task_fork(args, at, callee.at) }
     if member == syntax.DELEGATE || c.is_scope_member(callee, syntax.DELEGATE) { return c.task_delegate(args, at) }
     if c.is_scope_member(callee, "Fork") {
         if callee.kind is .Member { object, .. } { let _ = c.expr(object.view()) }
-        return c.task_fork(args, at, callee.anchor())
+        return c.task_fork(args, at, callee.at)
     }
     if c.names_prelude(callee, "actor") { return c.actor(args, at) }
     if c.names_prelude(callee, "bracket") { return c.bracket(args, at, callee.span) }
@@ -94,7 +94,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         }
         // Checked after the others, which may decide the parameter's type (§2.3.9).
         if literal_only(x) {
-            given.push(.Some(ArgTy { ty: c.store.fresh(), at: x.anchor() }))
+            given.push(.Some(ArgTy { ty: c.store.fresh(), at: x.at }))
             continue
         }
         let want: Option<Ty> = .None
@@ -110,7 +110,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         } }
         if f is .Fn(_, ret, _) { if want is .Some(p) { if c.argument_context(p, ret.view(), hint) is .Some(t) { c.context = .Some(t.clone()) } } }
         if captures_error {
-            given.push(.Some(ArgTy { ty: c.expr_in(x, true), at: x.anchor() }))
+            given.push(.Some(ArgTy { ty: c.expr_in(x, true), at: x.at }))
             continue
         }
         if is_lambda(x) { c.lambda_hint = want.clone() }
@@ -123,7 +123,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         let inferred: Option<u64> = if holes == 0 && ambient.is_none() && closure.is_none() { c.forwarded_row(f, i) } else { .None }
         // An entirely unused argument never executes its row.
         if inferred.is_none() && declared.is_none() && x.kind is .Var(_) && c.unused_param(named, i) {
-            given.push(.Some(ArgTy { ty: c.consumed(x).ty, at: x.anchor() }))
+            given.push(.Some(ArgTy { ty: c.consumed(x).ty, at: x.at }))
             continue
         }
         if inferred.is_some() || declared.is_some() {
@@ -133,23 +133,23 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             c.members.rows.callback = .None
             if c.member_function(x) is .Some(n) { if c.store.prune(got.ty) is .Fn(_, _, q) { member_args.push(PendingRow { name: n, site: x.span, at, row: q }) } }
             let t = got.ty.clone()
-            if inferred is .Some(input) { t = c.callback_argument(got, x.anchor(), input, declared ?? [], mut callbacks) } else if declared is .Some(insts) {
+            if inferred is .Some(input) { t = c.callback_argument(got, x.at, input, declared ?? [], mut callbacks) } else if declared is .Some(insts) {
                 // A callback argument is also a storage boundary. Adapt this occurrence without
                 // changing the producer's layout.
                 if got.needs is .Some(v) {
-                    t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.anchor() })
+                    t = c.store_value(t, ValueNeeds { needs: v.needs.clone(), span: x.at })
                     if c.store.callable(t) is .Fn(_, _, q) { c.store.reqs.set_layout(q, insts.clone()) }
                 }
             }
-            given.push(.Some(ArgTy { ty: t, at: x.anchor() }))
+            given.push(.Some(ArgTy { ty: t, at: x.at }))
             continue
         }
         let ty = c.expr(x)
         // List.map / List.each share their element variable with the callback. Give the
         // lambda the whole item before its first field access infers a narrower record.
         if i == 0 && on_list { if expected is .Some(ps) { if c.list_item_hint(ps, ty) is .Some(better) { expected = .Some(better.clone()) } } }
-        if holes == 0 && ambient.is_none() && closure.is_none() { ty = c.stored_argument(f, i, ty, x.anchor(), mut stored) }
-        given.push(.Some(ArgTy { ty, at: x.anchor() }))
+        if holes == 0 && ambient.is_none() && closure.is_none() { ty = c.stored_argument(f, i, ty, x.at, mut stored) }
+        given.push(.Some(ArgTy { ty, at: x.at }))
     }
     let labelled = false
     if f is .Fn(ps, _, _) { labelled = any_label(ps) }
@@ -179,7 +179,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         }
         .Fn(ps, r, q) => {
             if callee.kind is .Var(n) { what = n.clone() }
-            if callee.kind is .Member { name, .. } { what = "operation ${name.name}" }
+            if callee.kind is .Member { name, .. } { what = "operation $name" }
             params = ps.clone()
             ret = r.view().to_owned()
             req = .Some(q)
@@ -594,18 +594,18 @@ fn Checker.err_(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let .Expr(arg) = args[0] else { return result }
     if !(arg.kind is .Var(_)) && !(arg.kind is .Call { .. }) {
         let _ = c.expr(arg)
-        c.error(ERR_OPERAND, "Err expects an error construction or a bound error, not a computation", arg.anchor())
+        c.error(ERR_OPERAND, "Err expects an error construction or a bound error, not a computation", arg.at)
         return result
     }
     let t = c.store.prune(c.expr_in(arg, true))
     match t {
         .Never | .Unknown => {}
-        .Var(_) => { let _ = c.unify(ERR_OPERAND, arg.anchor(), "", t, .Error(row)) }
+        .Var(_) => { let _ = c.unify(ERR_OPERAND, arg.at, "", t, .Error(row)) }
         .Error(r) => {
             let same = try c.store.unify_rows(r, row)
-            let _ = c.check(ERR_OPERAND, arg.anchor(), "", same)
+            let _ = c.check(ERR_OPERAND, arg.at, "", same)
         }
-        _ => c.error(ERR_OPERAND, "Err expects a declared error, got ${c.fmt(t)}", arg.anchor())
+        _ => c.error(ERR_OPERAND, "Err expects a declared error, got ${c.fmt(t)}", arg.at)
     }
     result
 }
@@ -616,7 +616,7 @@ fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, 
     let expected = ty_fn(params.clone(), ret.clone(), req)
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
     let got = c.consumed(x)
-    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, got.ty, expected)
+    let _ = c.flow(TYPE_MISMATCH, x.at, context, got.ty, expected)
     if !is_lambda(x) { if c.store.prune(got.ty) is .Fn(_, _, q) { c.store.reqs.place(q, req, x.span) } }
     if got.needs is .Some(v) { c.runs_callback(v.needs, req, .None, at, .None, false) }
     c.store.prune(ret)
@@ -636,7 +636,7 @@ fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: core
     let fails_: Vec<u64> = []
     let resource = c.bracket_part(parts[0], [], req, "The acquire of bracket", at)
     if resource is .Var(_) {
-        c.error(TYPE_MISMATCH, "The result of bracket's acquire must be known here (a resource, or a Result when acquiring can fail); annotate it", parts[0].anchor())
+        c.error(TYPE_MISMATCH, "The result of bracket's acquire must be known here (a resource, or a Result when acquiring can fail); annotate it", parts[0].at)
         resource = .Unknown
     } else if resource.clone() is .Result(ok, row) {
         fails_.push(row)
@@ -647,7 +647,7 @@ fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: core
         released = ok.view().to_owned()
         fails_.push(row)
     }
-    if is_normal(released) { let _ = c.flow(TYPE_MISMATCH, parts[1].anchor(), "The release of bracket", released, .Unit) }
+    if is_normal(released) { let _ = c.flow(TYPE_MISMATCH, parts[1].at, "The release of bracket", released, .Unit) }
     let out = c.bracket_part(parts[2], [resource], req, "The use of bracket", at)
     c.require_row(req, .None)
     if !fails_.is_empty() && is_abstract(out) { let _ = c.data_callbacks.insert(name) }

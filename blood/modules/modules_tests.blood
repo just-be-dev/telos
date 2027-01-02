@@ -220,9 +220,9 @@ test "a case of another module's union does not make a bare one ambiguous" {
     let linked = expect_linked([Text { id: "main", text: "import lib\ntype Lamp = | Off(Int) | Lit\nfn main() { (Off(1), Lit, lib.off()) }" }, lib])
     let seen: Vec<str> = []
     for d in linked.program.decls { if d is .Fn(f) { if f.body.stmts[0].kind is .Expr(e) {
-        if e.kind is .Member { object, name } { if object.view().kind is .Var(n) { seen.push("$n.${name.name}") } }
+        if e.kind is .Member { object, name } { if object.view().kind is .Var(n) { seen.push("$n.$name") } }
         if e.kind is .Tuple(items) {
-            if items[0].kind is .Call { callee, .. } { if callee.view().kind is .Member { object, name } { if object.view().kind is .Var(n) { seen.push("$n.${name.name}") } } }
+            if items[0].kind is .Call { callee, .. } { if callee.view().kind is .Member { object, name } { if object.view().kind is .Var(n) { seen.push("$n.$name") } } }
             if items[1].kind is .Var(n) { seen.push(n.clone()) }
         }
     } } }

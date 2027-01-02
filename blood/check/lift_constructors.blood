@@ -98,10 +98,10 @@ struct Selection {
 fn ConstructorPaths.selection(x: ConstructorPaths, member: ast.Expr) -> Option<Selection> {
     if member.kind is .Member { object, name } {
         let at = object.view().span
-        if object.view().kind is .TypePath(t, owner) { if owner.is_empty() { return .Some(Selection { path: t.view().to_owned(), name: name.name.clone(), at }) } }
+        if object.view().kind is .TypePath(t, owner) { if owner.is_empty() { return .Some(Selection { path: t.view().to_owned(), name: name.clone(), at }) } }
         if object.view().kind is .Var(n) {
             let alias: str = n.clone()
-            if x.aliases.contains(n) { return .Some(Selection { path: named_type(syntax.ident(alias, at), []), name: name.name.clone(), at }) }
+            if x.aliases.contains(n) { return .Some(Selection { path: named_type(syntax.ident(alias, at), []), name: name.clone(), at }) }
         }
     }
     .None
@@ -112,8 +112,7 @@ fn retarget(mut member: ast.Expr, move kind: ast.ExprKind) {
     if move std.mem.replace(mut member.kind, .Unit) is .Member { object, name } {
         let held = move object
         let o = held.take()
-        o.kind = move kind
-        held.set(move o)
+        held.set(syntax.node(move kind, o.span))
         member.kind = .Member { object: move held, name: move name }
     }
 }
@@ -124,12 +123,12 @@ fn retarget_callee(mut e: ast.Expr, move target: ast.ExprKind) {
         retarget(mut e, move target)
         return
     }
-    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args } {
         let held = move callee
         let c = held.take()
         retarget(mut c, move target)
         held.set(move c)
-        e.kind = .Call { callee: move held, args: move args, open }
+        e.kind = .Call { callee: move held, args: move args }
     }
 }
 
@@ -157,10 +156,10 @@ fn ConstructorPaths.select(x: ConstructorPaths, mut e: ast.Expr, mut errors: Vec
     let arity: u64 = 0
     if x.arity.get_view(interface) is .Some(ops) { arity = ops.lookup(s.name) ?? 0 }
     retarget_callee(mut e, .Var(interface.clone()))
-    let operand = syntax.node(std.mem.replace(mut e.kind, .Unit), span)
+    let operand = syntax.node_at(std.mem.replace(mut e.kind, .Unit), span, e.at)
     let path: Option<Box<ast.Type>> = .Some(Box.new(s.path.clone()))
     if called || arity == 0 {
-        e.kind = .Request(Box.new(move operand), move path)
+        e = syntax.node(.Request(Box.new(move operand), move path), span)
         return
     }
     // Payload selections used as values are pure functions. Direct construction and nullary
@@ -172,6 +171,6 @@ fn ConstructorPaths.select(x: ConstructorPaths, mut e: ast.Expr, mut errors: Vec
         args.push(syntax.var("#argument$i", span))
     }
     let request = syntax.node(.Request(Box.new(syntax.call(move operand, move args, span, span)), move path), span)
-    e.kind = .Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move request) }))
+    e = syntax.node(.Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move request) })), span)
 }
 

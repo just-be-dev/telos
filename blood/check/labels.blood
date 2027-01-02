@@ -107,7 +107,7 @@ fn labelled(id: ast.Ident, key: str) -> ast.Ident { if id.label().is_some() { sy
 fn label_expr(mut e: ast.Expr, key: str) {
     if !(e.kind is .Member { .. } | .Record(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
-        .Member { object, name } => .Member { object: move object, name: labelled(name, key) }
+        .Member { object, name } => .Member { object: move object, name: if syntax.label_of(name).is_some() { key.clone() } else { move name } }
         .Record(entries) => {
             let out: Vec<ast.RecordEntry> = []
             for entry in move entries {

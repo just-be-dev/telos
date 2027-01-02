@@ -348,7 +348,7 @@ fn bind_label(generics: Vec<ast.Ident>, params: Vec<ast.Param>, label: Option<u6
         for x in params { if x.name.name == id.name { duplicate = true } }
         if duplicate { fail syntax_error("Label parameter duplicates a binding", id.span) }
         let front: Vec<ast.Stmt> = []
-        front.push(let_stmt(id, false, ast.Expr { kind: .Str(""), span: id.span }, id.span))
+        front.push(let_stmt(id, false, node(.Str(""), id.span), id.span))
         prepend(mut body, move front)
     }
 }
@@ -362,7 +362,7 @@ fn bind_requirements(row: Option<ast.Requires>, params: Vec<ast.Param>, mut body
                     for x in params { if x.name.name == name.name { fail syntax_error("Requirement binding duplicates a parameter", name.span) } }
                     let slot: u64 = 0
                     for j in 0..i { if effects[j].name == effects[i].name { slot += 1 } }
-                    front.push(let_stmt(name, false, ast.Expr { kind: .Incoming { effect: effects[i].clone(), slot }, span: name.span }, name.span))
+                    front.push(let_stmt(name, false, node(.Incoming { effect: effects[i].clone(), slot }, name.span), name.span))
                 }
             }
             prepend(mut body, move front)

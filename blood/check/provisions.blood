@@ -35,8 +35,8 @@ fn provision_body(w: ast.With, entries: Vec<ast.Expr>, order: Vec<u64>, handled:
         k -= 1
         let at = entries[order[k]].span
         let span = core.Span.new(body.span.start, list.end)
-        let with = ast.With { body: move body, implementation: syntax.var(provision_name(list, order[k]), at), alias: .None, with_span: at, only: .None }
-        body = syntax.node(.With(Box.new(move with)), span)
+        let with = ast.With { body: move body, implementation: syntax.var(provision_name(list, order[k]), at), alias: .None, only: .None }
+        body = syntax.node_at(.With(Box.new(move with)), span, at)
     }
     if !order.is_empty() { body.span = handled }
     body

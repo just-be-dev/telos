@@ -183,8 +183,8 @@ fn Checker.check_own_operator(mut c: Checker, k: ast.Clause) {
     if names.len() != 2 { return }
     let body = k.body.clone()
     let found: Vec<core.Span> = []
-    walk_expr(mut body) { e => if e.kind is .Binary { op, op_span, left, right } { if op is .Eq | .NotEq && c.operators.contains(op_span) {
-        if left.view().kind is .Var(a) { if right.view().kind is .Var(b) { if a != b && names.contains(a) && names.contains(b) { found.push(op_span) } } }
+    walk_expr(mut body) { e => if e.kind is .Binary { op, left, right } { if op is .Eq | .NotEq && c.operators.contains(e.at) {
+        if left.view().kind is .Var(a) { if right.view().kind is .Var(b) { if a != b && names.contains(a) && names.contains(b) { found.push(e.at) } } }
     } } }
     for at in found { c.error(CANONICAL, "This comparison asks the implementation that it is in, without end. Compare the parts of the two values (spec §2.3.11)", at) }
 }
@@ -194,15 +194,16 @@ fn Checker.check_own_operator(mut c: Checker, k: ast.Clause) {
 /// `effect.op(args)`, asked at `at`.
 fn operator_request(effect: str, move args: Vec<ast.Expr>, at: core.Span) -> ast.Expr {
     let near = core.Span.empty(at.start)
-    let callee = syntax.node(.Member { object: Box.new(syntax.var(effect, near)), name: syntax.ident(asked_operation(effect), near) }, near)
+    let callee = syntax.member(syntax.var(effect, near), asked_operation(effect), near, near)
     syntax.call(move callee, move args, at, at)
 }
 
 /// The operators in `e` that ask an implementation, as the calls that they stand for.
 fn Installer.operators(mut x: Installer, mut e: ast.Expr) {
-    if e.kind is .Binary { op, op_span, .. } {
+    if e.kind is .Binary { op, .. } {
+        let op_span = e.at
         if !(op is .Eq | .NotEq) || !x.asked.contains(op_span) { return }
-        if move std.mem.replace(mut e.kind, .Unit) is .Binary { op: same, left, right, .. } {
+        if move std.mem.replace(mut e.kind, .Unit) is .Binary { op: same, left, right } {
             let args: Vec<ast.Expr> = []
             let a = move left
             let b = move right
@@ -210,9 +211,12 @@ fn Installer.operators(mut x: Installer, mut e: ast.Expr) {
             args.push(b.take())
             let request = operator_request(EQUAL, move args, op_span)
             x.answer(mut request, op_span)
-            if same == ast.BinaryOp.Eq { e.kind = move request.kind } else {
+            if same == ast.BinaryOp.Eq {
+                let place = if request.kind is .Block(_) { e.span } else { request.at }
+                e = syntax.node_at(move request.kind, e.span, place)
+            } else {
                 let near = core.Span.empty(op_span.start)
-                e.kind = .Binary { op: .Eq, op_span: near, left: Box.new(move request), right: Box.new(syntax.node(.Bool(false), near)) }
+                e = syntax.node_at(.Binary { op: .Eq, left: Box.new(move request), right: Box.new(syntax.node(.Bool(false), near)) }, e.span, near)
             }
         }
         return
@@ -248,10 +252,10 @@ fn Installer.answer(mut x: Installer, mut e: ast.Expr, at: core.Span) {
     let effect = x.asked.lookup(at) ?? ""
     let op = asked_operation(effect)
     let near = core.Span.empty(at.start)
-    let target: Option<ast.ExprKind> = .None
+    let target: Option<ast.Expr> = .None
     if layers.len() == 1 {
         match layers[0] {
-            .Rebind { source, .. } => { if x.source_name(source) is .Some(name) { target = .Some(.Member { object: Box.new(syntax.var(name, near)), name: syntax.ident(op, near) }) } }
+            .Rebind { source, .. } => { if x.source_name(source) is .Some(name) { target = .Some(syntax.member(syntax.var(name, near), op, near, near)) } }
             .Canonical(name) => { if x.plain.lookup(name) is .Some(d) {
                 let made = "#$op $name"
                 if x.made.insert(made.clone()) {
@@ -259,12 +263,12 @@ fn Installer.answer(mut x: Installer, mut e: ast.Expr, at: core.Span) {
                     walk_stmts(mut f.body.stmts) { inner => x.wrap(mut inner) }
                     x.direct.push(.Fn(move f))
                 }
-                target = .Some(.Var(move made))
+                target = .Some(syntax.var(made, near))
             } }
             _ => {}
         }
     }
-    if move target is .Some(kind) { if move std.mem.replace(mut e.kind, .Unit) is .Call { args, open, .. } { e.kind = .Call { callee: Box.new(syntax.node(move kind, near)), args: move args, open } } } else { x.route(mut e, layers) }
+    if move target is .Some(callee) { if move std.mem.replace(mut e.kind, .Unit) is .Call { args, .. } { e.kind = .Call { callee: Box.new(move callee), args: move args } } } else { x.route(mut e, layers) }
 }
 
 /// The implementations of the operators' effects that need nothing: running one is calling a function.
@@ -298,7 +302,7 @@ fn function_of(d: ast.ImplDecl, op: str, name: str) -> ast.FnDecl {
         arms.push(ast.MatchArm { pattern, guard: .None, body: k.body.clone(), span: k.span })
     } }
     let value = if arity == 1 { syntax.var("#a0", at) } else { syntax.node(.Tuple(move values), at) }
-    let body = syntax.node(.Match(Box.new(ast.Match { form: .Match, selected_row: .None, impossible_operations: [], scrutinee: move value, arms: move arms })), at)
+    let body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: move value, arms: move arms })), at)
     let stmts: Vec<ast.Stmt> = []
     stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
     ast.FnDecl { name: syntax.ident(name, at), type_params: [], params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: at }

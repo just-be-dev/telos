@@ -329,9 +329,9 @@ fn forwarding_clause(source: ast.Ident, op: ast.Ident, arity: u64) -> ast.Clause
     let args: Vec<ast.Arg> = []
     for i in 0..arity {
         patterns.push(ast.Pattern { kind: .Bind(ast.Ident { name: "#spread$i", span: at }), span: at })
-        args.push(.Expr(ast.Expr { kind: .Var("#spread$i"), span: at }))
+        args.push(.Expr(syntax.node(.Var("#spread$i"), at)))
     }
-    let body = ast.Expr { kind: .Member { object: Box.new(ast.Expr { kind: .Var(source.name.clone()), span: at }), name: id.clone() }, span: at }
-    if arity > 0 { body = ast.Expr { kind: .Call { callee: Box.new(body), args, open: at }, span: at } }
+    let body = syntax.member(syntax.var(source.name, at), op.name, at, at)
+    if arity > 0 { body = syntax.node(.Call { callee: Box.new(body), args }, at) }
     ast.Clause { op: id, patterns, resume: .None, body, span: at }
 }

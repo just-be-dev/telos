@@ -324,7 +324,7 @@ fn RowSite.owner(x: RowSite) -> str { if x.family.suffix(x.index).kind is .Name 
 fn RowSite.is_alias(x: RowSite, name: str) -> bool { if x.row.alias is .Some(a) { a.name == name } else { false } }
 
 fn RowSite.constructor_function(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
-    let labelled = if e.kind is .Member { name, .. } { name.label() == Option.Some(x.key.clone()) } else { false }
+    let labelled = if e.kind is .Member { name, .. } { syntax.label_of(name) == Option.Some(x.key.clone()) } else { false }
     if !labelled { return }
     let span = e.span
     let input = syntax.ident("#constructor_input", span)
@@ -332,7 +332,7 @@ fn RowSite.constructor_function(x: RowSite, mut e: ast.Expr, mut errors: Vec<Lif
     x.specialize(mut body, mut errors)
     if !(body.kind is .Block(_)) { return }
     let param = ast.Param { name: input, ty: .Some(payload_type(x.op(), x.family.effect)), span }
-    e.kind = .Lambda(Box.new(ast.Lambda { params: [param], ret: .None, reqs: .None, body: syntax.only_statement(move body) }))
+    e = syntax.node(.Lambda(Box.new(ast.Lambda { params: [param], ret: .None, reqs: .None, body: syntax.only_statement(move body) })), span)
 }
 
 fn RowSite.specialize(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
@@ -430,7 +430,7 @@ fn with_core(p: ast.Pattern, move kind: ast.PatternKind) -> ast.Pattern {
 fn RowSite.selects(x: RowSite, e: ast.Expr) -> bool {
     if e.kind is .Call { callee, .. } {
         if callee.view().kind is .Member { object, name } {
-            if name.label() != Option.Some(x.key.clone()) { return false }
+            if syntax.label_of(name) != Option.Some(x.key.clone()) { return false }
             if object.view().kind is .Var(n) { return !x.family.effect && x.is_alias(n) }
             if object.view().kind is .TypePath(t, _) {
                 if !x.family.effect { return false }
@@ -455,13 +455,13 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     let effect = x.family.effect
     let payload: Option<ast.Expr> = .None
     let paren = span
-    if e.kind is .Call { args, open, .. } {
-        paren = open
+    if e.kind is .Call { args, .. } {
+        paren = e.at
         if args.len() == 1 { if args[0] is .Expr(v) { payload = .Some(v.clone()) } }
     }
     let .Some(init) = payload else {
         errors.push(LiftError { code: PATTERN, message: "A computed constructor takes one payload", at: span })
-        e.kind = .TypePath(Box.new(ast.Type { kind: .Hole, span }), syntax.VALUE_PATH.clone())
+        e = syntax.node(.TypePath(Box.new(ast.Type { kind: .Hole, span }), syntax.VALUE_PATH.clone()), span)
         return
     }
     let binding = syntax.ident("#row_payload", span)
@@ -470,7 +470,8 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     let args: Vec<ast.Expr> = []
     for j in 0..op.params.len() {
         if effect {
-            args.push(syntax.node(.Member { object: Box.new(input.clone()), name: param_name(op.params[j], j) }, span))
+            let field = param_name(op.params[j], j)
+            args.push(syntax.member(input.clone(), field.name, span, field.span))
         } else if op.params.len() == 1 {
             args.push(input.clone())
         } else {
@@ -480,7 +481,7 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
         }
     }
     let of_result = x.family.result != ResultFamily.No
-    let body = if of_result { syntax.var(op.name.name, span) } else { syntax.node(.Member { object: Box.new(syntax.var(x.owner(), span)), name: op.name.clone() }, span) }
+    let body = if of_result { syntax.var(op.name.name, span) } else { syntax.member(syntax.var(x.owner(), span), op.name.name, span, op.name.span) }
     if !args.is_empty() { body = syntax.call(move body, move args, span, paren) }
     if effect {
         let path: Option<Box<ast.Type>> = if x.request is .Some(t) { .Some(Box.new(t.clone())) } else { .None }
@@ -489,7 +490,7 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     if of_result { body = x.result_value(body, input) }
     if !parts.is_empty() {
         let arm = ast.MatchArm { pattern: ast.Pattern { kind: .Tuple(parts), span }, guard: .None, body: move body, span }
-        body = syntax.node(.Match(Box.new(ast.Match { form: .Match, selected_row: .None, impossible_operations: [], scrutinee: input.clone(), arms: [arm] })), span)
+        body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: input.clone(), arms: [arm] })), span)
     }
     e = with_typed(binding, .Some(payload_type(op, effect)), init, move body)
 }

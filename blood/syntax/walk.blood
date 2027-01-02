@@ -73,17 +73,17 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .Spread(x) => .Spread(boxed(move x, f))
         .Present(x) => .Present(boxed(move x, f))
         .Member { object, name } => .Member { object: boxed(move object, f), name: move name }
-        .Forward { operand, star } => .Forward { operand: boxed(move operand, f), star }
-        .OptionalMember { object, name, question } => .OptionalMember { object: boxed(move object, f), name: move name, question }
+        .Forward(x) => .Forward(boxed(move x, f))
+        .OptionalMember { object, name } => .OptionalMember { object: boxed(move object, f), name: move name }
         .Request(x, t) => .Request(boxed(move x, f), move t)
-        .Binary { op, op_span, left, right } => .Binary { op, op_span, left: boxed(move left, f), right: boxed(move right, f) }
-        .Index { object, index, open } => .Index { object: boxed(move object, f), index: boxed(move index, f), open }
-        .CausedBy { error, cause, keyword } => .CausedBy { error: boxed(move error, f), cause: boxed(move cause, f), keyword }
-        .Call { callee, args, open } => {
+        .Binary { op, left, right } => .Binary { op, left: boxed(move left, f), right: boxed(move right, f) }
+        .Index { object, index } => .Index { object: boxed(move object, f), index: boxed(move index, f) }
+        .CausedBy { error, cause } => .CausedBy { error: boxed(move error, f), cause: boxed(move cause, f) }
+        .Call { callee, args } => {
             let target = boxed(move callee, f)
             let out: Vec<ast.Arg> = []
             for a in move args { out.push(match move a { .Expr(x) => .Expr(walked(move x, f)), .Hole(span) => .Hole(span) }) }
-            .Call { callee: move target, args: move out, open }
+            .Call { callee: move target, args: move out }
         }
         .Record(entries) => {
             let out: Vec<ast.RecordEntry> = []
@@ -107,10 +107,9 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
     match kind {
         .Tuple(items) | .Provision(items) | .List(items) => for x in items { f(x) }
         .Interp(parts) => for part in parts { if part is .Expr(x) { f(x) } }
-        .Negate(x) | .Spread(x) | .Request(x, _) | .Present(x) => f(x.view())
+        .Negate(x) | .Spread(x) | .Request(x, _) | .Present(x) | .Forward(x) => f(x.view())
         .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
-        .Forward { operand, .. } => f(operand.view())
-        .Binary { left: a, right: b, .. } | .Index { object: a, index: b, .. } | .CausedBy { error: a, cause: b, .. } => {
+        .Binary { left: a, right: b, .. } | .Index { object: a, index: b } | .CausedBy { error: a, cause: b } => {
             f(a.view())
             f(b.view())
         }

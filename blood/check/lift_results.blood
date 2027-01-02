@@ -144,7 +144,7 @@ fn RowSite.result_value(x: RowSite, value: ast.Expr, payload: ast.Expr) -> ast.E
         let e = syntax.ident("#error", at)
         let pattern = ast.Pattern { kind: .Ctor { name: syntax.ident("Err", at), args: [ast.Pattern { kind: .Bind(e.clone()), span: at }] }, span: at }
         let arm = ast.MatchArm { pattern, guard: .None, body: err_of(syntax.var(e.name, at), at), span: at }
-        whole = syntax.node(.Match(Box.new(ast.Match { form: .Match, selected_row: .None, impossible_operations: ["Ok"], scrutinee: payload.clone(), arms: [arm] })), at)
+        whole = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: ["Ok"], scrutinee: payload.clone(), arms: [arm] })), at)
     }
     with_typed(made, .Some(x.family.suffix(x.index)), whole, syntax.var(made.name, at))
 }

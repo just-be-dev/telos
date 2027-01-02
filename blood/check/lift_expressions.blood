@@ -35,7 +35,7 @@ struct Lifter {
 
 /// `Iterate.<op>(args)` at the `for` keyword.
 fn traversal_request(op: str, args: Vec<str>, keyword: core.Span) -> ast.Expr {
-    let callee = syntax.node(.Member { object: Box.new(syntax.var(syntax.ITERATE, keyword)), name: syntax.ident(op, keyword) }, keyword)
+    let callee = syntax.member(syntax.var(syntax.ITERATE, keyword), op, keyword, keyword)
     let list: Vec<ast.Expr> = []
     for a in args { list.push(syntax.var(a, keyword)) }
     syntax.call(move callee, move list, keyword, keyword)
@@ -246,7 +246,11 @@ fn Lifter.walked(mut w: Lifter, move e: ast.Expr) -> ast.Expr {
 /// What stands directly in an expression, a block or not.
 fn Lifter.part(mut w: Lifter, mut e: ast.Expr, block: bool) { if block { syntax.in_block(mut e) { b => w.stmts(mut b.stmts) } } else { w.expr(mut e) } }
 
-fn Lifter.expr(mut w: Lifter, mut e: ast.Expr) { e.kind = w.kind(std.mem.replace(mut e.kind, .Unit), e.span) }
+fn Lifter.expr(mut w: Lifter, mut e: ast.Expr) {
+    e.kind = w.kind(std.mem.replace(mut e.kind, .Unit), e.span)
+    let scope = if e.kind is .Member { object, name } && name == "Delegate" && object.view().kind is .Var(n) { n.clone() } else { "" }
+    if !scope.is_empty() && w.is_task_scope(scope) { e = syntax.delegate(scope, e.span) }
+}
 
 fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.ExprKind {
     match move kind {
@@ -261,12 +265,7 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
             w.stmts(mut l.body.stmts)
             w.scope.truncate(mark)
         })
-        .Member { object, name } => {
-            let of = syntax.edited(move object) { x => w.expr(mut x) }
-            if name.name == "Delegate" { if of.view().kind is .Var(n) && w.is_task_scope(n) { return syntax.delegate(n, span) } }
-            .Member { object: move of, name: move name }
-        }
-        .Call { callee, args, open } => {
+        .Call { callee, args } => {
             let target = syntax.edited(move callee) { x => w.expr(mut x) }
             w.opens_scope = syntax.names_scope(target.view(), args) && w.is_task_scope("Task")
             let out: Vec<ast.Arg> = []
@@ -276,7 +275,7 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
                     .Hole(at) => out.push(.Hole(at))
                 }
             }
-            .Call { callee: move target, args: move out, open }
+            .Call { callee: move target, args: move out }
         }
         .With(boxed) => .With(syntax.edited(move boxed) { x =>
             let live: Option<str> = if x.alias.is_some() { w.installs(x.implementation) } else { .None }
@@ -382,7 +381,7 @@ fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) ->
     }
     decl.type_params = w.type_params.clone()
     w.lifted.push(move decl)
-    .Call { callee: Box.new(syntax.node(move callee, at)), args: move args, open: at }
+    .Call { callee: Box.new(syntax.node(move callee, at)), args: move args }
 }
 
 /// How a diagnostic names an implementation.

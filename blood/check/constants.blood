@@ -63,7 +63,7 @@ fn expand_constants(mut out: Lifted) {
     syntax.visit_expressions(mut out.program) { e =>
         // The evidence that a call needs is noted by its span, and by that of what is called, so each has its own.
         let used = if e.kind is .Var(n) { m.wanted.contains(n) && places.contains(e.span) } else { false }
-        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), core.Span.new(e.span.start, e.span.start))), args: [], open: e.span } }
+        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), core.Span.new(e.span.start, e.span.start))), args: [] } }
     }
     for i in 0..out.program.decls.len() {
         if out.program.decls[i] is .Let(l) {
@@ -142,10 +142,10 @@ fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
         .Member { object, .. } => x.computed_member(object.view(), e.span)
         .Call { callee, args, .. } => x.computed_call(callee.view(), args, e)
         .Interp(_) => part_to_run("text with a value in it", e.span)
-        .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.anchor())
+        .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.at)
         .Index { .. } => part_to_run("a part of another value", e.span)
         .Match(_) | .Loop(_) | .Block(_) | .With(_) => part_to_run("the result of running code", e.span)
-        _ => part_to_run("something to work out", e.anchor())
+        _ => part_to_run("something to work out", e.at)
     }
 }
 
@@ -170,18 +170,18 @@ fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e
             if x.means(n, .Error) { return part_to_run("a failure", e.span) }
             is_err = n == "Err" && x.means(n, .Constructor)
             // `.Case(..)` is a constructor of the type that is expected.
-            if !(n.starts_with(".") || x.means(n, .Constructor) || x.is_implementation(n)) { return part_to_run(what, e.anchor()) }
+            if !(n.starts_with(".") || x.means(n, .Constructor) || x.is_implementation(n)) { return part_to_run(what, e.at) }
         }
         .TypePath(t, _) => {
             let known = if t.view().kind is .Name { name, .. } { x.is_implementation(name.name) } else { false }
-            if !known { return part_to_run(what, e.anchor()) }
+            if !known { return part_to_run(what, e.at) }
         }
         .Member { object, name } => {
             if x.computed_member(object.view(), e.span) is .Some(c) { return .Some(move c) }
-            if !x.types.contains(owner_of(object.view())) { return part_to_run(what, e.anchor()) }
-            is_err = name.name == "Err"
+            if !x.types.contains(owner_of(object.view())) { return part_to_run(what, e.at) }
+            is_err = name == "Err"
         }
-        _ => return part_to_run(what, e.anchor())
+        _ => return part_to_run(what, e.at)
     }
     for a in args {
         match a {

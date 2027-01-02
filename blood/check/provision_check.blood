@@ -37,7 +37,7 @@ fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, s
             args = h.args.clone()
             deps = .Some(h.deps)
         } else if types[i] is .Live(e) { effect = e.clone() } else {
-            c.error(HANDLER, "A provision entry must be a configured implementation or live reference, got ${c.fmt(types[i])}", entries[i].anchor())
+            c.error(HANDLER, "A provision entry must be a configured implementation or live reference, got ${c.fmt(types[i])}", entries[i].at)
             continue
         }
         // Last entry wins per key. Determined arguments never select a handler.
@@ -90,7 +90,7 @@ fn Checker.note_provision_keys(mut c: Checker, survivors: Vec<PlanEntry>, types:
         let .Some(h) = installable(types[s.index]) else { continue }
         if keys == 0 || h.args.len() < keys { continue }
         for k in keyed { if k.effect == s.effect { repeated = true } }
-        keyed.push(KeyedEntry { effect: s.effect.clone(), keys: h.args.slice(0, keys), at: entries[s.index].anchor() })
+        keyed.push(KeyedEntry { effect: s.effect.clone(), keys: h.args.slice(0, keys), at: entries[s.index].at })
     }
     if repeated { c.provision_keys.push(keyed) }
 }

@@ -14,14 +14,14 @@ const PRELUDE_DECL: u64 = 0xffff_ffff
 
 /// The member of the prelude `Task` that `callee` names; empty when it names none.
 fn Checker.task_member(c: Checker, callee: ast.Expr) -> str {
-    if callee.kind is .Member { object, name } { if c.names_prelude(object.view(), "Task") { return name.name.clone() } }
+    if callee.kind is .Member { object, name } { if c.names_prelude(object.view(), "Task") { return name.clone() } }
     ""
 }
 
 /// Whether `callee` is `tasks.Fork` on a scope value, or another `member` of it.
 fn Checker.is_scope_member(c: Checker, callee: ast.Expr, member: str) -> bool {
     let .Member { object, name } = callee.kind else { return false }
-    if name.name != member { return false }
+    if name != member { return false }
     let .Var(n) = object.view().kind else { return false }
     let .Some(local) = c.scope.lookup(n) else { return false }
     if c.store.prune(local.ty) is .Union(u, _) { u == TASK_SCOPE } else { false }
@@ -40,7 +40,7 @@ fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: 
     let expected = ty_fn(params.clone(), ret.clone(), req)
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
     let got = c.consumed(x)
-    let _ = c.flow(TYPE_MISMATCH, x.anchor(), context, got.ty, expected)
+    let _ = c.flow(TYPE_MISMATCH, x.at, context, got.ty, expected)
     let from_: Option<core.Span> = if is_lambda(x) { .None } else { .Some(x.span) }
     if got.needs is .Some(v) { c.runs_callback(v.needs, req, from_, at, within, true) } else { c.require_row(req, from_) }
     Callback { req, ret: c.store.prune(ret) }
@@ -56,7 +56,7 @@ fn mark_data_callbacks(mut program: ast.Program, data: Set<core.Span>) {
     if data.is_empty() { return }
     syntax.visit_expressions(mut program) { e =>
         let next: Option<ast.ExprKind> = .None
-        if e.kind is .Member { object, name } { if (name.name == "scope" || name.name == "Fork") && data.contains(name.span) { next = .Some(.Member { object: object.clone(), name: ast.Ident { name: syntax.data_task(name.name), span: name.span } }) } }
+        if e.kind is .Member { object, name } { if (name == "scope" || name == "Fork") && data.contains(e.at) { next = .Some(.Member { object: object.clone(), name: syntax.data_task(name) }) } }
         if e.kind is .Var(n) { if syntax.inner_name(n) == "bracket" && data.contains(e.span) { next = .Some(.Var(syntax.DATA_BRACKET.clone())) } }
         if move next is .Some(k) { e.kind = move k }
     }
@@ -167,7 +167,7 @@ fn Checker.actor(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
     let .Expr(body) = args[1] else { return .Unknown }
     let t = c.expr(config)
     let q = c.store.prune(t)
-    let cat = config.anchor()
+    let cat = config.at
     let effect: Option<str> = .None
     let within: Option<WithFrame> = .None
     match q {
@@ -229,7 +229,7 @@ fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: co
     }
     let answer = c.store.fresh()
     let request = wait_request(answer)
-    let first = given[0].anchor()
+    let first = given[0].at
     if name == "Choose" {
         let t = c.expr(given[0])
         let _ = c.flow(TYPE_MISMATCH, first, "The requests of Wait.Choose", t, ty_list(request))
@@ -239,7 +239,7 @@ fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Arg>, at: co
     let _ = c.flow(TYPE_MISMATCH, first, "The request of Wait.Map", t, request)
     let mapped = c.store.fresh()
     // "its pure transform" (§9.5.1): nothing records its effects for whoever performs the request.
-    let at = given[1].anchor()
+    let at = given[1].at
     let level = c.store.level
     let none = c.store.reqs.bounded([], Origin { span: at, owner: "callable type" }, level)
     let expected = ty_fn([answer], mapped.clone(), none)

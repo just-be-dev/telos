@@ -486,23 +486,23 @@ fn Checker.record(mut c: Checker, entries: Vec<ast.RecordEntry>, hint: Option<Ty
                 if c.store.is_never(t) { never = true }
                 if c.store.is_var(t) {
                     let r = c.store.fresh()
-                    let _ = c.unify(TYPE_MISMATCH, e.anchor(), "", t, .Record([], .Some(Box.new(r))))
+                    let _ = c.unify(TYPE_MISMATCH, e.at, "", t, .Record([], .Some(Box.new(r))))
                 }
                 let .Some(v) = c.store.record_view(t) else {
                     let q = c.store.prune(t)
-                    if !(q is .Never) && !(q is .Unknown) { c.error(RECORD, "Only a record can be spread, got ${c.fmt(t)}", e.anchor()) }
+                    if !(q is .Never) && !(q is .Unknown) { c.error(RECORD, "Only a record can be spread, got ${c.fmt(t)}", e.at) }
                     continue
                 }
                 spreads += 1
                 if spreads > 1 && (v.rest.is_some() || rest.is_some()) {
-                    c.error(RECORD, "The fields of these spreads are not known to be disjoint (§2.3.2)", e.anchor())
+                    c.error(RECORD, "The fields of these spreads are not known to be disjoint (§2.3.2)", e.at)
                 }
                 for f in v.fields {
                     if names_has(explicit, f.name) {
-                        c.error(RECORD, "A spread cannot overwrite the explicit field ${f.name} (§2.3.2)", e.anchor())
+                        c.error(RECORD, "A spread cannot overwrite the explicit field ${f.name} (§2.3.2)", e.at)
                         continue
                     }
-                    if !names_add(mut spread_fields, f.name) { c.error(RECORD, "Field ${f.name} comes from two spreads (§2.3.2)", e.anchor()) }
+                    if !names_add(mut spread_fields, f.name) { c.error(RECORD, "Field ${f.name} comes from two spreads (§2.3.2)", e.at) }
                     let _ = field_set(mut fields, f.name, f.ty.clone())
                 }
                 if v.rest.is_some() { rest = v.rest.clone() }
@@ -576,7 +576,7 @@ fn Checker.set_field(mut c: Checker, root: ast.Ident, path: Vec<ast.Selector>, v
             only_fields = false
             let i = c.expr(index)
             if c.store.is_never(i) { never = true }
-            let _ = c.flow(TYPE_MISMATCH, index.anchor(), "Index", i, .Int)
+            let _ = c.flow(TYPE_MISMATCH, index.at, "Index", i, .Int)
         }
     }
     c.context = c.place_type(root, path)

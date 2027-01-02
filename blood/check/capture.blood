@@ -1500,11 +1500,11 @@ fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
 /// retains nothing (§6.3).
 fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
     let around = a.site
-    a.site = e.anchor()
+    a.site = e.at
     let v = a.with_tasks(a.expr_val(e), e)
     a.site = around
     let raises = a.raises(e)
-    if raises && !v.roots.is_empty() { a.frames[a.here()].raised.push(Raise { val: v.opaque(), at: e.anchor() }) }
+    if raises && !v.roots.is_empty() { a.frames[a.here()].raised.push(Raise { val: v.opaque(), at: e.at }) }
     if v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
     v.owned = a.checked.returns_owned(e)
     if v.roots.is_empty() && v.puts.is_empty() { return v }
@@ -1578,35 +1578,35 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             let _ = a.expr(right.view())
             Val {}
         }
-        .Member { object, name } => a.member(object.view(), name.name)
+        .Member { object, name } => a.member(object.view(), name)
         .CausedBy { error, cause, .. } => {
             let x = a.expr(error.view())
             let y = a.expr(cause.view()).via("a diagnostic cause")
             x.join(y).opaque()
         }
-        .Forward { operand, star } => {
+        .Forward(operand) => {
             let v = a.expr(operand.view())
-            a.leave_frame(v, star, "The error propagated here")
+            a.leave_frame(v, e.at, "The error propagated here")
             v
         }
         .Request(x, _) => a.request(x.view())
         .Incoming { effect, .. } => Val.root(a.new_root(.Incoming, effect.name, a.ctx()))
-        .Call { callee, args, open } => a.call(callee.view(), args, open)
+        .Call { callee, args } => a.call(callee.view(), args, e.at)
         // An element carries what its list carries (lists are opaque).
         .Index { object, index, .. } => {
             let v = a.expr(object.view())
             let _ = a.expr(index.view())
             v.opaque()
         }
-        .With(w) => a.with_(w.view())
+        .With(w) => a.with_(w.view(), e.at)
         .Match(m) => {
             let v = a.expr(m.view().scrutinee)
-            if m.view().form is .Absent(_) {
+            if e.form is .Absent {
                 a.leaves_early("?", a.frames[a.here()].with_base, e.span)
                 return v
             }
-            if m.view().form is .Propagate(bang) {
-                if !a.checked.succeeds(m.view().scrutinee) { a.leave_frame(v, bang, "The error propagated here") }
+            if e.form is .Propagate {
+                if !a.checked.succeeds(m.view().scrutinee) { a.leave_frame(v, e.at, "The error propagated here") }
                 return v
             }
             let entry = a.state.clone()
@@ -1624,7 +1624,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             }
             a.join_paths(out)
         }
-        .OptionalMember { object, name, .. } => a.expr(object.view()).project(name.name, "field `${name.name}`")
+        .OptionalMember { object, name } => a.expr(object.view()).project(name, "field `$name`")
         .Loop(l) => a.loop_(l.view())
         .Break(value, past) => {
             let v = Val {}
@@ -1817,12 +1817,12 @@ fn handler_name(e: ast.Expr) -> str {
     }
 }
 
-fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
-    if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries) }
+fn Analyzer.with_(mut a: Analyzer, w: ast.With, at: core.Span) -> Val {
+    if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries, at) }
     let supplied = a.expr(w.implementation)
     a.shared_with_children(w.implementation, supplied)
     let outside = a.ctx()
-    let id = a.install(w.implementation, supplied, .None, w.with_span)
+    let id = a.install(w.implementation, supplied, .None, at)
     let base = a.scopes.len()
     if w.alias is .Some(alias) {
         let r = a.new_root(.Instance, alias.name, a.ctx())
@@ -1835,7 +1835,7 @@ fn Analyzer.with_(mut a: Analyzer, w: ast.With) -> Val {
     a.scopes.truncate(base)
     a.finished(v, w.body.span)
     a.end_given()
-    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
+    let reported = a.transfer(v, outside, at, "The result of this `given`")
     a.raised_out_of(before, outside, reported)
     a.reported(v, reported)
 }
@@ -1852,7 +1852,7 @@ fn Analyzer.install(mut a: Analyzer, e: ast.Expr, config: Val, planned: Option<s
         if planned.is_none() { entry.effect = .Some(effect) }
     }
     let effect = if entry.effect is .Some(x) { x.clone() } else { a.checked.handled(e) ?? "" }
-    entry.layer = Layer { effect, needs: a.checked.needs_of(e), told: a.checked.forked.contains(e.anchor()) || a.checked.forked.contains(e.span), spared: a.checked.spared.contains(e.anchor()) }
+    entry.layer = Layer { effect, needs: a.checked.needs_of(e), told: a.checked.forked.contains(e.at) || a.checked.forked.contains(e.span), spared: a.checked.spared.contains(e.at) }
     if entry.name != "" { entry.layer.name = entry.name.clone(); entry.layer.state = a.stateful.contains(entry.name) }
     for p in config.puts { if p.name != "" && !entry.layer.state { entry.layer.name = p.name.clone(); entry.layer.state = p.state } }
     entry.layer.holds = [r.root for r in a.reach(config)]
@@ -1861,9 +1861,9 @@ fn Analyzer.install(mut a: Analyzer, e: ast.Expr, config: Val, planned: Option<s
     } } }
     entry.at = at
     // An entry of a provision list is known by its span.
-    entry.body = a.checked.bodies.lookup(body_key(if planned.is_some() { at } else { e.anchor() }))
+    entry.body = a.checked.bodies.lookup(body_key(if planned.is_some() { at } else { e.at }))
     entry.calls.clear()
-    a.used(config, e.anchor())
+    a.used(config, e.at)
     a.withs.push(move entry)
     id
 }
@@ -1905,10 +1905,10 @@ fn Analyzer.fiber_local(a: Analyzer, v: Val) -> Option<str> {
 /// Report an implementation `e` that uses state of this task while forked tasks run its clauses.
 fn Analyzer.shared_with_children(mut a: Analyzer, e: ast.Expr, v: Val) {
     // An entry of a provision list is known by its span.
-    if !a.checked.forked.contains(e.anchor()) && !a.checked.forked.contains(e.span) { return }
-    if a.fiber_local(v) is .Some(what) { a.diag(CAPTURE, "Tasks forked inside this `given` run the clauses of this implementation, which uses $what (§9.2)", e.anchor()); return }
+    if !a.checked.forked.contains(e.at) && !a.checked.forked.contains(e.span) { return }
+    if a.fiber_local(v) is .Some(what) { a.diag(CAPTURE, "Tasks forked inside this `given` run the clauses of this implementation, which uses $what (§9.2)", e.at); return }
     // The type of one with state tells of these tasks.
-    if !a.is_stateful(e) { a.shared(v, e.anchor()) }
+    if !a.is_stateful(e) { a.shared(v, e.at) }
 }
 
 // Lowercase operations share syntax with record fields. Inspect the binding without
@@ -1963,21 +1963,21 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     // Prelude `Task`, `List` and `Effect`, operations, qualified constructors.
     if callee.kind is .Member { object, name } {
         let object = object.view()
-        if name.name == syntax.DELEGATE { return a.delegate(object) }
-        if name.name == "Fork" { if a.is_task_scope(object) { return a.fork(object, args) } }
+        if name == syntax.DELEGATE { return a.delegate(object) }
+        if name == "Fork" { if a.is_task_scope(object) { return a.fork(object, args) } }
         if object.kind is .Var(n) { if !a.is_bound(n) {
-            if n == "Task" && !a.fns.contains("Task") && name.name == "scope" { return a.task_scope(callee, args, open) }
-            if n == "List" && !a.fns.contains("List") && !a.effects.contains("List") { return a.list_call(name.name, args, open) }
+            if n == "Task" && !a.fns.contains("Task") && name == "scope" { return a.task_scope(callee, args, open) }
+            if n == "List" && !a.fns.contains("List") && !a.effects.contains("List") { return a.list_call(name, args, open) }
             // Traversal views (§2.3.8) hold only their source's data.
             // Integer functions (§2.3.9) take and return plain integers.
             if (n == "Range" || n == "String" || integer_type(n).is_some()) && !a.effects.contains(n) {
                 let _ = a.args(args)
                 return Val {}
             }
-            if n == "Effect" && name.name == "perform" { return a.perform(args) }
-            if a.types.contains(n) { return a.construct(name.name, args) }
+            if n == "Effect" && name == "perform" { return a.perform(args) }
+            if a.types.contains(n) { return a.construct(name, args) }
         } }
-        if starts_uppercase(name.name) || a.operation_receiver(object) { return a.operation(object, name.name, args) }
+        if starts_uppercase(name) || a.operation_receiver(object) { return a.operation(object, name, args) }
     }
     if callee.kind is .Var(n) { if !a.is_bound(n) {
         if a.names_function(callee, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }

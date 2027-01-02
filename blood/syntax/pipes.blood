@@ -53,7 +53,7 @@ fn Parser.fill_stage(p: Parser, move stage: ast.Expr, move inputs: Vec<PipeInput
     let grouped = p.grouped.contains(stage.span)
     let trailing = p.trailing.contains(stage.span) && !grouped
     let at = inputs[0].at
-    let ast.Expr { kind: stage_kind, span: stage_span } = move stage
+    let ast.Expr { kind: stage_kind, span: stage_span, at: stage_at, form } = move stage
     let args: Vec<ast.Arg> = []
     let callee: Option<Box<ast.Expr>> = .None
     if stage_kind is .Call { .. } && !grouped {
@@ -61,7 +61,7 @@ fn Parser.fill_stage(p: Parser, move stage: ast.Expr, move inputs: Vec<PipeInput
             callee = .Some(move inner)
             args = move given_args
         }
-    } else { callee = .Some(Box.new(ast.Expr { kind: move stage_kind, span: stage_span })) }
+    } else { callee = .Some(Box.new(node_as(form, move stage_kind, stage_span, stage_at))) }
     let holes: Vec<u64> = []
     for i in 0..args.len() { if args[i] is .Hole(_) { holes.push(i) } }
     if holes.len() > inputs.len() { fail syntax_error("This call has more holes than its pipes have inputs", at) }
@@ -73,12 +73,12 @@ fn Parser.fill_stage(p: Parser, move stage: ast.Expr, move inputs: Vec<PipeInput
         let PipeInput { delayed, at: op_at, value } = move input
         let input_at = core.Span.new(op_at.start, op_at.start + 1)
         let name: str = if i == 0 { ast.PIPE_INPUT.clone() } else { ast.SECOND_INPUT.clone() }
-        let filled: ast.Expr = ast.Expr { kind: .Var(name.clone()), span: input_at }
+        let filled: ast.Expr = node(.Var(name.clone()), input_at)
         if delayed {
             let stmts: Vec<ast.Stmt> = []
             stmts.push(ast.Stmt { kind: .Expr(move value), span: op_at })
             let body = ast.Block { stmts: move stmts, span: op_at }
-            filled = ast.Expr { kind: .Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), span: input_at }
+            filled = node(.Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: move body })), input_at)
         } else if p.direct.contains(op_at.start) { filled = move value } else { bindings.push(let_stmt(ident(name, op_at), false, move value, op_at)) }
         if i < holes.len() { args[holes[i]] = .Expr(move filled) } else if delayed {
             if trailing { fail syntax_error("This call already has a trailing closure as its last argument: put a `_` where this one goes", op_at) }
@@ -89,10 +89,10 @@ fn Parser.fill_stage(p: Parser, move stage: ast.Expr, move inputs: Vec<PipeInput
     front.append_move(move args)
     front.append_move(move back)
     let .Some(target) = callee else { fail syntax_error("unreachable: a pipe stage without a callee", at) }
-    let invoke = ast.Expr { kind: .Call { callee: move target, args: move front, open: at }, span: at }
+    let invoke = node(.Call { callee: move target, args: move front }, at)
     if bindings.is_empty() { return invoke }
     bindings.push(ast.Stmt { kind: .Expr(move invoke), span: at })
-    ast.Expr { kind: .Block(ast.Block { stmts: move bindings, span: at }), span: at }
+    node(.Block(ast.Block { stmts: move bindings, span: at }), at)
 }
 
 
@@ -252,7 +252,8 @@ fn Parser.stage(p: Parser, e: ast.Expr, at: Operand) -> Stage {
     let whole = text.len()
     let s = Stage { text: move text, callee: .Runs, open: whole, parentheses: false, empty: true, close: whole, holes: [] }
     if p.grouped.contains(e.span) { return s }
-    if e.kind is .Call { callee, args, open } {
+    if e.kind is .Call { callee, args } {
+        let open = e.at
         s.callee = effort(callee.view())
         s.empty = args.is_empty()
         s.parentheses = p.source.text.byte(open.start.to_u64()) == '('

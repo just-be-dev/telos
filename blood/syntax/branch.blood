@@ -1,9 +1,9 @@
 /// `&&`, `||`, `if`, `? ??`, `??`, `a?` and `a!` as what they mean: a `match`. And `while` and `for`, a `loop` around one.
 namespace syntax
 
-fn on_bool(form: ast.MatchForm, move cond: ast.Expr, move yes: ast.Expr, move no: ast.Expr, span: core.Span) -> ast.Expr {
+fn on_bool(form: ast.Form, move cond: ast.Expr, move yes: ast.Expr, move no: ast.Expr, span: core.Span, at: core.Span) -> ast.Expr {
     let arms: Vec<ast.MatchArm> = [bool_arm(true, move yes, cond.span), bool_arm(false, move no, cond.span)]
-    node(.Match(Box.new(ast.Match { form, scrutinee: move cond, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+    node_as(form, .Match(Box.new(ast.Match { scrutinee: move cond, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
 fn bool_arm(value: bool, move body: ast.Expr, at: core.Span) -> ast.MatchArm {
@@ -14,36 +14,36 @@ fn bool_arm(value: bool, move body: ast.Expr, at: core.Span) -> ast.MatchArm {
 /// `cond ? { then } ?? { otherwise }`.
 fn if_else(move cond: ast.Expr, move then: ast.Block, move otherwise: ast.Expr, span: core.Span) -> ast.Expr {
     let at = then.span
-    on_bool(.If, move cond, node(.Block(move then), at), move otherwise, span)
+    on_bool(.If, move cond, node(.Block(move then), at), move otherwise, span, span)
 }
 
 /// `cond ? { then }`.
 fn when(move cond: ast.Expr, move then: ast.Block, span: core.Span) -> ast.Expr {
     let at = then.span
     let some = node(.Present(Box.new(node(.Block(move then), at))), at)
-    on_bool(.When, move cond, move some, var(ir.NONE, span), span)
+    on_bool(.When, move cond, move some, var(ir.NONE, span), span, span)
 }
 
 /// `a && b`, with the operator at `at`.
-fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.And(at), move a, move b, node(.Bool(false), at), span) }
+fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.And, move a, move b, node(.Bool(false), at), span, at) }
 
 /// `a || b`.
-fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or(at), move a, node(.Bool(true), at), move b, span) }
+fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or, move a, node(.Bool(true), at), move b, span, at) }
 
 /// `value ?? fallback`, with the operator at `at`.
-fn or_else(move value: ast.Expr, move fallback: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Fallback(at), move value, move fallback, at, span) }
+fn or_else(move value: ast.Expr, move fallback: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Fallback, move value, move fallback, at, span) }
 
 /// `value?`, with the operator at `at`. The checker decides whether the `None` goes out as `Ok(None)`.
-fn or_leave(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Absent(at), move value, node(.Return(.Some(Box.new(var(ir.NONE, at)))), at), at, span) }
+fn or_leave(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Absent, move value, node(.Return(.Some(Box.new(var(ir.NONE, at)))), at), at, span) }
 
 /// What `value` holds, or `otherwise`.
-fn on_option(form: ast.MatchForm, move value: ast.Expr, move otherwise: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
+fn on_option(form: ast.Form, move value: ast.Expr, move otherwise: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
     let (held, other) = (value.span, otherwise.span)
     let arms: Vec<ast.MatchArm> = [
         ast.MatchArm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: held }
         ast.MatchArm { pattern: case(ir.NONE, [], at), guard: .None, body: move otherwise, span: other }
     ]
-    node(.Match(Box.new(ast.Match { form, scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+    node_as(form, .Match(Box.new(ast.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
 /// `value!`, with the operator at `at`. An error that is a value fails, so the second arm is just the error.
@@ -53,7 +53,7 @@ fn or_fail(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
         ast.MatchArm { pattern: case(ir.OK, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: held }
         ast.MatchArm { pattern: case(ir.ERR, [bound(ir.FAILED, at)], at), guard: .None, body: var(ir.FAILED, at), span: at }
     ]
-    node(.Match(Box.new(ast.Match { form: .Propagate(at), scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+    node_as(.Propagate, .Match(Box.new(ast.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
 pub fn bound(name: str, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Bind(ident(name, at)), span: at } }
@@ -62,11 +62,11 @@ pub fn case(name: str, move args: Vec<ast.Pattern>, at: core.Span) -> ast.Patter
 
 /// `while cond { body }`: `loop { cond ? { body } ?? { break } }`. The condition is in the loop then, so a `break` in it has to
 /// pass that one (`Parser.passing`).
-fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast.ExprKind {
+fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast.Expr {
     let (at, end) = (body.span, cond.span)
-    let step = on_bool(.While, move cond, node(.Block(move body), at), node(.Break(.None, 0), end), span)
+    let step = on_bool(.Plain, move cond, node(.Block(move body), at), node(.Break(.None, 0), end), span, span)
     let stmts: Vec<ast.Stmt> = [ast.Stmt { kind: .Expr(move step), span }]
-    .Loop(Box.new(ast.Loop { kind: .Loop, body: ast.Block { stmts: move stmts, span } }))
+    node_as(.While, .Loop(Box.new(ast.Loop { kind: .Loop, body: ast.Block { stmts: move stmts, span } })), span, span)
 }
 
 /// What asks for the items where the runtime has the implementation: `start` and `step` are functions of its own.
@@ -95,5 +95,5 @@ pub fn with_own_traversal(move kind: ast.LoopKind, backwards: bool) -> ast.LoopK
 fn viewed(move view: ast.Expr) -> ast.Expr {
     let at = view.span
     let arms: Vec<ast.MatchArm> = [ast.MatchArm { pattern: case(ir.REVERSED, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: at }]
-    node(.Match(Box.new(ast.Match { form: .Match, scrutinee: move view, arms: move arms, selected_row: .None, impossible_operations: [] })), at)
+    node(.Match(Box.new(ast.Match { scrutinee: move view, arms: move arms, selected_row: .None, impossible_operations: [] })), at)
 }

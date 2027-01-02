@@ -125,15 +125,15 @@ fn Checker.negate(mut c: Checker, x: ast.Expr, hint: Option<Ty>, e: ast.Expr) ->
         .Float => .Float
         .Fixed(f) => {
             if !f.signed() {
-                c.error(TYPE_MISMATCH, "${f.name()} is unsigned; prefix - needs a signed type (§2.3.9)", e.anchor())
+                c.error(TYPE_MISMATCH, "${f.name()} is unsigned; prefix - needs a signed type (§2.3.9)", e.at)
                 return .Fixed(f)
             }
             .Fixed(f)
         }
         _ => .Int
     }
-    let _ = c.flow(TYPE_MISMATCH, e.anchor(), "Negation", t, num)
-    c.record_width(e.anchor(), num)
+    let _ = c.flow(TYPE_MISMATCH, e.at, "Negation", t, num)
+    c.record_width(e.at, num)
     num
 }
 
@@ -198,15 +198,15 @@ fn MemberExpansion.separate_widths(x: MemberExpansion, mut program: ast.Program,
     if x.widths.is_empty() { return }
     let mixed: Set<core.Span> = Set.new()
     syntax.visit_expressions(mut program) { e =>
-        if x.copied_operator(e) && x.widths.lookup(e.span) != widths.lookup(e.anchor()) { let _ = mixed.insert(e.anchor()) }
+        if x.copied_operator(e) && x.widths.lookup(e.span) != widths.lookup(e.at) { let _ = mixed.insert(e.at) }
     }
     if mixed.is_empty() { return }
     let sites = x.clone()
     syntax.visit_expressions(mut program) { e =>
-        if x.copied_operator(e) && mixed.contains(e.anchor()) { if x.widths.lookup(e.span) is .Some(t) {
-            let at = sites.site(e.anchor())
+        if x.copied_operator(e) && mixed.contains(e.at) { if x.widths.lookup(e.span) is .Some(t) {
+            let at = sites.site(e.at)
             widths.insert(at, t)
-            if move std.mem.replace(mut e.kind, .Unit) is .Binary { op, left, right, .. } { e.kind = .Binary { op, op_span: at, left: move left, right: move right } }
+            if move std.mem.replace(mut e.kind, .Unit) is .Binary { op, left, right } { e = syntax.node_at(.Binary { op, left: move left, right: move right }, e.span, at) }
         } }
     }
     for s in mixed.items_view() { let _ = widths.remove(s) }
@@ -250,12 +250,12 @@ fn Checker.integer_member(mut c: Checker, object: ast.Expr, name: str, at: core.
 /// `T.from(x)`, `T.checked_from(x)` or `T.wrapping_from(x)`.
 fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span) -> Option<Ty> {
     let .Member { object, name } = callee.kind else { return .None }
-    let .Some(op) = ir.FixedOp.named(name.name) else { return .None }
+    let .Some(op) = ir.FixedOp.named(name) else { return .None }
     if !op.converts() { return .None }
     let .Some(owner) = c.integer_owner(object.view()) else { return .None }
     if owner is .Any && !(op is .From) { return .None }
     let target = c.fmt(owner.ty())
-    let what = "$target.${name.name}"
+    let what = "$target.$name"
     let single = args.len() == 1 && args[0] is .Expr(_)
     if !single {
         c.error(ARITY, "$what takes one argument", at)
@@ -270,11 +270,11 @@ fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: 
         .Int => { fits = owner is .Any }
         .Fixed(s) => { fits = if owner is .Fixed(t) { t.contains(s) } else { true } }
         .Var(_) => {
-            c.error(TYPE_MISMATCH, "$what needs an argument whose integer type is known here; annotate it (§2.3.9)", x.anchor())
+            c.error(TYPE_MISMATCH, "$what needs an argument whose integer type is known here; annotate it (§2.3.9)", x.at)
             return .Some(result)
         }
         _ => {
-            c.error(TYPE_MISMATCH, "$what converts integers, got ${c.fmt(source)}", x.anchor())
+            c.error(TYPE_MISMATCH, "$what converts integers, got ${c.fmt(source)}", x.at)
             return .Some(result)
         }
     }
@@ -285,7 +285,7 @@ fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: 
         } else {
             "$target does not hold every $s; use $target.checked_from or $target.wrapping_from (§2.3.9)"
         }
-        c.error(TYPE_MISMATCH, message, x.anchor())
+        c.error(TYPE_MISMATCH, message, x.at)
     }
     .Some(result)
 }

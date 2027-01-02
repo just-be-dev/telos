@@ -451,19 +451,19 @@ fn Printer.block(mut d: Printer, block: ast.Block) {
 }
 
 /// A `match` that is written in another way, as it is written.
-fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
-    match m.form {
-        .And(_) => {
+fn Printer.branch(mut d: Printer, form: ast.Form, m: ast.Match, at: core.Span) {
+    match form {
+        .And => {
             d.w("(binary ")
             d.two("&&", at, m.scrutinee, m.arms[0].body)
         }
-        .Or(_) => {
+        .Or => {
             d.w("(binary ")
             d.two("||", at, m.scrutinee, m.arms[1].body)
         }
-        .Propagate(_) => d.one("(prop", at, m.scrutinee)
-        .Absent(_) => d.one("(absent", at, m.scrutinee)
-        .Fallback(_) => d.two("(coalesce", at, m.scrutinee, m.arms[1].body)
+        .Propagate => d.one("(prop", at, m.scrutinee)
+        .Absent => d.one("(absent", at, m.scrutinee)
+        .Fallback => d.two("(coalesce", at, m.scrutinee, m.arms[1].body)
         _ => {
             d.head("(if", at)
             d.w(" ")
@@ -471,7 +471,7 @@ fn Printer.branch(mut d: Printer, m: ast.Match, at: core.Span) {
             d.w(" ")
             if m.arms[0].body.kind is .Present(x) { d.expr(x.view()) } else { d.expr(m.arms[0].body) }
             d.w(" ")
-            if m.form is .When { d.w("-") } else { d.expr(m.arms[1].body) }
+            if form is .When { d.w("-") } else { d.expr(m.arms[1].body) }
             d.w(")")
         }
     }
@@ -508,8 +508,8 @@ fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<
     d.w(")")
 }
 
-fn Printer.loop_expr(mut d: Printer, l: ast.Loop, at: core.Span) {
-    if l.is_while() && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) {
+fn Printer.loop_expr(mut d: Printer, form: ast.Form, l: ast.Loop, at: core.Span) {
+    if form is .While && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) {
         d.head("(while", at)
         d.w(" ")
         d.expr(m.view().scrutinee)
@@ -538,7 +538,7 @@ fn Printer.loop_expr(mut d: Printer, l: ast.Loop, at: core.Span) {
 }
 
 fn Printer.expr(mut d: Printer, e: ast.Expr) {
-    let at = e.anchor()
+    let at = e.at
     match e.kind {
         .Int(value) => {
             d.w("(int ")
@@ -575,7 +575,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w(")")
         }
         .Present(x) => d.one("(complete", at, x.view())
-        .Loop(l) => d.loop_expr(l.view(), at)
+        .Loop(l) => d.loop_expr(e.form, l.view(), at)
         .Break(value, _) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)
         .Incoming { effect, .. } => {
@@ -627,10 +627,10 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         }
         .Member { object, name } => {
             d.w("(member ")
-            d.one(name.name, at, object.view())
+            d.one(name, at, object.view())
         }
         .Index { object, index, .. } => d.two("(index", at, object.view(), index.view())
-        .Forward { operand, .. } => d.one("(forward", at, operand.view())
+        .Forward(operand) => d.one("(forward", at, operand.view())
         .Call { callee, args, .. } => {
             d.head("(call", at)
             d.w(" ")
@@ -662,7 +662,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         }
         .Match(boxed) => {
             let m = boxed.view()
-            if !(m.form is .Match) { return d.branch(m, at) }
+            if !(e.form is .Plain) { return d.branch(e.form, m, at) }
             d.head("(match", at)
             d.w(" ")
             d.expr(m.scrutinee)
@@ -691,7 +691,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         }
         .OptionalMember { object, name, .. } => {
             d.w("(optmember ")
-            d.one(name.name, at, object.view())
+            d.one(name, at, object.view())
         }
     }
 }

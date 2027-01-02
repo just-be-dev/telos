@@ -108,7 +108,7 @@ fn Checker.point_called(mut c: Checker, from: u64, callee: ast.Expr, i: Option<u
     match callee.kind {
         .Var(n) => if !c.scope.has(n) { c.point(from, if i is .Some(at) { .Parameter(n.clone(), at) } else { .Declared(n.clone()) }) }
         .Member { object, name } => if object.view().kind is .Var(n) && !c.scope.has(n) {
-            c.point(from, if i is .Some(at) { .OperationParameter(n.clone(), name.name.clone(), at) } else { .Operation(n.clone(), name.name.clone()) })
+            c.point(from, if i is .Some(at) { .OperationParameter(n.clone(), name.clone(), at) } else { .Operation(n.clone(), name.clone()) })
         }
         _ => {}
     }

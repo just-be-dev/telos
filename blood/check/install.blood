@@ -131,8 +131,8 @@ fn Installer.project(x: Installer, mut b: ast.Block) {
     let at = core.Span.empty(b.span.start)
     for p in x.projections.lookup(b.span) ?? [] {
         let inner = ast.Block { stmts: std.mem.replace(mut b.stmts, []), span: b.span }
-        let given = ast.With { body: syntax.node(.Block(move inner), b.span), implementation: syntax.node(.Incoming { effect: syntax.ident(p.provider, at), slot: 0 }, at), alias: .None, with_span: at, only: .Some(p.interface.clone()) }
-        b.stmts.push(ast.Stmt { kind: .Expr(syntax.node(.With(Box.new(move given)), b.span)), span: b.span })
+        let given = ast.With { body: syntax.node(.Block(move inner), b.span), implementation: syntax.node(.Incoming { effect: syntax.ident(p.provider, at), slot: 0 }, at), alias: .None, only: .Some(p.interface.clone()) }
+        b.stmts.push(ast.Stmt { kind: .Expr(syntax.node_at(.With(Box.new(move given)), b.span, at)), span: b.span })
     }
 }
 
@@ -142,11 +142,11 @@ fn Installer.surround(x: Installer, mut body: ast.Expr, entry: core.Span) {
     let stmts = x.capture_stmts(entry, at)
     let inner = std.mem.replace(mut body, syntax.node(.Unit, at))
     stmts.push(ast.Stmt { kind: .Expr(move inner), span: at })
-    body.kind = .Block(ast.Block { stmts: move stmts, span: at })
+    body = syntax.node(.Block(ast.Block { stmts: move stmts, span: at }), at)
 }
 
 fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
-    let at = e.anchor()
+    let at = e.at
     x.supply(mut e)
     let .Some(a) = x.adapters.lookup(at) else { return }
     // A value pipe is a block with the place of the call that ends it, which is adapted already.
@@ -172,7 +172,7 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
     } }
     // A `given` whose installation is rebound: capture it where its body starts.
     let entry: Option<core.Span> = .None
-    if e.kind is .With(w) { if x.captures.contains(w.view().with_span) { entry = .Some(w.view().with_span) } }
+    if e.kind is .With(_) && x.captures.contains(e.at) { entry = .Some(e.at) }
     if entry is .Some(at) {
         if move std.mem.replace(mut e.kind, .Unit) is .With(boxed) {
             let held = move boxed
@@ -182,8 +182,8 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
             e.kind = .With(move held)
         }
     }
-    if e.kind is .With(w) {
-        if x.installs.lookup(w.view().with_span) is .Some(i) { x.install(mut e, i) }
+    if e.kind is .With(_) {
+        if x.installs.lookup(e.at) is .Some(i) { x.install(mut e, i) }
         return
     }
     if e.kind is .Incoming { .. } {
@@ -195,7 +195,7 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
         return
     }
     if !(e.kind is .Call { .. } | .Member { .. }) { return }
-    let at = e.anchor()
+    let at = e.at
     // `actor(implementation, callback)`.
     let acts = false
     if e.kind is .Call { callee, .. } { acts = is_actor(callee.view()) }
@@ -272,15 +272,14 @@ fn Installer.callee_first(mut x: Installer, move callee: ast.Expr, kept: bool, m
 fn Installer.operands(mut x: Installer, mut e: ast.Expr, performs: bool) -> Vec<ast.Stmt> {
     let lets: Vec<ast.Stmt> = []
     if !(e.kind is .Call { .. }) { return lets }
-    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args } {
         // The last operand that can change what a variable before it holds, counted from one.
         let last: u64 = 0
         for i in 0..args.len() { if args[i] is .Expr(a) { if can_assign(a) { last = i + 1 } } }
         let held = move callee
         if performs {
             let c = held.take()
-            c.kind = .Var(syntax.PERFORM_SLOT.clone())
-            held.set(move c)
+            held.set(syntax.var(syntax.PERFORM_SLOT, c.span))
         } else { held.set(x.callee_first(held.take(), last == 0, mut lets)) }
         let out: Vec<ast.Arg> = []
         let i: u64 = 0
@@ -293,7 +292,7 @@ fn Installer.operands(mut x: Installer, mut e: ast.Expr, performs: bool) -> Vec<
             }
             if move arg is .Expr(a) { out.push(.Expr(x.first(move a, mut lets))) }
         }
-        e.kind = .Call { callee: move held, args: move out, open }
+        e.kind = .Call { callee: move held, args: move out }
     }
     lets
 }
@@ -317,7 +316,7 @@ fn run_after(mut e: ast.Expr, move lets: Vec<ast.Stmt>) {
     let span = e.span
     let last = std.mem.replace(mut e, syntax.node(.Unit, span))
     lets.push(ast.Stmt { kind: .Expr(move last), span })
-    e.kind = .Block(ast.Block { stmts: move lets, span })
+    e = syntax.node(.Block(ast.Block { stmts: move lets, span }), span)
 }
 
 /// Put the layers around `e`, the first innermost.
@@ -353,7 +352,7 @@ fn Installer.surround_with(x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLa
             }
         }
         let body = std.mem.replace(mut e, syntax.node(.Unit, span))
-        e.kind = .With(Box.new(ast.With { body: move body, implementation: syntax.node(move implementation, at), alias: move alias, with_span: at, only: move only }))
+        e = syntax.node_at(.With(Box.new(ast.With { body: move body, implementation: syntax.node(move implementation, at), alias: move alias, only: move only })), span, at)
     }
 }
 
@@ -397,10 +396,10 @@ fn Installer.install(mut x: Installer, mut e: ast.Expr, w: CanonicalWrap) {
             held.set(move w)
             e.kind = .With(move held)
         } } else {
-            if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args: given, open } {
+            if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args: given } {
                 let args = move given
                 if !inside.is_empty() && args.len() == 2 { if args[1] is .Expr(f) { args[1] = .Expr(x.inside_callback(f.clone(), inside)) } }
-                e.kind = .Call { callee: move callee, args: move args, open }
+                e.kind = .Call { callee: move callee, args: move args }
             }
         }
         x.surround_with(mut e, outside)
@@ -425,7 +424,7 @@ fn adapt_callback(mut e: ast.Expr, arity: u64, mapping: Vec<SlotPair>) {
     for i in 0..mapping.len() {
         if mapping[i].incoming == mapping[i].expected { continue }
         stmts.push(syntax.let_stmt(syntax.ident("#slot$i", at), false, syntax.node(.Evidence(mapping[i].incoming.clone()), at), at))
-        body = syntax.node(.With(Box.new(ast.With { body: move body, implementation: syntax.var("#slot$i", at), alias: .None, with_span: at, only: .Some(mapping[i].expected.clone()) })), at)
+        body = syntax.node(.With(Box.new(ast.With { body: move body, implementation: syntax.var("#slot$i", at), alias: .None, only: .Some(mapping[i].expected.clone()) })), at)
     }
     stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
     let lambda = syntax.node(.Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at } })), at)
@@ -433,5 +432,5 @@ fn adapt_callback(mut e: ast.Expr, arity: u64, mapping: Vec<SlotPair>) {
     let outer: Vec<ast.Stmt> = []
     outer.push(syntax.let_stmt(syntax.ident("#callback", at), false, move value, at))
     outer.push(ast.Stmt { kind: .Expr(move lambda), span: at })
-    e.kind = .Block(ast.Block { stmts: move outer, span })
+    e = syntax.node(.Block(ast.Block { stmts: move outer, span }), span)
 }

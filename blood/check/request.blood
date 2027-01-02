@@ -36,8 +36,8 @@ fn Checker.request_expr(mut c: Checker, operand: ast.Expr, path: Option<Box<ast.
 /// `Effect<F>.Name(args)`: evaluates the arguments once and builds an `Effect<F, A>` without
 /// dispatching. Building it requires nothing of F.
 fn Checker.request(mut c: Checker, operand: ast.Expr, at: core.Span, explicit: bool) -> Ty {
-    if operand.kind is .Member { object, name } { return c.request_of(object.view(), name.name, [], at, explicit) }
-    if operand.kind is .Call { callee, args, .. } { if callee.view().kind is .Member { object, name } { return c.request_of(object.view(), name.name, args, at, explicit) } }
+    if operand.kind is .Member { object, name } { return c.request_of(object.view(), name.clone(), [], at, explicit) }
+    if operand.kind is .Call { callee, args, .. } { if callee.view().kind is .Member { object, name } { return c.request_of(object.view(), name.clone(), args, at, explicit) } }
     c.invalid_request(at)
 }
 
@@ -81,7 +81,7 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
                 c.context = .Some(sig.params[i].clone())
                 let t = c.expr(a)
                 let before = c.diags.len()
-                let _ = c.flow(TYPE_MISMATCH, a.anchor(), "An argument of $effect.$name", t, sig.params[i])
+                let _ = c.flow(TYPE_MISMATCH, a.at, "An argument of $effect.$name", t, sig.params[i])
                 c.point(before, .OperationParameter(effect.clone(), name.clone(), i))
             }
             .Hole(span) => c.error(HANDLER, "A request constructor needs every argument", span)
@@ -103,7 +103,7 @@ fn Checker.request_owner(c: Checker, hint: Option<Ty>) -> str {
 }
 
 fn Checker.is_effect_perform(c: Checker, callee: ast.Expr) -> bool {
-    if callee.kind is .Member { object, name } { name.name == "perform" && c.names_prelude(object.view(), "Effect") } else { false }
+    if callee.kind is .Member { object, name } { name == "perform" && c.names_prelude(object.view(), "Effect") } else { false }
 }
 
 /// `Effect.perform(request)`: performs the stored operation under the current evidence for
@@ -125,9 +125,9 @@ fn Checker.effect_perform(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> 
             return answer.view().to_owned()
         }
         .Never | .Unknown => {}
-        .Packed(_) => c.error(TYPE_MISMATCH, "The answer type is hidden. Match the operation and perform its typed alias instead", x.anchor())
+        .Packed(_) => c.error(TYPE_MISMATCH, "The answer type is hidden. Match the operation and perform its typed alias instead", x.at)
         .Var(_) => c.incomplete("Effect.perform of a request whose effect is not known here; its requirement is not checked", at)
-        _ => c.error(TYPE_MISMATCH, "Effect.perform expects a request description Effect<F, A>, got ${c.fmt(q)}", x.anchor())
+        _ => c.error(TYPE_MISMATCH, "Effect.perform expects a request description Effect<F, A>, got ${c.fmt(q)}", x.at)
     }
     .Unknown
 }

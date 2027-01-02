@@ -613,7 +613,7 @@ fn Renamer.path(mut r: Renamer, e: ast.Expr) -> Path {
             .Failed => .Failed
             .Found(b) => {
                 let .Some(m) = b.only_module() else { return .Not }
-                if r.member(m, name.name, name.span) is .Some(found) { .Found(found) } else { .Failed }
+                if r.member(m, name, e.at) is .Some(found) { .Found(found) } else { .Failed }
             }
         }
         _ => .Not
@@ -622,15 +622,15 @@ fn Renamer.path(mut r: Renamer, e: ast.Expr) -> Path {
 
 /// `e` (a variable or a member path) names `b`: rewrite it as a variable.
 fn Renamer.as_value(mut r: Renamer, mut e: ast.Expr, b: Binding, written: str) {
-    if b.value is .Some(v) { e.kind = .Var(v.clone()) } else if b.ctor is .Some(c) {
+    if b.value is .Some(v) { e = syntax.var(v, e.span) } else if b.ctor is .Some(c) {
         // The prelude's names stay its own (§2.3.3).
         let prelude = c.name == "Ok" || c.name == "Err" || c.name == "Some" || c.name == "None"
         if b.several && r.taken.contains(c.name) {
             let ty = c.ty[0..c.ty.find("@") ?? c.ty.len()]
             r.report(AMBIGUOUS_CASE, "Several types in this module have a case ${c.name}; write $ty.${c.name} (§2.3.3)", e.span)
-        } else if r.is_shared(c) && !prelude && !b.several { e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(c.ty.clone()), span: e.span }), name: ast.Ident { name: c.name.clone(), span: e.span } } } else { e.kind = .Var(c.name.clone()) }
+        } else if r.is_shared(c) && !prelude && !b.several { e = syntax.member(syntax.var(c.ty, e.span), c.name, e.span, e.span) } else { e = syntax.var(c.name, e.span) }
     } else if b.ty is .Some(t) {
-        if !r.opaque_use(t, written, e.span) { e.kind = .Var(t.linked.clone()) }
+        if !r.opaque_use(t, written, e.span) { e = syntax.var(t.linked, e.span) }
     } else { r.report(UNKNOWN_NAME, "$written is a module, not a value: name one of its members", e.span) }
 }
 
@@ -641,7 +641,7 @@ fn Renamer.variable(mut r: Renamer, mut e: ast.Expr, name: str) {
         return
     }
     r.free(name, e.span)
-    if r.is_shared_resolution(name) { e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(syntax.RESOLUTION), span: e.span }), name: ast.Ident { name: name.clone(), span: e.span } } }
+    if r.is_shared_resolution(name) { e = syntax.member(syntax.var(syntax.RESOLUTION, e.span), name, e.span, e.span) }
     // A function of the entry keeps its name, by which a host calls it.
     if r.taken.contains(name) { if syntax.outer_name(name) is .Some(n) { e.kind = .Var(n.clone()) } }
 }
@@ -660,7 +660,7 @@ fn Renamer.beside_type(mut r: Renamer, e: ast.Expr, b: Binding, member: str) -> 
 /// `object.name`, where `object` may be a path of module qualifiers.
 fn Renamer.member_expr(mut r: Renamer, mut e: ast.Expr) {
     let found: Path = .Not
-    let name = ast.Ident { name: "", span: core.Span {} }
+    let name = ""
     let at = core.Span {}
     if e.kind is .Member { object, name: n } {
         found = r.path(object.view())
@@ -672,21 +672,21 @@ fn Renamer.member_expr(mut r: Renamer, mut e: ast.Expr) {
         .Not => {
             if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name: n } { e.kind = .Member { object: syntax.edited(move object) { x => r.expr(mut x) }, name: move n } }
             // Its scope or `Task` gives a resolver, whose types come with it.
-            if name.name == "Delegate" { r.leave_to_prelude(syntax.RESOLVER) }
+            if name == "Delegate" { r.leave_to_prelude(syntax.RESOLVER) }
         }
         .Found(b) => {
             if b.only_module() is .Some(m) {
-                if r.member(m, name.name, name.span) is .Some(inner) { r.as_value(mut e, inner, name.name) }
+                if r.member(m, name, e.at) is .Some(inner) { r.as_value(mut e, inner, name) }
                 return
             }
-            if r.beside_type(e, b, name.name) { return }
+            if r.beside_type(e, b, name) { return }
             // `Effect.Op`, `Union.Ctor`, `Error.field`: rename the qualifier.
             let linked: str = ""
             if b.value is .Some(v) { linked = v.clone() } else if b.ty is .Some(t) {
                 let _ = r.opaque_use(t, t.linked, at)
                 linked = t.linked.clone()
             } else if b.ctor is .Some(c) { linked = c.name.clone() }
-            e.kind = .Member { object: Box.new(ast.Expr { kind: .Var(move linked), span: at }), name: move name }
+            e.kind = .Member { object: Box.new(syntax.var(linked, at)), name: move name }
         }
     }
 }
