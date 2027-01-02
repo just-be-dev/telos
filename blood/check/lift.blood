@@ -11,7 +11,7 @@ struct LiftError {
 }
 
 struct Lifted {
-    program: ast.Program
+    program: ir.Program
     errors: Vec<LiftError>
     /// Each effect's transitively included interfaces, in expansion order.
     includes: Map<str, Vec<str>>
@@ -21,13 +21,13 @@ struct Lifted {
     modules: Vec<str> = []
     members: MemberExpansion
     /// The structural implementations over constructors, and what lift_results.blood made of them.
-    templates: Vec<ast.ImplDecl> = []
+    templates: Vec<ir.ImplDecl> = []
     derived: Set<str>
 }
 
 /// An operation with the interface declaring it.
 struct OpOrigin {
-    op: ast.OpCase
+    op: ir.OpCase
     origin: str
 }
 
@@ -37,13 +37,13 @@ struct Expanded {
 }
 
 struct Expansion {
-    effects: Map<str, ast.EffectDecl>
+    effects: Map<str, ir.EffectDecl>
     done: Map<str, Option<Expanded>>
     errors: Vec<LiftError>
 }
 
 /// Desugar `p`. Idempotent.
-fn lift(move p: ast.Program) -> Lifted {
+fn lift(move p: ir.Program) -> Lifted {
     let out = Lifted { program: move p, errors: [], includes: Map.new(), library: [], members: MemberExpansion.new(), derived: Set.new() }
     expand_operations(mut out)
     expand_constants(mut out)
@@ -73,7 +73,7 @@ fn expand_inclusions(mut out: Lifted) {
         }
     }
     for i in 0..out.program.decls.len() {
-        let next: Option<ast.EffectDecl> = .None
+        let next: Option<ir.EffectDecl> = .None
         if out.program.decls[i] is .Effect(e) {
             let ready: Option<Expanded> = .None
             if !e.includes.is_empty() { ready = x.done.lookup(e.name.name) ?? .None }
@@ -90,14 +90,14 @@ fn expand_inclusions(mut out: Lifted) {
     out.errors.append_move(std.mem.replace(mut x.errors, []))
 }
 
-fn same_types(a: Vec<ast.Type>, b: Vec<ast.Type>) -> bool {
+fn same_types(a: Vec<ir.Type>, b: Vec<ir.Type>) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() { if !same_type(a[i], b[i]) { return false } }
     true
 }
 
 /// Equality of annotations but for their spans.
-fn same_type(a: ast.Type, b: ast.Type) -> bool {
+fn same_type(a: ir.Type, b: ir.Type) -> bool {
     if a.kind is .Name { name, args } { if b.kind is .Name { name: other, args: others } { return name.name == other.name && same_types(args, others) } }
     if a.kind is .Tuple(xs) { if b.kind is .Tuple(ys) { return same_types(xs, ys) } }
     if a.kind is .Union(xs) { if b.kind is .Union(ys) { return same_types(xs, ys) } }
@@ -122,13 +122,13 @@ fn same_type(a: ast.Type, b: ast.Type) -> bool {
     a == b
 }
 
-fn same_names(a: Vec<ast.Ident>, b: Vec<ast.Ident>) -> bool {
+fn same_names(a: Vec<ir.Ident>, b: Vec<ir.Ident>) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() { if a[i].name != b[i].name { return false } }
     true
 }
 
-fn same_requires(a: Option<ast.Requires>, b: Option<ast.Requires>) -> bool {
+fn same_requires(a: Option<ir.Requires>, b: Option<ir.Requires>) -> bool {
     let .Some(x) = a else { return b.is_none() }
     let .Some(y) = b else { return false }
     if x.effects.is_some() != y.effects.is_some() || x.args.len() != y.args.len() { return false }
@@ -138,7 +138,7 @@ fn same_requires(a: Option<ast.Requires>, b: Option<ast.Requires>) -> bool {
 
 /// Whether two paths reach the same operation. Both must start at the same declaration;
 /// substituted arguments can be written at different include sites, so their spans need not agree.
-fn same_operation(a: ast.OpCase, b: ast.OpCase) -> bool {
+fn same_operation(a: ir.OpCase, b: ir.OpCase) -> bool {
     if a.name != b.name || a.params.len() != b.params.len() { return false }
     for i in 0..a.params.len() { if a.params[i].name != b.params[i].name || !same_type(a.params[i].ty, b.params[i].ty) { return false } }
     match a.answer {
@@ -147,42 +147,42 @@ fn same_operation(a: ast.OpCase, b: ast.OpCase) -> bool {
     }
 }
 
-fn substitute_types(items: Vec<ast.Type>, map: Map<str, ast.Type>) -> Vec<ast.Type> {
-    let out: Vec<ast.Type> = []
+fn substitute_types(items: Vec<ir.Type>, map: Map<str, ir.Type>) -> Vec<ir.Type> {
+    let out: Vec<ir.Type> = []
     for t in items { out.push(substitute_type(t, map)) }
     out
 }
 
 /// Whether `t` has the name `name` in it.
-fn has_name(t: ast.Type, name: str) -> bool {
-    let map: Map<str, ast.Type> = Map.new()
-    map.insert(name.clone(), ast.Type { kind: .Hole, span: t.span })
+fn has_name(t: ir.Type, name: str) -> bool {
+    let map: Map<str, ir.Type> = Map.new()
+    map.insert(name.clone(), ir.Type { kind: .Hole, span: t.span })
     !same_type(substitute_type(t, map), t)
 }
 
 /// The type parameter `p` under a name that no program can write, for where something else has its name.
-fn set_apart(p: ast.Ident, clashes: str -> bool) -> ast.Ident {
+fn set_apart(p: ir.Ident, clashes: str -> bool) -> ir.Ident {
     let name = "${p.name}'"
     while clashes(name) { name.push("'") }
-    ast.Ident { name, span: p.span }
+    ir.Ident { name, span: p.span }
 }
 
 /// Add to `map` that `from` is called `to`, also where it stands for effects or the rest of a record.
-fn call_it(mut map: Map<str, ast.Type>, from: str, to: ast.Ident) {
+fn call_it(mut map: Map<str, ir.Type>, from: str, to: ir.Ident) {
     map.insert(from.clone(), named_type(to, []))
     map.insert("..$from", named_type(to, []))
 }
 
 /// `id`, which stands for effects or the rest of a record, by what `call_it` said.
-fn called(id: ast.Ident, map: Map<str, ast.Type>) -> ast.Ident {
-    if map.lookup("..${id.name}") is .Some(t) { if t.kind is .Name { name, .. } { return ast.Ident { name: name.name.clone(), span: id.span } } }
+fn called(id: ir.Ident, map: Map<str, ir.Type>) -> ir.Ident {
+    if map.lookup("..${id.name}") is .Some(t) { if t.kind is .Name { name, .. } { return ir.Ident { name: name.name.clone(), span: id.span } } }
     id.clone()
 }
 
 /// `fn<A>(A) -> F` with the names of `map` replaced, where an `A` in what replaces them isn't this one.
-fn substitute_generic(params: Vec<ast.Ident>, of: ast.Type, map: Map<str, ast.Type>) -> ast.TypeKind {
+fn substitute_generic(params: Vec<ir.Ident>, of: ir.Type, map: Map<str, ir.Type>) -> ir.TypeKind {
     let inside = map.clone()
-    let own: Vec<ast.Ident> = []
+    let own: Vec<ir.Ident> = []
     for p in params {
         let _ = inside.remove(p.name)
         if !map.keys().any({ k => map.lookup(k) is .Some(t) && has_name(t, p.name) }) {
@@ -197,9 +197,9 @@ fn substitute_generic(params: Vec<ast.Ident>, of: ast.Type, map: Map<str, ast.Ty
 }
 
 /// `t` with the names of `map` replaced.
-fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
+fn substitute_type(t: ir.Type, map: Map<str, ir.Type>) -> ir.Type {
     if map.is_empty() { return t.clone() }
-    let kind: ast.TypeKind = match t.kind {
+    let kind: ir.TypeKind = match t.kind {
         .Name { name, args } => {
             if args.is_empty() { return map.lookup(name.name) ?? t.clone() }
             .Name { name: name.clone(), args: substitute_types(args, map) }
@@ -207,12 +207,12 @@ fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
         .Tuple(items) => .Tuple(substitute_types(items, map))
         .Union(items) => .Union(substitute_types(items, map))
         .Record { fields, rest } => {
-            let out: Vec<ast.FieldType> = []
-            for f in fields { out.push(ast.FieldType { name: f.name.clone(), ty: substitute_type(f.ty, map) }) }
+            let out: Vec<ir.FieldType> = []
+            for f in fields { out.push(ir.FieldType { name: f.name.clone(), ty: substitute_type(f.ty, map) }) }
             .Record { fields: move out, rest: if rest is .Some(r) { .Some(called(r, map)) } else { .None } }
         }
         .Fn { params, ret, reqs } => {
-            let result: Option<Box<ast.Type>> = .None
+            let result: Option<Box<ir.Type>> = .None
             if ret is .Some(r) { result = .Some(Box.new(substitute_type(r.view(), map))) }
             let required = reqs.clone()
             substitute_required(mut required, map)
@@ -223,7 +223,7 @@ fn substitute_type(t: ast.Type, map: Map<str, ast.Type>) -> ast.Type {
         .Spread(r) => .Spread(called(r, map))
         .Hole => t.kind.clone()
     }
-    ast.Type { kind: move kind, span: t.span }
+    ir.Type { kind: move kind, span: t.span }
 }
 
 fn Expansion.fail_(mut x: Expansion, code: str, move message: str, at: core.Span) { x.errors.push(LiftError { code: code.clone(), message: move message, at }) }
@@ -261,7 +261,7 @@ fn Expansion.expand(mut x: Expansion, name: str, mut path: Vec<str>) -> Option<E
             failed = true
             continue
         }
-        let map: Map<str, ast.Type> = Map.new()
+        let map: Map<str, ir.Type> = Map.new()
         for i in 0..inner.type_params.len() { map.insert(inner.type_params[i].name.clone(), inc.args[i].clone()) }
         for o in e.ops {
             let case = o.op.clone()
@@ -288,14 +288,14 @@ fn Expansion.expand(mut x: Expansion, name: str, mut path: Vec<str>) -> Option<E
 }
 
 fn expand_spreads(mut out: Lifted) {
-    let effects: Map<str, Vec<ast.OpCase>> = Map.new()
+    let effects: Map<str, Vec<ir.OpCase>> = Map.new()
     for d in out.program.decls { if d is .Effect(e) { effects.insert(e.name.name.clone(), e.cases.clone()) } }
     for i in 0..out.program.decls.len() {
-        let next: Option<ast.ImplDecl> = .None
+        let next: Option<ir.ImplDecl> = .None
         if out.program.decls[i] is .Impl(d) { if !d.spreads.is_empty() && effects.contains(d.effect.name) { next = .Some(d.clone()) } }
         let .Some(d) = next else { continue }
         let spreads = std.mem.replace(mut d.spreads, [])
-        let unknown: Option<ast.Ident> = .None
+        let unknown: Option<ir.Ident> = .None
         for s in spreads {
             let known = !starts_lowercase(s.name)
             for q in d.params { if q.name.name == s.name { known = true } }
@@ -323,16 +323,16 @@ fn expand_spreads(mut out: Lifted) {
 fn starts_lowercase(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'a' && name.byte(0) <= 'z' }
 
 /// `Op(#0, ...) => source.Op(#0, ...)`, at the spread.
-fn forwarding_clause(source: ast.Ident, op: ast.Ident, arity: u64) -> ast.Clause {
+fn forwarding_clause(source: ir.Ident, op: ir.Ident, arity: u64) -> ir.Clause {
     let at = source.span
-    let id = ast.Ident { name: op.name.clone(), span: at }
-    let patterns: Vec<ast.Pattern> = []
-    let args: Vec<ast.Arg> = []
+    let id = ir.Ident { name: op.name.clone(), span: at }
+    let patterns: Vec<ir.Pattern> = []
+    let args: Vec<ir.Expr> = []
     for i in 0..arity {
-        patterns.push(ast.Pattern { kind: .Bind(ast.Ident { name: "#spread$i", span: at }), span: at })
-        args.push(.Expr(ast.Expr { kind: .Var("#spread$i"), span: at }))
+        patterns.push(ir.Pattern { kind: .Bind(ir.Ident { name: "#spread$i", span: at }), span: at })
+        args.push(syntax.var("#spread$i", at))
     }
-    let body = ast.Expr { kind: .Member { object: Box.new(ast.Expr { kind: .Var(source.name.clone()), span: at }), name: id.clone() }, span: at }
-    if arity > 0 { body = ast.Expr { kind: .Call { callee: Box.new(body), args, open: at }, span: at } }
-    ast.Clause { op: id, patterns, resume: .None, body, span: at }
+    let body = syntax.member(syntax.var(source.name, at), op.name, at, at)
+    if arity > 0 { body = syntax.node(.Call { callee: Box.new(body), args }, at) }
+    ir.Clause { op: id, patterns, resume: .None, body, span: at }
 }

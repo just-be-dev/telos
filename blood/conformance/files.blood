@@ -61,7 +61,7 @@ pub fn NativeFiles.answer(mut f: NativeFiles, r: embed.Request) -> embed.HostVal
 
 fn broken_io(what: str, e: std.sys.IoError) -> BadFileRequest { BadFileRequest { message: "$what: ${e.kind.message()}" } }
 
-fn NativeFiles.find(f: NativeFiles, handle: ast.IntLiteral) -> u64 fails { BadFileRequest } {
+fn NativeFiles.find(f: NativeFiles, handle: ir.IntLiteral) -> u64 fails { BadFileRequest } {
     let n = handle.to_i64() ?? { fail BadFileRequest { message: "bad handle ${handle.show()}" } }
     f.places.find_index { p => p.handle == n } ?? { fail BadFileRequest { message: "no open handle $n" } }
 }
@@ -90,7 +90,7 @@ fn open_below(root: str, path: str) -> std.os.Fd needs { std.sys.Fs } fails { st
 }
 
 /// `Ok` of the next line without its end, or of all the rest.
-fn NativeFiles.read(mut f: NativeFiles, handle: ast.IntLiteral, line: bool) -> embed.HostValue needs { std.sys.Fs } fails { BadFileRequest } {
+fn NativeFiles.read(mut f: NativeFiles, handle: ir.IntLiteral, line: bool) -> embed.HostValue needs { std.sys.Fs } fails { BadFileRequest } {
     let i = f.find(handle)?
     let rest = std.bytes.Bytes.new()
     let _ = std.sys.Fs.read_at(f.files.view_linear()[i], f.places[i].at, std.sys.MAX_FILE_LEN - f.places[i].at, mut rest) catch { e => fail broken_io("read", e) }
@@ -114,7 +114,7 @@ fn append_text(fd: std.os.Fd, text: str) needs { std.sys.Fs } fails { std.sys.Io
     while done < bytes.len() { done += std.sys.Fs.write_at(fd, std.sys.Fs.size(fd)?, bytes[done..bytes.len()])? }
 }
 
-fn NativeFiles.close_one(mut f: NativeFiles, handle: ast.IntLiteral) needs { std.sys.Fs } fails { BadFileRequest } {
+fn NativeFiles.close_one(mut f: NativeFiles, handle: ir.IntLiteral) needs { std.sys.Fs } fails { BadFileRequest } {
     let i = f.find(handle)?
     let _ = f.places.try_remove(i)
     let fd = f.files.remove(i) catch { std.NotFound {} => fail BadFileRequest { message: "no open handle ${handle.show()}" } }

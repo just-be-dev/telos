@@ -3,7 +3,7 @@
 namespace rt
 
 /// Resolve `p`'s constructors and emit its record.
-pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails { core.Diagnostic } {
+pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ir.Pattern) -> u64 fails { core.Diagnostic } {
     match p.kind {
         .Wild => m.wild
         .Bind(name) => {
@@ -41,6 +41,11 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
             pattern_list(mut m, P_OR, [], ids)
         }
         .Ctor { name, args } => {
+            if outer_case(mut m, name.name) is .Some((s, info)) {
+                let ids = lower_patterns(mut m, lw, args)?
+                let c = ctor(mut m, info.family, s, info.arity.to_u64())
+                return pattern_list(mut m, P_CTOR, [c], ids)
+            }
             let s = sym(mut m, name.name)
             let .Some(info) = find_ctor(lw, s) else { fail load_error("pattern", "Unknown constructor ${name.name} in a pattern", p.span) }
             if info.arity != args.len() && !has_arity(lw, s, args.len()) {
@@ -75,7 +80,7 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
                 fail load_error("pattern", "$tag takes ${info.arity} argument(s) but the pattern gives ${args.len()}", p.span)
             }
             let ids = lower_patterns(mut m, lw, args)?
-            let family = sym(mut m, ast.row_family(effect.name).0)
+            let family = sym(mut m, ir.row_family(effect.name).0)
             let o = sym(mut m, op.name)
             pattern_list(mut m, P_REQUEST, [family, o], ids)
         }
@@ -91,7 +96,7 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ast.Pattern) -> u64 fails {
     }
 }
 
-pub fn lower_patterns(mut m: Machine, lw: Lowerer, ps: Vec<ast.Pattern>) -> Vec<u64> fails { core.Diagnostic } { [lower_pattern(mut m, lw, p)? for p in ps] }
+pub fn lower_patterns(mut m: Machine, lw: Lowerer, ps: Vec<ir.Pattern>) -> Vec<u64> fails { core.Diagnostic } { [lower_pattern(mut m, lw, p)? for p in ps] }
 
 fn pattern_record(mut m: Machine, op: u32, ws: Vec<u64>) -> u64 {
     let id = m.code.len()
@@ -108,7 +113,7 @@ fn pattern_list(mut m: Machine, op: u32, head: Vec<u64>, ids: Vec<u64>) -> u64 {
 }
 
 /// Whether the pattern binds any name.
-pub fn binds_names(p: ast.Pattern) -> bool {
+pub fn binds_names(p: ir.Pattern) -> bool {
     match p.kind {
         .Wild | .Lit(_) | .Range { .. } => false
         .Bind(_) | .Alias { .. } => true
@@ -124,7 +129,7 @@ pub fn binds_names(p: ast.Pattern) -> bool {
     }
 }
 
-fn any_binds(ps: Vec<ast.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
+fn any_binds(ps: Vec<ir.Pattern>) -> bool { ps.any({ p => binds_names(p) }) }
 
 /// Lower a `match` on `true` and `false`, whose one arm can be the scrutinee's own value: that is `&&` or `||`.
 fn lower_branch(mut m: Machine, mut lw: Lowerer, x: ir.Match, span: core.Span) -> u64 {

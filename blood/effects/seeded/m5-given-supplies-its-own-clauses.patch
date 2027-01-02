@@ -1,22 +1,22 @@
 Found as: unsound: A isn't in its row
 diff --git a/blood/check/expr.blood b/blood/check/expr.blood
-index 8c50966..4159e75 100644
+index a2e09c4..408bf1b 100644
 --- a/blood/check/expr.blood
 +++ b/blood/check/expr.blood
-@@ -1052,7 +1052,6 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+@@ -1077,7 +1077,6 @@ fn Checker.with_(mut c: Checker, w: ir.With, span: core.Span, given: core.Span)
      match q {
          .Config(b) | .Handler(b) => {
              let h = b.view()
--            c.installs(h, w.with_span, w.implementation.span)
+-            c.installs(h, given, w.implementation.span)
              c.install_fails(h, at)
              if !configured && !h.params.is_empty() {
                  c.error(HANDLER, "${h.name} expects ${h.params.len()} configuration argument(s); write ${h.name}(...)", at)
-@@ -1079,6 +1078,8 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span) -> Ty {
+@@ -1104,6 +1103,8 @@ fn Checker.with_(mut c: Checker, w: ir.With, span: core.Span, given: core.Span)
      let inner = c.store.req()
      c.set_req(inner)
      let sites = c.sites.len()
-+    if q is .Config(h) { c.installs(h.view(), w.with_span, w.implementation.span) }
-+    if q is .Handler(h) { c.installs(h.view(), w.with_span, w.implementation.span) }
++    if q is .Config(h) { c.installs(h.view(), given, w.implementation.span) }
++    if q is .Handler(h) { c.installs(h.view(), given, w.implementation.span) }
      let body = c.expr(w.body)
      // What the body asks for is asked by nobody when the implementation doesn't come to be.
-     if q is .Never { c.forget_requests(outer, sites) } else { c.leave_install(outer, inner, effect, written, installed, deps, at) }
+     if installed.is_some() { c.install_bodies.insert(body_key(at), inner) }

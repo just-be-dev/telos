@@ -166,7 +166,7 @@ pub struct No { why: str }
 fn no(why: str) -> No { No { why: why.clone() } }
 
 /// What `f` takes, if each is a row's or an argument.
-fn params_of(shapes: Vec<Shape>, f: ast.FnDecl) -> Vec<Param> fails { No } {
+fn params_of(shapes: Vec<Shape>, f: ir.FnDecl) -> Vec<Param> fails { No } {
     let params: Vec<Param> = []
     let seen: Vec<str> = []
     for q in f.params {
@@ -190,7 +190,7 @@ fn params_of(shapes: Vec<Shape>, f: ast.FnDecl) -> Vec<Param> fails { No } {
 }
 
 /// `f` as rows see it: from `written`, which has the names of its types.
-fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, operations: Vec<Operation>, f: ast.FnDecl, public: bool) -> Function fails { No } {
+fn function_of(p: ir.CheckedProgram, written: ir.Program, shapes: Vec<Shape>, operations: Vec<Operation>, f: ir.FnDecl, public: bool) -> Function fails { No } {
     if !f.type_params.is_empty() { fail no("it has type parameters") }
     let asks = p.requirements_of(f.name.name)
     for e in asks { if !operations.any({ o => o.effect == e }) { fail no("it needs ${e}${unanswerable(written, e)}") } }
@@ -211,7 +211,7 @@ fn function_of(p: ir.CheckedProgram, written: ast.Program, shapes: Vec<Shape>, o
     Function { name: f.name.name.clone(), public, params: move params, gives: move gives, asks: move asks, calls: move calls, kernel: move k }
 }
 
-pub fn kind_of(t: ast.Type) -> Option<Kind> {
+pub fn kind_of(t: ir.Type) -> Option<Kind> {
     if t.kind is .Name { name, args } && args.is_empty() {
         match name.name { "Float" => return .Some(.Float), "Int" => return .Some(.Int), "Bool" => return .Some(.Bool), _ => {} }
     }
@@ -219,17 +219,17 @@ pub fn kind_of(t: ast.Type) -> Option<Kind> {
 }
 
 /// `()`, or `Unit`.
-fn gives_nothing(t: ast.Type) -> bool { match t.kind { .Tuple(ts) => ts.is_empty(), .Name { name, args } => name.name == "Unit" && args.is_empty(), _ => false } }
+fn gives_nothing(t: ir.Type) -> bool { match t.kind { .Tuple(ts) => ts.is_empty(), .Name { name, args } => name.name == "Unit" && args.is_empty(), _ => false } }
 
 /// The effects that a host can note, each with all of its operations.
-fn operations_of(p: ast.Program) -> Vec<Operation> {
+fn operations_of(p: ir.Program) -> Vec<Operation> {
     let out: Vec<Operation> = []
     for d in p.decls { if d is .Effect(e) && unanswerable(p, e.name.name) == "" { for c in e.cases { out.push(Operation { effect: e.name.name.clone(), name: c.name.name.clone(), params: [(if q.name is .Some(n) { n.name.clone() } else { "" }, kind_of(q.ty) ?? .Float) for q in c.params] }) } } }
     out
 }
 
 /// Why the operations of the effect `name` can't be noted for later. Empty if they can, or if it isn't there.
-fn unanswerable(p: ast.Program, name: str) -> str {
+fn unanswerable(p: ir.Program, name: str) -> str {
     for d in p.decls {
         let .Effect(e) = d else { continue }
         if e.name.name != name { continue }
@@ -243,13 +243,13 @@ fn unanswerable(p: ast.Program, name: str) -> str {
 }
 
 /// The fields of a record that is written in place, if each is a shape.
-fn written_in_place(shapes: Vec<Shape>, t: ast.Type) -> Option<Vec<ast.FieldType>> {
+fn written_in_place(shapes: Vec<Shape>, t: ir.Type) -> Option<Vec<ir.FieldType>> {
     let .Record { fields, rest } = t.kind else { return .None }
     if rest.is_some() || fields.is_empty() || !fields.all({ f => (try shape_named(shapes, f.ty)).is_ok() }) { return .None }
     .Some(fields.clone())
 }
 
-fn shape_named(shapes: Vec<Shape>, t: ast.Type) -> str fails { No } {
+fn shape_named(shapes: Vec<Shape>, t: ir.Type) -> str fails { No } {
     if t.kind is .Name { name, args } && args.is_empty() {
         for s in shapes { if s.name == name.name { return name.name.clone() } }
         fail no("${name.name}, which isn't a record of Float, Int and Bool")
@@ -257,12 +257,12 @@ fn shape_named(shapes: Vec<Shape>, t: ast.Type) -> str fails { No } {
     fail no("${rt.show_type(t)}, which isn't a named record")
 }
 
-fn record_named(p: ast.Program, name: str) -> Option<Vec<ast.FieldType>> {
+fn record_named(p: ir.Program, name: str) -> Option<Vec<ir.FieldType>> {
     for d in p.decls { if d is .Type(t) && t.name.name == name && t.params.is_empty() && t.body is .Alias(a) && a.kind is .Record { fields, rest } && rest.is_none() { return .Some(fields.clone()) } }
     .None
 }
 
-fn shapes_of(p: ast.Program) -> Vec<Shape> {
+fn shapes_of(p: ir.Program) -> Vec<Shape> {
     let out: Vec<Shape> = []
     for d in p.decls {
         let .Type(t) = d else { continue }
@@ -273,7 +273,7 @@ fn shapes_of(p: ast.Program) -> Vec<Shape> {
 }
 
 /// Put the fields `fs` and those in them in `out`. False if one isn't a number or a truth value.
-fn flat(p: ast.Program, fs: Vec<ast.FieldType>, before: str, depth: u64, mut out: Vec<Field>) -> bool {
+fn flat(p: ir.Program, fs: Vec<ir.FieldType>, before: str, depth: u64, mut out: Vec<Field>) -> bool {
     if depth > 8 { return false }
     for f in fs {
         let name = "$before${f.name.name}"
@@ -288,7 +288,7 @@ fn flat(p: ast.Program, fs: Vec<ast.FieldType>, before: str, depth: u64, mut out
 }
 
 /// The fields of a type that is a record, by its name or as it's written.
-fn inner_fields(p: ast.Program, t: ast.Type) -> Option<Vec<ast.FieldType>> {
+fn inner_fields(p: ir.Program, t: ir.Type) -> Option<Vec<ir.FieldType>> {
     match t.kind {
         .Name { name, args } if args.is_empty() => record_named(p, name.name)
         .Record { fields, rest } if rest.is_none() => .Some(fields.clone())

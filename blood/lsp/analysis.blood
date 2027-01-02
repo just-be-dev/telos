@@ -159,7 +159,7 @@ fn interface(written: str, s: check.Signature) -> str {
     text
 }
 
-fn Analysis.declare(mut a: Analysis, w: Workspace, linked: modules.Linked, id: ast.Ident, description: str) {
+fn Analysis.declare(mut a: Analysis, w: Workspace, linked: modules.Linked, id: ir.Ident, description: str) {
     let .Some(at) = linked.sources.locate(id.span.start) else { return }
     let uri = linked.sources.files[at.file].source.name.clone()
     let location: Option<Location> = .None

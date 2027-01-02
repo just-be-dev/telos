@@ -29,7 +29,7 @@ struct Canonical {
 
 /// An implementation that was derived for a member of a type or an effect, and that nothing has asked for yet.
 struct Derived {
-    decl: ast.ImplDecl
+    decl: ir.ImplDecl
     index: u64
 }
 
@@ -120,11 +120,11 @@ fn Checker.selected_signature(mut c: Checker, effect: str, selected: Vec<Ty>, at
 
 // --- requirements -----------------------------------------------------------------
 
-fn effects_of(reqs: Option<ast.Requires>) -> Option<Vec<ast.Ident>> { if reqs is .Some(r) { r.effects.clone() } else { .None } }
+fn effects_of(reqs: Option<ir.Requires>) -> Option<Vec<ir.Ident>> { if reqs is .Some(r) { r.effects.clone() } else { .None } }
 
 /// The instances a `requires` clause writes. Declaration order is kept within each
 /// interface; repeated equal keys have already been merged.
-fn requirements(reqs: Option<ast.Requires>, written: Vec<Inst>) -> Vec<Inst> {
+fn requirements(reqs: Option<ir.Requires>, written: Vec<Inst>) -> Vec<Inst> {
     let out: Vec<Inst> = []
     let seen: Set<str> = Set.new()
     for e in effects_of(reqs) ?? [] {
@@ -212,10 +212,10 @@ fn Checker.could_unify(mut c: Checker, a: Vec<Ty>, b: Vec<Ty>, n: u64) -> bool {
 
 /// Collect the canonical implementations and reject overlapping heads (§5.6.3). Those derived for one type or effect are only
 /// set aside, since there is one for each constructor and operation of the program, which asks for few of them (`wake`).
-fn Checker.collect_canonicals(mut c: Checker, p: ast.Program) {
+fn Checker.collect_canonicals(mut c: Checker, p: ir.Program) {
     for n in 0..p.decls.len() {
         let .Impl(d) = p.decls[n] else { continue }
-        if d.kind != ast.ImplKind.Canonical { continue }
+        if d.kind != ir.ImplKind.Canonical { continue }
         let asked: Option<str> = if c.whole { .None } else { derived_key(d) }
         let .Some(key) = asked else {
             c.collect_canonical(d, n)
@@ -234,7 +234,7 @@ fn Checker.collect_canonicals(mut c: Checker, p: ast.Program) {
 
 /// What a request has to ask for to get `d`, if it was derived for one type or effect. The operators' effects have rules that
 /// look at every implementation, and the rest of the check learns from one without a clause.
-fn derived_key(d: ast.ImplDecl) -> Option<str> {
+fn derived_key(d: ir.ImplDecl) -> Option<str> {
     if !steps_over_types(d) || effects_of(d.reqs).is_none() || d.effect.name == EQUAL || d.effect.name == DISPLAY || d.effect_args.len() != 1 { return .None }
     if d.effect_args[0].kind is .Name { name, .. } && name.name != "Result" { .Some(asked_key(d.effect.name, name.name)) } else { .None }
 }
@@ -276,7 +276,7 @@ fn Checker.row_named(c: Checker, name: str) -> Option<u64> {
     .None
 }
 
-fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl, index: u64) {
+fn Checker.collect_canonical(mut c: Checker, d: ir.ImplDecl, index: u64) {
     c.check_canonical_form(d)
     let effect = d.effect.name.clone()
     if !c.effects.contains(effect) { return }
@@ -298,7 +298,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl, index: u64) {
     let prereqs: Vec<str> = []
     let payloads: Vec<u64> = []
     if d.reqs is .Some(r) {
-        let named: Vec<ast.Ident> = []
+        let named: Vec<ir.Ident> = []
         for id in r.spreads { named.push(id.clone()) }
         let effects = r.effects ?? []
         for id in effects { named.push(id.clone()) }
@@ -316,7 +316,7 @@ fn Checker.collect_canonical(mut c: Checker, d: ast.ImplDecl, index: u64) {
         for i in 0..effects.len() {
             let e = effects[i]
             if c.row_named(e.name).is_some() { continue }
-            let given: Vec<ast.Type> = if i < r.args.len() { r.args[i].clone() } else { [] }
+            let given: Vec<ir.Type> = if i < r.args.len() { r.args[i].clone() } else { [] }
             c.type_site = .Some(d.span)
             let args = c.effect_args(e.name, given, e.span, .Fresh)
             c.type_site = outer
@@ -407,7 +407,7 @@ fn canonical_head(t: Ty) -> Vec<Ty> {
 /// determined parameters, each type variable of a determined argument occurs in a key
 /// argument, or is a determined argument of a prerequisite whose key arguments are
 /// covered. `all` holds the head's tuple and then each prerequisite's.
-fn Checker.check_coverage(mut c: Checker, d: ast.ImplDecl, head: Vec<Ty>, prereqs: Vec<str>, all: Vec<Ty>) {
+fn Checker.check_coverage(mut c: Checker, d: ir.ImplDecl, head: Vec<Ty>, prereqs: Vec<str>, all: Vec<Ty>) {
     let effect = d.effect.name.clone()
     let k = c.keys_of(effect, head.len())
     if k >= head.len() { return }
@@ -440,7 +440,7 @@ fn Checker.check_coverage(mut c: Checker, d: ast.ImplDecl, head: Vec<Ty>, prereq
 /// A canonical implementation has no installation state, prompt or resumption of its own,
 /// and constructing it runs no user code (§5.6.2): reject setup statements, explicit
 /// continuation binders and a completion clause.
-fn Checker.check_canonical_form(mut c: Checker, d: ast.ImplDecl) {
+fn Checker.check_canonical_form(mut c: Checker, d: ir.ImplDecl) {
     let effect = d.effect.name.clone()
     for i in c.keys_of(effect, d.effect_args.len())..d.effect_args.len() {
         let t = d.effect_args[i]

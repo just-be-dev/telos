@@ -11,17 +11,17 @@ struct DeferredEvidence {
 }
 
 /// The full row variables a return annotation spreads (`-> B ..R`).
-fn full_rows_of(t: ast.Type) -> Vec<ast.Ident> { if t.kind is .Full { rows, .. } { rows.clone() } else { [] } }
+fn full_rows_of(t: ir.Type) -> Vec<ir.Ident> { if t.kind is .Full { rows, .. } { rows.clone() } else { [] } }
 
 /// The rigid variable of the written type parameter `name` used as a full row, or an error
 /// when it is not one.
-fn Checker.row_type_var(mut c: Checker, name: ast.Ident) -> Option<Ty> {
+fn Checker.row_type_var(mut c: Checker, name: ir.Ident) -> Option<Ty> {
     if named_ty(c.type_params, name.name) is .Some(t) { return .Some(t.clone()) }
     c.error(UNKNOWN_TYPE, "..${name.name} spreads a row variable; declare it as a type parameter (spec §5.8)", c.type_at(name.span))
     .None
 }
 
-fn Checker.resolve_full(mut c: Checker, payload: ast.Type, rows: Vec<ast.Ident>, span: core.Span) -> Ty {
+fn Checker.resolve_full(mut c: Checker, payload: ir.Type, rows: Vec<ir.Ident>, span: core.Span) -> Ty {
     let inner = c.resolve(payload)
     if rows.len() != 1 {
         c.error(UNKNOWN_TYPE, "More than one full row spread around one payload is not supported by this prototype", c.type_at(span))
@@ -79,7 +79,7 @@ fn Checker.decide_evidence(mut c: Checker) {
 /// `operand*` (spec §5.8.2): consume the completion projection of an execution checked against
 /// the full row of the enclosing function, keeping the payload. Its transfers go to that
 /// function's return, which re-adds them as its own.
-fn Checker.forward_(mut c: Checker, operand: ast.Expr, at: core.Span) -> Ty {
+fn Checker.forward_(mut c: Checker, operand: ir.Expr, at: core.Span) -> Ty {
     let t = c.expr(operand)
     let q = c.store.prune(t)
     if !is_normal(q) { return q }

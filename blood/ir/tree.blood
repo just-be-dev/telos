@@ -1,38 +1,236 @@
-/// The core: what a program is once it is checked, whatever it was written as and in whatever version of the syntax.
+/// The one tree of a program. The parser makes it, the checker checks it, and the runtime and the compiler to JavaScript read it.
 ///
 /// Names that start with `#` are ones that no program can have. `&&`, `||` and an `if` are a `match` on `true` and `false`, and
 /// `??`, `a?`, `a?.b` and `a!` are one on what holds the value. `while` and `for` are a `loop` around one. `f(a, _)` is an `fn`. The
-/// checker builds all of it (check/core.blood), so nothing after it can meet a form that isn't here.
+/// parser writes them so (syntax/branch.blood), whatever version of the syntax a program is in, and marks what each was written as
+/// (`Form`), for messages.
 ///
-/// What the checker decided is in the tree, at the expression that it is about: `Complete`, `Fit` and `Row`.
+/// What the checker decides it puts in the tree, at the expression that it is about (check/core.blood): `Complete`, `Fit` and `Row`.
+/// A program that is checked has no `Impl` and `Provision` expressions and no `Let` declarations any more, and nothing after the
+/// checker reads the marks, the types that are written in functions or any span but `at`: an artifact doesn't have them.
 namespace ir
 
-@derive(Eq)
-pub struct Expr {
-    pub kind: ExprKind
-    /// What a message about it points at: the operator of `a + b`, the name of `a.b`, the `(` of `f(a)`.
+pub const PIPE_INPUT: str = "#input"
+/// The other input of a call that two pipes point at.
+pub const SECOND_INPUT: str = "#second"
+
+@derive(Eq, Hash)
+pub struct Ident {
+    pub name: str
     pub span: core.Span
 }
 
-@derive(Eq)
-pub enum ExprKind {
-    Unit
+@derive(Eq, Hash)
+pub struct Type {
+    pub kind: TypeKind
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub enum TypeKind {
+    Name {
+        name: Ident
+        args: Vec<Type>
+    }
+    Tuple(Vec<Type>)
+    Hole
+    Union(Vec<Type>)
+    Record {
+        fields: Vec<FieldType>
+        rest: Option<Ident>
+    }
+    Fn {
+        params: Vec<Type>
+        ret: Option<Box<Type>>
+        reqs: Option<Requires>
+    }
+    /// `fn<A>(A) -> A`: a function type for every `A`. `of` is a `Fn`.
+    Generic {
+        params: Vec<Ident>
+        of: Box<Type>
+    }
+    Spread(Ident)
+    Full {
+        payload: Box<Type>
+        rows: Vec<Ident>
+    }
+}
+
+@derive(Eq, Hash)
+pub struct FieldType {
+    pub name: Ident
+    pub ty: Type
+}
+
+@derive(Eq, Hash)
+pub enum Literal {
+    Int(IntLiteral)
+    Str(str)
     Bool(bool)
-    Int(ast.IntLiteral)
+}
+
+@derive(Eq, Hash)
+pub struct Pattern {
+    pub kind: PatternKind
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub enum PatternKind {
+    Wild
+    Bind(Ident)
+    Lit(Literal)
+    Range {
+        start: IntLiteral
+        end: IntLiteral
+    }
+    Tuple(Vec<Pattern>)
+    Ctor {
+        name: Ident
+        args: Vec<Pattern>
+    }
+    Request {
+        effect: Ident
+        op: Ident
+        args: Vec<Pattern>
+    }
+    Alias {
+        pattern: Box<Pattern>
+        name: Ident
+        as_span: core.Span
+    }
+    Or(Vec<Pattern>)
+    Record {
+        fields: Vec<FieldPattern>
+        rest: Option<Ident>
+    }
+    /// `[before, ..rest, after]` (spec §2.3.10). `rest` is `_` where `..` binds nothing; without it the list has
+    /// just these items.
+    List {
+        before: Vec<Pattern>
+        rest: Option<Ident>
+        after: Vec<Pattern>
+    }
+}
+
+@derive(Eq, Hash)
+pub struct FieldPattern {
+    pub name: Ident
+    pub pattern: Option<Pattern>
+}
+
+@derive(Eq, Hash)
+pub struct Param {
+    pub name: Ident
+    pub ty: Option<Type>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct Requires {
+    pub effects: Option<Vec<Ident>>
+    pub args: Vec<Vec<Type>>
+    pub bindings: Vec<Option<Ident>>
+    pub spreads: Vec<Ident>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct Block {
+    pub stmts: Vec<Stmt>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct Lambda {
+    pub params: Vec<Param>
+    pub ret: Option<Type>
+    pub reqs: Option<Requires>
+    pub body: Block
+}
+
+@derive(Eq, Hash)
+pub struct Arm {
+    pub pattern: Pattern
+    pub guard: Option<Expr>
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Copy, Eq, Hash)
+pub enum BinaryOp {
+    Eq
+    NotEq
+    Lt
+    LtEq
+    Gt
+    GtEq
+    Add
+    Sub
+    Mul
+    Div
+    Rem
+    Range
+}
+
+@derive(Eq, Hash)
+pub struct Expr {
+    pub kind: ExprKind
+    /// All of it, as it is written.
+    pub span: core.Span
+    /// What a message about it points at: the operator of `a + b`, the name of `a.b`, the `(` of `f(a)`. Else `span`.
+    pub at: core.Span
+    pub form: Form = .Plain
+}
+
+/// What an expression is written as, where that isn't what it is. It's for messages, and for what a form refuses although its
+/// tree is fine, like `Effect<Log>.Say(_)`. An accepted program means the same without it (check/marks_tests.blood).
+///
+/// A `match` with any but `Plain`, `Fallback`, `Absent`, `Propagate` and `Optional` has the two arms `true` and `false`, in
+/// this order.
+@derive(Copy, Eq, Hash)
+pub enum Form {
+    Plain
+    /// `a ? { b } ?? { c }`, or an arm of a `match` without a subject.
+    If
+    /// `a ? { b }`: `b` in `Some`, or `None`.
+    When
+    /// `a && b`.
+    And
+    Or
+    /// `a ?? b`: what `a` holds, or `b`.
+    Fallback
+    /// `a?`: what `a` holds, or the function returns `None`.
+    Absent
+    /// `a!`: what `a` holds, or its error.
+    Propagate
+    /// `a?.b`: the `b` of what `a` holds, or `None`.
+    Optional
+    /// `for x in a { b }`: a block with the source and where it is, around a `loop` (syntax/branch.blood).
+    For
+    /// `f(a, _)`: a block with what is given, around an `fn` (syntax/branch.blood).
+    Partial
+    /// `while a { b }`: a `loop` whose body is a `match` on `a` and nothing else, with the arms `b` and `break`.
+    While
+}
+
+@derive(Eq, Hash)
+pub enum ExprKind {
+    Int(IntLiteral)
     Float(str)
     Str(str)
     /// The parts of `"a ${b}"` in one text.
     Interp(Vec<Expr>)
-    Var(str)
-    /// A type or an effect, of which something is taken: `Colour` in `Colour.Red`.
-    Owner(str)
-    Tuple(Vec<Expr>)
     List(Vec<Item>)
-    Record(Vec<Entry>)
+    Bool(bool)
+    Unit
+    Tuple(Vec<Expr>)
+    Var(str)
+    Block(Block)
     Lambda(Box<Lambda>)
     Negate(Box<Expr>)
     Binary {
-        op: ast.BinaryOp
+        op: BinaryOp
         left: Box<Expr>
         right: Box<Expr>
     }
@@ -40,33 +238,38 @@ pub enum ExprKind {
         object: Box<Expr>
         name: str
     }
-    Index {
-        object: Box<Expr>
-        index: Box<Expr>
-    }
+    /// `a*`, the value of a full-row call completed for the function around it (spec §5.8.1).
+    Forward(Box<Expr>)
     Call {
         callee: Box<Expr>
         args: Vec<Expr>
     }
-    /// `a*`, the value of a full-row call completed for the function around it (spec §5.8.1).
-    Forward(Box<Expr>)
-    /// A request as a value: a call or a member that asks nobody (spec §5.9).
-    Request(Box<Expr>)
+    Index {
+        object: Box<Expr>
+        index: Box<Expr>
+    }
     With(Box<With>)
+    /// The implementations of one `given`, and an implementation in an expression. Only before checking.
+    Provision(Vec<Expr>)
+    Impl(Box<ImplDecl>)
+    Match(Box<Match>)
+    Record(Vec<Entry>)
+    Loop(Block)
+    /// With how many loops between it and the one it leaves: one for each `while` whose condition it is in.
+    Break(Option<Box<Expr>>, u32)
+    Continue(u32)
+    Return(Option<Box<Expr>>)
+    /// A type or an effect, of which something is taken: `Colour` in `Colour.Red`. With its name, once that is known.
+    Owner(Box<Type>, str)
+    /// A request as a value: a call or a member that asks nobody (spec §5.9), and the type that is written for it.
+    Request(Box<Expr>, Option<Box<Type>>)
     /// What answers this effect, or this slot of one, here.
     Evidence(str)
     /// What answers it for the function, past everything that the function installs.
     Incoming {
-        effect: str
+        effect: Ident
         slot: u64
     }
-    Match(Box<Match>)
-    Block(Block)
-    Loop(Block)
-    /// With how many loops between it and the one it leaves.
-    Break(Option<Box<Expr>>, u32)
-    Continue(u32)
-    Return(Option<Box<Expr>>)
     /// A value with the constructors that complete it (spec §8.3.2).
     Complete(Box<Expr>, RowArg)
     /// The value of an arithmetic operator, which has to fit the type (spec §2.3.9).
@@ -75,159 +278,352 @@ pub enum ExprKind {
     Row(RowArg)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Item {
     One(Expr)
     /// The items of another list (spec §2.3.10).
     All(Expr)
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Entry {
     Field {
-        name: str
+        name: Ident
         value: Expr
     }
     /// The fields of another record.
     All(Expr)
 }
 
-@derive(Eq)
-pub struct Lambda {
-    pub params: Vec<str>
-    pub body: Block
-}
-
-@derive(Eq)
-pub struct Match {
-    pub scrutinee: Expr
-    pub arms: Vec<Arm>
-}
-
-@derive(Eq)
-pub struct Arm {
-    pub pattern: ast.Pattern
-    pub guard: Option<Expr>
-    pub body: Expr
-}
-
 /// `body given implementation`.
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct With {
     pub body: Expr
     pub implementation: Expr
-    pub alias: Option<str>
+    pub alias: Option<Ident>
     /// The one interface that it answers, if it isn't every one that it has.
     pub only: Option<str>
 }
 
-@derive(Eq)
-pub struct Block {
-    pub stmts: Vec<Stmt>
-    pub span: core.Span
+@derive(Eq, Hash)
+pub struct Match {
+    pub selected_row: Option<(str, Option<core.Span>)>
+    pub impossible_operations: Vec<str>
+    pub scrutinee: Expr
+    pub arms: Vec<Arm>
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Stmt {
     pub kind: StmtKind
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum StmtKind {
     Let {
-        name: str
+        name: Ident
         mutable: bool
-        init: Expr
-    }
-    LetPattern {
-        pattern: ast.Pattern
+        ty: Option<Type>
         init: Expr
     }
     Assign {
-        name: str
-        value: Expr
-    }
-    SetPart {
-        root: str
-        path: Vec<Part>
+        name: Ident
         value: Expr
     }
     Expr(Expr)
+    LetPattern {
+        pattern: Pattern
+        init: Expr
+    }
+    SetPart {
+        root: Ident
+        path: Vec<Part>
+        value: Expr
+    }
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
 pub enum Part {
-    Field(str)
-    /// With the span of the `[`.
-    Index(Expr, core.Span)
+    Field(Ident)
+    Index {
+        index: Expr
+        open: core.Span
+    }
 }
 
-/// A function. Its types and its row are for the host (§5.7.1).
-@derive(Eq)
-pub struct FnDecl {
-    pub name: ast.Ident
-    pub type_params: Vec<ast.Ident>
-    pub params: Vec<ast.Param>
-    pub ret: Option<ast.Type>
-    pub reqs: Option<ast.Requires>
-    pub body: Block
+@derive(Eq, Hash)
+pub struct OpParam {
+    pub name: Option<Ident>
+    pub ty: Type
     pub span: core.Span
-    /// Made of a top-level `let` (runtime/constants.blood).
-    pub constant: bool
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
+pub struct OpCase {
+    pub name: Ident
+    pub params: Vec<OpParam>
+    pub answer: Option<Type>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct EffectDecl {
+    pub name: Ident
+    pub type_params: Vec<Ident>
+    pub keys: u64
+    pub cases: Vec<OpCase>
+    pub includes: Vec<Include>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct Include {
+    pub name: Ident
+    pub args: Vec<Type>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct ErrorDecl {
+    pub name: Ident
+    pub fields: Vec<Param>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct ErrorSetDecl {
+    pub name: Ident
+    pub members: Vec<ErrorSetMember>
+    pub grouped: bool
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct ErrorSetMember {
+    pub name: Ident
+    pub spread: bool
+}
+
+@derive(Eq, Hash)
+pub struct Clause {
+    pub op: Ident
+    pub patterns: Vec<Pattern>
+    pub resume: Option<Ident>
+    pub body: Expr
+    pub span: core.Span
+}
+
+@derive(Copy, Eq, Hash)
+pub enum ImplKind {
+    Named
+    Canonical
+    Expression
+}
+
+@derive(Eq, Hash)
 pub struct ImplDecl {
-    pub name: ast.Ident
-    /// Whether it is picked by default (spec §5.6.3).
-    pub canonical: bool
-    pub effect: str
-    pub params: Vec<str>
+    pub row: Option<Box<RowPattern>>
+    pub kind: ImplKind
+    pub name: Ident
+    pub params: Vec<Param>
+    pub type_params: Vec<Ident>
+    pub effect: Ident
+    pub effect_args: Vec<Type>
+    pub reqs: Option<Requires>
+    pub spreads: Vec<Ident>
     pub init: Vec<Stmt>
     pub clauses: Vec<Clause>
     pub completion: Option<Completion>
     pub span: core.Span
 }
 
-@derive(Eq)
-pub struct Clause {
-    pub op: str
-    pub patterns: Vec<ast.Pattern>
-    pub resume: Option<str>
-    pub body: Expr
-    pub span: core.Span
-}
-
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct Completion {
-    pub pattern: ast.Pattern
+    pub pattern: Pattern
     pub body: Expr
     pub span: core.Span
 }
 
-@derive(Eq)
+@derive(Eq, Hash)
+pub struct FnDecl {
+    pub name: Ident
+    pub type_params: Vec<Ident>
+    pub params: Vec<Param>
+    pub ret: Option<Type>
+    pub reqs: Option<Requires>
+    pub body: Block
+    pub span: core.Span
+    /// A top-level `let`, which the checker makes a function without parameters: each use of its name is a call, and what it
+    /// gives is worked out once (check/constants.blood, runtime/constants.blood).
+    pub constant: bool = false
+}
+
+/// `let name: Type = value` outside a function (spec §11.5).
+@derive(Eq, Hash)
+pub struct LetDecl {
+    pub name: Ident
+    pub ty: Option<Type>
+    pub init: Expr
+    pub span: core.Span
+    /// A `pub let`. A host can call the operations of one in the main file (check/operations.blood).
+    pub public: bool = false
+}
+
+@derive(Eq, Hash)
+pub struct TypeDecl {
+    pub name: Ident
+    pub params: Vec<Ident>
+    pub body: TypeBody
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub enum TypeBody {
+    Alias(Type)
+    Union(Vec<Alternative>)
+}
+
+@derive(Eq, Hash)
+pub enum Alternative {
+    Ctor {
+        name: Ident
+        fields: Vec<OpParam>
+        span: core.Span
+    }
+    Spread(Type)
+}
+
+@derive(Eq, Hash)
 pub enum Decl {
-    Effect(ast.EffectDecl)
-    Error(ast.ErrorDecl)
-    ErrorSet(ast.ErrorSetDecl)
-    Type(ast.TypeDecl)
+    Effect(EffectDecl)
+    Error(ErrorDecl)
+    ErrorSet(ErrorSetDecl)
     Impl(ImplDecl)
     Fn(FnDecl)
+    Type(TypeDecl)
+    /// Only before checking. An implementation expression in a `let` is an `Impl` with a name.
+    Let(LetDecl)
 }
 
-@derive(Eq)
-pub struct Program { pub decls: Vec<Decl> }
+@derive(Eq, Hash)
+pub struct Program {
+    pub decls: Vec<Decl>
+    /// What the linker knows of the names in patterns that more than one declaration has. Not in artifacts:
+    /// the checker writes its choice into the pattern.
+    pub shared: Vec<SharedCase> = []
+    /// The private types, errors and effects of imported modules, and the implementations that an effect's module has for
+    /// another module's type. Not in artifacts, which are checked already.
+    pub sealed: Vec<Sealed> = []
+    /// The opaque types of imported modules, whose cases only those modules name. Not in artifacts.
+    pub opaque: Vec<Sealed> = []
+    /// The text of the main file, whose default for an effect replaces an imported one (§5.6.3). Not in artifacts.
+    pub main: Option<core.Span> = .None
+}
 
-pub fn Decl.name(d: Decl) -> ast.Ident {
-    match d {
-        .Effect(x) => x.name.clone()
-        .Error(x) => x.name.clone()
-        .ErrorSet(x) => x.name.clone()
-        .Type(x) => x.name.clone()
-        .Impl(x) => x.name.clone()
-        .Fn(x) => x.name.clone()
+/// A declaration that only its own module names, or whose cases only its own module names.
+@derive(Eq, Hash)
+pub struct Sealed {
+    /// Its linked name.
+    pub name: str
+    /// The text of its module.
+    pub home: core.Span
+}
+
+/// A constructor in a pattern whose plain name other declarations have too, so that only its module says what
+/// it can mean.
+@derive(Eq, Hash)
+pub struct SharedCase {
+    /// The name in the pattern.
+    pub at: core.Span
+    /// The linked name of the union whose case it is, unless several in scope have one.
+    pub owner: Option<str>
+    /// The linked name of what the module calls so besides the case.
+    pub value: Option<str>
+}
+
+@derive(Eq, Hash)
+pub struct Module {
+    pub imports: Vec<Import>
+    pub program: Program
+    pub visibility: Vec<Visibility>
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Visibility {
+    Private
+    Public {
+        span: core.Span
     }
+    Opaque {
+        span: core.Span
+    }
+}
+
+@derive(Eq, Hash)
+pub struct Import {
+    pub public: Option<core.Span>
+    /// The module as the program names it, without quotes and escapes. Only a host knows what it means.
+    pub path: str
+    /// Where `path` is written, quotes included.
+    pub place: core.Span
+    /// What a qualified import calls the module: its `as`, or the last piece of `path`.
+    pub name: Option<Ident>
+    pub items: Option<Vec<ImportItem>>
+    pub span: core.Span
+}
+
+@derive(Eq, Hash)
+pub struct ImportItem {
+    pub name: Ident
+    pub alias: Option<Ident>
+}
+
+@derive(Eq, Hash)
+pub enum RowMember {
+    Field
+    Constructor
+    Operation(Ident)
+}
+
+@derive(Eq, Hash)
+pub struct RowPattern {
+    pub payload_requirements: Vec<u64>
+    pub hidden: Vec<str>
+    pub member: RowMember
+    pub alias: Option<Ident>
+}
+
+
+pub fn BinaryOp.as_str(op: BinaryOp) -> str {
+    match op {
+        .Eq => "=="
+        .NotEq => "!="
+        .Lt => "<"
+        .LtEq => "<="
+        .Gt => ">"
+        .GtEq => ">="
+        .Add => "+"
+        .Sub => "-"
+        .Mul => "*"
+        .Div => "/"
+        .Rem => "%"
+        .Range => ".."
+    }
+}
+
+pub fn Pattern.anchor(p: Pattern) -> core.Span {
+    if p.kind is .Alias { as_span, .. } { as_span } else { p.span }
+}
+
+/// Whether what an arm gives is what the whole gives, so that each arm of one in return position is in return position too.
+pub fn Form.passes_on(f: Form) -> bool { f is .Plain | .If }
+
+/// Where a declaration that the library adds begins: past those of `p`, so that no place in it is one of theirs.
+pub fn Program.past(p: Program) -> u32 {
+    let end: u32 = 0
+    for d in p.decls { end = std.num.max(end, d.span().end) }
+    if end == std.u32.MAX { end } else { end + 1 }
 }
 
 pub fn Decl.span(d: Decl) -> core.Span {
@@ -235,11 +631,40 @@ pub fn Decl.span(d: Decl) -> core.Span {
         .Effect(x) => x.span
         .Error(x) => x.span
         .ErrorSet(x) => x.span
-        .Type(x) => x.span
         .Impl(x) => x.span
         .Fn(x) => x.span
+        .Type(x) => x.span
+        .Let(x) => x.span
     }
 }
 
 /// Whether a declaration of the program hides the prelude's effect `name` (§9.5). A type has a namespace of its own.
-pub fn Program.hides(p: Program, name: str) -> bool { p.decls.any({ d => !(d is .Type(_)) && d.name().name == name }) }
+pub fn Program.hides(p: Program, name: str) -> bool {
+    for d in p.decls {
+        if d is .Type(_) { continue }
+        if d.name().name == name { return true }
+    }
+    false
+}
+
+/// The declared family of a member row and its depth: `F#row2`.
+pub fn row_family(name: str) -> (str, u64) {
+    let at = name.find("#row") ?? name.len()
+    if at < name.len() {
+        let n = (try std.num.parse_u64(name[at + 4..name.len()].clone())).ok()
+        if n is .Some(i) { return (name[0..at].clone(), i) }
+    }
+    (name.clone(), 0)
+}
+
+pub fn Decl.name(d: Decl) -> Ident {
+    match d {
+        .Effect(x) => x.name.clone()
+        .Error(x) => x.name.clone()
+        .ErrorSet(x) => x.name.clone()
+        .Impl(x) => x.name.clone()
+        .Fn(x) => x.name.clone()
+        .Type(x) => x.name.clone()
+        .Let(x) => x.name.clone()
+    }
+}

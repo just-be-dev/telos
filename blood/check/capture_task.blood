@@ -14,7 +14,7 @@ enum Role { None, Exit, Scope }
 
 /// Whether `object.Fork` forks a task: `Task.Fork`, or `tasks.Fork` on the parameter of a
 /// `Task.scope` callback.
-fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
+fn Analyzer.is_task_scope(mut a: Analyzer, object: ir.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
     if n == "Task" && !a.is_bound(n) { return !a.fns.contains("Task") && !a.effects.contains("Task") }
     if a.lookup(n) is .Some(h) { if h is .Value(v) { for r in v.roots { if a.scope_roots.contains(r.root) { return true } } } }
@@ -24,9 +24,9 @@ fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
 /// `Task.scope(f)`: children forked inside live until the call completes. The scope and the
 /// handles of its children are valid only inside the call: it is a `given` of no effect for
 /// the lifetime checks.
-fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
+fn Analyzer.task_scope(mut a: Analyzer, callee: ir.Expr, args: Vec<ir.Expr>, open: core.Span) -> Val {
     let outside = a.ctx()
-    if args.len() == 1 { if args[0] is .Expr(f) { if f.kind is .Lambda(l) { if l.view().params.len() <= 1 { a.lambda_role = .Scope } } } }
+    if args.len() == 1 && args[0].kind is .Lambda(l) && l.view().params.len() <= 1 { a.lambda_role = .Scope }
     let id = a.fresh_id()
     a.withs.push(WithEntry { id, effect: .None })
     a.task_scopes.push(a.ctx())
@@ -47,7 +47,7 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, op
 /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its scope closes
 /// (§9). It may not capture a `mut` of its parent (§9.2), a `boundary` exit (§7.1) or its parent's
 /// scope (§9); what it retains must outlive the scope (§9 rule 3, §6.3).
-fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.fork(mut a: Analyzer, object: ir.Expr, args: Vec<ir.Expr>) -> Val {
     let dest = a.scope_of(object)
     // The child body belongs to no enclosing scope of this task.
     let scopes = std.mem.replace(mut a.task_scopes, [])
@@ -57,14 +57,14 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
     if !vals.is_empty() { if vals[0] is .Some(v) { result = a.invoked(v) } }
     for i in 0..vals.len() {
         let .Some(v) = vals[i] else { continue }
-        let .Expr(x) = args[i] else { continue }
+        let x = args[i]
         a.fork_checks(v, dest, x.span)
         for to in a.tasks_of(v) { if to.callback.is_some() || to.forked && !to.ctx.withs.is_empty() { if called_in(to, Place { ctx: dest.clone(), runs: true, ..anywhere() }) is .Some(w) { a.fork_uses(w, x.span) } } }
         a.consume(v, x.span, "Forking this callback")
         let _ = a.transfer(v, dest, x.span, "The callback of `Fork`")
     }
     // The child uses the installations that are the defaults here (§9).
-    for x in args { if x is .Expr(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()), at: .Some(f.span) }, f.span) } } }
+    for f in args { if !syntax.is_hole(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()), at: .Some(f.span) }, f.span) } } }
     // The handle is valid inside the scope; joining it gives the child's result.
     let r = a.new_root(.Handle, TASK_HANDLE, dest)
     a.join_results.insert(r, result)
@@ -72,7 +72,7 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
 }
 
 /// Where the scope lives that `object` names: `Task` is the innermost one.
-fn Analyzer.scope_of(mut a: Analyzer, object: ast.Expr) -> Ctx {
+fn Analyzer.scope_of(mut a: Analyzer, object: ir.Expr) -> Ctx {
     let n = a.task_scopes.len()
     let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
     // A scope that has a name may be one further out. `Task.Fork` uses the enclosing one, so a closure that calls it captures that.
@@ -86,7 +86,7 @@ fn Analyzer.scope_of(mut a: Analyzer, object: ast.Expr) -> Ctx {
 /// `Task.Delegate` or `tasks.Delegate`: a task that whoever has its resolver finishes. The handle stays in the scope as a child's does.
 /// The resolver may go anywhere, also out of the scope. What it's given is checked at each call (`Analyzer.call`), and joining the task
 /// gives nothing that depends on a scope.
-fn Analyzer.delegate(mut a: Analyzer, object: ast.Expr) -> Val {
+fn Analyzer.delegate(mut a: Analyzer, object: ir.Expr) -> Val {
     let parts: Vec<Part> = []
     part_set(mut parts, "0", Val.root(a.new_root(.Handle, TASK_HANDLE, a.scope_of(object))), false)
     part_set(mut parts, "1", Val {}, false)
@@ -99,7 +99,7 @@ fn Analyzer.implementation(a: Analyzer, name: str) -> Vec<Place> {
 }
 
 /// `v` with what the type of `e` tells of the tasks that calling it makes.
-fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ast.Expr) -> Val {
+fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ir.Expr) -> Val {
     if v.is_boundary() || v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
     let all = a.checked.tasks(e)
     if all.is_empty() { return v }
@@ -252,21 +252,21 @@ fn Analyzer.joined_child(a: Analyzer, receiver: Val) -> Option<Val> {
 }
 
 /// `Effect<F>.Op(args)`: a description retains its arguments.
-fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
+fn Analyzer.request(mut a: Analyzer, x: ir.Expr) -> Val {
     if x.kind is .Call { callee, args, .. } { return a.described(callee.view(), args) }
     a.described(x, [])
 }
 
-fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.described(mut a: Analyzer, callee: ir.Expr, args: Vec<ir.Expr>) -> Val {
     let v = Val {}
     let given: Vec<Val> = []
-    for x in args { if x is .Expr(e) {
+    for e in args { if !syntax.is_hole(e) {
         let g = a.expr(e)
         v = v.join(g.via("a described argument"))
         given.push(g)
     } }
     let out = v.opaque()
-    if given.len() == 2 { if callee.kind is .Member { object, name } { if name.name == "Map" && a.is_wait(object.view()) {
+    if given.len() == 2 { if callee.kind is .Member { object, name } { if name == "Map" && a.is_wait(object.view()) {
         // Performing it gives what the transform makes of the answer (§9.5.1).
         let answer = a.invoked(given[0]).opaque()
         let ret = answer.join(a.invoked(given[1]).opaque())
@@ -280,17 +280,17 @@ fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> 
 }
 
 /// Whether `object` is the prelude effect `Wait`.
-fn Analyzer.is_wait(a: Analyzer, object: ast.Expr) -> bool {
+fn Analyzer.is_wait(a: Analyzer, object: ir.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
     n == WAIT_EFFECT && !a.is_bound(n) && !a.effects.contains(n)
 }
 
 /// `Effect.perform(request)`: performing a description consumes it; the answer is owned, except
 /// that of a wait, which a transform can have made.
-fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.perform(mut a: Analyzer, args: Vec<ir.Expr>) -> Val {
     let out = Val {}
-    for x in args {
-        if x is .Expr(e) {
+    for e in args {
+        if !syntax.is_hole(e) {
             let v = a.expr(e)
             let effect = a.checked.request_effect(e)
             let own = a.effects.contains(WAIT_EFFECT)
@@ -308,7 +308,7 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
 
 /// `body given { entries }`: the surviving entries are installed in dependency order, as the
 /// checker planned; without a plan, as written.
-fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>) -> Val {
+fn Analyzer.with_provision(mut a: Analyzer, w: ir.With, entries: Vec<ir.Expr>, at: core.Span) -> Val {
     let vals: Vec<Val> = []
     for e in entries {
         let v = a.expr(e)
@@ -323,7 +323,7 @@ fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>)
     let before = a.errors_raised()
     let v = a.expr(w.body)
     while a.withs.len() > base { a.end_given() }
-    let reported = a.transfer(v, outside, w.with_span, "The result of this `given`")
+    let reported = a.transfer(v, outside, at, "The result of this `given`")
     a.raised_out_of(before, outside, reported)
     a.reported(v, reported)
 }

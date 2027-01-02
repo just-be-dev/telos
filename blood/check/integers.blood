@@ -4,7 +4,7 @@ namespace check
 
 /// Whether `e` is built only from integer literals, so that as an operand or an argument it
 /// takes its type from the others.
-fn literal_only(e: ast.Expr) -> bool {
+fn literal_only(e: ir.Expr) -> bool {
     match e.kind {
         .Int(_) => true
         .Negate(x) => literal_only(x.view())
@@ -13,9 +13,8 @@ fn literal_only(e: ast.Expr) -> bool {
     }
 }
 
-fn is_literal_arg(a: ast.Arg) -> bool { if a is .Expr(x) { literal_only(x) } else { false } }
 
-fn is_arithmetic(op: ast.BinaryOp) -> bool { op is .Add | .Sub | .Mul | .Div | .Rem }
+fn is_arithmetic(op: ir.BinaryOp) -> bool { op is .Add | .Sub | .Mul | .Div | .Rem }
 
 /// The integer types a name or an argument can have: `Int`, or one of a fixed width.
 @derive(Copy)
@@ -110,14 +109,14 @@ fn fixed_ty(t: Option<ir.FixedInt>) -> Option<Ty> { if t is .Some(f) { .Some(.Fi
 fn range_text(t: ir.FixedInt) -> str { "${t.name()}, which holds ${t.min()} to ${t.max()} (§2.3.9)" }
 
 /// An integer literal: of the expected integer type, otherwise an `Int`.
-fn Checker.int_literal(mut c: Checker, n: ast.IntLiteral, hint: Option<Ty>, at: core.Span) -> Ty {
+fn Checker.int_literal(mut c: Checker, n: ir.IntLiteral, hint: Option<Ty>, at: core.Span) -> Ty {
     let .Some(t) = c.expected_fixed(hint) else { return .Int }
     if !t.holds_literal(n) { c.error(TYPE_MISMATCH, "${n.show()} does not fit ${range_text(t)}", at) }
     .Fixed(t)
 }
 
 /// Prefix `-`. Directly before a literal it belongs to the literal.
-fn Checker.negate(mut c: Checker, x: ast.Expr, hint: Option<Ty>, e: ast.Expr) -> Ty {
+fn Checker.negate(mut c: Checker, x: ir.Expr, hint: Option<Ty>, e: ir.Expr) -> Ty {
     if x.kind is .Int(n) { return c.int_literal(n.negated(), hint, e.span) }
     c.context = fixed_ty(c.expected_fixed(hint))
     let t = c.expr(x)
@@ -125,15 +124,15 @@ fn Checker.negate(mut c: Checker, x: ast.Expr, hint: Option<Ty>, e: ast.Expr) ->
         .Float => .Float
         .Fixed(f) => {
             if !f.signed() {
-                c.error(TYPE_MISMATCH, "${f.name()} is unsigned; prefix - needs a signed type (§2.3.9)", e.anchor())
+                c.error(TYPE_MISMATCH, "${f.name()} is unsigned; prefix - needs a signed type (§2.3.9)", e.at)
                 return .Fixed(f)
             }
             .Fixed(f)
         }
         _ => .Int
     }
-    let _ = c.flow(TYPE_MISMATCH, e.anchor(), "Negation", t, num)
-    c.record_width(e.anchor(), num)
+    let _ = c.flow(TYPE_MISMATCH, e.at, "Negation", t, num)
+    c.record_width(e.at, num)
     num
 }
 
@@ -144,7 +143,7 @@ struct Operands {
 
 /// The operands of an arithmetic operator or an ordering comparison. One built only from
 /// literals has the expected type, or that of the other operand.
-fn Checker.operands(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, hint: Option<Ty>) -> Operands {
+fn Checker.operands(mut c: Checker, op: ir.BinaryOp, left: ir.Expr, right: ir.Expr, hint: Option<Ty>) -> Operands {
     let expected: Option<Ty> = if is_arithmetic(op) { fixed_ty(c.expected_fixed(hint)) } else { .None }
     if expected.is_some() {
         c.context = expected.clone()
@@ -164,7 +163,7 @@ fn Checker.operands(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast
 
 /// The numeric type of an operator on `l` and `r`: `Float`, an integer type, or `Int` when
 /// neither operand decides. The caller checks both against it.
-fn Checker.numeric(c: Checker, op: ast.BinaryOp, l: Ty, r: Ty, hint: Option<Ty>) -> Ty {
+fn Checker.numeric(c: Checker, op: ir.BinaryOp, l: Ty, r: Ty, hint: Option<Ty>) -> Ty {
     let a = c.store.prune(l)
     let b = c.store.prune(r)
     if !(op is .Rem) && (a is .Float || b is .Float) { return .Float }
@@ -179,7 +178,7 @@ fn Checker.numeric(c: Checker, op: ast.BinaryOp, l: Ty, r: Ty, hint: Option<Ty>)
 fn Checker.record_width(mut c: Checker, at: core.Span, t: Ty) { if t is .Fixed(f) { c.widths.insert(at, f) } }
 
 /// The type of an integer pattern against `ty`: its bounds must fit.
-fn Checker.int_pattern(mut c: Checker, p: ast.Pattern, bounds: Vec<ast.IntLiteral>, ty: Ty) -> Option<Ty> {
+fn Checker.int_pattern(mut c: Checker, p: ir.Pattern, bounds: Vec<ir.IntLiteral>, ty: Ty) -> Option<Ty> {
     let .Fixed(t) = c.store.prune(ty) else { return .Some(.Int) }
     for n in bounds {
         if !t.holds_literal(n) {
@@ -194,37 +193,37 @@ fn Checker.int_pattern(mut c: Checker, p: ast.Pattern, bounds: Vec<ast.IntLitera
 /// The copies a label arm makes of its body, one per member (§5.9.4), share the spans of their
 /// operators, which name the recorded widths. Where the copies of an operator have different
 /// types, give each its own span.
-fn MemberExpansion.separate_widths(x: MemberExpansion, mut program: ast.Program, mut widths: Map<core.Span, ir.FixedInt>) {
+fn MemberExpansion.separate_widths(x: MemberExpansion, mut program: ir.Program, mut widths: Map<core.Span, ir.FixedInt>) {
     if x.widths.is_empty() { return }
     let mixed: Set<core.Span> = Set.new()
     syntax.visit_expressions(mut program) { e =>
-        if x.copied_operator(e) && x.widths.lookup(e.span) != widths.lookup(e.anchor()) { let _ = mixed.insert(e.anchor()) }
+        if x.copied_operator(e) && x.widths.lookup(e.span) != widths.lookup(e.at) { let _ = mixed.insert(e.at) }
     }
     if mixed.is_empty() { return }
     let sites = x.clone()
     syntax.visit_expressions(mut program) { e =>
-        if x.copied_operator(e) && mixed.contains(e.anchor()) { if x.widths.lookup(e.span) is .Some(t) {
-            let at = sites.site(e.anchor())
+        if x.copied_operator(e) && mixed.contains(e.at) { if x.widths.lookup(e.span) is .Some(t) {
+            let at = sites.site(e.at)
             widths.insert(at, t)
-            if move std.mem.replace(mut e.kind, .Unit) is .Binary { op, left, right, .. } { e.kind = .Binary { op, op_span: at, left: move left, right: move right } }
+            if move std.mem.replace(mut e.kind, .Unit) is .Binary { op, left, right } { e = syntax.node_at(.Binary { op, left: move left, right: move right }, e.span, at) }
         } }
     }
     for s in mixed.items_view() { let _ = widths.remove(s) }
 }
 
 /// Whether `e` is an arithmetic operator inside a copy.
-fn MemberExpansion.copied_operator(x: MemberExpansion, e: ast.Expr) -> bool { if e.kind is .Binary { op, .. } { is_arithmetic(op) && x.generated(e.span) } else { false } }
+fn MemberExpansion.copied_operator(x: MemberExpansion, e: ir.Expr) -> bool { if e.kind is .Binary { op, .. } { is_arithmetic(op) && x.generated(e.span) } else { false } }
 
 // --- functions --------------------------------------------------------------------
 
 /// The integer type `object` names, if it is one: `UInt8` of `UInt8.from`.
-fn Checker.integer_owner(c: Checker, object: ast.Expr) -> Option<IntTy> {
+fn Checker.integer_owner(c: Checker, object: ir.Expr) -> Option<IntTy> {
     if object.kind is .Var(n) { if integer_type(n) is .Some(t) { if c.is_prelude(n) { return .Some(t) } } }
     .None
 }
 
 /// `T.name` on an integer type, other than a direct call of a conversion.
-fn Checker.integer_member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Option<Ty> {
+fn Checker.integer_member(mut c: Checker, object: ir.Expr, name: str, at: core.Span) -> Option<Ty> {
     let .Some(owner) = c.integer_owner(object) else { return .None }
     let named = ir.FixedOp.named(name)
     let shown = c.fmt(owner.ty())
@@ -248,20 +247,20 @@ fn Checker.integer_member(mut c: Checker, object: ast.Expr, name: str, at: core.
 }
 
 /// `T.from(x)`, `T.checked_from(x)` or `T.wrapping_from(x)`.
-fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span) -> Option<Ty> {
+fn Checker.conversion(mut c: Checker, callee: ir.Expr, args: Vec<ir.Expr>, at: core.Span) -> Option<Ty> {
     let .Member { object, name } = callee.kind else { return .None }
-    let .Some(op) = ir.FixedOp.named(name.name) else { return .None }
+    let .Some(op) = ir.FixedOp.named(name) else { return .None }
     if !op.converts() { return .None }
     let .Some(owner) = c.integer_owner(object.view()) else { return .None }
     if owner is .Any && !(op is .From) { return .None }
     let target = c.fmt(owner.ty())
-    let what = "$target.${name.name}"
-    let single = args.len() == 1 && args[0] is .Expr(_)
+    let what = "$target.$name"
+    let single = args.len() == 1 && !syntax.is_hole(args[0])
     if !single {
         c.error(ARITY, "$what takes one argument", at)
         return .Some(.Unknown)
     }
-    let .Expr(x) = args[0] else { return .None }
+    let x = args[0]
     let source = c.store.prune(c.expr(x))
     let result: Ty = if op.optional() { ty_option(owner.ty()) } else { owner.ty() }
     let fits = false
@@ -270,11 +269,11 @@ fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: 
         .Int => { fits = owner is .Any }
         .Fixed(s) => { fits = if owner is .Fixed(t) { t.contains(s) } else { true } }
         .Var(_) => {
-            c.error(TYPE_MISMATCH, "$what needs an argument whose integer type is known here; annotate it (§2.3.9)", x.anchor())
+            c.error(TYPE_MISMATCH, "$what needs an argument whose integer type is known here; annotate it (§2.3.9)", x.at)
             return .Some(result)
         }
         _ => {
-            c.error(TYPE_MISMATCH, "$what converts integers, got ${c.fmt(source)}", x.anchor())
+            c.error(TYPE_MISMATCH, "$what converts integers, got ${c.fmt(source)}", x.at)
             return .Some(result)
         }
     }
@@ -285,7 +284,7 @@ fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: 
         } else {
             "$target does not hold every $s; use $target.checked_from or $target.wrapping_from (§2.3.9)"
         }
-        c.error(TYPE_MISMATCH, message, x.anchor())
+        c.error(TYPE_MISMATCH, message, x.at)
     }
     .Some(result)
 }

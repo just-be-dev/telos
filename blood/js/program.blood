@@ -540,7 +540,7 @@ fn completion(m: rt.Machine, mut c: Compiler, d: u64, env: Vec<Local>, used: Vec
 // --- types ------------------------------------------------------------------------------------------------------------
 
 /// A type as the host's side of runtime.js reads it.
-fn type_text(ty: ast.Type) -> str {
+fn type_text(ty: ir.Type) -> str {
     match ty.kind {
         .Name { name, args } => if args.is_empty() { quoted(name.name) } else { "[${quoted(name.name)}, ${type_texts(args)}]" }
         .Tuple(items) => if items.is_empty() { "null" } else { "{ tuple: [${type_texts(items)}] }" }
@@ -553,7 +553,7 @@ fn type_text(ty: ast.Type) -> str {
     }
 }
 
-fn type_texts(ts: Vec<ast.Type>) -> str { std.text.join([type_text(t) for t in ts], ", ") }
+fn type_texts(ts: Vec<ir.Type>) -> str { std.text.join([type_text(t) for t in ts], ", ") }
 
 /// The declarations that checking a host's values can come to.
 struct Reached {
@@ -564,7 +564,7 @@ struct Reached {
     own: Vec<str>
 }
 
-fn reach(mut r: Reached, ty: ast.Type) {
+fn reach(mut r: Reached, ty: ir.Type) {
     match ty.kind {
         .Name { name, args } => {
             if !r.own.contains(name.name) && r.names.insert(name.name.clone()) { r.todo.push(name.name.clone()) }

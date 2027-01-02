@@ -3,7 +3,7 @@ namespace embed
 
 fn program(text: str) -> Program fails { LoadError } {
     let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0] }
-    let v = check.verify(syntax.parse(source) ?? ast.Program { decls: [] })
+    let v = check.verify(syntax.parse(source) ?? ir.Program { decls: [] })
     if v.report.status != check.Status.Verified { fail LoadError.Artifact("not verified") }
     Program.from_checked(check.compile(v.elaborated(), v.report))?
 }
@@ -296,7 +296,7 @@ fn refusal(p: Program, entry: str, v: HostValue) -> str { match (try p.call(entr
 
 test "values round trip exactly" {
     let p = program(VALUES)?
-    let big = HostValue.Int(ast.IntLiteral { negative: true, digits: "123456789012345678901234567890" })
+    let big = HostValue.Int(ir.IntLiteral { negative: true, digits: "123456789012345678901234567890" })
     let circle = HostValue.Variant { family: .Named("Shape"), tag: "Circle", fields: [HostValue.int(2)] }
     let all = HostValue.Tuple([move big, HostValue.string("é😀"), HostValue.ok(HostValue.some(HostValue.Unit)), HostValue.err(HostValue.error("NotFound", [HostValue.string("x")])), HostValue.none()])
     assert refusal(p, "id", all) == "(-123456789012345678901234567890, \"é😀\", Ok(Some(())), Err(NotFound(\"x\")), None)"
@@ -306,7 +306,7 @@ test "values round trip exactly" {
     let floats = HostValue.List([HostValue.Float(1.5), HostValue.Float(-0.0), HostValue.List([HostValue.Tuple([HostValue.int(1), HostValue.Float(2.0)])])])
     assert refusal(p, "id", floats) == "[1.5, -0.0, [(1, 2.0)]]"
     assert refusal(p, "id", .List([])) == "[]"
-    let far = ast.IntLiteral { negative: false, digits: "9007199254740993" }
+    let far = ir.IntLiteral { negative: false, digits: "9007199254740993" }
     assert refusal(p, "id", .Range { first: far.clone(), last: far.clone() }) == "9007199254740993..9007199254740993"
 }
 
@@ -320,7 +320,7 @@ test "values no program can hold are refused" {
     assert refusal(p, "id", .Variant { family: .Named("Door"), tag: "Open", fields: [] }) == "No union named Door takes host values"
     assert refusal(p, "id", .Variant { family: .Named("Shape"), tag: "Circle", fields: [] }) == "Circle takes 1 field(s), got 0"
     assert refusal(p, "id", .List([HostValue.Float(std.f64.NAN)])) == "A Float must be finite, got NaN"
-    assert refusal(p, "id", .Int(ast.IntLiteral { negative: false, digits: "1x" })) == "An Int is written in decimal digits, got 1x"
+    assert refusal(p, "id", .Int(ir.IntLiteral { negative: false, digits: "1x" })) == "An Int is written in decimal digits, got 1x"
 }
 
 test "arguments are checked against the declared types" {

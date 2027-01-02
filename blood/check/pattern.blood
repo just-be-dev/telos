@@ -3,14 +3,14 @@ namespace check
 
 /// Type a pattern against `ty` and bind its names in the current frame. False if it
 /// cannot match.
-fn Checker.pattern(mut c: Checker, p: ast.Pattern, ty: Ty) -> bool {
+fn Checker.pattern(mut c: Checker, p: ir.Pattern, ty: Ty) -> bool {
     let mark = c.store.assumptions()
     let ok = c.pattern_refining(p, ty)
     c.store.forget(mark)
     ok
 }
 
-fn Checker.pattern_refining(mut c: Checker, p: ast.Pattern, ty: Ty) -> bool {
+fn Checker.pattern_refining(mut c: Checker, p: ir.Pattern, ty: Ty) -> bool {
     let bound: Vec<NamedTy> = []
     let ok = c.pattern_into(p, ty, mut bound)
     if !ok {
@@ -24,8 +24,8 @@ fn Checker.pattern_refining(mut c: Checker, p: ast.Pattern, ty: Ty) -> bool {
 }
 
 /// Whether `p` is `Ok(..)` or `Err(..)`.
-fn result_pattern(p: ast.Pattern) -> bool {
-    if p.kind is .Ctor { name, .. } { name.name == "Ok" || name.name == "Err" } else { false }
+fn result_pattern(p: ir.Pattern) -> bool {
+    if p.kind is .Ctor { name, .. } { let n = syntax.inner_name(name.name); n == "Ok" || n == "Err" } else { false }
 }
 
 /// Whether `ty` is known, and no Result.
@@ -36,15 +36,15 @@ fn Checker.never_result(c: Checker, ty: Ty) -> bool {
     }
 }
 
-fn Checker.expect(mut c: Checker, p: ast.Pattern, ty: Ty, t: Ty) -> bool { c.unify(PATTERN, p.span, "Pattern ${format_pattern(p)} cannot match", ty, t) }
+fn Checker.expect(mut c: Checker, p: ir.Pattern, ty: Ty, t: Ty) -> bool { c.unify(PATTERN, p.span, "Pattern ${format_pattern(p)} cannot match", ty, t) }
 
-fn Checker.patterns_into(mut c: Checker, items: Vec<ast.Pattern>, types: Vec<Ty>, mut bound: Vec<NamedTy>) -> bool {
+fn Checker.patterns_into(mut c: Checker, items: Vec<ir.Pattern>, types: Vec<Ty>, mut bound: Vec<NamedTy>) -> bool {
     let ok = true
     for i in 0..std.num.min(items.len(), types.len()) { if !c.pattern_into(items[i], types[i], mut bound) { ok = false } }
     ok
 }
 
-fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
+fn Checker.pattern_into(mut c: Checker, p: ir.Pattern, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
     match p.kind {
         .Wild => true
         .Bind(name) => {
@@ -116,15 +116,19 @@ fn Checker.pattern_into(mut c: Checker, p: ast.Pattern, ty: Ty, mut bound: Vec<N
     }
 }
 
-fn Checker.field_count(mut c: Checker, p: ast.Pattern, name: str, fields: u64, given: u64) -> bool {
+fn Checker.field_count(mut c: Checker, p: ir.Pattern, name: str, fields: u64, given: u64) -> bool {
     if fields == given { return true }
     c.error(PATTERN, "$name has $fields field(s) but the pattern gives $given", p.span)
     false
 }
 
-fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec<ast.Pattern>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
+fn Checker.ctor_pattern(mut c: Checker, p: ir.Pattern, id: ir.Ident, args: Vec<ir.Pattern>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
     let name = id.name.clone()
     let subject = c.store.prune(ty)
+    if syntax.inner_case(name) is .Some(n) {
+        let k = c.make_ctor(prelude_case(n))
+        return c.field_count(p, n, k.fields.len(), args.len()) && c.expect(p, ty, k.result) && c.patterns_into(args, k.fields, mut bound)
+    }
     // A name the linker found more than one declaration for: the case of the matched union, else the error.
     let only_case = false
     if c.shared.lookup(id.span) is .Some(s) {
@@ -160,6 +164,9 @@ fn Checker.ctor_pattern(mut c: Checker, p: ast.Pattern, id: ast.Ident, args: Vec
     c.patterns_into(args, k.fields, mut bound)
 }
 
+/// The prelude's constructor `name`.
+fn prelude_case(name: str) -> CtorKind { match name { "Ok" => .Ok, "Err" => .Err, "Some" => .Some, _ => .None } }
+
 /// Whether `t` is a union with a case `name`.
 fn Checker.has_case(c: Checker, t: Ty, name: str) -> bool {
     if t is .Union(u, args) { for a in c.store.alternatives(u, args) { if a.name == name { return true } } }
@@ -168,7 +175,7 @@ fn Checker.has_case(c: Checker, t: Ty, name: str) -> bool {
 
 /// The errors a pattern of error constructors can match; `.None` when it can match other
 /// values too (a binder, a wildcard).
-fn Checker.error_names(c: Checker, p: ast.Pattern) -> Option<Vec<str>> {
+fn Checker.error_names(c: Checker, p: ir.Pattern) -> Option<Vec<str>> {
     match p.kind {
         .Ctor { name, .. } => {
             let meant = c.members.errors.lookup(name.span) ?? name.name.clone()
@@ -213,7 +220,7 @@ fn Checker.make_ctor(mut c: Checker, kind: CtorKind) -> CtorType {
 
 /// Each name is bound at most once per arm or clause, and the alternatives of an
 /// or-pattern bind the same names. Reported with `code`.
-fn Checker.check_binders(mut c: Checker, code: str, patterns: Vec<ast.Pattern>, span: core.Span) -> bool {
+fn Checker.check_binders(mut c: Checker, code: str, patterns: Vec<ir.Pattern>, span: core.Span) -> bool {
     let names: Vec<str> = []
     let r = try collect_binders(patterns, mut names)
     if r is .Err(m) {
@@ -223,7 +230,7 @@ fn Checker.check_binders(mut c: Checker, code: str, patterns: Vec<ast.Pattern>, 
     true
 }
 
-fn collect_binders(patterns: Vec<ast.Pattern>, mut names: Vec<str>) fails { Mixed } {
+fn collect_binders(patterns: Vec<ir.Pattern>, mut names: Vec<str>) fails { Mixed } {
     for p in patterns { binders(p, mut names)? }
     reject_duplicates(names)?
 }
@@ -235,7 +242,7 @@ fn sorted_text(names: Vec<str>) -> str {
 }
 
 /// The names a pattern binds, checking its or-alternatives agree.
-fn binders(p: ast.Pattern, mut out: Vec<str>) fails { Mixed } {
+fn binders(p: ir.Pattern, mut out: Vec<str>) fails { Mixed } {
     match p.kind {
         .Wild | .Lit(_) | .Range { .. } => {}
         .Bind(name) => out.push(name.name.clone())
@@ -294,7 +301,7 @@ fn Checker.known_rows(c: Checker, columns: Vec<Ty>) -> Vec<KnownRow> {
 
 /// What a coverage question is about.
 struct CoverageInput {
-    rows: Vec<Vec<ast.Pattern>>
+    rows: Vec<Vec<ir.Pattern>>
     guarded: Vec<bool>
     columns: Vec<Ty>
     span: core.Span
@@ -345,9 +352,9 @@ fn Checker.exhaustiveness(mut c: Checker, q: CoverageInput) -> CoverageResult fa
 }
 
 /// Whether every one of these patterns matches whatever it is given.
-fn all_total(items: Vec<ast.Pattern>) -> bool { items.all({ i => is_total(i) }) }
+fn all_total(items: Vec<ir.Pattern>) -> bool { items.all({ i => is_total(i) }) }
 
-fn is_total(p: ast.Pattern) -> bool {
+fn is_total(p: ir.Pattern) -> bool {
     match p.kind {
         .Wild | .Bind(_) => true
         .Alias { pattern, .. } => is_total(pattern.view())

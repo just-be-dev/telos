@@ -52,7 +52,7 @@ fn MemberExpansion.specialize_rows(x: MemberExpansion, mut out: Lifted) -> bool 
         for i in 0..out.program.decls.len() {
             let id = out.program.decls[i].name()
             if id.name != name { continue }
-            let next: Option<ast.ImplDecl> = .None
+            let next: Option<ir.ImplDecl> = .None
             if out.program.decls[i] is .Impl(d) {
                 let copy = d.clone()
                 copy.reqs = .Some(written_needs(reqs, d.name.span))
@@ -65,19 +65,19 @@ fn MemberExpansion.specialize_rows(x: MemberExpansion, mut out: Lifted) -> bool 
     true
 }
 
-fn written_needs(list: Vec<Need>, span: core.Span) -> ast.Requires {
-    let effects: Vec<ast.Ident> = []
-    let args: Vec<Vec<ast.Type>> = []
-    let bindings: Vec<Option<ast.Ident>> = []
+fn written_needs(list: Vec<Need>, span: core.Span) -> ir.Requires {
+    let effects: Vec<ir.Ident> = []
+    let args: Vec<Vec<ir.Type>> = []
+    let bindings: Vec<Option<ir.Ident>> = []
     for n in list {
         effects.push(syntax.ident(n.effect, span))
         args.push(n.args.clone())
         bindings.push(.None)
     }
-    ast.Requires { effects: .Some(effects), args, bindings, spreads: [], span }
+    ir.Requires { effects: .Some(effects), args, bindings, spreads: [], span }
 }
 
-fn find_fn(decls: Vec<ast.Decl>, name: str) -> Option<ast.FnDecl> {
+fn find_fn(decls: Vec<ir.Decl>, name: str) -> Option<ir.FnDecl> {
     for d in decls {
         let id = d.name()
         if id.name == name { return if d is .Fn(f) { .Some(f.clone()) } else { .None } }
@@ -86,7 +86,7 @@ fn find_fn(decls: Vec<ast.Decl>, name: str) -> Option<ast.FnDecl> {
 }
 
 /// The number of type parameters of the effect or type `name`.
-fn family_arity(decls: Vec<ast.Decl>, name: str) -> Option<u64> {
+fn family_arity(decls: Vec<ir.Decl>, name: str) -> Option<u64> {
     for d in decls {
         if d is .Type(t) && t.name.name == name { return .Some(t.params.len()) }
         if d is .Effect(e) && e.name.name == name { return .Some(e.type_params.len()) }
@@ -96,20 +96,20 @@ fn family_arity(decls: Vec<ast.Decl>, name: str) -> Option<u64> {
 
 /// The template `written` with its family parameter `t.key` replaced by `t.family`, whose own
 /// `arity` parameters become parameters of the copy.
-fn specialize_fn(mut sites: MemberExpansion, written: ast.FnDecl, key: str, t: Demand, arity: u64) -> ast.FnDecl {
+fn specialize_fn(mut sites: MemberExpansion, written: ir.FnDecl, key: str, t: Demand, arity: u64) -> ir.FnDecl {
     let d = written.clone()
     let span = d.name.span
     d.name.name = key.clone()
     d.type_params = []
     for p in written.type_params { if p.name != t.key { d.type_params.push(p.clone()) } }
-    let args: Vec<ast.Type> = []
+    let args: Vec<ir.Type> = []
     for i in 0..arity {
         let p = syntax.ident("#key${t.key}_$i", span)
         args.push(named_type(p, []))
         d.type_params.push(p)
     }
     let id = syntax.ident(t.family, span)
-    let map: Map<str, ast.Type> = Map.new()
+    let map: Map<str, ir.Type> = Map.new()
     map.insert(t.key.clone(), named_type(id, args))
     retype_params(mut d.params, map)
     if d.ret is .Some(r) { d.ret = .Some(substitute_type(r, map)) }
@@ -134,25 +134,23 @@ fn specialize_fn(mut sites: MemberExpansion, written: ast.FnDecl, key: str, t: D
     d
 }
 
-fn retype_params(mut params: Vec<ast.Param>, map: Map<str, ast.Type>) { for p in mut params { if p.ty is .Some(t) { p.ty = .Some(substitute_type(t, map)) } } }
+fn retype_params(mut params: Vec<ir.Param>, map: Map<str, ir.Type>) { for p in mut params { if p.ty is .Some(t) { p.ty = .Some(substitute_type(t, map)) } } }
 
 /// Substitute in the annotations `e` itself holds.
-fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
-    if !(e.kind is .Block(_) | .Loop(_) | .TypePath(_, _) | .Lambda(_) | .Impl(_)) { return }
+fn retype_expr(mut e: ir.Expr, map: Map<str, ir.Type>) {
+    if !(e.kind is .Block(_) | .Loop(_) | .Owner(_, _) | .Lambda(_) | .Impl(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Block(moved) => {
             let b = move moved
             retype_lets(mut b.stmts, map)
             .Block(move b)
         }
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            retype_lets(mut l.body.stmts, map)
-            held.set(move l)
-            .Loop(move held)
+        .Loop(moved) => {
+            let b = move moved
+            retype_lets(mut b.stmts, map)
+            .Loop(move b)
         }
-        .TypePath(t, owner) => .TypePath(Box.new(substitute_type(t.view(), map)), move owner)
+        .Owner(t, owner) => .Owner(Box.new(substitute_type(t.view(), map)), move owner)
         .Lambda(boxed) => {
             let held = move boxed
             let l = held.take()
@@ -178,8 +176,8 @@ fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
 }
 
 /// Drop the functions over members, whose specializations replace them.
-fn MemberExpansion.remove_templates(x: MemberExpansion, mut program: ast.Program) {
-    let kept: Vec<ast.Decl> = []
+fn MemberExpansion.remove_templates(x: MemberExpansion, mut program: ir.Program) {
+    let kept: Vec<ir.Decl> = []
     for d in move std.mem.replace(mut program.decls, []) {
         let id = d.name()
         if !x.rows.has(id.name) { kept.push(move d) }
@@ -247,7 +245,7 @@ fn Checker.register_row(mut c: Checker, v: u64, packed: bool, span: core.Span) -
 
 /// Whether `m` has label arms over a family only the caller knows. Such a match is not expanded and
 /// its coverage is by arm.
-fn Checker.open_row(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span) -> bool {
+fn Checker.open_row(mut c: Checker, m: ir.Match, ty: Ty, span: core.Span) -> bool {
     if !has_label_arm(m) { return false }
     let .Some(v) = c.open_family(ty) else { return false }
     if c.register_row(v, c.is_packed(ty), span).is_none() { return false }
@@ -268,7 +266,7 @@ fn Checker.hidden_member(mut c: Checker, name: str, key: str) -> Ty {
 }
 
 /// Bind the names of a label arm over the open family `ty`; whether it is one.
-fn Checker.bind_member(mut c: Checker, a: ast.MatchArm, ty: Ty) -> bool {
+fn Checker.bind_member(mut c: Checker, a: ir.Arm, ty: Ty) -> bool {
     let .Some(l) = label_arm(a) else { return false }
     if !distinct_names(a, l) { c.error(PATTERN, "Label, payload and alias need distinct names", l.key.span) }
     let .Some(v) = c.open_family(ty) else { return false }
@@ -355,7 +353,7 @@ fn Checker.solve_member_call(mut c: Checker, name: str, span: core.Span, at: cor
 }
 
 /// The function over members that `e` names.
-fn Checker.member_function(c: Checker, e: ast.Expr) -> Option<str> {
+fn Checker.member_function(c: Checker, e: ir.Expr) -> Option<str> {
     if e.kind is .Var(n) { if !c.scope.has(n) && c.members.rows.has(n) { return .Some(n.clone()) } }
     .None
 }
@@ -365,7 +363,7 @@ fn Checker.member_function(c: Checker, e: ast.Expr) -> Option<str> {
 /// Reify only types expressible in the specialized header. The next pass checks coverage, key
 /// improvement and decrease exactly as for a written prerequisite. Never guess a name for an
 /// inference variable.
-fn Checker.header_type(c: Checker, t: Ty, params: Vec<NamedTy>, span: core.Span) -> Option<ast.Type> {
+fn Checker.header_type(c: Checker, t: Ty, params: Vec<NamedTy>, span: core.Span) -> Option<ir.Type> {
     let q = c.store.prune(t)
     match q {
         .Int => .Some(header_name("Int", [], span))
@@ -382,16 +380,16 @@ fn Checker.header_type(c: Checker, t: Ty, params: Vec<NamedTy>, span: core.Span)
         }
         .Tuple(items) => {
             let .Some(types) = c.header_types(items, params, span) else { return .None }
-            .Some(ast.Type { kind: .Tuple(types), span })
+            .Some(ir.Type { kind: .Tuple(types), span })
         }
         .Record(fields, rest) => {
             if rest.is_some() { return .None }
-            let out: Vec<ast.FieldType> = []
+            let out: Vec<ir.FieldType> = []
             for f in fields {
                 let .Some(ty) = c.header_type(f.ty, params, span) else { return .None }
-                out.push(ast.FieldType { name: syntax.ident(f.name, span), ty })
+                out.push(ir.FieldType { name: syntax.ident(f.name, span), ty })
             }
-            .Some(ast.Type { kind: .Record { fields: out, rest: .None }, span })
+            .Some(ir.Type { kind: .Record { fields: out, rest: .None }, span })
         }
         .Union(n, args) | .Interface(n, args) => c.header_applied(n, args, params, span)
         .List(x) => c.header_applied("List", [x.view().to_owned()], params, span)
@@ -402,15 +400,15 @@ fn Checker.header_type(c: Checker, t: Ty, params: Vec<NamedTy>, span: core.Span)
     }
 }
 
-fn header_name(name: str, args: Vec<ast.Type>, span: core.Span) -> ast.Type { named_type(syntax.ident(name, span), args) }
+fn header_name(name: str, args: Vec<ir.Type>, span: core.Span) -> ir.Type { named_type(syntax.ident(name, span), args) }
 
-fn Checker.header_applied(c: Checker, name: str, args: Vec<Ty>, params: Vec<NamedTy>, span: core.Span) -> Option<ast.Type> {
+fn Checker.header_applied(c: Checker, name: str, args: Vec<Ty>, params: Vec<NamedTy>, span: core.Span) -> Option<ir.Type> {
     let .Some(types) = c.header_types(args, params, span) else { return .None }
     .Some(header_name(name, types, span))
 }
 
-fn Checker.header_types(c: Checker, items: Vec<Ty>, params: Vec<NamedTy>, span: core.Span) -> Option<Vec<ast.Type>> {
-    let out: Vec<ast.Type> = []
+fn Checker.header_types(c: Checker, items: Vec<Ty>, params: Vec<NamedTy>, span: core.Span) -> Option<Vec<ir.Type>> {
+    let out: Vec<ir.Type> = []
     for t in items {
         let .Some(x) = c.header_type(t, params, span) else { return .None }
         out.push(x)
@@ -421,7 +419,7 @@ fn Checker.header_types(c: Checker, items: Vec<Ty>, params: Vec<NamedTy>, span: 
 /// Record the inferred prerequisites of the implementation `d`.
 /// They use the same residual slots (including key equality and improvement) as an inferred
 /// function; syntax is reified only at the lowering boundary.
-fn Checker.export_prerequisites(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
+fn Checker.export_prerequisites(mut c: Checker, d: ir.ImplDecl, sig: Ty) {
     let name = d.name.name
     let .Some(exports) = c.inferred_exports.remove(name) else { return }
     let h = handler_of(sig)

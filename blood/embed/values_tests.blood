@@ -183,7 +183,7 @@ test "fixed-width integers are held to their ranges wherever a value crosses" {
     assert refusal(p, "show", pixel(256, HostValue.none())) == "Expected UInt8 (0 to 255) for argument p of show, got 256"
     assert refusal(p, "show", pixel(0, HostValue.some(HostValue.int(-1)))) == "Expected UInt8 (0 to 255) for argument p of show, got -1"
     assert refusal(p, "show", pixel(0, HostValue.some(HostValue.string("x")))) == "Expected UInt8 (0 to 255) for argument p of show, got \"x\""
-    let huge = HostValue.Int(ast.IntLiteral { negative: false, digits: "9223372036854775808" })
+    let huge = HostValue.Int(ir.IntLiteral { negative: false, digits: "9223372036854775808" })
     assert refusal(p, "all", HostValue.List([huge.clone()])) == "Expected Int64 (-9223372036854775808 to 9223372036854775807) for argument xs of all, got 9223372036854775808"
     assert refusal(p, "wide", huge) == "9223372036854775808" && refusal(p, "exact", huge) == "9223372036854775808"
     let x = p.start("main", [], ["Ask"], Limits {})?

@@ -56,12 +56,12 @@ fn put_text(mut out: Vec<u8>, s: str) {
     out.push_str(s)
 }
 
-fn put_int(mut out: Vec<u8>, n: ast.IntLiteral) fails { CodecError } {
+fn put_int(mut out: Vec<u8>, n: ir.IntLiteral) fails { CodecError } {
     if canonical_digits(n.digits) && !(n.negative && n.digits == "0") {
         if n.negative { out.push_byte('-') }
         out.push_str(n.digits)
     } else {
-        let x = ast.IntLiteral.from_digits(n.negative, n.digits) ?? { fail CodecError { message: "an Int is written in decimal digits, got ${debug(n.digits)}" } }
+        let x = ir.IntLiteral.from_digits(n.negative, n.digits) ?? { fail CodecError { message: "an Int is written in decimal digits, got ${debug(n.digits)}" } }
         out.push_str(x.show())
     }
     out.push_byte(';')
@@ -198,13 +198,13 @@ fn canonical_digits(d: [u8]) -> bool {
 }
 
 /// A canonical `Int`: optional `-`, digits without a leading zero, `;`.
-fn Reader.int(mut r: Reader) -> ast.IntLiteral fails { CodecError } {
+fn Reader.int(mut r: Reader) -> ir.IntLiteral fails { CodecError } {
     let from = r.at
     let end = r.number()?
     let negative = from < end && r.bytes[from] == '-'
     if negative { from += 1 }
     if !canonical_digits(r.bytes[from..end]) || (negative && r.bytes[from] == '0') { fail r.bad("non-canonical Int") }
-    ast.IntLiteral { negative, digits: std.text.from_utf8_lossy(r.bytes[from..end]) }
+    ir.IntLiteral { negative, digits: std.text.from_utf8_lossy(r.bytes[from..end]) }
 }
 
 /// A count of things that each take at least one byte: never more than the bytes left.

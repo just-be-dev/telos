@@ -14,12 +14,12 @@ enum Layout {
     Record(Vec<(u64, Layout)>)
 }
 
-fn layout_of(mut m: rt.Machine, p: ast.Program, name: str) -> Layout {
+fn layout_of(mut m: rt.Machine, p: ir.Program, name: str) -> Layout {
     let next: u64 = 0
     laid_out(mut m, p, record_named(p, name) ?? [], mut next)
 }
 
-fn laid_out(mut m: rt.Machine, p: ast.Program, fs: Vec<ast.FieldType>, mut next: u64) -> Layout {
+fn laid_out(mut m: rt.Machine, p: ir.Program, fs: Vec<ir.FieldType>, mut next: u64) -> Layout {
     let out: Vec<(str, Layout)> = []
     for f in fs {
         if kind_of(f.ty).is_some() {

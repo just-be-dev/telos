@@ -13,11 +13,11 @@ struct Mentions {
 
 fn Mentions.bind(mut m: Mentions, name: str) { if name != "_" { m.bound.push(name.clone()) } }
 
-fn Mentions.params(mut m: Mentions, params: Vec<ast.Param>) { for p in params { m.bind(p.name.name) } }
+fn Mentions.params(mut m: Mentions, params: Vec<ir.Param>) { for p in params { m.bind(p.name.name) } }
 
-fn Mentions.patterns(mut m: Mentions, items: Vec<ast.Pattern>) { for p in items { m.pattern(p) } }
+fn Mentions.patterns(mut m: Mentions, items: Vec<ir.Pattern>) { for p in items { m.pattern(p) } }
 
-fn Mentions.pattern(mut m: Mentions, p: ast.Pattern) {
+fn Mentions.pattern(mut m: Mentions, p: ir.Pattern) {
     match p.kind {
         .Wild | .Lit(_) | .Range { .. } => {}
         .Bind(name) => m.bind(name.name)
@@ -39,14 +39,14 @@ fn Mentions.pattern(mut m: Mentions, p: ast.Pattern) {
 }
 
 /// A block: its bindings end with it.
-fn Mentions.stmts(mut m: Mentions, stmts: Vec<ast.Stmt>) {
+fn Mentions.stmts(mut m: Mentions, stmts: Vec<ir.Stmt>) {
     let depth = m.bound.len()
     m.stmts_open(stmts)
     m.bound.truncate(depth)
 }
 
 /// Statements whose bindings stay in scope after them (a setup).
-fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ast.Stmt>) {
+fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ir.Stmt>) {
     for s in stmts {
         match s.kind {
             // The initializer is checked before the name is bound.
@@ -59,7 +59,7 @@ fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ast.Stmt>) {
                 m.pattern(pattern)
             }
             .Assign { value, .. } => m.expr(value)
-            .SetField { path, value, .. } => {
+            .SetPart { path, value, .. } => {
                 for x in path { if x is .Index { index, .. } { m.expr(index) } }
                 m.expr(value)
             }
@@ -68,7 +68,7 @@ fn Mentions.stmts_open(mut m: Mentions, stmts: Vec<ast.Stmt>) {
     }
 }
 
-fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
+fn Mentions.expr(mut m: Mentions, e: ir.Expr) {
     let depth = m.bound.len()
     match e.kind {
         .Var(name) => { if !m.bound.contains(name) {
@@ -97,19 +97,13 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
                 m.bound.truncate(depth)
             }
         }
-        .Loop(l) => {
-            if l.view().kind is .For { binder, items, .. } {
-                m.expr(items)
-                m.pattern(binder)
-            }
-            m.stmts(l.view().body.stmts)
-        }
+        .Loop(b) => m.stmts(b.stmts)
         _ => syntax.each_operand(e.kind) { x => m.expr(x) }
     }
     m.bound.truncate(depth)
 }
 
-fn Mentions.impl_(mut m: Mentions, i: ast.ImplDecl) {
+fn Mentions.impl_(mut m: Mentions, i: ir.ImplDecl) {
     // Parameters and setup bindings are in scope in every clause.
     m.params(i.params)
     m.stmts_open(i.init)
@@ -127,7 +121,7 @@ fn Mentions.impl_(mut m: Mentions, i: ast.ImplDecl) {
     }
 }
 
-fn Mentions.decl(mut m: Mentions, d: ast.Decl) {
+fn Mentions.decl(mut m: Mentions, d: ir.Decl) {
     let depth = m.bound.len()
     match d {
         .Fn(f) => {
@@ -142,7 +136,7 @@ fn Mentions.decl(mut m: Mentions, d: ast.Decl) {
 }
 
 /// Global names a declaration's bodies mention.
-pub fn mentions(d: ast.Decl) -> Vec<str> {
+pub fn mentions(d: ir.Decl) -> Vec<str> {
     let m = Mentions { out: [], bound: [] }
     m.decl(d)
     m.out.clone()
@@ -198,7 +192,7 @@ fn strongly_connected(edges: Vec<Vec<u64>>) -> Vec<Vec<u64>> {
 
 /// Check functions and handlers in dependency order, generalizing each group. The implementations that were set aside come last,
 /// and only if the program is complete without them (`asks_for_more`): it is checked again otherwise.
-fn Checker.check_groups(mut c: Checker, p: ast.Program) {
+fn Checker.check_groups(mut c: Checker, p: ir.Program) {
     let aside: Set<u64> = Set.new()
     for d in c.asleep.values_view() { let _ = aside.insert(d.index) }
     c.infers_errors = true
@@ -249,7 +243,7 @@ fn Checker.check_groups(mut c: Checker, p: ast.Program) {
 }
 
 /// Check the bodies of the derived implementations that something asked for, and of those that they ask for.
-fn Checker.check_awake(mut c: Checker, p: ast.Program) {
+fn Checker.check_awake(mut c: Checker, p: ir.Program) {
     while !c.awake.is_empty() {
         let next = std.mem.replace(mut c.awake, [])
         next.sort()
@@ -257,7 +251,7 @@ fn Checker.check_awake(mut c: Checker, p: ast.Program) {
     }
 }
 
-fn Checker.check_derived(mut c: Checker, p: ast.Program, index: u64) {
+fn Checker.check_derived(mut c: Checker, p: ir.Program, index: u64) {
     let from_ = c.canonical_wraps.len()
     let sites = c.members.count
     c.check_group(p, [index])
@@ -289,7 +283,7 @@ fn Checker.order_derived(mut c: Checker) {
     c.canonical_wraps = move out
 }
 
-fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
+fn Checker.check_group(mut c: Checker, p: ir.Program, group: Vec<u64>) {
     c.store.level = 1
     c.group_rows = c.store.reqs.slots.len()
     c.group_asked = c.store.reqs.trail.asked.len()
@@ -328,7 +322,7 @@ fn Checker.check_group(mut c: Checker, p: ast.Program, group: Vec<u64>) {
     c.check_group_uses()
     c.route_group_calls()
     for k in 0..group.len() { if p.decls[group[k]] is .Impl(d) {
-        if d.kind == ast.ImplKind.Canonical { c.export_prerequisites(d, sigs[k]) } else { c.export_installer(d.name.name, sigs[k], group.len() > 1 || c.self_users.contains(group[k])) }
+        if d.kind == ir.ImplKind.Canonical { c.export_prerequisites(d, sigs[k]) } else { c.export_installer(d.name.name, sigs[k], group.len() > 1 || c.self_users.contains(group[k])) }
         c.check_operator_impl(d, sigs[k])
     } }
     c.check_installs()
@@ -373,7 +367,7 @@ fn Checker.keeps_answer(c: Checker, sig: Ty) -> Option<HandlerTy> {
 
 /// What the members of the group write in their `requires` clauses, and the layout the
 /// others share.
-fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
+fn Checker.group_requirements(mut c: Checker, p: ir.Program, group: Vec<u64>) {
     c.group_tracked = Map.new()
     c.group_alias = Map.new()
     c.group_calls = []
@@ -394,7 +388,7 @@ fn Checker.group_requirements(mut c: Checker, p: ast.Program, group: Vec<u64>) {
 
 /// The generic functions of the group whose parameters and result are written in full: each use by another member takes
 /// type arguments of its own. What they require can still be inferred, since a row holds names and no types.
-fn Checker.group_generic(mut c: Checker, p: ast.Program, group: Vec<u64>, sigs: Vec<Ty>) {
+fn Checker.group_generic(mut c: Checker, p: ir.Program, group: Vec<u64>, sigs: Vec<Ty>) {
     c.group_written = Set.new()
     c.group_uses = []
     if group.len() < 2 { return }
@@ -421,7 +415,7 @@ fn Checker.check_deferred(mut c: Checker) {
     }
 }
 
-fn Checker.signature_of(mut c: Checker, d: ast.Decl) -> Ty {
+fn Checker.signature_of(mut c: Checker, d: ir.Decl) -> Ty {
     let outer = c.type_site
     c.type_site = .Some(d.span())
     c.omit_rigid = true
@@ -435,7 +429,7 @@ fn Checker.signature_of(mut c: Checker, d: ast.Decl) -> Ty {
 }
 
 /// `errors`: some of `params` can stand for errors.
-fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>, errors: bool = false) {
+fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ir.Ident>, errors: bool = false) {
     let written: Vec<NamedTy> = []
     for q in params {
         if named_ty(written, q.name).is_some() {
@@ -456,7 +450,7 @@ fn Checker.type_param_scope(mut c: Checker, name: str, params: Vec<ast.Ident>, e
     c.effect_args_here = []
 }
 
-fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
+fn Checker.signature_at(mut c: Checker, d: ir.Decl) -> Ty {
     let sig: Ty = .Unknown
     match d {
         .Fn(f) => {
@@ -470,7 +464,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             for q in params { c.store.note_outputs(q, false) }
             c.store.note_outputs(ret, true)
             c.note_full_row(f.name.name, ret)
-            let full: Vec<ast.Ident> = if f.ret is .Some(t) { full_rows_of(t) } else { [] }
+            let full: Vec<ir.Ident> = if f.ret is .Some(t) { full_rows_of(t) } else { [] }
             let req = c.decl_row(f.reqs, full, f.name.name, f.span)
             sig = ty_fn(params, ret, req)
         }
@@ -489,7 +483,7 @@ fn Checker.signature_at(mut c: Checker, d: ast.Decl) -> Ty {
             if resumes || i.completion.is_some() { answer = .Some(c.store.fresh()) }
             if i.completion.is_some() { input = .Some(c.store.fresh()) }
             let deps = c.decl_row(impl_requires(i), [], "impl $name", i.span)
-            if i.kind != ast.ImplKind.Canonical { c.note_installer(name, i.reqs, deps) }
+            if i.kind != ir.ImplKind.Canonical { c.note_installer(name, i.reqs, deps) }
             let n = c.clauses.len()
             if n > 0 && c.clauses[n - 1].owner == i.span { c.clauses[n - 1].answers = c.fmt_instance(i.effect.name, c.effect_args_here[0].args) }
             // The header's own arguments are first.
@@ -510,7 +504,7 @@ fn Checker.close_given(mut c: Checker, sig: Ty) {
 
 /// Note what the implementation `name` says that it needs of generic effects: the arguments written in its header, without
 /// the first, which is the effect it answers.
-fn Checker.note_installer(mut c: Checker, name: str, reqs: Option<ast.Requires>, deps: u64) {
+fn Checker.note_installer(mut c: Checker, name: str, reqs: Option<ir.Requires>, deps: u64) {
     let written = c.effect_args_here.slice(std.num.min(1, c.effect_args_here.len()), c.effect_args_here.len())
     let needs = c.installer_needs(name, requirements(reqs, written))
     if !needs.is_empty() { c.store.reqs.set_layout(deps, move needs) }
@@ -519,12 +513,12 @@ fn Checker.note_installer(mut c: Checker, name: str, reqs: Option<ast.Requires>,
 /// The clause that bounds an implementation. One without a name is chosen where nobody sees it, so its header says all
 /// that it needs, and a missing clause says that it needs nothing (§5.6.2). Any other without a clause infers its
 /// needs, and so does a step over the constructors or operations of a type, whose needs depend on the type.
-fn impl_requires(d: ast.ImplDecl) -> Option<ast.Requires> {
-    if d.kind != ast.ImplKind.Canonical || effects_of(d.reqs).is_some() || steps_over_types(d) { return d.reqs.clone() }
+fn impl_requires(d: ir.ImplDecl) -> Option<ir.Requires> {
+    if d.kind != ir.ImplKind.Canonical || effects_of(d.reqs).is_some() || steps_over_types(d) { return d.reqs.clone() }
     // Where to write one, when nothing follows the name.
     let after = if d.effect_args.is_empty() { d.effect.span.end } else { 0 }
-    let spreads: Vec<ast.Ident> = if d.reqs is .Some(r) { r.spreads.clone() } else { [] }
-    .Some(ast.Requires { effects: .Some([]), args: [], bindings: [], spreads, span: core.Span.new(after, after) })
+    let spreads: Vec<ir.Ident> = if d.reqs is .Some(r) { r.spreads.clone() } else { [] }
+    .Some(ir.Requires { effects: .Some([]), args: [], bindings: [], spreads, span: core.Span.new(after, after) })
 }
 
 fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
@@ -537,7 +531,7 @@ fn sort_diagnostics(items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
 fn span_of(d: core.Diagnostic) -> core.Span { d.owner() ?? core.Span.new(0, 0) }
 
 /// `items` without the errors about constants that have something to work out, where that has an error of its own.
-fn without_doubles(p: ast.Program, items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
+fn without_doubles(p: ir.Program, items: Vec<core.Diagnostic>) -> Vec<core.Diagnostic> {
     if !items.any({ d => d.code == CONSTANT }) { return items.clone() }
     let wrong: Vec<core.Span> = []
     for d in p.decls {
@@ -549,7 +543,7 @@ fn without_doubles(p: ast.Program, items: Vec<core.Diagnostic>) -> Vec<core.Diag
 fn inside(a: core.Span, b: core.Span) -> bool { b.start <= a.start && a.end <= b.end }
 
 /// The type of what the declaration `d`, of type `ty`, stands for: a constant is checked as a function that gives it.
-fn constant_type(d: ast.Decl, ty: Ty) -> Ty {
+fn constant_type(d: ir.Decl, ty: Ty) -> Ty {
     if d is .Fn(f) && f.constant && ty is .Fn(_, ret, _) { ret.view().to_owned() } else { ty.clone() }
 }
 
@@ -583,7 +577,7 @@ fn run_checker(lifted: Lifted, whole: bool) -> Checker {
 }
 
 /// The report of a run over `p`, with the ownership pass.
-fn Checker.finish(move checked: Checker, p: ast.Program) -> CheckerRun {
+fn Checker.finish(move checked: Checker, p: ir.Program) -> CheckerRun {
     let c = move checked
     let types: Vec<DeclType> = []
     let signatures: Map<str, Signature> = Map.new()

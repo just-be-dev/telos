@@ -32,9 +32,9 @@ fn failed(e: embed.CallError) -> str {
 
 fn bad(text: str) -> BadCommand { BadCommand { message: "not a protocol value: $text" } }
 
-fn int_from(v: std.json.Value) -> ast.IntLiteral fails { BadCommand } {
+fn int_from(v: std.json.Value) -> ir.IntLiteral fails { BadCommand } {
     let .Some(text) = v.as_str() else { fail bad("int") }
-    ast.IntLiteral.parse(text) ?? { fail bad("int $text") }
+    ir.IntLiteral.parse(text) ?? { fail bad("int $text") }
 }
 
 fn values_from(v: std.json.Value) -> Vec<embed.HostValue> fails { BadCommand } {

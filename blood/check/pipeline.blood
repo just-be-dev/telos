@@ -10,7 +10,7 @@ struct CheckerRun {
 
 /// A desugared program checked to a fixed point, or the standard modules it lacks for that.
 enum CheckedRows {
-    Done(ast.Program, CheckerRun)
+    Done(ir.Program, CheckerRun)
     Lacks(Vec<str>)
 }
 
@@ -22,12 +22,12 @@ enum Checked {
 
 /// A program and its report.
 pub struct Verdict {
-    pub program: ast.Program
+    pub program: ir.Program
     pub report: CheckReport
 }
 
 /// The program the runtime runs: the checked tree with the evidence and labels installed.
-pub fn Verdict.elaborated(v: Verdict) -> ast.Program {
+pub fn Verdict.elaborated(v: Verdict) -> ir.Program {
     let program = v.program.clone()
     mark_data_callbacks(mut program, v.report.elaboration.data_callbacks)
     install_canonical(mut program, v.report.elaboration)
@@ -47,7 +47,7 @@ pub fn Verdict.into_loaded(move v: Verdict) -> Loaded {
 /// Link the library a parsed program uses (`File.open`), desugar and check it, whatever the verdict.
 /// The library comes first, so its lowering (`File.open` to `bracket`) is lifted and checked like
 /// the program's own code; the runtime loads the desugared program the report describes.
-pub fn verify(written: ast.Program) -> Verdict {
+pub fn verify(written: ir.Program) -> Verdict {
     let linked = written.clone()
     let meant = modules.prelude_names(written)
     syntax.link(mut linked, meant)
@@ -78,7 +78,7 @@ fn keep_places(mut found: Vec<core.Diagnostic>, past: u32) {
 }
 
 /// Check `program` with the standard modules `wanted`, which its operators ask and nothing imports.
-fn with_modules(program: ast.Program, wanted: Vec<str>) -> Verdict {
+fn with_modules(program: ir.Program, wanted: Vec<str>) -> Verdict {
     let whole = program.clone()
     let names: Vec<str> = []
     for path in wanted {
@@ -181,7 +181,7 @@ fn check_lifted(move lifted: Lifted) -> Checked {
 
 /// A program that passed the gate, elaborated for the runtime, with the report that admitted it.
 pub struct Loaded {
-    pub program: ast.Program
+    pub program: ir.Program
     pub report: CheckReport
 }
 
@@ -216,7 +216,7 @@ pub fn LoadError.render(e: LoadError, source: core.Source) -> str {
 
 /// Admit a parsed program: link the library it uses (`File.open`), check it and refuse it unless it is verified.
 /// The admitted program is the linked, lifted one, with the checker's evidence installed.
-pub fn admit(written: ast.Program) -> Loaded fails { LoadError } {
+pub fn admit(written: ir.Program) -> Loaded fails { LoadError } {
     let v = verify(written)
     if v.report.status != Status.Verified { fail LoadError { status: v.report.status, diagnostics: v.report.diagnostics.clone() } }
     Loaded { program: v.elaborated(), report: v.report.clone() }

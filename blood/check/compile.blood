@@ -2,26 +2,24 @@
 /// tree and the report.
 namespace check
 
-/// The executable checked program: the core of `program`, which is as `Verdict.elaborated` gives it, and requirement rows.
-pub fn compile(program: ast.Program, report: CheckReport) -> ir.CheckedProgram {
-    let d = Decisions.new(report.elaboration)
+/// The executable checked program: `program`, which is as `Verdict.elaborated` gives it, with the checker's decisions in it, and
+/// requirement rows.
+pub fn compile(program: ir.Program, report: CheckReport) -> ir.CheckedProgram {
     let decls: Vec<ir.Decl> = []
     for x in program.decls {
         match x {
-            .Effect(e) => decls.push(.Effect(e.clone()))
-            .Error(e) => decls.push(.Error(e.clone()))
-            .ErrorSet(e) => decls.push(.ErrorSet(e.clone()))
-            .Type(t) => decls.push(.Type(t.clone()))
-            .Impl(i) => decls.push(.Impl(d.implementation(i)))
             .Fn(f) => {
-                let row: Option<ast.Requires> = if report.signatures.lookup(f.name.name) is .Some(s) { plain_row(f, s) } else { .None }
-                decls.push(.Fn(d.function(f, if row.is_some() { move row } else { f.reqs.clone() })))
+                let own = f.clone()
+                if report.signatures.lookup(f.name.name) is .Some(s) && plain_row(f, s) is .Some(row) { own.reqs = .Some(row.clone()) }
+                decls.push(.Fn(move own))
             }
             // The checker has made functions of the constants.
             .Let(_) => {}
+            _ => decls.push(x.clone())
         }
     }
     let out = ir.CheckedProgram.new(ir.Program { decls: move decls })
+    Decisions.new(report.elaboration).put(mut out.program)
     for f in report.elaboration.row_functions { let _ = out.row_functions.insert(f.clone()) }
     out.requirements = requirement_rows(report)
     out
@@ -40,35 +38,35 @@ fn requirement_rows(report: CheckReport) -> Map<str, Vec<str>> {
 
 /// The row of `f` as a clause, if a generic effect is in it: each instance once, in the order of their slots, and no alias in
 /// the type arguments. A host is told these, and its answers are checked against them. `.None`: a written row says just that.
-fn plain_row(f: ast.FnDecl, s: Signature) -> Option<ast.Requires> {
+fn plain_row(f: ir.FnDecl, s: Signature) -> Option<ir.Requires> {
     if s.instances.is_empty() { return .None }
     if s.declared.is_some() && f.reqs is .Some(r) {
         // No host starts a function of an imported module.
         if f.name.name.contains("@") { return .None }
-        let any: Map<str, ast.Type> = Map.new()
-        for p in f.type_params { any.insert(p.name.clone(), ast.Type { kind: .Hole, span: p.span }) }
+        let any: Map<str, ir.Type> = Map.new()
+        for p in f.type_params { any.insert(p.name.clone(), ir.Type { kind: .Hole, span: p.span }) }
         let written = [std.text.join([written_type(substitute_type(t, any)) for t in a], ", ") for a in r.args if !a.is_empty()]
         let plain = [std.text.join([written_type(term_type(t, f.span)) for t in i.args], ", ") for i in s.instances]
         if written == plain { return .None }
     }
-    let names: Vec<ast.Ident> = []
-    let args: Vec<Vec<ast.Type>> = []
+    let names: Vec<ir.Ident> = []
+    let args: Vec<Vec<ir.Type>> = []
     for i in s.instances {
-        names.push(ast.Ident { name: i.effect.clone(), span: f.span })
+        names.push(ir.Ident { name: i.effect.clone(), span: f.span })
         args.push([term_type(t, f.span) for t in i.args])
     }
     for e in host_requirements(s) {
         if s.instances.any({ i => i.effect == e }) { continue }
-        names.push(ast.Ident { name: e.clone(), span: f.span })
+        names.push(ir.Ident { name: e.clone(), span: f.span })
         args.push([])
     }
-    let bindings: Vec<Option<ast.Ident>> = [.None for _ in args]
-    .Some(ast.Requires { effects: .Some(names), args, bindings, spreads: [], span: f.span })
+    let bindings: Vec<Option<ir.Ident>> = [.None for _ in args]
+    .Some(ir.Requires { effects: .Some(names), args, bindings, spreads: [], span: f.span })
 }
 
 /// The type `t` as a program writes it, with a hole for what the checker left open.
-fn term_type(t: TypeTerm, span: core.Span) -> ast.Type {
-    let kind: ast.TypeKind = match t {
+fn term_type(t: TypeTerm, span: core.Span) -> ir.Type {
+    let kind: ir.TypeKind = match t {
         .Int => type_name("Int", [], span)
         .Fixed(f) => type_name(f.name(), [], span)
         .Float => type_name("Float", [], span)
@@ -85,29 +83,29 @@ fn term_type(t: TypeTerm, span: core.Span) -> ast.Type {
         .Result(ok, errors) => type_name("Result", [term_type(ok.view(), span), error_type(errors, span)], span)
         .Error(errors) => error_type(errors, span).kind
         .Record { fields, rest } => .Record {
-            fields: [ast.FieldType { name: ast.Ident { name: f.name.clone(), span }, ty: term_type(f.ty, span) } for f in fields]
-            rest: if rest.is_some() { .Some(ast.Ident { name: "_", span }) } else { .None }
+            fields: [ir.FieldType { name: ir.Ident { name: f.name.clone(), span }, ty: term_type(f.ty, span) } for f in fields]
+            rest: if rest.is_some() { .Some(ir.Ident { name: "_", span }) } else { .None }
         }
         .Union(name, args) => type_name(name, term_types(args, span), span)
         .Fn { type_params, params, result, .. } => {
-            let f: ast.TypeKind = .Fn { params: term_types(params, span), ret: .Some(Box.new(term_type(result.view(), span))), reqs: .None }
-            if type_params.is_empty() { f } else { .Generic { params: [ast.Ident { name: p.clone(), span } for p in type_params], of: Box.new(ast.Type { kind: f, span }) } }
+            let f: ir.TypeKind = .Fn { params: term_types(params, span), ret: .Some(Box.new(term_type(result.view(), span))), reqs: .None }
+            if type_params.is_empty() { f } else { .Generic { params: [ir.Ident { name: p.clone(), span } for p in type_params], of: Box.new(ir.Type { kind: f, span }) } }
         }
         .Var(_) | .Unknown => .Hole
     }
-    ast.Type { kind, span }
+    ir.Type { kind, span }
 }
 
-fn term_types(ts: Vec<TypeTerm>, span: core.Span) -> Vec<ast.Type> { [term_type(t, span) for t in ts] }
+fn term_types(ts: Vec<TypeTerm>, span: core.Span) -> Vec<ir.Type> { [term_type(t, span) for t in ts] }
 
-fn type_name(name: str, args: Vec<ast.Type>, span: core.Span) -> ast.TypeKind { .Name { name: ast.Ident { name: name.clone(), span }, args: args.clone() } }
+fn type_name(name: str, args: Vec<ir.Type>, span: core.Span) -> ir.TypeKind { .Name { name: ir.Ident { name: name.clone(), span }, args: args.clone() } }
 
 /// The error set `errors`. An open one has any error, which `_` stands for.
-fn error_type(errors: ErrorSet, span: core.Span) -> ast.Type {
-    let all = [ast.Type { kind: type_name(e, [], span), span } for e in errors.names]
-    if errors.open { all.push(ast.Type { kind: .Hole, span }) }
-    if all.is_empty() { return ast.Type { kind: type_name("Never", [], span), span } }
-    ast.Type { kind: .Union(all), span }
+fn error_type(errors: ErrorSet, span: core.Span) -> ir.Type {
+    let all = [ir.Type { kind: type_name(e, [], span), span } for e in errors.names]
+    if errors.open { all.push(ir.Type { kind: .Hole, span }) }
+    if all.is_empty() { return ir.Type { kind: type_name("Never", [], span), span } }
+    ir.Type { kind: .Union(all), span }
 }
 
 /// The effects a host grants to start a declaration, without repetitions.

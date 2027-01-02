@@ -2,7 +2,7 @@
 namespace check
 
 /// Resolve `node` with diagnostics located at `site`, the construct that writes it.
-fn Checker.resolve_at(mut c: Checker, site: core.Span, node: ast.Type) -> Ty {
+fn Checker.resolve_at(mut c: Checker, site: core.Span, node: ir.Type) -> Ty {
     let outer = c.type_site
     c.type_site = .Some(site)
     let out = c.resolve(node)
@@ -13,13 +13,13 @@ fn Checker.resolve_at(mut c: Checker, site: core.Span, node: ast.Type) -> Ty {
 /// Where a diagnostic about the annotation node at `span` goes.
 fn Checker.type_at(c: Checker, span: core.Span) -> core.Span { c.type_site ?? span }
 
-fn Checker.resolve_all(mut c: Checker, nodes: Vec<ast.Type>) -> Vec<Ty> {
+fn Checker.resolve_all(mut c: Checker, nodes: Vec<ir.Type>) -> Vec<Ty> {
     let out: Vec<Ty> = []
     for n in nodes { out.push(c.resolve(n)) }
     out
 }
 
-fn Checker.resolve(mut c: Checker, node: ast.Type) -> Ty {
+fn Checker.resolve(mut c: Checker, node: ir.Type) -> Ty {
     match node.kind {
         .Hole => c.store.fresh()
         .Tuple(items) => ty_tuple(c.resolve_all(items))
@@ -32,7 +32,7 @@ fn Checker.resolve(mut c: Checker, node: ast.Type) -> Ty {
         .Fn { params, ret, reqs } => {
             let ps = c.resolve_all(params)
             let r: Ty = .Unit
-            let full: Vec<ast.Ident> = []
+            let full: Vec<ir.Ident> = []
             if ret is .Some(t) {
                 r = c.resolve(t.view())
                 full = full_rows_of(t.view())
@@ -53,7 +53,7 @@ fn Checker.resolve(mut c: Checker, node: ast.Type) -> Ty {
 }
 
 /// `fn<A>(..) -> ..`.
-fn Checker.resolve_generic(mut c: Checker, params: Vec<ast.Ident>, of: ast.Type) -> Ty {
+fn Checker.resolve_generic(mut c: Checker, params: Vec<ir.Ident>, of: ir.Type) -> Ty {
     let outer = c.type_params.len()
     let own: Vec<u64> = []
     for q in params {
@@ -104,7 +104,7 @@ struct RowParts {
 
 /// The effect names and row variables a `requires` clause writes, plus the requirement
 /// projections of `full` rows.
-fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>) -> RowParts {
+fn Checker.row_parts(mut c: Checker, reqs: Option<ir.Requires>, full: Vec<ir.Ident>) -> RowParts {
     let spreads: Set<u64> = Set.new()
     let names: Option<Vec<str>> = .None
     if reqs is .Some(r) {
@@ -122,7 +122,7 @@ fn Checker.row_parts(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.I
 }
 
 /// The row of a callable type `fn(..) -> B requires ...`.
-fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, span: core.Span) -> u64 {
+fn Checker.callable_row(mut c: Checker, reqs: Option<ir.Requires>, full: Vec<ir.Ident>, span: core.Span) -> u64 {
     let parts = c.row_parts(reqs, full)
     let spreads = parts.spreads.clone()
     if parts.names is .Some(names) {
@@ -153,7 +153,7 @@ fn Checker.callable_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<as
 }
 
 /// The requirement row of a function or closure with its written row variables (spec §5.8).
-fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, owner: str, span: core.Span) -> u64 {
+fn Checker.decl_row(mut c: Checker, reqs: Option<ir.Requires>, full: Vec<ir.Ident>, owner: str, span: core.Span) -> u64 {
     let parts = c.row_parts(reqs, full)
     let row: u64 = 0
     if parts.names is .Some(names) {
@@ -169,7 +169,7 @@ fn Checker.decl_row(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Id
     row
 }
 
-fn Checker.arity(mut c: Checker, name: str, args: Vec<ast.Type>, n: u64, span: core.Span) -> bool {
+fn Checker.arity(mut c: Checker, name: str, args: Vec<ir.Type>, n: u64, span: core.Span) -> bool {
     if args.len() == n { return true }
     c.error(UNKNOWN_TYPE, "$name takes $n type argument(s)", span)
     false
@@ -188,7 +188,7 @@ fn simple_type(name: str) -> Option<Ty> {
     .None
 }
 
-fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: core.Span) -> Ty {
+fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ir.Type>, node: core.Span) -> Ty {
     let span = c.type_at(node)
     let own: Option<Ty> = if named_ty(c.type_params, name) is .Some(t) { .Some(t) } else if named_ty(c.decl_params, name) is .Some(t) { .Some(t) } else { simple_type(name) }
     if own is .Some(.Error(_)) {
@@ -224,7 +224,7 @@ fn Checker.resolve_name(mut c: Checker, name: str, args: Vec<ast.Type>, node: co
     if c.decls.lookup(name) is .Some(g) {
         if g.kind == GlobalKind.Effect {
             if args.is_empty() { return .Live(name.clone()) }
-            let written = written_type(ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span: node }, args: args.clone() }, span: node })
+            let written = written_type(ir.Type { kind: .Name { name: ir.Ident { name: name.clone(), span: node }, args: args.clone() }, span: node })
             c.error(UNKNOWN_TYPE, "$name is a generic effect, and a type for references to one is not supported yet. Take it in the clause: `requires { name: $written }`", node)
             return .Unknown
         }
@@ -245,7 +245,7 @@ fn Checker.error_param(c: Checker, name: str, mut names: Vec<str>) -> bool {
 }
 
 /// The members of `Result<T, E>`'s error set: error names, `A | B`, or `Never`.
-fn Checker.visit_error_set(mut c: Checker, t: ast.Type, mut names: Vec<str>) {
+fn Checker.visit_error_set(mut c: Checker, t: ir.Type, mut names: Vec<str>) {
     match t.kind {
         .Union(items) => { for i in items { c.visit_error_set(i, mut names) } }
         .Name { name, args } => {

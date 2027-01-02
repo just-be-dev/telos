@@ -20,19 +20,19 @@ pub enum Family {
 pub enum HostValue {
     Unit
     Bool(bool)
-    Int(ast.IntLiteral)
+    Int(ir.IntLiteral)
     Float(f64)
     String(str)
     List(Vec<HostValue>)
     Tuple(Vec<HostValue>)
-    Range { first: ast.IntLiteral, last: ast.IntLiteral }
+    Range { first: ir.IntLiteral, last: ir.IntLiteral }
     Variant { family: Family, tag: str, fields: Vec<HostValue> }
     Record(Vec<(str, HostValue)>)
     /// A function or view: its rendering. A host cannot pass one in.
     Opaque(str)
 }
 
-pub fn HostValue.int(n: i64) -> HostValue { HostValue.Int(ast.IntLiteral.parse("$n") ?? ast.IntLiteral { negative: false, digits: "0" }) }
+pub fn HostValue.int(n: i64) -> HostValue { HostValue.Int(ir.IntLiteral.parse("$n") ?? ir.IntLiteral { negative: false, digits: "0" }) }
 pub fn HostValue.string(s: str) -> HostValue { HostValue.String(s.clone()) }
 pub fn HostValue.ok(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Ok", fields: [move v] } }
 pub fn HostValue.err(move v: HostValue) -> HostValue { HostValue.Variant { family: .Result, tag: "Err", fields: [move v] } }

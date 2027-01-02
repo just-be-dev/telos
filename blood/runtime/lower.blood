@@ -66,7 +66,7 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
             .Fn(f) => {
                 let full = p.row_functions.contains(f.name.name)
                 let name = sym(mut m, f.name.name)
-                let fun = lower_function(mut m, mut lw, [p.name.name.clone() for p in f.params], f.body, name, full)
+                let fun = lower_function(mut m, mut lw, f.params, f.body, name, full)
                 m.globals[name] = imm(IMM_FN, fun)
             }
             .Error(e) => {
@@ -74,7 +74,8 @@ pub fn load(mut m: Machine, p: ir.CheckedProgram) fails { core.Diagnostic } {
                 let c = ctor(mut m, FAM_ERROR, name, e.fields.len())
                 m.globals[name] = imm(IMM_CTOR, c)
             }
-            .Type(_) | .ErrorSet(_) | .Effect(_) => {}
+            // The checker leaves no `let`.
+            .Type(_) | .ErrorSet(_) | .Effect(_) | .Let(_) => {}
             .Impl(d) => {
                 let def = impl_def(mut m, mut lw, d)?
                 let name = sym(mut m, d.name.name)
@@ -142,6 +143,13 @@ fn outer_builtin(name: str) -> Option<u64> {
     match syntax.inner_name(name) { "actor" => .Some(B_ACTOR), "boundary" => .Some(B_BOUNDARY), "bracket" => .Some(B_BRACKET), "seconds" => .Some(B_SECONDS), _ => .None }
 }
 
+/// The prelude's constructor that `name` means whatever the program declares (`syntax.inner_case`), and its symbol.
+fn outer_case(mut m: Machine, name: str) -> Option<(u64, CtorInfo)> {
+    let .Some(n) = syntax.inner_case(name) else { return .None }
+    let s = sym(mut m, n)
+    .Some((s, CtorInfo { family: if n == "Some" || n == "None" { FAM_OPTION } else { FAM_RESULT }, arity: if n == "None" { 0 } else { 1 }, union: false }))
+}
+
 fn global_builtin(mut m: Machine, name: str, b: u64) {
     let s = sym(mut m, name)
     m.globals[s] = imm(IMM_BUILTIN, b)
@@ -153,7 +161,7 @@ pub fn ctor_value(mut m: Machine, name: u64, info: CtorInfo) -> u64 {
 }
 
 /// Whether `t` restates a built-in union (`type Option<T> = | Some(T) | None`).
-fn restates_builtin(t: ast.TypeDecl) -> bool { t.name.name == "Option" || t.name.name == "Result" }
+fn restates_builtin(t: ir.TypeDecl) -> bool { t.name.name == "Option" || t.name.name == "Result" }
 
 /// The constructors every union declares, each under its declaring union.
 fn union_ctors(mut m: Machine, p: ir.Program) -> Vec<Named> {
@@ -265,7 +273,7 @@ pub fn take_error(mut lw: Lowerer) fails { core.Diagnostic } {
 }
 
 /// Lower a function or lambda; `name` is `NO_SYM` for a lambda. Returns its unit.
-fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<str>, body: ir.Block, name: u64, full: bool) -> u64 {
+fn lower_function(mut m: Machine, mut lw: Lowerer, params: Vec<ir.Param>, body: ir.Block, name: u64, full: bool) -> u64 {
     let id = lower_stmts(mut m, mut lw, body.stmts, body.span, params.len() > 0 || full)
     let fun = m.code.len()
     operand(mut m, params.len() + (if full { 1 } else { 0 }))
@@ -294,12 +302,12 @@ pub fn lower_stmts(mut m: Machine, mut lw: Lowerer, stmts: Vec<ir.Stmt>, span: c
 
 fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ir.Stmt, mut open: bool) -> u64 {
     match s.kind {
-        .Let { name, mutable, init } => {
+        .Let { name, mutable, init, .. } => {
             let v = lower_expr(mut m, mut lw, init)
             let first = !open
             let x: u64 = NO_SYM
-            if name != "_" {
-                x = sym(mut m, name)
+            if name.name != "_" {
+                x = sym(mut m, name.name)
                 open = true
             }
             let id = emit3(mut m, S_LET, s.span, v, x, if mutable { 1 } else { 0 })
@@ -308,7 +316,7 @@ fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ir.Stmt, mut open: bool) -> u6
         }
         .Assign { name, value } => {
             let v = lower_expr(mut m, mut lw, value)
-            let x = sym(mut m, name)
+            let x = sym(mut m, name.name)
             emit2(mut m, S_ASSIGN, s.span, v, x)
         }
         .Expr(e) => {
@@ -329,20 +337,20 @@ fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ir.Stmt, mut open: bool) -> u6
                 match step {
                     .Field(name) => {
                         steps.push(0)
-                        steps.push(sym(mut m, name))
+                        steps.push(sym(mut m, name.name))
                         steps.push(0)
                         steps.push(0)
                     }
-                    .Index(index, at) => {
+                    .Index { index, open } => {
                         steps.push(1)
                         steps.push(lower_expr(mut m, mut lw, index))
-                        steps.push(at.start.to_u64())
-                        steps.push(at.end.to_u64())
+                        steps.push(open.start.to_u64())
+                        steps.push(open.end.to_u64())
                     }
                 }
             }
             let v = lower_expr(mut m, mut lw, value)
-            let x = sym(mut m, root)
+            let x = sym(mut m, root.name)
             let id = emit3(mut m, S_PLACE, s.span, v, x, path.len())
             operands(mut m, steps)
             id
@@ -351,7 +359,7 @@ fn lower_stmt(mut m: Machine, mut lw: Lowerer, s: ir.Stmt, mut open: bool) -> u6
 }
 
 /// A pattern lowered; the wildcard when that is rejected.
-fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ast.Pattern) -> u64 {
+fn checked_pattern(mut m: Machine, mut lw: Lowerer, p: ir.Pattern) -> u64 {
     try { lower_pattern(mut m, lw, p)? } catch { d => {
         reject(mut lw, d.clone())
         m.wild
@@ -398,7 +406,7 @@ fn unsupported(mut m: Machine, mut lw: Lowerer, message: str, span: core.Span) -
 
 /// Lower an expression. Recursion is bounded by the parser's nesting limit.
 pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
-    let span = e.span
+    let span = e.at
     match e.kind {
         .Int(n) => {
             let v = int_parse(mut m, n.negative, n.digits)
@@ -410,7 +418,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
         }
         .Bool(b) => emit_const(mut m, boolean(b), span)
         .Unit => emit_const(mut m, UNIT, span)
-        .Owner(n) => {
+        .Owner(_, n) => {
             let s = sym(mut m, n)
             if find_effect(lw, s).is_some() { emit1(mut m, N_VAR, span, s) } else { emit_const(mut m, UNIT, span) }
         }
@@ -424,7 +432,10 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             emit_items(mut m, span, move parts)
         }
         .Var(name) => {
-            if name == ir.NONE { return emit_const(mut m, NONE, span) }
+            if outer_case(mut m, name) is .Some((s, info)) {
+                let v = ctor_value(mut m, s, info)
+                return emit_const(mut m, v, span)
+            }
             if name == "#perform" { return emit_const(mut m, imm(IMM_BUILTIN, B_PERFORM), span) }
             if outer_builtin(name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
             let s = sym(mut m, name)
@@ -447,7 +458,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
         }
         .Fit(x, t) => {
             let v = lower_expr(mut m, mut lw, x.view())
-            emit2(mut m, N_FIT, x.view().span, t.index(), v)
+            emit2(mut m, N_FIT, x.view().at, t.index(), v)
         }
         .Complete(x, how) => {
             let v = lower_expr(mut m, mut lw, x.view())
@@ -455,11 +466,13 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             match how {
                 .Known(w) => emit2(mut m, N_COMPLETE, here, v, row_code(w))
                 .Inherited => emit1(mut m, N_ROW, here, v)
+                // The checker leaves none.
+                .Optional => v
             }
         }
         .Row(row) => match row {
             .Known(w) => emit_const(mut m, raw(row_code(w)), span)
-            .Inherited => emit1(mut m, N_VAR, span, m.sym_row)
+            .Inherited | .Optional => emit1(mut m, N_VAR, span, m.sym_row)
         }
         .Index { object, index } => {
             let a = lower_expr(mut m, mut lw, object.view())
@@ -478,7 +491,7 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             for x in entries {
                 match x {
                     .Field { name, value } => {
-                        ids.push(sym(mut m, name))
+                        ids.push(sym(mut m, name.name))
                         ids.push(lower_expr(mut m, mut lw, value))
                     }
                     .All(v) => {
@@ -492,8 +505,8 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             id
         }
         .With(w) => lower_with(mut m, mut lw, w.view(), span)
-        .Request(x) => lower_request(mut m, mut lw, x.view(), span)
-        .Incoming { effect, slot } => lower_incoming(mut m, lw, effect, slot, span)
+        .Request(x, _) => lower_request(mut m, mut lw, x.view(), span)
+        .Incoming { effect, slot } => lower_incoming(mut m, lw, effect.name, slot, span)
         .Evidence(name) => lower_evidence(mut m, lw, name, span)
         .Match(x) => lower_match(mut m, mut lw, x.view(), span)
         .Float(text) => {
@@ -531,13 +544,15 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             let v: u64 = if value is .Some(x) { lower_expr(mut m, mut lw, x.view()) } else { 0 }
             emit1(mut m, N_RETURN, span, v)
         }
+        // The checker leaves none.
+        .Impl(_) | .Provision(_) => unsupported(mut m, mut lw, "An implementation that isn't checked", span)
     }
 }
 
 /// The constructors `w`, as the runtime counts them.
 fn row_code(w: Option<ir.Wrap>) -> u64 { if w is .Some(x) { wrap_code(x) } else { WRAP_NONE } }
 
-fn binary_code(op: ast.BinaryOp) -> u64 {
+fn binary_code(op: ir.BinaryOp) -> u64 {
     match op {
         .Eq => OP_EQ, .NotEq => OP_NOT_EQ
         .Lt => OP_LT, .LtEq => OP_LT_EQ, .Gt => OP_GT, .GtEq => OP_GT_EQ
@@ -609,12 +624,12 @@ fn lower_member(mut m: Machine, mut lw: Lowerer, object: ir.Expr, name: str, spa
         if integer_limit(mut m, owner, name) is .Some(v) { return emit_const(mut m, v, span) }
     }
     let field = sym(mut m, name)
-    if object.kind is .Owner(owner) && (owner == "Option" || owner == "Result") {
+    if object.kind is .Owner(_, owner) && (owner == "Option" || owner == "Result") {
         let info = CtorInfo { family: if owner == "Option" { FAM_OPTION } else { FAM_RESULT }, arity: if name == "None" { 0 } else { 1 }, union: false }
         let v = ctor_value(mut m, field, info)
         return emit_const(mut m, v, span)
     }
-    let owner: str = match object.kind { .Var(o) => o.clone(), .Owner(o) => o.clone(), _ => "" }
+    let owner: str = match object.kind { .Var(o) => o.clone(), .Owner(_, o) => o.clone(), _ => "" }
     if owner != "" {
         let s = sym(mut m, owner)
         if union_ctor(lw, s, field) is .Some(info) {
@@ -645,7 +660,7 @@ fn lower_loop(mut m: Machine, mut lw: Lowerer, b: ir.Block, span: core.Span) -> 
     id
 }
 
-/// The `for` that `b` means (check/core.blood), as one node.
+/// The `for` that `b` means (syntax/branch.blood), as one node.
 fn lower_for(mut m: Machine, mut lw: Lowerer, b: ir.Block, span: core.Span) -> u64 {
     let .Let { init: items, .. } = b.stmts[0].kind else { return 0 }
     let .Let { init: start, .. } = b.stmts[1].kind else { return 0 }

@@ -6,27 +6,27 @@ namespace check
 
 /// The effect that an implementation answers.
 struct Supplied {
-    effect: ast.Ident
+    effect: ir.Ident
     /// The type arguments of the effect, if they are written somewhere.
-    args: Option<Vec<ast.Type>>
+    args: Option<Vec<ir.Type>>
 }
 
 struct Operations {
-    lets: Map<str, ast.LetDecl>
-    impls: Map<str, ast.ImplDecl>
-    effects: Map<str, ast.EffectDecl>
+    lets: Map<str, ir.LetDecl>
+    impls: Map<str, ir.ImplDecl>
+    effects: Map<str, ir.EffectDecl>
 }
 
 fn expand_operations(mut out: Lifted) {
     let x = Operations { lets: Map.new(), impls: Map.new(), effects: Map.new() }
-    let offered: Vec<ast.LetDecl> = []
+    let offered: Vec<ir.LetDecl> = []
     for d in out.program.decls { match d {
         .Let(l) => {
             x.lets.insert(l.name.name.clone(), l.clone())
             // What an imported module declares has its name in it.
             if l.public && !l.name.name.contains("@") { offered.push(l.clone()) }
         }
-        .Impl(i) => if i.kind == ast.ImplKind.Named { x.impls.insert(i.name.name.clone(), i.clone()) }
+        .Impl(i) => if i.kind == ir.ImplKind.Named { x.impls.insert(i.name.name.clone(), i.clone()) }
         .Effect(e) => x.effects.insert(e.name.name.clone(), e.clone())
         _ => {}
     } }
@@ -40,16 +40,16 @@ fn expand_operations(mut out: Lifted) {
     let m = Mentions { out: [], bound: [], wanted: move wanted }
     for d in out.program.decls { m.decl(d) }
     let places = std.mem.replace(mut m.places, Set.new())
-    let one = ast.Program { decls: std.mem.take(mut out.program.decls) }
+    let one = ir.Program { decls: std.mem.take(mut out.program.decls) }
     syntax.visit_expressions(mut one) { e =>
-        let picked: Option<(str, core.Span, ast.Ident)> = .None
-        if e.kind is .Member { object, name } && object.view().kind is .Var(n) && places.contains(object.view().span) { picked = .Some((n.clone(), object.view().span, name.clone())) }
+        let picked: Option<(str, core.Span, ir.Ident)> = .None
+        if e.kind is .Member { object, name } && object.view().kind is .Var(n) && places.contains(object.view().span) { picked = .Some((n.clone(), object.view().span, syntax.ident(name, e.at))) }
         if picked is .Some(p) && named.lookup(p.0) is .Some(a) && x.operation(a.effect.name, p.2.name) is .Some(op) {
-            let params = [ast.Param { name: syntax.ident("#argument$i", op.params[i].span), ty: .None, span: p.2.span } for i in 0..op.params.len()]
+            let params = [ir.Param { name: syntax.ident("#argument$i", op.params[i].span), ty: .None, span: p.2.span } for i in 0..op.params.len()]
             let body = performed(a.effect.name, p.2, params, syntax.var(p.0, p.1), NamedUse { name: p.0.clone(), at: e.span }, mut out.members)
             // One without arguments is asked at once, as everywhere (§6.1.3).
             if params.is_empty() { e = body; return }
-            e.kind = .Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move body) }))
+            e = syntax.node(.Lambda(Box.new(ir.Lambda { params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move body) })), e.span)
         }
     }
     out.program.decls = std.mem.take(mut one.decls)
@@ -58,28 +58,29 @@ fn expand_operations(mut out: Lifted) {
         let .Some(a) = named.lookup(name) else { continue }
         let .Some(effect) = x.effects.lookup(a.effect.name) else { continue }
         let at = l.name.span
-        let map: Map<str, ast.Type> = Map.new()
+        let map: Map<str, ir.Type> = Map.new()
         let known = effect.type_params.is_empty()
         if a.args is .Some(args) && args.len() == effect.type_params.len() {
             known = true
             for i in 0..args.len() { map.insert(effect.type_params[i].name.clone(), args[i].clone()) }
         }
         for op in x.all_operations(effect) {
-            let params = [ast.Param { name: param_name(op.params[i], i), ty: if known { .Some(substitute_type(op.params[i].ty, map)) } else { Option.None }, span: at } for i in 0..op.params.len()]
-            let body = performed(a.effect.name, ast.Ident { name: op.name.name.clone(), span: at }, params, syntax.var(name, out.members.site(at)), NamedUse { name: name.clone(), at }, mut out.members)
-            out.program.decls.push(.Fn(ast.FnDecl { name: ast.Ident { name: "$name.${op.name.name}", span: at }, type_params: [], params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move body), span: at }))
+            let params = [ir.Param { name: param_name(op.params[i], i), ty: if known { .Some(substitute_type(op.params[i].ty, map)) } else { Option.None }, span: at } for i in 0..op.params.len()]
+            let body = performed(a.effect.name, ir.Ident { name: op.name.name.clone(), span: at }, params, syntax.var(name, out.members.site(at)), NamedUse { name: name.clone(), at }, mut out.members)
+            out.program.decls.push(.Fn(ir.FnDecl { name: ir.Ident { name: "$name.${op.name.name}", span: at }, type_params: [], params: move params, ret: .None, reqs: .None, body: syntax.only_statement(move body), span: at }))
         }
     }
 }
 
 /// `effect.op(params) given implementation`.
-fn performed(effect: str, op: ast.Ident, params: Vec<ast.Param>, move implementation: ast.Expr, move use: NamedUse, mut sites: MemberExpansion) -> ast.Expr {
+fn performed(effect: str, op: ir.Ident, params: Vec<ir.Param>, move implementation: ir.Expr, move use: NamedUse, mut sites: MemberExpansion) -> ir.Expr {
     let at = op.span
-    let asked = syntax.node(.Member { object: Box.new(syntax.var(effect, sites.site(at))), name: ast.Ident { name: op.name.clone(), span: sites.site(at) } }, sites.site(at))
-    if !params.is_empty() { asked = syntax.node(.Call { callee: Box.new(move asked), args: [.Expr(syntax.var(p.name.name, sites.site(at))) for p in params], open: sites.site(at) }, sites.site(at)) }
-    let with_span = sites.site(at)
-    sites.picked.insert(with_span, move use)
-    syntax.node(.With(Box.new(ast.With { body: move asked, implementation: move implementation, alias: .None, with_span, only: .None })), sites.site(at))
+    let object = syntax.var(effect, sites.site(at))
+    let asked = syntax.member(move object, op.name, sites.site(at), sites.site(at))
+    if !params.is_empty() { asked = syntax.call(move asked, [syntax.var(p.name.name, sites.site(at)) for p in params], sites.site(at), sites.site(at)) }
+    let given = sites.site(at)
+    sites.picked.insert(given, move use)
+    syntax.node_at(.With(Box.new(ir.With { body: move asked, implementation: move implementation, alias: .None, only: .None })), sites.site(at), given)
 }
 
 /// What the implementation that `name` stands for answers. `None`: it stands for something else, or for an implementation
@@ -90,10 +91,10 @@ fn Operations.answers(x: Operations, name: str) -> Option<Supplied> {
         if x.lets.lookup(n) is .Some(l) {
             match l.init.kind {
                 .Var(to) => { n = to.clone() }
-                .TypePath(t, _) => return x.chosen(t.view(), false)
+                .Owner(t, _) => return x.chosen(t.view(), false)
                 .Call { callee, .. } => return match callee.view().kind {
                     .Var(to) => x.named(to, true)
-                    .TypePath(t, _) => x.chosen(t.view(), true)
+                    .Owner(t, _) => x.chosen(t.view(), true)
                     _ => Option.None
                 }
                 .Impl(d) => return if d.view().params.is_empty() { answered(d.view()) } else { Option.None }
@@ -104,7 +105,7 @@ fn Operations.answers(x: Operations, name: str) -> Option<Supplied> {
     .None
 }
 
-fn answered(d: ast.ImplDecl) -> Option<Supplied> { .Some(Supplied { effect: d.effect.clone(), args: if d.type_params.is_empty() { .Some(d.effect_args.clone()) } else { Option.None } }) }
+fn answered(d: ir.ImplDecl) -> Option<Supplied> { .Some(Supplied { effect: d.effect.clone(), args: if d.type_params.is_empty() { .Some(d.effect_args.clone()) } else { Option.None } }) }
 
 /// `configured`: it is called, so that it may have parameters.
 fn Operations.named(x: Operations, name: str, configured: bool) -> Option<Supplied> {
@@ -113,7 +114,7 @@ fn Operations.named(x: Operations, name: str, configured: bool) -> Option<Suppli
 }
 
 /// The same for `Machine<Gate>`.
-fn Operations.chosen(x: Operations, t: ast.Type, configured: bool) -> Option<Supplied> {
+fn Operations.chosen(x: Operations, t: ir.Type, configured: bool) -> Option<Supplied> {
     let .Name { name, args } = t.kind else { return .None }
     let .Some(d) = x.impls.lookup(name.name) else { return .None }
     if !configured && !d.params.is_empty() || args.len() != 1 { return .None }
@@ -122,14 +123,14 @@ fn Operations.chosen(x: Operations, t: ast.Type, configured: bool) -> Option<Sup
     .Some(Supplied { effect: effect.clone(), args: .Some(given.clone()) })
 }
 
-fn Operations.operation(x: Operations, effect: str, name: str) -> Option<ast.OpCase> {
+fn Operations.operation(x: Operations, effect: str, name: str) -> Option<ir.OpCase> {
     let .Some(e) = x.effects.lookup(effect) else { return .None }
     for op in x.all_operations(e) { if op.name.name == name { return .Some(op.clone()) } }
     .None
 }
 
 /// The operations of `e`, and of the effects that it includes.
-fn Operations.all_operations(x: Operations, e: ast.EffectDecl) -> Vec<ast.OpCase> {
+fn Operations.all_operations(x: Operations, e: ir.EffectDecl) -> Vec<ir.OpCase> {
     let out = e.cases.clone()
     let work = e.includes.clone()
     let seen: Set<str> = Set.new()

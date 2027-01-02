@@ -19,7 +19,7 @@ fn Checker.fn_boundary(mut c: Checker, name: str, declared: Option<Ty>) -> Bound
     }
 }
 
-fn Checker.check_fn(mut c: Checker, d: ast.FnDecl, sig: Ty) {
+fn Checker.check_fn(mut c: Checker, d: ir.FnDecl, sig: Ty) {
     let .Fn(params, ret, req) = sig else { return }
     let name = d.name.name.clone()
     let around = std.mem.replace(mut c.store.given, params.clone())
@@ -95,7 +95,7 @@ fn handler_of(sig: Ty) -> HandlerTy {
     HandlerTy { name: "", effect: "", args: [], params: [], answer: .None, input: .None, resumes: false, fails: 0, deps: 0 }
 }
 
-fn handler_scope(params: Vec<ast.Param>, h: HandlerTy) -> Scope {
+fn handler_scope(params: Vec<ir.Param>, h: HandlerTy) -> Scope {
     let s = Scope.root()
     for i in 0..std.num.min(params.len(), h.params.len()) { s.define(params[i].name.name, h.params[i].clone()) }
     s
@@ -103,7 +103,7 @@ fn handler_scope(params: Vec<ast.Param>, h: HandlerTy) -> Scope {
 
 /// The setup statements of an `impl`: their failures go to the function that
 /// installs it (§6.1.8), so they are collected in `fails`, which its type has.
-fn Checker.setup(mut c: Checker, stmts: Vec<ast.Stmt>, fails: u64) {
+fn Checker.setup(mut c: Checker, stmts: Vec<ir.Stmt>, fails: u64) {
     c.boundaries.push(Boundary { row: fails })
     for s in stmts { let _ = c.stmt(s, false) }
     let _ = c.pop_boundary()
@@ -118,7 +118,7 @@ fn Checker.effect_sig(mut c: Checker, shown: str, lone: bool, effect: str, span:
     .None
 }
 
-fn Checker.clause_op(mut c: Checker, effect: EffectSig, name: ast.Ident, patterns: u64, span: core.Span) -> Option<OpSig> {
+fn Checker.clause_op(mut c: Checker, effect: EffectSig, name: ir.Ident, patterns: u64, span: core.Span) -> Option<OpSig> {
     let op = name.name.clone()
     let .Some(sig) = effect.op(op) else {
         c.unknown(UNKNOWN_OPERATION, "${effect.name} has no operation $op", span, op, op_names(effect), .Some(name.span))
@@ -140,7 +140,7 @@ fn Checker.clause_boundary(mut c: Checker, op: OpSig, owner: str) -> Boundary {
     Boundary { row, no_layer: .Some("The ${op.name} clause of $owner fails, but ${op.name} declares no error") }
 }
 
-fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
+fn Checker.check_impl(mut c: Checker, d: ir.ImplDecl, sig: Ty) {
     let name = d.name.name.clone()
     let h = handler_of(sig)
     let around = std.mem.replace(mut c.store.given, h.params.clone())
@@ -155,7 +155,7 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     // Clause patterns use the head even when the prerequisites have the same interface.
     let all = c.effect_args_here.clone()
     c.effect_args_here.truncate(1)
-    let effect = c.effect_sig(if d.kind == ast.ImplKind.Named { "impl $name" } else { d.display_name() }, d.kind == ast.ImplKind.Canonical && d.type_params.is_empty() && d.effect_args.is_empty(), d.effect.name, d.span)
+    let effect = c.effect_sig(if d.kind == ir.ImplKind.Named { "impl $name" } else { d.display_name() }, d.kind == ir.ImplKind.Canonical && d.type_params.is_empty() && d.effect_args.is_empty(), d.effect.name, d.span)
     // The header's own arguments are first; in the clauses a request of the same effect
     // goes to the prerequisite (the clauses run outside the installation).
     let prereqs = all.slice(std.num.min(1, all.len()), all.len())
@@ -165,7 +165,7 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
     c.effect_args_here = if same { prereqs.clone() } else { move all }
     // An implementation without `requires` infers its dependencies; its requests are
     // resolved where it is checked, like a function's body.
-    let kind: BodyKind = if d.kind == ast.ImplKind.Canonical { .Canonical } else { .Installer }
+    let kind: BodyKind = if d.kind == ir.ImplKind.Canonical { .Canonical } else { .Installer }
     let saved_env = c.enter_body(name, d.reqs, prereqs, kind, .None)
     if infer_members || kind == BodyKind.Installer && effects_of(d.reqs).is_none() { c.site_env.inferred_owner = .Some(name.clone()) }
     // What a clause, the setup or the completion gets where it is installed is captured where that starts.
@@ -186,13 +186,13 @@ fn Checker.check_impl(mut c: Checker, d: ast.ImplDecl, sig: Ty) {
 }
 
 /// A structural step over constructors or operations, whose prerequisites are inferred.
-fn steps_over_types(d: ast.ImplDecl) -> bool { if d.row is .Some(r) { !(r.view().member is .Field) } else { false } }
+fn steps_over_types(d: ir.ImplDecl) -> bool { if d.row is .Some(r) { !(r.view().member is .Field) } else { false } }
 
 fn Checker.or_fresh(mut c: Checker, t: Option<Ty>) -> Ty { if t is .Some(x) { x.clone() } else { c.store.fresh() } }
 
 /// `return(pattern) => body`: the pattern takes the handled expression's value and must be
 /// irrefutable; the body is the installation's answer.
-fn Checker.completion_clause(mut c: Checker, k: ast.Completion, h: HandlerTy, name: str) {
+fn Checker.completion_clause(mut c: Checker, k: ir.Completion, h: HandlerTy, name: str) {
     let input = c.or_fresh(h.input)
     let answer = c.or_fresh(h.answer)
     c.scope.enter()
@@ -203,11 +203,11 @@ fn Checker.completion_clause(mut c: Checker, k: ast.Completion, h: HandlerTy, na
     c.context = c.literal_context(answer)
     let body = c.expr(k.body)
     let _ = c.pop_boundary()
-    let _ = c.flow(TYPE_MISMATCH, k.body.anchor(), "The completion clause of $name", body, answer)
+    let _ = c.flow(TYPE_MISMATCH, k.body.at, "The completion clause of $name", body, answer)
     c.scope.leave()
 }
 
-fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: EffectSig) {
+fn Checker.impl_clauses(mut c: Checker, d: ir.ImplDecl, h: HandlerTy, effect: EffectSig) {
     let name = d.name.name.clone()
     // Whether the patterns of each clause fit; `.None` for one that names no operation of these.
     let fits: Vec<Option<bool>> = []
@@ -223,7 +223,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
         let ok = true
         for k in 0..op.params.len() { if !c.pattern(clause.patterns[k], op.params[k]) { ok = false } }
         let all = clause.patterns.clone()
-        if clause.resume is .Some(k) && k.name != "_" { all.push(ast.Pattern { kind: .Bind(k.clone()), span: k.span }) }
+        if clause.resume is .Some(k) && k.name != "_" { all.push(ir.Pattern { kind: .Bind(k.clone()), span: k.span }) }
         let _ = c.check_binders(PATTERN, all, clause.span)
         if clause.resume is .Some(resume) {
             let result = c.or_fresh(h.answer)
@@ -234,7 +234,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
             c.context = c.literal_context(result)
             let body = c.expr(clause.body)
             let _ = c.pop_boundary()
-            let _ = c.flow(TYPE_MISMATCH, clause.body.anchor(), "The ${op.name} clause", body, result)
+            let _ = c.flow(TYPE_MISMATCH, clause.body.at, "The ${op.name} clause", body, result)
         } else {
             let b = c.clause_boundary(op, "impl $name")
             b.expected = c.literal_context(op.answer)
@@ -246,7 +246,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
         fits.push(.Some(ok))
     }
     for op in effect.ops {
-        let rows: Vec<Vec<ast.Pattern>> = []
+        let rows: Vec<Vec<ir.Pattern>> = []
         let spans: Vec<core.Span> = []
         let (written, ok) = (false, true)
         for i in 0..d.clauses.len() {
@@ -268,7 +268,7 @@ fn Checker.impl_clauses(mut c: Checker, d: ast.ImplDecl, h: HandlerTy, effect: E
 }
 
 /// Report `pattern` unless it matches every value of `ty`.
-fn Checker.irrefutable(mut c: Checker, pattern: ast.Pattern, ty: Ty, place: str) {
+fn Checker.irrefutable(mut c: Checker, pattern: ir.Pattern, ty: Ty, place: str) {
     let columns: Vec<Ty> = [ty.clone()]
     let known = c.known_rows(columns)
     let r = try c.exhaustiveness(CoverageInput { rows: [[pattern.clone()]], guarded: [], columns, span: pattern.span, known })
@@ -279,7 +279,7 @@ fn Checker.irrefutable(mut c: Checker, pattern: ast.Pattern, ty: Ty, place: str)
 }
 
 /// Usefulness and exhaustiveness of the clauses of one operation (§2.3.4).
-fn Checker.impl_coverage(mut c: Checker, d: ast.ImplDecl, effect: str, op: OpSig, move rows: Vec<Vec<ast.Pattern>>, spans: Vec<core.Span>) {
+fn Checker.impl_coverage(mut c: Checker, d: ir.ImplDecl, effect: str, op: OpSig, move rows: Vec<Vec<ir.Pattern>>, spans: Vec<core.Span>) {
     let known = c.known_rows(op.params)
     let r = try c.exhaustiveness(CoverageInput { rows, guarded: [], columns: op.params.clone(), span: d.span, known })
     if r is .Err(e) { c.error(PATTERN, e.reason.clone(), d.span) }
@@ -291,7 +291,7 @@ fn Checker.impl_coverage(mut c: Checker, d: ast.ImplDecl, effect: str, op: OpSig
 }
 
 /// A clause of `d` that takes every request of `op`. It passes them on when `d` has a parameter that can answer them.
-fn rest_clause(d: ast.ImplDecl, op: OpSig) -> str {
+fn rest_clause(d: ir.ImplDecl, op: OpSig) -> str {
     let n = op.params.len()
     for q in d.params {
         let .Some(t) = q.ty else { continue }

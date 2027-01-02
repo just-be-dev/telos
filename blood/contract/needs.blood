@@ -33,7 +33,7 @@ pub struct Closed {
 /// What the functions `entries` names need. When it names none, those are `main`, the public functions, and the private
 /// ones that nothing else uses in the entry module `m`, which is as it was parsed: a helper below a `given` is no function
 /// that a host calls.
-pub fn host_needs(report: check.CheckReport, m: ast.Module, origins: Origins, entries: Vec<str>) -> Needs fails { ContractError } {
+pub fn host_needs(report: check.CheckReport, m: ir.Module, origins: Origins, entries: Vec<str>) -> Needs fails { ContractError } {
     if report.status != check.Status.Verified { fail ContractError.NotVerified(report.status) }
     let selected = selected_entries(report, origins, entries)?
     let helpers = if entries.is_empty() { helpers(m, origins) } else { Set.new() }
@@ -85,7 +85,7 @@ fn never_granted(effect: str, all: check.Interfaces) -> Option<str> {
 
 /// The private functions of the entry module `m` that something else in it uses. Of functions that only use each other none is
 /// a helper, and `main` never is.
-fn helpers(m: ast.Module, origins: Origins) -> Set<str> {
+fn helpers(m: ir.Module, origins: Origins) -> Set<str> {
     let decls = m.program.decls
     let at: Map<str, u64> = Map.new()
     for i in 0..decls.len() { if decls[i] is .Fn(_) | .Let(_) | .Impl(_) { at.insert(decls[i].name().name.clone(), i) } }

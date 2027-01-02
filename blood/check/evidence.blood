@@ -221,7 +221,7 @@ struct SitePlan {
 
 /// The environment of a declaration body: its written requirements, or an owner whose row
 /// is inferred. Returns the environment it replaces.
-fn Checker.enter_body(mut c: Checker, owner: str, reqs: Option<ast.Requires>, written: Vec<Inst>, kind: BodyKind, entry: Option<core.Span>) -> SiteEnv {
+fn Checker.enter_body(mut c: Checker, owner: str, reqs: Option<ir.Requires>, written: Vec<Inst>, kind: BodyKind, entry: Option<core.Span>) -> SiteEnv {
     let bound = effects_of(reqs).is_some()
     let inferred: Option<str> = .None
     if !bound && kind == BodyKind.Fn { inferred = .Some(owner.clone()) }
@@ -232,7 +232,7 @@ fn Checker.enter_body(mut c: Checker, owner: str, reqs: Option<ast.Requires>, wr
 
 /// Among the requirements of a body that starts at `at`, one that includes an interface answers it, when none names the
 /// interface and no other includes it (§5.6.5). Not beside a row variable, which can bring the interface too.
-fn Checker.project(mut c: Checker, reqs: Option<ast.Requires>, full: Vec<ast.Ident>, at: core.Span) {
+fn Checker.project(mut c: Checker, reqs: Option<ir.Requires>, full: Vec<ir.Ident>, at: core.Span) {
     let .Some(r) = reqs else { return }
     if !r.spreads.is_empty() || !full.is_empty() { return }
     for e in r.effects ?? [] { if named_ty(c.type_params, e.name).is_some() { return } }
@@ -1392,7 +1392,7 @@ fn Checker.keyed_layers(c: Checker, plan: SitePlan, env: SiteEnv, span: core.Spa
 
 /// After a group: remember, generalized with the signature of `d`, the arguments of its
 /// tracked requirements (written, or exported by inference) so each call resolves them.
-fn Checker.export_requirements(mut c: Checker, d: ast.FnDecl, sig: Ty) {
+fn Checker.export_requirements(mut c: Checker, d: ir.FnDecl, sig: Ty) {
     let name = d.name.name.clone()
     let tracked = c.keep_tracked(requirements(d.reqs, c.decl_effect_args.lookup(name) ?? []))
     let params = c.decl_param_needs.lookup(name) ?? []

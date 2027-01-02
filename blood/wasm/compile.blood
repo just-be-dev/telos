@@ -56,12 +56,12 @@ fn load(mut s: wasm.Session, r: wasm.Json, keep: bool) -> str fails { wasm.Failu
 
 fn load_linked(mut s: wasm.Session, move l: modules.Linked, keep: bool) -> str fails { wasm.Failure } {
     let linked = move l
-    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+    let program = std.mem.replace(mut linked.program, ir.Program { decls: [] })
     load_program(mut s, move program, .Linked(move linked), keep)?
 }
 
 /// Check `written` and keep it as a program: the answer to its load.
-fn load_program(mut s: wasm.Session, move written: ast.Program, move located: wasm.Located, keep: bool) -> str fails { wasm.Failure } {
+fn load_program(mut s: wasm.Session, move written: ir.Program, move located: wasm.Located, keep: bool) -> str fails { wasm.Failure } {
     let v = check.verify(written)
     if v.report.status != check.Status.Verified {
         let rejected = v.report.status == check.Status.Rejected
@@ -119,11 +119,11 @@ fn check_graph(mut s: wasm.Session, r: wasm.Json) -> str fails { wasm.Failure } 
 
 fn checked_linked(move l: modules.Linked) -> str {
     let linked = move l
-    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+    let program = std.mem.replace(mut linked.program, ir.Program { decls: [] })
     checked_json(program, .Linked(move linked))
 }
 
-fn checked_json(written: ast.Program, move located: wasm.Located) -> str {
+fn checked_json(written: ir.Program, move located: wasm.Located) -> str {
     let report = move check.verify(written).report
     let types: str = ""
     for i in 0..report.types.len() {
@@ -362,7 +362,7 @@ fn outline(r: wasm.Json) -> str fails { wasm.Failure } {
     }
 }
 
-fn outline_json(p: ast.Program, source: core.Source) -> str {
+fn outline_json(p: ir.Program, source: core.Source) -> str {
     let order: Vec<u64> = [i for i in 0..p.decls.len() if !syntax.in_group(p, p.decls[i])]
     order.sort_by { a, b => p.decls[a].span().start.cmp(p.decls[b].span().start) }
     let out: str = "{\"decls\":["
@@ -374,7 +374,7 @@ fn outline_json(p: ast.Program, source: core.Source) -> str {
     out
 }
 
-fn write_names(mut out: str, names: Vec<ast.Ident>) {
+fn write_names(mut out: str, names: Vec<ir.Ident>) {
     if names.is_empty() { return }
     out.push(",\"typeParams\":")
     wasm.write_strings(mut out, [n.name.clone() for n in names])
@@ -387,7 +387,7 @@ fn write_arity(mut out: str, name: str, arity: u64, first: bool) {
     out.push(",\"arity\":$arity}")
 }
 
-fn write_decl(mut out: str, p: ast.Program, d: ast.Decl, source: core.Source) {
+fn write_decl(mut out: str, p: ir.Program, d: ir.Decl, source: core.Source) {
     let kind: str = match d { .Effect(_) => "effect", .Error(_) => "error", .ErrorSet(_) => "errorset", .Impl(_) => "impl", .Fn(_) => "fn", .Type(_) => "type", .Let(_) => "let" }
     let span = d.span()
     let start = source.position(span.start)

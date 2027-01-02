@@ -11,7 +11,7 @@ namespace check
 enum Meaning { Let, Function, Implementation, Effect, Error, Type, Constructor }
 
 struct Constants {
-    lets: Map<str, ast.LetDecl>
+    lets: Map<str, ir.LetDecl>
     /// Values. A type can have the name of one.
     meanings: Map<str, Meaning>
     types: Set<str>
@@ -20,7 +20,7 @@ struct Constants {
     errors: Vec<LiftError>
 }
 
-fn Constants.of(decls: Vec<ast.Decl>) -> Constants {
+fn Constants.of(decls: Vec<ir.Decl>) -> Constants {
     let x = Constants { lets: Map.new(), meanings: Map.new(), types: Set.new(), cyclic: Set.new(), errors: [] }
     for name in ["Ok", "Err", "Some"] { x.meanings.insert(name.clone(), .Constructor) }
     for name in ["Option", "Result"] { let _ = x.types.insert(name.clone()) }
@@ -63,33 +63,33 @@ fn expand_constants(mut out: Lifted) {
     syntax.visit_expressions(mut out.program) { e =>
         // The evidence that a call needs is noted by its span, and by that of what is called, so each has its own.
         let used = if e.kind is .Var(n) { m.wanted.contains(n) && places.contains(e.span) } else { false }
-        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), core.Span.new(e.span.start, e.span.start))), args: [], open: e.span } }
+        if used { e.kind = .Call { callee: Box.new(syntax.node(std.mem.replace(mut e.kind, .Unit), core.Span.new(e.span.start, e.span.start))), args: [] } }
     }
     for i in 0..out.program.decls.len() {
         if out.program.decls[i] is .Let(l) {
             let made = constant_function(l)
             // A value that needs itself has no type to speak of.
-            if x.cyclic.contains(l.name.name) { made.body = ast.Block { stmts: [ast.Stmt { kind: .Expr(endless(l.init.span)), span: l.init.span }], span: l.init.span } }
+            if x.cyclic.contains(l.name.name) { made.body = ir.Block { stmts: [ir.Stmt { kind: .Expr(endless(l.init.span)), span: l.init.span }], span: l.init.span } }
             out.program.decls[i] = .Fn(move made)
         }
     }
 }
 
 /// `loop {}`, which fits every type.
-fn endless(at: core.Span) -> ast.Expr { syntax.node(.Loop(Box.new(ast.Loop { kind: .Loop, body: ast.Block { stmts: [], span: at } })), at) }
+fn endless(at: core.Span) -> ir.Expr { syntax.node(.Loop(ir.Block { stmts: [], span: at }), at) }
 
-fn constant_function(l: ast.LetDecl) -> ast.FnDecl {
+fn constant_function(l: ir.LetDecl) -> ir.FnDecl {
     let at = l.init.span
-    let stmts: Vec<ast.Stmt> = []
-    let ret: Option<ast.Type> = .None
+    let stmts: Vec<ir.Stmt> = []
+    let ret: Option<ir.Type> = .None
     // With a type it is checked as a `let` in a function is.
     if l.ty.is_some() {
-        stmts.push(ast.Stmt { kind: .Let { name: l.name.clone(), mutable: false, ty: l.ty.clone(), init: l.init.clone() }, span: at })
-        stmts.push(ast.Stmt { kind: .Expr(syntax.var(l.name.name, l.name.span)), span: l.name.span })
+        stmts.push(ir.Stmt { kind: .Let { name: l.name.clone(), mutable: false, ty: l.ty.clone(), init: l.init.clone() }, span: at })
+        stmts.push(ir.Stmt { kind: .Expr(syntax.var(l.name.name, l.name.span)), span: l.name.span })
         // A function for every type stays one only as the result that the function declares (spec §5.10).
         if l.ty is .Some(t) && t.kind is .Generic { .. } { ret = l.ty.clone() }
-    } else { stmts.push(ast.Stmt { kind: .Expr(l.init.clone()), span: at }) }
-    ast.FnDecl { name: l.name.clone(), type_params: [], params: [], ret: move ret, reqs: .None, body: ast.Block { stmts: move stmts, span: at }, span: l.span, constant: true }
+    } else { stmts.push(ir.Stmt { kind: .Expr(l.init.clone()), span: at }) }
+    ir.FnDecl { name: l.name.clone(), type_params: [], params: [], ret: move ret, reqs: .None, body: ir.Block { stmts: move stmts, span: at }, span: l.span, constant: true }
 }
 
 // --- what a constant is ---------------------------------------------------------------------------
@@ -100,7 +100,7 @@ struct Computed {
     at: core.Span
 }
 
-fn Constants.refuse_computed(mut x: Constants, decls: Vec<ast.Decl>) {
+fn Constants.refuse_computed(mut x: Constants, decls: Vec<ir.Decl>) {
     for d in decls {
         let .Let(l) = d else { continue }
         if x.computed(l.init) is .Some(c) {
@@ -115,7 +115,7 @@ fn Constants.refuse_computed(mut x: Constants, decls: Vec<ast.Decl>) {
 
 fn part_to_run(what: str, at: core.Span) -> Option<Computed> { .Some(Computed { what: what.clone(), at }) }
 
-fn Constants.any_computed(x: Constants, items: Vec<ast.Expr>) -> Option<Computed> {
+fn Constants.any_computed(x: Constants, items: Vec<ir.Expr>) -> Option<Computed> {
     for e in items { if x.computed(e) is .Some(c) { return .Some(move c) } }
     .None
 }
@@ -123,46 +123,56 @@ fn Constants.any_computed(x: Constants, items: Vec<ast.Expr>) -> Option<Computed
 fn Constants.means(x: Constants, name: str, m: Meaning) -> bool { x.meanings.lookup(name) == Option.Some(m) }
 
 /// The first part of `e` that isn't a constant.
-fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
+fn Constants.computed(x: Constants, e: ir.Expr) -> Option<Computed> {
     match e.kind {
         // The bodies of functions and implementations run later.
-        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Impl(_) | .TypePath(_, _) => .None
+        .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Impl(_) | .Owner(_, _) => .None
         .Negate(n) if n.view().kind is .Int(_) | .Float(_) => .None
         .Var(n) => if x.means(n, .Error) { part_to_run("a failure", e.span) } else if x.means(n, .Effect) { part_to_run("the name of an effect", e.span) } else { .None }
-        .Tuple(items) | .List(items) => x.any_computed(items)
-        .Spread(s) => part_to_run("a list with another list in it", e.span)
-        .Record(entries) => {
-            for entry in entries { match entry { .Field { value, .. } | .Spread(value) => if x.computed(value) is .Some(c) { return .Some(move c) } } }
+        .Tuple(items) => x.any_computed(items)
+        .List(items) => {
+            for item in items { match item {
+                .One(i) => if x.computed(i) is .Some(c) { return .Some(move c) }
+                .All(i) => return part_to_run("a list with another list in it", i.span)
+            } }
             .None
         }
-        .Binary { op, left, right, .. } if op == ast.BinaryOp.Range => {
+        .Record(entries) => {
+            for entry in entries { match entry { .Field { value, .. } | .All(value) => if x.computed(value) is .Some(c) { return .Some(move c) } } }
+            .None
+        }
+        .Binary { op, left, right, .. } if op == ir.BinaryOp.Range => {
             let first = x.computed(left.view())
             if first.is_some() { first } else { x.computed(right.view()) }
         }
         .Member { object, .. } => x.computed_member(object.view(), e.span)
         .Call { callee, args, .. } => x.computed_call(callee.view(), args, e)
         .Interp(_) => part_to_run("text with a value in it", e.span)
-        .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.anchor())
+        .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.at)
         .Index { .. } => part_to_run("a part of another value", e.span)
+        .Block(_) if e.form is .Partial => {
+            let call = syntax.as_call(e)
+            if call.kind is .Call { callee, args } { x.computed_call(callee.view(), args, call) } else { .None }
+        }
         .Match(_) | .Loop(_) | .Block(_) | .With(_) => part_to_run("the result of running code", e.span)
-        _ => part_to_run("something to work out", e.anchor())
+        _ => part_to_run("something to work out", e.at)
     }
 }
 
 /// The name before the dot of `Shape.Box` or `Tree<Int>.Leaf`.
-fn owner_of(object: ast.Expr) -> str {
-    match object.kind { .Var(n) => n.clone(), .TypePath(t, _) => if t.view().kind is .Name { name, .. } { name.name.clone() } else { "" }, _ => "" }
+fn owner_of(object: ir.Expr) -> str {
+    match object.kind { .Var(n) => n.clone(), .Owner(t, _) => if t.view().kind is .Name { name, .. } { name.name.clone() } else { "" }, _ => "" }
 }
 
 /// `object.name`, for its value: a constructor of a type, or a function that the language has under a type's name.
-fn Constants.computed_member(x: Constants, object: ast.Expr, at: core.Span) -> Option<Computed> {
+fn Constants.computed_member(x: Constants, object: ir.Expr, at: core.Span) -> Option<Computed> {
     let owner = owner_of(object)
     if owner == "Effect" || x.means(owner, .Effect) { return part_to_run("a request", at) }
     if x.types.contains(owner) || !owner.is_empty() && !x.meanings.contains(owner) && !starts_lowercase(owner) { return .None }
     part_to_run("a part of another value", at)
 }
 
-fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e: ast.Expr) -> Option<Computed> {
+fn Constants.computed_call(x: Constants, callee: ir.Expr, args: Vec<ir.Expr>, e: ir.Expr) -> Option<Computed> {
     let what = "the result of a call"
     let is_err = false
     match callee.kind {
@@ -170,38 +180,34 @@ fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e
             if x.means(n, .Error) { return part_to_run("a failure", e.span) }
             is_err = n == "Err" && x.means(n, .Constructor)
             // `.Case(..)` is a constructor of the type that is expected.
-            if !(n.starts_with(".") || x.means(n, .Constructor) || x.is_implementation(n)) { return part_to_run(what, e.anchor()) }
+            if !(n.starts_with(".") || x.means(n, .Constructor) || x.is_implementation(n)) { return part_to_run(what, e.at) }
         }
-        .TypePath(t, _) => {
+        .Owner(t, _) => {
             let known = if t.view().kind is .Name { name, .. } { x.is_implementation(name.name) } else { false }
-            if !known { return part_to_run(what, e.anchor()) }
+            if !known { return part_to_run(what, e.at) }
         }
         .Member { object, name } => {
             if x.computed_member(object.view(), e.span) is .Some(c) { return .Some(move c) }
-            if !x.types.contains(owner_of(object.view())) { return part_to_run(what, e.anchor()) }
-            is_err = name.name == "Err"
+            if !x.types.contains(owner_of(object.view())) { return part_to_run(what, e.at) }
+            is_err = name == "Err"
         }
-        _ => return part_to_run(what, e.anchor())
+        _ => return part_to_run(what, e.at)
     }
-    for a in args {
-        match a {
-            .Hole(at) => return part_to_run("a function that is missing an argument", at)
-            .Expr(v) => {
-                let found = if is_err { x.computed_error(v) } else { x.computed(v) }
-                if found.is_some() { return found }
-            }
-        }
+    for v in args {
+        if syntax.is_hole(v) { return part_to_run("a function that is missing an argument", v.span) }
+        let found = if is_err { x.computed_error(v) } else { x.computed(v) }
+        if found.is_some() { return found }
     }
     .None
 }
 
 /// The operand of `Err`, where naming an error is no failure.
-fn Constants.computed_error(x: Constants, e: ast.Expr) -> Option<Computed> {
+fn Constants.computed_error(x: Constants, e: ir.Expr) -> Option<Computed> {
     match e.kind {
         .Var(n) if x.means(n, .Error) => .None
         .Call { callee, args, .. } if callee.view().kind is .Var(n) && x.means(n, .Error) => {
             // The checker refuses an error without all of its fields.
-            for a in args { if a is .Expr(v) && x.computed(v) is .Some(c) { return .Some(move c) } }
+            for v in args { if x.computed(v) is .Some(c) { return .Some(move c) } }
             .None
         }
         _ => x.computed(e)
@@ -215,7 +221,7 @@ fn Constants.is_implementation(x: Constants, name: str) -> bool {
         if x.means(n, .Implementation) { return true }
         let .Some(l) = x.lets.lookup(n) else { return false }
         if !x.means(n, .Let) { return false }
-        n = match l.init.kind { .Var(to) => to.clone(), .TypePath(t, _) => if t.view().kind is .Name { name: to, .. } { to.name.clone() } else { return false }, _ => return false }
+        n = match l.init.kind { .Var(to) => to.clone(), .Owner(t, _) => if t.view().kind is .Name { name: to, .. } { to.name.clone() } else { return false }, _ => return false }
     }
     false
 }
@@ -223,16 +229,16 @@ fn Constants.is_implementation(x: Constants, name: str) -> bool {
 // --- cycles ------------------------------------------------------------------------------------------
 
 /// The constants whose values `e` needs. What a function or an implementation names it needs when it runs.
-fn Constants.needs(x: Constants, e: ast.Expr, mut out: Vec<str>) {
+fn Constants.needs(x: Constants, e: ir.Expr, mut out: Vec<str>) {
     match e.kind {
         .Lambda(_) | .Impl(_) => {}
         .Var(n) => if x.means(n, .Let) { let _ = names_add(mut out, n) }
-        .TypePath(t, _) => if t.view().kind is .Name { name, .. } && x.means(name.name, .Let) { let _ = names_add(mut out, name.name) }
+        .Owner(t, _) => if t.view().kind is .Name { name, .. } && x.means(name.name, .Let) { let _ = names_add(mut out, name.name) }
         _ => syntax.each_operand(e.kind) { part => x.needs(part, mut out) }
     }
 }
 
-fn Constants.refuse_cycles(mut x: Constants, decls: Vec<ast.Decl>) {
+fn Constants.refuse_cycles(mut x: Constants, decls: Vec<ir.Decl>) {
     let names: Vec<str> = []
     let index: Map<str, u64> = Map.new()
     for d in decls { if d is .Let(l) && !index.contains(l.name.name) {

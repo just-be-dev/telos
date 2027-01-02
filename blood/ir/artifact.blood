@@ -263,17 +263,17 @@ impl Codec for FixedInt {
     }
 }
 
-impl Codec for ast.IntLiteral {
-    fn put(x: ast.IntLiteral, mut w: std.bytes.Bytes) {
+impl Codec for IntLiteral {
+    fn put(x: IntLiteral, mut w: std.bytes.Bytes) {
         x.negative.put(mut w)
         x.digits.put(mut w)
     }
-    fn get(src: [u8], mut r: Reader) -> ast.IntLiteral fails { ArtifactError } {
+    fn get(src: [u8], mut r: Reader) -> IntLiteral fails { ArtifactError } {
         let negative: bool = Codec.get(src, mut r)?
         let digits: str = Codec.get(src, mut r)?
-        if ast.IntLiteral.from_digits(negative, digits) is .Some(i) {
+        if IntLiteral.from_digits(negative, digits) is .Some(i) {
             if i.negative == negative && i.digits == digits {
-                return ast.IntLiteral { negative, digits: move digits }
+                return IntLiteral { negative, digits: move digits }
             }
         }
         fail r.malformed("integer literal not in normal form")

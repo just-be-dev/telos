@@ -81,21 +81,21 @@ pub fn Store.term(s: Store, t: Ty, mut names: VarNames) -> TypeTerm {
 
 // --- signatures -----------------------------------------------------------------------
 
-fn opt_written(t: Option<ast.Type>) -> Option<str> { if t is .Some(x) { .Some(written_type(x)) } else { .None } }
+fn opt_written(t: Option<ir.Type>) -> Option<str> { if t is .Some(x) { .Some(written_type(x)) } else { .None } }
 
-fn param_field(p: ast.Param, ty: TypeTerm) -> Field {
+fn param_field(p: ir.Param, ty: TypeTerm) -> Field {
     let name: Option<str> = .None
     if !p.name.name.starts_with("#pattern") { name = .Some(p.name.name.clone()) }
     Field { name, ty: ty.clone(), written: opt_written(p.ty) }
 }
 
-fn op_field(p: ast.OpParam, ty: TypeTerm) -> Field {
+fn op_field(p: ir.OpParam, ty: TypeTerm) -> Field {
     let name: Option<str> = .None
     if p.name is .Some(n) { name = .Some(n.name.clone()) }
     Field { name, ty: ty.clone(), written: .Some(written_type(p.ty)) }
 }
 
-fn decl_params_of(d: ast.Decl) -> Vec<ast.Param> {
+fn decl_params_of(d: ir.Decl) -> Vec<ir.Param> {
     match d {
         .Fn(f) => f.params.clone()
         .Impl(i) => i.params.clone()
@@ -105,12 +105,12 @@ fn decl_params_of(d: ast.Decl) -> Vec<ast.Param> {
 
 /// The effects a written `requires` bounds the row to, as text. One of the type parameters
 /// `params` stands for effects, but is none that a host can provide.
-fn written_bound(r: Option<ast.Requires>, params: Vec<ast.Ident>) -> Option<Vec<str>> {
+fn written_bound(r: Option<ir.Requires>, params: Vec<ir.Ident>) -> Option<Vec<str>> {
     if effects_of(r) is .Some(all) { .Some([n.name.clone() for n in all if !params.any({ q => q.name == n.name })]) } else { .None }
 }
 
 /// The interface of a checked declaration for `CheckReport.signatures`.
-fn Checker.signature_data(c: Checker, d: ast.Decl, ty: Ty) -> Signature {
+fn Checker.signature_data(c: Checker, d: ir.Decl, ty: Ty) -> Signature {
     let out = Signature {
         kind: .Function, ty: c.store.format(constant_type(d, ty)), params: [], result: .None, effect: .None, requires_: [], declared: .None
         callback_params: [], fields: [], result_type: .None, written_result: .None, type_vars: [], instances: [], inferred: Inferred.new()
@@ -183,7 +183,7 @@ struct OpTypes {
     answer: Ty
 }
 
-fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> EffectInterface {
+fn Checker.export_effect(c: Checker, d: ir.EffectDecl, sig: EffectSig) -> EffectInterface {
     let name = sig.name.clone()
     let names = VarNames.new()
     let type_params = sig.param_names.clone()
@@ -204,7 +204,7 @@ fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> Effec
     } }
     let operations: Vec<Operation> = []
     for i in 0..std.num.min(sig.ops.len(), types.len()) {
-        let written: Option<ast.OpCase> = .None
+        let written: Option<ir.OpCase> = .None
         for k in d.cases { if written.is_none() && k.name.name == sig.ops[i].name { written = .Some(k.clone()) } }
         let params: Vec<Field> = []
         for j in 0..types[i].params.len() {
@@ -221,10 +221,10 @@ fn Checker.export_effect(c: Checker, d: ast.EffectDecl, sig: EffectSig) -> Effec
     EffectInterface { type_params, keys: sig.keys, operations, includes: c.store.includes.lookup(name) ?? [] }
 }
 
-fn ident_names(ids: Vec<ast.Ident>) -> Vec<str> { [i.name.clone() for i in ids] }
+fn ident_names(ids: Vec<ir.Ident>) -> Vec<str> { [i.name.clone() for i in ids] }
 
 /// The payload fields constructor `ctor` of union `owner` was declared with.
-fn Checker.written_ctor(c: Checker, owner: str, ctor: str) -> Option<Vec<ast.OpParam>> {
+fn Checker.written_ctor(c: Checker, owner: str, ctor: str) -> Option<Vec<ir.OpParam>> {
     if c.types.lookup(owner) is .Some(d) { if d.body is .Union(alternatives) {
         for a in alternatives { if a is .Ctor { name, fields, .. } && name.name == ctor { return .Some(fields.clone()) } }
     } }
@@ -258,7 +258,7 @@ fn Checker.export_union(c: Checker, name: str, def: UnionDef) -> UnionInterface 
 
 /// The effects, unions, aliases and errors as data. Resolving an alias again can report what
 /// its declaration did not, so this runs before the diagnostics are collected.
-fn Checker.export_interfaces(mut c: Checker, p: ast.Program) -> Interfaces {
+fn Checker.export_interfaces(mut c: Checker, p: ir.Program) -> Interfaces {
     let out = Interfaces.new()
     for name in names_of(c.order) {
         let .Some(g) = c.decls.lookup(name) else { continue }

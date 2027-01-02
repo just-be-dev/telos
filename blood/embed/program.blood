@@ -2,10 +2,10 @@
 namespace embed
 
 /// A function the host may call.
-struct Entry { name: str, params: Vec<ast.Param>, requirements: Vec<str>, instances: Vec<Instance> }
+struct Entry { name: str, params: Vec<ir.Param>, requirements: Vec<str>, instances: Vec<Instance> }
 
 /// A generic effect that an entry needs, with its type arguments, also as a host is told them.
-pub struct Instance { pub effect: str, pub args: Vec<ast.Type>, pub types: Vec<str> }
+pub struct Instance { pub effect: str, pub args: Vec<ir.Type>, pub types: Vec<str> }
 
 /// A loaded program. Executions do not borrow it.
 pub struct Program {
@@ -69,7 +69,7 @@ pub fn is_entry(f: ir.FnDecl) -> bool { !f.constant && is_own(f.name.name) && !i
 pub fn is_own(name: str) -> bool { !name.starts_with("#") && !name.contains("@") }
 
 /// The parameters of `f` as its host sees them, for whom a type parameter of `f` is any type.
-pub fn params_of(f: ir.FnDecl) -> Vec<ast.Param> {
+pub fn params_of(f: ir.FnDecl) -> Vec<ir.Param> {
     let out = f.params.clone()
     for i in 0..out.len() { if out[i].ty is .Some(t) { out[i].ty = .Some(rt.substitute(t, f.type_params, [])) } }
     out
@@ -236,7 +236,7 @@ fn begin(p: Program, i: u64, args: Vec<HostValue>, capabilities: Vec<str>, limit
 }
 
 /// An unannotated parameter takes any value a program can hold.
-fn argument(mut m: rt.Machine, t: rt.Types, v: HostValue, ty: Option<ast.Type>, what: str) -> u64 fails { rt.Refused } {
+fn argument(mut m: rt.Machine, t: rt.Types, v: HostValue, ty: Option<ir.Type>, what: str) -> u64 fails { rt.Refused } {
     let w = word_of(mut m, t, v)?
     if ty.is_some() { rt.conforms(m, t, ty, w, what, true)? }
     w

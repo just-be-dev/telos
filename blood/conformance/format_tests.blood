@@ -26,9 +26,9 @@ test "float text rejects other text and values that are not finite" {
 test "int text is canonical" {
     for t in ["0", "-0", "7", "-12", "123456789012345678901234567890"] { assert IntText.new(t)?.show() == t }
     for t in ["", "-", "012", "-01", "+1", "1.0", "1e3", " 1", "--1", "1_0"] { assert (try IntText.new(t)).ok().is_none() }
-    assert IntText.new("-12")?.to_literal() == ast.IntLiteral { negative: true, digits: "12" }
+    assert IntText.new("-12")?.to_literal() == ir.IntLiteral { negative: true, digits: "12" }
     assert IntText.new("-0")?.to_literal().show() == "0"
-    assert IntText.from_literal(ast.IntLiteral { negative: true, digits: "5" }) == IntText.from_i64(-5)
+    assert IntText.from_literal(ir.IntLiteral { negative: true, digits: "5" }) == IntText.from_i64(-5)
 }
 
 test "float and list values round trip" {

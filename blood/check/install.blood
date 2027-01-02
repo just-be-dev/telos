@@ -36,8 +36,8 @@ struct Installer {
     /// The operators that ask an implementation, the implementations that they can call, and the functions made for
     /// that (operators.blood).
     asked: Map<core.Span, str>
-    plain: Map<str, ast.ImplDecl>
-    direct: Vec<ast.Decl> = []
+    plain: Map<str, ir.ImplDecl>
+    direct: Vec<ir.Decl> = []
     made: Set<str>
 }
 
@@ -50,7 +50,7 @@ fn Installer.source_name(x: Installer, s: EvidenceSource) -> Option<str> {
     .None
 }
 
-fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
+fn install_canonical(mut program: ir.Program, elaboration: Elaboration) {
     let wraps = elaboration.canonical
     if wraps.is_empty() && elaboration.operators.is_empty() && elaboration.projections.is_empty() { return }
     let x = Installer { layers: Map.new(), installs: Map.new(), adapters: Map.new(), cell_reads: elaboration.cell_reads.clone(), captures: Map.new(), sources: [], projections: elaboration.projections.clone(), temps: 0, asked: elaboration.operators.clone(), plain: Map.new(), made: Set.new() }
@@ -70,9 +70,9 @@ fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
         }
         if w.installs.is_some() { x.installs.insert(w.span, w.clone()) } else { x.layers.insert(w.span, w.layers.clone()) }
     }
-    let decls: Vec<ast.Decl> = []
+    let decls: Vec<ir.Decl> = []
     for decl in move std.mem.replace(mut program.decls, []) {
-        let next: ast.Decl = match move decl {
+        let next: ir.Decl = match move decl {
             .Fn(moved) => {
                 let d = move moved
                 walk_stmts(mut d.body.stmts) { e => x.wrap(mut e) }
@@ -111,15 +111,15 @@ fn install_canonical(mut program: ast.Program, elaboration: Elaboration) {
 }
 
 /// `let #evN = <evidence slot>`, at `at`, for each evidence captured at `entry`.
-fn Installer.capture_stmts(x: Installer, entry: core.Span, at: core.Span) -> Vec<ast.Stmt> {
-    let out: Vec<ast.Stmt> = []
+fn Installer.capture_stmts(x: Installer, entry: core.Span, at: core.Span) -> Vec<ir.Stmt> {
+    let out: Vec<ir.Stmt> = []
     for c in x.captures.lookup(entry) ?? [] { out.push(syntax.let_stmt(syntax.ident(c.name, at), false, syntax.node(.Evidence(c.slot.clone()), at), at)) }
     out
 }
 
-fn Installer.capture_at_start(x: Installer, mut b: ast.Block) { x.capture_before(b.span, mut b.stmts) }
+fn Installer.capture_at_start(x: Installer, mut b: ir.Block) { x.capture_before(b.span, mut b.stmts) }
 
-fn Installer.capture_before(x: Installer, entry: core.Span, mut stmts: Vec<ast.Stmt>) {
+fn Installer.capture_before(x: Installer, entry: core.Span, mut stmts: Vec<ir.Stmt>) {
     if !x.captures.contains(entry) { return }
     let out = x.capture_stmts(entry, entry)
     out.append_move(std.mem.replace(mut stmts, []))
@@ -127,26 +127,26 @@ fn Installer.capture_before(x: Installer, entry: core.Span, mut stmts: Vec<ast.S
 }
 
 /// Run a body with what answers the provider given, for the interface only, for each interface that a larger one answers.
-fn Installer.project(x: Installer, mut b: ast.Block) {
+fn Installer.project(x: Installer, mut b: ir.Block) {
     let at = core.Span.empty(b.span.start)
     for p in x.projections.lookup(b.span) ?? [] {
-        let inner = ast.Block { stmts: std.mem.replace(mut b.stmts, []), span: b.span }
-        let given = ast.With { body: syntax.node(.Block(move inner), b.span), implementation: syntax.node(.Incoming { effect: syntax.ident(p.provider, at), slot: 0 }, at), alias: .None, with_span: at, only: .Some(p.interface.clone()) }
-        b.stmts.push(ast.Stmt { kind: .Expr(syntax.node(.With(Box.new(move given)), b.span)), span: b.span })
+        let inner = ir.Block { stmts: std.mem.replace(mut b.stmts, []), span: b.span }
+        let given = ir.With { body: syntax.node(.Block(move inner), b.span), implementation: syntax.node(.Incoming { effect: syntax.ident(p.provider, at), slot: 0 }, at), alias: .None, only: .Some(p.interface.clone()) }
+        b.stmts.push(ir.Stmt { kind: .Expr(syntax.node_at(.With(Box.new(move given)), b.span, at)), span: b.span })
     }
 }
 
 /// `body` as a block that starts with the captures at `entry`.
-fn Installer.surround(x: Installer, mut body: ast.Expr, entry: core.Span) {
+fn Installer.surround(x: Installer, mut body: ir.Expr, entry: core.Span) {
     let at = body.span
     let stmts = x.capture_stmts(entry, at)
     let inner = std.mem.replace(mut body, syntax.node(.Unit, at))
-    stmts.push(ast.Stmt { kind: .Expr(move inner), span: at })
-    body.kind = .Block(ast.Block { stmts: move stmts, span: at })
+    stmts.push(ir.Stmt { kind: .Expr(move inner), span: at })
+    body = syntax.node(.Block(ir.Block { stmts: move stmts, span: at }), at)
 }
 
-fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
-    let at = e.anchor()
+fn Installer.wrap(mut x: Installer, mut e: ir.Expr) {
+    let at = e.at
     x.supply(mut e)
     let .Some(a) = x.adapters.lookup(at) else { return }
     // A value pipe is a block with the place of the call that ends it, which is adapted already.
@@ -154,12 +154,22 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
     adapt_callback(mut e, a.arity, a.mapping)
 }
 
-fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
-    // A loop whose evidence is the standard implementation for its source asks the runtime's own functions.
-    let traversal: Option<core.Span> = .None
-    if e.kind is .Loop(l) { if l.view().kind is .For { traversal: requests, .. } { if requests is .Some(t) { traversal = .Some(t.view().anchor) } } }
-    if traversal is .Some(at) {
-        if x.layers.get_view(at) is .Some(layers) { if own_traversal(layers) is .Some(backwards) { give_traversal(mut e, backwards) } }
+fn Installer.supply(mut x: Installer, mut e: ir.Expr) {
+    if e.form is .For {
+        x.own_items(mut e)
+        return
+    }
+    if e.form is .Partial {
+        // What is given runs outside the layers.
+        if x.layers.lookup(e.at) is .Some(layers) { syntax.in_block(mut e) { b =>
+            let last = b.stmts.len() - 1
+            let at = b.stmts[last].span
+            if move std.mem.replace(mut b.stmts[last].kind, .Expr(syntax.node(.Unit, at))) is .Expr(moved) {
+                let f = move moved
+                x.surround_with(mut f, layers)
+                b.stmts[last].kind = .Expr(move f)
+            }
+        } }
         return
     }
     if e.kind is .Lambda(_) { if move std.mem.replace(mut e.kind, .Unit) is .Lambda(boxed) {
@@ -172,7 +182,7 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
     } }
     // A `given` whose installation is rebound: capture it where its body starts.
     let entry: Option<core.Span> = .None
-    if e.kind is .With(w) { if x.captures.contains(w.view().with_span) { entry = .Some(w.view().with_span) } }
+    if e.kind is .With(_) && x.captures.contains(e.at) { entry = .Some(e.at) }
     if entry is .Some(at) {
         if move std.mem.replace(mut e.kind, .Unit) is .With(boxed) {
             let held = move boxed
@@ -182,8 +192,8 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
             e.kind = .With(move held)
         }
     }
-    if e.kind is .With(w) {
-        if x.installs.lookup(w.view().with_span) is .Some(i) { x.install(mut e, i) }
+    if e.kind is .With(_) {
+        if x.installs.lookup(e.at) is .Some(i) { x.install(mut e, i) }
         return
     }
     if e.kind is .Incoming { .. } {
@@ -195,7 +205,7 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
         return
     }
     if !(e.kind is .Call { .. } | .Member { .. }) { return }
-    let at = e.anchor()
+    let at = e.at
     // `actor(implementation, callback)`.
     let acts = false
     if e.kind is .Call { callee, .. } { acts = is_actor(callee.view()) }
@@ -208,11 +218,16 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
     if x.layers.lookup(at) is .Some(layers) { x.route(mut e, layers) }
 }
 
-fn is_actor(callee: ast.Expr) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == "actor" } else { false } }
+fn is_actor(callee: ir.Expr) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == "actor" } else { false } }
 
-fn give_traversal(mut e: ast.Expr, backwards: bool) {
-    if move std.mem.replace(mut e.kind, .Unit) is .Loop(boxed) {
-        e.kind = .Loop(syntax.edited(move boxed) { l => l.kind = syntax.with_own_traversal(std.mem.replace(mut l.kind, .Loop), backwards) })
+/// A `for` whose evidence is the standard implementation for its source asks the runtime's own functions.
+fn Installer.own_items(x: Installer, mut e: ir.Expr) {
+    let own: Option<bool> = .None
+    syntax.in_block(mut e) { b =>
+        let at = core.Span {}
+        syntax.in_for(b) { _, start, _, _, _ => at = start.span }
+        if x.layers.get_view(at) is .Some(layers) { own = own_traversal(layers) }
+        if own is .Some(backwards) { syntax.ask_runtime(mut b, backwards) }
     }
 }
 
@@ -229,24 +244,22 @@ fn own_traversal(layers: Vec<EvidenceLayer>) -> Option<bool> {
 }
 
 /// Whether evaluating `e` is a use of a binding or a literal, which needs no temporary.
-fn is_atom(e: ast.Expr) -> bool { e.kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit }
+fn is_atom(e: ir.Expr) -> bool { e.kind is .Var(_) | .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit }
 
 /// Whether evaluating `e` can run code that assigns a variable.
-fn can_assign(e: ast.Expr) -> bool {
+fn can_assign(e: ir.Expr) -> bool {
     match e.kind {
-        .Lambda(_) | .TypePath(_, _) => false
+        .Lambda(_) | .Owner(_, _) => false
         .Binary { left, right, .. } => can_assign(left.view()) || can_assign(right.view())
         .Match(m) => can_assign(m.view().scrutinee) || m.view().arms.any({ a => can_assign(a.body) || (if a.guard is .Some(g) { can_assign(g) } else { false }) })
-        .Tuple(items) | .List(items) => {
-            for i in items { if can_assign(i) { return true } }
-            false
-        }
+        .Tuple(items) => items.any({ i => can_assign(i) })
+        .List(items) => items.any({ i => match i { .One(x) | .All(x) => can_assign(x) } })
         _ => !is_atom(e)
     }
 }
 
 /// Evaluate `e` in a `let` before the call.
-fn Installer.first(mut x: Installer, move e: ast.Expr, mut lets: Vec<ast.Stmt>) -> ast.Expr {
+fn Installer.first(mut x: Installer, move e: ir.Expr, mut lets: Vec<ir.Stmt>) -> ir.Expr {
     let at = e.span
     let name = "#arg${x.temps}"
     x.temps += 1
@@ -255,8 +268,8 @@ fn Installer.first(mut x: Installer, move e: ast.Expr, mut lets: Vec<ast.Stmt>) 
 }
 
 /// The callee, evaluated before the call where that does something. `kept`: a variable has the same value at the call.
-fn Installer.callee_first(mut x: Installer, move callee: ast.Expr, kept: bool, mut lets: Vec<ast.Stmt>) -> ast.Expr {
-    if callee.kind is .TypePath(_, _) || is_atom(callee) && (kept || !x.cell_reads.contains(callee.span)) { return callee }
+fn Installer.callee_first(mut x: Installer, move callee: ir.Expr, kept: bool, mut lets: Vec<ir.Stmt>) -> ir.Expr {
+    if callee.kind is .Owner(_, _) || is_atom(callee) && (kept || !x.cell_reads.contains(callee.span)) { return callee }
     if !(callee.kind is .Member { .. }) { return x.first(move callee, mut lets) }
     let e = move callee
     if move std.mem.replace(mut e.kind, .Unit) is .Member { object, name } {
@@ -269,36 +282,31 @@ fn Installer.callee_first(mut x: Installer, move callee: ast.Expr, kept: bool, m
 
 /// The callee and the operands run outside the layers, in that order: only the call itself is routed. Returns the
 /// `let`s before it.
-fn Installer.operands(mut x: Installer, mut e: ast.Expr, performs: bool) -> Vec<ast.Stmt> {
-    let lets: Vec<ast.Stmt> = []
+fn Installer.operands(mut x: Installer, mut e: ir.Expr, performs: bool) -> Vec<ir.Stmt> {
+    let lets: Vec<ir.Stmt> = []
     if !(e.kind is .Call { .. }) { return lets }
-    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args, open } {
+    if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args } {
         // The last operand that can change what a variable before it holds, counted from one.
         let last: u64 = 0
-        for i in 0..args.len() { if args[i] is .Expr(a) { if can_assign(a) { last = i + 1 } } }
+        for i in 0..args.len() { if can_assign(args[i]) { last = i + 1 } }
         let held = move callee
         if performs {
             let c = held.take()
-            c.kind = .Var(syntax.PERFORM_SLOT.clone())
-            held.set(move c)
+            held.set(syntax.var(syntax.PERFORM_SLOT, c.span))
         } else { held.set(x.callee_first(held.take(), last == 0, mut lets)) }
-        let out: Vec<ast.Arg> = []
+        let out: Vec<ir.Expr> = []
         let i: u64 = 0
         for arg in move args {
             i += 1
-            let stays = if arg is .Expr(a) { is_atom(a) && (i >= last || !x.cell_reads.contains(a.span)) } else { true }
-            if stays {
-                out.push(move arg)
-                continue
-            }
-            if move arg is .Expr(a) { out.push(.Expr(x.first(move a, mut lets))) }
+            let stays = is_atom(arg) && (i >= last || !x.cell_reads.contains(arg.span))
+            out.push(if stays { move arg } else { x.first(move arg, mut lets) })
         }
-        e.kind = .Call { callee: move held, args: move out, open }
+        e.kind = .Call { callee: move held, args: move out }
     }
     lets
 }
 
-fn Installer.route(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>) {
+fn Installer.route(mut x: Installer, mut e: ir.Expr, layers: Vec<EvidenceLayer>) {
     // The concrete interface is hidden here. Read only the evidence selected for this invocation,
     // never a nearer concrete installation.
     let performs = false
@@ -312,21 +320,21 @@ fn Installer.route(mut x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>
 }
 
 /// `e` after `lets`.
-fn run_after(mut e: ast.Expr, move lets: Vec<ast.Stmt>) {
+fn run_after(mut e: ir.Expr, move lets: Vec<ir.Stmt>) {
     if lets.is_empty() { return }
     let span = e.span
     let last = std.mem.replace(mut e, syntax.node(.Unit, span))
-    lets.push(ast.Stmt { kind: .Expr(move last), span })
-    e.kind = .Block(ast.Block { stmts: move lets, span })
+    lets.push(ir.Stmt { kind: .Expr(move last), span })
+    e = syntax.node(.Block(ir.Block { stmts: move lets, span }), span)
 }
 
 /// Put the layers around `e`, the first innermost.
-fn Installer.surround_with(x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLayer>) {
+fn Installer.surround_with(x: Installer, mut e: ir.Expr, layers: Vec<EvidenceLayer>) {
     let span = e.span
     let at = core.Span.empty(span.start)
     for l in layers {
-        let implementation: ast.ExprKind = .Unit
-        let alias: Option<ast.Ident> = .None
+        let implementation: ir.ExprKind = .Unit
+        let alias: Option<ir.Ident> = .None
         let only: Option<str> = .None
         match l {
             // Of a function value, not of a call.
@@ -353,12 +361,12 @@ fn Installer.surround_with(x: Installer, mut e: ast.Expr, layers: Vec<EvidenceLa
             }
         }
         let body = std.mem.replace(mut e, syntax.node(.Unit, span))
-        e.kind = .With(Box.new(ast.With { body: move body, implementation: syntax.node(move implementation, at), alias: move alias, with_span: at, only: move only }))
+        e = syntax.node_at(.With(Box.new(ir.With { body: move body, implementation: syntax.node(move implementation, at), alias: move alias, only: move only })), span, at)
     }
 }
 
 /// Layers that put back, for `names`, the defaults which `lets` note.
-fn Installer.keep(mut x: Installer, names: Vec<str>, at: core.Span, mut lets: Vec<ast.Stmt>) -> Vec<EvidenceLayer> {
+fn Installer.keep(mut x: Installer, names: Vec<str>, at: core.Span, mut lets: Vec<ir.Stmt>) -> Vec<EvidenceLayer> {
     let out: Vec<EvidenceLayer> = []
     for n in names {
         let alias = "#keep${x.temps}"
@@ -370,11 +378,11 @@ fn Installer.keep(mut x: Installer, names: Vec<str>, at: core.Span, mut lets: Ve
 }
 
 /// A callback that runs the callback `f` inside `layers`.
-fn Installer.inside_callback(x: Installer, move f: ast.Expr, layers: Vec<EvidenceLayer>) -> ast.Expr {
+fn Installer.inside_callback(x: Installer, move f: ir.Expr, layers: Vec<EvidenceLayer>) -> ir.Expr {
     let at = core.Span.empty(f.span.start)
     let body = syntax.call(move f, [], at, at)
     x.surround_with(mut body, layers)
-    syntax.node(.Lambda(Box.new(ast.Lambda { params: [], ret: .None, reqs: .None, body: ast.Block { stmts: [ast.Stmt { kind: .Expr(move body), span: at }], span: at } })), at)
+    syntax.node(.Lambda(Box.new(ir.Lambda { params: [], ret: .None, reqs: .None, body: ir.Block { stmts: [ir.Stmt { kind: .Expr(move body), span: at }], span: at } })), at)
 }
 
 /// Supply what the implementation that `e` installs needs, around it. Where that changes a default, everything else in `e` still
@@ -382,9 +390,9 @@ fn Installer.inside_callback(x: Installer, move f: ast.Expr, layers: Vec<Evidenc
 ///
 ///     body given At(1)    =>    { let #keep0 = <evidence Display>; let #arg0 = At(1)
 ///                                 ((body given #keep0 only Display) given #arg0) given ... }
-fn Installer.install(mut x: Installer, mut e: ast.Expr, w: CanonicalWrap) {
+fn Installer.install(mut x: Installer, mut e: ir.Expr, w: CanonicalWrap) {
     let .Some(kept) = w.installs else { return }
-    let lets: Vec<ast.Stmt> = []
+    let lets: Vec<ir.Stmt> = []
     if !kept.inside.is_empty() || !kept.outside.is_empty() {
         let at = core.Span.empty(e.span.start)
         let inside = x.keep(kept.inside, at, mut lets)
@@ -397,10 +405,10 @@ fn Installer.install(mut x: Installer, mut e: ast.Expr, w: CanonicalWrap) {
             held.set(move w)
             e.kind = .With(move held)
         } } else {
-            if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args: given, open } {
+            if move std.mem.replace(mut e.kind, .Unit) is .Call { callee, args: given } {
                 let args = move given
-                if !inside.is_empty() && args.len() == 2 { if args[1] is .Expr(f) { args[1] = .Expr(x.inside_callback(f.clone(), inside)) } }
-                e.kind = .Call { callee: move callee, args: move args, open }
+                if !inside.is_empty() && args.len() == 2 { args[1] = x.inside_callback(args[1].clone(), inside) }
+                e.kind = .Call { callee: move callee, args: move args }
             }
         }
         x.surround_with(mut e, outside)
@@ -411,27 +419,27 @@ fn Installer.install(mut x: Installer, mut e: ast.Expr, w: CanonicalWrap) {
 
 /// Evaluate a callback once. On invocation, capture the parameter's slots before rebinding any of
 /// them, so a permutation cannot overwrite its input.
-fn adapt_callback(mut e: ast.Expr, arity: u64, mapping: Vec<SlotPair>) {
+fn adapt_callback(mut e: ir.Expr, arity: u64, mapping: Vec<SlotPair>) {
     let span = e.span
     let at = core.Span.empty(span.start)
-    let params: Vec<ast.Param> = []
-    let args: Vec<ast.Expr> = []
+    let params: Vec<ir.Param> = []
+    let args: Vec<ir.Expr> = []
     for i in 0..arity {
-        params.push(ast.Param { name: syntax.ident("#p$i", at), ty: .None, span: at })
+        params.push(ir.Param { name: syntax.ident("#p$i", at), ty: .None, span: at })
         args.push(syntax.var("#p$i", at))
     }
     let body = syntax.call(syntax.var("#callback", at), move args, at, at)
-    let stmts: Vec<ast.Stmt> = []
+    let stmts: Vec<ir.Stmt> = []
     for i in 0..mapping.len() {
         if mapping[i].incoming == mapping[i].expected { continue }
         stmts.push(syntax.let_stmt(syntax.ident("#slot$i", at), false, syntax.node(.Evidence(mapping[i].incoming.clone()), at), at))
-        body = syntax.node(.With(Box.new(ast.With { body: move body, implementation: syntax.var("#slot$i", at), alias: .None, with_span: at, only: .Some(mapping[i].expected.clone()) })), at)
+        body = syntax.node(.With(Box.new(ir.With { body: move body, implementation: syntax.var("#slot$i", at), alias: .None, only: .Some(mapping[i].expected.clone()) })), at)
     }
-    stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
-    let lambda = syntax.node(.Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: ast.Block { stmts: move stmts, span: at } })), at)
+    stmts.push(ir.Stmt { kind: .Expr(move body), span: at })
+    let lambda = syntax.node(.Lambda(Box.new(ir.Lambda { params: move params, ret: .None, reqs: .None, body: ir.Block { stmts: move stmts, span: at } })), at)
     let value = std.mem.replace(mut e, syntax.node(.Unit, span))
-    let outer: Vec<ast.Stmt> = []
+    let outer: Vec<ir.Stmt> = []
     outer.push(syntax.let_stmt(syntax.ident("#callback", at), false, move value, at))
-    outer.push(ast.Stmt { kind: .Expr(move lambda), span: at })
-    e.kind = .Block(ast.Block { stmts: move outer, span })
+    outer.push(ir.Stmt { kind: .Expr(move lambda), span: at })
+    e = syntax.node(.Block(ir.Block { stmts: move outer, span }), span)
 }

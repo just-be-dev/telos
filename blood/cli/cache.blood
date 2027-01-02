@@ -260,7 +260,7 @@ pub fn Kept.linked(k: Kept) -> modules.Linked {
         let (name, text): (str, str) = if id == k.host.id { (k.host.name.clone(), k.host.text.clone()) } else if id == testing.HARNESS_ID { (id.clone(), testing.HARNESS.clone()) } else if modules.std_text(id) is .Some(t) { ("$id.telos", t.clone()) } else { (k.host.path(id), k.texts.lookup(id) ?? "") }
         if move (try core.Source.new(move name, move text)) is .Ok(s) { let _ = try sources.add(move s) }
     }
-    modules.Linked { program: ast.Program { decls: [] }, sources: move sources, modules: k.modules.clone(), declarations: [], ids: k.ids.clone() }
+    modules.Linked { program: ir.Program { decls: [] }, sources: move sources, modules: k.modules.clone(), declarations: [], ids: k.ids.clone() }
 }
 
 /// What messages about a loaded program point into, checked now or before.

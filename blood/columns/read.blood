@@ -17,7 +17,7 @@ pub fn Reader.arguments(r: Reader) -> Vec<Kind> { arguments_in(r.params) }
 pub fn Reader.takes(r: Reader) -> Vec<str> { shapes_in(r.params) }
 
 /// `f` as one, if it is.
-fn reader_of(p: ir.CheckedProgram, shapes: Vec<Shape>, f: ast.FnDecl, public: bool) -> Option<Reader> {
+fn reader_of(p: ir.CheckedProgram, shapes: Vec<Shape>, f: ir.FnDecl, public: bool) -> Option<Reader> {
     let .Some(ret) = f.ret else { return .None }
     if !f.type_params.is_empty() || !p.requirements_of(f.name.name).is_empty() { return .None }
     let params = params_of(shapes, f) catch { No { .. } => return .None }

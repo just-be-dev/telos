@@ -20,7 +20,7 @@ fn Checker.invalid_request(mut c: Checker, at: core.Span) -> Ty {
 }
 
 /// The written constructor `Effect<F>.Op(args)` with its explicit interface, if any.
-fn Checker.request_expr(mut c: Checker, operand: ast.Expr, path: Option<Box<ast.Type>>, at: core.Span) -> Ty {
+fn Checker.request_expr(mut c: Checker, operand: ir.Expr, path: Option<Box<ir.Type>>, at: core.Span) -> Ty {
     let result = c.request(operand, at, path.is_some())
     if path is .Some(t) {
         let target = c.resolve(t.view())
@@ -35,13 +35,13 @@ fn Checker.request_expr(mut c: Checker, operand: ast.Expr, path: Option<Box<ast.
 
 /// `Effect<F>.Name(args)`: evaluates the arguments once and builds an `Effect<F, A>` without
 /// dispatching. Building it requires nothing of F.
-fn Checker.request(mut c: Checker, operand: ast.Expr, at: core.Span, explicit: bool) -> Ty {
-    if operand.kind is .Member { object, name } { return c.request_of(object.view(), name.name, [], at, explicit) }
-    if operand.kind is .Call { callee, args, .. } { if callee.view().kind is .Member { object, name } { return c.request_of(object.view(), name.name, args, at, explicit) } }
+fn Checker.request(mut c: Checker, operand: ir.Expr, at: core.Span, explicit: bool) -> Ty {
+    if operand.kind is .Member { object, name } { return c.request_of(object.view(), name.clone(), [], at, explicit) }
+    if operand.kind is .Call { callee, args, .. } { if callee.view().kind is .Member { object, name } { return c.request_of(object.view(), name.clone(), args, at, explicit) } }
     c.invalid_request(at)
 }
 
-fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast.Arg>, at: core.Span, explicit: bool) -> Ty {
+fn Checker.request_of(mut c: Checker, object: ir.Expr, name: str, args: Vec<ir.Expr>, at: core.Span, explicit: bool) -> Ty {
     let .Var(effect) = object.kind else { return c.invalid_request(at) }
     if c.scope.lookup(effect) is .Some(b) {
         if c.store.prune(b.ty) is .Live(_) {
@@ -76,16 +76,16 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
         return .Unknown
     }
     for i in 0..n {
-        match args[i] {
-            .Expr(a) => {
-                c.context = .Some(sig.params[i].clone())
-                let t = c.expr(a)
-                let before = c.diags.len()
-                let _ = c.flow(TYPE_MISMATCH, a.anchor(), "An argument of $effect.$name", t, sig.params[i])
-                c.point(before, .OperationParameter(effect.clone(), name.clone(), i))
-            }
-            .Hole(span) => c.error(HANDLER, "A request constructor needs every argument", span)
+        let a = args[i]
+        if syntax.is_hole(a) {
+            c.error(HANDLER, "A request constructor needs every argument", a.span)
+            continue
         }
+        c.context = .Some(sig.params[i].clone())
+        let t = c.expr(a)
+        let before = c.diags.len()
+        let _ = c.flow(TYPE_MISMATCH, a.at, "An argument of $effect.$name", t, sig.params[i])
+        c.point(before, .OperationParameter(effect.clone(), name.clone(), i))
     }
     request_ty(.Interface(effect.clone(), keys), sig.answer)
 }
@@ -102,39 +102,39 @@ fn Checker.request_owner(c: Checker, hint: Option<Ty>) -> str {
     ""
 }
 
-fn Checker.is_effect_perform(c: Checker, callee: ast.Expr) -> bool {
-    if callee.kind is .Member { object, name } { name.name == "perform" && c.names_prelude(object.view(), "Effect") } else { false }
+fn Checker.is_effect_perform(c: Checker, callee: ir.Expr) -> bool {
+    if callee.kind is .Member { object, name } { name == "perform" && c.names_prelude(object.view(), "Effect") } else { false }
 }
 
 /// `Effect.perform(request)`: performs the stored operation under the current evidence for
 /// its effect, which it therefore requires; answers `A`.
-fn Checker.effect_perform(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
-    let single = args.len() == 1 && args[0] is .Expr(_)
+fn Checker.effect_perform(mut c: Checker, args: Vec<ir.Expr>, at: core.Span) -> Ty {
+    let single = args.len() == 1 && !syntax.is_hole(args[0])
     if !single {
         c.error(ARITY, "Effect.perform takes one request description", at)
         return .Unknown
     }
-    let .Expr(x) = args[0] else { return .Unknown }
+    let x = args[0]
     let t = c.expr(x)
     let q = c.store.prune(t)
     match q {
         .Request(effect, answer) => {
             let f = c.store.prune(effect.view())
-            if f is .Interface(n, keys) { c.require_at(ast.row_family(n).0.clone(), keys, at) }
+            if f is .Interface(n, keys) { c.require_at(ir.row_family(n).0.clone(), keys, at) }
             if f is .Var(v) { c.require_at(syntax.PERFORM_SLOT, [.Var(v)], at) }
             return answer.view().to_owned()
         }
         .Never | .Unknown => {}
-        .Packed(_) => c.error(TYPE_MISMATCH, "The answer type is hidden. Match the operation and perform its typed alias instead", x.anchor())
+        .Packed(_) => c.error(TYPE_MISMATCH, "The answer type is hidden. Match the operation and perform its typed alias instead", x.at)
         .Var(_) => c.incomplete("Effect.perform of a request whose effect is not known here; its requirement is not checked", at)
-        _ => c.error(TYPE_MISMATCH, "Effect.perform expects a request description Effect<F, A>, got ${c.fmt(q)}", x.anchor())
+        _ => c.error(TYPE_MISMATCH, "Effect.perform expects a request description Effect<F, A>, got ${c.fmt(q)}", x.at)
     }
     .Unknown
 }
 
 /// A request pattern `Effect.Op(args)` against `ty`, which must be `Effect<F, A>`. Matching
 /// inspects the description; it performs nothing.
-fn Checker.request_pattern(mut c: Checker, p: ast.Pattern, alias: Option<str>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
+fn Checker.request_pattern(mut c: Checker, p: ir.Pattern, alias: Option<str>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
     let .Request { effect: id, op: op_id, args } = p.kind else { return false }
     let effect = id.name.clone()
     let op = op_id.name.clone()
@@ -166,7 +166,7 @@ fn Checker.request_pattern(mut c: Checker, p: ast.Pattern, alias: Option<str>, t
 
 /// Indexed matching (spec §5.9.1): only an arm's own request refines the answer `A`; an
 /// or-pattern could name operations with different answers.
-fn Checker.refine_answer(mut c: Checker, p: ast.Pattern, answer: Ty, found: Ty) -> bool {
+fn Checker.refine_answer(mut c: Checker, p: ir.Pattern, answer: Ty, found: Ty) -> bool {
     if c.store.rigid_of(answer) is .Some(v) {
         if c.in_alternatives > 0 { return true }
         let assumed = try c.store.assume_index(v, found)

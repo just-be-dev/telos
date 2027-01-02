@@ -30,7 +30,7 @@ fn initial(f: ir.FnDecl) -> Option<ir.Expr> {
     if n == 0 || n > 2 || !f.params.is_empty() { return .None }
     let .Expr(e) = f.body.stmts[n - 1].kind else { return .None }
     if n == 1 { return .Some(e.clone()) }
-    if f.body.stmts[0].kind is .Let { name, init, .. } && e.kind is .Var(v) && v == name { .Some(init.clone()) } else { .None }
+    if f.body.stmts[0].kind is .Let { name, init, .. } && e.kind is .Var(v) && v == name.name { .Some(init.clone()) } else { .None }
 }
 
 fn all_built(es: Vec<ir.Expr>, constants: Map<str, ir.Expr>) -> bool { es.all({ e => is_built(e, constants) }) }
@@ -46,8 +46,8 @@ fn is_built(e: ir.Expr, constants: Map<str, ir.Expr>) -> bool {
             for x in entries { match x { .Field { value, .. } | .All(value) => if !is_built(value, constants) { return false } } }
             true
         }
-        .Binary { op, left, right } => op == ast.BinaryOp.Range && is_built(left.view(), constants) && is_built(right.view(), constants)
-        .Member { object, .. } => object.view().kind is .Var(_) | .Owner(_)
+        .Binary { op, left, right } => op == ir.BinaryOp.Range && is_built(left.view(), constants) && is_built(right.view(), constants)
+        .Member { object, .. } => object.view().kind is .Var(_) | .Owner(_, _)
         .Call { callee, args } => {
             if args.is_empty() { return if callee.view().kind is .Var(n) { constants.contains(n) } else { false } }
             all_built(args, constants) && is_built(callee.view(), constants)

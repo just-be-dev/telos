@@ -38,7 +38,7 @@ fn as_calls(text: str) -> Script {
 
 fn script(text: str) -> Script { Script.of_text("game", text) catch { e => {
     dbg(e.message())
-    Script { shapes: [], functions: [], others: [], operations: [], machine: rt.Machine.new(), linked: modules.Linked { program: ast.Program { decls: [] }, sources: core.SourceMap.new(), modules: [], declarations: [], ids: [] }, layouts: [] }
+    Script { shapes: [], functions: [], others: [], operations: [], machine: rt.Machine.new(), linked: modules.Linked { program: ir.Program { decls: [] }, sources: core.SourceMap.new(), modules: [], declarations: [], ids: [] }, layouts: [] }
 } } }
 
 fn index(s: Script, name: str) -> u64 { s.function(name) ?? s.functions.len() }

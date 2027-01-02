@@ -36,7 +36,7 @@ pub struct Page {
 
 /// The page of the module `id`, which parses. `inferred` is what the checker found out about a declaration, by its name, and
 /// `spoken` says a type of the checker as the module's readers know it.
-pub fn page(id: str, source: core.Source, m: ast.Module, inferred: str -> Option<check.Inferred>, spoken: str -> str) -> Page {
+pub fn page(id: str, source: core.Source, m: ir.Module, inferred: str -> Option<check.Inferred>, spoken: str -> str) -> Page {
     let entries: Vec<Entry> = []
     for i in 0..m.program.decls.len() {
         let d = m.program.decls[i]
@@ -49,7 +49,7 @@ pub fn page(id: str, source: core.Source, m: ast.Module, inferred: str -> Option
 }
 
 /// Where declaration `i` starts, its `pub` included.
-fn start_of(m: ast.Module, i: u64) -> u32 {
+fn start_of(m: ir.Module, i: u64) -> u32 {
     let at = m.program.decls[i].span().start
     match m.visibility[i] {
         .Private => at
@@ -57,7 +57,7 @@ fn start_of(m: ast.Module, i: u64) -> u32 {
     }
 }
 
-fn members(d: ast.Decl) -> Vec<str> {
+fn members(d: ir.Decl) -> Vec<str> {
     match d {
         .Effect(e) => [c.name.name.clone() for c in e.cases]
         .ErrorSet(s) => if s.grouped { [m.name.name.clone() for m in s.members if !m.spread] } else { [] }
@@ -114,7 +114,7 @@ fn collapsed(text: str) -> str {
 
 // --- headers ---------------------------------------------------------------------------
 
-fn header(source: core.Source, d: ast.Decl, known: check.Inferred, spoken: str -> str, opaque: bool) -> str {
+fn header(source: core.Source, d: ir.Decl, known: check.Inferred, spoken: str -> str, opaque: bool) -> str {
     match d {
         .Fn(f) => {
             let types = [q.name.clone() for q in f.type_params]
@@ -145,14 +145,14 @@ fn header(source: core.Source, d: ast.Decl, known: check.Inferred, spoken: str -
 }
 
 /// The header of the implementation at `span`.
-fn installed(source: core.Source, span: core.Span, reqs: Option<ast.Requires>, known: check.Inferred, spoken: str -> str) -> str {
+fn installed(source: core.Source, span: core.Span, reqs: Option<ir.Requires>, known: check.Inferred, spoken: str -> str) -> str {
     // On one line, parameters have no space inside the parentheses and no comma after the last.
     let written = collapsed(source.slice(core.Span.new(span.start, body(source, span, reqs))) ?? "").replace("( ", "(").replace(", )", ")")
     if reqs is .Some(r) && r.effects.is_some() { written } else { "$written${required(source, .None, known, spoken)}" }
 }
 
 /// The `requires` clause: the written one, or what the checker found.
-fn required(source: core.Source, reqs: Option<ast.Requires>, known: check.Inferred, spoken: str -> str) -> str {
+fn required(source: core.Source, reqs: Option<ir.Requires>, known: check.Inferred, spoken: str -> str) -> str {
     if reqs is .Some(r) && r.effects.is_some() { return " ${collapsed(source.slice(r.span) ?? "")}" }
     match known.requires_.len() {
         0 => ""
@@ -162,7 +162,7 @@ fn required(source: core.Source, reqs: Option<ast.Requires>, known: check.Inferr
 }
 
 /// Where the braces of the implementation at `span` open: the first that its header doesn't have.
-fn body(source: core.Source, span: core.Span, reqs: Option<ast.Requires>) -> u32 {
+fn body(source: core.Source, span: core.Span, reqs: Option<ir.Requires>) -> u32 {
     let text: view str = source.text
     let i = if reqs is .Some(r) && r.effects.is_some() { r.span.end } else { span.start }
     let depth: u64 = 0

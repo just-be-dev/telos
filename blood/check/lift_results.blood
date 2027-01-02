@@ -27,13 +27,13 @@ struct ResultNeed {
 }
 
 /// The errors as the family of a failure, or `.None` when one is not declared.
-fn Family.of_failure(errors: Vec<str>, decls: Vec<ast.Decl>, span: core.Span) -> Option<Family> {
-    let members: Vec<ast.OpCase> = []
+fn Family.of_failure(errors: Vec<str>, decls: Vec<ir.Decl>, span: core.Span) -> Option<Family> {
+    let members: Vec<ir.OpCase> = []
     for d in decls {
         if d is .Error(e) { if errors.contains(e.name.name) {
-            let params: Vec<ast.OpParam> = []
-            for f in e.fields { if f.ty is .Some(t) { params.push(ast.OpParam { name: .Some(f.name.clone()), ty: t.clone(), span: f.span }) } }
-            members.push(ast.OpCase { name: e.name.clone(), params, answer: .None, span })
+            let params: Vec<ir.OpParam> = []
+            for f in e.fields { if f.ty is .Some(t) { params.push(ir.OpParam { name: .Some(f.name.clone()), ty: t.clone(), span: f.span }) } }
+            members.push(ir.OpCase { name: e.name.clone(), params, answer: .None, span })
         } }
     }
     if members.len() != errors.len() { return .None }
@@ -45,7 +45,7 @@ fn Family.of_failure(errors: Vec<str>, decls: Vec<ast.Decl>, span: core.Span) ->
 fn Family.of_result(failure: Family) -> Family {
     let span = failure.name.span
     let ok = syntax.ident("#ok", span)
-    let members: Vec<ast.OpCase> = []
+    let members: Vec<ir.OpCase> = []
     if !failure.members.is_empty() { members.push(result_case("Err", failure.result_suffix(0), span)) }
     members.push(result_case("Ok", named_type(ok, []), span))
     let errors: Vec<str> = []
@@ -53,25 +53,25 @@ fn Family.of_result(failure: Family) -> Family {
     Family { name: failure.name.clone(), params: [ok], members, effect: false, result: .Whole(errors) }
 }
 
-fn result_case(name: str, payload: ast.Type, span: core.Span) -> ast.OpCase {
-    ast.OpCase { name: syntax.ident(name, span), params: [ast.OpParam { name: .None, ty: payload.clone(), span }], answer: .None, span }
+fn result_case(name: str, payload: ir.Type, span: core.Span) -> ir.OpCase {
+    ir.OpCase { name: syntax.ident(name, span), params: [ir.OpParam { name: .None, ty: payload.clone(), span }], answer: .None, span }
 }
 
 /// `Result<ok, errors>` in a program, with the marker when it is only a part.
-fn result_type(ok: ast.Type, errors: Vec<str>, partial: bool, span: core.Span) -> ast.Type {
-    let set: Vec<ast.Type> = []
+fn result_type(ok: ir.Type, errors: Vec<str>, partial: bool, span: core.Span) -> ir.Type {
+    let set: Vec<ir.Type> = []
     for e in errors { set.push(named_type(syntax.ident(e, span), [])) }
     if partial { set.push(named_type(syntax.ident(TAKEN, span), [])) }
-    let row = if set.is_empty() { named_type(syntax.ident("Never", span), []) } else { ast.Type { kind: .Union(set), span } }
+    let row = if set.is_empty() { named_type(syntax.ident("Never", span), []) } else { ir.Type { kind: .Union(set), span } }
     named_type(syntax.ident("Result", span), [ok.clone(), row])
 }
 
 /// A failure with `errors`.
-fn failure_type(errors: Vec<str>, span: core.Span) -> ast.Type { result_type(ast.Type { kind: .Tuple([]), span }, errors, true, span) }
+fn failure_type(errors: Vec<str>, span: core.Span) -> ir.Type { result_type(ir.Type { kind: .Tuple([]), span }, errors, true, span) }
 
 
 /// The part without the first `i` cases, of which some remain.
-fn Family.result_suffix(f: Family, i: u64) -> ast.Type {
+fn Family.result_suffix(f: Family, i: u64) -> ir.Type {
     let span = f.name.span
     if f.result is .Whole(errors) { return result_type(named_type(f.params[0], []), if i == 0 { errors.clone() } else { [] }, i > 0, span) }
     let left: Vec<str> = []
@@ -86,31 +86,31 @@ fn Family.label(f: Family, i: u64) -> str { if f.result != ResultFamily.No { cor
 fn RowSite.is_err(x: RowSite) -> bool { x.family.result is .Whole(_) && x.index + 1 < x.family.members.len() }
 
 /// `Ok(p)` or `Err(p)` for a whole result, and `Err(E(ps))` for an error of its failure.
-fn RowSite.result_pattern(x: RowSite, args: Vec<ast.Pattern>, span: core.Span) -> ast.PatternKind {
-    let case: ast.PatternKind = .Ctor { name: x.op().name.clone(), args: args.clone() }
+fn RowSite.result_pattern(x: RowSite, args: Vec<ir.Pattern>, span: core.Span) -> ir.PatternKind {
+    let case: ir.PatternKind = .Ctor { name: x.op().name.clone(), args: args.clone() }
     if x.family.result is .Whole(_) { return move case }
-    .Ctor { name: syntax.ident("Err", span), args: [ast.Pattern { kind: move case, span }] }
+    .Ctor { name: syntax.ident("Err", span), args: [ir.Pattern { kind: move case, span }] }
 }
 
 /// What the only binding `v` of this case's pattern stands for. The error an `Err` holds is no value by
 /// itself (§8.1), so its payload is the failure.
-fn RowSite.result_payload(x: RowSite, v: ast.Expr) -> ast.Expr {
+fn RowSite.result_payload(x: RowSite, v: ir.Expr) -> ir.Expr {
     if !x.is_err() { return v.clone() }
     failure_of(v, x.op().params[0].ty)
 }
 
 /// `Err(v)` as a failure of type `ty`.
-fn failure_of(v: ast.Expr, ty: ast.Type) -> ast.Expr {
+fn failure_of(v: ir.Expr, ty: ir.Type) -> ir.Expr {
     let made = syntax.ident("#failure", v.span)
     with_typed(made, .Some(ty.clone()), err_of(v, v.span), syntax.var(made.name, v.span))
 }
 
 /// `..rest => body` once a case is taken, with `rest` the smaller part: `Ok(v)` after `Err`, else another error.
-fn RowSite.result_remainder(x: RowSite, mut arm: ast.MatchArm, name: ast.Ident) {
+fn RowSite.result_remainder(x: RowSite, mut arm: ir.Arm, name: ir.Ident) {
     let at = name.span
     let rest = syntax.ident("#remaining", at)
     let case = if x.is_err() { "Ok" } else { "Err" }
-    arm.pattern.kind = .Ctor { name: syntax.ident(case, at), args: [ast.Pattern { kind: .Bind(rest.clone()), span: at }] }
+    arm.pattern.kind = .Ctor { name: syntax.ident(case, at), args: [ir.Pattern { kind: .Bind(rest.clone()), span: at }] }
     let value = syntax.call(syntax.var(case, at), [syntax.var(rest.name, at)], at, at)
     let ty = x.family.result_suffix(x.index + 1)
     if move std.mem.take(mut arm.guard) is .Some(g) { arm.guard = .Some(with_typed(name, .Some(ty.clone()), value, move g)) }
@@ -121,20 +121,20 @@ fn RowSite.result_remainder(x: RowSite, mut arm: ast.MatchArm, name: ast.Ident) 
 /// The constructor that no value of this part has.
 fn RowSite.result_impossible(x: RowSite) -> Option<str> { if x.family.result is .Whole(_) { if x.is_err() { .None } else { .Some("Err") } } else { .Some("Ok") } }
 
-fn err_of(e: ast.Expr, span: core.Span) -> ast.Expr { syntax.call(syntax.var("Err", span), [e.clone()], span, span) }
+fn err_of(e: ir.Expr, span: core.Span) -> ir.Expr { syntax.call(syntax.var("Err", span), [e.clone()], span, span) }
 
 /// `{ let name: ty = value; body }` at the body.
-fn with_typed(name: ast.Ident, ty: Option<ast.Type>, value: ast.Expr, move body: ast.Expr) -> ast.Expr {
+fn with_typed(name: ir.Ident, ty: Option<ir.Type>, value: ir.Expr, move body: ir.Expr) -> ir.Expr {
     let span = body.span
-    let stmts: Vec<ast.Stmt> = []
-    stmts.push(ast.Stmt { kind: .Let { name: name.clone(), mutable: false, ty: ty.clone(), init: value.clone() }, span: name.span })
-    stmts.push(ast.Stmt { kind: .Expr(move body), span })
-    syntax.node(.Block(ast.Block { stmts: move stmts, span }), span)
+    let stmts: Vec<ir.Stmt> = []
+    stmts.push(ir.Stmt { kind: .Let { name: name.clone(), mutable: false, ty: ty.clone(), init: value.clone() }, span: name.span })
+    stmts.push(ir.Stmt { kind: .Expr(move body), span })
+    syntax.node(.Block(ir.Block { stmts: move stmts, span }), span)
 }
 
 /// The constructed case `value` with the type of the whole family, which a result of a result needs to
 /// tell its layers apart (§8.3.2).
-fn RowSite.result_value(x: RowSite, value: ast.Expr, payload: ast.Expr) -> ast.Expr {
+fn RowSite.result_value(x: RowSite, value: ir.Expr, payload: ir.Expr) -> ir.Expr {
     let at = value.span
     let made = syntax.ident("#made", at)
     let whole = value.clone()
@@ -142,16 +142,16 @@ fn RowSite.result_value(x: RowSite, value: ast.Expr, payload: ast.Expr) -> ast.E
     if x.is_err() {
         // The payload is a failure: `match payload { Err(e) => Err(e) }`.
         let e = syntax.ident("#error", at)
-        let pattern = ast.Pattern { kind: .Ctor { name: syntax.ident("Err", at), args: [ast.Pattern { kind: .Bind(e.clone()), span: at }] }, span: at }
-        let arm = ast.MatchArm { pattern, guard: .None, body: err_of(syntax.var(e.name, at), at), span: at }
-        whole = syntax.node(.Match(Box.new(ast.Match { form: .Match, selected_row: .None, impossible_operations: ["Ok"], scrutinee: payload.clone(), arms: [arm] })), at)
+        let pattern = ir.Pattern { kind: .Ctor { name: syntax.ident("Err", at), args: [ir.Pattern { kind: .Bind(e.clone()), span: at }] }, span: at }
+        let arm = ir.Arm { pattern, guard: .None, body: err_of(syntax.var(e.name, at), at), span: at }
+        whole = syntax.node(.Match(Box.new(ir.Match { selected_row: .None, impossible_operations: ["Ok"], scrutinee: payload.clone(), arms: [arm] })), at)
     }
     with_typed(made, .Some(x.family.suffix(x.index)), whole, syntax.var(made.name, at))
 }
 
 /// Add the implementations `needs` asks for to a lifted program. Whether there were any new ones.
 fn derive_results(mut out: Lifted, needs: Vec<ResultNeed>) -> bool {
-    let made: Vec<ast.Decl> = []
+    let made: Vec<ir.Decl> = []
     for need in needs {
         for n in 0..out.templates.len() {
             let t = out.templates[n].clone()
@@ -309,9 +309,9 @@ fn covers_case(covered: Vec<str>, m: MemberCase) -> bool {
 }
 
 /// The error that an arm `Err(E(...))` covers whatever its payload.
-fn covered_error(arm: ast.MatchArm) -> Option<str> {
+fn covered_error(arm: ir.Arm) -> Option<str> {
     if match_core(arm.pattern).kind is .Ctor { name, args } {
-        if name.name == "Err" && args.len() == 1 { return covered_member(ast.MatchArm { pattern: args[0].clone(), guard: arm.guard.clone(), body: arm.body.clone(), span: arm.span }) }
+        if name.name == "Err" && args.len() == 1 { return covered_member(ir.Arm { pattern: args[0].clone(), guard: arm.guard.clone(), body: arm.body.clone(), span: arm.span }) }
     }
     .None
 }
