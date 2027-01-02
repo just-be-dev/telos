@@ -106,11 +106,11 @@ const notice = (h: H, { outcome, alive, drawn, busy }: LiveModel) => {
       return [
         h.pre.class("value").children(outcome.text),
         h.p.children(
-          "It ended without drawing anything. To draw, call ",
+          "It’s over. ",
           h.code.children("ui.local"),
-          " or ",
+          " and ",
           h.code.children("ui.mount"),
-          ".",
+          " draw a page and keep it going.",
         ),
       ];
     case "defined":

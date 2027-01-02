@@ -343,7 +343,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     chrome.until(`document.querySelector(".status").textContent === "${text}"`, text);
   /** An expression for the document that the program draws. */
   const inside = `document.querySelector("iframe").contentDocument`;
-  const drawn = () => chrome.page<string>(`${inside}.body.textContent`);
+  const drawn = () => chrome.page<string>(`${inside}.querySelector("#view").textContent`);
   const shows = (text: string) =>
     chrome.until(`${inside}.body.textContent.includes(${JSON.stringify(text)})`, text);
 
@@ -445,7 +445,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await click("Spin");
     // The worker is busy and the page isn't.
     await chrome.click(".restore");
-    await live();
+    await shows("Bread");
     await write(SPIN);
     await shows("Spin");
     await click("Spin");

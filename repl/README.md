@@ -152,7 +152,8 @@ and `mise run wasm:check --rebuild` compares them with a fresh build.
 ```
 engine.ts    session logic over the compiler: classify input, re-load, compile, run,
              answers, error positions (no DOM; test/repl-engine.test.ts)
-worker.ts    web worker: fetches, verifies and compiles the module, runs the engine
+worker.ts    web worker: runs the engine, one step at a time
+load.ts      what its start takes: fetches, verifies and compiles the module (the tour's live view too)
 libraries.ts the libraries besides std/ that a session can import
 headers.ts   _headers as Cloudflare applies it (for serve.ts and the tests)
 protocol.ts  page <-> worker messages
