@@ -571,7 +571,6 @@ fn run_checker(lifted: Lifted, whole: bool) -> Checker {
     for s in p.opaque { c.opaque.insert(s.name.clone(), s.home) }
     if c.library.contains(syntax.REVERSED) { c.opaque.insert(syntax.REVERSED.clone(), core.Span.new(0, 0)) }
     c.main = p.main
-    for s in p.borrowed { c.borrowed.insert(s) }
     c.infer_kinds(p)
     c.declare(p)
     c.check_requires(p)

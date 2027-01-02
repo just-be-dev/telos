@@ -152,7 +152,10 @@ test "a canonical implementation belongs to its effect's module or its type's" {
 
 /// How many implementations of the module `show`, for types of another module, linking lists.
 fn borrowed(text: str) -> u64 {
-    expect_linked([Text { id: "main", text: "import show\n" }, Text { id: "show", text: "import card {Card}\npub effect Show<T> = Show(value: T) -> String\n$text" }, Text { id: "card", text: "pub type Card = Card(Int)\n" }]).program.borrowed.len()
+    let l = expect_linked([Text { id: "main", text: "import show\n" }, Text { id: "show", text: "import card {Card}\npub effect Show<T> = Show(value: T) -> String\n$text" }, Text { id: "card", text: "pub type Card = Card(Int)\n" }])
+    let n: u64 = 0
+    for x in l.program.sealed { if x.name.starts_with("impl ") { n += 1 } }
+    n
 }
 
 test "the linker lists what an effect's module implements for another module's type" {
