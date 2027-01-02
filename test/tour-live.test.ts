@@ -412,6 +412,36 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await chrome.send("Input.insertText", { text: source });
   };
 
+  it("keeps lesson progress clear of Contents on a phone", async () => {
+    const viewport = await chrome.page<{ width: number; height: number }>(
+      "({ width: innerWidth, height: innerHeight })",
+    );
+    await chrome.send("Emulation.setDeviceMetricsOverride", {
+      width: 412,
+      height: 850,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    try {
+      await open("ui");
+      const right = await chrome.page<number>(
+        'document.querySelector(".progress > span > :last-child").getBoundingClientRect().right',
+      );
+      const left = await chrome.page<number>(
+        'document.querySelector(".toggle").getBoundingClientRect().left',
+      );
+      expect(right).toBeLessThan(left);
+      await chrome.click(".toggle");
+      await chrome.until('document.querySelector("#lessons").offsetHeight > 0', "tour contents");
+    } finally {
+      await chrome.send("Emulation.setDeviceMetricsOverride", {
+        ...viewport,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+    }
+  }, 60_000);
+
   it("draws every lesson, and nothing is refused on the way", async () => {
     for (const { slug } of ui) {
       await open(slug);
