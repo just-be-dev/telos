@@ -133,7 +133,7 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
   });
 
   it("drops a click on a button that's disabled by the time the program hears of it", async () => {
-    await chrome.page(`window.send = (off) => h("button", { on: "click", Disabled: off }, text("Send"));
+    await chrome.page(`window.send = (off) => h("button", { on: "click", Disabled: off });
       draw(p("one"), send(false)); window.button = document.querySelector("button")`);
     await chrome.page("button.click(); draw(p('two'), send(true))");
     expect(await chrome.page("events.map((e) => e.handler)")).toEqual([0]);

@@ -402,7 +402,9 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await chrome.page(
       `document.querySelector(".editor").shadowRoot.querySelector(".cm-content").focus()`,
     );
-    const all = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, commands: ["selectAll"] };
+    // The editor's own "select all": the browser's is heard of a moment later, which can be too late.
+    const modifiers = process.platform === "darwin" ? 4 : 2;
+    const all = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers };
     await chrome.send("Input.dispatchKeyEvent", { type: "keyDown", ...all });
     await chrome.send("Input.dispatchKeyEvent", { type: "keyUp", ...all });
     await chrome.send("Input.insertText", { text: source });
