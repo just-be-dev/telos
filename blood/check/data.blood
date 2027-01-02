@@ -465,7 +465,7 @@ fn Checker.field(mut c: Checker, t: Ty, name: str, at: core.Span) -> Ty {
 
 /// `{ name: e, ..r }`: entries in source order; a later explicit field replaces a spread
 /// field, spreads must be disjoint and cannot overwrite an explicit field.
-fn Checker.record(mut c: Checker, entries: Vec<ast.RecordEntry>, hint: Option<Ty>) -> Ty {
+fn Checker.record(mut c: Checker, entries: Vec<ast.Entry>, hint: Option<Ty>) -> Ty {
     let fields: Vec<FieldTy> = []
     let explicit: Vec<str> = []
     let spread_fields: Vec<str> = []
@@ -481,7 +481,7 @@ fn Checker.record(mut c: Checker, entries: Vec<ast.RecordEntry>, hint: Option<Ty
                 if !names_add(mut explicit, name.name) { c.error(RECORD, "Field ${name.name} is written twice", name.span) }
                 let _ = field_set(mut fields, name.name, t)
             }
-            .Spread(e) => {
+            .All(e) => {
                 let t = c.expr(e)
                 if c.store.is_never(t) { never = true }
                 if c.store.is_var(t) {

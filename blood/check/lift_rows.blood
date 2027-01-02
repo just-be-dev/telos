@@ -394,7 +394,7 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
         if bound is .Some(n) {
             let value: ast.ExprKind = .Unit
             if f.effect {
-                let entries: Vec<ast.RecordEntry> = []
+                let entries: Vec<ast.Entry> = []
                 for j in 0..vars.len() { entries.push(.Field { name: param_name(op.params[j], j), value: vars[j].clone() }) }
                 value = .Record(entries)
             } else if vars.len() == 1 { value = if of_result { x.result_payload(vars[0]).kind.clone() } else { vars[0].kind.clone() } } else if vars.len() > 1 { value = .Tuple(vars.clone()) }
@@ -442,7 +442,7 @@ fn RowSite.selects(x: RowSite, e: ast.Expr) -> bool {
         }
         if callee.view().kind is .List(items) {
             if x.family.effect || items.len() != 1 { return false }
-            if items[0].kind is .Var(n) { return n == x.key }
+            if items[0] is .One(item) && item.kind is .Var(n) { return n == x.key }
         }
     }
     false

@@ -129,10 +129,16 @@ fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
         .Int(_) | .Float(_) | .Str(_) | .Bool(_) | .Unit | .Lambda(_) | .Impl(_) | .TypePath(_, _) => .None
         .Negate(n) if n.view().kind is .Int(_) | .Float(_) => .None
         .Var(n) => if x.means(n, .Error) { part_to_run("a failure", e.span) } else if x.means(n, .Effect) { part_to_run("the name of an effect", e.span) } else { .None }
-        .Tuple(items) | .List(items) => x.any_computed(items)
-        .Spread(s) => part_to_run("a list with another list in it", e.span)
+        .Tuple(items) => x.any_computed(items)
+        .List(items) => {
+            for item in items { match item {
+                .One(i) => if x.computed(i) is .Some(c) { return .Some(move c) }
+                .All(i) => return part_to_run("a list with another list in it", i.span)
+            } }
+            .None
+        }
         .Record(entries) => {
-            for entry in entries { match entry { .Field { value, .. } | .Spread(value) => if x.computed(value) is .Some(c) { return .Some(move c) } } }
+            for entry in entries { match entry { .Field { value, .. } | .All(value) => if x.computed(value) is .Some(c) { return .Some(move c) } } }
             .None
         }
         .Binary { op, left, right, .. } if op == ast.BinaryOp.Range => {

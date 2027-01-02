@@ -272,7 +272,7 @@ fn operation_clause(c: ast.Clause, op: ast.OpCase, key: str, f: str, effect: ast
     clause.patterns = []
     let bound: Option<ast.Ident> = .None
     if !c.patterns.is_empty() { if c.patterns[0].kind is .Bind(n) { bound = .Some(n.clone()) } }
-    let entries: Vec<ast.RecordEntry> = []
+    let entries: Vec<ast.Entry> = []
     for i in 0..op.params.len() {
         let n = syntax.ident("#argument$i", span)
         entries.push(.Field { name: param_name(op.params[i], i), value: syntax.var(n.name, span) })

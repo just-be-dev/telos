@@ -222,24 +222,19 @@ fn Installer.operators(mut x: Installer, mut e: ast.Expr) {
         return
     }
     let wanted = false
-    if e.kind is .Interp(parts) { for p in parts { if p is .Expr(v) { if x.asked.contains(shown_place(v)) { wanted = true } } } }
+    if e.kind is .Interp(parts) { for v in parts { if !(v.kind is .Str(_)) && x.asked.contains(shown_place(v)) { wanted = true } } }
     if !wanted { return }
     if move std.mem.replace(mut e.kind, .Unit) is .Interp(parts) {
-        let out: Vec<ast.InterpPart> = []
-        for p in move parts {
-            match move p {
-                .Text(t) => out.push(.Text(move t))
-                .Expr(v) => {
-                    let at = shown_place(v)
-                    if !x.asked.contains(at) {
-                        out.push(.Expr(move v))
-                        continue
-                    }
-                    let request = operator_request(DISPLAY, [move v], at)
-                    x.answer(mut request, at)
-                    out.push(.Expr(move request))
-                }
+        let out: Vec<ast.Expr> = []
+        for v in move parts {
+            let at = shown_place(v)
+            if v.kind is .Str(_) || !x.asked.contains(at) {
+                out.push(move v)
+                continue
             }
+            let request = operator_request(DISPLAY, [move v], at)
+            x.answer(mut request, at)
+            out.push(move request)
         }
         e.kind = .Interp(move out)
     }

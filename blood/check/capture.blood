@@ -21,11 +21,10 @@ fn expr_key(e: ast.Expr) -> ExprKey {
     let kind: u32 = match e.kind {
         .Int(_) => 0, .Float(_) => 1, .Str(_) => 2, .Interp(_) => 3, .List(_) => 4, .Bool(_) => 5, .Unit => 6, .Tuple(_) => 7
         .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
-        .CausedBy { .. } => 15, .Forward { .. } => 17, .Call { .. } => 18, .Index { .. } => 19
+        .Forward(_) => 17, .Call { .. } => 18, .Index { .. } => 19
         .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24
         .OptionalMember { .. } => 26, .Loop(_) => 28, .Break(_, _) => 29, .Continue(_) => 30, .Return(_) => 31
-        .TypePath(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Spread(_) => 36
-        .Present(_) => 37
+        .TypePath(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Complete(_, _) => 37
     }
     ExprKey { start: e.span.start, end: e.span.end, kind }
 }
@@ -1520,8 +1519,7 @@ fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
 fn Analyzer.raises(a: Analyzer, e: ast.Expr) -> bool {
     let error = match e.kind {
         .Var(n) => a.is_bound(n)
-        .CausedBy { .. } => true
-        .Call { callee, .. } => if callee.view().kind is .Var(n) { a.errors.contains(n) && !a.is_bound(n) } else { false }
+        .Call { callee, .. } => if callee.view().kind is .Var(n) { n == ir.CAUSED_BY || a.errors.contains(n) && !a.is_bound(n) } else { false }
         _ => false
     }
     error && a.checked.never(e)
@@ -1537,7 +1535,7 @@ fn Analyzer.branch(mut a: Analyzer, before: Paths) { a.state = before.join(a.sta
 fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
     match e.kind {
         .Interp(parts) => {
-            for x in parts { if x is .Expr(e) {
+            for e in parts { if !(e.kind is .Str(_)) {
                 let v = a.expr(e)
                 a.site = shown_place(e)
                 a.asks(DISPLAY, "display", 0, v)
@@ -1545,17 +1543,16 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             } }
             Val {}
         }
-        .List(items) | .Provision(items) => {
+        .List(items) => {
             let vals: Vec<Val> = []
             let held: Set<u64> = Set.new()
-            for i in items {
-                let v = if i.kind is .Spread(x) { a.expr(x.view()).opaque() } else { a.expr(i).opaque() }
+            for item in items { match item { .One(i) | .All(i) => {
+                let v = a.expr(i).opaque()
                 a.copied(mut held, v, i.span)
                 vals.push(v)
-            }
+            } } }
             join_vals(vals).via("an item").opaque()
         }
-        .Spread(x) => a.expr(x.view())
         .Tuple(items) => {
             let parts: Vec<Part> = []
             for i in 0..items.len() {
@@ -1572,18 +1569,13 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             let _ = a.expr(x.view())
             Val {}
         }
-        .Present(x) => a.expr(x.view())
+        .Complete(x, _) => a.expr(x.view())
         .Binary { left, right, .. } => {
             let _ = a.expr(left.view())
             let _ = a.expr(right.view())
             Val {}
         }
         .Member { object, name } => a.member(object.view(), name)
-        .CausedBy { error, cause, .. } => {
-            let x = a.expr(error.view())
-            let y = a.expr(cause.view()).via("a diagnostic cause")
-            x.join(y).opaque()
-        }
         .Forward(operand) => {
             let v = a.expr(operand.view())
             a.leave_frame(v, e.at, "The error propagated here")
@@ -1680,7 +1672,7 @@ fn Analyzer.join_paths(mut a: Analyzer, out: Vec<PathVal>) -> Val {
     join_vals(vals)
 }
 
-fn Analyzer.record(mut a: Analyzer, entries: Vec<ast.RecordEntry>) -> Val {
+fn Analyzer.record(mut a: Analyzer, entries: Vec<ast.Entry>) -> Val {
     let parts: Vec<Part> = []
     let opaque: Option<Val> = .None
     for entry in entries {
@@ -1689,7 +1681,7 @@ fn Analyzer.record(mut a: Analyzer, entries: Vec<ast.RecordEntry>) -> Val {
                 let v = a.expr(value)
                 part_set(mut parts, name.name, v, false)
             }
-            .Spread(x) => {
+            .All(x) => {
                 let v = a.expr(x)
                 if v.parts is .Some(ps) { for q in ps { part_set(mut parts, q.name, q.val, true) } } else {
                     let o = v.opaque().via("a spread record")
@@ -1960,6 +1952,11 @@ fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ast.Arg>) -> Val {
 }
 
 fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
+    if names_var(callee, ir.CAUSED_BY) && args[0] is .Expr(error) && args[1] is .Expr(cause) {
+        let x = a.expr(error)
+        let y = a.expr(cause).via("a diagnostic cause")
+        return x.join(y).opaque()
+    }
     // Prelude `Task`, `List` and `Effect`, operations, qualified constructors.
     if callee.kind is .Member { object, name } {
         let object = object.view()

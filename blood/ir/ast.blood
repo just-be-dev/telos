@@ -208,8 +208,9 @@ pub enum ExprKind {
     Int(IntLiteral)
     Float(str)
     Str(str)
-    Interp(Vec<InterpPart>)
-    List(Vec<Expr>)
+    /// The parts of `"a ${b}"` in one text.
+    Interp(Vec<Expr>)
+    List(Vec<Item>)
     Bool(bool)
     Unit
     Tuple(Vec<Expr>)
@@ -226,10 +227,6 @@ pub enum ExprKind {
         object: Box<Expr>
         name: str
     }
-    CausedBy {
-        error: Box<Expr>
-        cause: Box<Expr>
-    }
     Forward(Box<Expr>)
     Call {
         callee: Box<Expr>
@@ -243,7 +240,7 @@ pub enum ExprKind {
     Provision(Vec<Expr>)
     Impl(Box<ImplDecl>)
     Match(Box<Match>)
-    Record(Vec<RecordEntry>)
+    Record(Vec<Entry>)
     OptionalMember {
         object: Box<Expr>
         name: str
@@ -260,25 +257,25 @@ pub enum ExprKind {
         effect: Ident
         slot: u64
     }
-    /// `..xs`, only among the items of a `List`: the items of another list (spec §2.3.10).
-    Spread(Box<Expr>)
-    /// The value of an `if` without `else`, which is in `Some`.
-    Present(Box<Expr>)
+    /// A value with the constructors that complete it (spec §8.3.2).
+    Complete(Box<Expr>, ir.RowArg)
 }
 
 @derive(Eq, Hash)
-pub enum RecordEntry {
+pub enum Item {
+    One(Expr)
+    /// The items of another list (spec §2.3.10).
+    All(Expr)
+}
+
+@derive(Eq, Hash)
+pub enum Entry {
     Field {
         name: Ident
         value: Expr
     }
-    Spread(Expr)
-}
-
-@derive(Eq, Hash)
-pub enum InterpPart {
-    Text(str)
-    Expr(Expr)
+    /// The fields of another record.
+    All(Expr)
 }
 
 @derive(Eq, Hash)

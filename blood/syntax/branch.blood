@@ -20,7 +20,7 @@ fn if_else(move cond: ast.Expr, move then: ast.Block, move otherwise: ast.Expr, 
 /// `cond ? { then }`.
 fn when(move cond: ast.Expr, move then: ast.Block, span: core.Span) -> ast.Expr {
     let at = then.span
-    let some = node(.Present(Box.new(node(.Block(move then), at))), at)
+    let some = node(.Complete(Box.new(node(.Block(move then), at)), .Known(.Some(.Some))), at)
     on_bool(.When, move cond, move some, var(ir.NONE, span), span, span)
 }
 

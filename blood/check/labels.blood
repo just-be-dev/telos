@@ -109,11 +109,11 @@ fn label_expr(mut e: ast.Expr, key: str) {
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Member { object, name } => .Member { object: move object, name: if syntax.label_of(name).is_some() { key.clone() } else { move name } }
         .Record(entries) => {
-            let out: Vec<ast.RecordEntry> = []
+            let out: Vec<ast.Entry> = []
             for entry in move entries {
                 match move entry {
                     .Field { name, value } => out.push(.Field { name: labelled(name, key), value: move value })
-                    .Spread(value) => out.push(.Spread(move value))
+                    .All(value) => out.push(.All(move value))
                 }
             }
             .Record(move out)

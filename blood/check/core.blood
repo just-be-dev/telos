@@ -44,12 +44,12 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .Int(n) => .Int(n.clone())
         .Float(t) => .Float(t.clone())
         .Str(s) => .Str(s.clone())
-        .Interp(parts) => .Interp([match p { .Text(t) => made(.Str(t.clone()), at), .Expr(x) => d.expr(x) } for p in parts])
+        .Interp(parts) => .Interp([if x.kind is .Str(t) { made(.Str(t.clone()), at) } else { d.expr(x) } for x in parts])
         .Var(n) => .Var(n.clone())
         .TypePath(_, n) => .Owner(n.clone())
         .Tuple(items) => .Tuple(d.exprs(items))
-        .List(items) => .List([if x.kind is .Spread(all) { ir.Item.All(d.expr(all.view())) } else { ir.Item.One(d.expr(x)) } for x in items])
-        .Record(entries) => .Record([match x { .Field { name, value } => ir.Entry.Field { name: name.name.clone(), value: d.expr(value) }, .Spread(all) => ir.Entry.All(d.expr(all)) } for x in entries])
+        .List(items) => .List([match x { .One(e) => ir.Item.One(d.expr(e)), .All(e) => ir.Item.All(d.expr(e)) } for x in items])
+        .Record(entries) => .Record([match x { .Field { name, value } => ir.Entry.Field { name: name.name.clone(), value: d.expr(value) }, .All(all) => ir.Entry.All(d.expr(all)) } for x in entries])
         .Lambda(l) => .Lambda(Box.new(ir.Lambda { params: [p.name.name.clone() for p in l.view().params], body: d.block(l.view().body, true) }))
         .Negate(x) => return d.fitted(at, e.span, .Negate(d.boxed(x)))
         .Binary { op, left, right, .. } => return d.fitted(at, e.span, .Binary { op, left: d.boxed(left), right: d.boxed(right) })
@@ -57,8 +57,6 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .OptionalMember { object, name } => return d.optional_member(object.view(), name, at)
         .Index { object, index } => .Index { object: d.boxed(object), index: d.boxed(index) }
         .Call { callee, args } => return d.call(callee.view(), args, at, e.span)
-        // The cause is for a person to read only (§8.5).
-        .CausedBy { error, cause, .. } => .Call { callee: Box.new(named(ir.CAUSED_BY, at)), args: [d.expr(error.view()), d.expr(cause.view())] }
         .Forward(operand) => .Forward(d.boxed(operand))
         .Request(x, _) => .Request(d.boxed(x))
         .With(w) => .With(Box.new(d.with(w.view(), false)))
@@ -71,9 +69,9 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .Continue(past) => .Continue(past)
         // The returned value is a tail of the function.
         .Return(value) => .Return(if value is .Some(x) { .Some(Box.new(d.complete(x.view().span, d.expr(x.view())))) } else if d.completes(e.span) { .Some(Box.new(d.unit(e.span))) } else { .None })
-        .Present(x) => .Complete(d.boxed(x), .Known(.Some(.Some)))
-        // Spreads are in lists only, and the checker has made declarations and installations of the others.
-        .Spread(_) | .Impl(_) | .Provision(_) => {
+        .Complete(x, how) => .Complete(d.boxed(x), how)
+        // The checker has made declarations and installations of them.
+        .Impl(_) | .Provision(_) => {
             assert false
             .Unit
         }

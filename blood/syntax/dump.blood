@@ -469,7 +469,7 @@ fn Printer.branch(mut d: Printer, form: ast.Form, m: ast.Match, at: core.Span) {
             d.w(" ")
             d.expr(m.scrutinee)
             d.w(" ")
-            if m.arms[0].body.kind is .Present(x) { d.expr(x.view()) } else { d.expr(m.arms[0].body) }
+            if m.arms[0].body.kind is .Complete(x, _) { d.expr(x.view()) } else { d.expr(m.arms[0].body) }
             d.w(" ")
             if form is .When { d.w("-") } else { d.expr(m.arms[1].body) }
             d.w(")")
@@ -558,23 +558,26 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.head("(interp", at)
             for part in parts {
                 d.w(" ")
-                match part {
-                    .Text(text) => d.out.push_str(json_string(text))
-                    .Expr(inner) => d.expr(inner)
-                }
+                if part.kind is .Str(text) { d.out.push_str(json_string(text)) } else { d.expr(part) }
             }
             d.w(")")
         }
         .List(items) => {
             d.head("(list", at)
-            d.exprs(items)
-        }
-        .Spread(x) => {
-            d.w("(spread ")
-            d.expr(x.view())
+            for item in items {
+                d.w(" ")
+                match item {
+                    .One(x) => d.expr(x)
+                    .All(x) => {
+                        d.w("(spread ")
+                        d.expr(x)
+                        d.w(")")
+                    }
+                }
+            }
             d.w(")")
         }
-        .Present(x) => d.one("(complete", at, x.view())
+        .Complete(x, _) => d.one("(complete", at, x.view())
         .Loop(l) => d.loop_expr(e.form, l.view(), at)
         .Break(value, _) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)
@@ -631,7 +634,8 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         }
         .Index { object, index, .. } => d.two("(index", at, object.view(), index.view())
         .Forward(operand) => d.one("(forward", at, operand.view())
-        .Call { callee, args, .. } => {
+        .Call { callee, args } => {
+            if callee.view().kind is .Var(n) && n == ir.CAUSED_BY && args[0] is .Expr(error) && args[1] is .Expr(cause) { return d.two("(caused_by", at, error, cause) }
             d.head("(call", at)
             d.w(" ")
             d.expr(callee.view())
@@ -669,7 +673,6 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.arms(m.arms)
             d.w(")")
         }
-        .CausedBy { error, cause, .. } => d.two("(caused_by", at, error.view(), cause.view())
         .Record(entries) => {
             d.head("(record", at)
             for entry in entries {
@@ -680,7 +683,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
                         d.w(" ")
                         d.expr(value)
                     }
-                    .Spread(value) => {
+                    .All(value) => {
                         d.w(" (.. ")
                         d.expr(value)
                     }

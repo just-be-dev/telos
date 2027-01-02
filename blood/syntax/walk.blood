@@ -61,24 +61,27 @@ pub fn is_leaf(kind: ast.ExprKind) -> bool { kind is .Var(_) | .Int(_) | .Float(
 pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.ExprKind {
     match move kind {
         .Interp(parts) => {
-            let out: Vec<ast.InterpPart> = []
-            for p in move parts { out.push(match move p { .Text(t) => .Text(move t), .Expr(e) => .Expr(walked(move e, f)) }) }
+            let out: Vec<ast.Expr> = []
+            // The text between the values is no expression of its own.
+            for x in move parts { out.push(if x.kind is .Str(_) { move x } else { walked(move x, f) }) }
             .Interp(move out)
         }
-        .List(items) => .List(walked_all(move items, f))
+        .List(items) => {
+            let out: Vec<ast.Item> = []
+            for x in move items { out.push(match move x { .One(e) => .One(walked(move e, f)), .All(e) => .All(walked(move e, f)) }) }
+            .List(move out)
+        }
         .Tuple(items) => .Tuple(walked_all(move items, f))
         .Provision(items) => .Provision(walked_all(move items, f))
         .Block(b) => .Block(walked_block(move b, f))
         .Negate(x) => .Negate(boxed(move x, f))
-        .Spread(x) => .Spread(boxed(move x, f))
-        .Present(x) => .Present(boxed(move x, f))
+        .Complete(x, how) => .Complete(boxed(move x, f), how)
         .Member { object, name } => .Member { object: boxed(move object, f), name: move name }
         .Forward(x) => .Forward(boxed(move x, f))
         .OptionalMember { object, name } => .OptionalMember { object: boxed(move object, f), name: move name }
         .Request(x, t) => .Request(boxed(move x, f), move t)
         .Binary { op, left, right } => .Binary { op, left: boxed(move left, f), right: boxed(move right, f) }
         .Index { object, index } => .Index { object: boxed(move object, f), index: boxed(move index, f) }
-        .CausedBy { error, cause } => .CausedBy { error: boxed(move error, f), cause: boxed(move cause, f) }
         .Call { callee, args } => {
             let target = boxed(move callee, f)
             let out: Vec<ast.Arg> = []
@@ -86,11 +89,11 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
             .Call { callee: move target, args: move out }
         }
         .Record(entries) => {
-            let out: Vec<ast.RecordEntry> = []
+            let out: Vec<ast.Entry> = []
             for x in move entries {
                 out.push(match move x {
                     .Field { name, value } => .Field { name: move name, value: walked(move value, f) }
-                    .Spread(value) => .Spread(walked(move value, f))
+                    .All(value) => .All(walked(move value, f))
                 })
             }
             .Record(move out)
@@ -105,11 +108,12 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
 /// their own.
 pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
     match kind {
-        .Tuple(items) | .Provision(items) | .List(items) => for x in items { f(x) }
-        .Interp(parts) => for part in parts { if part is .Expr(x) { f(x) } }
-        .Negate(x) | .Spread(x) | .Request(x, _) | .Present(x) | .Forward(x) => f(x.view())
+        .Tuple(items) | .Provision(items) => for x in items { f(x) }
+        .Interp(parts) => for x in parts { if !(x.kind is .Str(_)) { f(x) } }
+        .List(items) => for item in items { match item { .One(x) | .All(x) => f(x) } }
+        .Negate(x) | .Request(x, _) | .Complete(x, _) | .Forward(x) => f(x.view())
         .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
-        .Binary { left: a, right: b, .. } | .Index { object: a, index: b } | .CausedBy { error: a, cause: b } => {
+        .Binary { left: a, right: b, .. } | .Index { object: a, index: b } => {
             f(a.view())
             f(b.view())
         }
@@ -117,7 +121,7 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
             f(callee.view())
             for a in args { if a is .Expr(x) { f(x) } }
         }
-        .Record(entries) => for entry in entries { match entry { .Field { value, .. } | .Spread(value) => f(value) } }
+        .Record(entries) => for entry in entries { match entry { .Field { value, .. } | .All(value) => f(value) } }
         .Break(v, _) | .Return(v) => if v is .Some(x) { f(x.view()) }
         _ => {}
     }

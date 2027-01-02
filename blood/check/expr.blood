@@ -355,10 +355,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .With(w) => c.with_(w.view(), e.span, e.at)
         .Match(m) => c.match_(m.view(), e, false, hint)
-        .CausedBy { error, cause, .. } => {
-            let t = c.caused_by(error.view(), cause.view())
-            c.raise_if_error(t, e.at, capture)
-        }
         .Record(entries) => c.record(entries, hint)
         .OptionalMember { object, name } => c.optional_member(object.view(), name, e.at)
         .Interp(parts) => c.interp(parts)
@@ -379,8 +375,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Forward(operand) => c.forward_(operand.view(), e.at)
         // Checked by `with_`.
         .Provision(_) => .Unknown
-        // Checked by `list_`: the parser writes one only among the items of a list.
-        .Spread(_) => .Unknown
         // `lift` replaced every implementation expression before checking.
         .Impl(d) => {
             c.error(HANDLER, "This implementation expression could not be lifted to a declaration", d.view().span)
@@ -388,30 +382,29 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Request(operand, path) => c.request_expr(operand.view(), path, e.at)
         // Added by the elaboration after checking.
-        .Evidence(_) | .Present(_) => .Unknown
+        .Evidence(_) | .Complete(_, _) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
     }
 }
 
 /// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`, or asks a `Display` (operators.blood).
-fn Checker.interp(mut c: Checker, parts: Vec<ast.InterpPart>) -> Ty {
+fn Checker.interp(mut c: Checker, parts: Vec<ast.Expr>) -> Ty {
     let never = false
-    for part in parts {
-        if part is .Expr(e) {
-            let t = c.expr(e)
-            if c.never(t) { never = true }
-            c.shown(t, e)
-        }
+    for e in parts {
+        if e.kind is .Str(_) { continue }
+        let t = c.expr(e)
+        if c.never(t) { never = true }
+        c.shown(t, e)
     }
     if never { .Never } else { .Str }
 }
 
 /// `[a, b, ...]`: every item has the list's item type.
-fn Checker.list_(mut c: Checker, items: Vec<ast.Expr>, item: Ty, expected: Option<Ty>) -> Ty {
+fn Checker.list_(mut c: Checker, items: Vec<ast.Item>, item: Ty, expected: Option<Ty>) -> Ty {
     let never = false
-    for i in items {
-        if i.kind is .Spread(x) {
-            if c.never(c.spread_items(x.view(), item, expected)) { never = true }
+    for entry in items {
+        let .One(i) = entry else {
+            if entry is .All(x) && c.never(c.spread_items(x, item, expected)) { never = true }
             continue
         }
         c.context = .Some(expected.clone() ?? item.clone())
@@ -780,7 +773,7 @@ fn Checker.branch(mut c: Checker, m: ast.Match, e: ast.Expr, tail: bool, hint: O
     let _ = c.flow(TYPE_MISMATCH, m.scrutinee.at, "conditional predicate", cond, .Bool)
     if form is .When {
         if hint is .Some(h) { if h is .Option(t) { c.context = .Some(t.view().to_owned()) } }
-        return ty_option(if m.arms[0].body.kind is .Present(x) { c.expr(x.view()) } else { .Unknown })
+        return ty_option(if m.arms[0].body.kind is .Complete(x, _) { c.expr(x.view()) } else { .Unknown })
     }
     if tail {
         c.tail_sites.push(TailSite { key: span, at: span, is_if: true })

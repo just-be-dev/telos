@@ -8,6 +8,9 @@ struct ArgTy {
 
 fn names_var(e: ast.Expr, name: str) -> bool { if e.kind is .Var(n) { n == name } else { false } }
 
+/// Whether `e` is `error caused_by cause`.
+fn is_caused(e: ast.Expr) -> bool { if e.kind is .Call { callee, .. } { names_var(callee.view(), ir.CAUSED_BY) } else { false } }
+
 fn is_lambda(e: ast.Expr) -> bool { e.kind is .Lambda(_) }
 
 /// `List.each`, `List.map`, ... of the prelude (not a user `List`).
@@ -19,6 +22,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     if names_var(callee, "Err") && !c.scope.has("Err") && !c.decls.contains("Err") { return c.err_(args, at) }
     if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
     if c.conversion(callee, args, at) is .Some(t) { return t.clone() }
+    if names_var(callee, ir.CAUSED_BY) && args[0] is .Expr(error) && args[1] is .Expr(cause) { return c.raise_if_error(c.caused_by(error, cause), at, capture) }
     let member = c.task_member(callee)
     if member == "scope" { return c.task_scope(args, at, callee.at) }
     if member == "Fork" { return c.task_fork(args, at, callee.at) }
@@ -77,7 +81,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     // A qualified or stored Err constructor captures its error just like bare Err.
     if captures_error {
         let direct = false
-        if holes == 0 && args.len() == 1 { if args[0] is .Expr(x) { direct = x.kind is .Var(_) || x.kind is .Call { .. } } }
+        if holes == 0 && args.len() == 1 { if args[0] is .Expr(x) { direct = x.kind is .Var(_) || x.kind is .Call { .. } && !is_caused(x) } }
         if !direct { c.error(ERR_OPERAND, "Err expects a direct error construction or bound occurrence", at) }
     }
     let on_list = c.is_list_function(callee)
@@ -592,7 +596,7 @@ fn Checker.err_(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
         return result
     }
     let .Expr(arg) = args[0] else { return result }
-    if !(arg.kind is .Var(_)) && !(arg.kind is .Call { .. }) {
+    if !(arg.kind is .Var(_)) && !(arg.kind is .Call { .. }) || is_caused(arg) {
         let _ = c.expr(arg)
         c.error(ERR_OPERAND, "Err expects an error construction or a bound error, not a computation", arg.at)
         return result
