@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DomEvent, HostElement, HostNode } from "../lib/ui/host/nodes.ts";
@@ -48,6 +49,7 @@ class Live {
     const engine = ReplEngine.fromModule(COMPILER, evaluate, uiLibrarySources());
     const waits = live.#settled();
     const ended = runLive(engine, source, {
+      started: () => {},
       render: async (nodes) => void (live.tree = nodes),
       next: () =>
         new Promise((resolve) => {
@@ -301,6 +303,22 @@ fn main() {
 }
 `;
 
+const DIALOG = `import ui
+
+fn main() {
+    ui.local(false) |open| {
+        ui.button {
+            ui.on_click(true)
+            ui.text("Open")
+        }
+        open ? ui.dialog(false) {
+            ui.aria("label", "Hello")
+            ui.text("In front")
+        }
+    }
+}
+`;
+
 describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
   const out = mkdtempSync(join(tmpdir(), "telos-tour-"));
   let server: Server;
@@ -339,27 +357,29 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     rmSync(out, { recursive: true });
   });
 
-  const status = (text: string) =>
-    chrome.until(`document.querySelector(".status").textContent === "${text}"`, text);
   /** An expression for the document that the program draws. */
   const inside = `document.querySelector("iframe").contentDocument`;
   const drawn = () => chrome.page<string>(`${inside}.querySelector("#view").textContent`);
+  const state = `document.querySelector(".status").textContent`;
+
+  /** Waits for longer than `chrome.until`: every program has a worker of its own, which starts the compiler. */
+  const until = async (expression: string, what: string): Promise<void> => {
+    const end = performance.now() + 20_000;
+    while (!(await chrome.page<boolean>(`!!(${expression})`))) {
+      if (performance.now() > end)
+        throw new Error(`no ${what}: ${await chrome.page(state)}, ${await drawn()}`);
+      await sleep(30);
+    }
+  };
+  const status = (text: string) => until(`${state} === "${text}"`, text);
   const shows = (text: string) =>
-    chrome.until(`${inside}.body.textContent.includes(${JSON.stringify(text)})`, text);
+    until(`${inside}.body.textContent.includes(${JSON.stringify(text)})`, text);
+  /** What has the focus, in the editor or in the live view. */
+  const focused = () => chrome.page<string>(`document.activeElement.className`);
 
   const open = async (slug: string): Promise<void> => {
     await chrome.goto(`${origin}/tour/${slug}/`);
-    await live();
-  };
-  /** The first program has to wait for the compiler. */
-  const live = async (): Promise<void> => {
-    for (let tries = 0; ; tries++) {
-      try {
-        return await status("Live");
-      } catch (error) {
-        if (tries === 5) throw error;
-      }
-    }
+    await status("Live");
   };
 
   /** Clicks the button with `text` in the live view. */
@@ -413,20 +433,43 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await shows("2 loaves");
 
     await write(lesson("ui"));
-    await live();
+    await status("Live");
     expect(await chrome.page(`document.querySelector(".problem")`)).toBe(null);
     expect(await drawn()).toContain("Nothing in the basket");
-  }, 30_000);
+  }, 60_000);
 
   it("leaves the cursor in the editor", async () => {
     await open("forms");
     await write(
-      lesson("forms").replace("ui.mount(ui.set({", 'ui.mount(ui.focus(_, "guest") <| ui.set({'),
+      lesson("forms").replace(
+        `ui.mount(ui.set({ name: "", problem: "", guests: ["Ada"] }), update, view)`,
+        `let start = ui.set({ name: "", problem: "", guests: ["Bo"] })\n    ui.mount(start |> ui.focus("guest"), update, view)`,
+      ),
     );
-    await chrome.page(`new Promise((done) => setTimeout(done, 400))`);
-    await chrome.until(`document.querySelector(".status").textContent !== "Starting"`, "an end");
-    expect(await chrome.page(`document.activeElement.className`)).toBe("editor");
-  }, 30_000);
+    await shows("Bo");
+    await sleep(300);
+    expect(await focused()).toBe("editor");
+    // One that opens by itself would take it, and take it again when the next program comes.
+    await write(DIALOG.replace("ui.local(false)", "ui.local(true)"));
+    await shows("In front");
+    await sleep(300);
+    expect(await focused()).toBe("editor");
+    await write(lesson("ui"));
+    await shows("Bread");
+    expect(await focused()).toBe("editor");
+    expect(await chrome.page(state)).toBe("Live");
+  }, 60_000);
+
+  it("keeps up with fast typing", async () => {
+    await open("waiting");
+    await chrome.page(`${inside}.querySelector("input").focus()`);
+    const text = "the quick brown fox jumps over the lazy dog";
+    await Promise.all(
+      Array.from(text, (character) => chrome.send("Input.insertText", { text: character })),
+    );
+    await sleep(500);
+    expect(await chrome.page(`${inside}.querySelector("input").value`)).toBe(text);
+  }, 60_000);
 
   it("works from the keyboard", async () => {
     await open("forms");
@@ -436,7 +479,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await shows("Bo");
     expect(await chrome.page(`${inside}.activeElement.id`)).toBe("guest");
     expect(await chrome.page(`${inside}.querySelector("input").value`)).toBe("");
-  }, 30_000);
+  }, 60_000);
 
   it("stops a program that never pauses, and the page goes on", async () => {
     await open("ui");
@@ -449,24 +492,24 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     await write(SPIN);
     await shows("Spin");
     await click("Spin");
-    await chrome.page(`new Promise((done) => setTimeout(done, 5_500))`);
+    await sleep(5_500);
     await status("Error");
     expect(await chrome.page(`document.querySelector(".problem").textContent`)).toContain(
       "Stopped after 5 seconds",
     );
     expect(await chrome.page(`${inside}.querySelector("#view > div").inert`)).toBe(true);
     await chrome.click(".run");
-    await live();
+    await status("Live");
   }, 60_000);
 
   it("keeps what worked while a new one is stuck from the start", async () => {
     await open("ui");
     await write(SPIN.replace("ui.local(0)", "ui.local(spin(0))"));
-    await chrome.page(`new Promise((done) => setTimeout(done, 1_000))`);
+    await sleep(1_000);
     await status("Starting");
     await click("Add a loaf");
     await shows("1 loaf");
-    await chrome.page(`new Promise((done) => setTimeout(done, 6_000))`);
+    await sleep(6_000);
     await status("Error");
     await click("Add a loaf");
     await shows("2 loaves");
@@ -483,31 +526,24 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     expect(await chrome.page(`document.querySelector(".response").innerText`)).not.toContain(
       "Below",
     );
-  }, 30_000);
+  }, 60_000);
 
-  it("keeps a dialog in its frame", async () => {
+  it("keeps a dialog in its frame, and out of the way once it's over", async () => {
     await open("ui");
-    await write(`import ui
-
-fn main() {
-    ui.local(false) |open| {
-        ui.button {
-            ui.on_click(true)
-            ui.text("Open")
-        }
-        open ? ui.dialog(false) {
-            ui.aria("label", "Hello")
-            ui.text("In front")
-        }
-    }
-}
-`);
+    await write(DIALOG);
     await shows("Open");
     await click("Open");
     await shows("In front");
+    const modal = () => chrome.page(`${inside}.querySelector("dialog").matches(":modal")`);
+    expect(await modal()).toBe(true);
+    await chrome.page(
+      `[...document.querySelectorAll("button")].find((b) => b.textContent === "Stop").click()`,
+    );
+    await status("Stopped");
+    expect(await modal()).toBe(false);
     await chrome.click(".restore");
     await shows("Bread");
-  }, 30_000);
+  }, 60_000);
 
   it("is only loaded by the lessons that use it", async () => {
     await chrome.goto(`${origin}/tour/values/`);

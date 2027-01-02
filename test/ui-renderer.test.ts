@@ -166,6 +166,23 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
     expect(await chrome.page("document.querySelector('#yes').checked")).toBe(true);
   });
 
+  it("keeps an edit that the program hasn't heard of", async () => {
+    await chrome.page(`window.fields = (name, again) => [
+      h("input", { attrs: { id: "name" }, on: "input", Value: name }), radios(again)];
+      draw(...fields("", "yes")); document.querySelector("#name").focus()`);
+    await chrome.type("ab");
+    await chrome.click("#no");
+    // What it draws for the `a`, while it still has to hear of the rest.
+    await chrome.page(
+      `renderer.render(fields("a", "yes"), { ahead: [document.querySelector("#name"), document.querySelector("#no")] })`,
+    );
+    const held = () =>
+      chrome.page("[document.querySelector('#name').value, document.querySelector('#no').checked]");
+    expect(await held()).toEqual(["ab", true]);
+    await chrome.page(`draw(...fields("a", "yes"))`);
+    expect(await held()).toEqual(["a", false]);
+  });
+
   it("opens a dialog in front of the page, and gives the focus back after", async () => {
     await chrome.page(
       `draw(opener); document.querySelector("#opener").focus(); draw(opener, dialog)`,

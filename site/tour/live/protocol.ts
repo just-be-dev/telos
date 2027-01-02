@@ -1,6 +1,6 @@
 // What the tour's page and its live view tell each other, and what the live view and the worker that runs a program do.
 //
-//   page (../LiveView.ts)  <->  frame (./frame.ts)  <->  worker (./worker.ts)
+//   page (../LiveWorkbench.ts)  <->  frame (./frame.ts)  <->  worker (./worker.ts)
 //
 // The frame is a document of its own, so what a program draws can't get at the page: not with a dialog in front of
 // everything, a class the page has too, or a link. The program itself runs in the worker, which the frame can end at any time.
@@ -15,21 +15,22 @@ export type ToFrame =
       readonly source: string;
       readonly edited: boolean;
     }
-  | { readonly type: "stop" };
+  | { readonly type: "stop"; readonly id: number };
 
 export type FromFrame =
   /** The frame has loaded, and listens. */
   | { readonly type: "ready" }
-  /** The program of the last `run` with this id has drawn. */
-  | { readonly type: "drawn"; readonly id: number }
   /**
-   * The program is over, or never began, with this outcome. `shown`: whether what's on the screen is another, which goes on.
+   * There's news of the program with this `id`, or the answer to `stop`: it has drawn for the first time, and then there's
+   * no `outcome`, or it's over, maybe before it drew anything. `alive` and `drawn` are of what's on the screen, which can
+   * be the program before it: whether it goes on, and whether there's anything.
    */
   | {
-      readonly type: "ended";
+      readonly type: "news";
       readonly id: number;
-      readonly outcome: Outcome;
-      readonly shown: boolean;
+      readonly outcome: Outcome | null;
+      readonly alive: boolean;
+      readonly drawn: boolean;
     }
   /** What's drawn needs this many pixels. */
   | { readonly type: "height"; readonly height: number };
@@ -43,8 +44,10 @@ export type ToWorker =
   | { readonly type: "ping" };
 
 export type FromWorker =
-  /** The compiler is there. */
+  /** The compiler is there, and looks at the program. */
   | { readonly type: "loaded" }
+  /** The program passed, and runs. */
+  | { readonly type: "started" }
   | { readonly type: "render"; readonly nodes: ReadonlyArray<HostNode> }
   | { readonly type: "next" }
   | { readonly type: "focus"; readonly id: string }

@@ -18,6 +18,7 @@ let happened: (event: DomEvent) => void = () => {};
 
 const run = async (source: string): Promise<void> => {
   const outcome = await runLive(await engine, source, {
+    started: () => tell({ type: "started" }),
     render: (nodes) =>
       new Promise((resolve) => {
         drawn = resolve;

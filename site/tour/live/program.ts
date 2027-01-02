@@ -14,6 +14,8 @@ import { formatValue, RecordValue, TelosError, UNIT } from "../../../src/wasm/in
 import { handlerOf } from "../../../src/wasm/runtime.ts";
 
 export interface Port {
+  /** The program is checked and compiled, and runs from here on. */
+  started(): void;
   /** Resolves once the nodes are on the screen. */
   render(nodes: ReadonlyArray<HostNode>): Promise<void>;
   next(): Promise<DomEvent>;
@@ -113,6 +115,7 @@ export const runLive = async (engine: ReplEngine, source: string, port: Port): P
     const needs = program.signature("main").requirements;
     const others = needs.filter((effect) => !(effect in answers));
     if (others.length > 0) return refused(others);
+    port.started();
     const execution = program.open("main", [], { capabilities: needs, limits: REPL_LIMITS });
     const value = await execution.serve(({ effect, op, args }, signal) => {
       const answer = handlerOf(answers[effect], op);

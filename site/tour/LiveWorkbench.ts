@@ -27,7 +27,7 @@ const TALLEST = 560;
 
 const decode = Schema.decodeUnknownOption(
   Schema.Union([
-    ...LiveEvent.members,
+    LiveEvent,
     Schema.Struct({ type: Schema.Literal("ready") }),
     Schema.Struct({ type: Schema.Literal("height"), height: Schema.Finite }),
   ]),
@@ -52,7 +52,9 @@ export const AttachLive = Mount.makeStream(
         let latest = args;
         const send = () => {
           const { id, source, edited, running } = latest;
-          const message: ToFrame = running ? { type: "run", id, source, edited } : { type: "stop" };
+          const message: ToFrame = running
+            ? { type: "run", id, source, edited }
+            : { type: "stop", id };
           if (ready) frame()?.postMessage(message, location.origin);
         };
         const hear = (event: MessageEvent) => {
@@ -243,23 +245,11 @@ export const liveWorkbench = ({ name, source, head, view }: Options) =>
           busy: false,
           alive: false,
         }),
-      Live: ($, { event }) => {
-        const current = event.id === $.model.id;
-        if (event.type === "drawn")
-          return current
-            ? $.evolve({ outcome: null, busy: false, alive: true, drawn: true })
-            : $.model;
-        // An earlier program, still on the screen, can end too while the new one is checked or has an error.
-        return current
-          ? $.evolve({
-              outcome: event.outcome,
-              busy: false,
-              alive: event.shown,
-              // The frame is empty once a program is over without an error.
-              drawn: $.model.drawn && event.outcome.type === "error",
-            })
-          : $.evolve({ alive: event.shown });
-      },
+      Live: ($, { event: { id, outcome, alive, drawn } }) =>
+        // An earlier program can still have news, but what it came to doesn't matter any more.
+        id === $.model.id
+          ? $.evolve({ outcome, alive, drawn, busy: false })
+          : $.evolve({ alive, drawn }),
       // A live view asks nothing, and its programs answer by `Live`.
       TypeAnswer: ($) => $.model,
       Answer: ($) => $.model,
