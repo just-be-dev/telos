@@ -161,6 +161,8 @@ to where it was when the dialog goes. Escape, and the back button of an Android 
 once `update` leaves it out. `ui.attr("closedby", "any")` has a click next to it do the same, in the browsers that know that.
 [islands/attempt.telos](../../examples/islands/islands/attempt.telos) has both.
 
+When a view draws several dialogs, the last one in the view is in front, even if another was added later.
+
 ### State that is only a value
 
 A component whose next state is known at the event needs no message type and no `update`. With `ui.local` a handler gives the
