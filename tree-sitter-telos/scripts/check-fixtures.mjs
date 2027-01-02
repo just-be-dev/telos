@@ -140,8 +140,10 @@ function telosBlocks(decls, text) {
     if (!Array.isArray(node)) return;
     if (node[0] === "block" && node[1]?.startsWith("@")) {
       const [line, col] = node[1].slice(1).split(":").map(Number);
-      // Only blocks written with a `{`, as Tree-sitter sees them.
-      if (lines[line - 1]?.[col - 1] === "{") out.push(`${line}:${col}=${node.length - 2}`);
+      // Only blocks written with a `{`, as Tree-sitter sees them. Telos wraps a branch such as the
+      // record in `c ? { x: 1 } ?? y` in a block that starts where its statement does.
+      const wraps = node[2]?.[1] === node[1];
+      if (!wraps && lines[line - 1]?.[col - 1] === "{") out.push(`${line}:${col}=${node.length - 2}`);
     }
     node.forEach(walk);
   };

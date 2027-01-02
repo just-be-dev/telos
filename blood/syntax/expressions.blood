@@ -3,9 +3,77 @@ namespace syntax
 
 // --- records and absence (spec §2.3.1, §2.3.2, §5.3) --------------------------------
 
-/// `{ name: ...` or `{ ..`: a record expression rather than a block.
+/// `{ name: ...`, `{ name, ...`, `{ name(..), ...` or `{ ..`: a record expression rather than a block.
 fn Parser.at_record(p: Parser) -> bool {
-    p.is_sym(.LBrace) && (p.is_sym_at(.DotDot, 1) || (p.is_sym_at(.LBracket, 1) && p.is_sym_at(.RBracket, 3) && p.is_sym_at(.Colon, 4)) || (p.peek_at(1).kind == TokenKind.Ident && (p.is_sym_at(.Colon, 2) || p.is_sym_at(.Comma, 2))))
+    if !p.is_sym(.LBrace) { return false }
+    if p.is_sym_at(.DotDot, 1) || p.is_sym_at(.LBracket, 1) && p.is_sym_at(.RBracket, 3) && p.is_sym_at(.Colon, 4) { return true }
+    if p.peek_at(1).kind != TokenKind.Ident { return false }
+    if p.is_sym_at(.Colon, 2) || p.is_sym_at(.Comma, 2) { return true }
+    if p.after_named_call(1) is .Some(k) { p.is_sym_at(.Comma, k) } else { false }
+}
+
+/// The offset after the call of a plain name at offset `k`, `quote(3)` or `total(xs) |x| { .. }`, and the `!`, `?` and `*`
+/// after it: what can give a field of a record its name. `.None` when there is something else.
+fn Parser.after_named_call(p: Parser, k: u64) -> Option<u64> {
+    if p.peek_at(k).kind != TokenKind.Ident { return .None }
+    let i = k + 1
+    if p.is_sym_at(.LParen, i) && !p.peek_at(i).newline_before { i = p.after_parens(i)? }
+    let token = p.peek_at(i)
+    if !token.newline_before && (token.kind == TokenKind.Symbol(.LBrace) || token.kind == TokenKind.Symbol(.Bar) || token.kind == TokenKind.Keyword(.Fn)) { i = p.after_closure(i)? }
+    if i == k + 1 { return .None }
+    while !p.peek_at(i).newline_before && (p.is_sym_at(.Bang, i) || p.is_sym_at(.Question, i) || p.is_sym_at(.Star, i)) { i += 1 }
+    .Some(i)
+}
+
+/// The offset after the trailing closure at offset `k`, or `.None` where its body does not end.
+fn Parser.after_closure(p: Parser, k: u64) -> Option<u64> {
+    let depth: i64 = 0
+    // A record in the parameters is not the body.
+    let in_bars = p.is_sym_at(.Bar, k)
+    let i = if in_bars { k + 1 } else { k }
+    loop {
+        match p.peek_at(i).kind {
+            .Eof => return .None
+            .Symbol(.Bar) if depth == 0 => { in_bars = false }
+            .Symbol(.LParen) | .Symbol(.LBrace) | .Symbol(.LBracket) => depth += 1
+            .Symbol(.RParen) | .Symbol(.RBrace) | .Symbol(.RBracket) => {
+                depth -= 1
+                if depth < 0 { return .None }
+                if depth == 0 && p.is_sym_at(.RBrace, i) && !in_bars && !p.at_rest_of_head(i + 1) { return .Some(i + 1) }
+            }
+            _ => {}
+        }
+        i += 1
+    }
+}
+
+/// Whether what follows a `}` shows that it ended a record in the written result or the requirements of a closure, whose body
+/// is still to come: `fn(a) -> { k: Int }? requires { Log } { .. }`.
+fn Parser.at_rest_of_head(p: Parser, k: u64) -> bool {
+    let i = k
+    while p.is_sym_at(.Question, i) { i += 1 }
+    !p.peek_at(i).newline_before && (p.is_sym_at(.LBrace, i) || p.is_kw_at(.Requires, i) || p.is_sym_at(.Gt, i))
+}
+
+/// A comma after the first expression of a block, which starts at token `from`, looks like the fields of a record.
+fn Parser.not_a_record(mut p: Parser, from: u64) -> core.Diagnostic {
+    let d = p.expected_new_line()
+    let first = p.tokens.list[from].kind
+    if first == TokenKind.Keyword(.Let) || first == TokenKind.Keyword(.Mut) { return d }
+    let comma = p.pos
+    p.pos = from
+    let named = if p.after_named_call(0) is .Some(k) { from + k == comma } else { first == TokenKind.Ident && from + 1 == comma }
+    if named {
+        d.advise(core.Advice { help: [core.Help { message: "these braces hold a block: write a record in braces of its own, as in `{ { x, y } }`" }] })
+        return d
+    }
+    needs_a_name(move d)
+}
+
+/// `d` with how to give a field its name.
+fn needs_a_name(move d: core.Diagnostic) -> core.Diagnostic {
+    d.advise(core.Advice { help: [core.Help { message: "write the field's name, as in `name: value`: only a variable or the call of a plain name, such as `price(3)`, gives a field its own" }] })
+    d
 }
 
 /// `{ name: e, ..r }`, entries in source order.
@@ -22,9 +90,17 @@ fn Parser.record_expr(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
             entries.push(.Spread(p.expression()?))
         } else {
             let at = p.pos
-            let name = p.field_label()?
-            let value = if name.label().is_none() && (p.is_sym(.Comma) || p.is_sym(.RBrace)) { var(name.name, name.span) } else {
-                let _ = p.expect_sym(.Colon)?
+            // A call without its `)` is read as one to say so.
+            let called = if p.after_named_call(0) is .Some(k) { p.is_sym_at(.Comma, k) || p.is_sym_at(.RBrace, k) } else { p.is_ident() && p.is_sym_at(.LParen, 1) && !p.peek_at(1).newline_before }
+            let name = if called { p.ident_of(p.peek()) } else {
+                p.field_label() catch { d => fail if p.pos == at && !p.is_sym_at(.Colon, 1) { needs_a_name(move d) } else { d } }
+            }
+            let value = if called { p.postfix()? } else if name.label().is_none() && (p.is_sym(.Comma) || p.is_sym(.RBrace)) { var(name.name, name.span) } else {
+                if !p.is_sym(.Colon) {
+                    let d = p.expected(":")
+                    fail if p.peek().kind is .Symbol(_) && !p.peek().newline_before { needs_a_name(move d) } else { d }
+                }
+                let _ = p.next()
                 p.expression()?
             }
             if value.kind is .Var(v) { if v == name.name { repeats.push(at) } }
@@ -236,7 +312,10 @@ pub fn Parser.block(mut p: Parser) -> ast.Block fails { core.Diagnostic } {
     let stmts: Vec<ast.Stmt> = []
     while !p.is_sym(.RBrace) {
         if p.is_eof() { fail p.error_here("Unterminated block") }
+        let first = stmts.is_empty()
+        let from = p.pos
         p.statement(mut stmts)?
+        if first && p.is_sym(.Comma) && !p.peek().newline_before { fail p.not_a_record(from) }
         p.expect_new_line()?
     }
     p.header = saved

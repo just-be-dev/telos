@@ -21,6 +21,8 @@ echo 'fn main(){1+2}' | mise run telos:fmt -
 - Write the parameters of a trailing closure between bars, `fold(xs, 0) |sum, n| { .. }`
   for the older `fold(xs, 0) fn(sum, n) { .. }`. Keep `fn` where the closure has a written
   result or `requires`, and where its parameters take several lines or have alternatives.
+- Write `{ file: file, from }` as `{ file, from }`. Keep the name in `{ quote: quote(3), from }`,
+  which also says that the field stays `quote` when the function gets another name.
 - Omit empty parentheses before a trailing closure on a name or member.
   Keep them when they contain comments or when removing them changes the call.
 - Give implementations capital names, `CountingFrom` for the older
