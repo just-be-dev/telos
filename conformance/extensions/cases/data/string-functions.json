@@ -1,10 +1,10 @@
 {
   "format": "telos-conformance/1",
-  "title": "length, find, slice, split and join of String count Unicode scalar values",
+  "title": "length, find, slice, split, join and from_scalar of String count Unicode scalar values",
   "source": "string-functions.telos",
   "tier": "normative",
   "spec": ["§2.3.12", "§2.4"],
-  "note": "§2.3.12 (proposed) specifies five functions of String. Positions count the items of String.scalars from 0; positions outside a text are its ends; an empty separator separates nothing.",
+  "note": "§2.3.12 (proposed) specifies six functions of String. Positions count the items of String.scalars from 0; positions outside a text are its ends; an empty separator separates nothing. from_scalar has no answer for a number that no scalar value has.",
   "load": "ok",
   "runs": [
     {
@@ -219,6 +219,119 @@
             },
             {
               "string": "-"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the scalar value with a number, if there is one",
+      "mode": "call",
+      "entry": "made",
+      "args": [],
+      "expect": {
+        "value": {
+          "list": [
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "é"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "\n"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "🙂"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "􏿿"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": "퟿"
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "Some",
+                "fields": [
+                  {
+                    "string": ""
+                  }
+                ]
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
+            },
+            {
+              "variant": {
+                "family": "Option",
+                "tag": "None",
+                "fields": []
+              }
             }
           ]
         }

@@ -1,0 +1,97 @@
+// Reads issues as GitHub's API sends them: JSON with names and habits of its own, and far more in it than the program
+// wants.
+//
+// Run it with `telos run examples/std/issues.telos`.
+
+import std/json
+import std/json {Cases, Field, Invalid, Json, Otherwise, Word, snake}
+import std/string
+import std/time {Instant, format_instant}
+
+type State = Open | Closed
+
+// GitHub writes "open" and "closed".
+impl Cases<State> {
+    Tag(case) => Word(snake(case))
+}
+
+// Only what the program needs. A field with `?` may be null or not there.
+type Issue = {
+    number: Int,
+    title: String,
+    state: State,
+    labels: List<{ name: String }>,
+    assignee: { login: String }?,
+    created_at: Instant,
+}
+
+// What happened to an issue. The field "event" says which it is, and there are many more.
+type Step =
+    | Labeled({ label: { name: String } })
+    | Renamed({ rename: { from: String, to: String } })
+    | Another(Json)
+
+impl Cases<Step> {
+    Tag(case) => case == "Another" ? Otherwise ?? Field("event", snake(case))
+}
+
+fn issues(body: String) -> Result<List<Issue>, Invalid> requires {} {
+    json.parse(body)
+}
+
+fn steps(body: String) -> Result<List<Step>, Invalid> requires {} {
+    json.parse(body)
+}
+
+fn line(issue: Issue) -> String {
+    let number = issue.number
+    let title = issue.title
+    let who = issue.assignee?.login ?? "nobody"
+    let labels = string.join(List.map(issue.labels, fn(label) { label.name }), ", ")
+    let day = string.take(format_instant(issue.created_at), 10)
+    let mark = match issue.state {
+        Open => " "
+        Closed => "x"
+    }
+    "[{mark}] {number} {title} ({labels}), {who} since {day}"
+}
+
+fn told(step: Step) -> String? {
+    match step {
+        Labeled({ label: { name } }) => "labeled {name}"
+        Renamed({ rename: { from, to } }) => "renamed from {from} to {to}"
+        Another(_) => None
+    }
+}
+
+// In a real program these come from the network.
+fn issues_body() -> String {
+    String.join([
+        "[\{\"id\": 1, \"number\": 1347, \"title\": \"Found a bug\", \"state\": \"open\",",
+        " \"labels\": [\{\"id\": 208045946, \"name\": \"bug\", \"color\": \"f29513\"}],",
+        " \"assignee\": \{\"login\": \"octocat\", \"type\": \"User\"},",
+        " \"created_at\": \"2011-04-22T13:33:48Z\"},",
+        " \{\"id\": 2, \"number\": 1348, \"title\": \"Say \\\"caf\\u00e9\\\"\", \"state\": \"closed\",",
+        " \"labels\": [], \"assignee\": null,",
+        " \"created_at\": \"2011-04-23T08:00:00Z\"}]",
+    ], "\n")
+}
+
+fn steps_body() -> String {
+    String.join([
+        "[\{\"event\": \"labeled\", \"label\": \{\"name\": \"bug\"}},",
+        " \{\"event\": \"subscribed\", \"actor\": \{\"login\": \"octocat\"}},",
+        " \{\"event\": \"renamed\", \"rename\": \{\"from\": \"Bug\", \"to\": \"Found a bug\"}}]",
+    ], "\n")
+}
+
+// expect: Ok((["[ ] 1347 Found a bug (bug), octocat since 2011-04-22", "[x] 1348 Say \"café\" (), nobody since 2011-04-23"], [Some("labeled bug"), None, Some("renamed from Bug to Found a bug")]))
+fn main() -> Result<(List<String>, List<String?>), Invalid> requires {} {
+    (List.map(issues(issues_body())!, line), List.map(steps(steps_body())!, told))
+}
+
+// When the JSON isn't what the type says, the error says where.
+// expect: Err(Invalid("[0].labels[0].name", "missing"))
+fn changed() requires {} {
+    issues("[\{\"number\": 1, \"title\": \"A\", \"state\": \"open\", \"created_at\": \"2011-04-22T13:33:48Z\", \"labels\": [\{\"id\": 7}]}]")
+}

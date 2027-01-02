@@ -1,4 +1,4 @@
-// §2.3.12 length, find, slice, split and join of String count Unicode scalar
+// §2.3.12 length, find, slice, split, join and from_scalar of String count Unicode scalar
 // values: é here is an e and a combining accent, and the smile one scalar.
 fn lengths() {
     (String.length(""), String.length("a日🙂"), String.length("é"))
@@ -32,6 +32,11 @@ fn splits() {
 
 fn joins() {
     [String.join(["日", "語"], "🙂"), String.join([], ", "), String.join(["solo"], ", "), String.join(["", ""], "-")]
+}
+
+// 55296 to 57343 are halves of UTF-16 pairs, and 1114111 is the last one.
+fn made() {
+    List.map([233, 10, 128578, 1114111, -1, 55295, 55296, 57343, 57344, 1114112, 99999999999999999999999], String.from_scalar)
 }
 
 // Each is an ordinary function value.
