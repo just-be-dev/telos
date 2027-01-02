@@ -296,7 +296,9 @@ fn main() {
     ui.local(0) |n| {
         ui.text("{n}")
         ui.button {
-            ui.on_click(spin(n))
+            ui.on("click") |_| {
+                Some(spin(n))
+            }
             ui.text("Spin")
         }
     }
@@ -367,7 +369,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     const end = performance.now() + 20_000;
     while (!(await chrome.page<boolean>(`!!(${expression})`))) {
       if (performance.now() > end)
-        throw new Error(`no ${what}: ${await chrome.page(`document.querySelector(".workbench").innerText + document.querySelector(".editor").shadowRoot.querySelector(".cm-content").innerText`)}, ${await drawn()}`);
+        throw new Error(`no ${what}: ${await chrome.page(state)}, ${await drawn()}`);
       await sleep(30);
     }
   };
