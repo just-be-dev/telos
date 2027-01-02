@@ -103,6 +103,18 @@ fn value_pipes() {
     (n, 3 |> sub(10, _), sub(_, 3) <| 2, 2 |> (sub(10, _)), apply(sub(10, _), _) <| 2)
 }
 
+// The function goes in the `Some`, and not what it returns.
+fn less(n: Int) -> (fn(Int) -> Int)? {
+    sub(_, n)
+}
+
+fn optional_function() {
+    match less(1) {
+        Some(f) => f(5)
+        None => 0
+    }
+}
+
 fn twice(body) {
     (body(), body())
 }
@@ -303,6 +315,9 @@ pub fn tests() -> List<Suite> {
                 expect_equal(n, 8)
                 expect_equal((a, b), (7, -1))
                 expect_equal((c, d), (8, 8))
+            },
+            test("a partial application completes as the function that it is") {
+                expect_equal(optional_function(), 4)
             },
             test("closure pipes wrap their input only, given inside or outside the call") {
                 expect_equal(closure_pipes(), ((4, 6), (2, 2), (1, 2)))

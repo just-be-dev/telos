@@ -136,10 +136,13 @@ the programs are `examples/approval.telos`, `examples/atm.telos`, `artifact-f296
 ```
 
 The core (`blood/ir/tree.blood`) is the same whatever syntax a program was written in. It has no form that only says in a
-shorter way what others mean. The checker builds it (`blood/check/core.blood`), and the runtime and the compiler to JavaScript
-see nothing else. What the checker decided is in it, at the expression that it is about: what completes a tail (`Complete`), the
-fixed-width type that an operator's result has to fit (`Fit`), and the row that a call of a full-row function passes, as its
-last argument (`Row`).
+shorter way what others mean. The parser builds it, and the checker, the runtime and the compiler to JavaScript all read that one
+tree. In memory it also has the types that are written in functions, how each expression was written and all that it covers, for
+the checker and its messages. An artifact has none of those.
+
+What the checker decided is in the tree, at the expression that it is about (`blood/check/core.blood`): what completes a tail
+(`Complete`), the fixed-width type that an operator's result has to fit (`Fit`), and the row that a call of a full-row function
+passes, as its last argument (`Row`).
 
 A name that starts with `#` is one that no program can have. The other forms are written with what is there:
 
