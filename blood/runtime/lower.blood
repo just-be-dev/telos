@@ -466,11 +466,13 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             match how {
                 .Known(w) => emit2(mut m, N_COMPLETE, here, v, row_code(w))
                 .Inherited => emit1(mut m, N_ROW, here, v)
+                // The checker leaves none.
+                .Optional => v
             }
         }
         .Row(row) => match row {
             .Known(w) => emit_const(mut m, raw(row_code(w)), span)
-            .Inherited => emit1(mut m, N_VAR, span, m.sym_row)
+            .Inherited | .Optional => emit1(mut m, N_VAR, span, m.sym_row)
         }
         .Index { object, index } => {
             let a = lower_expr(mut m, mut lw, object.view())

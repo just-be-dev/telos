@@ -65,11 +65,12 @@ fn Decisions.expr(d: Decisions, mut e: ir.Expr) {
         .Call { .. } => if d.evidence.lookup(at) is .Some(r) { passing(mut e, .Row(r)) }
         .Block(_) if e.form is .Partial => d.partial(mut e)
         .Lambda(_) => if move std.mem.replace(mut e.kind, .Unit) is .Lambda(l) { e.kind = .Lambda(syntax.edited(move l) { f => d.tail_block(mut f.body) }) }
+        .Complete(_, .Optional) => if move std.mem.replace(mut e.kind, .Unit) is .Complete(x, _) { if d.optional_fields.contains(at) { e = x.get() } else { e.kind = .Complete(move x, .Known(.Some(.Some))) } }
         // The returned value is a tail of the function.
         .Return(.Some(_)) => if move std.mem.replace(mut e.kind, .Unit) is .Return(.Some(v)) { e.kind = .Return(.Some(syntax.edited(move v) { x => d.complete(mut x) })) }
         .Return(.None) => if d.completes(span) { e.kind = .Return(.Some(Box.new(d.unit(span)))) }
         .Match(_) => match e.form {
-            .Optional => if !d.optional_fields.contains(at) { in_arm(mut e, 0) { x => x = completed(mut x, .Some, at) } }
+            .Optional => {}
             _ => {
                 if e.form is .Absent && d.ok_absent.contains(span) { in_arm(mut e, 1) { x => returns_ok(mut x) } }
                 e.at = span

@@ -398,8 +398,13 @@ fn Checker.optional_member(mut c: Checker, m: ir.Match, at: core.Span) -> Ty {
     let t = c.expr(m.scrutinee)
     let .Some(item) = c.option_payload(t, "?.", at) else { return .Unknown }
     // Only a field of a record, and not a member that does something, like `Join` of a task.
-    let .Member { name, .. } = m.arms[0].body.kind else { return .Unknown }
+    let name: str = if m.arms[0].body.kind is .Complete(x, _) && x.view().kind is .Member { name: n, .. } { n.clone() } else { "" }
     let field = c.field(item, name, at)
+    c.optional(move field, m.arms[0].body.at)
+}
+
+/// The type of what has the type `field`, in `Some` unless it's an `Option` already. What puts it there is at `at`.
+fn Checker.optional(mut c: Checker, move field: Ty, at: core.Span) -> Ty {
     let q = c.store.prune(field)
     // Every instance of a generic function does the same, so this is decided once, here.
     if q is .Option(_) {

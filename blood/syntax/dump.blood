@@ -465,7 +465,7 @@ fn Printer.branch(mut d: Printer, form: ir.Form, m: ir.Match, at: core.Span) {
         .Absent => d.one("(absent", at, m.scrutinee)
         .Optional => {
             d.w("(optmember ")
-            if m.arms[0].body.kind is .Member { name, .. } { d.one(name, at, m.scrutinee) }
+            if m.arms[0].body.kind is .Complete(x, _) && x.view().kind is .Member { name, .. } { d.one(name, at, m.scrutinee) }
         }
         .Fallback => d.two("(coalesce", at, m.scrutinee, m.arms[1].body)
         _ => {

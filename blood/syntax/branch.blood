@@ -40,7 +40,7 @@ fn or_leave(move value: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr { on
 fn optional_member(move value: ir.Expr, name: str, at: core.Span, span: core.Span) -> ir.Expr {
     let held = value.span
     let arms: Vec<ir.Arm> = [
-        ir.Arm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: member(var(ir.HELD, at), name, at, at), span: held }
+        ir.Arm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: node(.Complete(Box.new(member(var(ir.HELD, at), name, at, at)), .Optional), at), span: held }
         ir.Arm { pattern: case(ir.NONE, [], at), guard: .None, body: var(ir.NONE, at), span: at }
     ]
     node_as(.Optional, .Match(Box.new(ir.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)

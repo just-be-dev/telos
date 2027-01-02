@@ -390,6 +390,7 @@ fn Checker.expr_kind(mut c: Checker, e: ir.Expr, capture: bool) -> Ty {
             if hint is .Some(h) && h is .Option(t) { c.context = .Some(t.view().to_owned()) }
             ty_option(c.expr(x.view()))
         }
+        .Complete(x, .Optional) => c.optional(c.expr(x.view()), e.at)
         // Added by the elaboration after checking.
         .Evidence(_) | .Complete(_, _) | .Fit(_, _) | .Row(_) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
