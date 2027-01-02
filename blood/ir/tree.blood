@@ -183,9 +183,11 @@ pub struct Expr {
     pub form: Form = .Plain
 }
 
-/// What an expression is written as, where that isn't what it is. Only messages, and how the checker treats return position,
-/// depend on it. A `match` with any but `Plain`, `Fallback`, `Absent`, `Propagate` and `Optional` has the two arms `true` and `false`, in this
-/// order.
+/// What an expression is written as, where that isn't what it is. It's for messages, and for what a form refuses although its
+/// tree is fine, like `Effect<Log>.Say(_)`. An accepted program means the same without it (check/marks_tests.blood).
+///
+/// A `match` with any but `Plain`, `Fallback`, `Absent`, `Propagate` and `Optional` has the two arms `true` and `false`, in
+/// this order.
 @derive(Copy, Eq, Hash)
 pub enum Form {
     Plain
@@ -202,7 +204,7 @@ pub enum Form {
     Absent
     /// `a!`: what `a` holds, or its error.
     Propagate
-    /// `a?.b`: the `b` of what `a` holds, or `None`. Whether that goes in `Some` is for the checker to say.
+    /// `a?.b`: the `b` of what `a` holds, or `None`.
     Optional
     /// `for x in a { b }`: a block with the source and where it is, around a `loop` (syntax/branch.blood).
     For
