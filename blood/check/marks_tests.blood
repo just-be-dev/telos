@@ -1,0 +1,43 @@
+/// How an expression was written (`ir.Form`) is for messages: a program that is accepted means the same without it. So
+/// another syntax can write the same tree and leave it out.
+namespace check
+
+/// What the checker says of `text`, with or without the marks: a line for each signature, or `.None` if it refuses it.
+fn types_of(text: str, marked: bool) -> Option<Vec<str>> {
+    let source = core.Source.new("t", text.clone()) catch { _ => return .None }
+    let p = syntax.parse(source) catch { _ => return .None }
+    if !marked { syntax.visit_expressions(mut p) { e => e.form = .Plain } }
+    let v = verify(p)
+    if v.report.status != Status.Verified { return .None }
+    let out: Vec<str> = []
+    for name in v.report.signatures.keys() {
+        // The checker's own names have numbers in them.
+        if !name.contains("#") && v.report.signatures.lookup(name) is .Some(s) { out.push("$name: ${s.ty}") }
+    }
+    out.sort()
+    .Some(move out)
+}
+
+/// Every Telos file below `dir` whose program needs no other module.
+fn add_programs(dir: str, mut out: Vec<(str, str)>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for e in std.sys.Fs.list(dir)? {
+        let path = "$dir/${e.name}"
+        if e.name.ends_with(".telos") {
+            let text = std.sys.Fs.read_text(path)?
+            if !"\n$text".contains("\nimport ") { out.push((path, text)) }
+        } else if e.kind is .Dir { add_programs(path, mut out)? }
+    }
+}
+
+test "an accepted program has the same types without the marks" {
+    let programs: Vec<(str, str)> = []
+    provide { std.sys.Host } { for dir in ["../conformance/cases", "../conformance/extensions/cases", "check/corners", "../examples"] { add_programs(dir, mut programs)? } }
+    let accepted: u64 = 0
+    for (path, text) in programs {
+        let .Some(types) = types_of(text, true) else { continue }
+        accepted += 1
+        let without = types_of(text, false) ?? ["refused"]
+        if without != types { assert path == "the same without the marks: ${std.text.join(without, "; ")}" }
+    }
+    assert accepted > 200
+}

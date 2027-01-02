@@ -1607,6 +1607,8 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ir.Expr) -> Val {
             let out: Vec<PathVal> = []
             let x = m.view()
             for arm in x.arms {
+                // A `Result<T, Never>` has no error that could leave.
+                if arm.pattern.kind is .Ctor { name, .. } && name.name == ir.ERR && a.checked.succeeds(x.scrutinee) { continue }
                 a.state = entry.clone()
                 let base = a.scopes.len()
                 a.bind_pattern(arm.pattern, v)
