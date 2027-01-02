@@ -641,7 +641,7 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
             if adjacent && after.kind == TokenKind.Symbol(.Dot) {
                 let _ = p.next()
                 let name = p.member_name()?
-                expr = node_at(.OptionalMember { object: Box.new(move expr), name: name.name.clone() }, p.span_from(start), name.span)
+                expr = optional_member(move expr, name.name, name.span, p.span_from(start))
             } else { expr = or_leave(move expr, span, p.span_from(start)) }
         } else { break }
         wraps += 1

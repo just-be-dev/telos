@@ -213,7 +213,7 @@ fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
 fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
     let whole = e.at == e.span
     e.span = x.site(e.span)
-    if e.kind is .Call { .. } | .Index { .. } | .Member { .. } | .OptionalMember { .. } { e.at = x.site(e.at) } else if whole { e.at = e.span }
+    if e.kind is .Call { .. } | .Index { .. } | .Member { .. } || e.form is .Optional { e.at = x.site(e.at) } else if whole { e.at = e.span }
     if !(e.kind is .Loop(_) | .Impl(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Loop(boxed) => {

@@ -356,7 +356,6 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .With(w) => c.with_(w.view(), e.span, e.at)
         .Match(m) => c.match_(m.view(), e, false, hint)
         .Record(entries) => c.record(entries, hint)
-        .OptionalMember { object, name } => c.optional_member(object.view(), name, e.at)
         .Interp(parts) => c.interp(parts)
         .List(items) => {
             let item = c.store.fresh()
@@ -754,6 +753,7 @@ fn Checker.branch(mut c: Checker, m: ast.Match, e: ast.Expr, tail: bool, hint: O
     let (form, span, at) = (e.form, e.span, e.at)
     if form is .Fallback { return c.coalesce(m, at) }
     if form is .Absent { return c.absent(m, span, at) }
+    if form is .Optional { return c.optional_member(m, at) }
     if form is .Propagate { return c.propagate(m, at) }
     let before = c.diags.len()
     let cond = c.expr(m.scrutinee)
@@ -997,13 +997,13 @@ fn Checker.propagate(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
             let row = c.store.open_row()
             let _ = c.unify(TYPE_MISMATCH, at, "", t, ty_result(ok.clone(), row))
             c.fail_at(row, at)
-            c.held(m, ok)
+            let _ = c.held(m, ok)
             ok
         }
         .Result(ok, row) => {
             // A statically infallible result (`Result<A, Never>`) still unwraps.
             if !(c.store.row_fixed(row) && c.store.row_names(row).is_empty()) { c.fail_at(row, at) }
-            c.held(m, ok.view().to_owned())
+            let _ = c.held(m, ok.view().to_owned())
             ok.view().to_owned()
         }
         _ => {

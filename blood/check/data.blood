@@ -387,17 +387,17 @@ fn Checker.absent(mut c: Checker, m: ast.Match, span: core.Span, at: core.Span) 
     if target == Absence.ResultOption { c.insertions.push(ir.Insertion { span, wrap: .Ok, target: .Absence }) }
     if target == Absence.Infer { if b is .Some(i) { c.boundaries[i].absence_sites.push(span) } }
     if payload is .Some(x) {
-        c.held(m, x)
+        let _ = c.held(m, x)
         return x.clone()
     }
     if c.store.is_never(t) { .Never } else { .Unknown }
 }
 
 /// `object?.name`.
-fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Ty {
-    let t = c.expr(object)
+fn Checker.optional_member(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
+    let t = c.expr(m.scrutinee)
     let .Some(item) = c.option_payload(t, "?.", at) else { return .Unknown }
-    let field = c.field(item, name, at)
+    let field = c.held(m, item)
     let q = c.store.prune(field)
     // Every instance of a generic function does the same, so this is decided once, here.
     if q is .Option(_) {
@@ -408,12 +408,13 @@ fn Checker.optional_member(mut c: Checker, object: ast.Expr, name: str, at: core
     if q is .Unknown { field } else { ty_option(field) }
 }
 
-/// The first arm of `a ?? b` and of `a?`, where `a` holds an `item`.
-fn Checker.held(mut c: Checker, m: ast.Match, item: Ty) {
+/// The type of the first arm of `a ?? b`, `a?` and `a?.b`, where `a` holds an `item`.
+fn Checker.held(mut c: Checker, m: ast.Match, item: Ty) -> Ty {
     c.scope.enter()
     c.scope.define(ir.HELD, item.clone())
-    let _ = c.expr(m.arms[0].body)
+    let t = c.expr(m.arms[0].body)
     c.scope.leave()
+    t
 }
 
 /// `value ?? fallback`.
@@ -421,7 +422,7 @@ fn Checker.coalesce(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
     let t = c.expr(m.scrutinee)
     let payload = c.option_payload(t, "??", at)
     if payload is .Some(item) {
-        c.held(m, item)
+        let _ = c.held(m, item)
         c.context = c.literal_context(item)
     }
     let f = c.expr(m.arms[1].body)

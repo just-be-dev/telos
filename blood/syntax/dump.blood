@@ -463,6 +463,10 @@ fn Printer.branch(mut d: Printer, form: ast.Form, m: ast.Match, at: core.Span) {
         }
         .Propagate => d.one("(prop", at, m.scrutinee)
         .Absent => d.one("(absent", at, m.scrutinee)
+        .Optional => {
+            d.w("(optmember ")
+            if m.arms[0].body.kind is .Member { name, .. } { d.one(name, at, m.scrutinee) }
+        }
         .Fallback => d.two("(coalesce", at, m.scrutinee, m.arms[1].body)
         _ => {
             d.head("(if", at)
@@ -691,10 +695,6 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
                 d.w(")")
             }
             d.w(")")
-        }
-        .OptionalMember { object, name, .. } => {
-            d.w("(optmember ")
-            d.one(name, at, object.view())
         }
     }
 }

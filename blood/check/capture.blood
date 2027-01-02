@@ -23,7 +23,7 @@ fn expr_key(e: ast.Expr) -> ExprKey {
         .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
         .Forward(_) => 17, .Call { .. } => 18, .Index { .. } => 19
         .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24
-        .OptionalMember { .. } => 26, .Loop(_) => 28, .Break(_, _) => 29, .Continue(_) => 30, .Return(_) => 31
+        .Loop(_) => 28, .Break(_, _) => 29, .Continue(_) => 30, .Return(_) => 31
         .TypePath(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Complete(_, _) => 37
     }
     ExprKey { start: e.span.start, end: e.span.end, kind }
@@ -1597,6 +1597,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
                 a.leaves_early("?", a.frames[a.here()].with_base, e.span)
                 return v
             }
+            if e.form is .Optional && m.view().arms[0].body.kind is .Member { name, .. } { return v.project(name, "field `$name`") }
             if e.form is .Propagate {
                 if !a.checked.succeeds(m.view().scrutinee) { a.leave_frame(v, e.at, "The error propagated here") }
                 return v
@@ -1616,7 +1617,6 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             }
             a.join_paths(out)
         }
-        .OptionalMember { object, name } => a.expr(object.view()).project(name, "field `$name`")
         .Loop(l) => a.loop_(l.view())
         .Break(value, past) => {
             let v = Val {}

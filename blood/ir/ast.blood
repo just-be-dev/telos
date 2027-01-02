@@ -181,7 +181,7 @@ pub struct Expr {
 }
 
 /// What an expression is written as, where that isn't what it is. Only messages, and how the checker treats return position,
-/// depend on it. A `match` with any but `Plain`, `Fallback`, `Absent` and `Propagate` has the two arms `true` and `false`, in this
+/// depend on it. A `match` with any but `Plain`, `Fallback`, `Absent`, `Propagate` and `Optional` has the two arms `true` and `false`, in this
 /// order.
 @derive(Copy, Eq, Hash)
 pub enum Form {
@@ -199,6 +199,8 @@ pub enum Form {
     Absent
     /// `a!`: what `a` holds, or its error.
     Propagate
+    /// `a?.b`: the `b` of what `a` holds, or `None`. Whether that goes in `Some` is for the checker to say.
+    Optional
     /// `while a { b }`: a `loop` whose body is a `match` on `a` and nothing else, with the arms `b` and `break`.
     While
 }
@@ -241,10 +243,6 @@ pub enum ExprKind {
     Impl(Box<ImplDecl>)
     Match(Box<Match>)
     Record(Vec<Entry>)
-    OptionalMember {
-        object: Box<Expr>
-        name: str
-    }
     Loop(Box<Loop>)
     /// With how many loops between it and the one it leaves: one for each `while` whose condition it is in.
     Break(Option<Box<Expr>>, u32)

@@ -78,7 +78,6 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .Complete(x, how) => .Complete(boxed(move x, f), how)
         .Member { object, name } => .Member { object: boxed(move object, f), name: move name }
         .Forward(x) => .Forward(boxed(move x, f))
-        .OptionalMember { object, name } => .OptionalMember { object: boxed(move object, f), name: move name }
         .Request(x, t) => .Request(boxed(move x, f), move t)
         .Binary { op, left, right } => .Binary { op, left: boxed(move left, f), right: boxed(move right, f) }
         .Index { object, index } => .Index { object: boxed(move object, f), index: boxed(move index, f) }
@@ -112,7 +111,7 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
         .Interp(parts) => for x in parts { if !(x.kind is .Str(_)) { f(x) } }
         .List(items) => for item in items { match item { .One(x) | .All(x) => f(x) } }
         .Negate(x) | .Request(x, _) | .Complete(x, _) | .Forward(x) => f(x.view())
-        .Member { object, .. } | .OptionalMember { object, .. } => f(object.view())
+        .Member { object, .. } => f(object.view())
         .Binary { left: a, right: b, .. } | .Index { object: a, index: b } => {
             f(a.view())
             f(b.view())
