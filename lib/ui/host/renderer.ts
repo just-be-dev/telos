@@ -137,7 +137,7 @@ export class Renderer {
     if (isField(target)) this.#edited.delete(target);
     // Of radio buttons, only the one that was chosen has news.
     if (type === "change" && isRadio(target) && !target.checked) return false;
-    if (owner === undefined) return false;
+    if (owner === undefined || (type === "click" && isDisabled(owner))) return false;
     // A handler around some fields hears which of them it was by its value.
     const field = isField(owner) ? owner : target;
     const value = isField(field) ? field.value : "";
@@ -150,6 +150,7 @@ export class Renderer {
       // Several things can happen before the program hears of the first, as when a password manager fills in a form. Each
       // render has new numbers, so it's the one of the last render that counts. No render after the first has a 0.
       get handler() {
+        if (type === "click" && isDisabled(owner)) return 0;
         return listeners()?.get(type) ?? 0;
       },
     });
@@ -305,6 +306,9 @@ export class Renderer {
     } else if ("checked" in el && el.checked !== p.value) el.checked = p.value;
   }
 }
+
+/** The browser has no clicks on a disabled button, and one from before it was disabled comes too late. */
+const isDisabled = (el: Node): boolean => "disabled" in el && el.disabled === true;
 
 const isRadio = (el: unknown): el is HTMLInputElement =>
   el instanceof HTMLInputElement && el.type === "radio";
