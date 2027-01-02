@@ -41,6 +41,11 @@ pub fn lower_pattern(mut m: Machine, lw: Lowerer, p: ir.Pattern) -> u64 fails { 
             pattern_list(mut m, P_OR, [], ids)
         }
         .Ctor { name, args } => {
+            if outer_case(mut m, name.name) is .Some((s, info)) {
+                let ids = lower_patterns(mut m, lw, args)?
+                let c = ctor(mut m, info.family, s, info.arity.to_u64())
+                return pattern_list(mut m, P_CTOR, [c], ids)
+            }
             let s = sym(mut m, name.name)
             let .Some(info) = find_ctor(lw, s) else { fail load_error("pattern", "Unknown constructor ${name.name} in a pattern", p.span) }
             if info.arity != args.len() && !has_arity(lw, s, args.len()) {

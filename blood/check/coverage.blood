@@ -221,7 +221,7 @@ fn format_pattern(p: ir.Pattern) -> str {
             "[$inner]"
         }
         .Request { effect, op, args } => if args.is_empty() { "${effect.name}.${op.name}" } else { "${effect.name}.${op.name}(${format_patterns(args, ", ")})" }
-        .Ctor { name, args } => if args.is_empty() { name.name.clone() } else { "${name.name}(${format_patterns(args, ", ")})" }
+        .Ctor { name, args } => if args.is_empty() { syntax.inner_name(name.name) } else { "${syntax.inner_name(name.name)}(${format_patterns(args, ", ")})" }
     }
 }
 
@@ -304,7 +304,7 @@ fn Checker.normalize(mut c: Checker, p: ir.Pattern, ty: Ty, mut f: Families) -> 
             for i in after { args.push(c.normalize(i, item, mut f)) }
             .Ctor(list_head(if rest.is_some() { Lengths { before: before.len(), after: after.len(), more: true } } else { Lengths { before: before.len(), after: 0, more: false } }), args)
         }
-        .Ctor { name, args } => c.normalize_ctor(c.members.errors.lookup(name.span) ?? name.name.clone(), args, ty, mut f)
+        .Ctor { name, args } => c.normalize_ctor(c.members.errors.lookup(name.span) ?? syntax.inner_name(name.name), args, ty, mut f)
         .Request { effect, op, args } => {
             let types: Vec<Ty> = []
             let of: Ty = match c.store.prune(ty) { .Packed(e) | .Request(e, _) => c.store.prune(e.view()), _ => .Unknown }

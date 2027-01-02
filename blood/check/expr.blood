@@ -325,6 +325,8 @@ fn Checker.expr_kind(mut c: Checker, e: ir.Expr, capture: bool) -> Ty {
         .Var(name) => {
             if name.starts_with(".") { return c.contextual(name[1..name.len()].clone(), hint, e.span) }
             let t = c.var_(name, e.span)
+            // What `a!` fails with. A `Result<T, Never>` has no error, so there nothing fails.
+            if name == ir.FAILED && c.store.prune(t) is .Error(row) && c.store.row_fixed(row) && c.store.row_names(row).is_empty() { return .Never }
             c.raise_if_error(t, e.span, capture)
         }
         .Block(b) => {
@@ -383,6 +385,11 @@ fn Checker.expr_kind(mut c: Checker, e: ir.Expr, capture: bool) -> Ty {
             .Unknown
         }
         .Request(operand, path) => c.request_expr(operand.view(), path, e.at)
+        // What an `if` without `else` gives.
+        .Complete(x, .Known(.Some(.Some))) => {
+            if hint is .Some(h) && h is .Option(t) { c.context = .Some(t.view().to_owned()) }
+            ty_option(c.expr(x.view()))
+        }
         // Added by the elaboration after checking.
         .Evidence(_) | .Complete(_, _) | .Fit(_, _) | .Row(_) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
@@ -632,8 +639,7 @@ fn Checker.as_value(mut c: Checker, t: Ty) -> Ty {
 fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {
     let name = syntax.inner_name(written)
     if name == "Ok" || name == "Err" || name == "Some" || name == "None" {
-        let kind: CtorKind = if name == "Ok" { .Ok } else if name == "Err" { .Err } else if name == "Some" { .Some } else { .None }
-        return c.ctor_value(c.make_ctor(kind))
+        return c.ctor_value(c.make_ctor(prelude_case(name)))
     }
     // Provisional (§9.5): a duration in whole seconds of the host's time.
     if name == "seconds" { return c.store.pure_fn([.Int], .Int) }
@@ -1292,7 +1298,7 @@ fn Checker.error_binders(c: Checker, p: ir.Pattern, mut out: Vec<str>) {
     match p.kind {
         .Alias { pattern, .. } => c.error_binders(pattern.view(), mut out)
         .Or(alts) => { for a in alts { c.error_binders(a, mut out) } }
-        .Ctor { name, args } => { if name.name == "Err" && !args.is_empty() { c.whole_error(args[0], mut out) } }
+        .Ctor { name, args } => { if syntax.inner_name(name.name) == "Err" && !args.is_empty() { c.whole_error(args[0], mut out) } }
         _ => {}
     }
 }

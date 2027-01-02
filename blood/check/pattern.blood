@@ -25,7 +25,7 @@ fn Checker.pattern_refining(mut c: Checker, p: ir.Pattern, ty: Ty) -> bool {
 
 /// Whether `p` is `Ok(..)` or `Err(..)`.
 fn result_pattern(p: ir.Pattern) -> bool {
-    if p.kind is .Ctor { name, .. } { name.name == "Ok" || name.name == "Err" } else { false }
+    if p.kind is .Ctor { name, .. } { let n = syntax.inner_name(name.name); n == "Ok" || n == "Err" } else { false }
 }
 
 /// Whether `ty` is known, and no Result.
@@ -125,6 +125,10 @@ fn Checker.field_count(mut c: Checker, p: ir.Pattern, name: str, fields: u64, gi
 fn Checker.ctor_pattern(mut c: Checker, p: ir.Pattern, id: ir.Ident, args: Vec<ir.Pattern>, ty: Ty, mut bound: Vec<NamedTy>) -> bool {
     let name = id.name.clone()
     let subject = c.store.prune(ty)
+    if syntax.inner_case(name) is .Some(n) {
+        let k = c.make_ctor(prelude_case(n))
+        return c.field_count(p, n, k.fields.len(), args.len()) && c.expect(p, ty, k.result) && c.patterns_into(args, k.fields, mut bound)
+    }
     // A name the linker found more than one declaration for: the case of the matched union, else the error.
     let only_case = false
     if c.shared.lookup(id.span) is .Some(s) {
@@ -159,6 +163,9 @@ fn Checker.ctor_pattern(mut c: Checker, p: ir.Pattern, id: ir.Ident, args: Vec<i
     } else if !c.expect(p, ty, k.result) { return false }
     c.patterns_into(args, k.fields, mut bound)
 }
+
+/// The prelude's constructor `name`.
+fn prelude_case(name: str) -> CtorKind { match name { "Ok" => .Ok, "Err" => .Err, "Some" => .Some, _ => .None } }
 
 /// Whether `t` is a union with a case `name`.
 fn Checker.has_case(c: Checker, t: Ty, name: str) -> bool {

@@ -143,6 +143,13 @@ fn outer_builtin(name: str) -> Option<u64> {
     match syntax.inner_name(name) { "actor" => .Some(B_ACTOR), "boundary" => .Some(B_BOUNDARY), "bracket" => .Some(B_BRACKET), "seconds" => .Some(B_SECONDS), _ => .None }
 }
 
+/// The prelude's constructor that `name` means whatever the program declares (`syntax.inner_case`), and its symbol.
+fn outer_case(mut m: Machine, name: str) -> Option<(u64, CtorInfo)> {
+    let .Some(n) = syntax.inner_case(name) else { return .None }
+    let s = sym(mut m, n)
+    .Some((s, CtorInfo { family: if n == "Some" || n == "None" { FAM_OPTION } else { FAM_RESULT }, arity: if n == "None" { 0 } else { 1 }, union: false }))
+}
+
 fn global_builtin(mut m: Machine, name: str, b: u64) {
     let s = sym(mut m, name)
     m.globals[s] = imm(IMM_BUILTIN, b)
@@ -425,7 +432,10 @@ pub fn lower_expr(mut m: Machine, mut lw: Lowerer, e: ir.Expr) -> u64 {
             emit_items(mut m, span, move parts)
         }
         .Var(name) => {
-            if name == ir.NONE { return emit_const(mut m, NONE, span) }
+            if outer_case(mut m, name) is .Some((s, info)) {
+                let v = ctor_value(mut m, s, info)
+                return emit_const(mut m, v, span)
+            }
             if name == "#perform" { return emit_const(mut m, imm(IMM_BUILTIN, B_PERFORM), span) }
             if outer_builtin(name) is .Some(b) { return emit_const(mut m, imm(IMM_BUILTIN, b), span) }
             let s = sym(mut m, name)

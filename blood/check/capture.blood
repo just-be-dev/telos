@@ -1477,7 +1477,8 @@ fn Analyzer.bind_pattern(mut a: Analyzer, p: ir.Pattern, v: Val) {
             for q in after { a.bind_pattern(q, item) }
         }
         .Ctor { name, args } => {
-            let payload = if name.name == ir.SOME { v.opaque() } else { v.opaque().via("the payload of `${name.name}`") }
+            // What an `a!` gives holds what the whole holds.
+            let payload = if name.name == ir.OK { v.clone() } else if name.name == ir.SOME { v.opaque() } else { v.opaque().via("the payload of `${syntax.inner_name(name.name)}`") }
             for q in args { a.bind_pattern(q, payload) }
         }
         // The description retains its arguments (§5.9.1).

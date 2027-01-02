@@ -31,10 +31,19 @@ pub fn outer_name(name: str) -> Option<str> {
     .None
 }
 
-/// The prelude's function that `name` only means, or `name`.
+/// The prelude's constructors, and the names that only mean those.
+const CASES: [(str, str); 4] = [("Some", ir.SOME), ("None", ir.NONE), ("Ok", ir.OK), ("Err", ir.ERR)]
+
+/// The prelude's constructor that `name` only means; `.None` for any other name.
+pub fn inner_case(name: str) -> Option<str> {
+    if name.starts_with("#") { for c in CASES { if c.1 == name { return .Some(c.0.clone()) } } }
+    .None
+}
+
+/// The prelude's function or constructor that `name` only means, or `name`.
 pub fn inner_name(name: str) -> str {
     if name.starts_with("#") { for f in FUNCTIONS { if f.1 == name { return f.0.clone() } } }
-    name.clone()
+    inner_case(name) ?? name.clone()
 }
 
 const DECLARATIONS: str = """
