@@ -57,7 +57,7 @@ parent), and pure functions:
 ```telos nofmt (signatures only)
 pub fn init(...) -> Model
 pub fn update(model: Model, message: Message, ...props) -> Step<Model, Event>
-pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires ui.View<M>
+pub fn view(model: Model, ...props) -> Unit requires ui.View<Message>
 ```
 
 - **Views are written in an embedded DSL** (the style of spec §11). An element
@@ -71,20 +71,18 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
       ui.input {
           ui.attr("type", "checkbox")
           ui.checked(task.done)
-          ui.on_toggle |done| {
-              send(ToggledDone(done))
-          }
+          ui.on_toggle(ToggledDone)
       }
       ui.button {
-          ui.on_click(send(ClickedRemove))
+          ui.on_click(ClickedRemove)
           ui.text("Delete")
       }
   }
   ```
 
   The bodies are trailing closures (spec §3.1.1): `ui.li { ... }` is
-  `ui.li(fn { ... })`, and `ui.on_toggle |done| { ... }` is
-  `ui.on_toggle(fn(done) { ... })`. The root view (`tasks.telos`) is written this
+  `ui.li(fn { ... })`, and `ui.on_key |key| { ... }` is
+  `ui.on_key(fn(key) { ... })`. The root view (`tasks.telos`) is written this
   way; the child components still spell out `fn { ... }`, which means the same.
 
   The statements are requests of the `View<M>` effect. Each element installs a
@@ -104,10 +102,15 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   key), `on_submit`, `on_blur`, or `on(event, fn(Event) -> M?)`. A handler with the
   wrong message type makes the program fail to check when it loads. The error
   is at the call that is wrong.
-- **Children are embedded by mapping their messages.** A child's `view` takes
-  `send: fn(ChildMessage) -> M`. The parent passes a constructor of its own message
-  type (`composer.view(model.composer, SentComposer)`) or a closure that adds a key
-  (`fn(m) { SentRow(key, m) }`).
+- **A child only knows its own messages.** The parent draws it with `ui.embed`, which
+  makes each of them one of the parent's. `SentRow(key, _)` adds the key of the row:
+
+  ```telos nofmt (part of a view)
+  ui.embed(SentComposer) { composer.view(model.composer) }
+  ui.embed(SentRow(key, _)) { task_row.view(row, task) }
+  ```
+
+  A view without messages of its own, like `filter_bar.view`, can take what its controls send as arguments instead.
 - **`update` returns a `Step`**: the next Model, the events for the parent, and
   `Command`s for the host (`ui.set(model) |> ui.emit(Toggled(done)) |> ui.focus("id")`).
 - **Parents handle child events in `update`.** `ui.adopt(child_step, parent_model, on_event)`
@@ -604,7 +607,7 @@ and nothing about reduced motion (there is no motion).
 | `init`, `update`, `view` (pure)                        | The same, as plain Telos functions                                                   |
 | `$.set`, `$.emit`, `$.run(command)`                    | `ui.set`, `ui.emit`, `ui.command` / `ui.focus` on a `Step`                          |
 | `h.el("li").on("click", Msg()).children(...)`          | `ui.li { ui.on_click(Msg) ... }`: statements answered by the `View<M>` effect      |
-| Children called in the view with `{ key, props }`      | The parent holds child Models (`keep`/`forward`/`adopt`) and calls the child's `view` |
+| Children called in the view with `{ key, props }`      | The parent holds child Models (`keep`/`forward`/`adopt`) and draws the child with `ui.embed` |
 | `events` reported to the parent                        | `Step.events`, folded by `ui.adopt`                                                  |
 | Schemas for messages and Models                        | Telos types, checked when the program loads; Schema only at the host boundary        |
 | `Mount` + `BrowserHost`                                | `ui.mount` + the `Dom` effect, answered by `host/mount.ts` and the Renderer           |
@@ -629,7 +632,6 @@ Capabilities that would make the library closer to Effect UI:
 - **Keyed instance management** would let a view declare children by key and
   props. The independent example can already hold heterogeneous children
   through closures, but the caller still creates and disconnects each one.
-- **`ui.map` over `Node<M>`** (Elm's `Html.map`). Nothing stops it, it isn't written.
 - **Markup of its own.** Trailing closures (`ui.li { ... }`) already give views
   their shape. A custom grammar (spec §11 defers these) could go further,
   toward JSX-like markup.
