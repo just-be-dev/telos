@@ -379,7 +379,9 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
 
   /** Puts `source` in the editor in place of what's there. */
   const write = async (source: string): Promise<void> => {
-    await chrome.click(".cm-content");
+    await chrome.page(
+      `document.querySelector(".editor").shadowRoot.querySelector(".cm-content").focus()`,
+    );
     const all = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, commands: ["selectAll"] };
     await chrome.send("Input.dispatchKeyEvent", { type: "keyDown", ...all });
     await chrome.send("Input.dispatchKeyEvent", { type: "keyUp", ...all });
@@ -423,7 +425,7 @@ describe.skipIf(CHROME === undefined)("the live view in a browser", () => {
     );
     await chrome.page(`new Promise((done) => setTimeout(done, 400))`);
     await chrome.until(`document.querySelector(".status").textContent !== "Starting"`, "an end");
-    expect(await chrome.page(`document.activeElement.className`)).toContain("cm-content");
+    expect(await chrome.page(`document.activeElement.className`)).toBe("editor");
   }, 30_000);
 
   it("works from the keyboard", async () => {
@@ -496,7 +498,11 @@ fn main() {
 
   it("is only loaded by the lessons that use it", async () => {
     await chrome.goto(`${origin}/tour/values/`);
-    await chrome.until(`document.querySelector(".cm-content")`, "the editor");
+    await chrome.until(`document.querySelector(".editor")`, "the page");
+    await chrome.until(
+      `document.querySelector(".editor").shadowRoot?.querySelector(".cm-content")`,
+      "the editor",
+    );
     expect(chrome.requests.filter((url) => url.includes("/live/"))).toEqual([]);
     expect(await chrome.page(`document.querySelector("iframe")`)).toBe(null);
   });

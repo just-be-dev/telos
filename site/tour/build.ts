@@ -9,7 +9,10 @@ import { buildLive } from "./live/build.ts";
 const here = new URL(".", import.meta.url).pathname;
 
 /** `out` ends in a slash. */
-export async function buildTour(out: string, compiler: { readonly sha256: string }): Promise<void> {
+export async function buildTour(
+  out: string,
+  { sha256 }: { readonly sha256: string },
+): Promise<void> {
   await Bun.build({
     entrypoints: [`${here}main.ts`],
     outdir: `${out}tour`,
@@ -21,7 +24,7 @@ export async function buildTour(out: string, compiler: { readonly sha256: string
   });
   await cp(`${here}style.css`, `${out}tour/style.css`);
   // The worker of the live view takes the compiler that the REPL's build puts beside its own.
-  await buildLive(`${out}tour/live`, { file: `/repl/${wasmFile(compiler)}`, ...compiler });
+  await buildLive(`${out}tour/live`, { file: `/repl/${wasmFile({ sha256 })}`, sha256 });
   // Real static paths: a reload, a shared link and Back all work without a router.
   const html = await Bun.file(`${here}index.html`).text();
   for (const lesson of lessons) {

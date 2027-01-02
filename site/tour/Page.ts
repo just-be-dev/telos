@@ -1,4 +1,5 @@
 import { Head } from "@effect/ui";
+import { BrowserHost } from "@effect/ui/html";
 import { GITHUB_URL, REPL_PATH } from "../source.ts";
 import { Explorer, type Section } from "./Explorer.ts";
 import { type Lesson, lessons, pathFor } from "./lessons.ts";
@@ -100,19 +101,23 @@ const lessonPage = (
   );
 };
 
-export const tour = (lesson: Lesson) => {
-  const head = () => [Head.title(`${lesson.title} · Telos tour`)];
-  return lesson.live
-    ? liveWorkbench({
-        name: "Tour",
-        source: lesson.source,
-        head,
-        view: (h, model) => lessonPage(h, model, lesson, liveWorkspace(h, model)),
-      })
-    : workbench({
-        name: "Tour",
-        source: lesson.source,
-        head,
-        view: (h, model) => lessonPage(h, model, lesson, workspace(h, model)),
-      });
+/** Shows `lesson` in `root`. */
+export const show = (lesson: Lesson, root: HTMLElement) => {
+  const page = {
+    name: "Tour",
+    source: lesson.source,
+    head: () => [Head.title(`${lesson.title} · Telos tour`)],
+  };
+  if (lesson.live) {
+    const live = liveWorkbench({
+      ...page,
+      view: (h, model) => lessonPage(h, model, lesson, liveWorkspace(h, model)),
+    });
+    return BrowserHost.mount(live, {}, root);
+  }
+  const tour = workbench({
+    ...page,
+    view: (h, model) => lessonPage(h, model, lesson, workspace(h, model)),
+  });
+  return BrowserHost.mount(tour, {}, root);
 };
