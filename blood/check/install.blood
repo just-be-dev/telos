@@ -155,11 +155,8 @@ fn Installer.wrap(mut x: Installer, mut e: ast.Expr) {
 }
 
 fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
-    // A loop whose evidence is the standard implementation for its source asks the runtime's own functions.
-    let traversal: Option<core.Span> = .None
-    if e.kind is .Loop(l) { if l.view().kind is .For { traversal: requests, .. } { if requests is .Some(t) { traversal = .Some(t.view().anchor) } } }
-    if traversal is .Some(at) {
-        if x.layers.get_view(at) is .Some(layers) { if own_traversal(layers) is .Some(backwards) { give_traversal(mut e, backwards) } }
+    if e.form is .For {
+        x.own_items(mut e)
         return
     }
     if e.kind is .Lambda(_) { if move std.mem.replace(mut e.kind, .Unit) is .Lambda(boxed) {
@@ -210,9 +207,14 @@ fn Installer.supply(mut x: Installer, mut e: ast.Expr) {
 
 fn is_actor(callee: ast.Expr) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == "actor" } else { false } }
 
-fn give_traversal(mut e: ast.Expr, backwards: bool) {
-    if move std.mem.replace(mut e.kind, .Unit) is .Loop(boxed) {
-        e.kind = .Loop(syntax.edited(move boxed) { l => l.kind = syntax.with_own_traversal(std.mem.replace(mut l.kind, .Loop), backwards) })
+/// A `for` whose evidence is the standard implementation for its source asks the runtime's own functions.
+fn Installer.own_items(x: Installer, mut e: ast.Expr) {
+    let own: Option<bool> = .None
+    syntax.in_block(mut e) { b =>
+        let at = core.Span {}
+        syntax.in_for(b) { _, start, _, _, _ => at = start.span }
+        if x.layers.get_view(at) is .Some(layers) { own = own_traversal(layers) }
+        if own is .Some(backwards) { syntax.ask_runtime(mut b, backwards) }
     }
 }
 

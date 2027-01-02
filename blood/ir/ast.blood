@@ -201,6 +201,8 @@ pub enum Form {
     Propagate
     /// `a?.b`: the `b` of what `a` holds, or `None`. Whether that goes in `Some` is for the checker to say.
     Optional
+    /// `for x in a { b }`: a block with the source and where it is, around a `loop` (syntax/branch.blood).
+    For
     /// `while a { b }`: a `loop` whose body is a `match` on `a` and nothing else, with the arms `b` and `break`.
     While
 }
@@ -243,7 +245,7 @@ pub enum ExprKind {
     Impl(Box<ImplDecl>)
     Match(Box<Match>)
     Record(Vec<Entry>)
-    Loop(Box<Loop>)
+    Loop(Block)
     /// With how many loops between it and the one it leaves: one for each `while` whose condition it is in.
     Break(Option<Box<Expr>>, u32)
     Continue(u32)
@@ -274,29 +276,6 @@ pub enum Entry {
     }
     /// The fields of another record.
     All(Expr)
-}
-
-@derive(Eq, Hash)
-pub struct Loop {
-    pub kind: LoopKind
-    pub body: Block
-}
-
-@derive(Eq, Hash)
-pub enum LoopKind {
-    Loop
-    For {
-        binder: Pattern
-        items: Expr
-        traversal: Option<Box<Traversal>>
-    }
-}
-
-@derive(Eq, Hash)
-pub struct Traversal {
-    pub anchor: core.Span
-    pub start: Expr
-    pub next: Expr
 }
 
 @derive(Eq, Hash)

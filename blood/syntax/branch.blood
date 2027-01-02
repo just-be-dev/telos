@@ -76,29 +76,94 @@ fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast
     let (at, end) = (body.span, cond.span)
     let step = on_bool(.Plain, move cond, node(.Block(move body), at), node(.Break(.None, 0), end), span, span)
     let stmts: Vec<ast.Stmt> = [ast.Stmt { kind: .Expr(move step), span }]
-    node_as(.While, .Loop(Box.new(ast.Loop { kind: .Loop, body: ast.Block { stmts: move stmts, span } })), span, span)
+    node_as(.While, .Loop(ast.Block { stmts: move stmts, span }), span, span)
 }
 
-/// What asks for the items where the runtime has the implementation: `start` and `step` are functions of its own.
-fn own_traversal(start: str, step: str, at: core.Span) -> ast.Traversal {
-    ast.Traversal {
-        anchor: at
-        start: call(var(start, at), [var(ir.SOURCE, at)], at, at)
-        next: call(var(step, at), [var(ir.SOURCE, at), var(ir.STATE, at)], at, at)
-    }
+/// `for binder in items { body }`, whose keyword is at `at`:
+/// `{ let #source = items; let mut #state = start; loop { match next { Some((binder, #later)) => { #state = #later; { body } }, None => break } } }`
+/// with the requests `start` = `Iterate.Start(#source)` and `next` = `Iterate.Next(#source, #state)`.
+fn for_loop(move binder: ast.Pattern, move items: ast.Expr, move body: ast.Block, at: core.Span, span: core.Span) -> ast.Expr {
+    let (bound_at, inside, source) = (binder.span, body.span, items.span)
+    let keep = ast.Stmt { kind: .Assign { name: ident(ir.STATE, bound_at), value: var(ir.LATER, bound_at) }, span: bound_at }
+    let step = ast.Block { stmts: [move keep, stated(node(.Block(move body), inside))], span: inside }
+    let pair = ast.Pattern { kind: .Tuple([move binder, bound(ir.LATER, bound_at)]), span: bound_at }
+    let arms: Vec<ast.MatchArm> = [
+        ast.MatchArm { pattern: case(ir.SOME, [move pair], bound_at), guard: .None, body: node(.Block(move step), inside), span: inside }
+        ast.MatchArm { pattern: case(ir.NONE, [], bound_at), guard: .None, body: node(.Break(.None, 0), bound_at), span: bound_at }
+    ]
+    let each = node(.Match(Box.new(ast.Match { scrutinee: traversal_request(ir.ITERATE, "Next", [ir.SOURCE, ir.STATE], at), arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+    let around = node(.Loop(ast.Block { stmts: [stated(move each)], span }), span)
+    let stmts: Vec<ast.Stmt> = [
+        let_stmt(ident(ir.SOURCE, source), false, move items, source)
+        let_stmt(ident(ir.STATE, bound_at), true, traversal_request(ir.ITERATE, "Start", [ir.SOURCE], at), bound_at)
+        stated(move around)
+    ]
+    node_as(.For, .Block(ast.Block { stmts: move stmts, span }), span, span)
 }
 
-/// `kind`, a `for` over a list, a range, a `Range.by` view or the scalars of a string, or with `backwards` over the reversed
-/// view of one, with the runtime's own functions for the items.
-pub fn with_own_traversal(move kind: ast.LoopKind, backwards: bool) -> ast.LoopKind {
-    match move kind {
-        .Loop => .Loop
-        .For { binder, items, .. } => {
-            let at = binder.span
-            let t = if backwards { own_traversal(ir.REVERSE_START, ir.REVERSE_STEP, at) } else { own_traversal(ir.ITERATE_START, ir.ITERATE_STEP, at) }
-            .For { binder: move binder, items: if backwards { viewed(move items) } else { move items }, traversal: .Some(Box.new(move t)) }
+fn stated(move e: ast.Expr) -> ast.Stmt {
+    let span = e.span
+    ast.Stmt { kind: .Expr(move e), span }
+}
+
+/// `Iterate.<op>(args)` at the `for` keyword. Both requests of a loop have the same place, so the checker records one site for the
+/// loop and routes them alike.
+fn traversal_request(iterate: str, op: str, args: Vec<str>, keyword: core.Span) -> ast.Expr { call(member(var(iterate, keyword), op, keyword, keyword), [var(a, keyword) for a in args], keyword, keyword) }
+
+/// The parts of `b`, which is what a `for` is: its items, `start`, `next`, the binder and the body.
+pub fn in_for(b: ast.Block, f: (ast.Expr, ast.Expr, ast.Expr, ast.Pattern, ast.Block) -> ()) {
+    let .Let { init: items, .. } = b.stmts[0].kind else { return }
+    let .Let { init: start, .. } = b.stmts[1].kind else { return }
+    let .Expr(around) = b.stmts[2].kind else { return }
+    let .Loop(steps) = around.kind else { return }
+    let .Expr(each) = steps.stmts[0].kind else { return }
+    let .Match(m) = each.kind else { return }
+    let arm = m.view().arms[0]
+    let .Ctor { args, .. } = arm.pattern.kind else { return }
+    let .Tuple(pair) = args[0].kind else { return }
+    let .Block(step) = arm.body.kind else { return }
+    let .Expr(inner) = step.stmts[1].kind else { return }
+    let .Block(body) = inner.kind else { return }
+    f(items, start, m.view().scrutinee, pair[0], body)
+}
+
+/// Give `b`, which is what a `for` is, other requests.
+fn ask_instead(mut b: ast.Block, move start: ast.Expr, move next: ast.Expr) {
+    let (state, at) = (ident(ir.STATE, b.stmts[1].span), b.stmts[1].span)
+    b.stmts[1] = let_stmt(state, true, move start, at)
+    if move std.mem.replace(mut b.stmts[2].kind, .Expr(node(.Unit, at))) is .Expr(moved) {
+        let around = move moved
+        in_loop(mut around) { steps =>
+            if move std.mem.replace(mut steps.stmts[0].kind, .Expr(node(.Unit, at))) is .Expr(kept) {
+                let each = move kept
+                if move std.mem.replace(mut each.kind, .Unit) is .Match(boxed) { each.kind = .Match(edited(move boxed) { m => m.scrutinee = next.clone() }) }
+                steps.stmts[0].kind = .Expr(move each)
+            }
         }
+        b.stmts[2].kind = .Expr(move around)
     }
+}
+
+fn in_loop(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
+    if move std.mem.replace(mut e.kind, .Unit) is .Loop(moved) {
+        let b = move moved
+        g(mut b)
+        e.kind = .Loop(move b)
+    }
+}
+
+/// `b`, which is what a `for` is, with requests at a place of their own, `at`.
+pub fn ask_at(mut b: ast.Block, at: core.Span) { ask_instead(mut b, traversal_request(ITERATE, "Start", [ir.SOURCE], at), traversal_request(ITERATE, "Next", [ir.SOURCE, ir.STATE], at)) }
+
+/// `b`, a `for` over a list, a range, a `Range.by` view or the scalars of a string, or with `backwards` over the reversed
+/// view of one, with the runtime's own functions for the items.
+pub fn ask_runtime(mut b: ast.Block, backwards: bool) {
+    let at = b.stmts[1].span
+    let (start, step) = if backwards { (ir.REVERSE_START, ir.REVERSE_STEP) } else { (ir.ITERATE_START, ir.ITERATE_STEP) }
+    ask_instead(mut b, call(var(start, at), [var(ir.SOURCE, at)], at, at), call(var(step, at), [var(ir.SOURCE, at), var(ir.STATE, at)], at, at))
+    if !backwards { return }
+    let (name, span) = (ident(ir.SOURCE, b.stmts[0].span), b.stmts[0].span)
+    if move std.mem.replace(mut b.stmts[0].kind, .Expr(node(.Unit, span))) is .Let { init, .. } { b.stmts[0] = let_stmt(name, false, viewed(move init), span) }
 }
 
 /// What the reversed view `view` is of.

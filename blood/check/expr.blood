@@ -58,7 +58,7 @@ fn Checker.expected(c: Checker) -> Option<Ty> { c.boundaries[c.boundaries.len() 
 /// and `match` pass it on; anything else is a tail.
 fn Checker.tail(mut c: Checker, e: ast.Expr) {
     match e.kind {
-        .Block(b) => { let _ = c.block(b, true) }
+        .Block(b) if e.form is .Plain => { let _ = c.block(b, true) }
         .Match(m) if e.form.passes_on() => { let _ = c.match_(m.view(), e, true, .None) }
         .With(w) if is_empty_list(w.view().implementation) => {
             c.provision_plans.insert(w.view().implementation.span, Plan { order: [], effects: [] })
@@ -327,6 +327,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             c.raise_if_error(t, e.span, capture)
         }
         .Block(b) => {
+            if e.form is .For { return c.for_(b) }
             c.context = move hint
             c.block(b, false)
         }
@@ -364,7 +365,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
             if hint is .Some(h) { if c.payload(h) is .List(t) && !c.store.is_var(t.view()) { expected = .Some(t.view().to_owned()) } }
             c.list_(items, item, expected)
         }
-        .Loop(l) => c.loop_(l.view(), e.form)
+        .Loop(b) => c.loop_(b, e.form)
         .Break(value, past) => c.break_(value, past, e.span)
         .Continue(past) => {
             if c.loops.len() <= past.to_u64() { c.error(CONTROL, if c.guard_start().is_some() { "A guard cannot continue a loop outside it" } else { "continue outside a loop" }, e.span) }
@@ -432,24 +433,31 @@ fn Checker.spread_items(mut c: Checker, x: ast.Expr, item: Ty, expected: Option<
 
 /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never` without
 /// one); `while` and `for` complete with `()`.
-fn Checker.loop_(mut c: Checker, l: ast.Loop, form: ast.Form) -> Ty {
-    if form is .While && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) { return c.while_(m.view()) } }
+fn Checker.loop_(mut c: Checker, body: ast.Block, form: ast.Form) -> Ty {
+    if form is .While && body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) { return c.while_(m.view()) } }
     c.scope.enter()
-    let carries_value = false
-    match l.kind {
-        .Loop => { carries_value = true }
-        .For { binder, items, traversal } => {
-            let t = c.expr(items)
-            let item = c.for_item(items, t, traversal)
-            c.loop_binder(binder, item)
-        }
-    }
-    c.loops.push(LoopCtx { carries_value, ty: .Never })
-    c.discarded(c.block(l.body, false), l.body.span)
-    let result: Ty = .Unit
-    if (try c.loops.pop()).ok() is .Some(ctx) { if carries_value { result = ctx.ty.clone() } }
+    let ty = c.repeated(body, true)
     c.scope.leave()
-    result
+    ty
+}
+
+/// The body of a loop, which has a scope already; what the loop gives.
+fn Checker.repeated(mut c: Checker, body: ast.Block, carries_value: bool) -> Ty {
+    c.loops.push(LoopCtx { carries_value, ty: .Never })
+    c.discarded(c.block(body, false), body.span)
+    if (try c.loops.pop()).ok() is .Some(ctx) && carries_value { ctx.ty.clone() } else { .Unit }
+}
+
+fn Checker.for_(mut c: Checker, b: ast.Block) -> Ty {
+    c.scope.enter()
+    syntax.in_for(b) { items, start, next, binder, body =>
+        let t = c.expr(items)
+        let item = c.for_item(items, t, start, next)
+        c.loop_binder(binder, item)
+        let _ = c.repeated(body, false)
+    }
+    c.scope.leave()
+    .Unit
 }
 
 /// A `while`, whose one step is `m`.
@@ -472,37 +480,24 @@ fn Checker.discarded(mut c: Checker, body: Ty, span: core.Span) {
 /// The type of the items `for` binds from a source of type `t` (spec §2.2). The loop's
 /// traversal requests are checked as ordinary requests of `Iterate`, in the environment
 /// outside the body: their one resolution site (at the `for` keyword) selects the evidence.
-fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, traversal: Option<Box<ast.Traversal>>) -> Ty {
+fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, start: ast.Expr, next: ast.Expr) -> Ty {
     let q = c.store.prune(t)
     if q is .Never || q is .Unknown { return .Unknown }
     if q is .Str {
         c.error(TYPE_MISMATCH, "for cannot traverse a String: it could mean bytes, Unicode scalar values or grapheme clusters. Write String.scalars(text) for its scalar values", items.at)
         return .Unknown
     }
-    if traversal is .Some(boxed) {
-        let v = boxed.view()
-        c.traversal_sources.insert(v.anchor, items.span)
-        c.extend_site(v.anchor, items.span)
-        c.scope.define(ir.SOURCE, t.clone())
-        let state = c.expr(v.start)
-        c.scope.define(ir.STATE, state.clone())
-        let step = c.expr(v.next)
-        // The evidence decides the item type, even for a list.
-        let item = c.store.fresh()
-        let _ = c.flow(TYPE_MISMATCH, v.anchor, "for", step, ty_option(.Tuple([item.clone(), state])))
-        return item
-    }
-    // Unelaborated: only the built-in traversals.
-    match q {
-        .List(i) => i.view().to_owned()
-        .Range => .Int
-        .View(v) => v.item()
-        _ => {
-            let item = c.store.fresh()
-            let _ = c.flow(TYPE_MISMATCH, items.at, "for", t, ty_list(item.clone()))
-            item
-        }
-    }
+    let at = start.span
+    c.traversal_sources.insert(at, items.span)
+    c.extend_site(at, items.span)
+    c.scope.define(ir.SOURCE, t.clone())
+    let state = c.expr(start)
+    c.scope.define(ir.STATE, state.clone())
+    let step = c.expr(next)
+    // The evidence decides the item type, even for a list.
+    let item = c.store.fresh()
+    let _ = c.flow(TYPE_MISMATCH, at, "for", step, ty_option(.Tuple([item.clone(), state])))
+    item
 }
 
 /// `break` or `break value`: leaves the innermost loop of this function.

@@ -63,7 +63,7 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .Incoming { effect, slot } => .Incoming { effect: effect.name.clone(), slot }
         .Match(m) => return d.matched(m.view(), e, false)
         .Block(b) => .Block(d.block(b, false))
-        .Loop(l) => return d.loop_(l.view(), e.span)
+        .Loop(b) => .Loop(d.block(b, false))
         .Break(value, past) => .Break(if value is .Some(x) { .Some(d.boxed(x)) } else { .None }, past)
         .Continue(past) => .Continue(past)
         // The returned value is a tail of the function.
@@ -158,33 +158,6 @@ fn returns_ok(mut x: ir.Expr) {
     }
 }
 
-// --- loops ---------------------------------------------------------------------------------------
-
-/// A `loop`, or a `for`, which is
-/// `{ let #source = items; let mut #state = start; loop { match next { Some((binder, #later)) => { #state = #later; body }, None => break } } }`.
-fn Decisions.loop_(d: Decisions, l: ast.Loop, span: core.Span) -> ir.Expr {
-    let body = d.block(l.body, false)
-    let .For { binder, items, traversal } = l.kind else { return made(.Loop(move body), span) }
-    // The checker has given every `for` of a verified program one.
-    let .Some(t) = traversal else { assert false; return made(.Unit, span) }
-    let (at, inside, source) = (binder.span, l.body.span, items.span)
-    let keep = ir.Stmt { kind: .Assign { name: ir.STATE.clone(), value: named(ir.LATER, at) }, span: at }
-    let step = ir.Block { stmts: [move keep, stated(made(.Block(move body), inside), inside)], span: inside }
-    let pair = ast.Pattern { kind: .Tuple([binder.clone(), syntax.bound(ir.LATER, at)]), span: at }
-    let arms: Vec<ir.Arm> = [
-        ir.Arm { pattern: syntax.case(ir.SOME, [move pair], at), guard: .None, body: made(.Block(move step), inside) }
-        ir.Arm { pattern: syntax.case(ir.NONE, [], at), guard: .None, body: made(.Break(.None, 0), at) }
-    ]
-    let each = made(.Match(Box.new(ir.Match { scrutinee: d.expr(t.view().next), arms: move arms })), span)
-    let around = made(.Loop(ir.Block { stmts: [stated(move each, span)], span }), span)
-    let stmts: Vec<ir.Stmt> = [
-        ir.Stmt { kind: .Let { name: ir.SOURCE.clone(), mutable: false, init: d.expr(items) }, span: source }
-        ir.Stmt { kind: .Let { name: ir.STATE.clone(), mutable: true, init: d.expr(t.view().start) }, span: at }
-        stated(move around, span)
-    ]
-    made(.Block(ir.Block { stmts: move stmts, span }), span)
-}
-
 // --- tails ---------------------------------------------------------------------------------------
 
 fn Decisions.completes(d: Decisions, at: core.Span) -> bool { d.row_tails.contains(at) || d.wraps.contains(at) }
@@ -201,7 +174,7 @@ fn Decisions.unit(d: Decisions, at: core.Span) -> ir.Expr { d.complete(at, made(
 /// `e` in return position: blocks and the arms of a `match`, an `if` with `else` among them, pass the position on.
 fn Decisions.tail(d: Decisions, e: ast.Expr) -> ir.Expr {
     match e.kind {
-        .Block(b) => made(.Block(d.block(b, true)), e.span)
+        .Block(b) if e.form is .Plain => made(.Block(d.block(b, true)), e.span)
         .Match(m) => if e.form.passes_on() { d.matched(m.view(), e, true) } else { d.complete(e.span, d.expr(e)) }
         // The checker's own `given` around a whole body.
         .With(w) => if w.view().only.is_some() && w.view().body.kind is .Block(_) { made(.With(Box.new(d.with(w.view(), true))), e.at) } else { d.complete(e.span, d.expr(e)) }

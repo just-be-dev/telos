@@ -214,21 +214,13 @@ fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
     let whole = e.at == e.span
     e.span = x.site(e.span)
     if e.kind is .Call { .. } | .Index { .. } | .Member { .. } || e.form is .Optional { e.at = x.site(e.at) } else if whole { e.at = e.span }
-    if !(e.kind is .Loop(_) | .Impl(_)) { return }
+    if e.form is .For { syntax.in_block(mut e) { b =>
+        let at = core.Span {}
+        syntax.in_for(b) { _, start, _, _, _ => at = start.span }
+        syntax.ask_at(mut b, x.site(at))
+    } }
+    if !(e.kind is .Impl(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            l.kind = match move std.mem.replace(mut l.kind, .Loop) {
-                .For { binder, items, traversal } => {
-                    let keyword = if traversal is .Some(t) { t.view().anchor } else { for_keyword(e.span) }
-                    .For { binder: move binder, items: move items, traversal: .Some(Box.new(traversal_requests(x.site(keyword)))) }
-                }
-                .Loop => .Loop
-            }
-            held.set(move l)
-            .Loop(move held)
-        }
         .Impl(boxed) => {
             let held = move boxed
             let d = held.take()

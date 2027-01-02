@@ -182,7 +182,7 @@ fn blocked(move expr: ast.Expr) -> ast.Expr {
 /// `expr` alone in a block; a block expression is that block.
 fn branch(move expr: ast.Expr) -> ast.Block {
     let span = expr.span
-    if expr.kind is .Block(_) {
+    if expr.kind is .Block(_) && expr.form is .Plain {
         let ast.Expr { kind, .. } = move expr
         if move kind is .Block(block) { return block }
         return ast.Block { stmts: [], span }
@@ -843,7 +843,7 @@ fn Parser.control(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         if p.starts_transfer_value() { value = .Some(Box.new(p.expression()?)) }
         kind = if token.kind == TokenKind.Keyword(.Break) { .Break(move value, p.passing) } else { .Return(move value) }
     } else if token.kind == TokenKind.Keyword(.Loop) {
-        kind = .Loop(Box.new(ast.Loop { kind: .Loop, body: p.loop_body()? }))
+        kind = .Loop(p.loop_body()?)
     } else if token.kind == TokenKind.Keyword(.While) {
         p.passing += 1
         let cond = p.header_expression(.Block)?
@@ -857,7 +857,8 @@ fn Parser.control(mut p: Parser) -> ast.Expr fails { core.Diagnostic } {
         let _ = p.expect_kw(.In)?
         let items = p.header_expression(.Block)?
         let body = p.loop_body()?
-        kind = .Loop(Box.new(ast.Loop { kind: .For { binder: move binder, items: move items, traversal: .None }, body: move body }))
+        p.depth -= 1
+        return for_loop(move binder, move items, move body, token.span, p.span_from(start))
     }
     p.depth -= 1
     node(move kind, p.span_from(start))

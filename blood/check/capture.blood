@@ -1563,7 +1563,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         }
         .Record(entries) => a.record(entries)
         .Var(name) => a.var_(name)
-        .Block(b) => a.block(b)
+        .Block(b) => if e.form is .For { a.for_(b) } else { a.block(b) }
         .Lambda(l) => a.lambda(l.view(), e.span)
         .Negate(x) => {
             let _ = a.expr(x.view())
@@ -1616,7 +1616,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
             }
             a.join_paths(out)
         }
-        .Loop(l) => a.loop_(l.view())
+        .Loop(b) => a.loop_(b, false, .None, Val {})
         .Break(value, past) => {
             let v = Val {}
             if value is .Some(x) { v = a.expr(x.view()) }
@@ -1751,18 +1751,24 @@ fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
     Val { roots: captures, call: .Some(call), puts: places(puts, a.puts_of(call, captures)) }
 }
 
-fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
-    let base = a.scopes.len()
-    let item = Val {}
-    if l.kind is .For { items, traversal, .. } {
+/// A `for`, whose parts are in `b`.
+fn Analyzer.for_(mut a: Analyzer, b: ast.Block) -> Val {
+    let out = Val {}
+    syntax.in_for(b) { items, start, _, binder, body =>
         let source = a.expr(items).opaque()
-        if traversal is .Some(t) { a.site = t.view().anchor }
+        a.site = start.span
         // What `Start` and `Next` answer may retain the source.
         a.asks(syntax.ITERATE, "Start", 0, source)
         a.asks(syntax.ITERATE, "Next", 0, source)
         a.asks(syntax.ITERATE, "Next", 1, source)
-        item = source.via("an item")
+        out = a.loop_(body, true, .Some(binder.clone()), source.via("an item"))
     }
+    out
+}
+
+/// `ends`: whether it can end without a `break` of its own. Each pass binds `binder` to `item`.
+fn Analyzer.loop_(mut a: Analyzer, body: ast.Block, ends: bool, binder: Option<ast.Pattern>, item: Val) -> Val {
+    let base = a.scopes.len()
     let start = a.state.clone()
     a.loops.push(LoopEntry { ctx: a.ctx(), breaks: [], continues: [] })
     // At least two passes: the second starts from every state that can begin an iteration, so a use
@@ -1775,8 +1781,8 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
         last = held
         pass += 1
         a.state = start.clone()
-        if l.kind is .For { binder, .. } { a.bind_pattern(binder, item) }
-        let _ = a.block(l.body)
+        if binder is .Some(p) { a.bind_pattern(p, item) }
+        let _ = a.block(body)
         a.scopes.truncate(base)
         let next = start.join(a.state)
         for k in a.loops[a.loops.len() - 1].continues { next = next.join(k) }
@@ -1784,7 +1790,7 @@ fn Analyzer.loop_(mut a: Analyzer, l: ast.Loop) -> Val {
     }
     let out: Vec<PathVal> = []
     if (try a.loops.pop()).ok() is .Some(done) { out = done.breaks.clone() }
-    if l.kind is .Loop { if out.is_empty() { out.push(PathVal { state: Paths { diverged: true }, val: Val {} }) } } else { out.push(PathVal { state: start, val: Val {} }) }
+    if !ends { if out.is_empty() { out.push(PathVal { state: Paths { diverged: true }, val: Val {} }) } } else { out.push(PathVal { state: start, val: Val {} }) }
     a.join_paths(out)
 }
 

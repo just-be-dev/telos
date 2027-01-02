@@ -751,10 +751,7 @@ fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
                 s.expr(a.body)
             }
         }
-        .Loop(l) => {
-            if l.view().kind is .For { items, .. } { s.expr(items) }
-            s.stmts(l.view().body.stmts)
-        }
+        .Loop(b) => s.stmts(b.stmts)
         _ => syntax.each_operand(e.kind) { x => s.expr(x) }
     }
 }

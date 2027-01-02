@@ -111,7 +111,9 @@ fn own_starts(text: str) -> Vec<Option<bool>> {
     let out: Vec<Option<bool>> = []
     let .Some(l) = (try admit(parsed(text))).ok() else { return out }
     let p = l.program
-    syntax.visit_expressions(mut p) { e => if e.kind is .Loop(m) { if m.view().kind is .For { traversal: .Some(t), .. } { if t.view().start.kind is .Call { callee, .. } && callee.view().kind is .Var(n) { out.push(if n == ir.ITERATE_START { .Some(false) } else if n == ir.REVERSE_START { .Some(true) } else { .None }) } else { out.push(.None) } } } }
+    syntax.visit_expressions(mut p) { e => if e.form is .For && e.kind is .Block(b) { syntax.in_for(b) { _, start, _, _, _ =>
+        if start.kind is .Call { callee, .. } && callee.view().kind is .Var(n) { out.push(if n == ir.ITERATE_START { .Some(false) } else if n == ir.REVERSE_START { .Some(true) } else { .None }) } else { out.push(.None) }
+    } } }
     out
 }
 

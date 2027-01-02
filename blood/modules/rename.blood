@@ -728,24 +728,6 @@ fn Renamer.expr(mut r: Renamer, mut e: ast.Expr) {
             r.expr(mut m.scrutinee)
             r.arms(mut m.arms)
         })
-        .Loop(boxed) => .Loop(syntax.edited(move boxed) { l =>
-            r.push()
-            l.kind = r.loop_kind(std.mem.replace(mut l.kind, .Loop))
-            r.block(mut l.body)
-            r.pop()
-        })
         other => syntax.each_part(move other) { x, block => r.part(mut x, block) }
-    }
-}
-
-fn Renamer.loop_kind(mut r: Renamer, move kind: ast.LoopKind) -> ast.LoopKind {
-    match move kind {
-        .Loop => .Loop
-        .For { binder, items, traversal } => {
-            let walked = r.in_expr(move items)
-            let p = move binder
-            r.pattern(mut p)
-            .For { binder: move p, items: move walked, traversal: move traversal }
-        }
     }
 }

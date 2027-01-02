@@ -1,8 +1,8 @@
 /// Implementation expressions (spec §6.1.5-§6.1.7):
 /// `impl E { ... }` in expression position becomes a declaration whose parameters are the local
 /// bindings it captures, and the expression a call to it with those bindings.
-/// `impl(params) for E { ... }` becomes a reference to the declaration. A `for` loop gets the
-/// requests of its traversal here.
+/// `impl(params) for E { ... }` becomes a reference to the declaration. The `Iterate` that a
+/// `for` asks gets its name here.
 namespace check
 
 struct LocalName {
@@ -31,28 +31,6 @@ struct Lifter {
     hides_task: bool
     /// The function expression that is walked next is the argument of `Task.scope`.
     opens_scope: bool = false
-}
-
-/// `Iterate.<op>(args)` at the `for` keyword.
-fn traversal_request(op: str, args: Vec<str>, keyword: core.Span) -> ast.Expr {
-    let callee = syntax.member(syntax.var(syntax.ITERATE, keyword), op, keyword, keyword)
-    let list: Vec<ast.Expr> = []
-    for a in args { list.push(syntax.var(a, keyword)) }
-    syntax.call(move callee, move list, keyword, keyword)
-}
-
-/// The keyword of the `for` loop at `span`.
-fn for_keyword(span: core.Span) -> core.Span { core.Span.new(span.start, span.start + 3) }
-
-/// The requests of a `for` loop over evidence (spec §2.2): `Iterate.Start(#source)` and
-/// `Iterate.Next(#source, #state)`, both anchored at the `for` keyword so the checker records one
-/// resolution site for the loop and routes them alike.
-fn traversal_requests(keyword: core.Span) -> ast.Traversal {
-    ast.Traversal {
-        anchor: keyword
-        start: traversal_request("Start", [ir.SOURCE], keyword)
-        next: traversal_request("Next", [ir.SOURCE, ir.STATE], keyword)
-    }
 }
 
 /// What `Lifter.effects` holds.
@@ -255,6 +233,8 @@ fn Lifter.expr(mut w: Lifter, mut e: ast.Expr) {
 fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.ExprKind {
     match move kind {
         .Var(name) => {
+            // The module's names have theirs now.
+            if name == ir.ITERATE { return .Var(syntax.ITERATE.clone()) }
             w.mention(name)
             .Var(move name)
         }
@@ -295,33 +275,11 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
                 w.scope.truncate(mark)
             }
         })
-        .Loop(boxed) => .Loop(syntax.edited(move boxed) { l =>
-            let mark = w.scope.len()
-            l.kind = w.loop_kind(std.mem.replace(mut l.kind, .Loop), span)
-            w.stmts(mut l.body.stmts)
-            w.scope.truncate(mark)
-        })
         .Impl(boxed) => {
             let held = move boxed
             w.lift_impl(held.take(), span)
         }
         other => syntax.each_part(move other) { x, block => w.part(mut x, block) }
-    }
-}
-
-/// The head of a loop; the binder of a `for` stays in scope for the body.
-fn Lifter.loop_kind(mut w: Lifter, move kind: ast.LoopKind, span: core.Span) -> ast.LoopKind {
-    match move kind {
-        .Loop => .Loop
-        .For { binder, items, traversal } => {
-            let source = w.walked(move items)
-            w.pattern(binder)
-            let requests: Option<Box<ast.Traversal>> = match move traversal {
-                .Some(t) => .Some(move t)
-                .None => .Some(Box.new(traversal_requests(for_keyword(span))))
-            }
-            .For { binder: move binder, items: move source, traversal: move requests }
-        }
     }
 }
 

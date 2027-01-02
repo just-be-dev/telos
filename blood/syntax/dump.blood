@@ -512,8 +512,8 @@ fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<
     d.w(")")
 }
 
-fn Printer.loop_expr(mut d: Printer, form: ast.Form, l: ast.Loop, at: core.Span) {
-    if form is .While && l.body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) {
+fn Printer.loop_expr(mut d: Printer, form: ast.Form, body: ast.Block, at: core.Span) {
+    if form is .While && body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) {
         d.head("(while", at)
         d.w(" ")
         d.expr(m.view().scrutinee)
@@ -522,22 +522,24 @@ fn Printer.loop_expr(mut d: Printer, form: ast.Form, l: ast.Loop, at: core.Span)
         d.w(")")
         return
     } }
-    match l.kind {
-        .Loop => d.head("(loop", at)
-        .For { binder, items, .. } => {
-            d.w("(for ")
-            match binder.kind {
-                .Bind(name) => d.w(name.name)
-                .Wild => d.w("_")
-                _ => d.pattern(binder)
-            }
-            d.at(at)
-            d.w(" ")
-            d.expr(items)
-        }
-    }
+    d.head("(loop", at)
     d.w(" ")
-    d.block(l.body)
+    d.block(body)
+    d.w(")")
+}
+
+fn Printer.for_expr(mut d: Printer, items: ast.Expr, binder: ast.Pattern, body: ast.Block, at: core.Span) {
+    d.w("(for ")
+    match binder.kind {
+        .Bind(name) => d.w(name.name)
+        .Wild => d.w("_")
+        _ => d.pattern(binder)
+    }
+    d.at(at)
+    d.w(" ")
+    d.expr(items)
+    d.w(" ")
+    d.block(body)
     d.w(")")
 }
 
@@ -582,7 +584,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w(")")
         }
         .Complete(x, _) => d.one("(complete", at, x.view())
-        .Loop(l) => d.loop_expr(e.form, l.view(), at)
+        .Loop(b) => d.loop_expr(e.form, b, at)
         .Break(value, _) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)
         .Incoming { effect, .. } => {
@@ -613,7 +615,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w("(var ")
             d.leaf(name, at)
         }
-        .Block(block) => d.block(block)
+        .Block(block) => if e.form is .For { in_for(block) { items, _, _, binder, body => d.for_expr(items, binder, body, at) } } else { d.block(block) }
         .Lambda(boxed) => {
             let l = boxed.view()
             d.head("(lambda", at)

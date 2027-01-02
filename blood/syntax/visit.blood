@@ -115,24 +115,6 @@ fn visited(move e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> ()
     x
 }
 
-fn visit_loop(mut l: ast.Loop, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
-    l.kind = match move std.mem.replace(mut l.kind, .Loop) {
-        .Loop => .Loop
-        .For { binder, items, traversal } => {
-            let walked = visited(move items, f, p, first)
-            let next: Option<Box<ast.Traversal>> = .None
-            if move traversal is .Some(boxed) {
-                next = .Some(edited(move boxed) { t =>
-                    visit_expr(mut t.start, f, p, first)
-                    visit_expr(mut t.next, f, p, first)
-                })
-            }
-            .For { binder: visited_pattern(move binder, p), items: move walked, traversal: move next }
-        }
-    }
-    visit_stmts(mut l.body.stmts, f, p, first)
-}
-
 pub fn visit_expr(mut e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
     if !is_leaf(e.kind) { e.kind = visit_kind(std.mem.replace(mut e.kind, .Unit), f, p, first) }
     f(mut e)
@@ -155,7 +137,6 @@ fn visit_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> (), p: (mut ast.Patt
                 visit_expr(mut a.body, f, p, first)
             }
         })
-        .Loop(boxed) => .Loop(edited(move boxed) { l => visit_loop(mut l, f, p, first) })
         other => each_part(move other) { e, block => if block { in_block(mut e) { b => visit_stmts(mut b.stmts, f, p, first) } } else { visit_expr(mut e, f, p, first) } }
     }
 }

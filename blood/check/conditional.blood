@@ -145,12 +145,10 @@ fn retype_expr(mut e: ast.Expr, map: Map<str, ast.Type>) {
             retype_lets(mut b.stmts, map)
             .Block(move b)
         }
-        .Loop(boxed) => {
-            let held = move boxed
-            let l = held.take()
-            retype_lets(mut l.body.stmts, map)
-            held.set(move l)
-            .Loop(move held)
+        .Loop(moved) => {
+            let b = move moved
+            retype_lets(mut b.stmts, map)
+            .Loop(move b)
         }
         .TypePath(t, owner) => .TypePath(Box.new(substitute_type(t.view(), map)), move owner)
         .Lambda(boxed) => {

@@ -97,13 +97,7 @@ fn Mentions.expr(mut m: Mentions, e: ast.Expr) {
                 m.bound.truncate(depth)
             }
         }
-        .Loop(l) => {
-            if l.view().kind is .For { binder, items, .. } {
-                m.expr(items)
-                m.pattern(binder)
-            }
-            m.stmts(l.view().body.stmts)
-        }
+        .Loop(b) => m.stmts(b.stmts)
         _ => syntax.each_operand(e.kind) { x => m.expr(x) }
     }
     m.bound.truncate(depth)

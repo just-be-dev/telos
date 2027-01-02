@@ -76,7 +76,7 @@ fn expand_constants(mut out: Lifted) {
 }
 
 /// `loop {}`, which fits every type.
-fn endless(at: core.Span) -> ast.Expr { syntax.node(.Loop(Box.new(ast.Loop { kind: .Loop, body: ast.Block { stmts: [], span: at } })), at) }
+fn endless(at: core.Span) -> ast.Expr { syntax.node(.Loop(ast.Block { stmts: [], span: at }), at) }
 
 fn constant_function(l: ast.LetDecl) -> ast.FnDecl {
     let at = l.init.span
