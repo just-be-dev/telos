@@ -68,10 +68,22 @@ Calling `roll_dice()` without `given` prompts for both rolls again.
 
 ## Examples
 
-- [ATM](examples/atm.telos) models authentication and withdrawals as a state machine.
+After [setup](#local-development), run these examples from the repository root:
+
+```sh
+mise run telos:run --entry offline examples/atm.telos
+mise run telos:run examples/std/checkout.telos
+mise run telos:run examples/std/leaderboard.telos
+```
+
+- [ATM](examples/atm.telos) uses a state machine to allow withdrawals only after authentication. The `offline` entry point supplies a test bank. To answer the bank requests yourself, follow the [CLI guide](docs/cli.md).
+- [Checkout](examples/std/checkout.telos) looks up prices with a `Catalog` effect and stops at the first invalid item or quantity.
+- [Leaderboard](examples/std/leaderboard.telos) uses the [standard library](lib/std/README.md) to rank players, split them by qualifying score and print a report.
+
+### More examples
+
 - [Error recovery](examples/recovery.telos) shows how to match errors and recover from failed requests.
 - [Modules](examples/modules/README.md) splits programs into files with static imports, `pub` and `pub opaque`, and loads plugins through a fixture for the `Module<T>` effect.
-- [Standard library](lib/std/README.md): `std/option`, `std/result`, `std/list`, `std/iterate`, `std/pair`, `std/int`, `std/float`, `std/string`, the test library `std/test` and generated inputs with `std/property`, effects performed by another program with `std/remote`, JSON text from other services as your own types with `std/json`, kept answers for any effect with `std/cache`, retries and deadlines with `std/schedule`, limited parallel work with `std/task`, undo steps and waits with a deadline with `std/workflow`, dates and time zones with `std/time`, written in Telos, with [a leaderboard](examples/std/leaderboard.telos) and [a checkout](examples/std/checkout.telos) built from them (`telos run examples/std/checkout.telos`, from any directory).
 - [Agents](lib/agent/README.md): a small library to import, with [four offline agents](examples/agent/README.md) built on it, one of them asking another.
 - [Workers](lib/worker/README.md): a function that answers HTTP requests on Cloudflare, with [an example](examples/worker/README.md) that runs locally and deploys with alchemy.
 - [Actors](lib/actor/README.md): state with a name that takes one message at a time, written as a library, with [chat rooms](examples/rooms/README.md) that are Durable Objects.

@@ -3,13 +3,46 @@
 `telos` checks, runs and formats Telos programs from files or standard input. It is
 written in Blood (`blood/cli/`) and builds for Linux and for Macs with Apple silicon.
 
+After [setup](development.md), check and run the [ATM example](../examples/atm.telos)
+from the repository root:
+
 ```sh
 mise run telos:check examples/atm.telos
-mise run telos:run --entry add script.telos 123456789012345678901234567890 -1
-echo 'fn main() -> Int { 6 * 7 }' | mise run telos:run -
-mise run build:telos        # blood/out/telos
+mise run telos:run --entry offline examples/atm.telos
 ```
 
+`offline` supplies a test bank. The first withdrawal succeeds. In the second session,
+the bank rejects the PIN and the ATM refuses the withdrawal:
+
+```text
+(Ok((7, 50)), (Err(BankError), Err(NotAuthenticated)))
+```
+
+The default entry point, `main`, runs one session and leaves `Bank` to the host.
+Use `--grant Bank` to answer its requests in the terminal:
+
+```sh
+mise run telos:run --grant Bank examples/atm.telos
+```
+
+Enter `Ok(7)` for the account number, then `Ok((7, 50))` for the receipt:
+
+```text
+? Bank.Authenticate("1234")
+Ok(7)
+? Bank.Withdraw(7, 50)
+Ok((7, 50))
+Ok((7, 50))
+```
+
+The last line is the result of `main`. To run a program from standard input instead,
+use `-` for the file name:
+
+```sh
+echo 'fn main() -> Int { 6 * 7 }' | mise run telos:run -
+```
+
+`mise run build:telos` builds the native executable at `blood/out/telos`.
 `mise run telos ARGS...` passes any arguments to `telos`. Paths are relative to
 the directory you run mise from, and standard input is passed through.
 
