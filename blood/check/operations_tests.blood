@@ -1,0 +1,46 @@
+/// Operations of an implementation as functions (operations.blood), and implementations for an effect that answer another one
+/// (lift_any_effect.blood). What they do when they run is in corners/operation-*.telos.
+namespace check
+
+const SLOT_MACHINE: str = "effect Coins = | Put(n: Int) -> Int\n    | Count -> Int\nimpl Purse(first: Int) for Coins { mut n = first\n Put(k) => { n += k\n n }\n Count => n }\n"
+
+test "an operation of a top-level implementation is a function" {
+    assert typed_as("${SLOT_MACHINE}let purse = Purse(3)\nfn f() { purse.Put }\nfn g() { (purse.Put(1), purse.Count) }\n").contains("f: fn() -> fn(Int) -> Int; g: fn() -> (Int, Int)")
+    // Also one that has another name, or none.
+    assert typed_as("${SLOT_MACHINE}let purse = Purse(3)\nlet other = purse\nlet plain = impl Coins { Put(n) => n\n Count => 0 }\nfn f() { [other.Put, plain.Put] }\n").contains("f: fn() -> List<fn(Int) -> Int>")
+}
+
+test "what it needs is asked where it's called" {
+    assert typed_as("effect Log = | say(text: String)\neffect Greet = | Hello(name: String)\nimpl Aloud(mark: String) for Greet requires Log { Hello(name) => Log.say(\"{name}{mark}\") }\nlet loud = Aloud(\"!\")\nfn f() requires {} { loud.Hello(\"ada\") }\n").contains("f needs Log, which its signature doesn't list")
+}
+
+test "a name nearer than the top-level one is what it means" {
+    assert typed_as("${SLOT_MACHINE}let purse = Purse(3)\nfn g() { let purse = 1\n purse.Put }\n").contains("Cannot select .Put from Int")
+}
+
+test "an operation that isn't there, and an implementation that needs arguments" {
+    assert typed_as("${SLOT_MACHINE}let purse = Purse(3)\nfn f() { purse.Take }\n").contains("Cannot select .Take from Purse for Coins")
+    assert typed_as("${SLOT_MACHINE}let purse = Purse\nfn f() { purse.Put }\n").contains("Cannot select .Put from Purse(Int) for Coins")
+}
+
+test "a host can call the operations of a pub let" {
+    let entries = [name.clone() for name in verify(parsed("${SLOT_MACHINE}pub let purse = Purse(3)\nlet own = Purse(1)\nfn f() { own.Put }\n")).report.signatures.keys() if name.contains(".")]
+    entries.sort()
+    assert entries == ["purse.Count", "purse.Put"]
+}
+
+const ASKED: str = "effect Ask = | Once -> Int\neffect Room = | Say(line: String)\n    | History -> List<String>\nimpl Counted<F>(by: Int) for F requires { F } { [k](args) => Effect.perform(Effect<F>.[k](args)) }\nimpl Quiet for Room { Say(_) => ()\n History => [] }\nimpl Asked<F>(by: Int) for Ask requires F { Once => by given Counted<F>(by) }\n"
+
+test "an implementation that names its type parameter in a use is for one effect" {
+    assert typed_as("${ASKED}fn f() { Ask.Once given { Asked<Room>(2), Quiet } }\n").contains("f: fn() -> Int")
+    assert typed_as("${ASKED}fn f() { Ask.Once given { Asked(2), Quiet } }\n").contains("Asked is for any effect: name the one it is for here, as in Asked<Counter>")
+    // Without a use it is checked for none, like one that answers any effect.
+    assert !typed_as(ASKED).contains("error")
+}
+
+test "what an implementation needs that nothing implements is told where the program names it" {
+    let keep = "effect Json<T> = | text(value: T) -> String\nimpl Json<Int> { text(n) => \"{n}\" }\neffect Keep = | Tell -> String\nimpl Kept<T>(value: T) for Keep requires Json<T> { Tell => Json.text(value) }\n"
+    assert typed_as("${keep}let one = Kept(1)\nfn f() { one.Tell }\n").contains("f: fn() -> String")
+    let wrong = verify(parsed("${keep}pub let one = Kept(true)\n")).report.diagnostics
+    assert wrong.len() == 1 && wrong[0].message == "one needs Json<Bool>, and nothing implements that (spec §5.6.1)"
+}

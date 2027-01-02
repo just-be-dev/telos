@@ -4,7 +4,7 @@
 //   import { worker } from "telos-js/worker";
 //   import { actor, places } from "telos-js/worker/actors";
 //
-//   export class Room extends actor(app, "room_object") {} // bound as `Room`
+//   export class Room extends actor(app, "rooms") {} // bound as `Room`
 //   export default worker(app, places);
 //
 // An object takes one message at a time. What a message leaves is stored together once it is done: the state, the timers it
@@ -171,17 +171,24 @@ export const places = (env: unknown): HostFunctions => ({
 });
 
 /**
- * The class of a Durable Object that does its messages with the function `entry` of `module`, which takes a `Letter`.
+ * The class of a Durable Object that does its messages with the actor `actorName` of `module`, a `pub let`, or with a function of
+ * that name, which takes a `Letter`.
  * `effects` answers what the actor and its jobs ask of their host besides messages to other actors. `jobs` says how to do its
  * jobs, if it starts any.
  */
 export const actor = <Env = unknown>(
   module: CompiledModule,
-  entry: string,
+  actorName: string,
   effects: (env: Env, state: ObjectState) => HostFunctions = () => ({}),
   jobs?: JobOptions,
 ) => {
   const program = compiled(module);
+  const entry = [`${actorName}.Receive`, actorName].find((f) => program.functions.includes(f));
+  if (entry === undefined)
+    throw new TelosError(
+      "host",
+      `the program has no actor ${actorName}, as a \`pub let\` or a function`,
+    );
   const work = jobs === undefined ? undefined : { options: jobs, program: durable(module) };
 
   return class extends DurableObject<Env> implements Actor {
@@ -359,7 +366,7 @@ export const actor = <Env = unknown>(
           else if (error instanceof Held) {
             this.#held = Date.now() + HOUR;
             this.ctx.storage.kv.delete(DOING);
-            console.error(`${entry} can't go on:`, error);
+            console.error(`${actorName} can't go on:`, error);
           } else if (key !== undefined) this.#stumbled(key, error);
         }
         if (key === undefined) continue;
@@ -387,9 +394,9 @@ export const actor = <Env = unknown>(
         kv.delete(key);
         const { operation, args, tries } = letter;
         const pause = error instanceof Unknown ? undefined : PAUSES[tries];
-        console.error(`${entry}, ${operation}:`, error);
+        console.error(`${actorName}, ${operation}:`, error);
         if (pause === undefined) {
-          console.error(`${entry} gave up on ${operation}`);
+          console.error(`${actorName} gave up on ${operation}`);
           kv.put(FAILED + id, { operation, args, reason: reasonOf(error) });
         } else {
           const due = Date.now() + (wait ?? pause) * 1000;
@@ -443,10 +450,10 @@ export const actor = <Env = unknown>(
           return UNIT;
         },
         RejectState: (reason: string) => {
-          throw new Held("host", `the state that is kept doesn't fit ${entry}: ${reason}`);
+          throw new Held("host", `the state that is kept doesn't fit ${actorName}: ${reason}`);
         },
         RejectMessage: (reason: string) => {
-          throw new Unknown("host", `${mail.operation} doesn't fit ${entry}: ${reason}`);
+          throw new Unknown("host", `${mail.operation} doesn't fit ${actorName}: ${reason}`);
         },
         Reply: answer,
         PendingReplies: (ids: ReadonlyArray<bigint>) => {
@@ -466,7 +473,7 @@ export const actor = <Env = unknown>(
           if (this.#jobs === undefined) {
             throw new TelosError(
               "host",
-              `nothing does the jobs of ${entry}: give \`actor\` its \`work\``,
+              `nothing does the jobs of ${actorName}: give \`actor\` its \`work\``,
             );
           }
           orders.push({ start: job, job: printJson(json) });
@@ -561,7 +568,7 @@ export const actor = <Env = unknown>(
         .then(
           () => this.#resend.delete(to),
           (error: unknown) => {
-            console.error(`${entry} can't reach ${actor} ${JSON.stringify(name)} yet:`, error);
+            console.error(`${actorName} can't reach ${actor} ${JSON.stringify(name)} yet:`, error);
             const pause = this.#resend.get(to)?.pause ?? 1000;
             this.#resend.set(to, { at: Date.now() + pause, pause: Math.min(pause * 2, HOUR) });
           },

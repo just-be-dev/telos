@@ -1,0 +1,52 @@
+// An implementation of one effect that is made for another: `Inbox` answers by performing what the text asks of `F`.
+import std/codec {DecodeError}
+import std/json {Integer, Json, Object}
+import std/protocol {Protocol, perform_encoded}
+
+effect Inbox =
+    | Receive(operation: String, arguments: Json) -> Json?
+
+effect Gate =
+    | Ticket
+    | Pass -> Bool
+
+effect Count =
+    | Add(n: Int) -> Int
+
+impl Kept<F, S>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A)) for F {
+    mut state = first
+    [k](args) => {
+        let (next, answer) = step(state, Effect<F>.[k](args))
+        state = next
+        answer
+    }
+}
+
+impl Reading<F, S>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A)) for Inbox {
+    Receive(operation, arguments) => done(Protocol<F>.request(operation, arguments)) given Kept<F>(first, step)
+}
+
+fn done<F>(request: Result<Effect<F>, DecodeError>) {
+    match request {
+        Ok(request) => Some(perform_encoded(request))
+        Err(_) => None
+    }
+}
+
+pub let gates = Reading<Gate>(1) |left, message| {
+    match message {
+        Gate.Ticket => (left + 1, ())
+        Gate.Pass => (left - 1, left > 0)
+    }
+}
+
+pub let counts = Reading<Count>(5) |n, message| {
+    match message {
+        Count.Add(k) => (n + k, n + k)
+    }
+}
+
+fn main() {
+    let all = [gates.Receive, counts.Receive]
+    (all[0]("Pass", Object([])), all[1]("Add", Object([("n", Integer(2))])), all[1]("Wipe", Object([])))
+}

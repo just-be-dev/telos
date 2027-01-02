@@ -47,14 +47,14 @@ export default worker(app, () => ({
 ## Actors
 
 An [actor](../actor/README.md) runs as a [Durable Object](https://developers.cloudflare.com/durable-objects/). Export a class for each
-one, with the function that takes its messages, and give `places` to the Worker, which sends them:
+one, with the name of its `pub let`, and give `places` to the Worker, which sends them:
 
 ```ts
 import { worker } from "telos-js/worker";
 import { actor, places } from "telos-js/worker/actors";
 import * as app from "./app.telos.js";
 
-export class Room extends actor(app, "room_object") {}
+export class Room extends actor(app, "rooms") {}
 
 export default worker(app, places);
 ```
@@ -69,7 +69,8 @@ There's one object for each name that the program uses, and it takes one message
 messages it sent are stored together when a message is done, and its answers leave after that. If a message fails, nothing that it
 did is stored. [examples/rooms](../../examples/rooms/README.md) is a whole Worker.
 
-- `actor(module, entry, effects)`: `effects(env, state)` gives what the actor needs besides other actors, as in `worker`.
+- `actor(module, name, effects)`: `name` can also be a function that takes a `Letter`, as for a state that had
+  [another shape](../actor/README.md#changing-the-state). `effects(env, state)` gives what the actor needs besides other actors, as in `worker`.
 - A Worker with more effects adds them: `worker(app, (env) => ({ ...places(env), Clock: { .. } }))`.
 - **What was sent is stored on both sides:** the sender forgets a message once the other object has it. It keeps trying, from a
   second up to an hour apart, also if nothing is bound under that name yet. An alarm wakes an object that was lost in between.
@@ -78,7 +79,7 @@ did is stored. [examples/rooms](../../examples/rooms/README.md) is a whole Worke
   `failed()` of the object lists those, with the reason, and `retry(id)` tries one again. Both are for your own Worker:
   `await env.Room.getByName("lobby").failed()`.
 - **Jobs** need the function that does them, and which of their effects can be asked again:
-  `actor(app, "shop_object", effects, { work: "shop_work", bindings: { Model: { version: "v1", class: "observation" } } })`.
+  `actor(app, "shops", effects, { work: "shop_work", bindings: { Model: { version: "v1", class: "observation" } } })`.
   - `effects` answers for the actor and its jobs. After its arguments a handler for a job gets `{ job, id, attempt, signal }`. Give
     the `id` to a provider that knows a request again by it. `signal` is aborted when nobody wants the answer any more. All jobs
     of an object get the same handlers for as long as it lives.
@@ -119,7 +120,7 @@ did is stored. [examples/rooms](../../examples/rooms/README.md) is a whole Worke
 - `buildWorker(file, options)` checks `app.telos` and writes `app.telos.js` beside it, with [its types](../../docs/compiled-js.md#types) in `app.telos.d.ts`. Any bundler takes it
   from there. With `watch: true` it does so again whenever one of the program's files is saved.
 - `compileFile(file, options)` gives the JavaScript and its types as text, and the files it was made from.
-- `entries` names the functions that the host calls. What they don't use isn't in the module.
+- `entries` names the functions that the host calls, `"rooms.Receive"` for an actor. What they don't use isn't in the module.
 - An import is a file under the program's folder, as for the `telos` command. After that come `http`, `actor` and what `modules` has.
 - A program with an error throws, with the error as `telos check` shows it.
 

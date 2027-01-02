@@ -326,6 +326,38 @@ live references and answer-changing handlers.
 
 The ordinary contract accepts arbitrary compatible expression answers and preserves their successful payloads. Discharge only the requests actually supplied, retain the expression’s remaining requirements and combine any additional failures with its designated completion row. Preserve nested payload data. Check captures, reusability and the installation contract independently. An implementation restricted to a particular answer type cannot satisfy the unrestricted form.
 
+#### 6.1.9 Operations of an implementation
+
+**Core.** A module-level `let` that holds a configured implementation (§11.5) has the operations of its effect as members. Selecting one installs the implementation for that one request.
+
+```telos
+effect Counter =
+    | Next -> Int
+    | Skip(by: Int) -> Int
+
+impl CountingFrom(start: Int) for Counter {
+    mut current = start
+    Next => current
+    Skip(by) => {
+        current += by
+        current
+    }
+}
+
+let ten = CountingFrom(10)
+
+fn sample_operations() {
+    let skips = [ten.Skip, fn(by: Int) { by }]
+    (ten.Next, ten.Skip(2), ten.Skip(2), skips[0](5))
+}
+```
+
+The result is `(10, 12, 12, 15)`.
+
+1. `ten.Skip` means `fn(by) { Counter.Skip(by) given ten }`, and `ten.Next` means `Counter.Next given ten`. So each call installs the implementation anew (§6.1.4), unlike an operation selected through a live reference (§6.1.3), which keeps the one it has.
+2. The function requires what the implementation does. Its prerequisites are resolved as at that `given` (§5.6.1).
+3. This holds for another name of such a `let`, for `let plain = impl Counter { ... }`, and for the operations of an included interface (§5.6.5). It doesn't for an implementation that still takes arguments, nor for a local value.
+4. A host can call the operations of each `pub let` in the main file (§11.5). `pub let ten` gives it the entries `ten.Next` and `ten.Skip`. Report a prerequisite with a known key that no implementation answers, if its effect has canonical implementations.
 
 <!-- spec-nav:start -->
 [Index](README.md) · Previous: [5. Effect declarations and requirements (5.6–5.10)](05b-generic-effects-and-rows.md) · Next: [6. Parameterized handlers (6.2–6.5)](06b-handler-lifetimes-and-machines.md)

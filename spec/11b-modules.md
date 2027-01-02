@@ -252,7 +252,7 @@ to name what has to be worked out.
 2. A constant has a generalized type, as a function has: `let first = None` can be used at several types.
    One that is passed as a generic function (§5.10) needs that type written:
    `let same: fn<A>(A) -> A = fn(x) { x }`.
-3. `pub let` exports a constant. A host can't call one or read one.
+3. `pub let` exports a constant. A host can't read one. If it's an implementation, a host can call its operations (§6.1.9).
 4. An implementation is installed at each `given`, so two uses of `turnstile` have a state each.
 
 Export inferred contracts (§5), including error and requirement rows, capture and
