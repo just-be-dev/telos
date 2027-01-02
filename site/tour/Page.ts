@@ -2,6 +2,7 @@ import { Head } from "@effect/ui";
 import { GITHUB_URL, REPL_PATH } from "../source.ts";
 import { Explorer, type Section } from "./Explorer.ts";
 import { type Lesson, lessons, pathFor } from "./lessons.ts";
+import { liveWorkbench, liveWorkspace, uiLink } from "./LiveWorkbench.ts";
 import { Message, type Model } from "./Session.ts";
 import { type H, replLink, workbench, workspace } from "./Workbench.ts";
 
@@ -43,7 +44,12 @@ const section = (h: H, { form, title, text, example }: Section) =>
       Explorer(h, { key: form, props: { example } }),
     );
 
-const lessonPage = (h: H, model: Model, lesson: Lesson) => {
+const lessonPage = (
+  h: H,
+  model: Model,
+  lesson: Lesson,
+  work: ReturnType<typeof workspace | typeof liveWorkspace>,
+) => {
   const i = lessons.indexOf(lesson);
   const prev = lessons[i - 1];
   const next = lessons[i + 1];
@@ -71,7 +77,7 @@ const lessonPage = (h: H, model: Model, lesson: Lesson) => {
         h.h1.children(lesson.title),
         h.p.children(inline(h, lesson.intro)),
         h.p.children(inline(h, lesson.explanation)),
-        workspace(h, model),
+        work,
         h.div
           .class("challenge")
           .children(h.strong.children("Try this"), h.span.children(inline(h, lesson.challenge))),
@@ -85,17 +91,28 @@ const lessonPage = (h: H, model: Model, lesson: Lesson) => {
               : null,
             next
               ? h.a.attr("href", pathFor(next)).children(h.span.children(next.title), "Next →")
-              : replLink(h, model.source),
+              : lesson.live
+                ? uiLink(h)
+                : replLink(h, model.source),
           ),
       ),
     ),
   );
 };
 
-export const tour = (lesson: Lesson) =>
-  workbench({
-    name: "Tour",
-    source: lesson.source,
-    head: () => [Head.title(`${lesson.title} · Telos tour`)],
-    view: (h, model) => lessonPage(h, model, lesson),
-  });
+export const tour = (lesson: Lesson) => {
+  const head = () => [Head.title(`${lesson.title} · Telos tour`)];
+  return lesson.live
+    ? liveWorkbench({
+        name: "Tour",
+        source: lesson.source,
+        head,
+        view: (h, model) => lessonPage(h, model, lesson, liveWorkspace(h, model)),
+      })
+    : workbench({
+        name: "Tour",
+        source: lesson.source,
+        head,
+        view: (h, model) => lessonPage(h, model, lesson, workspace(h, model)),
+      });
+};

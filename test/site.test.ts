@@ -85,7 +85,8 @@ describe("language tour", () => {
   it("gives each lesson its own URL", () => {
     expect(new Set(lessons.map(pathFor)).size).toBe(lessons.length);
   });
-  for (const { slug, source } of lessons) {
+  // The UI lessons draw, which test/tour-live.test.ts looks at.
+  for (const { slug, source } of lessons.filter(({ live }) => !live)) {
     it(`runs ${slug || "the opening lesson"} in a fresh interpreter`, async () => {
       const repl = newEngine();
       let out = await repl.submit(source);

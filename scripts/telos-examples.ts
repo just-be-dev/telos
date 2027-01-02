@@ -8,8 +8,8 @@
 //   - every .telos file in the repository (tracked or new, not ignored) but FIXTURE_ROOTS;
 //   - every ```telos fence in a Markdown file;
 //   - the programs the site and REPL embed in TypeScript: the landing page example
-//     (site/source.ts), the tour lessons (site/tour/lessons.ts) and the REPL's starter
-//     examples (repl/examples.ts).
+//     (site/source.ts), the tour lessons (site/tour/lessons.ts, and ui.ts beside it) and
+//     the REPL's starter examples (repl/examples.ts).
 //
 // A fence or embedded string is a snippet: a whole program, a run of statements (what
 // the REPL and the tour accept at the top level), or declarations and statements in
@@ -306,7 +306,7 @@ const embeddedSources = (): Array<{
 }> => [
   { file: "site/source.ts", label: "LANDING_SOURCE", text: LANDING_SOURCE },
   ...lessons.map((lesson) => ({
-    file: "site/tour/lessons.ts",
+    file: lesson.live ? "site/tour/ui.ts" : "site/tour/lessons.ts",
     label: `lesson "${lesson.slug}" source`,
     text: lesson.source,
   })),
