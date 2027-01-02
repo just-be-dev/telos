@@ -173,7 +173,7 @@ fn main() {
     intro:
       "A component has a model, messages, an `update` and a `view` of its own, and it can be part of a bigger one. Each guest here is a component, and the table is a list of them.",
     explanation:
-      "`update_guest` only knows its own guest. `ToGuest` is a guest’s message with the name of whoever it’s for, and `ui.forward` takes it to that guest and leaves the others as they are. The table doesn’t look inside the guests, and the guests don’t know where they sit. `ui.key` tells the browser which line is whose, so each one moves as a whole when the order changes.",
+      "`update_guest` and `view_guest` only know their own guest. `ui.embed` puts a guest in the table’s view, and `ToGuest` adds the name of whoever a message is from. `ui.forward` takes it back to that guest and leaves the others as they are. The table doesn’t look inside the guests, and the guests don’t know where they sit. `ui.key` tells the browser which line is whose, so each one moves as a whole when the order changes.",
     challenge:
       'Serve Bo twice, then turn the table. Whose plates move? Then add `"Di"` to the names in `main`, and give every guest one plate to start with.',
     source: `import ui
@@ -193,7 +193,7 @@ fn update_guest(guest: Guest, message: GuestMessage) -> Step<Guest, Never> {
     }
 }
 
-fn view_guest<M>(name: String, guest: Guest, send: fn(GuestMessage) -> M) -> Unit requires View<M> {
+fn view_guest(name: String, guest: Guest) -> Unit requires View<GuestMessage> {
     ui.li {
         ui.key(name)
         ui.p {
@@ -201,12 +201,12 @@ fn view_guest<M>(name: String, guest: Guest, send: fn(GuestMessage) -> M) -> Uni
         }
         ui.button {
             ui.disabled(guest.full)
-            ui.on_click(send(Served))
+            ui.on_click(Served)
             ui.text("Serve {name}")
         }
         ui.button {
             ui.disabled(guest.full)
-            ui.on_click(send(Thanked))
+            ui.on_click(Thanked)
             ui.text("{name} is full")
         }
     }
@@ -234,8 +234,8 @@ fn update(table: Table, message: Message) -> Step<Table, Never> {
 fn view(table: Table) -> Unit requires View<Message> {
     ui.ul {
         for seat in table {
-            view_guest(seat.key, seat.model) |message| {
-                ToGuest(seat.key, message)
+            ui.embed(ToGuest(seat.key, _)) {
+                view_guest(seat.key, seat.model)
             }
         }
     }

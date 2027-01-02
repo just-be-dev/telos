@@ -9,9 +9,9 @@ fn update(model: Int, delta: Int) -> Step<Int, Int> {
     ui.set(model + delta) |> ui.emit(1) |> ui.emit(2) |> ui.focus("removed")
 }
 
-fn view(model: Int, send: fn(Int) -> Action) -> Unit requires View<Action> {
+fn view(model: Int) -> Unit requires View<Int> {
     ui.button {
-        ui.on_click(send(1))
+        ui.on_click(1)
     }
 }
 
