@@ -34,7 +34,7 @@ const teamOf = (generate: Model, work = "chat_work"): World => {
   const world = new World((life) => ({
     Chat: actor(
       team,
-      "chat_object",
+      "chats.Receive",
       () =>
         conversationHost(async (request) => {
           await life.place();

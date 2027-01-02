@@ -2,7 +2,7 @@
 import std/codec {Codec, DecodeError, SObject}
 import std/json {Array, Integer, Json, Object}
 import std/list
-import std/protocol {perform_encoded}
+import std/protocol {Protocol, perform_encoded}
 import std/remote {Outgoing, described}
 
 // Whoever waits for an answer. It's data, and it only means something to the actor that got it.
@@ -19,6 +19,11 @@ pub type Work = { job: Json, lost: Bool }
 
 // The answer to a request of a job that was under way when the job was lost. It may have been done, so it isn't sent again.
 pub error Interrupted
+
+// What whoever runs an actor asks of it: to do one message. The answer as JSON, or `None` when it comes later. With
+// `let rooms = Actor<Room>(..)` that's the function `rooms.Receive`.
+pub effect Receiver =
+    | Receive(letter: Letter) -> Json?
 
 // What an actor asks of whoever runs it, during one message.
 pub effect ActorContext =
@@ -111,7 +116,11 @@ fn asked<A>(
 // --- for whoever runs actors
 
 // An actor: answers each message by calling `step` with the state that is kept, and keeps the state that `step` gives back.
-pub impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for F requires { R, ActorContext, codec: Codec<S> } {
+pub impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for Receiver requires { R, ActorContext, codec: Codec<S> } {
+    Receive(letter) => done(Protocol<F>.request(letter.operation, letter.arguments)) given Stepping<F>(first, step)
+}
+
+impl Stepping<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for F requires { R, ActorContext, codec: Codec<S> } {
     [k](args) => {
         let (next, answer) = step(kept_or(first), Effect<F>.[k](args))
         keep(next)
@@ -121,6 +130,13 @@ pub impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) require
 
 // The same for an actor that can answer later: `step` also gets a `reply`, and gives `None` for no answer yet.
 pub impl Answering<F, S, R>(
+    first: S,
+    step: fn<A>(S, Effect<F, A>, Reply<A>) -> (S, A?) requires R
+) for Receiver requires { R, ActorContext, codec: Codec<S> } {
+    Receive(letter) => done(Protocol<F>.request(letter.operation, letter.arguments)) given SteppingLater<F>(first, step)
+}
+
+impl SteppingLater<F, S, R>(
     first: S,
     step: fn<A>(S, Effect<F, A>, Reply<A>) -> (S, A?) requires R
 ) for F requires { R, ActorContext, codec: Codec<S> } {
@@ -133,6 +149,14 @@ pub impl Answering<F, S, R>(
         }
     }
     return(answer) => answer
+}
+
+// Does a message that was read, and gives its answer as JSON.
+fn done<F>(message: Result<Effect<F>, DecodeError>) {
+    match message {
+        Ok(message) => Some(perform_encoded(message))
+        Err(DecodeError(reason)) => ActorContext.RejectMessage(reason)
+    }
 }
 
 fn kept_or<S>(first: S) -> S requires { ActorContext, codec: Codec<S> } {
@@ -231,14 +255,17 @@ fn replies(state: Json) -> List<Int> {
     }
 }
 
-// Does the message in `letter`: `receive(Protocol<Room>.request, letter) given rooms`. The answer as
-// JSON, or `None` when it comes later.
+// Does the message in `letter` with a function that reads it, for an actor that has to know older messages:
+// `receive(read, letter) given rooms`. The one that reads today's is `Protocol<Room>.request`.
 pub fn receive<F, R>(
     decode: fn(String, Json) -> Result<Effect<F>, DecodeError> requires R,
     letter: Letter
-) {
+) -> Json? requires { R, Receiver, ActorContext, outgoing: Outgoing<F> } {
     match decode(letter.operation, letter.arguments) {
-        Ok(message) => Some(perform_encoded(message))
+        Ok(message) => {
+            let (operation, arguments) = outgoing.pack(message)
+            Receiver.Receive({ operation, arguments, id: letter.id })
+        }
         Err(DecodeError(reason)) => ActorContext.RejectMessage(reason)
     }
 }

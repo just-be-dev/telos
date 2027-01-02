@@ -28,6 +28,10 @@
 | Apply `parse_age` to a record with extra fields | Preserve their types and roots and replace only the age field on success. |
 | Destructure a record whose only restricted field is explicitly removed | Its remainder retains no root from that field alone. |
 | Spread two records with an overlapping field | Reject the implicit collision. |
+| Write `{ quote(3), sign(2)! }`, `{ total(xs) \|x\| { x }, n }` or `{ quote(3), }` | Name each field after the function it calls (§2.3.2). |
+| Write `{ quote(3) }` | Evaluate the block. |
+| Write `{ quote(3), quote(4) }` | Reject the second `quote` like any duplicate field. |
+| Write `{ x, List.map(xs, f) }`, `{ x, Some(1) }`, `{ x, quote(3) + 1 }` or `{ x, (quote(3)) }` | Reject each field without a written name. |
 | Use a record remainder as an error set | Reject the category mismatch. |
 | Map and traverse a callback whose first answer is `Ok(None)` | Map retains the answer and continues. Traverse stops and returns `Ok(None)`. |
 | Expand `A? ..R` when `R` contributes absence | Preserve two optional layers. |

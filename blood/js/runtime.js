@@ -1618,6 +1618,7 @@ const $b = {
   str_slice: new Builtin("str_slice", "String.slice", 3),
   str_split: new Builtin("str_split", "String.split", 2),
   str_join: new Builtin("str_join", "String.join", 2),
+  str_from_scalar: new Builtin("str_from_scalar", "String.from_scalar", 1),
   float_from: new Builtin("float_from", "Float.from", 1),
   float_floor: new Builtin("float_floor", "Float.floor", 1),
   float_sqrt: new Builtin("float_sqrt", "Float.sqrt", 1),
@@ -1813,6 +1814,10 @@ function builtin(d, f, args, site, capture) {
     case "str_join":
       return $strJoin(a, b, site);
     //#end
+    //#if $b.str_from_scalar
+    case "str_from_scalar":
+      return $strFromScalar(a, site);
+    //#end
     //#if $b.float_from
     case "float_from":
       return $floatFrom(a, site);
@@ -1943,6 +1948,13 @@ function $strSplit(s, separator, site) {
     );
   return new $List(pieces, 0);
 }
+function $strFromScalar(n, site) {
+  if (!$isInt(n))
+    throw trap("type-mismatch", `String.from_scalar expects an Int, got ${show(n)}`, site);
+  if (n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return $NONE;
+  return $Some(String.fromCodePoint(Number(n)));
+}
+
 function $strJoin(parts, separator, site) {
   if (!(parts instanceof $List) || typeof separator !== "string")
     throw trap(

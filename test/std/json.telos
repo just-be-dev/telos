@@ -1,0 +1,447 @@
+// std/json: JSON text, and the types that are read from JSON that Telos didn't write.
+
+import std/json
+import std/json {Array, Bare, Beside, Boolean, CamelCase, Cases, Entries, Field, Integer, Invalid, Json, Names, Null, Object, Otherwise, Real, Shape, Tag, Text, Word, camel, snake}
+import std/result
+import std/time {Instant}
+
+fn any(body: String) -> Result<Json, Invalid> {
+    json.parse(body)
+}
+
+// --- Text ---
+
+// expect: Ok(Object([("a", Array([Integer(1), Real(-2.5), Real(300.0)])), ("b", Object([])), ("c", Array([])), ("a", Null), ("d", Boolean(true)), ("e", Boolean(false))]))
+fn test_values() {
+    any(" \{ \"a\" : [1, -2.5,\t3e2 ], \"b\":\{ },\"c\":[ ]\n, \"a\":null,\"d\":true,\"e\":false} ")
+}
+
+// expect: Ok(Text("\" \\ / \n \t é 😀 � � �A"))
+fn test_escapes() {
+    any("\"\\\" \\\\ \\/ \\n \\t \\u00e9 \\uD83D\\ude00 \\ud83d \\ude00 \\ud83d\\u0041\"")
+}
+
+fn numbered(numbers: List<Int>) -> String {
+    String.join(List.map(numbers, fn(n) { String.from_scalar(n) ?? "" }), "")
+}
+
+// The ones that Telos has no escape for.
+// expect: (true, "\"\\u0008\\u000c\\u000d\\u0000\\u001f\"", true)
+fn test_control_characters() requires {} {
+    let text = numbered([8, 12, 13, 0, 31])
+    (any("\"\\b\\f\\r\\u0000\\u001f\"") == Ok(Text(text)),
+        json.print(text),
+        any(numbered([13, 10, 91, 13, 93, 13])) == Ok(Array([])))
+}
+
+// expect: "\{\"quote\":\"\\\"\",\"back\":\"\\\\\",\"line\":\"\\n\\t\",\"é😀\":[1,-2.5,300.0,true,null,\{}]}"
+fn test_print() requires {} {
+    json.print(Object([
+        ("quote", Text("\"")),
+        ("back", Text("\\")),
+        ("line", Text("\n\t")),
+        ("é😀", Array([Integer(1), Real(-2.5), Real(300.0), Boolean(true), Null, Object([])])),
+    ]))
+}
+
+// expect: []
+fn test_refused() {
+    mut taken: List<String> = []
+    for body in ["", " ", "nul", "nulll", "True", "1 2", "[1,]", "[1", "[,]", "[1 2]", "\{\"a\"}", "\{\"a\":}", "\{\"a\":1,}", "\{a:1}", "\{\"a\" 1}", "\{\"a\":1", "]", "\"", "\"\\x\"", "\"\\u12g4\"", "\"\\u12", "\"\n\"", "'a'", "01", "-", "-a", "+1", ".5", "1.", "1.e2", "1e", "1e+", "0x10", "NaN", "--1"] {
+        result.is_ok(any(body)) ? {
+            taken = [..taken, body]
+        }
+    }
+    taken
+}
+
+// expect: [Err(Invalid("", "not JSON, at character 0: the text ends here")), Err(Invalid("", "not JSON, at character 3: expected a value")), Err(Invalid("", "not JSON, at character 2: text after the value")), Err(Invalid("", "not JSON, at character 3: expected , or ]"))]
+fn test_where_text_is_wrong() {
+    List.map(["", "[1,]", "1 2", "[1 2]"], any)
+}
+
+fn repeated(text: String, count: Int) -> String {
+    String.join(List.filled(count, text), "")
+}
+
+fn nested(depth: Int) -> String {
+    let open = repeated("[", depth)
+    let close = repeated("]", depth)
+    "{open}{close}"
+}
+
+// Something that only takes long to read isn't worth reading.
+// expect: (true, Err(Invalid("", "not JSON, at character 500: more than 500 levels")), true, Err(Invalid("", "not JSON, at character 4000: more than 4000 digits")))
+fn test_limits() {
+    (result.is_ok(any(nested(500))), any(nested(501)),
+        result.is_ok(any(repeated("9", 4000))), any(repeated("9", 4001)))
+}
+
+fn float(body: String) -> Result<Float, Invalid> {
+    json.parse(body)
+}
+
+fn float_back(body: String) -> Result<String, Invalid> {
+    let x = float(body)!
+    json.print(x)
+}
+
+// Each is the nearest Float: between two of them, and among the smallest.
+// expect: [Ok("0.1"), Ok("1e23"), Ok("9007199254740992.0"), Ok("9007199254740996.0"), Ok("2.225073858507201e-308"), Ok("5e-324"), Ok("0.0"), Ok("5e-324"), Ok("0.0"), Ok("-0.0")]
+fn test_nearest_float() requires {} {
+    List.map(["0.1", "1e23", "9007199254740993.0", "9007199254740995.0000000000000000000001", "2.2250738585072011e-308", "5e-324", "2.4703282292062327e-324", "2.4703282292062328e-324", "1e-9999999999", "-0.0"], float_back)
+}
+
+fn two_to(n: Int) -> Int {
+    mut p = 1
+    for _ in 1..n {
+        p = p * 2
+    }
+    p
+}
+
+// expect: (true, true, Err(Invalid("", "not JSON, at character 0: a number too large for a Float")))
+fn test_largest_float() requires {} {
+    let largest = Ok(Float.from(two_to(1024) - two_to(971)))
+    (float("1.7976931348623157e308") == largest,
+        float("1.7976931348623158079372897140530341507993413271003782693617377898044496829276475094664901797758720709633028641669288791094655554785194040263065748867150582068190890200070838367627385484581771153176447573027006985557136695962284291481986083493647529271907416844436551070434271155969950809304288e+308") == largest,
+        float("1.7976931348623159e308"))
+}
+
+// expect: [Err(Invalid("", "not JSON, at character 0: a number too large for a Float")), Err(Invalid("", "not JSON, at character 1: a number too large for a Float")), Ok(3.0), Err(Invalid("", "expected a number, found one too large for a Float"))]
+fn test_large_float() requires {} {
+    let digits = repeated("9", 400)
+    List.map(["1.8e308", "-1e99999", "3", digits], float)
+}
+
+// --- Records ---
+
+type User = { id: Int, name: String, admin: Bool?, score: Float? }
+
+fn user(body: String) -> Result<User, Invalid> requires {} {
+    json.parse(body)
+}
+
+// Fields that the type doesn't have are skipped, and the last of two with the same name counts.
+// expect: (Ok({ admin: None, id: 7, name: "Ada", score: Some(3.0) }), Ok({ admin: Some(true), id: 7, name: "Ada", score: None }))
+fn test_record() requires {} {
+    (user("\{\"id\":6,\"name\":\"Ada\",\"url\":\"x\",\"id\":7.0,\"score\":3}"),
+        user("\{\"id\":7,\"name\":\"Ada\",\"admin\":true,\"score\":null}"))
+}
+
+// expect: [Err(Invalid("id", "missing")), Err(Invalid("id", "expected an integer, found a string")), Err(Invalid("id", "expected an integer, found 1.5")), Err(Invalid("name", "expected a string, found null")), Err(Invalid("", "expected an object, found an array")), Err(Invalid("admin", "expected a boolean, found 1"))]
+fn test_wrong_records() requires {} {
+    List.map(["\{}", "\{\"id\":\"7\"}", "\{\"id\":1.5}", "\{\"id\":7,\"name\":null}", "[]", "\{\"id\":7,\"name\":\"\",\"admin\":1}"], user)
+}
+
+type Team = { members: List<{ name: String, tags: List<String>? }> }
+
+fn team(body: String) -> Result<Team, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: [Err(Invalid("members[1].name", "missing")), Err(Invalid("members[0].tags[1]", "expected a string, found 2")), Ok({ members: [] })]
+fn test_where_record_is_wrong() requires {} {
+    List.map(["\{\"members\":[\{\"name\":\"a\"},\{}]}", "\{\"members\":[\{\"name\":\"a\",\"tags\":[\"\",2]}]}", "\{\"members\":[]}"], team)
+}
+
+type Change = { title: String?, milestone: Int?? }
+
+fn change(body: String) -> Result<Change, Invalid> requires {} {
+    json.parse(body)
+}
+
+fn change_text(change: Change) -> String requires {} {
+    json.print(change)
+}
+
+// A field that isn't there and one that is null differ in a `T??`.
+// expect: ([Ok({ milestone: None, title: None }), Ok({ milestone: Some(None), title: None }), Ok({ milestone: Some(Some(3)), title: Some("x") })], ["\{}", "\{\"milestone\":null}", "\{\"milestone\":3,\"title\":\"x\"}"])
+fn test_optional_fields() requires {} {
+    (List.map(["\{}", "\{\"milestone\":null,\"title\":null}", "\{\"milestone\":3,\"title\":\"x\"}"], change),
+        List.map([{ title: None, milestone: None }, { title: None, milestone: Some(None) }, { title: Some("x"), milestone: Some(Some(3)) }], change_text))
+}
+
+type Empty = { nothing: (), options: List<Int?> }
+
+fn empty(body: String) -> Result<Empty, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok({ nothing: (), options: [None, Some(1)] }), "\{\"options\":[null,1]}")
+fn test_unit_and_null_items() requires {} {
+    (empty("\{\"options\":[null,1]}"), json.print({ nothing: (), options: [None, Some(1)] }))
+}
+
+type Place = { name: String, at: (Float, Float), range: (Int, Int, Int?) }
+
+fn place(body: String) -> Result<Place, Invalid> requires {} {
+    json.parse(body)
+}
+
+// A pair is an array, and a longer one will do.
+// expect: ([Ok({ at: (1.0, 2.5), name: "", range: (1, 2, None) }), Err(Invalid("at[1]", "missing")), Err(Invalid("at[1]", "expected a number, found a string")), Err(Invalid("at", "expected an array, found 1"))], "\{\"at\":[1.0,2.5],\"name\":\"x\",\"range\":[1,2,3]}")
+fn test_tuples() requires {} {
+    (List.map(["\{\"name\":\"\",\"at\":[1,2.5,30],\"range\":[1,2]}", "\{\"at\":[1]}", "\{\"at\":[1,\"2\"]}", "\{\"at\":1}"], place),
+        json.print({ name: "x", at: (1.0, 2.5), range: (1, 2, Some(3)) }))
+}
+
+// --- Names ---
+
+type File = { file_count: Int, dist_tags: { latest_one: String } }
+
+impl Npm for Names {
+    Name(field) => field == "dist_tags" ? "dist-tags" ?? camel(field)
+}
+
+fn file(body: String) -> Result<File, Invalid> requires Names {
+    json.parse(body)
+}
+
+// expect: (Ok({ dist_tags: { latest_one: "1.0" }, file_count: 2 }), Err(Invalid("dist-tags.latestOne", "missing")), "\{\"distTags\":\{\"latestOne\":\"1.0\"},\"fileCount\":2}")
+fn test_names() requires {} {
+    (file("\{\"fileCount\":2,\"dist-tags\":\{\"latestOne\":\"1.0\"}}") given Npm,
+        file("\{\"fileCount\":2,\"dist-tags\":\{\"latest_one\":\"1.0\"}}") given Npm,
+        json.print({ file_count: 2, dist_tags: { latest_one: "1.0" } }) given CamelCase)
+}
+
+// expect: (["tool_use", "u_r_l", "a", ""], ["fileCount", "a", "aB2", ""])
+fn test_cases_of_names() {
+    (List.map(["ToolUse", "URL", "A", ""], snake), List.map(["file_count", "a", "a_b_2", ""], camel))
+}
+
+// --- Unions ---
+
+type State = Open | NotPlanned
+
+impl Cases<State> {
+    Tag(case) => Word(snake(case))
+}
+
+fn states(body: String) -> Result<List<State>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok([Open, NotPlanned]), Err(Invalid("[0]", "expected not_planned or open, found closed")), Err(Invalid("[0]", "expected not_planned or open, found 1")), "[\"open\",\"not_planned\"]")
+fn test_words() requires {} {
+    (states("[\"open\",\"not_planned\"]"), states("[\"closed\"]"), states("[1]"), json.print([Open, NotPlanned]))
+}
+
+type Block =
+    | Words({ text: String })
+    | ToolUse({ id: String, input: Json })
+    | Pause
+    | Unknown(Json)
+
+impl Cases<Block> {
+    Tag(case) => match case {
+        "Words" => Field("type", "text")
+        "Unknown" => Otherwise
+        _ => Field("type", snake(case))
+    }
+}
+
+fn blocks(body: String) -> Result<List<Block>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok([Words({ text: "Hi" }), ToolUse({ id: "a", input: Object([("x", Integer(1))]) }), Pause, Unknown(Object([("type", Text("new")), ("n", Integer(1))])), Unknown(Integer(3))]), true)
+fn test_field_beside() requires {} {
+    let body = "[\{\"type\":\"text\",\"text\":\"Hi\"},\{\"type\":\"tool_use\",\"id\":\"a\",\"input\":\{\"x\":1}},\{\"type\":\"pause\"},\{\"type\":\"new\",\"n\":1},3]"
+    let read = blocks(body)
+    let same = match read {
+        Ok(all) => json.print(all) == body
+        Err(_) => false
+    }
+    (read, same)
+}
+
+// A case whose name is there has to fit. It doesn't become the one for everything else.
+// expect: Err(Invalid("[0].text", "missing"))
+fn test_field_beside_wrong() requires {} {
+    blocks("[\{\"type\":\"text\"}]")
+}
+
+type Event = Pushed({ ref: String }) | Pinged | Count(Int)
+
+impl Cases<Event> {
+    Tag(case) => Beside("kind", case, "payload")
+}
+
+fn events(body: String) -> Result<List<Event>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok([Pushed({ ref: "main" }), Pinged, Count(2)]), true)
+fn test_field_apart() requires {} {
+    let body = "[\{\"kind\":\"Pushed\",\"payload\":\{\"ref\":\"main\"}},\{\"kind\":\"Pinged\"},\{\"kind\":\"Count\",\"payload\":2}]"
+    let read = events(body)
+    let same = match read {
+        Ok(all) => json.print(all) == body
+        Err(_) => false
+    }
+    (read, same)
+}
+
+// expect: [Err(Invalid("[0].payload", "missing")), Err(Invalid("[0].payload.ref", "missing")), Err(Invalid("[0].kind", "expected Count or Pinged or Pushed, found Closed")), Err(Invalid("[0].kind", "missing")), Err(Invalid("[0].kind", "expected Count or Pinged or Pushed, found 1")), Err(Invalid("[0]", "expected an object, found a string"))]
+fn test_field_apart_wrong() requires {} {
+    List.map(["[\{\"kind\":\"Count\"}]", "[\{\"kind\":\"Pushed\",\"payload\":\{}}]", "[\{\"kind\":\"Closed\"}]", "[\{}]", "[\{\"kind\":1}]", "[\"Pinged\"]"], events)
+}
+
+// Stripe gives an id, or the whole object when it's asked to.
+type Customer = Id(String) | Whole({ id: String })
+
+impl Cases<Customer> {
+    Tag(case) => Bare
+}
+
+fn customers(body: String) -> Result<List<Customer>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok([Id("cus_1"), Whole({ id: "cus_2" })]), Err(Invalid("[0]", "no case takes an object")), "[\"cus_1\",\{\"id\":\"cus_2\"}]")
+fn test_bare() requires {} {
+    (customers("[\"cus_1\",\{\"id\":\"cus_2\",\"email\":null}]"),
+        customers("[\{}]"),
+        json.print([Id("cus_1"), Whole({ id: "cus_2" })]))
+}
+
+// The cases with a name come first, in whatever order the union has them.
+type Mixed = Any(Json) | Named | Number(Int)
+
+impl Cases<Mixed> {
+    Tag(case) => match case {
+        "Any" => Otherwise
+        "Number" => Bare
+        _ => Word("named")
+    }
+}
+
+fn mixed(body: String) -> Result<List<Mixed>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: Ok([Named, Number(1), Any(Text("other"))])
+fn test_order_of_cases() requires {} {
+    mixed("[\"named\",1,\"other\"]")
+}
+
+type Tree = Leaf(Int) | Node(List<Tree>)
+
+impl Cases<Tree> {
+    Tag(case) => Bare
+}
+
+fn tree(body: String) -> Result<Tree, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok(Node([Leaf(1), Node([Leaf(2), Node([])])])), "[1,[2,[]]]")
+fn test_recursive() requires {} {
+    (tree("[1,[2,[]]]"), json.print(Node([Leaf(1), Node([Leaf(2), Node([])])])))
+}
+
+// A payload that the tag has no place for is there when it's written, even though it can't be read back.
+type Odd = Worded(Int) | Fielded(Int)
+
+impl Cases<Odd> {
+    Tag(case) => case == "Worded" ? Word("worded") ?? Field("type", "fielded")
+}
+
+fn odd(body: String) -> Result<Odd, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: ("[1,2]", Err(Invalid("", "missing")), Err(Invalid("", "expected an integer, found an object")))
+fn test_payload_without_a_place() requires {} {
+    (json.print([Worded(1), Fielded(2)]), odd("\"worded\""), odd("\{\"type\":\"fielded\"}"))
+}
+
+// --- Types of one's own ---
+
+// Objects with any names.
+fn sizes(body: String) -> Result<Entries<Int>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok(Entries([("C", 78769), ("Python", 7769)])), Err(Invalid("C", "expected an integer, found null")), "\{\"C\":1}")
+fn test_entries() requires {} {
+    (sizes("\{\"C\":78769,\"Python\":7769}"), sizes("\{\"C\":null}"), json.print(Entries([("C", 1)])))
+}
+
+// From 1 up, and 3 when it isn't there.
+type Retries = Retries(Int)
+
+impl Shape<Retries> {
+    Decode(from) => match json.decode(from)! {
+        n ?> n > 0 => Retries(n)
+        _ => Invalid("", "expected a positive number")
+    }
+    Missing => Retries(3)
+    Encode(Retries(n)) => Integer(n)
+    Schema(depth) => Object([("type", Text("integer")), ("minimum", Integer(1))])
+}
+
+type Settings = { url: String, retries: Retries }
+
+fn settings(body: String) -> Result<Settings, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: [Ok({ retries: Retries(3), url: "x" }), Ok({ retries: Retries(5), url: "x" }), Err(Invalid("retries", "expected a positive number"))]
+fn test_default_and_check() requires {} {
+    List.map(["\{\"url\":\"x\"}", "\{\"url\":\"x\",\"retries\":5}", "\{\"url\":\"x\",\"retries\":0}"], settings)
+}
+
+fn instants(body: String) -> Result<List<Instant>, Invalid> requires {} {
+    json.parse(body)
+}
+
+// expect: (Ok([Instant(1303479228000000000)]), Err(Invalid("[0]", "expected a date and time, found today")), Err(Invalid("[0]", "expected a date and time")), "[\"2011-04-22T13:33:48Z\"]")
+fn test_instant() requires {} {
+    (instants("[\"2011-04-22T13:33:48Z\"]"), instants("[\"today\"]"), instants("[1]"), json.print([Instant(1303479228000000000)]))
+}
+
+// --- JSON Schema ---
+
+// expect: "\{\"type\":\"object\",\"properties\":\{\"retries\":\{\"type\":\"integer\",\"minimum\":1},\"url\":\{\"type\":\"string\"}},\"required\":[\"url\"]}"
+fn test_schema_of_record() requires {} {
+    json.print(Shape<Settings>.Schema(4))
+}
+
+// expect: "\{\"type\":\"array\",\"items\":\{\"anyOf\":[\{\"const\":\"not_planned\"},\{\"const\":\"open\"}]}}"
+fn test_schema_of_words() requires {} {
+    json.print(Shape<List<State>>.Schema(4))
+}
+
+// expect: "\{\"anyOf\":[\{\"type\":\"object\",\"properties\":\{\"type\":\{\"const\":\"pause\"}},\"required\":[\"type\"]},\{\"type\":\"object\",\"properties\":\{\"type\":\{\"const\":\"tool_use\"},\"id\":\{\"type\":\"string\"},\"input\":\{}},\"required\":[\"type\",\"id\",\"input\"]},\{},\{\"type\":\"object\",\"properties\":\{\"type\":\{\"const\":\"text\"},\"text\":\{\"type\":\"string\"}},\"required\":[\"type\",\"text\"]}]}"
+fn test_schema_of_fields() requires {} {
+    json.print(Shape<Block>.Schema(4))
+}
+
+// expect: "\{\"anyOf\":[\{\"type\":\"object\",\"properties\":\{\"kind\":\{\"const\":\"Count\"},\"payload\":\{\"type\":\"integer\"}},\"required\":[\"kind\",\"payload\"]},\{\"type\":\"object\",\"properties\":\{\"kind\":\{\"const\":\"Pinged\"},\"payload\":\{}},\"required\":[\"kind\"]},\{\"type\":\"object\",\"properties\":\{\"kind\":\{\"const\":\"Pushed\"},\"payload\":\{\"type\":\"object\",\"properties\":\{\"ref\":\{\"type\":\"string\"}},\"required\":[\"ref\"]}},\"required\":[\"kind\",\"payload\"]}]}"
+fn test_schema_of_field_apart() requires {} {
+    json.print(Shape<Event>.Schema(4))
+}
+
+type Extra = Counts(Entries<Int>)
+
+impl Cases<Extra> {
+    Tag(case) => Field("type", "counts")
+}
+
+// expect: "\{\"anyOf\":[\{\"allOf\":[\{\"type\":\"object\",\"properties\":\{\"type\":\{\"const\":\"counts\"}},\"required\":[\"type\"]},\{\"type\":\"object\",\"additionalProperties\":\{\"type\":\"integer\"}}]}]}"
+fn test_schema_of_field_beside_entries() requires {} {
+    json.print(Shape<Extra>.Schema(4))
+}
+
+// expect: "\{\"type\":\"array\",\"prefixItems\":[\{\"type\":\"integer\"},\{\"anyOf\":[\{\"type\":\"string\"},\{\"type\":\"null\"}]}],\"minItems\":1}"
+fn test_schema_of_tuples() requires {} {
+    json.print(Shape<(Int, String?)>.Schema(4))
+}
+
+// A type that contains itself goes on until `depth` runs out. Anything fits there.
+// expect: "\{\"anyOf\":[\{\"type\":\"integer\"},\{\"type\":\"array\",\"items\":\{\"anyOf\":[\{\"type\":\"integer\"},\{\"type\":\"array\",\"items\":\{}}]}}]}"
+fn test_schema_depth() requires {} {
+    json.print(Shape<Tree>.Schema(2))
+}

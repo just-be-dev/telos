@@ -49,6 +49,9 @@ pub fn Origins.linked(declarations: Vec<modules.Declaration>, ids: Vec<str>) -> 
 /// import (`Equal@std/equal`).
 pub fn Origins.of(o: Origins, name: str) -> modules.Declaration {
     if o.by_name.lookup(name) is .Some(d) { return d }
+    // `rooms.Receive`, which is where `rooms` is.
+    let dot = name.find(".") ?? name.len()
+    if o.by_name.lookup(name[0..dot]) is .Some(d) { return modules.Declaration { linked: name.clone(), name: "${d.name}${name[dot..name.len()]}", ..d } }
     let own = name.clone()
     let owner: str = BUILTIN_MODULE.clone()
     let role: modules.Role = .Builtin

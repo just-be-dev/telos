@@ -2583,7 +2583,7 @@ check: rejected
 signatures 8bac19dae67e
 format ef3a8ee2dc79
 === blood/check/corners/constant-called.telos
-parse d48d156966f8 23db19b3c710
+parse d48d156966f8 193c569b42b6
 check: rejected
 :4:6: error[not-callable]: Int is not callable
   main: fn() -> Never
@@ -2591,7 +2591,7 @@ check: rejected
 signatures 1748e21e1f5c
 format same
 === blood/check/corners/constant-cycle.telos
-parse f0324c3b94f2 8090bec58233
+parse f0324c3b94f2 a7f9d6b621ce
 check: rejected
 :1:5: error[constant]: The value of a needs itself: a -> b -> c -> a (spec §11.5)
 :4:5: error[constant]: The value of d needs itself: d -> d (spec §11.5)
@@ -2605,7 +2605,7 @@ check: rejected
 signatures cf47c10f02d1
 format 66f321c0d645
 === blood/check/corners/constant-edited.telos
-parse 9d8b2691d9e7 4fbd267b3958
+parse 9d8b2691d9e7 5eea6fffa97d
 check: verified
   base: { at: List<Int>, x: Int }
   edited: fn() -> (List<Int>, List<List<Int>>, { at: List<Int>, x: Int }, Int, Int)
@@ -2622,7 +2622,7 @@ bindings 807e5e35158d 9f32b2dec120 93af3f50c1b7
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"list":[{"int":"9"},{"int":"2"},{"int":"3"}]},{"list":[{"list":[{"int":"1"},{"int":"2"}]},{"list":[{"int":"7"},{"int":"4"}]}]},{"opaque":"{ at: [6], x: 5 }"},{"int"... 496 characters 0e10e486326b
 === blood/check/corners/constant-for-every-type.telos
-parse 96f4728a76d9
+parse e30573ddbe6b
 check: verified
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
   both: fn(fn<A>(A) -> A) -> (Int, String)
@@ -2654,7 +2654,7 @@ bindings f81ed13839bf f09e588f053e 001d20d6f0b6
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/constant-functions.telos
-parse 8bb7280efc27 bd515bd679e2
+parse 8bb7280efc27 a159e4a1f4b4
 check: verified
   adder: fn(Int) -> fn(Int) -> Int
   again: fn(Int) -> Int
@@ -2683,7 +2683,7 @@ bindings 2a0f4c8b5f85 7dba636acb3d fc40af74711a
 > {"call":"shown","args":[{"int":"1"}]}
 < {"string":"1"} \"1\"
 === blood/check/corners/constant-garbage.telos
-parse fa456f59c172 b2ca114ab508
+parse fa456f59c172 3f589c4dd0c0
 check: verified
   churn: fn(Int) -> List<Int>
   main: fn() -> List<(List<List<Float>?>, { a: String, b: List<String> }, Int)>
@@ -2703,7 +2703,7 @@ bindings 59cd7908d76c ce9cd744a9d2 b3c97a39a4e7
 > {"call":"main","args":[]}
 < {"list":[{"tuple":[{"list":[{"variant":{"family":"Option","fields":[{"list":[{"float":"1.5"},{"float":"2.5"}]}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]}... 329 characters b390eee09e2e
 === blood/check/corners/constant-implementations.telos
-parse 846688a24b4d 37fd8ad6265d
+parse 846688a24b4d 9821ba61cf38
 check: verified
   From: From(Int, Int) for Counter
   both: { ask: named for Ask, counter: From for Counter }
@@ -2735,7 +2735,7 @@ bindings 839a945e6e42 0fbc58e22efa fb56bfcee789
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"int":"106"},{"int":"111"}]},{"tuple":[{"int":"4"},{"int":"6"}]},{"tuple":[{"int":"8"},{"int":"9"}]},{"tuple":[{"int":"1"},{"int":"2"}]},{"tuple":[{"int":"106"},{"i... 388 characters c00b385ca2e4
 === blood/check/corners/constant-loop.telos
-parse 8e8781e49caa cac0d8bbe7fb
+parse 8e8781e49caa d0b9f5c76b0d
 check: verified
   big: Int
   main: fn() -> (Int, Float, Int, Int)
@@ -2750,7 +2750,7 @@ bindings b240e2cbc669 4ed573f69008 6b994ecd1248
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"42000"},{"float":"4500.0"},{"int":"1152921504606846978"},{"int":"1329227995784915870597964051066650625"}]} (42000, 4500.0, 1152921504606846978, 1329227995784915870597964051066650625)
 === blood/check/corners/constant-machine.telos
-parse 4c49c036dce6
+parse eaf0a3e3427a
 check: verified
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
   main: fn() -> ((Bool, Bool, Bool), (Bool, Bool, Bool), ((Bool, Bool, Bool), (Bool, Bool, Bool)))
@@ -2806,7 +2806,7 @@ bindings 4fadf33f55b2 ba23f494cb04 700d08c47f2f
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/constant-polymorphic.telos
-parse f9c596dabd79 2a04d505cd21
+parse f9c596dabd79 df953a0cfa9a
 check: verified
   alias: fn('a) -> 'a
   empty: List<'a>
@@ -2823,7 +2823,7 @@ bindings e651735cef07 3b672bdc9a0b ec1a8fc98808
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"1"},{"string":"a"},{"float":"2.5"},{"list":[{"int":"1"}]},{"list":[{"string":"x"}]},{"list":[]},{"variant":{"family":"Option","fields":[],"tag":"None"}},{"variant":{"f... 319 characters 90f75b5301d2
 === blood/check/corners/constant-refused-assignment.telos
-parse 954c2f4381ec 7601f54b2610
+parse 954c2f4381ec c230b5e22e1d
 check: rejected
 :5:5: error[immutable-assign]: Cannot assign to immutable binding x
 :6:5: error[immutable-assign]: Cannot assign to immutable binding xs
@@ -2833,7 +2833,7 @@ check: rejected
 signatures c08af28866c3
 format same
 === blood/check/corners/constant-refused-block.telos
-parse fb199d42e599 b6316351b5b8
+parse fb199d42e599 40708915908d
 check: rejected
 :1:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the result of running code (spec §11.5)
 :5:9: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not the result of running code (spec §11.5)
@@ -2845,7 +2845,7 @@ check: rejected
 signatures 815830e86496
 format same
 === blood/check/corners/constant-refused-call.telos
-parse bf7ca9177aa7 3aaaa68aa9ea
+parse bf7ca9177aa7 21aadf1b7bb9
 check: rejected
 :5:16: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the result of a call (spec §11.5)
   main: fn() -> List<Int>
@@ -2857,7 +2857,7 @@ format same
 check: rejected
 :1:5: error[syntax]: A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)
 === blood/check/corners/constant-refused-duration.telos
-parse 7edd03ef596e 6b6586b7bdf4
+parse 7edd03ef596e 94446c43f8b9
 check: rejected
 :1:16: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the result of a call (spec §11.5)
 :2:19: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not the result of a call (spec §11.5)
@@ -2869,7 +2869,7 @@ check: rejected
 signatures 05903e89c3e2
 format same
 === blood/check/corners/constant-refused-effect.telos
-parse 201daa85deea 8537cd6e8d4e
+parse 201daa85deea 607dd3b2473c
 check: rejected
 :4:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the name of an effect (spec §11.5)
   main: fn() -> Int
@@ -2877,7 +2877,7 @@ check: rejected
 signatures 5a8b2eaa6dcf
 format same
 === blood/check/corners/constant-refused-failure.telos
-parse aad1d676daf7 7386e187c72d
+parse aad1d676daf7 a3c62bf5b64a
 check: rejected
 :4:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not a failure (spec §11.5)
 :5:9: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not a failure (spec §11.5)
@@ -2888,7 +2888,7 @@ check: rejected
 signatures b983358fa077
 format same
 === blood/check/corners/constant-refused-given.telos
-parse eaeff43c4d1f a2cfaff33f97
+parse eaeff43c4d1f 5f64614d8cda
 check: rejected
 :7:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the result of running code (spec §11.5)
 :8:18: error[record]: Field fixed is written twice
@@ -2902,7 +2902,7 @@ format d366d2072d3a
 check: rejected
 :1:1: error[syntax]: A top-level binding can't change: write let, and keep what changes in an implementation (spec §11.5)
 === blood/check/corners/constant-refused-once.telos
-parse 77983d4cb8a2 b3c0d040c6a1
+parse 77983d4cb8a2 407652702125
 check: rejected
 :5:13: error[type-mismatch]: Argument 1 of one: expected Int, found String
 :6:9: error[unknown-name]: Unknown name missing
@@ -2915,7 +2915,7 @@ check: rejected
 signatures 0210d17a36bc
 format same
 === blood/check/corners/constant-refused-operator.telos
-parse a6b0de1dd993 469e0fdf01d0
+parse a6b0de1dd993 8e2dc42da72a
 check: rejected
 :2:15: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not the result of an operator (spec §11.5)
 :3:11: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not the result of an operator (spec §11.5)
@@ -2928,7 +2928,7 @@ check: rejected
 signatures 7ffb029446f8
 format same
 === blood/check/corners/constant-refused-part.telos
-parse 279b082872c9 173bb84a91b4
+parse 279b082872c9 9222de96d930
 check: rejected
 :2:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not a part of another value (spec §11.5)
 :3:9: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not a part of another value (spec §11.5)
@@ -2939,7 +2939,7 @@ check: rejected
 signatures 6f56dfedf213
 format same
 === blood/check/corners/constant-refused-partial.telos
-parse 6da70aa15d70 2accb9e4f6b5
+parse 6da70aa15d70 4e4dc3d3b24c
 check: rejected
 :3:17: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not a function that is missing an argument (spec §11.5)
 :4:14: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not a function that is missing an argument (spec §11.5)
@@ -2952,7 +2952,7 @@ format same
 check: rejected
 :1:5: error[syntax]: A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)
 === blood/check/corners/constant-refused-request.telos
-parse 8d9045dbd221 9689cc0321ef
+parse 8d9045dbd221 cc5b1a9a9091
 check: rejected
 :7:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not a request (spec §11.5)
 :8:9: error[constant]: y is a top-level let, which holds a constant, a function or an implementation, and not a request (spec §11.5)
@@ -2965,7 +2965,7 @@ format same
 check: rejected
 :1:5: error[syntax]: Expected a name but found 'requires'
 === blood/check/corners/constant-refused-spread.telos
-parse d0048ec2a394 8d98b052293d
+parse d0048ec2a394 b9da7b5e86c8
 check: rejected
 :2:12: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not a list with another list in it (spec §11.5)
   a: List<Int>
@@ -2974,7 +2974,7 @@ check: rejected
 signatures 54bb50c61ae3
 format same
 === blood/check/corners/constant-refused-text.telos
-parse 2d976ce8b133 1cb7e283d9dd
+parse 2d976ce8b133 589877cc17d4
 check: rejected
 :2:9: error[constant]: x is a top-level let, which holds a constant, a function or an implementation, and not text with a value in it (spec §11.5)
   a: Int
@@ -2984,7 +2984,7 @@ check: rejected
 signatures c4d479ed1153
 format same
 === blood/check/corners/constant-refused-twice.telos
-parse 9810e526e234 36d16ccf5ca2
+parse 9810e526e234 f868f7af8490
 check: rejected
 :2:1: error[duplicate-declaration]: Duplicate declaration x
 :4:1: error[duplicate-declaration]: Duplicate declaration x
@@ -2993,7 +2993,7 @@ check: rejected
 signatures 79e7c574059a
 format same
 === blood/check/corners/constant-refused-type.telos
-parse a4bb83f139a0 23ab111f7846
+parse a4bb83f139a0 171d4e4dc9b8
 check: rejected
 :1:17: error[type-mismatch]: let x: expected String, found Int
 :2:20: error[type-mismatch]: let y: expected Int, found String (expected List<Int>, found List<String>)
@@ -3005,7 +3005,7 @@ check: rejected
 signatures a78adb3defe8
 format b7658335da0f
 === blood/check/corners/constant-refused-unknown.telos
-parse 93a3debf7738 8fd14b7b40d8
+parse 93a3debf7738 7c441078018c
 check: rejected
 :1:9: error[unknown-name]: Unknown name nope
 :2:10: error[unknown-name]: Unknown name Nope
@@ -3017,7 +3017,7 @@ check: rejected
 signatures 5b90d1687ebb
 format same
 === blood/check/corners/constant-shadowed.telos
-parse 38874c19d9f6 800da6db3395
+parse 38874c19d9f6 1dfa64098086
 check: verified
   bound: fn() -> Int
   looped: fn() -> List<Int>
@@ -3044,7 +3044,7 @@ bindings 148e29e5c765 fbddbd22287b baac6d7c2c60
 > {"call":"param","args":[{"int":"1"}]}
 < {"int":"2"} 2
 === blood/check/corners/constant-suspends.telos
-parse 76e04be55705 921d0a5abfa7
+parse 76e04be55705 a4d7b3d62e76
 check: verified
   answers: answers for Host
   ask: fn() -> Int
@@ -3067,7 +3067,7 @@ bindings 171c9764e3fa 65584257092f 1ecfab409311
 > {"cancel":true}
 < {"cancelled":true}
 === blood/check/corners/constant-taken-apart.telos
-parse 230cf4843e2c 56c4e2ab7b96
+parse 230cf4843e2c 39b294f868d4
 check: verified
   area: fn(Shape) -> Int
   box: Shape
@@ -3107,7 +3107,7 @@ bindings 9d2c92a3e920 2118868a7c89 b8aa0cf6b783
 > {"call":"taken","args":[{"int":"1"}]}
 < {"tuple":[{"tuple":[{"int":"5"},{"int":"1"},{"int":"2"},{"int":"3"},{"int":"3"},{"int":"4"}]},{"tuple":[{"int":"5"},{"int":"5"},{"string":"x"},{"int":"4"}]},{"tuple":[{"int":"2"},{"int"... 401 characters ffd37da6f524
 === blood/check/corners/constant-unused.telos
-parse 3ec1b365e1a4 0e2eb36c0fba
+parse 3ec1b365e1a4 a3bc42767bc2
 check: verified
   main: fn() -> Int
   never: List<List<Int>>
@@ -3120,7 +3120,7 @@ bindings dd8551c89804 949a639962af 4ff0ce728da5
 > {"call":"main","args":[]}
 < {"int":"3"} 3
 === blood/check/corners/constant-values.telos
-parse 988293759f4e 24e125ab7a23
+parse 988293759f4e b758d278dd97
 check: verified
   base: { x: Int, y: Phase, z: { deep: List<Int> } }
   empty: List<'a>
@@ -3152,7 +3152,7 @@ bindings 76bc9558189b 835c02a0e5d0 ceb6150a4442
 > {"call":"main","args":[]}
 < {"tuple":[{"tuple":[{"list":[{"variant":{"family":"Option","fields":[{"tuple":[{"int":"1"},{"string":"a"}]}],"tag":"Some"}},{"variant":{"family":"Option","fields":[],"tag":"None"}}]},{"... 1328 characters 525495d3bb3b
 === blood/check/corners/constant-with-evidence.telos
-parse 2f5ddd554bc0
+parse 8685dd659919
 check: verified
   ap: fn(fn('a) -> 'b, 'a) -> 'b
   closed: fn('a) -> String
@@ -5215,7 +5215,7 @@ parse 57125e513344 8ea346f6ff68
 check: rejected
 :1:16: error[unknown-name]: Range has no function of; it has Range.by(range, step)
 :2:24: error[unknown-name]: Range has no function step; it has Range.by(range, step)
-:6:55: error[unknown-name]: String has no function chars; it has scalars, length, find, slice, split and join
+:6:55: error[unknown-name]: String has no function chars; it has scalars, from_scalar, length, find, slice, split and join
 :7:17: error[unknown-name]: Effect.perform must be called directly with one request description
 :8:25: error[unknown-name]: Effect.perform must be called directly with one request description
 :10:17: error[unknown-name]: Effect has no function run; it has Effect.perform(request)
@@ -6484,6 +6484,146 @@ check: rejected
   length: fn() -> Int
 signatures 29aeb8a8edd7
 format e4c23ec7ca42
+=== blood/check/corners/operation-effect-parameter.telos
+parse 736f7268bfc4
+check: verified
+  Kept<Count>: Kept<Count>('a, fn<A>('a, Effect<Count, A>) -> ('a, A)) for Count
+  Kept<Gate>: Kept<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
+  Reading<Count>: Reading<Count>('a, fn<A>('a, Effect<Count, A>) -> ('a, A)) for Inbox
+  Reading<Gate>: Reading<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Inbox
+  counts: Reading<Count> for Inbox
+  done: fn(Result<Effect<'a>, codec.DecodeError>) -> json.Json?
+  gates: Reading<Gate> for Inbox
+  impl Codec#2553: impl Codec#2553 for codec.Codec
+  impl Codec#2730: impl Codec#2730 for codec.Codec
+  impl Codec#2899: impl Codec#2899 for codec.Codec
+  impl Codec#3083: impl Codec#3083 for codec.Codec
+  impl Codec#3369: impl Codec#3369 for codec.Codec
+  impl Codec#4135: impl Codec#4135 for codec.Codec
+  impl Codec#4534: impl Codec#4534 for codec.Codec
+  impl Codec#5056: impl Codec#5056 for codec.Codec
+  impl Codec#5492: impl Codec#5492 for codec.Codec
+  impl Codec#7879: impl Codec#7879 for codec.Codec
+  impl Codec#8085: impl Codec#8085 for codec.Codec
+  impl Codec#8809: impl Codec#8809 for codec.Codec
+  impl Codec#8990#json_0.structEntries: impl Codec#8990#json_0.structEntries for codec.Codec
+  impl Codec#8990#json_0.structJson: impl Codec#8990#json_0.structJson for codec.Codec
+  impl Codec#8990#json_1.structJson: impl Codec#8990#json_1.structJson for codec.Codec
+  impl Codec#8990#json_2.structJson: impl Codec#8990#json_2.structJson for codec.Codec
+  impl Codec#8990#json_3.structJson: impl Codec#8990#json_3.structJson for codec.Codec
+  impl Codec#8990#json_4.structJson: impl Codec#8990#json_4.structJson for codec.Codec
+  impl Codec#8990#json_5.structJson: impl Codec#8990#json_5.structJson for codec.Codec
+  impl Codec#8990#json_6.structJson: impl Codec#8990#json_6.structJson for codec.Codec
+  impl Codec#8990#codec_0.structSchema: impl Codec#8990#codec_0.structSchema for codec.Codec
+  impl Codec#8990#codec_1.structSchema: impl Codec#8990#codec_1.structSchema for codec.Codec
+  impl Codec#8990#codec_10.structSchema: impl Codec#8990#codec_10.structSchema for codec.Codec
+  impl Codec#8990#codec_11.structSchema: impl Codec#8990#codec_11.structSchema for codec.Codec
+  impl Codec#8990#codec_2.structSchema: impl Codec#8990#codec_2.structSchema for codec.Codec
+  impl Codec#8990#codec_3.structSchema: impl Codec#8990#codec_3.structSchema for codec.Codec
+  impl Codec#8990#codec_4.structSchema: impl Codec#8990#codec_4.structSchema for codec.Codec
+  impl Codec#8990#codec_5.structSchema: impl Codec#8990#codec_5.structSchema for codec.Codec
+  impl Codec#8990#codec_6.structSchema: impl Codec#8990#codec_6.structSchema for codec.Codec
+  impl Codec#8990#codec_7.structSchema: impl Codec#8990#codec_7.structSchema for codec.Codec
+  impl Codec#8990#codec_8.structSchema: impl Codec#8990#codec_8.structSchema for codec.Codec
+  impl Codec#8990#codec_9.structSchema: impl Codec#8990#codec_9.structSchema for codec.Codec
+  impl Codec#8990#json_0.structTag: impl Codec#8990#json_0.structTag for codec.Codec
+  impl Codec#8990#json_1.structTag: impl Codec#8990#json_1.structTag for codec.Codec
+  impl Codec#8990#json_2.structTag: impl Codec#8990#json_2.structTag for codec.Codec
+  impl Codec#8990#json_3.structTag: impl Codec#8990#json_3.structTag for codec.Codec
+  impl Codec#8990#json_4.structTag: impl Codec#8990#json_4.structTag for codec.Codec
+  impl Fields#18012: impl Fields#18012 for json.Fields
+  impl Fields#18378: impl Fields#18378 for json.Fields
+  impl Fields#7230: impl Fields#7230 for codec.Fields
+  impl Fields#7345: impl Fields#7345 for codec.Fields
+  impl Names#17032: impl Names#17032 for json.Names
+  impl Protocol#53731: impl Protocol#53731 for protocol.Protocol
+  and 86 more 3fcfedfaa0c6
+  and 121 imported 4199e19ba756
+signatures 5f2be4eea097
+format same
+artifact v19 21686 550bddf14d49
+contract c056313ddd85
+bindings 9a8cf3da1b68 bdc77177339e 4dd1797c47ea
+> {"call":"counts.Receive","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"counts.Receive","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"counts.Receive","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"gates.Receive","args":[{"string":"ab"},{"variant":{"family":"Json@std/json","tag":"Boolean","fields":[{"bool":false}]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"gates.Receive","args":[{"string":""},{"variant":{"family":"Json@std/json","tag":"Integer","fields":[{"int":"1"}]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"gates.Receive","args":[{"string":"a é\n"},{"variant":{"family":"Json@std/json","tag":"Real","fields":[{"float":"1.5"}]}}]}
+< {"variant":{"family":"Option","fields":[],"tag":"None"}} None
+> {"call":"main","args":[]}
+< {"tuple":[{"variant":{"family":"Option","fields":[{"variant":{"family":"Json@std/json","fields":[{"bool":true}],"tag":"Boolean"}}],"tag":"Some"}},{"variant":{"family":"Option","fields":... 386 characters e7d7fe8061ef
+=== blood/check/corners/operation-functions.telos
+parse 78e8bcda6041 7dc666dc1754
+check: verified
+  CountingFrom: CountingFrom(Int) for Counter
+  Shouting: Shouting(String) for Loud
+  impl Counter#695: impl Counter#695 for Counter
+  impl Note#201: impl Note#201 for Note
+  loud: Shouting for Loud
+  loud.Next: fn() -> Int
+  loud.Shout: fn(String) -> String
+  loud.Skip: fn(Int) -> Int
+  main: fn() -> (Int, Int, Int, List<Int>)
+  other: CountingFrom for Counter
+  plain: impl Counter#695 for Counter
+  plain.Next: fn() -> Int
+  plain.Skip: fn(Int) -> Int
+  ten: CountingFrom for Counter
+  ten.Next: fn() -> Int
+  ten.Skip: fn(Int) -> Int
+signatures 9a77eb918eaf
+format same
+artifact v19 3242 490afde486e9
+contract bcdc58d3abad
+bindings 720d8d1e2736 58f8b109c35f 3e18179234c0
+> {"call":"loud.Next","args":[],"grant":["Note"]}
+< {"int":"1"} 1
+> {"call":"loud.Shout","args":[{"string":"ab"}],"grant":["Note"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Note","op":"Write"}}
+> {"resume":"unit"}
+< {"string":"ab!"} \"ab!\"
+> {"call":"loud.Shout","args":[{"string":"ab"}],"grant":["Note"]}
+< {"suspended":{"args":[{"string":"ab"}],"effect":"Note","op":"Write"}}
+> {"cancel":true}
+< {"cancelled":true}
+> {"call":"loud.Shout","args":[{"string":""}],"grant":["Note"]}
+< {"suspended":{"args":[{"string":""}],"effect":"Note","op":"Write"}}
+> {"resume":"unit"}
+< {"string":"!"} \"!\"
+> {"call":"loud.Shout","args":[{"string":"a é\n"}],"grant":["Note"]}
+< {"suspended":{"args":[{"string":"a é\n"}],"effect":"Note","op":"Write"}}
+> {"resume":"unit"}
+< {"string":"a é\n!"} \"a é\\n!\"
+> {"call":"loud.Skip","args":[{"int":"3"}],"grant":["Note"]}
+< {"int":"3"} 3
+> {"call":"loud.Skip","args":[{"int":"0"}],"grant":["Note"]}
+< {"int":"0"} 0
+> {"call":"loud.Skip","args":[{"int":"1"}],"grant":["Note"]}
+< {"int":"1"} 1
+> {"call":"main","args":[],"grant":["Note"]}
+< {"tuple":[{"int":"10"},{"int":"12"},{"int":"12"},{"list":[{"int":"15"},{"int":"5"},{"int":"5"},{"int":"105"}]}]} (10, 12, 12, [15, 5, 5, 105])
+> {"call":"plain.Next","args":[]}
+< {"int":"0"} 0
+> {"call":"plain.Skip","args":[{"int":"3"}]}
+< {"int":"3"} 3
+> {"call":"plain.Skip","args":[{"int":"0"}]}
+< {"int":"0"} 0
+> {"call":"plain.Skip","args":[{"int":"1"}]}
+< {"int":"1"} 1
+> {"call":"ten.Next","args":[]}
+< {"int":"10"} 10
+> {"call":"ten.Skip","args":[{"int":"3"}]}
+< {"int":"13"} 13
+> {"call":"ten.Skip","args":[{"int":"0"}]}
+< {"int":"10"} 10
+> {"call":"ten.Skip","args":[{"int":"1"}]}
+< {"int":"11"} 11
 === blood/check/corners/pattern-alternatives-record.telos
 parse 884eeaecaa6e 56006d60ab76
 check: rejected
@@ -9067,7 +9207,7 @@ check: verified
   main: fn() -> (String, Event)
 signatures 30b68995728e
 format fbb320a43df5
-artifact v19 2038 ca43121c84f2
+artifact v19 2042 46a07536e82a
 contract 8d087824070e
 bindings c898e7fb612b 601b4e0c04db 055129aad676
 > {"call":"main","args":[],"grant":["Log"]}
@@ -9102,7 +9242,7 @@ check: verified
   run: fn(Effect<'a>) -> String
 signatures 12c3f28548f6
 format e86d5c5fa10d
-artifact v19 1836 3ef8f6b468a0
+artifact v19 1840 8c9f7f972c04
 contract 784874dc73cf
 bindings refused d58b6a6d5435 refused
 > {"call":"left","args":[],"grant":["Db","Named"]}

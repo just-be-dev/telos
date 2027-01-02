@@ -1,11 +1,12 @@
-// Laws of std/option, std/equal, std/display, std/codec and std/string on generated
+// Laws of std/option, std/equal, std/display, std/codec, std/json and std/string on generated
 // values, among them unions, records and a recursive type: `mise run std:test laws`.
 
 import std/codec {DecodeError, decode, encode}
 import std/display {display}
 import std/equal {equal}
 import std/iterate
-import std/json {Null, Object}
+import std/json
+import std/json {Bare, Beside, Cases, Invalid, Json, Null, Object}
 import std/list
 import std/option
 import std/property {Draw, check, int_in, list_of, named, one_of, option_of, text}
@@ -22,6 +23,14 @@ fn small() -> Int requires Draw {
 
 type Shape = Dot | Circle(Int) | Path(List<(Int, Int)>) | Label({ text: String, size: Int? })
 type Tree = Leaf(Int) | Node(List<Tree>)
+
+impl Cases<Shape> {
+    Tag(case) => Beside("type", json.snake(case), "value")
+}
+
+impl Cases<Tree> {
+    Tag(case) => Bare
+}
 
 fn shape() -> Shape requires Draw {
     match Draw.Pick(4) {
@@ -100,6 +109,28 @@ fn values_suite() {
                 expect_equal(require_ok(back), value)
             }
         },
+        test("JSON text gives back what was printed") {
+            check(29, 150) {
+                let value = shape() |> named("value")
+                let back: Result<Shape, Invalid> = json.parse(json.print(value))
+                expect_equal(require_ok(back), value)
+                let grown = tree(3) |> named("grown")
+                let again: Result<Tree, Invalid> = json.parse(json.print(grown))
+                expect_equal(require_ok(again), grown)
+            }
+        },
+        test("JSON text gives back any character") {
+            check(30, 300) {
+                let n = int_in(0, 1114111) |> named("n")
+                match String.from_scalar(n) {
+                    Some(c) => {
+                        let back: Result<Json, Invalid> = json.parse(json.print(c))
+                        expect_equal(require_ok(back), json.encode(c))
+                    }
+                    None => expect(55296 <= n && n <= 57343, "a number without a character")
+                }
+            }
+        },
         test("strings join in any grouping and repeat by length") {
             check(24, 150) {
                 let parts = list_of(5) {
@@ -167,7 +198,7 @@ fn values_suite() {
     ])
 }
 
-// expect: Ok("9 passed, 0 failed, 0 skipped, 9 total")
+// expect: Ok("11 passed, 0 failed, 0 skipped, 11 total")
 fn main() -> Result<String, TestsFailed> {
     run([values_suite()])
 }

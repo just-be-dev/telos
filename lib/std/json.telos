@@ -1,5 +1,8 @@
-// Parsed JSON values. Keep object entries in order, including duplicates,
-// until the decoder has validated the object.
+import std/list
+import std/option
+import std/string
+
+// A JSON value. An object keeps its entries in order, and a name that is there twice too.
 pub type Json =
     | Null
     | Boolean(Bool)
@@ -8,3 +11,971 @@ pub type Json =
     | Text(String)
     | Array(List<Json>)
     | Object(List<(String, Json)>)
+
+// `at` is where in the JSON: `users[3].id`, or "" for the whole value.
+pub error Invalid(at: String, reason: String)
+
+// How a `T` looks in JSON that Telos didn't write.
+pub effect Shape<T> =
+    | Decode(json: Json) -> Result<T, Invalid>
+    // What a field that isn't there stands for. `None` makes the field required.
+    | Missing -> T?
+    // `None` leaves a field out.
+    | Encode(value: T) -> Json?
+    // JSON Schema, down to `depth` levels.
+    | Schema(depth: Int) -> Json
+
+// The `T` that `json` stands for.
+pub fn decode<T>(json: Json) -> Result<T, Invalid> requires t: Shape<T> {
+    t.Decode(json)
+}
+
+// `value` as JSON.
+pub fn encode<T>(value: T) -> Json requires t: Shape<T> {
+    t.Encode(value) ?? Null
+}
+
+// JSON text as a `T`.
+pub fn parse<T>(body: String) -> Result<T, Invalid> requires t: Shape<T> {
+    match read_text(body) {
+        Ok(json) => t.Decode(json)
+        Err(NotJson(at, reason)) => Invalid("", "not JSON, at character {at}: {reason}")
+    }
+}
+
+// `value` as JSON text.
+pub fn print<T>(value: T) -> String requires t: Shape<T> {
+    text_of(encode(value))
+}
+
+fn expected<T>(wanted: String, json: Json) -> Result<T, Invalid> {
+    let found = kind(json)
+    Invalid("", "expected {wanted}, found {found}")
+}
+
+fn kind(json: Json) -> String {
+    match json {
+        Null => "null"
+        Boolean(_) => "a boolean"
+        Integer(n) => "{n}"
+        Real(x) => "{x}"
+        Text(_) => "a string"
+        Array(_) => "an array"
+        Object(_) => "an object"
+    }
+}
+
+// `found`, with `step` in front of where it went wrong.
+fn within<T>(step: String, found: Result<T, Invalid>) -> Result<T, Invalid> {
+    match found {
+        Ok(x) => x
+        Err(Invalid(at, reason)) => Invalid(joined(step, at), reason)
+    }
+}
+
+fn joined(step: String, at: String) -> String {
+    match {
+        step == "" || at == "" || string.take(at, 1) == "[" => "{step}{at}"
+        _ => "{step}.{at}"
+    }
+}
+
+fn typed(name: String) -> Json {
+    Object([("type", Text(name))])
+}
+
+// 20.0 is a whole number too.
+impl Shape<Int> {
+    Decode(json) => match json {
+        Integer(n) => Ok(n)
+        Real(x) ?> Float.from(Float.floor(x)) == x => Ok(Float.floor(x))
+        _ => expected("an integer", json)
+    }
+    Missing => None
+    Encode(n) => Some(Integer(n))
+    Schema(depth) => typed("integer")
+}
+
+// JSON has one kind of number, and many programs write 20.0 as 20.
+impl Shape<Float> {
+    Decode(json) => match json {
+        Real(x) => Ok(x)
+        Integer(-9007199254740992..9007199254740992 as n) => Ok(Float.from(n))
+        Integer(n) ?> fits(n) => Ok(Float.from(n))
+        Integer(_) => Invalid("", "expected a number, found one too large for a Float")
+        _ => expected("a number", json)
+    }
+    Missing => None
+    Encode(x) => Some(Real(x))
+    Schema(depth) => typed("number")
+}
+
+impl Shape<Bool> {
+    Decode(json) => match json {
+        Boolean(b) => Ok(b)
+        _ => expected("a boolean", json)
+    }
+    Missing => None
+    Encode(b) => Some(Boolean(b))
+    Schema(depth) => typed("boolean")
+}
+
+impl Shape<String> {
+    Decode(json) => match json {
+        Text(s) => Ok(s)
+        _ => expected("a string", json)
+    }
+    Missing => None
+    Encode(s) => Some(Text(s))
+    Schema(depth) => typed("string")
+}
+
+// Anything, kept as it is.
+impl Shape<Json> {
+    Decode(json) => Ok(json)
+    Missing => None
+    Encode(json) => Some(json)
+    Schema(depth) => Object([])
+}
+
+// A field that isn't there is `None`, and so is `null`. In a `T??` they differ: `null` is `Some(None)`.
+impl<T> Shape<T?> requires item: Shape<T> {
+    Decode(json) => match json {
+        Null => Ok(item.Missing)
+        _ => Ok(Some(item.Decode(json)!))
+    }
+    Missing => Some(None)
+    Encode(value) => match value {
+        None => None
+        Some(x) => Some(item.Encode(x) ?? Null)
+    }
+    Schema(depth) => Object([("anyOf", Array([item.Schema(depth), typed("null")]))])
+}
+
+impl<T> Shape<List<T>> requires item: Shape<T> {
+    Decode(json) => match json {
+        Array(items) => {
+            mut out = []
+            mut at = 0
+            for x in items {
+                out = [..out, within("[{at}]", item.Decode(x))!]
+                at += 1
+            }
+            Ok(out)
+        }
+        _ => expected("an array", json)
+    }
+    Missing => None
+    Encode(values) => {
+        mut out = []
+        for value in values {
+            out = [..out, item.Encode(value) ?? Null]
+        }
+        Some(Array(out))
+    }
+    Schema(depth) => match {
+        depth <= 0 => Object([])
+        _ => Object([("type", Text("array")), ("items", item.Schema(depth - 1))])
+    }
+}
+
+// A pair or a triple is an array. It may have more items.
+impl<A, B> Shape<(A, B)> requires { first: Shape<A>, second: Shape<B> } {
+    Decode(json) => match json {
+        Array(items) => (nth(0, items)!, nth(1, items)!)
+        _ => expected("an array", json)
+    }
+    Missing => None
+    Encode((a, b)) => Some(Array([first.Encode(a) ?? Null, second.Encode(b) ?? Null]))
+    Schema(depth) => match {
+        depth <= 0 => Object([])
+        _ => tuple_of([
+            (first.Schema(depth - 1), option.is_none(first.Missing)),
+            (second.Schema(depth - 1), option.is_none(second.Missing)),
+        ])
+    }
+}
+
+impl<A, B, C> Shape<(A, B, C)> requires { first: Shape<A>, second: Shape<B>, third: Shape<C> } {
+    Decode(json) => match json {
+        Array(items) => (nth(0, items)!, nth(1, items)!, nth(2, items)!)
+        _ => expected("an array", json)
+    }
+    Missing => None
+    Encode((a, b, c)) => Some(Array([first.Encode(a) ?? Null, second.Encode(b) ?? Null, third.Encode(c) ?? Null]))
+    Schema(depth) => match {
+        depth <= 0 => Object([])
+        _ => tuple_of([
+            (first.Schema(depth - 1), option.is_none(first.Missing)),
+            (second.Schema(depth - 1), option.is_none(second.Missing)),
+            (third.Schema(depth - 1), option.is_none(third.Missing)),
+        ])
+    }
+}
+
+fn nth<T>(at: Int, items: List<Json>) -> Result<T, Invalid> requires item: Shape<T> {
+    let step = "[{at}]"
+    match list.get(items, at) {
+        Some(json) => within(step, item.Decode(json))
+        None => or_missing(step, item.Missing)
+    }
+}
+
+// The schema of each item, and whether it has to be there.
+fn tuple_of(items: List<(Json, Bool)>) -> Json {
+    mut least = 0
+    mut schemas = []
+    for (schema, needed) in items {
+        schemas = [..schemas, schema]
+        least = needed ? list.length(schemas) ?? least
+    }
+    Object([("type", Text("array")), ("prefixItems", Array(schemas)), ("minItems", Integer(least))])
+}
+
+type Members = List<(String, Json)>
+
+// The last one wins, as in JavaScript.
+fn member(name: String, members: Members) -> Json? {
+    mut found = None
+    for (key, value) in members {
+        key == name ? {
+            found = Some(value)
+        }
+    }
+    found
+}
+
+// What a field of a record is called in JSON, by its name in Telos.
+pub effect Names = Name(field: String) -> String
+
+// As it is in Telos.
+impl Names {
+    Name(field) => field
+}
+
+// `file_count` is `fileCount`.
+pub impl CamelCase for Names {
+    Name(field) => camel(field)
+}
+
+// `file_count` is `fileCount`.
+pub fn camel(field: String) -> String {
+    let (first, rest) = string.split_once(field, "_") ?? (field, "")
+    mut out = first
+    for word in string.split(rest, "_") {
+        let capital = upper(string.take(word, 1))
+        let more = string.drop(word, 1)
+        out = "{out}{capital}{more}"
+    }
+    out
+}
+
+fn upper(letter: String) -> String {
+    let small = "abcdefghijklmnopqrstuvwxyz"
+    match string.find(small, letter) {
+        Some(at) ?> letter != "" => string.slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", at, at + 1)
+        _ => letter
+    }
+}
+
+effect Fields<T> =
+    | pick(members: Members) -> Result<T, Invalid>
+    | put(value: T) -> Members
+    | properties(depth: Int) -> Members
+    | required -> List<Json>
+
+fn empty_record() -> {} {
+    let { dummy, ..empty } = { dummy: () }
+    empty
+}
+
+impl Fields<{}> {
+    pick(members) => Ok(empty_record())
+    put(value) => []
+    properties(depth) => []
+    required => []
+}
+
+fn one<T>(name: String, members: Members) -> Result<T, Invalid> requires field: Shape<T> {
+    match member(name, members) {
+        Some(json) => within(name, field.Decode(json))
+        None => or_missing(name, field.Missing)
+    }
+}
+
+impl<k, T, R> Fields<{ [k]: T, ..R }> requires { field: Shape<T>, rest: Fields<R>, names: Names } {
+    pick(members) => {
+        let x = one(names.Name(k), members)!
+        let xs = rest.pick(members)!
+        Ok({ [k]: x, ..xs })
+    }
+    put(record) => {
+        let { [k]: x, ..xs } = record
+        match field.Encode(x) {
+            Some(json) => [(names.Name(k), json), ..rest.put(xs)]
+            None => rest.put(xs)
+        }
+    }
+    properties(depth) => {
+        let entry = (names.Name(k), field.Schema(depth))
+        [entry, ..rest.properties(depth)]
+    }
+    required => match field.Missing {
+        None => [Text(names.Name(k)), ..rest.required]
+        Some(_) => rest.required
+    }
+}
+
+impl Shape<{}> {
+    Decode(json) => match json {
+        Object(_) => Ok(empty_record())
+        _ => expected("an object", json)
+    }
+    Missing => None
+    Encode(value) => Some(Object([]))
+    Schema(depth) => typed("object")
+}
+
+impl<k, T, R> Shape<{ [k]: T, ..R }> requires { field: Shape<T>, rest: Fields<R>, names: Names } {
+    Decode(json) => match json {
+        Object(members) => {
+            let x = one(names.Name(k), members)!
+            let xs = rest.pick(members)!
+            Ok({ [k]: x, ..xs })
+        }
+        _ => expected("an object", json)
+    }
+    Missing => None
+    Encode(record) => {
+        let { [k]: x, ..xs } = record
+        match field.Encode(x) {
+            Some(json) => Some(Object([(names.Name(k), json), ..rest.put(xs)]))
+            None => Some(Object(rest.put(xs)))
+        }
+    }
+    Schema(depth) => match {
+        depth <= 0 => Object([])
+        _ => {
+            let first = (names.Name(k), field.Schema(depth - 1))
+            let needed = match field.Missing {
+                None => [Text(names.Name(k)), ..rest.required]
+                Some(_) => rest.required
+            }
+            Object([("type", Text("object")),
+                ("properties", Object([first, ..rest.properties(depth - 1)])),
+                ("required", Array(needed))])
+        }
+    }
+}
+
+// Nothing is needed from the JSON, and nothing is written: `()` is the payload of a case that has none.
+impl Shape<()> {
+    Decode(json) => Ok(())
+    Missing => Some(())
+    Encode(value) => None
+    Schema(depth) => Object([])
+}
+
+// How one case of a union looks.
+pub type Tag =
+    // "open". The case has no payload.
+    | Word(String)
+    // {"type": "text", "text": "Hi"}: the payload is a record, and its fields are beside the one that names it.
+    | Field(String, String)
+    // {"type": "PushEvent", "payload": {..}}: the payload has a field to itself, the last one here.
+    | Beside(String, String, String)
+    // Nothing names it: it's the first one whose payload fits, in the order of the cases' names. Cases that the JSON
+    // names come before it.
+    | Bare
+    // What no other case takes.
+    | Otherwise
+
+// Which JSON each case of a union is, by the case's name in Telos.
+pub effect Cases<T> = Tag(case: String) -> Tag
+
+// `ToolUse` is `tool_use`.
+pub fn snake(case: String) -> String {
+    mut out = ""
+    for c in String.scalars(case) {
+        out = match {
+            "A" <= c && c <= "Z" => {
+                let small = string.lower_ascii(c)
+                out == "" ? small ?? "{out}_{small}"
+            }
+            _ => "{out}{c}"
+        }
+    }
+    out
+}
+
+// The cases one after another. `tags` has one for each that is left, in the same order.
+effect Variants<T> =
+    | labels -> List<String>
+    // `None` when the JSON isn't one of these.
+    | take(json: Json, turn: Turn, tags: List<Tag>) -> Result<T, Invalid>?
+    | give(value: T, tags: List<Tag>) -> Json?
+    | options(depth: Int, tags: List<Tag>) -> List<Json>
+
+// Every case is asked in each turn, so a case that has a name comes before one that doesn't, wherever it stands.
+type Turn = ByName | ByPayload | Leftover
+
+impl Variants<Never> {
+    labels => []
+    take(json, turn, tags) => None
+    give(value, tags) => value
+    options(depth, tags) => []
+}
+
+fn next(tags: List<Tag>) -> (Tag, List<Tag>) {
+    match tags {
+        [tag, ..more] => (tag, more)
+        [] => (Otherwise, [])
+    }
+}
+
+// If the JSON is this case: the step to its payload, and the payload. That's `None` when there is none.
+fn part(json: Json, turn: Turn, tag: Tag) -> (String, Json?)? {
+    match (turn, tag, json) {
+        (ByName, Word(word), Text(s)) ?> s == word => Some(("", None))
+        (ByName, Field(field, name), Object(members)) ?> named(field, name, members) => Some(("", Some(json)))
+        (ByName, Beside(field, name, inside), Object(members)) ?> named(field, name, members) =>
+            Some((inside, member(inside, members)))
+        (ByPayload, Bare, _) => Some(("", Some(json)))
+        (Leftover, Otherwise, _) => Some(("", Some(json)))
+        _ => None
+    }
+}
+
+fn or_missing<T>(step: String, value: T?) -> Result<T, Invalid> {
+    value ?? Invalid(step, "missing")
+}
+
+fn named(field: String, name: String, members: Members) -> Bool {
+    member(field, members) == Some(Text(name))
+}
+
+// A payload that the tag has no place for is written by itself, so it isn't lost.
+fn wrapped(tag: Tag, payload: Json?) -> Json? {
+    match (tag, payload) {
+        (Word(word), None) => Some(Text(word))
+        (Field(field, name), None) => Some(Object([(field, Text(name))]))
+        (Field(field, name), Some(Object(members))) => Some(Object([(field, Text(name)), ..members]))
+        (Beside(field, name, _), None) => Some(Object([(field, Text(name))]))
+        (Beside(field, name, inside), Some(json)) => Some(Object([(field, Text(name)), (inside, json)]))
+        _ => payload
+    }
+}
+
+// The schema of a case. `needed` is whether its payload has to be there.
+fn described(tag: Tag, payload: Json, needed: Bool) -> Json {
+    match tag {
+        Word(word) => constant(word)
+        Field(field, name) => with_field(field, name, payload)
+        Beside(field, name, inside) =>
+            object_of([(field, constant(name)), (inside, payload)], [Text(field), ..needed ? [Text(inside)] ?? []])
+        Bare => payload
+        Otherwise => payload
+    }
+}
+
+fn constant(word: String) -> Json {
+    Object([("const", Text(word))])
+}
+
+fn object_of(properties: Members, needed: List<Json>) -> Json {
+    Object([("type", Text("object")), ("properties", Object(properties)), ("required", Array(needed))])
+}
+
+fn with_field(field: String, name: String, payload: Json) -> Json {
+    let tag = (field, constant(name))
+    match payload {
+        Object([]) => object_of([tag], [Text(field)])
+        Object([_, ("properties", Object(own)), ("required", Array(needed))]) =>
+            object_of([tag, ..own], [Text(field), ..needed])
+        _ => Object([("allOf", Array([object_of([tag], [Text(field)]), payload]))])
+    }
+}
+
+impl<k, T, R> Variants<{ [k](T), ..R } as U> requires { payload: Shape<T>, rest: Variants<R> } {
+    labels => [k, ..rest.labels]
+    take(json, turn, tags) => {
+        let (tag, more) = next(tags)
+        let mine = match part(json, turn, tag) {
+            None => None
+            Some((step, None)) => Some(or_missing(step, payload.Missing))
+            Some((step, Some(body))) => Some(within(step, payload.Decode(body)))
+        }
+        match (mine, turn) {
+            (Some(Ok(x)), _) => Some(Ok(U.[k](x)))
+            (Some(Err(e)), ByName | Leftover) => Some(Err(e))
+            _ => match rest.take(json, turn, more) {
+                None => None
+                Some(Ok(other)) => Some(Ok(other))
+                Some(Err(e)) => Some(Err(e))
+            }
+        }
+    }
+    give(value, tags) => {
+        let (tag, more) = next(tags)
+        match value {
+            [k](x) => wrapped(tag, payload.Encode(x))
+            ..other => rest.give(other, more)
+        }
+    }
+    options(depth, tags) => {
+        let (tag, more) = next(tags)
+        [described(tag, payload.Schema(depth), option.is_none(payload.Missing)), ..rest.options(depth, more)]
+    }
+}
+
+fn no_case<T>(json: Json, tags: List<Tag>) -> Result<T, Invalid> {
+    mut field = None
+    mut names = []
+    for tag in tags {
+        match tag {
+            Word(word) => {
+                names = [..names, word]
+            }
+            Field(f, name) | Beside(f, name, _) => {
+                field = Some(f)
+                names = [..names, name]
+            }
+            Bare | Otherwise => ()
+        }
+    }
+    let wanted = String.join(names, " or ")
+    match (json, field) {
+        _ ?> wanted == "" => {
+            let found = kind(json)
+            Invalid("", "no case takes {found}")
+        }
+        (Text(s), None) => Invalid("", "expected {wanted}, found {s}")
+        (Object(members), Some(f)) => match member(f, members) {
+            Some(Text(s)) => Invalid(f, "expected {wanted}, found {s}")
+            Some(other) => within(f, expected(wanted, other))
+            None => Invalid(f, "missing")
+        }
+        (_, None) => expected(wanted, json)
+        (_, Some(_)) => expected("an object", json)
+    }
+}
+
+impl<k, T, R> Shape<{ [k](T), ..R } as U> requires { cases: Cases<U>, all: Variants<U> } {
+    Decode(json) => {
+        let tags = list.map(all.labels, cases.Tag)
+        all.take(json, ByName, tags) ??
+        all.take(json, ByPayload, tags) ??
+        all.take(json, Leftover, tags) ??
+        no_case(json, tags)
+    }
+    Missing => None
+    Encode(value) => all.give(value, list.map(all.labels, cases.Tag))
+    Schema(depth) => match {
+        depth <= 0 => Object([])
+        _ => Object([("anyOf", Array(all.options(depth, list.map(all.labels, cases.Tag))))])
+    }
+}
+
+// An object used as a map: any names, one type of value.
+pub type Entries<T> = Entries(List<(String, T)>)
+
+impl<T> Shape<Entries<T>> requires item: Shape<T> {
+    Decode(json) => match json {
+        Object(members) => {
+            mut out = []
+            for (name, part) in members {
+                out = [..out, (name, within(name, item.Decode(part))!)]
+            }
+            Entries(out)
+        }
+        _ => expected("an object", json)
+    }
+    Missing => None
+    Encode(Entries(entries)) => {
+        mut out = []
+        for (name, value) in entries {
+            out = [..out, (name, item.Encode(value) ?? Null)]
+        }
+        Some(Object(out))
+    }
+    Schema(depth) => match {
+        depth <= 0 => Object([])
+        _ => Object([("type", Text("object")), ("additionalProperties", item.Schema(depth - 1))])
+    }
+}
+
+fn text_of(json: Json) -> String {
+    match json {
+        Null => "null"
+        Boolean(b) => b ? "true" ?? "false"
+        Integer(n) => "{n}"
+        Real(x) => "{x}"
+        Text(s) => quoted(s)
+        Array(items) => {
+            let inside = String.join(List.map(items, text_of), ",")
+            "[{inside}]"
+        }
+        Object(members) => {
+            let inside = String.join(List.map(members, fn((name, item): (String, Json)) -> String {
+                let key = quoted(name)
+                let value = text_of(item)
+                "{key}:{value}"
+            }), ",")
+            "\{{inside}}"
+        }
+    }
+}
+
+fn quoted(text: String) -> String {
+    mut out = ["\""]
+    for c in String.scalars(text) {
+        out = [..out, match c {
+            "\"" => "\\\""
+            "\\" => "\\\\"
+            "\n" => "\\n"
+            "\t" => "\\t"
+            _ ?> c < " " => control(c)
+            _ => c
+        }]
+    }
+    String.join([..out, "\""], "")
+}
+
+// The characters before the space have no other way into JSON text.
+fn control(c: String) -> String {
+    mut out = ""
+    for n in 0..31 {
+        String.from_scalar(n) == Some(c) ? {
+            let first = n / 16
+            let second = string.slice("0123456789abcdef", n % 16, n % 16 + 1)
+            out = "\\u00{first}{second}"
+        }
+    }
+    out
+}
+
+error NotJson(at: Int, reason: String)
+
+// There's no escape for it in Telos.
+fn carriage_return() -> String {
+    String.from_scalar(13) ?? ""
+}
+
+// The characters of the text, and "" after the last.
+type Chars = List<String>
+
+// A value, and where the text goes on.
+type Read<T> = Result<(T, Int), NotJson>
+
+fn read_text(text: String) -> Result<Json, NotJson> {
+    let chars = [..list.collect(String.scalars(text)), ""]
+    let (json, at) = value(chars, space(chars, 0), 0)!
+    let end = space(chars, at)
+    chars[end] == "" ? json ?? NotJson(end, "text after the value")
+}
+
+fn space(chars: Chars, from: Int) -> Int {
+    mut at = from
+    while is_space(chars[at]) {
+        at += 1
+    }
+    at
+}
+
+fn is_space(c: String) -> Bool {
+    c == " " || c == "\n" || c == "\t" || c != "" && c < " " && c == carriage_return()
+}
+
+fn value(chars: Chars, at: Int, depth: Int) -> Read<Json> {
+    match chars[at] {
+        "\"" => {
+            let (text, end) = text_at(chars, at + 1)!
+            (Text(text), end)
+        }
+        "\{" | "[" ?> depth == 500 => NotJson(at, "more than 500 levels")
+        "\{" => object(chars, at + 1, depth + 1)
+        "[" => array(chars, at + 1, depth + 1)
+        "t" => word(chars, at, ["t", "r", "u", "e"], Boolean(true))
+        "f" => word(chars, at, ["f", "a", "l", "s", "e"], Boolean(false))
+        "n" => word(chars, at, ["n", "u", "l", "l"], Null)
+        "" => NotJson(at, "the text ends here")
+        "-" => number(chars, at + 1, true)
+        _ => number(chars, at, false)
+    }
+}
+
+fn word(chars: Chars, from: Int, letters: List<String>, json: Json) -> Read<Json> {
+    mut at = from
+    for letter in letters {
+        chars[at] != letter ? {
+            return NotJson(from, "expected a value")
+        }
+        at += 1
+    }
+    (json, at)
+}
+
+fn array(chars: Chars, from: Int, depth: Int) -> Read<Json> {
+    let first = space(chars, from)
+    chars[first] == "]" ? (Array([]), first + 1) ?? items(chars, first, depth)
+}
+
+fn items(chars: Chars, from: Int, depth: Int) -> Read<Json> {
+    mut at = from
+    mut out = []
+    loop {
+        let (item, end) = value(chars, at, depth)!
+        out = [..out, item]
+        at = space(chars, end)
+        match chars[at] {
+            "," => {
+                at = space(chars, at + 1)
+            }
+            "]" => break (Array(out), at + 1)
+            _ => return NotJson(at, "expected , or ]")
+        }
+    }
+}
+
+fn object(chars: Chars, from: Int, depth: Int) -> Read<Json> {
+    let first = space(chars, from)
+    chars[first] == "}" ? (Object([]), first + 1) ?? entries(chars, first, depth)
+}
+
+fn entries(chars: Chars, from: Int, depth: Int) -> Read<Json> {
+    mut at = from
+    mut out = []
+    loop {
+        let (name, colon) = name_at(chars, at)!
+        let (item, end) = value(chars, space(chars, colon + 1), depth)!
+        out = [..out, (name, item)]
+        at = space(chars, end)
+        match chars[at] {
+            "," => {
+                at = space(chars, at + 1)
+            }
+            "}" => break (Object(out), at + 1)
+            _ => return NotJson(at, "expected , or }")
+        }
+    }
+}
+
+// A field's name, and where its colon is.
+fn name_at(chars: Chars, at: Int) -> Read<String> {
+    chars[at] != "\"" ? {
+        return NotJson(at, "expected a field name")
+    }
+    let (name, end) = text_at(chars, at + 1)!
+    let colon = space(chars, end)
+    chars[colon] == ":" ? (name, colon) ?? NotJson(colon, "expected :")
+}
+
+fn text_at(chars: Chars, from: Int) -> Read<String> {
+    mut at = from
+    mut out = []
+    loop {
+        match chars[at] {
+            "\"" => break (String.join(out, ""), at + 1)
+            "\\" => {
+                let (c, end) = escaped(chars, at + 1)!
+                out = [..out, c]
+                at = end
+            }
+            "" => return NotJson(at, "the text ends in a string")
+            c ?> c < " " => return NotJson(at, "a control character in a string")
+            c => {
+                out = [..out, c]
+                at += 1
+            }
+        }
+    }
+}
+
+fn escaped(chars: Chars, at: Int) -> Read<String> {
+    let c = match chars[at] {
+        "n" => "\n"
+        "t" => "\t"
+        "r" => carriage_return()
+        "b" => String.from_scalar(8) ?? ""
+        "f" => String.from_scalar(12) ?? ""
+        "u" => return unicode(chars, at + 1)
+        "\"" | "\\" | "/" => chars[at]
+        _ => return NotJson(at, "an unknown escape")
+    }
+    (c, at + 1)
+}
+
+// A character past 65,535 is written as two halves. A half by itself isn't a character, and becomes �, as in a browser.
+fn unicode(chars: Chars, at: Int) -> Read<String> {
+    let first = four(chars, at)!
+    let end = at + 4
+    match first {
+        55296..56319 ?> chars[end] == "\\" && chars[end + 1] == "u" => match four(chars, end + 2)! {
+            56320..57343 as second => {
+                let n = 65536 + (first - 55296) * 1024 + second - 56320
+                (String.from_scalar(n) ?? "�", end + 6)
+            }
+            _ => ("�", end)
+        }
+        _ => (String.from_scalar(first) ?? "�", end)
+    }
+}
+
+// The number in the four hex digits at `from`.
+fn four(chars: Chars, from: Int) -> Result<Int, NotJson> {
+    mut n = 0
+    for at in from..from + 3 {
+        n = n * 16 + (hex(chars[at]) ?? NotJson(at, "expected four hex digits"))
+    }
+    n
+}
+
+fn hex(c: String) -> Int? {
+    match c {
+        "a" | "A" => 10
+        "b" | "B" => 11
+        "c" | "C" => 12
+        "d" | "D" => 13
+        "e" | "E" => 14
+        "f" | "F" => 15
+        _ => digit(c)
+    }
+}
+
+fn digit(c: String) -> Int? {
+    match c {
+        "0" => 0
+        "1" => 1
+        "2" => 2
+        "3" => 3
+        "4" => 4
+        "5" => 5
+        "6" => 6
+        "7" => 7
+        "8" => 8
+        "9" => 9
+        _ => None
+    }
+}
+
+// `start`, with the digits from `from` on after it. Reading very long numbers takes long, so there's a limit.
+fn digits(chars: Chars, from: Int, start: Int) -> Read<Int> {
+    mut at = from
+    mut n = start
+    loop {
+        match digit(chars[at]) {
+            Some(_) ?> at - from == 4000 => return NotJson(at, "more than 4000 digits")
+            Some(d) => {
+                n = n * 10 + d
+                at += 1
+            }
+            None => break (n, at)
+        }
+    }
+}
+
+// Like `digits`, but there has to be one.
+fn some_digits(chars: Chars, from: Int, start: Int) -> Read<Int> {
+    digit(chars[from]) == None ? NotJson(from, "expected a digit") ?? digits(chars, from, start)
+}
+
+fn number(chars: Chars, from: Int, minus: Bool) -> Read<Json> {
+    digit(chars[from]) == None ? {
+        return NotJson(from, "expected a value")
+    }
+    let (whole, dot) = digits(chars, from, 0)!
+    chars[from] == "0" && dot > from + 1 ? {
+        return NotJson(from, "a number that starts with 0")
+    }
+    let (n, end) = chars[dot] == "." ? some_digits(chars, dot + 1, whole)! ?? (whole, dot)
+    let places = end == dot ? 0 ?? end - dot - 1
+    match chars[end] {
+        "e" | "E" => {
+            let (power, stop) = exponent(chars, end + 1)!
+            (Real(signed(minus, real(n, power - places, from)!)), stop)
+        }
+        _ ?> end == dot => (Integer(minus ? 0 - whole ?? whole), end)
+        _ => (Real(signed(minus, real(n, 0 - places, from)!)), end)
+    }
+}
+
+fn exponent(chars: Chars, from: Int) -> Read<Int> {
+    match chars[from] {
+        "-" => {
+            let (n, end) = some_digits(chars, from + 1, 0)!
+            (0 - n, end)
+        }
+        "+" => some_digits(chars, from + 1, 0)
+        _ => some_digits(chars, from, 0)
+    }
+}
+
+fn signed(minus: Bool, x: Float) -> Float {
+    minus ? -x ?? x
+}
+
+// The Float nearest to n * 10^power, for an `n` of at most 8000 digits. `at` is where it stands.
+fn real(n: Int, power: Int, at: Int) -> Result<Float, NotJson> {
+    let small = 9007199254740992
+    match {
+        n == 0 || power < -9000 => 0.0
+        // Both are Floats as they are, so the division rounds once.
+        n <= small && -22 <= power && power <= 0 => Float.from(n) / Float.from(raised(10, 0 - power))
+        power > 400 => NotJson(at, "a number too large for a Float")
+        power >= 0 => nearest(n * raised(10, power), 1, at)
+        _ => nearest(n, raised(10, 0 - power), at)
+    }
+}
+
+// The Float nearest to top / bottom. `rounded` needs 64 bits of it, so the division comes after 2^shift.
+fn nearest(top: Int, bottom: Int, at: Int) -> Result<Float, NotJson> {
+    let step = raised(2, 64)
+    mut up = top
+    mut shift = 0
+    while up < bottom * step && shift < 1024 {
+        up = up * step
+        shift += 64
+    }
+    match {
+        up < bottom * step => tiny(top * raised(2, 1077), bottom)
+        fits(up / bottom) => lowered(Float.from(sticky(up, bottom)), shift)
+        _ => NotJson(at, "a number too large for a Float")
+    }
+}
+
+// top / bottom without what's after the point. It's odd if that wasn't 0, so that Float.from rounds to the right side.
+fn sticky(top: Int, bottom: Int) -> Int {
+    let q = top / bottom
+    top % bottom == 0 || q % 2 == 1 ? q ?? q + 1
+}
+
+// x / 2^shift, for an even shift. 2^1024 isn't a Float, so it takes two steps.
+fn lowered(x: Float, shift: Int) -> Float {
+    let half = Float.from(raised(2, shift / 2))
+    x / half / half
+}
+
+// top / bottom / 2^1077. The smallest Floats are steps of 2^-1074, with fewer bits than the others.
+fn tiny(top: Int, bottom: Int) -> Float {
+    let q = sticky(top, bottom)
+    let steps = q / 8
+    match {
+        q >= raised(2, 56) => lowered(Float.from(q) / 8.0, 1074)
+        q % 8 > 4 || q % 8 == 4 && steps % 2 == 1 => lowered(Float.from(steps + 1), 1074)
+        _ => lowered(Float.from(steps), 1074)
+    }
+}
+
+fn raised(base: Int, power: Int) -> Int {
+    match {
+        power == 0 => 1
+        power % 2 == 1 => base * raised(base, power - 1)
+        _ => raised(base * base, power / 2)
+    }
+}
+
+// Whether there is a Float nearest to `n`. There is none from 2^1024 - 2^970 on.
+fn fits(n: Int) -> Bool {
+    let end = raised(2, 1024) - raised(2, 970)
+    0 - end < n && n < end
+}

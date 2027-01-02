@@ -83,3 +83,69 @@ fn score((a, { b }): (Int, { b: Int })) {
         (block
           (expression_statement
             (identifier)))))))
+
+============================================================
+Record fields named by the calls that give them
+============================================================
+
+fn main() {
+    { quote(3) }
+    { quote(3), }
+    { x, load(1)!, find(2)?, n: 1 }
+    { run { 1 }, each(xs) |y| { y }, x }
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments
+                (integer))))))
+      (expression_statement
+        (record_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (integer)))))
+      (expression_statement
+        (record_expression
+          (identifier)
+          (postfix_expression
+            (call_expression
+              (identifier)
+              (arguments
+                (integer))))
+          (postfix_expression
+            (call_expression
+              (identifier)
+              (arguments
+                (integer))))
+          (identifier)
+          (integer)))
+      (expression_statement
+        (record_expression
+          (call_expression
+            (identifier)
+            (trailing_closure
+              (expression_statement
+                (integer))))
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier))
+            (lambda_expression
+              (parameters
+                (parameter
+                  (identifier)))
+              (block
+                (expression_statement
+                  (identifier)))))
+          (identifier))))))

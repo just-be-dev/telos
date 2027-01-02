@@ -503,7 +503,15 @@ effect_choice   = Constructor "<" effect_interface ">" [ arguments ]
 5. Each use names the effect: `Remote<Visits>`. The brackets hold exactly one effect with all of its arguments, declared or composed (§5.6.5). Infer any other type parameters from the arguments of the call. The effect is never inferred from the handled expression, since that would let a change in the body select another effect. A name without brackets is an error that asks for the effect.
 6. Reject a second clause, a clause for a named operation, and a spread. The label clause leaves nothing for them to answer.
 7. Check the clause once for each effect a use names, with `k`, the argument record and the answer replaced by those of each operation in turn. Report an operation that does not fit, such as one whose argument has no `Codec`, with that effect. The module that names the effect asks for what the clause needs, so its own private types work here (§5.6.3). An implementation that no use names gets no such check. This differs from §5.6.7, where a body is checked once with a rigid parameter, for the same reason as a structural implementation: the prerequisites of each member depend on its types.
-8. A use inside a declaration with a type parameter cannot name that parameter, because its operations are not known there. The exception is the body of another implementation for an effect parameter, which is itself checked at a declared effect. An effect parameter of a function could be allowed later by checking the function for each effect its callers name, as for a function over members (§2.3.3).
+8. A use inside a declaration with a type parameter cannot name that parameter, because its operations are not known there. The exception is the body of an implementation that is itself named with the effect, which is checked at a declared one (rule 9). An effect parameter of a function could be allowed later by checking the function for each effect its callers name, as for a function over members (§2.3.3).
+
+9. An implementation of another effect can have an effect parameter too. If its body names the parameter in such a use, as in `Stepping<F>(first)`, each use of it names the effect in the same way: `Actor<Room>([], step)`. It is checked for each effect that a use names, as in rule 7, and supplies what its own head says. Without an effect it is an error that asks for one.
+
+```telos
+impl Actor<F, S, R>(first: S, step: fn<A>(S, Effect<F, A>) -> (S, A) requires R) for Receiver requires { R, Kept<S> } {
+    Receive(letter) => answer_to(Protocol<F>.request(letter.operation, letter.arguments)) given Stepping<F>(first, step)
+}
+```
 
 A canonical implementation cannot take this form. `impl<F> F` would answer every request in the program that nothing else answers, and would overlap every other canonical implementation.
 

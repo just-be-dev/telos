@@ -3,6 +3,6 @@ import { worker } from "telos-js/worker";
 import { actor, places } from "telos-js/worker/actors";
 import * as app from "./app.telos.js";
 
-export class Room extends actor(app, "room_object") {}
+export class Room extends actor(app, "rooms") {}
 
 export default worker(app, places);

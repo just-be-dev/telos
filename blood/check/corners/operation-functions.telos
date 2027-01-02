@@ -1,0 +1,46 @@
+// The operations of a top-level implementation, here and at a host: each call installs it anew.
+effect Counter =
+    | Next -> Int
+    | Skip(by: Int) -> Int
+
+effect Note =
+    | Write(text: String)
+
+impl Note {
+    Write(_) => ()
+}
+
+effect Loud =
+    | ..Counter
+    | Shout(text: String) -> String
+
+impl CountingFrom(start: Int) for Counter {
+    mut current = start
+    Next => current
+    Skip(by) => {
+        current += by
+        current
+    }
+}
+
+impl Shouting(mark: String) for Loud requires Note {
+    Next => 1
+    Skip(by) => by
+    Shout(text) => {
+        Note.Write(text)
+        "{text}{mark}"
+    }
+}
+
+pub let ten = CountingFrom(10)
+pub let loud = Shouting("!")
+pub let plain = impl Counter {
+    Next => 0
+    Skip(by) => by
+}
+let other = ten
+
+fn main() {
+    let skips = [ten.Skip, plain.Skip, loud.Skip, fn(by: Int) { by + 100 }]
+    (ten.Next, ten.Skip(2), other.Skip(2), List.map(skips, fn(skip) { skip(5) }))
+}

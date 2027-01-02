@@ -661,7 +661,7 @@ fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {
     }
     if c.union_ctor(name, span) is .Some(t) { return t.clone() }
     if c.members.any_effect.contains(name) {
-        c.error(HANDLER, "$name can answer any effect: name the one it answers here, as in $name<Counter>", span)
+        c.error(HANDLER, "$name is for any effect: name the one it is for here, as in $name<Counter>", span)
         return .Unknown
     }
     c.unknown(UNKNOWN_NAME, "Unknown name $name", span, name, c.values_here(), .Some(span))
@@ -908,7 +908,8 @@ fn Checker.member(mut c: Checker, object: ir.Expr, name: str, at: core.Span) -> 
         if name == "slice" { return c.store.pure_fn([.Str, .Int, .Int], .Str) }
         if name == "split" { return c.store.pure_fn([.Str, .Str], ty_list(.Str)) }
         if name == "join" { return c.store.pure_fn([ty_list(.Str), .Str], .Str) }
-        c.error(UNKNOWN_NAME, "String has no function $name; it has scalars, length, find, slice, split and join", at)
+        if name == "from_scalar" { return c.store.pure_fn([.Int], ty_option(.Str)) }
+        c.error(UNKNOWN_NAME, "String has no function $name; it has scalars, from_scalar, length, find, slice, split and join", at)
         return .Unknown
     }
     if c.names_prelude(object, "Float") {

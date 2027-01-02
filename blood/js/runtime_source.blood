@@ -3,137 +3,138 @@
 namespace js
 
 /// What a part can need, by number: the names of pieces and members, `new:X`, `kind:X` and `Builtin:x`.
-const RUNTIME_NAMES: str = r"LIMIT $S $U $Float $List $Range $Stepped $Scalars $Box $Fn $Tuple $T2 $T3 $TN tupleOf Ctor F_RESULT F_OPTION F_ERROR F_NAMED $V $V0 $V1 $V2 $VN ctors $ctor $OK $ERR $SOME $NONE $Ok $Err $Some variant $isErr isVariantOf isResult isOption $isInt $Rec shapes $shape $shaped recordOf extended $spread $rest $tag $int numbers textOrder $ FIXED lowest highest holds wrapped overflow $fit $fixed theImpl comparable $same equal $.ne sourceName showFloat roundedUp parts Text textOf show showPart quote $text position readIndex checked $field $optField notOption $none $unwrap $err $range $asks $noMatch $noCompletion $immutable $notBool $unknown $place $at checkJoined addParts $join itemsOf $grow $slice copyRecord $token $tokens $loans $newToken $lend $most $keeps Walk $for $next add $stepped descending isCounted notSource notReversible traversalStart traversalStep lastText lastByte lastUnit unitAt reverseStart reverseStep FUN BODY SETUP REBIND OWNER PROMPT CLAUSE COMPLETION EACH BOUNDARY ACQUIRE BRACKET RELEASE UNWOUND TASK_SCOPE TASK_BASE TASK_START ACTOR ACTOR_START ACTOR_SERVE ACTOR_REPLY ACTOR_CALL WAIT WAIT_MAP isUnit isHandling RUN RETURN FAIL TRANSFER STOPPED ACT TR_RETURN TR_EXIT TR_DISCARD TR_CANCEL TR_DEFECT TR_SCOPE TR_LOOP SIG_ACT SIG_ERROR SIG_MODE SIG_RAISE DEEP $D $F $spent Trap trap internal M Run wait $ret $gave $caught $val $tail $tailBody $isUnit $keep $deep go $tick rest $fail $return $jump push pop give failWith giveChecked transfer place settle enter PAUSED DONE SUSPENDED CANCELLED FAILED drive burst unwindsDefect unwind leave defectCause Builtin $b $fixedFn arityOf $takes $call call construct NX_VALUE NX_GIVE NX_RUN NX_TRANSFER NX_FAIL proceed going builtin $strText $strLength $strSlice $strSplit $strJoin $floatFrom $floatFloor $floatSqrt $length $get $filled eachOf each leaveBracket resumeBuiltin released Effect $effect $waitEffect instanceOf opNamed Def $def Config Installation Cell OpRef Request Resume LIVE RESUMED DISCARDED $op $build link isHandler provides resolveLink linkInstallation $evidence resolveDeferred $given $givens layer layered $once rebind Opened Installed Rebound Answering later install rebound configDef runSetup installed fillSlots enterBody $member $delegateMember $select $perform ask describe dispatch inOwnClause openClause $resumption $discard $noClause $missing W_OK W_SOME W_OK_SOME W_DISCARD $wrap $forward captureKont reinstate stillHeld takeOver endHold framesOf needsCleanup dropKont within findFrame masks endMask discard letGo takeKont dropTop resumeHandler leavePrompt abandonHandler unwindHandler resumeKont perform TS_READY TS_RUNNING TS_PARKED TS_DONE TS_GONE TS_DELEGATED CN_NONE CN_REQUESTED CN_DELIVERED EX_NONE EX_SUCCESS EX_FAILURE EX_CANCELLED W_VALUE W_RECEIVED W_JOINED W_SETTLED W_CANCELLED Task Decision pending Sched misuse spawn currentTask nextTurn settleWait flush requestCancel stackOf cancelScope takeCancellation openScope forkInto closeScope disownScope exitCurrent taskDelegate resolveDelegated resolveTask abandoned abandonTasks UNREAD reach openMailbox closeMailbox coordinate open offerReceive stageSubmit offerJoin commit publish betweenTurns ensureTasks parkRegisters clearRegisters switchTask answer forgetWaits cancelCurrent issue suspendTask joined taskScope findScope scopeNamed taskFork forkedFiber taskMember joinTask closeTasks exitTask endTask failTasks keepPrimary WAIT_SLEEP WAIT_CHOOSE WAIT_MAPPED flatten invokeWait wakeWait PH_STARTING PH_RUNNING PH_CLOSING startActor continueWait wakeActor actorReady signal serve callActor leaveActor closeService closeActor TO_OK TO_ERROR TO_DEFECT TO_CANCELLED TO_ABANDONED Trace runningPath traceOp traceFork traceEnd errorName traceAnswer traceLeft traceAsked traceUnasked traceClause clauseSpan traceAbandon traceRaise tracePassed traceDropped traceExit traceServing Tuple Variant RecordValue RangeValue Opaque display displayPart H Refused TelosFailure failure P $sites refuse failed MAX_EXPANSION ctorNames ctorOf inward isOpaque outward showType substitute SCALAR conforms conformsBuiltin conformsUnion conformsError admitted entryNamed begin inRun Live answerRequest cancelRequest giveUp refuseRequest Program new:$T2 new:$T3 new:$TN new:$V0 new:Ctor new:$V1 new:$V2 new:$VN new:$Float new:Text new:$Range new:$List new:Walk new:Trap kind:NX_FAIL kind:NX_VALUE Builtin:each new:Builtin Builtin:map Builtin:filled Builtin:get Builtin:length Builtin:by Builtin:scalars Builtin:str_length Builtin:str_find Builtin:str_slice Builtin:str_split Builtin:str_join Builtin:float_from Builtin:float_floor Builtin:float_sqrt Builtin:iterate_start Builtin:iterate_step Builtin:reverse_start Builtin:reverse_step Builtin:boundary Builtin:perform Builtin:bracket Builtin:caused_by Builtin:scope Builtin:delegate Builtin:fork Builtin:actor Builtin:seconds Builtin:fixed $b.caused_by new:Config new:Request kind:NX_TRANSFER new:$Stepped new:$Scalars Builtin:exit kind:BOUNDARY kind:ACQUIRE kind:EACH kind:RELEASE kind:BRACKET kind:SETUP kind:W_VALUE new:Effect new:Def new:OpRef kind:COMPLETION kind:PROMPT new:Installation new:Installed new:Rebound kind:OWNER kind:REBIND new:Cell new:Answering kind:CLAUSE new:Resume kind:NX_RUN kind:UNWOUND kind:NX_GIVE new:Task kind:W_CANCELLED new:Decision kind:W_JOINED kind:W_SETTLED Builtin:resolve Builtin:task kind:W_RECEIVED new:Sched Builtin:task:scope kind:TASK_SCOPE kind:TASK_START kind:TASK_BASE kind:WAIT kind:WAIT_MAP kind:ACTOR kind:ACTOR_START kind:ACTOR_REPLY kind:ACTOR_SERVE kind:ACTOR_CALL kind:phase new:TelosFailure new:Refused new:H new:Run new:Trace new:Live $.add $.sub $.mul $.div $.rem $.lt $.le $.gt $.ge $.eq $.neg $.index $b.each $b.map $b.filled $b.get $b.length $b.by $b.scalars $b.str_length $b.str_find $b.str_slice $b.str_split $b.str_join $b.float_from $b.float_floor $b.float_sqrt $b.iterate_start $b.iterate_step $b.reverse_start $b.reverse_step $b.boundary $b.effect_perform $b.perform $b.bracket $b.data_bracket $b.scope $b.data_scope $b.delegate $b.fork $b.data_fork $b.actor $b.seconds"
+const RUNTIME_NAMES: str = r"LIMIT $S $U $Float $List $Range $Stepped $Scalars $Box $Fn $Tuple $T2 $T3 $TN tupleOf Ctor F_RESULT F_OPTION F_ERROR F_NAMED $V $V0 $V1 $V2 $VN ctors $ctor $OK $ERR $SOME $NONE $Ok $Err $Some variant $isErr isVariantOf isResult isOption $isInt $Rec shapes $shape $shaped recordOf extended $spread $rest $tag $int numbers textOrder $ FIXED lowest highest holds wrapped overflow $fit $fixed theImpl comparable $same equal $.ne sourceName showFloat roundedUp parts Text textOf show showPart quote $text position readIndex checked $field $optField notOption $none $unwrap $err $range $asks $noMatch $noCompletion $immutable $notBool $unknown $place $at checkJoined addParts $join itemsOf $grow $slice copyRecord $token $tokens $loans $newToken $lend $most $keeps Walk $for $next add $stepped descending isCounted notSource notReversible traversalStart traversalStep lastText lastByte lastUnit unitAt reverseStart reverseStep FUN BODY SETUP REBIND OWNER PROMPT CLAUSE COMPLETION EACH BOUNDARY ACQUIRE BRACKET RELEASE UNWOUND TASK_SCOPE TASK_BASE TASK_START ACTOR ACTOR_START ACTOR_SERVE ACTOR_REPLY ACTOR_CALL WAIT WAIT_MAP isUnit isHandling RUN RETURN FAIL TRANSFER STOPPED ACT TR_RETURN TR_EXIT TR_DISCARD TR_CANCEL TR_DEFECT TR_SCOPE TR_LOOP SIG_ACT SIG_ERROR SIG_MODE SIG_RAISE DEEP $D $F $spent Trap trap internal M Run wait $ret $gave $caught $val $tail $tailBody $isUnit $keep $deep go $tick rest $fail $return $jump push pop give failWith giveChecked transfer place settle enter PAUSED DONE SUSPENDED CANCELLED FAILED drive burst unwindsDefect unwind leave defectCause Builtin $b $fixedFn arityOf $takes $call call construct NX_VALUE NX_GIVE NX_RUN NX_TRANSFER NX_FAIL proceed going builtin $strText $strLength $strSlice $strSplit $strFromScalar $strJoin $floatFrom $floatFloor $floatSqrt $length $get $filled eachOf each leaveBracket resumeBuiltin released Effect $effect $waitEffect instanceOf opNamed Def $def Config Installation Cell OpRef Request Resume LIVE RESUMED DISCARDED $op $build link isHandler provides resolveLink linkInstallation $evidence resolveDeferred $given $givens layer layered $once rebind Opened Installed Rebound Answering later install rebound configDef runSetup installed fillSlots enterBody $member $delegateMember $select $perform ask describe dispatch inOwnClause openClause $resumption $discard $noClause $missing W_OK W_SOME W_OK_SOME W_DISCARD $wrap $forward captureKont reinstate stillHeld takeOver endHold framesOf needsCleanup dropKont within findFrame masks endMask discard letGo takeKont dropTop resumeHandler leavePrompt abandonHandler unwindHandler resumeKont perform TS_READY TS_RUNNING TS_PARKED TS_DONE TS_GONE TS_DELEGATED CN_NONE CN_REQUESTED CN_DELIVERED EX_NONE EX_SUCCESS EX_FAILURE EX_CANCELLED W_VALUE W_RECEIVED W_JOINED W_SETTLED W_CANCELLED Task Decision pending Sched misuse spawn currentTask nextTurn settleWait flush requestCancel stackOf cancelScope takeCancellation openScope forkInto closeScope disownScope exitCurrent taskDelegate resolveDelegated resolveTask abandoned abandonTasks UNREAD reach openMailbox closeMailbox coordinate open offerReceive stageSubmit offerJoin commit publish betweenTurns ensureTasks parkRegisters clearRegisters switchTask answer forgetWaits cancelCurrent issue suspendTask joined taskScope findScope scopeNamed taskFork forkedFiber taskMember joinTask closeTasks exitTask endTask failTasks keepPrimary WAIT_SLEEP WAIT_CHOOSE WAIT_MAPPED flatten invokeWait wakeWait PH_STARTING PH_RUNNING PH_CLOSING startActor continueWait wakeActor actorReady signal serve callActor leaveActor closeService closeActor TO_OK TO_ERROR TO_DEFECT TO_CANCELLED TO_ABANDONED Trace runningPath traceOp traceFork traceEnd errorName traceAnswer traceLeft traceAsked traceUnasked traceClause clauseSpan traceAbandon traceRaise tracePassed traceDropped traceExit traceServing Tuple Variant RecordValue RangeValue Opaque display displayPart H Refused TelosFailure failure P $sites refuse failed MAX_EXPANSION ctorNames ctorOf inward isOpaque outward showType substitute SCALAR conforms conformsBuiltin conformsUnion conformsError admitted entryNamed begin inRun Live answerRequest cancelRequest giveUp refuseRequest Program new:$T2 new:$T3 new:$TN new:$V0 new:Ctor new:$V1 new:$V2 new:$VN new:$Float new:Text new:$Range new:$List new:Walk new:Trap kind:NX_FAIL kind:NX_VALUE Builtin:each new:Builtin Builtin:map Builtin:filled Builtin:get Builtin:length Builtin:by Builtin:scalars Builtin:str_length Builtin:str_find Builtin:str_slice Builtin:str_split Builtin:str_join Builtin:str_from_scalar Builtin:float_from Builtin:float_floor Builtin:float_sqrt Builtin:iterate_start Builtin:iterate_step Builtin:reverse_start Builtin:reverse_step Builtin:boundary Builtin:perform Builtin:bracket Builtin:caused_by Builtin:scope Builtin:delegate Builtin:fork Builtin:actor Builtin:seconds Builtin:fixed $b.caused_by new:Config new:Request kind:NX_TRANSFER new:$Stepped new:$Scalars Builtin:exit kind:BOUNDARY kind:ACQUIRE kind:EACH kind:RELEASE kind:BRACKET kind:SETUP kind:W_VALUE new:Effect new:Def new:OpRef kind:COMPLETION kind:PROMPT new:Installation new:Installed new:Rebound kind:OWNER kind:REBIND new:Cell new:Answering kind:CLAUSE new:Resume kind:NX_RUN kind:UNWOUND kind:NX_GIVE new:Task kind:W_CANCELLED new:Decision kind:W_JOINED kind:W_SETTLED Builtin:resolve Builtin:task kind:W_RECEIVED new:Sched Builtin:task:scope kind:TASK_SCOPE kind:TASK_START kind:TASK_BASE kind:WAIT kind:WAIT_MAP kind:ACTOR kind:ACTOR_START kind:ACTOR_REPLY kind:ACTOR_SERVE kind:ACTOR_CALL kind:phase new:TelosFailure new:Refused new:H new:Run new:Trace new:Live $.add $.sub $.mul $.div $.rem $.lt $.le $.gt $.ge $.eq $.neg $.index $b.each $b.map $b.filled $b.get $b.length $b.by $b.scalars $b.str_length $b.str_find $b.str_slice $b.str_split $b.str_join $b.str_from_scalar $b.float_from $b.float_floor $b.float_sqrt $b.iterate_start $b.iterate_step $b.reverse_start $b.reverse_step $b.boundary $b.effect_perform $b.perform $b.bracket $b.data_bracket $b.scope $b.data_scope $b.delegate $b.fork $b.data_fork $b.actor $b.seconds"
 
 /// For each part: its piece; how many conditions it has; then lists, each after its length: what it needs, the classes it
 /// only asks for, and for each condition what fulfils it.
-const RUNTIME_LINKS: [u16; 4901] = [
+const RUNTIME_LINKS: [u16; 4926] = [
     0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0, 7, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0
-    10, 0, 0, 0, 11, 0, 1, 10, 0, 12, 0, 1, 10, 0, 13, 0, 1, 10, 0, 11, 0, 0, 0, 12, 0, 0, 0, 14, 0, 7, 11, 12, 13, 2, 485, 486, 487, 0, 15, 0
+    10, 0, 0, 0, 11, 0, 1, 10, 0, 12, 0, 1, 10, 0, 13, 0, 1, 10, 0, 11, 0, 0, 0, 12, 0, 0, 0, 14, 0, 7, 11, 12, 13, 2, 486, 487, 488, 0, 15, 0
     1, 18, 0, 16, 0, 0, 0, 17, 0, 0, 0, 18, 0, 0, 0, 19, 0, 0, 0, 20, 0, 0, 0, 21, 0, 1, 20, 0, 22, 0, 1, 20, 0, 23, 0, 1, 20, 0, 24, 0
-    1, 20, 0, 25, 0, 0, 0, 26, 0, 5, 21, 15, 25, 488, 489, 0, 27, 0, 2, 26, 16, 0, 28, 0, 2, 26, 16, 0, 29, 0, 2, 26, 17, 0, 30, 0, 2, 26, 17, 0
-    31, 0, 3, 27, 22, 490, 0, 32, 0, 3, 28, 22, 490, 0, 33, 0, 3, 29, 22, 490, 0, 34, 0, 6, 22, 23, 24, 490, 491, 492, 0, 35, 0, 0, 1, 20, 36, 0, 0, 1
+    1, 20, 0, 25, 0, 0, 0, 26, 0, 5, 21, 15, 25, 489, 490, 0, 27, 0, 2, 26, 16, 0, 28, 0, 2, 26, 16, 0, 29, 0, 2, 26, 17, 0, 30, 0, 2, 26, 17, 0
+    31, 0, 3, 27, 22, 491, 0, 32, 0, 3, 28, 22, 491, 0, 33, 0, 3, 29, 22, 491, 0, 34, 0, 6, 22, 23, 24, 491, 492, 493, 0, 35, 0, 0, 1, 20, 36, 0, 0, 1
     20, 37, 0, 1, 16, 1, 20, 38, 0, 1, 17, 1, 20, 39, 0, 0, 0, 40, 0, 0, 0, 41, 0, 0, 0, 42, 0, 3, 40, 43, 41, 0, 43, 0, 1, 41, 0, 44, 0, 2
-    42, 51, 0, 45, 0, 2, 42, 51, 0, 46, 0, 5, 42, 45, 69, 72, 173, 1, 40, 47, 0, 1, 44, 0, 48, 0, 0, 1, 20, 49, 0, 0, 0, 50, 0, 6, 3, 49, 39, 493
-    72, 173, 0, 51, 0, 0, 0, 52, 0, 0, 0, 52, 1, 2, 111, 50, 0, 1, 589, 52, 1, 1, 50, 0, 1, 590, 52, 1, 1, 50, 0, 1, 591, 52, 1, 1, 50, 0, 1, 592
-    52, 1, 1, 50, 0, 1, 593, 52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 594, 52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 595, 52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 596
-    52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 597, 52, 1, 1, 64, 0, 1, 598, 52, 1, 5, 3, 49, 493, 72, 173, 0, 1, 599, 52, 1, 1, 77, 0, 1, 600, 52, 0, 0, 0
+    42, 51, 0, 45, 0, 2, 42, 51, 0, 46, 0, 5, 42, 45, 69, 72, 173, 1, 40, 47, 0, 1, 44, 0, 48, 0, 0, 1, 20, 49, 0, 0, 0, 50, 0, 6, 3, 49, 39, 494
+    72, 173, 0, 51, 0, 0, 0, 52, 0, 0, 0, 52, 1, 2, 111, 50, 0, 1, 591, 52, 1, 1, 50, 0, 1, 592, 52, 1, 1, 50, 0, 1, 593, 52, 1, 1, 50, 0, 1, 594
+    52, 1, 1, 50, 0, 1, 595, 52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 596, 52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 597, 52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 598
+    52, 1, 4, 39, 72, 51, 173, 1, 3, 1, 599, 52, 1, 1, 64, 0, 1, 600, 52, 1, 5, 3, 49, 494, 72, 173, 0, 1, 601, 52, 1, 1, 77, 0, 1, 602, 52, 0, 0, 0
     53, 0, 0, 0, 54, 0, 0, 0, 55, 0, 0, 0, 56, 0, 2, 55, 54, 0, 57, 0, 1, 49, 0, 58, 0, 5, 53, 55, 54, 72, 173, 0, 59, 0, 3, 53, 56, 58, 0, 60
     0, 10, 30, 33, 49, 39, 53, 56, 58, 72, 173, 57, 0, 61, 0, 0, 0, 62, 0, 1, 2, 6, 3, 4, 5, 40, 10, 20, 63, 0, 0, 6, 3, 4, 5, 40, 10, 20, 64, 0
-    4, 63, 62, 72, 173, 0, 65, 0, 2, 52, 64, 0, 66, 0, 0, 0, 67, 0, 1, 68, 0, 68, 0, 1, 69, 0, 69, 0, 0, 0, 70, 0, 0, 0, 71, 0, 3, 70, 494, 376
-    0, 72, 0, 2, 73, 71, 0, 73, 0, 5, 2, 74, 67, 66, 61, 19, 3, 9, 4, 5, 40, 7, 6, 10, 20, 213, 254, 252, 15, 250, 245, 253, 255, 256, 257, 74, 0, 0, 0, 75
+    4, 63, 62, 72, 173, 0, 65, 0, 2, 52, 64, 0, 66, 0, 0, 0, 67, 0, 1, 68, 0, 68, 0, 1, 69, 0, 69, 0, 0, 0, 70, 0, 0, 0, 71, 0, 3, 70, 495, 377
+    0, 72, 0, 2, 73, 71, 0, 73, 0, 5, 2, 74, 67, 66, 61, 19, 3, 9, 4, 5, 40, 7, 6, 10, 20, 213, 255, 253, 15, 251, 246, 254, 256, 257, 258, 74, 0, 0, 0, 75
     0, 1, 72, 0, 76, 0, 0, 0, 77, 0, 3, 78, 72, 173, 1, 4, 78, 0, 4, 39, 76, 72, 173, 0, 79, 0, 2, 72, 173, 1, 40, 80, 0, 6, 30, 33, 79, 38, 72, 173
-    0, 81, 0, 2, 72, 173, 0, 82, 0, 2, 30, 81, 0, 83, 0, 4, 28, 36, 72, 173, 0, 84, 0, 3, 32, 35, 173, 0, 85, 0, 5, 5, 39, 495, 72, 173, 1, 3, 86, 0
-    0, 1, 256, 87, 0, 2, 72, 173, 0, 88, 0, 3, 72, 61, 173, 0, 89, 0, 1, 173, 0, 90, 0, 2, 72, 173, 0, 91, 0, 2, 174, 173, 0, 92, 0, 4, 4, 93, 100, 496
-    0, 93, 0, 4, 79, 78, 72, 173, 1, 4, 94, 0, 4, 106, 69, 72, 173, 1, 4, 95, 0, 1, 69, 0, 96, 0, 5, 4, 94, 97, 496, 69, 0, 97, 0, 2, 95, 69, 0, 98
-    0, 10, 4, 93, 103, 92, 102, 95, 94, 97, 496, 69, 0, 99, 0, 2, 4, 496, 0, 100, 0, 0, 0, 101, 0, 2, 103, 102, 0, 102, 0, 0, 0, 103, 0, 0, 0, 104, 0, 1
-    102, 0, 105, 0, 2, 103, 102, 0, 106, 0, 0, 0, 107, 0, 1, 103, 3, 4, 40, 22, 108, 0, 0, 0, 109, 0, 5, 108, 113, 497, 72, 173, 5, 4, 5, 7, 6, 20, 110, 0
-    2, 1, 111, 0, 111, 0, 2, 0, 50, 0, 112, 0, 3, 387, 72, 173, 2, 10, 20, 113, 0, 1, 49, 1, 5, 114, 0, 0, 2, 5, 6, 115, 0, 2, 72, 173, 0, 116, 0, 2
-    72, 173, 0, 117, 0, 2, 114, 115, 2, 4, 7, 118, 0, 14, 30, 33, 11, 39, 111, 114, 120, 121, 485, 115, 76, 72, 173, 122, 3, 4, 5, 7, 119, 0, 0, 0, 120, 0, 0, 0
-    121, 0, 0, 0, 122, 0, 3, 120, 119, 121, 0, 123, 0, 4, 111, 113, 114, 116, 1, 4, 124, 0, 12, 30, 33, 11, 39, 111, 113, 114, 485, 116, 76, 72, 173, 1, 4, 125, 0, 0
+    0, 81, 0, 2, 72, 173, 0, 82, 0, 2, 30, 81, 0, 83, 0, 4, 28, 36, 72, 173, 0, 84, 0, 3, 32, 35, 173, 0, 85, 0, 5, 5, 39, 496, 72, 173, 1, 3, 86, 0
+    0, 1, 257, 87, 0, 2, 72, 173, 0, 88, 0, 3, 72, 61, 173, 0, 89, 0, 1, 173, 0, 90, 0, 2, 72, 173, 0, 91, 0, 2, 174, 173, 0, 92, 0, 4, 4, 93, 100, 497
+    0, 93, 0, 4, 79, 78, 72, 173, 1, 4, 94, 0, 4, 106, 69, 72, 173, 1, 4, 95, 0, 1, 69, 0, 96, 0, 5, 4, 94, 97, 497, 69, 0, 97, 0, 2, 95, 69, 0, 98
+    0, 10, 4, 93, 103, 92, 102, 95, 94, 97, 497, 69, 0, 99, 0, 2, 4, 497, 0, 100, 0, 0, 0, 101, 0, 2, 103, 102, 0, 102, 0, 0, 0, 103, 0, 0, 0, 104, 0, 1
+    102, 0, 105, 0, 2, 103, 102, 0, 106, 0, 0, 0, 107, 0, 1, 103, 3, 4, 40, 22, 108, 0, 0, 0, 109, 0, 5, 108, 113, 498, 72, 173, 5, 4, 5, 7, 6, 20, 110, 0
+    2, 1, 111, 0, 111, 0, 2, 0, 50, 0, 112, 0, 3, 388, 72, 173, 2, 10, 20, 113, 0, 1, 49, 1, 5, 114, 0, 0, 2, 5, 6, 115, 0, 2, 72, 173, 0, 116, 0, 2
+    72, 173, 0, 117, 0, 2, 114, 115, 2, 4, 7, 118, 0, 14, 30, 33, 11, 39, 111, 114, 120, 121, 486, 115, 76, 72, 173, 122, 3, 4, 5, 7, 119, 0, 0, 0, 120, 0, 0, 0
+    121, 0, 0, 0, 122, 0, 3, 120, 119, 121, 0, 123, 0, 4, 111, 113, 114, 116, 1, 4, 124, 0, 12, 30, 33, 11, 39, 111, 113, 114, 486, 116, 76, 72, 173, 1, 4, 125, 0, 0
     0, 126, 0, 0, 0, 127, 0, 0, 0, 128, 0, 0, 0, 129, 0, 0, 0, 130, 0, 0, 0, 131, 0, 0, 0, 132, 0, 0, 0, 133, 0, 0, 0, 134, 0, 0, 0, 135, 0, 0
     0, 136, 0, 0, 0, 137, 0, 0, 0, 138, 0, 0, 0, 139, 0, 0, 0, 140, 0, 0, 0, 141, 0, 0, 0, 142, 0, 0, 0, 143, 0, 0, 0, 144, 0, 0, 0, 145, 0, 0
     0, 146, 0, 0, 0, 147, 0, 0, 0, 148, 0, 0, 0, 149, 0, 1, 126, 0, 150, 0, 2, 132, 127, 0, 151, 0, 0, 0, 152, 0, 0, 0, 153, 0, 0, 0, 154, 0, 0, 0
     155, 0, 0, 0, 156, 0, 0, 0, 157, 0, 0, 0, 158, 0, 0, 0, 159, 0, 0, 0, 160, 0, 0, 0, 161, 0, 0, 0, 162, 0, 0, 0, 163, 0, 0, 0, 164, 0, 0, 0
-    165, 0, 0, 0, 166, 0, 0, 0, 167, 0, 0, 0, 168, 0, 0, 0, 169, 0, 1, 168, 0, 170, 0, 0, 0, 171, 0, 1, 170, 0, 172, 0, 0, 0, 173, 0, 2, 172, 498, 0
+    165, 0, 0, 0, 166, 0, 0, 0, 167, 0, 0, 0, 168, 0, 0, 0, 169, 0, 1, 168, 0, 170, 0, 0, 0, 171, 0, 1, 170, 0, 172, 0, 0, 0, 173, 0, 2, 172, 499, 0
     174, 0, 1, 173, 0, 175, 0, 0, 0, 176, 0, 2, 2, 155, 0, 177, 0, 3, 1, 175, 164, 0, 178, 0, 4, 1, 35, 175, 165, 0, 179, 0, 2, 175, 165, 0, 180, 0, 3, 175
     165, 167, 0, 181, 0, 1, 175, 0, 182, 0, 5, 32, 1, 180, 175, 164, 0, 183, 0, 4, 1, 180, 190, 175, 0, 184, 0, 0, 1, 9, 185, 0, 7, 32, 1, 180, 190, 125, 175, 164
     0, 186, 0, 5, 170, 185, 188, 187, 177, 0, 187, 0, 2, 175, 151, 0, 188, 0, 2, 189, 177, 0, 189, 0, 2, 175, 151, 0, 190, 0, 4, 1, 153, 175, 166, 0, 191, 0, 5, 1
     175, 166, 157, 198, 0, 192, 0, 5, 1, 175, 166, 163, 198, 0, 193, 0, 1, 175, 0, 194, 0, 1, 175, 0, 195, 0, 2, 175, 152, 0, 196, 0, 2, 153, 175, 0, 197, 0, 4, 35
-    153, 175, 152, 0, 198, 0, 2, 175, 154, 0, 199, 0, 1, 193, 1, 276, 200, 0, 10, 32, 1, 156, 175, 165, 166, 196, 195, 199, 173, 0, 201, 0, 6, 1, 126, 175, 165, 194, 200, 0
-    202, 0, 0, 0, 203, 0, 0, 0, 204, 0, 0, 0, 205, 0, 0, 0, 206, 0, 0, 0, 207, 0, 5, 175, 204, 208, 199, 209, 1, 172, 207, 1, 1, 404, 0, 1, 570, 207, 0, 5
-    2, 206, 175, 161, 198, 0, 208, 0, 5, 2, 175, 152, 151, 201, 0, 208, 1, 1, 175, 0, 1, 570, 208, 0, 16, 156, 205, 203, 133, 153, 175, 155, 154, 382, 201, 174, 149, 211, 243, 323
-    210, 0, 208, 1, 7, 335, 175, 204, 369, 403, 386, 173, 0, 1, 570, 208, 0, 2, 175, 204, 0, 208, 1, 1, 391, 0, 1, 570, 208, 0, 2, 175, 202, 0, 209, 0, 6, 136, 175, 137
-    140, 139, 150, 0, 210, 0, 5, 175, 167, 201, 149, 194, 0, 210, 1, 5, 136, 175, 225, 499, 242, 0, 1, 542, 210, 1, 6, 175, 225, 139, 400, 499, 194, 0, 1, 572, 210, 1, 5, 142
-    175, 225, 499, 421, 0, 1, 577, 210, 1, 2, 150, 326, 0, 6, 543, 554, 553, 549, 557, 548, 210, 0, 1, 194, 0, 210, 1, 4, 32, 175, 140, 401, 0, 1, 574, 210, 1, 3, 135, 137
-    318, 0, 2, 539, 541, 210, 0, 1, 174, 0, 211, 0, 4, 175, 163, 201, 149, 0, 211, 1, 4, 159, 138, 194, 226, 0, 1, 560, 211, 1, 7, 142, 224, 413, 139, 160, 161, 198, 0, 2
-    572, 577, 211, 1, 3, 136, 227, 242, 0, 1, 542, 211, 1, 9, 2, 175, 221, 139, 162, 400, 227, 500, 194, 0, 1, 572, 211, 1, 3, 142, 227, 421, 0, 1, 577, 211, 1, 15, 2, 335
-    341, 175, 140, 160, 161, 159, 162, 402, 403, 227, 194, 436, 173, 0, 1, 574, 211, 1, 10, 2, 175, 224, 137, 160, 161, 212, 318, 194, 198, 0, 1, 541, 211, 1, 4, 135, 161, 318, 194, 0
-    1, 539, 211, 0, 10, 32, 35, 125, 175, 165, 157, 201, 196, 195, 194, 0, 211, 1, 5, 134, 175, 158, 195, 194, 0, 1, 538, 211, 1, 2, 325, 150, 0, 6, 543, 554, 553, 549, 557, 548
-    211, 0, 9, 2, 175, 160, 161, 158, 195, 174, 194, 173, 0, 212, 0, 1, 175, 0, 213, 0, 0, 0, 214, 0, 0, 0, 214, 1, 4, 213, 501, 241, 502, 0, 1, 601, 214, 1, 3, 213
-    503, 502, 0, 1, 602, 214, 1, 3, 213, 504, 502, 0, 1, 603, 214, 1, 3, 213, 505, 502, 0, 1, 604, 214, 1, 3, 213, 506, 502, 0, 1, 605, 214, 1, 3, 213, 507, 502, 0, 1
-    606, 214, 1, 3, 213, 508, 502, 0, 1, 607, 214, 1, 3, 213, 509, 502, 0, 1, 608, 214, 1, 3, 213, 510, 502, 0, 1, 609, 214, 1, 3, 213, 511, 502, 0, 1, 610, 214, 1, 3
-    213, 512, 502, 0, 1, 611, 214, 1, 3, 213, 513, 502, 0, 1, 612, 214, 1, 3, 213, 514, 502, 0, 1, 613, 214, 1, 3, 213, 515, 502, 0, 1, 614, 214, 1, 3, 213, 516, 502, 0
-    1, 615, 214, 1, 3, 213, 517, 502, 0, 1, 616, 214, 1, 3, 213, 518, 502, 0, 1, 617, 214, 1, 3, 213, 519, 502, 0, 1, 618, 214, 1, 3, 213, 520, 502, 0, 1, 619, 214, 1
-    3, 213, 521, 502, 0, 1, 620, 214, 1, 3, 213, 522, 502, 0, 1, 621, 214, 1, 4, 213, 522, 502, 328, 0, 1, 622, 214, 1, 3, 213, 523, 502, 0, 1, 623, 214, 1, 3, 213, 523
-    502, 0, 1, 624, 214, 1, 3, 213, 524, 502, 0, 1, 531, 214, 1, 3, 213, 525, 502, 0, 1, 625, 214, 1, 3, 213, 525, 502, 0, 1, 626, 214, 1, 3, 213, 526, 502, 0, 1, 627
-    214, 1, 3, 213, 527, 502, 0, 1, 628, 214, 1, 3, 213, 527, 502, 0, 1, 629, 214, 1, 3, 213, 528, 502, 0, 1, 630, 214, 1, 3, 213, 529, 502, 0, 1, 631, 214, 0, 0, 0
-    215, 0, 3, 213, 530, 502, 0, 216, 0, 0, 6, 9, 213, 15, 250, 255, 257, 217, 0, 3, 28, 214, 531, 0, 218, 0, 4, 178, 228, 220, 173, 3, 9, 213, 15, 218, 1, 3, 252, 532
-    173, 1, 250, 1, 546, 218, 1, 4, 256, 292, 533, 173, 1, 255, 1, 547, 218, 1, 2, 327, 177, 1, 257, 1, 558, 218, 0, 2, 72, 173, 0, 219, 0, 2, 218, 200, 0, 220, 0, 4
-    28, 35, 173, 34, 0, 221, 0, 0, 0, 222, 0, 0, 0, 223, 0, 0, 0, 224, 0, 0, 0, 225, 0, 0, 0, 226, 0, 10, 175, 222, 223, 224, 221, 151, 196, 195, 197, 198, 0, 227
-    0, 3, 175, 224, 534, 0, 228, 0, 1, 173, 0, 228, 1, 3, 240, 72, 173, 1, 4, 2, 601, 602, 228, 1, 1, 60, 0, 1, 215, 228, 1, 1, 239, 0, 1, 603, 228, 1, 1, 238
-    0, 1, 604, 228, 1, 1, 237, 0, 1, 605, 228, 1, 5, 6, 39, 535, 72, 173, 1, 5, 1, 606, 228, 1, 4, 7, 536, 72, 173, 0, 1, 607, 228, 1, 2, 230, 229, 0, 1, 608
-    228, 1, 4, 30, 33, 230, 229, 0, 1, 609, 228, 1, 2, 231, 229, 0, 1, 610, 228, 1, 2, 232, 229, 0, 1, 611, 228, 1, 1, 233, 0, 1, 612, 228, 1, 1, 234, 0, 1, 613
-    228, 1, 1, 235, 0, 1, 614, 228, 1, 1, 236, 0, 1, 615, 228, 1, 1, 117, 0, 1, 616, 228, 1, 1, 118, 0, 1, 617, 228, 1, 1, 123, 0, 1, 618, 228, 1, 1, 124, 0
-    1, 619, 228, 1, 9, 134, 213, 537, 175, 219, 538, 502, 193, 177, 0, 1, 620, 228, 1, 2, 328, 177, 0, 2, 621, 622, 228, 1, 5, 135, 219, 539, 193, 177, 0, 2, 623, 624, 228, 1
-    3, 158, 198, 177, 0, 1, 537, 228, 1, 1, 178, 0, 1, 531, 228, 1, 3, 39, 72, 173, 0, 1, 631, 228, 1, 2, 393, 177, 0, 2, 625, 626, 228, 1, 2, 396, 177, 0, 3, 628
-    629, 527, 228, 1, 1, 366, 0, 2, 627, 526, 228, 1, 2, 367, 177, 0, 1, 567, 228, 1, 2, 414, 177, 0, 1, 630, 228, 0, 1, 174, 0, 229, 0, 2, 72, 173, 0, 230, 0, 0
-    0, 231, 0, 3, 39, 72, 173, 0, 232, 0, 4, 4, 175, 496, 173, 0, 233, 0, 3, 69, 72, 173, 1, 4, 234, 0, 5, 3, 39, 493, 72, 173, 0, 235, 0, 2, 72, 173, 1, 3
-    236, 0, 4, 3, 493, 72, 173, 0, 237, 0, 2, 72, 173, 1, 4, 238, 0, 6, 30, 33, 39, 76, 72, 173, 1, 4, 239, 0, 6, 4, 39, 175, 496, 72, 173, 0, 240, 0, 15, 169
-    4, 1, 2, 218, 133, 175, 164, 167, 241, 540, 280, 496, 193, 177, 1, 9, 241, 0, 6, 4, 2, 219, 195, 496, 194, 0, 242, 0, 5, 137, 219, 541, 194, 193, 0, 243, 0, 1, 175, 0
-    243, 1, 2, 133, 241, 0, 1, 540, 243, 1, 2, 134, 194, 0, 1, 538, 243, 1, 10, 28, 27, 135, 136, 219, 318, 36, 542, 194, 193, 0, 1, 539, 243, 1, 5, 31, 136, 221, 500, 242
-    0, 1, 542, 243, 1, 2, 137, 244, 0, 1, 541, 243, 1, 3, 138, 194, 226, 0, 1, 560, 243, 1, 3, 146, 197, 194, 0, 1, 581, 243, 1, 3, 148, 219, 194, 0, 1, 576, 243, 1
-    3, 141, 219, 194, 0, 1, 573, 243, 1, 5, 339, 140, 402, 401, 194, 0, 1, 574, 243, 1, 6, 31, 221, 139, 400, 500, 194, 0, 1, 572, 243, 1, 4, 142, 221, 500, 421, 0, 1, 577
-    243, 1, 7, 143, 127, 283, 543, 194, 193, 284, 0, 1, 578, 243, 1, 7, 145, 342, 356, 544, 194, 419, 355, 0, 1, 579, 243, 0, 1, 174, 0, 244, 0, 12, 28, 31, 175, 224, 221, 161
-    318, 461, 37, 36, 194, 226, 0, 245, 0, 1, 177, 0, 246, 0, 2, 245, 545, 0, 247, 0, 2, 245, 545, 0, 248, 0, 0, 0, 249, 0, 0, 0, 250, 0, 0, 0, 251, 0, 2, 250
-    546, 0, 252, 0, 0, 0, 253, 0, 0, 0, 254, 0, 0, 0, 255, 0, 0, 0, 256, 0, 0, 0, 257, 0, 0, 0, 258, 0, 0, 0, 259, 0, 0, 0, 260, 0, 0, 0, 261, 0
-    2, 255, 547, 0, 262, 0, 2, 255, 547, 0, 263, 0, 0, 0, 264, 0, 0, 8, 254, 252, 250, 245, 253, 255, 256, 257, 265, 0, 0, 0, 266, 0, 2, 175, 265, 0, 267, 0, 0, 0
-    268, 0, 1, 266, 0, 269, 0, 1, 173, 1, 254, 270, 0, 20, 169, 1, 132, 253, 277, 175, 130, 127, 283, 286, 281, 548, 549, 543, 280, 263, 550, 551, 275, 177, 1, 252, 271, 0, 2, 270
-    272, 0, 272, 0, 5, 1, 270, 185, 126, 273, 0, 273, 0, 0, 0, 274, 0, 0, 0, 275, 0, 9, 1, 175, 278, 281, 280, 552, 282, 269, 177, 0, 276, 0, 0, 0, 277, 0, 6, 175
-    129, 276, 553, 199, 193, 0, 278, 0, 6, 175, 276, 128, 554, 199, 193, 0, 279, 0, 3, 276, 296, 199, 0, 280, 0, 5, 1, 175, 164, 200, 177, 0, 281, 0, 12, 175, 128, 127, 283, 287
-    554, 543, 193, 282, 269, 284, 173, 0, 282, 0, 7, 2, 254, 175, 286, 263, 555, 173, 2, 245, 253, 283, 0, 0, 2, 252, 250, 284, 0, 2, 283, 200, 1, 252, 285, 0, 10, 253, 175, 129
-    130, 553, 549, 263, 550, 194, 193, 0, 285, 1, 1, 417, 0, 1, 578, 285, 0, 2, 287, 286, 0, 286, 0, 0, 0, 287, 0, 1, 200, 0, 288, 0, 0, 0, 288, 1, 1, 398, 1, 213
-    3, 568, 571, 567, 288, 0, 7, 255, 292, 547, 249, 269, 72, 173, 2, 245, 253, 289, 0, 1, 288, 0, 290, 0, 3, 79, 288, 264, 0, 291, 0, 1, 292, 0, 292, 0, 0, 0, 292, 1
-    10, 169, 1, 35, 279, 175, 167, 280, 267, 556, 266, 0, 1, 550, 292, 0, 2, 294, 177, 0, 293, 0, 1, 72, 0, 294, 0, 6, 175, 155, 267, 249, 266, 431, 1, 245, 294, 1, 2, 249
-    173, 0, 1, 550, 294, 2, 3, 175, 420, 431, 0, 1, 550, 1, 577, 294, 1, 7, 175, 293, 295, 296, 200, 61, 173, 0, 1, 550, 294, 0, 0, 0, 295, 0, 2, 131, 175, 0, 296, 0
-    6, 131, 175, 307, 557, 193, 439, 0, 297, 0, 5, 258, 257, 558, 61, 173, 0, 298, 0, 9, 297, 260, 175, 223, 257, 319, 559, 558, 177, 0, 299, 0, 3, 293, 61, 173, 0, 300, 0, 2
-    61, 173, 0, 301, 0, 0, 0, 302, 0, 0, 0, 303, 0, 0, 0, 304, 0, 0, 0, 305, 0, 7, 31, 33, 2, 304, 301, 303, 302, 0, 306, 0, 12, 28, 30, 27, 1, 29, 175, 301
-    303, 302, 36, 72, 173, 0, 307, 0, 1, 175, 0, 308, 0, 1, 175, 0, 309, 0, 1, 258, 0, 310, 0, 7, 142, 131, 175, 139, 364, 312, 309, 0, 311, 0, 4, 335, 356, 317, 357, 0
-    312, 0, 2, 131, 309, 0, 313, 0, 7, 135, 142, 136, 175, 137, 139, 312, 0, 314, 0, 2, 129, 312, 0, 315, 0, 1, 316, 0, 316, 0, 3, 131, 312, 309, 0, 317, 0, 3, 135, 137
-    315, 0, 318, 0, 5, 2, 175, 160, 317, 198, 0, 319, 0, 7, 2, 159, 138, 560, 193, 308, 198, 0, 320, 0, 5, 175, 319, 314, 313, 444, 0, 321, 0, 2, 260, 258, 0, 322, 0, 7
-    131, 175, 129, 130, 314, 194, 309, 0, 323, 0, 1, 175, 0, 323, 1, 2, 127, 285, 0, 1, 543, 323, 1, 3, 175, 128, 194, 0, 1, 554, 323, 1, 2, 129, 322, 0, 1, 553, 323, 1
-    8, 132, 175, 130, 322, 197, 548, 193, 200, 0, 1, 549, 323, 1, 3, 132, 197, 194, 0, 1, 548, 323, 1, 9, 131, 175, 440, 197, 194, 308, 321, 435, 433, 0, 1, 557, 323, 2, 3, 222
-    561, 320, 0, 1, 557, 1, 558, 323, 1, 2, 175, 197, 0, 1, 557, 323, 0, 0, 0, 324, 0, 1, 175, 0, 325, 0, 11, 131, 175, 130, 128, 322, 227, 324, 320, 194, 321, 441, 0, 326
-    0, 20, 32, 131, 175, 225, 130, 128, 314, 322, 197, 499, 324, 320, 194, 308, 72, 321, 444, 443, 442, 173, 0, 327, 0, 7, 131, 260, 175, 259, 194, 435, 173, 0, 327, 1, 6, 175, 311, 197
-    308, 310, 57, 0, 1, 570, 327, 0, 2, 197, 308, 0, 328, 0, 2, 72, 173, 1, 256, 328, 1, 2, 406, 409, 0, 1, 247, 328, 0, 1, 294, 0, 329, 0, 0, 0, 330, 0, 0, 0
-    331, 0, 0, 0, 332, 0, 0, 0, 333, 0, 0, 0, 334, 0, 0, 0, 335, 0, 0, 0, 336, 0, 0, 0, 337, 0, 0, 0, 338, 0, 0, 0, 339, 0, 0, 0, 340, 0, 0, 0
-    341, 0, 0, 0, 342, 0, 0, 0, 343, 0, 0, 0, 344, 0, 0, 0, 345, 0, 0, 0, 346, 0, 0, 0, 347, 0, 4, 2, 335, 338, 329, 0, 348, 0, 0, 0, 349, 0, 1, 331
-    0, 350, 0, 0, 0, 351, 0, 1, 174, 0, 352, 0, 3, 175, 347, 562, 0, 353, 0, 1, 175, 0, 354, 0, 7, 175, 330, 342, 356, 544, 357, 355, 0, 355, 0, 3, 175, 329, 349, 0
-    356, 0, 1, 175, 0, 357, 0, 0, 0, 357, 1, 4, 2, 341, 334, 368, 0, 2, 627, 526, 357, 0, 11, 337, 335, 336, 175, 332, 331, 329, 346, 563, 317, 358, 0, 358, 0, 1, 175, 0
-    359, 0, 2, 356, 357, 0, 360, 0, 2, 337, 336, 0, 361, 0, 3, 175, 353, 317, 0, 362, 0, 3, 353, 351, 352, 0, 363, 0, 10, 2, 348, 338, 175, 333, 331, 353, 364, 351, 564, 0
-    364, 0, 0, 0, 365, 0, 13, 340, 175, 332, 344, 345, 353, 356, 565, 566, 351, 357, 355, 445, 0, 366, 0, 13, 11, 213, 567, 568, 175, 334, 347, 369, 351, 485, 502, 562, 395, 0, 367, 0
-    6, 31, 339, 334, 219, 356, 368, 0, 368, 0, 5, 175, 332, 344, 565, 355, 0, 369, 0, 0, 0, 369, 1, 1, 370, 0, 2, 627, 526, 369, 0, 0, 0, 370, 0, 8, 339, 175, 331, 356
-    376, 349, 372, 368, 0, 371, 0, 0, 0, 372, 0, 2, 332, 371, 5, 213, 15, 250, 245, 347, 373, 0, 1, 175, 0, 374, 0, 1, 349, 0, 375, 0, 3, 348, 353, 564, 0, 376, 0, 1
-    349, 0, 377, 0, 3, 343, 569, 376, 0, 378, 0, 3, 343, 569, 376, 0, 379, 0, 3, 338, 344, 565, 0, 380, 0, 4, 346, 563, 381, 360, 0, 381, 0, 5, 175, 331, 356, 349, 355, 0
-    382, 0, 1, 175, 0, 383, 0, 5, 175, 350, 570, 354, 352, 0, 384, 0, 4, 175, 155, 385, 349, 0, 385, 0, 3, 2, 175, 155, 0, 386, 0, 8, 2, 175, 342, 389, 388, 354, 360, 437
-    0, 386, 1, 2, 147, 410, 0, 1, 575, 386, 0, 5, 175, 344, 343, 387, 195, 0, 386, 1, 4, 142, 144, 411, 416, 0, 1, 577, 386, 0, 7, 2, 344, 345, 389, 195, 174, 392, 0, 387
-    0, 3, 175, 197, 437, 0, 388, 0, 1, 175, 0, 389, 0, 7, 2, 175, 427, 160, 388, 438, 198, 0, 390, 0, 1, 175, 0, 391, 0, 7, 175, 389, 380, 375, 353, 390, 384, 0, 392, 0
-    15, 32, 2, 337, 340, 339, 175, 137, 160, 162, 461, 394, 195, 198, 173, 315, 0, 393, 0, 9, 213, 571, 139, 219, 383, 572, 502, 361, 193, 1, 9, 394, 0, 1, 139, 0, 395, 0, 3, 175
-    394, 173, 0, 396, 0, 11, 213, 568, 175, 141, 362, 397, 195, 573, 502, 395, 432, 0, 397, 0, 4, 175, 152, 140, 574, 0, 398, 0, 5, 213, 527, 399, 502, 177, 0, 398, 1, 3, 213, 526
-    502, 0, 1, 289, 398, 0, 2, 334, 173, 0, 399, 0, 10, 333, 344, 389, 380, 375, 353, 392, 379, 384, 173, 0, 400, 0, 20, 28, 32, 31, 175, 224, 221, 139, 160, 161, 359, 363, 353, 461
-    195, 37, 36, 572, 384, 226, 193, 0, 401, 0, 5, 28, 340, 339, 402, 36, 0, 402, 0, 2, 385, 365, 0, 403, 0, 2, 175, 212, 0, 404, 0, 2, 175, 212, 0, 405, 0, 0, 0, 406
-    0, 0, 0, 407, 0, 0, 0, 408, 0, 6, 39, 406, 407, 405, 72, 173, 2, 4, 256, 409, 0, 16, 175, 147, 389, 380, 375, 353, 383, 408, 390, 575, 267, 384, 193, 266, 431, 173, 0, 410
-    0, 5, 148, 195, 576, 194, 193, 0, 411, 0, 0, 0, 412, 0, 0, 0, 413, 0, 0, 0, 414, 0, 23, 142, 143, 175, 411, 380, 283, 415, 375, 353, 383, 362, 397, 577, 578, 379, 377, 373
-    361, 193, 72, 61, 432, 173, 0, 415, 0, 4, 346, 389, 384, 416, 0, 416, 0, 26, 2, 145, 144, 341, 340, 253, 175, 412, 128, 160, 343, 219, 363, 422, 196, 195, 174, 579, 554, 263, 550, 328
-    194, 193, 446, 198, 0, 417, 0, 2, 419, 418, 0, 418, 0, 4, 2, 375, 381, 378, 0, 419, 0, 8, 144, 380, 415, 375, 353, 580, 377, 193, 0, 420, 0, 14, 146, 256, 346, 389, 380, 375
-    353, 174, 581, 533, 384, 193, 378, 173, 0, 421, 0, 10, 221, 413, 412, 359, 423, 374, 356, 194, 357, 418, 0, 422, 0, 1, 175, 0, 423, 0, 10, 142, 175, 413, 363, 422, 353, 577, 384, 226
-    193, 0, 424, 0, 0, 0, 425, 0, 0, 0, 426, 0, 0, 0, 427, 0, 0, 0, 428, 0, 0, 0, 429, 0, 0, 0, 430, 0, 1, 175, 0, 431, 0, 4, 175, 248, 430, 61, 0, 432
-    0, 1, 175, 0, 433, 0, 1, 175, 0, 434, 0, 1, 35, 0, 435, 0, 6, 28, 425, 424, 434, 36, 433, 0, 436, 0, 7, 175, 428, 427, 426, 160, 161, 433, 0, 437, 0, 2, 175, 435
-    0, 438, 0, 2, 175, 433, 0, 439, 0, 2, 175, 431, 0, 440, 0, 1, 259, 0, 441, 0, 3, 175, 440, 436, 0, 442, 0, 5, 175, 425, 440, 434, 433, 0, 443, 0, 4, 175, 428, 440
-    433, 0, 444, 0, 5, 131, 428, 440, 312, 433, 0, 445, 0, 7, 341, 340, 427, 425, 424, 434, 433, 0, 446, 0, 2, 175, 349, 0, 447, 0, 0, 0, 448, 0, 0, 0, 449, 0, 0, 0
-    450, 0, 0, 0, 451, 0, 0, 0, 452, 0, 2, 453, 71, 0, 453, 0, 4, 454, 74, 67, 66, 0, 454, 0, 5, 451, 450, 449, 447, 448, 0, 455, 0, 0, 0, 456, 0, 0, 0, 457
-    0, 5, 458, 456, 582, 583, 199, 0, 458, 0, 0, 0, 459, 0, 0, 0, 460, 0, 1, 457, 0, 461, 0, 1, 457, 0, 462, 0, 0, 0, 463, 0, 0, 0, 464, 0, 9, 26, 18, 19
-    17, 16, 458, 455, 463, 584, 0, 465, 0, 21, 28, 3, 4, 5, 2, 49, 35, 454, 455, 464, 457, 493, 496, 495, 584, 69, 44, 72, 67, 14, 34, 0, 466, 0, 1, 2, 6, 3, 4, 5
-    40, 10, 20, 467, 0, 6, 2, 454, 466, 585, 69, 72, 5, 3, 4, 5, 40, 20, 468, 0, 1, 69, 0, 469, 0, 0, 0, 470, 0, 2, 2, 39, 1, 3, 471, 0, 18, 2, 39, 53
-    18, 462, 458, 455, 470, 472, 474, 473, 55, 56, 54, 584, 72, 468, 469, 5, 4, 5, 40, 10, 20, 472, 0, 5, 28, 30, 29, 37, 36, 0, 473, 0, 6, 19, 462, 458, 455, 584, 469, 1
-    20, 474, 0, 3, 35, 458, 468, 0, 475, 0, 1, 460, 1, 455, 476, 0, 2, 458, 460, 0, 477, 0, 11, 151, 176, 429, 475, 219, 471, 476, 465, 586, 587, 460, 0, 478, 0, 5, 169, 170
-    106, 168, 175, 0, 479, 0, 29, 52, 170, 205, 203, 206, 175, 458, 202, 155, 172, 475, 387, 480, 382, 481, 471, 207, 461, 457, 478, 248, 465, 498, 467, 349, 74, 460, 483, 469, 1, 456, 480, 0
-    2, 175, 387, 0, 480, 1, 1, 175, 0, 1, 570, 480, 0, 0, 0, 481, 0, 10, 2, 175, 137, 427, 160, 461, 317, 438, 198, 315, 0, 481, 1, 4, 175, 461, 482, 317, 0, 1, 570, 481
-    0, 0, 0, 482, 0, 11, 135, 142, 145, 175, 137, 331, 219, 316, 349, 358, 315, 0, 483, 0, 1, 175, 0, 483, 1, 3, 175, 403, 482, 0, 1, 570, 483, 0, 6, 2, 175, 426, 161, 438
-    198, 0, 484, 0, 14, 454, 479, 458, 292, 477, 219, 476, 461, 457, 195, 588, 74, 460, 51, 1, 456
+    153, 175, 152, 0, 198, 0, 2, 175, 154, 0, 199, 0, 1, 193, 1, 277, 200, 0, 10, 32, 1, 156, 175, 165, 166, 196, 195, 199, 173, 0, 201, 0, 6, 1, 126, 175, 165, 194, 200, 0
+    202, 0, 0, 0, 203, 0, 0, 0, 204, 0, 0, 0, 205, 0, 0, 0, 206, 0, 0, 0, 207, 0, 5, 175, 204, 208, 199, 209, 1, 172, 207, 1, 1, 405, 0, 1, 572, 207, 0, 5
+    2, 206, 175, 161, 198, 0, 208, 0, 5, 2, 175, 152, 151, 201, 0, 208, 1, 1, 175, 0, 1, 572, 208, 0, 16, 156, 205, 203, 133, 153, 175, 155, 154, 383, 201, 174, 149, 211, 244, 324
+    210, 0, 208, 1, 7, 336, 175, 204, 370, 404, 387, 173, 0, 1, 572, 208, 0, 2, 175, 204, 0, 208, 1, 1, 392, 0, 1, 572, 208, 0, 2, 175, 202, 0, 209, 0, 6, 136, 175, 137
+    140, 139, 150, 0, 210, 0, 5, 175, 167, 201, 149, 194, 0, 210, 1, 5, 136, 175, 225, 500, 243, 0, 1, 544, 210, 1, 6, 175, 225, 139, 401, 500, 194, 0, 1, 574, 210, 1, 5, 142
+    175, 225, 500, 422, 0, 1, 579, 210, 1, 2, 150, 327, 0, 6, 545, 556, 555, 551, 559, 550, 210, 0, 1, 194, 0, 210, 1, 4, 32, 175, 140, 402, 0, 1, 576, 210, 1, 3, 135, 137
+    319, 0, 2, 541, 543, 210, 0, 1, 174, 0, 211, 0, 4, 175, 163, 201, 149, 0, 211, 1, 4, 159, 138, 194, 226, 0, 1, 562, 211, 1, 7, 142, 224, 414, 139, 160, 161, 198, 0, 2
+    574, 579, 211, 1, 3, 136, 227, 243, 0, 1, 544, 211, 1, 9, 2, 175, 221, 139, 162, 401, 227, 501, 194, 0, 1, 574, 211, 1, 3, 142, 227, 422, 0, 1, 579, 211, 1, 15, 2, 336
+    342, 175, 140, 160, 161, 159, 162, 403, 404, 227, 194, 437, 173, 0, 1, 576, 211, 1, 10, 2, 175, 224, 137, 160, 161, 212, 319, 194, 198, 0, 1, 543, 211, 1, 4, 135, 161, 319, 194, 0
+    1, 541, 211, 0, 10, 32, 35, 125, 175, 165, 157, 201, 196, 195, 194, 0, 211, 1, 5, 134, 175, 158, 195, 194, 0, 1, 540, 211, 1, 2, 326, 150, 0, 6, 545, 556, 555, 551, 559, 550
+    211, 0, 9, 2, 175, 160, 161, 158, 195, 174, 194, 173, 0, 212, 0, 1, 175, 0, 213, 0, 0, 0, 214, 0, 0, 0, 214, 1, 4, 213, 502, 242, 503, 0, 1, 603, 214, 1, 3, 213
+    504, 503, 0, 1, 604, 214, 1, 3, 213, 505, 503, 0, 1, 605, 214, 1, 3, 213, 506, 503, 0, 1, 606, 214, 1, 3, 213, 507, 503, 0, 1, 607, 214, 1, 3, 213, 508, 503, 0, 1
+    608, 214, 1, 3, 213, 509, 503, 0, 1, 609, 214, 1, 3, 213, 510, 503, 0, 1, 610, 214, 1, 3, 213, 511, 503, 0, 1, 611, 214, 1, 3, 213, 512, 503, 0, 1, 612, 214, 1, 3
+    213, 513, 503, 0, 1, 613, 214, 1, 3, 213, 514, 503, 0, 1, 614, 214, 1, 3, 213, 515, 503, 0, 1, 615, 214, 1, 3, 213, 516, 503, 0, 1, 616, 214, 1, 3, 213, 517, 503, 0
+    1, 617, 214, 1, 3, 213, 518, 503, 0, 1, 618, 214, 1, 3, 213, 519, 503, 0, 1, 619, 214, 1, 3, 213, 520, 503, 0, 1, 620, 214, 1, 3, 213, 521, 503, 0, 1, 621, 214, 1
+    3, 213, 522, 503, 0, 1, 622, 214, 1, 3, 213, 523, 503, 0, 1, 623, 214, 1, 3, 213, 524, 503, 0, 1, 624, 214, 1, 4, 213, 524, 503, 329, 0, 1, 625, 214, 1, 3, 213, 525
+    503, 0, 1, 626, 214, 1, 3, 213, 525, 503, 0, 1, 627, 214, 1, 3, 213, 526, 503, 0, 1, 533, 214, 1, 3, 213, 527, 503, 0, 1, 628, 214, 1, 3, 213, 527, 503, 0, 1, 629
+    214, 1, 3, 213, 528, 503, 0, 1, 630, 214, 1, 3, 213, 529, 503, 0, 1, 631, 214, 1, 3, 213, 529, 503, 0, 1, 632, 214, 1, 3, 213, 530, 503, 0, 1, 633, 214, 1, 3, 213
+    531, 503, 0, 1, 634, 214, 0, 0, 0, 215, 0, 3, 213, 532, 503, 0, 216, 0, 0, 6, 9, 213, 15, 251, 256, 258, 217, 0, 3, 28, 214, 533, 0, 218, 0, 4, 178, 228, 220, 173
+    3, 9, 213, 15, 218, 1, 3, 253, 534, 173, 1, 251, 1, 548, 218, 1, 4, 257, 293, 535, 173, 1, 256, 1, 549, 218, 1, 2, 328, 177, 1, 258, 1, 560, 218, 0, 2, 72, 173, 0
+    219, 0, 2, 218, 200, 0, 220, 0, 4, 28, 35, 173, 34, 0, 221, 0, 0, 0, 222, 0, 0, 0, 223, 0, 0, 0, 224, 0, 0, 0, 225, 0, 0, 0, 226, 0, 10, 175, 222, 223
+    224, 221, 151, 196, 195, 197, 198, 0, 227, 0, 3, 175, 224, 536, 0, 228, 0, 1, 173, 0, 228, 1, 3, 241, 72, 173, 1, 4, 2, 603, 604, 228, 1, 1, 60, 0, 1, 215, 228, 1
+    1, 240, 0, 1, 605, 228, 1, 1, 239, 0, 1, 606, 228, 1, 1, 238, 0, 1, 607, 228, 1, 5, 6, 39, 537, 72, 173, 1, 5, 1, 608, 228, 1, 4, 7, 538, 72, 173, 0, 1
+    609, 228, 1, 2, 230, 229, 0, 1, 610, 228, 1, 4, 30, 33, 230, 229, 0, 1, 611, 228, 1, 2, 231, 229, 0, 1, 612, 228, 1, 2, 232, 229, 0, 1, 613, 228, 1, 1, 234, 0
+    1, 614, 228, 1, 1, 233, 0, 1, 615, 228, 1, 1, 235, 0, 1, 616, 228, 1, 1, 236, 0, 1, 617, 228, 1, 1, 237, 0, 1, 618, 228, 1, 1, 117, 0, 1, 619, 228, 1, 1
+    118, 0, 1, 620, 228, 1, 1, 123, 0, 1, 621, 228, 1, 1, 124, 0, 1, 622, 228, 1, 9, 134, 213, 539, 175, 219, 540, 503, 193, 177, 0, 1, 623, 228, 1, 2, 329, 177, 0, 2
+    624, 625, 228, 1, 5, 135, 219, 541, 193, 177, 0, 2, 626, 627, 228, 1, 3, 158, 198, 177, 0, 1, 539, 228, 1, 1, 178, 0, 1, 533, 228, 1, 3, 39, 72, 173, 0, 1, 634, 228
+    1, 2, 394, 177, 0, 2, 628, 629, 228, 1, 2, 397, 177, 0, 3, 631, 632, 529, 228, 1, 1, 367, 0, 2, 630, 528, 228, 1, 2, 368, 177, 0, 1, 569, 228, 1, 2, 415, 177, 0
+    1, 633, 228, 0, 1, 174, 0, 229, 0, 2, 72, 173, 0, 230, 0, 0, 0, 231, 0, 3, 39, 72, 173, 0, 232, 0, 4, 4, 175, 497, 173, 0, 233, 0, 5, 30, 33, 39, 72, 173
+    0, 234, 0, 3, 69, 72, 173, 1, 4, 235, 0, 5, 3, 39, 494, 72, 173, 0, 236, 0, 2, 72, 173, 1, 3, 237, 0, 4, 3, 494, 72, 173, 0, 238, 0, 2, 72, 173, 1, 4
+    239, 0, 6, 30, 33, 39, 76, 72, 173, 1, 4, 240, 0, 6, 4, 39, 175, 497, 72, 173, 0, 241, 0, 15, 169, 4, 1, 2, 218, 133, 175, 164, 167, 242, 542, 281, 497, 193, 177, 1
+    9, 242, 0, 6, 4, 2, 219, 195, 497, 194, 0, 243, 0, 5, 137, 219, 543, 194, 193, 0, 244, 0, 1, 175, 0, 244, 1, 2, 133, 242, 0, 1, 542, 244, 1, 2, 134, 194, 0, 1
+    540, 244, 1, 10, 28, 27, 135, 136, 219, 319, 36, 544, 194, 193, 0, 1, 541, 244, 1, 5, 31, 136, 221, 501, 243, 0, 1, 544, 244, 1, 2, 137, 245, 0, 1, 543, 244, 1, 3, 138
+    194, 226, 0, 1, 562, 244, 1, 3, 146, 197, 194, 0, 1, 583, 244, 1, 3, 148, 219, 194, 0, 1, 578, 244, 1, 3, 141, 219, 194, 0, 1, 575, 244, 1, 5, 340, 140, 403, 402, 194
+    0, 1, 576, 244, 1, 6, 31, 221, 139, 401, 501, 194, 0, 1, 574, 244, 1, 4, 142, 221, 501, 422, 0, 1, 579, 244, 1, 7, 143, 127, 284, 545, 194, 193, 285, 0, 1, 580, 244, 1
+    7, 145, 343, 357, 546, 194, 420, 356, 0, 1, 581, 244, 0, 1, 174, 0, 245, 0, 12, 28, 31, 175, 224, 221, 161, 319, 462, 37, 36, 194, 226, 0, 246, 0, 1, 177, 0, 247, 0, 2
+    246, 547, 0, 248, 0, 2, 246, 547, 0, 249, 0, 0, 0, 250, 0, 0, 0, 251, 0, 0, 0, 252, 0, 2, 251, 548, 0, 253, 0, 0, 0, 254, 0, 0, 0, 255, 0, 0, 0, 256
+    0, 0, 0, 257, 0, 0, 0, 258, 0, 0, 0, 259, 0, 0, 0, 260, 0, 0, 0, 261, 0, 0, 0, 262, 0, 2, 256, 549, 0, 263, 0, 2, 256, 549, 0, 264, 0, 0, 0, 265
+    0, 0, 8, 255, 253, 251, 246, 254, 256, 257, 258, 266, 0, 0, 0, 267, 0, 2, 175, 266, 0, 268, 0, 0, 0, 269, 0, 1, 267, 0, 270, 0, 1, 173, 1, 255, 271, 0, 20, 169
+    1, 132, 254, 278, 175, 130, 127, 284, 287, 282, 550, 551, 545, 281, 264, 552, 553, 276, 177, 1, 253, 272, 0, 2, 271, 273, 0, 273, 0, 5, 1, 271, 185, 126, 274, 0, 274, 0, 0, 0
+    275, 0, 0, 0, 276, 0, 9, 1, 175, 279, 282, 281, 554, 283, 270, 177, 0, 277, 0, 0, 0, 278, 0, 6, 175, 129, 277, 555, 199, 193, 0, 279, 0, 6, 175, 277, 128, 556, 199, 193
+    0, 280, 0, 3, 277, 297, 199, 0, 281, 0, 5, 1, 175, 164, 200, 177, 0, 282, 0, 12, 175, 128, 127, 284, 288, 556, 545, 193, 283, 270, 285, 173, 0, 283, 0, 7, 2, 255, 175, 287
+    264, 557, 173, 2, 246, 254, 284, 0, 0, 2, 253, 251, 285, 0, 2, 284, 200, 1, 253, 286, 0, 10, 254, 175, 129, 130, 555, 551, 264, 552, 194, 193, 0, 286, 1, 1, 418, 0, 1, 580
+    286, 0, 2, 288, 287, 0, 287, 0, 0, 0, 288, 0, 1, 200, 0, 289, 0, 0, 0, 289, 1, 1, 399, 1, 213, 3, 570, 573, 569, 289, 0, 7, 256, 293, 549, 250, 270, 72, 173, 2
+    246, 254, 290, 0, 1, 289, 0, 291, 0, 3, 79, 289, 265, 0, 292, 0, 1, 293, 0, 293, 0, 0, 0, 293, 1, 10, 169, 1, 35, 280, 175, 167, 281, 268, 558, 267, 0, 1, 552, 293
+    0, 2, 295, 177, 0, 294, 0, 1, 72, 0, 295, 0, 6, 175, 155, 268, 250, 267, 432, 1, 246, 295, 1, 2, 250, 173, 0, 1, 552, 295, 2, 3, 175, 421, 432, 0, 1, 552, 1, 579
+    295, 1, 7, 175, 294, 296, 297, 200, 61, 173, 0, 1, 552, 295, 0, 0, 0, 296, 0, 2, 131, 175, 0, 297, 0, 6, 131, 175, 308, 559, 193, 440, 0, 298, 0, 5, 259, 258, 560, 61
+    173, 0, 299, 0, 9, 298, 261, 175, 223, 258, 320, 561, 560, 177, 0, 300, 0, 3, 294, 61, 173, 0, 301, 0, 2, 61, 173, 0, 302, 0, 0, 0, 303, 0, 0, 0, 304, 0, 0, 0
+    305, 0, 0, 0, 306, 0, 7, 31, 33, 2, 305, 302, 304, 303, 0, 307, 0, 12, 28, 30, 27, 1, 29, 175, 302, 304, 303, 36, 72, 173, 0, 308, 0, 1, 175, 0, 309, 0, 1, 175
+    0, 310, 0, 1, 259, 0, 311, 0, 7, 142, 131, 175, 139, 365, 313, 310, 0, 312, 0, 4, 336, 357, 318, 358, 0, 313, 0, 2, 131, 310, 0, 314, 0, 7, 135, 142, 136, 175, 137, 139
+    313, 0, 315, 0, 2, 129, 313, 0, 316, 0, 1, 317, 0, 317, 0, 3, 131, 313, 310, 0, 318, 0, 3, 135, 137, 316, 0, 319, 0, 5, 2, 175, 160, 318, 198, 0, 320, 0, 7, 2
+    159, 138, 562, 193, 309, 198, 0, 321, 0, 5, 175, 320, 315, 314, 445, 0, 322, 0, 2, 261, 259, 0, 323, 0, 7, 131, 175, 129, 130, 315, 194, 310, 0, 324, 0, 1, 175, 0, 324, 1
+    2, 127, 286, 0, 1, 545, 324, 1, 3, 175, 128, 194, 0, 1, 556, 324, 1, 2, 129, 323, 0, 1, 555, 324, 1, 8, 132, 175, 130, 323, 197, 550, 193, 200, 0, 1, 551, 324, 1, 3
+    132, 197, 194, 0, 1, 550, 324, 1, 9, 131, 175, 441, 197, 194, 309, 322, 436, 434, 0, 1, 559, 324, 2, 3, 222, 563, 321, 0, 1, 559, 1, 560, 324, 1, 2, 175, 197, 0, 1, 559
+    324, 0, 0, 0, 325, 0, 1, 175, 0, 326, 0, 11, 131, 175, 130, 128, 323, 227, 325, 321, 194, 322, 442, 0, 327, 0, 20, 32, 131, 175, 225, 130, 128, 315, 323, 197, 500, 325, 321, 194
+    309, 72, 322, 445, 444, 443, 173, 0, 328, 0, 7, 131, 261, 175, 260, 194, 436, 173, 0, 328, 1, 6, 175, 312, 197, 309, 311, 57, 0, 1, 572, 328, 0, 2, 197, 309, 0, 329, 0, 2
+    72, 173, 1, 257, 329, 1, 2, 407, 410, 0, 1, 248, 329, 0, 1, 295, 0, 330, 0, 0, 0, 331, 0, 0, 0, 332, 0, 0, 0, 333, 0, 0, 0, 334, 0, 0, 0, 335, 0, 0
+    0, 336, 0, 0, 0, 337, 0, 0, 0, 338, 0, 0, 0, 339, 0, 0, 0, 340, 0, 0, 0, 341, 0, 0, 0, 342, 0, 0, 0, 343, 0, 0, 0, 344, 0, 0, 0, 345, 0, 0
+    0, 346, 0, 0, 0, 347, 0, 0, 0, 348, 0, 4, 2, 336, 339, 330, 0, 349, 0, 0, 0, 350, 0, 1, 332, 0, 351, 0, 0, 0, 352, 0, 1, 174, 0, 353, 0, 3, 175, 348
+    564, 0, 354, 0, 1, 175, 0, 355, 0, 7, 175, 331, 343, 357, 546, 358, 356, 0, 356, 0, 3, 175, 330, 350, 0, 357, 0, 1, 175, 0, 358, 0, 0, 0, 358, 1, 4, 2, 342, 335
+    369, 0, 2, 630, 528, 358, 0, 11, 338, 336, 337, 175, 333, 332, 330, 347, 565, 318, 359, 0, 359, 0, 1, 175, 0, 360, 0, 2, 357, 358, 0, 361, 0, 2, 338, 337, 0, 362, 0, 3
+    175, 354, 318, 0, 363, 0, 3, 354, 352, 353, 0, 364, 0, 10, 2, 349, 339, 175, 334, 332, 354, 365, 352, 566, 0, 365, 0, 0, 0, 366, 0, 13, 341, 175, 333, 345, 346, 354, 357, 567
+    568, 352, 358, 356, 446, 0, 367, 0, 13, 11, 213, 569, 570, 175, 335, 348, 370, 352, 486, 503, 564, 396, 0, 368, 0, 6, 31, 340, 335, 219, 357, 369, 0, 369, 0, 5, 175, 333, 345, 567
+    356, 0, 370, 0, 0, 0, 370, 1, 1, 371, 0, 2, 630, 528, 370, 0, 0, 0, 371, 0, 8, 340, 175, 332, 357, 377, 350, 373, 369, 0, 372, 0, 0, 0, 373, 0, 2, 333, 372, 5
+    213, 15, 251, 246, 348, 374, 0, 1, 175, 0, 375, 0, 1, 350, 0, 376, 0, 3, 349, 354, 566, 0, 377, 0, 1, 350, 0, 378, 0, 3, 344, 571, 377, 0, 379, 0, 3, 344, 571, 377
+    0, 380, 0, 3, 339, 345, 567, 0, 381, 0, 4, 347, 565, 382, 361, 0, 382, 0, 5, 175, 332, 357, 350, 356, 0, 383, 0, 1, 175, 0, 384, 0, 5, 175, 351, 572, 355, 353, 0, 385
+    0, 4, 175, 155, 386, 350, 0, 386, 0, 3, 2, 175, 155, 0, 387, 0, 8, 2, 175, 343, 390, 389, 355, 361, 438, 0, 387, 1, 2, 147, 411, 0, 1, 577, 387, 0, 5, 175, 345, 344
+    388, 195, 0, 387, 1, 4, 142, 144, 412, 417, 0, 1, 579, 387, 0, 7, 2, 345, 346, 390, 195, 174, 393, 0, 388, 0, 3, 175, 197, 438, 0, 389, 0, 1, 175, 0, 390, 0, 7, 2
+    175, 428, 160, 389, 439, 198, 0, 391, 0, 1, 175, 0, 392, 0, 7, 175, 390, 381, 376, 354, 391, 385, 0, 393, 0, 15, 32, 2, 338, 341, 340, 175, 137, 160, 162, 462, 395, 195, 198, 173
+    316, 0, 394, 0, 9, 213, 573, 139, 219, 384, 574, 503, 362, 193, 1, 9, 395, 0, 1, 139, 0, 396, 0, 3, 175, 395, 173, 0, 397, 0, 11, 213, 570, 175, 141, 363, 398, 195, 575, 503
+    396, 433, 0, 398, 0, 4, 175, 152, 140, 576, 0, 399, 0, 5, 213, 529, 400, 503, 177, 0, 399, 1, 3, 213, 528, 503, 0, 1, 290, 399, 0, 2, 335, 173, 0, 400, 0, 10, 334, 345
+    390, 381, 376, 354, 393, 380, 385, 173, 0, 401, 0, 20, 28, 32, 31, 175, 224, 221, 139, 160, 161, 360, 364, 354, 462, 195, 37, 36, 574, 385, 226, 193, 0, 402, 0, 5, 28, 341, 340, 403
+    36, 0, 403, 0, 2, 386, 366, 0, 404, 0, 2, 175, 212, 0, 405, 0, 2, 175, 212, 0, 406, 0, 0, 0, 407, 0, 0, 0, 408, 0, 0, 0, 409, 0, 6, 39, 407, 408, 406, 72
+    173, 2, 4, 257, 410, 0, 16, 175, 147, 390, 381, 376, 354, 384, 409, 391, 577, 268, 385, 193, 267, 432, 173, 0, 411, 0, 5, 148, 195, 578, 194, 193, 0, 412, 0, 0, 0, 413, 0, 0
+    0, 414, 0, 0, 0, 415, 0, 23, 142, 143, 175, 412, 381, 284, 416, 376, 354, 384, 363, 398, 579, 580, 380, 378, 374, 362, 193, 72, 61, 433, 173, 0, 416, 0, 4, 347, 390, 385, 417, 0
+    417, 0, 26, 2, 145, 144, 342, 341, 254, 175, 413, 128, 160, 344, 219, 364, 423, 196, 195, 174, 581, 556, 264, 552, 329, 194, 193, 447, 198, 0, 418, 0, 2, 420, 419, 0, 419, 0, 4, 2
+    376, 382, 379, 0, 420, 0, 8, 144, 381, 416, 376, 354, 582, 378, 193, 0, 421, 0, 14, 146, 257, 347, 390, 381, 376, 354, 174, 583, 535, 385, 193, 379, 173, 0, 422, 0, 10, 221, 414, 413
+    360, 424, 375, 357, 194, 358, 419, 0, 423, 0, 1, 175, 0, 424, 0, 10, 142, 175, 414, 364, 423, 354, 579, 385, 226, 193, 0, 425, 0, 0, 0, 426, 0, 0, 0, 427, 0, 0, 0, 428
+    0, 0, 0, 429, 0, 0, 0, 430, 0, 0, 0, 431, 0, 1, 175, 0, 432, 0, 4, 175, 249, 431, 61, 0, 433, 0, 1, 175, 0, 434, 0, 1, 175, 0, 435, 0, 1, 35, 0, 436
+    0, 6, 28, 426, 425, 435, 36, 434, 0, 437, 0, 7, 175, 429, 428, 427, 160, 161, 434, 0, 438, 0, 2, 175, 436, 0, 439, 0, 2, 175, 434, 0, 440, 0, 2, 175, 432, 0, 441, 0
+    1, 260, 0, 442, 0, 3, 175, 441, 437, 0, 443, 0, 5, 175, 426, 441, 435, 434, 0, 444, 0, 4, 175, 429, 441, 434, 0, 445, 0, 5, 131, 429, 441, 313, 434, 0, 446, 0, 7, 342
+    341, 428, 426, 425, 435, 434, 0, 447, 0, 2, 175, 350, 0, 448, 0, 0, 0, 449, 0, 0, 0, 450, 0, 0, 0, 451, 0, 0, 0, 452, 0, 0, 0, 453, 0, 2, 454, 71, 0, 454
+    0, 4, 455, 74, 67, 66, 0, 455, 0, 5, 452, 451, 450, 448, 449, 0, 456, 0, 0, 0, 457, 0, 0, 0, 458, 0, 5, 459, 457, 584, 585, 199, 0, 459, 0, 0, 0, 460, 0, 0
+    0, 461, 0, 1, 458, 0, 462, 0, 1, 458, 0, 463, 0, 0, 0, 464, 0, 0, 0, 465, 0, 9, 26, 18, 19, 17, 16, 459, 456, 464, 586, 0, 466, 0, 21, 28, 3, 4, 5, 2
+    49, 35, 455, 456, 465, 458, 494, 497, 496, 586, 69, 44, 72, 67, 14, 34, 0, 467, 0, 1, 2, 6, 3, 4, 5, 40, 10, 20, 468, 0, 6, 2, 455, 467, 587, 69, 72, 5, 3, 4
+    5, 40, 20, 469, 0, 1, 69, 0, 470, 0, 0, 0, 471, 0, 2, 2, 39, 1, 3, 472, 0, 18, 2, 39, 53, 18, 463, 459, 456, 471, 473, 475, 474, 55, 56, 54, 586, 72, 469, 470
+    5, 4, 5, 40, 10, 20, 473, 0, 5, 28, 30, 29, 37, 36, 0, 474, 0, 6, 19, 463, 459, 456, 586, 470, 1, 20, 475, 0, 3, 35, 459, 469, 0, 476, 0, 1, 461, 1, 456, 477
+    0, 2, 459, 461, 0, 478, 0, 11, 151, 176, 430, 476, 219, 472, 477, 466, 588, 589, 461, 0, 479, 0, 5, 169, 170, 106, 168, 175, 0, 480, 0, 29, 52, 170, 205, 203, 206, 175, 459, 202
+    155, 172, 476, 388, 481, 383, 482, 472, 207, 462, 458, 479, 249, 466, 499, 468, 350, 74, 461, 484, 470, 1, 457, 481, 0, 2, 175, 388, 0, 481, 1, 1, 175, 0, 1, 572, 481, 0, 0, 0
+    482, 0, 10, 2, 175, 137, 428, 160, 462, 318, 439, 198, 316, 0, 482, 1, 4, 175, 462, 483, 318, 0, 1, 572, 482, 0, 0, 0, 483, 0, 11, 135, 142, 145, 175, 137, 332, 219, 317, 350
+    359, 316, 0, 484, 0, 1, 175, 0, 484, 1, 3, 175, 404, 483, 0, 1, 572, 484, 0, 6, 2, 175, 427, 161, 439, 198, 0, 485, 0, 14, 455, 480, 459, 293, 478, 219, 477, 462, 458, 195
+    590, 74, 461, 51, 1, 457
 ]
 
-const RUNTIME_PARTS: [str; 650] = [
+const RUNTIME_PARTS: [str; 653] = [
 r##"const LIMIT = 9007199254740991;
 "##
 r##"const $S = { signal: true };
@@ -1761,6 +1762,8 @@ r##"str_split: new Builtin("str_split", "String.split", 2),
 "##
 r##"str_join: new Builtin("str_join", "String.join", 2),
 "##
+r##"str_from_scalar: new Builtin("str_from_scalar", "String.from_scalar", 1),
+"##
 r##"float_from: new Builtin("float_from", "Float.from", 1),
 "##
 r##"float_floor: new Builtin("float_floor", "Float.floor", 1),
@@ -1965,6 +1968,9 @@ return $strSplit($strText(f, a, site), $strText(f, b, site), site);
 r##"case "str_join":
 return $strJoin(a, b, site);
 "##
+r##"case "str_from_scalar":
+return $strFromScalar(a, site);
+"##
 r##"case "float_from":
 return $floatFrom(a, site);
 "##
@@ -2075,6 +2081,13 @@ throw trap(
 site,
 );
 return new $List(pieces, 0);
+}
+"##
+r##"function $strFromScalar(n, site) {
+if (!$isInt(n))
+throw trap("type-mismatch", `String.from_scalar expects an Int, got ${show(n)}`, site);
+if (n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return $NONE;
+return $Some(String.fromCodePoint(Number(n)));
 }
 "##
 r##"function $strJoin(parts, separator, site) {

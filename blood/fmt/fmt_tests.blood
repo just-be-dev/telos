@@ -86,6 +86,17 @@ test "a field whose value repeats its name is written once" {
     for c in kept { becomes("fn f() {\n    $c\n}\n", "fn f() {\n    $c\n}\n")? }
 }
 
+test "a field named by its call stays as it is written" {
+    let cases = [
+        ("{quote(3),sign( 2 )}", "    { quote(3), sign(2) }\n")
+        ("{quote(3),}", "    { quote(3), }\n")
+        ("{quote:quote(3),sign:sign(2)}", "    { quote: quote(3), sign: sign(2) }\n")
+        ("{x:x,load(1)!,find(2)?,all(xs)|x|{x},later{1}}", "    { x, load(1)!, find(2)?, all(xs) |x| { x }, later { 1 } }\n")
+        ("{\nquote(\n3), // why\nsign(2)\n}", "    {\n        quote(\n            3), // why\n        sign(2)\n    }\n")
+    ]
+    for c in cases { becomes("fn f() { ${c.0} }", "fn f() {\n${c.1}}\n")? }
+}
+
 test "a block written on one line stays there" {
     let cases = [
         ("apply(fn(n){n+1}, 1)", "    apply(fn(n) { n + 1 }, 1)\n")

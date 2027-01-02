@@ -1,6 +1,9 @@
 /// Implementations for an effect parameter (spec §5.6.8): `impl Remote<F> for F { [k](args), resume => ... }`.
 /// Each `Remote<Counter>` becomes a use of a copy for `Counter`, with one ordinary clause for each operation.
 /// From there the copy is checked and compiled as if it had been written out.
+///
+/// An implementation that uses one of those for its own type parameter needs the effect as well, whatever it answers itself:
+/// `impl Actor<F> for Inbox { Receive(letter) => receive(..) given Stepping<F>(..) }`, used as `Actor<Counter>`.
 namespace check
 
 /// One copy: the effect it answers, where it was first asked for and what it is called.
@@ -12,6 +15,8 @@ struct EffectChoice {
 
 struct AnyEffect {
     decl: ir.ImplDecl
+    /// The type parameter that stands for the effect.
+    param: ir.Ident
     choices: Vec<EffectChoice>
 }
 
@@ -35,20 +40,33 @@ fn answers_any_effect(d: ir.ImplDecl) -> bool {
     d.type_params.any({ p => p.name == d.effect.name })
 }
 
+/// The type parameter of `d` that stands for an effect which each use has to name.
+fn effect_parameter(d: ir.ImplDecl) -> Option<ir.Ident> {
+    if answers_any_effect(d) { return .Some(d.effect.clone()) }
+    if d.kind != ir.ImplKind.Named || d.type_params.is_empty() { return .None }
+    let chosen: Option<ir.Ident> = .None
+    let one = ir.Program { decls: [.Impl(d.clone())] }
+    syntax.visit_expressions(mut one) { e =>
+        if chosen.is_none() && e.kind is .Owner(t, owner) && owner == syntax.VALUE_PATH && t.view().kind is .Name { args, .. } && args.len() == 1 { chosen = mentions_type(args[0], d.type_params) }
+    }
+    chosen
+}
+
 fn expand_effect_choices(mut out: Lifted) {
     let x = EffectChoices { templates: Map.new(), effects: Map.new(), sealed: out.program.sealed.clone(), pending: [], made: 0, errors: [] }
     let kept: Vec<ir.Decl> = []
     for d in move std.mem.replace(mut out.program.decls, []) {
         if d is .Effect(e) { x.effects.insert(e.name.name.clone(), e.clone()) }
-        let any = if d is .Impl(i) { answers_any_effect(i) } else { false }
-        if !any {
+        let any: Option<ir.Ident> = .None
+        if d is .Impl(i) { any = effect_parameter(i) }
+        let .Some(param) = any else {
             kept.push(move d)
             continue
         }
         if move d is .Impl(i) {
-            x.well_formed(i)
+            if answers_any_effect(i) { x.well_formed(i) }
             let _ = out.members.any_effect.insert(i.name.name.clone())
-            x.templates.insert(i.name.name.clone(), AnyEffect { decl: move i, choices: [] })
+            x.templates.insert(i.name.name.clone(), AnyEffect { decl: move i, param, choices: [] })
         }
     }
     for d in move kept {
@@ -124,7 +142,10 @@ fn EffectChoices.choose(mut x: EffectChoices, mut e: ir.Expr, generics: Vec<ir.I
     if e.kind is .Owner(t, owner) { if owner == syntax.VALUE_PATH { written = .Some(t.view().to_owned()) } }
     let .Some(t) = written else { return }
     // The checker takes a use refused here as it is.
-    let .Some(name) = x.copy_for(t, sites.asked_at(e.span), generics, mut sites) else { return }
+    let from = sites.asked_at(e.span)
+    let .Some(name) = x.copy_for(t, from, generics, mut sites) else { return }
+    // One inside a copy is there for the same use.
+    if !sites.uses.contains(from) { sites.uses.insert(from, NamedUse { name: type_title(t), at: e.span }) }
     e = syntax.var(name, e.span)
 }
 
@@ -135,7 +156,7 @@ fn EffectChoices.copy_for(mut x: EffectChoices, t: ir.Type, from: u32, generics:
         x.fail_(HANDLER, "${name.name} takes no argument in <...>: only an implementation for an effect parameter does", t.span)
         return .None
     }
-    let f = any.decl.effect.name.clone()
+    let f = any.param.name.clone()
     if args.len() != 1 {
         x.fail_(HANDLER, "${name.name}<...> takes one effect, the one that stands for $f", t.span)
         return .None
@@ -168,7 +189,7 @@ fn EffectChoices.copy_for(mut x: EffectChoices, t: ir.Type, from: u32, generics:
     let title = "${name.name}<${type_title(effect)}>"
     for c in any.choices { if c.name == title { title.push("#${x.made}") } }
     sites.asker = .Some(from)
-    let copy = specialize_effect(any.decl, d, effect, given, title, mut sites, mut x.errors)
+    let copy = specialize_effect(any, d, effect, given, title, mut sites, mut x.errors)
     sites.asker = .None
     any.choices.push(EffectChoice { effect, from, name: title.clone() })
     x.templates.insert(name.name.clone(), any)
@@ -182,15 +203,19 @@ fn EffectChoices.same_module(x: EffectChoices, a: u32, b: u32) -> bool {
 }
 
 /// `t` with its parameter replaced by `effect`, and its clause by one for each operation of `d`.
-fn specialize_effect(t: ir.ImplDecl, d: ir.EffectDecl, effect: ir.Type, given: Vec<ir.Type>, name: str, mut sites: MemberExpansion, mut errors: Vec<LiftError>) -> ir.ImplDecl {
-    let f = t.effect.name.clone()
-    let copy = apart_from(t, d, effect)
+fn specialize_effect(any: AnyEffect, d: ir.EffectDecl, effect: ir.Type, given: Vec<ir.Type>, name: str, mut sites: MemberExpansion, mut errors: Vec<LiftError>) -> ir.ImplDecl {
+    let t = any.decl
+    let f = any.param.name.clone()
+    let copy = apart_from(t, f, d, effect)
     copy.name.name = name.clone()
     copy.type_params = [p.clone() for p in copy.type_params if p.name != f]
-    copy.effect = ir.Ident { name: d.name.name.clone(), span: t.effect.span }
-    copy.effect_args = given.clone()
     let map: Map<str, ir.Type> = Map.new()
     map.insert(f.clone(), effect.clone())
+    let answers = t.effect.name == f
+    if answers {
+        copy.effect = ir.Ident { name: d.name.name.clone(), span: t.effect.span }
+        copy.effect_args = given.clone()
+    } else { copy.effect_args = substitute_types(copy.effect_args, map) }
     retype_params(mut copy.params, map)
     require_effect(mut copy.reqs, f, d.name.name, given)
     substitute_required(mut copy.reqs, map)
@@ -200,6 +225,10 @@ fn specialize_effect(t: ir.ImplDecl, d: ir.EffectDecl, effect: ir.Type, given: V
         let c = move moved
         walk_expr(mut c.body) { e => retype_copy(mut e, map, mut sites) }
         copy.completion = .Some(move c)
+    }
+    if !answers {
+        for c in mut copy.clauses { walk_expr(mut c.body) { e => retype_copy(mut e, map, mut sites) } }
+        return copy
     }
     let own: Map<str, ir.Type> = Map.new()
     for i in 0..given.len() { own.insert(d.type_params[i].name.clone(), given[i].clone()) }
@@ -217,11 +246,12 @@ fn specialize_effect(t: ir.ImplDecl, d: ir.EffectDecl, effect: ir.Type, given: V
 }
 
 /// `t` with other names for its type parameters that `effect` or an operation of it means something else by.
-fn apart_from(t: ir.ImplDecl, d: ir.EffectDecl, effect: ir.Type) -> ir.ImplDecl {
+/// It answers the effect for its type parameter `f`, or uses what does.
+fn apart_from(t: ir.ImplDecl, f: str, d: ir.EffectDecl, effect: ir.Type) -> ir.ImplDecl {
     let map: Map<str, ir.Type> = Map.new()
     let copy = t.clone()
     for p in mut copy.type_params {
-        if p.name == t.effect.name { continue }
+        if p.name == f { continue }
         let meant = d.name.name == p.name || has_name(effect, p.name)
         for c in d.cases { if c.params.any({ q => has_name(q.ty, p.name) }) || c.answer is .Some(a) && has_name(a, p.name) { meant = true } }
         if !meant { continue }

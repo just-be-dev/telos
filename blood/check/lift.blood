@@ -1,4 +1,4 @@
-/// Desugaring before checking: top-level `let` (constants.blood), the traversal prelude, interface inclusion (spec §5.6.5), member rows (lift_rows.blood),
+/// Desugaring before checking: operations as functions (operations.blood), top-level `let` (constants.blood), the traversal prelude, interface inclusion (spec §5.6.5), member rows (lift_rows.blood),
 /// constructor paths (lift_constructors.blood), implementation expressions (lift_expressions.blood) and spreads
 /// (§6.1.2). The rewrites that need the checker's evidence are in install.blood.
 namespace check
@@ -45,6 +45,7 @@ struct Expansion {
 /// Desugar `p`. Idempotent.
 fn lift(move p: ir.Program) -> Lifted {
     let out = Lifted { program: move p, errors: [], includes: Map.new(), library: [], members: MemberExpansion.new(), derived: Set.new() }
+    expand_operations(mut out)
     expand_constants(mut out)
     out.library = syntax.link_iterate(mut out.program)
     expand_inclusions(mut out)

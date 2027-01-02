@@ -116,7 +116,7 @@ class Chat {
     });
     const files = this.again ? { [FILES]: { version: "v1", class: "observation" } as const } : {};
     const jobs = { work: "chat_work", bindings: { ...CONVERSATION, ...files } };
-    return { Chat: actor(this.program, "chat_object", effects, jobs) };
+    return { Chat: actor(this.program, "chats", effects, jobs) };
   }
 
   /** The process ends, and the next one has another program. */

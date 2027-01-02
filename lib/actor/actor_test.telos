@@ -4,7 +4,7 @@ import std/json {Array, Integer, Json, Null, Object, Text}
 import std/machine {Machine}
 import std/protocol {Protocol}
 import std/test {Suite, TestsFailed, expect, expect_equal, run, suite, test}
-import actor {Actor, ActorContext, Actors, Answering, At, History, Letter, Reaching, Reply, Upgrading, Work, after, answer, append, cancel, entries, memory, memory_with_jobs, notify, perform, receive, send, start, stop}
+import actor {Actor, ActorContext, Actors, Answering, At, History, Letter, Reaching, Receiver, Reply, Upgrading, Work, after, answer, append, cancel, entries, memory, memory_with_jobs, notify, perform, receive, send, start, stop}
 
 // --- a room for each name
 
@@ -27,10 +27,6 @@ let rooms = Actor<Room>([]) |lines, message| {
 
 fn room(name: String) {
     At<Room>("Room", name)
-}
-
-fn room_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Room>.request, letter) given rooms
 }
 
 // --- a queue that answers when there is a job
@@ -65,10 +61,6 @@ fn jobs() {
     At<Jobs>("Jobs", "")
 }
 
-fn jobs_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Jobs>.request, letter) given job_queue
-}
-
 // --- an actor that takes its time
 
 effect Slow =
@@ -101,10 +93,6 @@ let greeter = Actor<Greeter>(0) |greeted, message| {
     }
 }
 
-fn greeter_object(letter: Letter) requires { ActorContext, Actors } {
-    receive(Protocol<Greeter>.request, letter) given greeter
-}
-
 // --- one that keeps a log
 
 effect Diary =
@@ -129,10 +117,6 @@ fn page(from: Int, to: Int) -> List<String> requires History {
         Ok(lines) => lines
         Err(DecodeError(reason)) => [reason]
     }
-}
-
-fn diary_object(letter: Letter) requires { ActorContext, History } {
-    receive(Protocol<Diary>.request, letter) given diaries
 }
 
 // --- one that has jobs done beside it
@@ -160,10 +144,6 @@ let ovens = Actor<Oven>([]) |cakes, message| {
     }
 }
 
-fn oven_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Oven>.request, letter) given ovens
-}
-
 fn bake(cake: Cake, lost: Bool) -> Effect<Oven> requires { Actors, History, Wait } {
     match cake {
         Plain(name) => {
@@ -184,7 +164,7 @@ fn oven_work(work: Work) requires { Actors, History, Wait } {
 }
 
 fn baking(use) {
-    memory_with_jobs([("Oven", oven_object), ("Room", room_object)], [("Oven", oven_work)], fn {
+    memory_with_jobs([("Oven", ovens.Receive), ("Room", rooms.Receive)], [("Oven", oven_work)], fn {
         use() given At<Oven>("Oven", "")
     }) given Instant
 }
@@ -214,10 +194,6 @@ let players = Actor<Player>(0) |seen, message| {
     }
 }
 
-fn player_object(letter: Letter) requires { ActorContext, Actors } {
-    receive(Protocol<Player>.request, letter) given players
-}
-
 // --- one that does what a machine does
 
 effect Gate =
@@ -238,10 +214,6 @@ let turnstile = Machine<Gate>(Locked, gate_step)
 
 let gates = Actor<Gate>(Locked, gate_step)
 
-fn gate_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Gate>.request, letter) given gates
-}
-
 fn visit() {
     Gate.Ticket
     (Gate.Pass, Gate.Pass)
@@ -261,18 +233,18 @@ fn tallies(first: Int) {
 }
 
 fn tally_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Tally>.request, letter) given tallies(40)
+    Receiver.Receive(letter) given tallies(40)
 }
 
 fn here(use) {
     let actors = [
-        ("Room", room_object),
-        ("Jobs", jobs_object),
+        ("Room", rooms.Receive),
+        ("Jobs", job_queue.Receive),
         ("Slow", slow_object),
-        ("Greeter", greeter_object),
-        ("Diary", diary_object),
-        ("Player", player_object),
-        ("Gate", gate_object),
+        ("Greeter", greeter.Receive),
+        ("Diary", diaries.Receive),
+        ("Player", players.Receive),
+        ("Gate", gates.Receive),
         ("Tally", tally_object),
     ]
     memory(actors, use)
@@ -365,7 +337,15 @@ fn signed(board: { notes: List<String>, topic: String }) -> Notes {
 }
 
 fn board_object(letter: Letter) requires ActorContext {
-    receive(Protocol<Board>.request, letter) given { boards, Upgrading(2, upgrade) }
+    Receiver.Receive(letter) given { boards, Upgrading(2, upgrade) }
+}
+
+// A message from before the notes had an author.
+fn read_note(name: String, arguments: Json) -> Result<Effect<Board>, DecodeError> {
+    match (name, arguments) {
+        ("Write", Object([("text", Text(text))])) => Effect<Board>.Write("somebody", text)
+        _ => Protocol<Board>.request(name, arguments)
+    }
 }
 
 // What the board answers when `state` is kept as `version`, and what the host was asked.
@@ -608,7 +588,7 @@ pub fn tests() -> List<Suite> {
             test("a state that no longer fits its type is an error, and stays as it is") {
                 let say = { operation: "Say", arguments: Object([("who", Text("ada")), ("text", Text("hi"))]), id: 1 }
                 let out = {
-                    let answer = room_object(say) given Kept_as(0, Array([Text("old"), Array([])]))
+                    let answer = rooms.Receive(say) given Kept_as(0, Array([Text("old"), Array([])]))
                     (answer, Asked.All)
                 } given Listing
                 expect(out == (Err(Broken("expected string")), []), "the message fails and nothing is saved")
@@ -646,6 +626,22 @@ pub fn tests() -> List<Suite> {
                 expect(look(1, kept) == (Ok(Some(one)), ["save 2"]), "from version 1")
                 expect(look(2, one) == (Ok(Some(one)), ["save 2"]), "one of this version stays as it is")
             },
+            test("a message from before a change is read by a function that knows it") {
+                let old = { operation: "Write", arguments: Object([("text", Text("hi"))]), id: 1 }
+                let note = Object([("by", Text("somebody")), ("text", Text("hi"))])
+                let written = { ..old, arguments: note }
+                let empty = Object([("notes", Array([])), ("topic", Text("tea"))])
+                let write = fn(letter: Letter) {
+                    {
+                        let answer = receive(read_note, letter) given { boards, Kept_as(0, empty) }
+                        (answer, Asked.All)
+                    } given Listing
+                }
+                expect(write(old) == write(written), "as the one it is now")
+                expect(write(old) == (Ok(Some(Null)), ["save 0"]), "and it's done")
+                let lost = { ..old, operation: "Wipe" }
+                expect(write(lost) == (Err(Broken("unknown operation Wipe")), []), "one that nobody knows isn't")
+            },
             test("a state that can't be upgraded is an error, and stays as it is") {
                 let texts = Array([Integer(1)])
                 expect(look(0, texts) == (Err(Broken("version 0: expected string")), []), "the version doesn't fit")
@@ -653,7 +649,7 @@ pub fn tests() -> List<Suite> {
                 expect(look(3, texts) == (newer, []), "nor does one from a newer program")
                 let letter = { operation: "History", arguments: Object([]), id: 1 }
                 let plain = {
-                    room_object(letter) given Kept_as(1, Array([]))
+                    rooms.Receive(letter) given Kept_as(1, Array([]))
                 } given Listing
                 let newer = Err(Broken("version 1 is newer than this program"))
                 expect(plain == newer, "also to an actor that never had an upgrade")

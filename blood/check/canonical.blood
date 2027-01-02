@@ -576,7 +576,7 @@ fn Checker.canonical_matches(c: Checker, i: u64, effect: str, keys: Vec<Ty>) -> 
 /// write one for any type, but does not replace a default that another module's type has. For an operator's effect, a type
 /// with a part that has none, such as a function, has none itself (spec §2.3.11).
 fn Checker.at_home(c: Checker, i: u64, name: str) -> bool {
-    if !c.in_main(c.canonicals[i].span) { return true }
+    if !c.in_main(c.canonicals[i].span) { return !c.sealed.contains(c.canonicals[i].name) }
     let .Some(t) = c.types.lookup(name) else { return false }
     if c.in_main(t.name.span) { return true }
     let effect = c.canonicals[i].effect.clone()
