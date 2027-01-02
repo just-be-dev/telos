@@ -66,7 +66,7 @@ bindings refused 27a515912966 refused
 > {"call":"f","args":[]}
 < {"opaque":"<closure>"} <closure>
 === check-0f686464
-parse 8b0113d3246d 02dff0d51c0a
+parse 8b0113d3246d 2c84aad2e928
 check: verified
   Const: Const(Int) for Ask
   Twice: Twice for Ask
@@ -209,7 +209,7 @@ check: rejected
 signatures 74fb133c6dbf
 format aa1fd7d78b8c
 === check-2725d213
-parse 9275dccbc7b5
+parse cc863fc5ae47
 check: verified
   machine.Machine<Ask>: machine.Machine<Ask>('a, fn<A>('a, Effect<Ask, A>) -> ('a, A)) for Ask
   first: fn() -> Result<Int, A>
@@ -650,7 +650,7 @@ check: rejected
 signatures 5ea4196c4be8
 format f0a2390b035a
 === check-c62bbed2
-parse 2d44ade8c70a ae60070452a0
+parse 2d44ade8c70a 9d053e385eab
 check: verified
   captured: fn() -> Result<Int, A>
   find: fn(Int) -> Result<Int, NotFound>
@@ -983,14 +983,14 @@ bindings 887d9dbeda53 ffe4ab5aa515 41dc9db0fc68
 > {"call":"projected","args":[]}
 < {"int":"3"} 3
 === ownership-927a03ce
-parse d5e4110976ee fac1c9c763cb
+parse d5e4110976ee d04addc4bea5
 check: rejected
 :2:13: error[capture]: The result of `Task.scope` retains a task handle (through the result of `Join`), which is valid only inside its `Task.scope` call (§9)
   leak: fn() -> Int
 signatures a663c90f7ab6
 format 6c7a27790c80
 === ownership-98d7055f
-parse b2bac093d246 6c4dc0b5c5d2
+parse b2bac093d246 74824de92108
 check: rejected
 :2:13: error[capture]: The result of `Task.scope` retains the task scope `tasks` (through the result of `Join`), which is valid only inside its `Task.scope` call (§9)
 :3:28: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
@@ -998,7 +998,7 @@ check: rejected
 signatures a663c90f7ab6
 format 0d11dd2b818b
 === ownership-b45fd82a
-parse c6658faed930 2205e989ac9b
+parse c6658faed930 efa34dfc7b53
 check: verified
   data: fn() -> (Int, String)
   inside: fn() -> Int

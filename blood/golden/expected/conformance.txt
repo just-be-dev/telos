@@ -413,14 +413,14 @@ check: rejected
 signatures 4602de126d86
 format c6979939ede7
 === conformance/cases/checker/propagate-non-result.telos
-parse 9ace7252423d 7a610511ce22
+parse 9ace7252423d f6a582b7bf6e
 check: rejected
 :1:11: error[propagate-non-result]: ! expects a Result, got Int
   g: fn() -> Never
 signatures 93a60f814030
 format 45e8d37826e4
 === conformance/cases/checker/propagate-undeclared.telos
-parse d7ce7c329c20 95d3f013a7c6
+parse d7ce7c329c20 7d094cf1b84c
 check: rejected
 :3:35: error[undeclared-error]: This failure: Boom is not in the declared error set Never
   f: fn() -> Result<Int, Boom>
@@ -677,7 +677,7 @@ bindings 6c4dc9d2e5f2 274f374ed856 b7bbfc8159a9
 check: rejected
 :4:12: error[syntax]: catch is not part of Telos: match the result instead, `match result { Ok(value) => value, Err(pattern) => ... }` with one arm per line
 === conformance/cases/failures/generic-bracket-results.telos
-parse abcb859c5546 3e9f3f4995f2
+parse abcb859c5546 5d8772231774
 check: verified
   acquire: fn(Int) -> Result<Int, Shut>
   after: fn(Int, fn() -> 'a) -> Result<'a, Late | Shut>
@@ -776,7 +776,7 @@ bindings b046b02b6638 a032ddd6dd88 6481b3c1e17f
 > {"call":"written_out","args":[{"int":"1"}]}
 < {"ok":{"int":"1"}} Ok(1)
 === conformance/cases/failures/generic-task-results.telos
-parse c6c16aaa2321 b4aa2e033b16
+parse c6c16aaa2321 f15376bf7479
 check: verified
   after: fn(Int, fn() -> 'a) -> Result<'a, Late>
   after_a_failure: fn(Int, Int) -> Result<Result<Int, Late>, Late>
@@ -887,7 +887,7 @@ check: rejected
 signatures 863824cd952f
 format ab1a4a62e89f
 === conformance/cases/failures/intrinsic-errors/err-of-string.telos
-parse ee316002e656 fd8847185d84
+parse ee316002e656 22b8524c17e6
 check: rejected
 :62:26: error[err-operand]: Err expects an error construction or a bound error, not a computation
   call: fn(fn() -> 'a) -> 'a
@@ -911,7 +911,7 @@ check: rejected
 signatures d0e54b99165c
 format a6a1d69e9f42
 === conformance/cases/failures/intrinsic-errors/typed.telos
-parse 551a3193e8fa 2e801ed17408
+parse 551a3193e8fa bea2e2853f8d
 check: verified
   call: fn(fn() -> 'a) -> 'a
   callback_boundary: fn() -> (Result<Never, Missing>, Int)
@@ -954,7 +954,7 @@ bindings 2c5959433d77 7f6adedd2582 c6f72d9e9383
 > {"call":"callback_boundary","args":[]}
 < {"tuple":[{"err":{"error":{"fields":[],"name":"Missing"}}},{"int":"5"}]} (Err(Missing), 5)
 === conformance/cases/machines/atm.telos
-parse 1479a5e79a43
+parse 8b5ea19c78bf
 check: verified
   AuditedBank: AuditedBank(Int) for Bank
   machine.Machine<ATM>: machine.Machine<ATM>('a, fn<A>('a, Effect<ATM, A>) -> ('a, A)) for ATM
@@ -1173,7 +1173,7 @@ check: rejected
 signatures 534bee4088a4
 format same
 === conformance/cases/machines/instances.telos
-parse 8d78e1dc93b2
+parse dddbf226e280
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   machine.Machine<Meter>: machine.Machine<Meter>('a, fn<A>('a, Effect<Meter, A>) -> ('a, A)) for Meter
@@ -1693,7 +1693,7 @@ bindings 49646aea32da 19153f1bed5b 24fec60f0976
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"2"},{"int":"7"}]} (2, 7)
 === conformance/extensions/cases/cleanup/bracket.telos
-parse a1472d863e19 ed11675fe96b
+parse a1472d863e19 f64516402cbb
 check: verified
   Abort: Abort for Ask
   discarded: fn() -> Int
@@ -1760,7 +1760,7 @@ bindings d197445c51cc 9d849d78dea1 81a4f00bf1b3
 > {"resume":"unit"}
 < {"int":"0"} 0
 === conformance/extensions/cases/concurrency/actor.telos
-parse 23554d2a1ea7 926e1ad9affc
+parse 23554d2a1ea7 c70c44d6350c
 check: verified
   CheckedCounter: CheckedCounter(Int) for Counter
   CounterImpl: CounterImpl(Int) for Counter
@@ -1782,7 +1782,7 @@ bindings a8083460b844 6cab1ea05da8 ae2c99efc47c
 > {"call":"forked_past_actor","args":[]}
 < {"failed":{"code":"host","kind":"host","message":"No function named forked_past_actor","span":null}}
 === conformance/extensions/cases/concurrency/child-outlives-capability.telos
-parse 48f9f87090f5 70c41e1c4c3d
+parse 48f9f87090f5 1fc5db46a6a4
 check: rejected
 :12:24: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
 :12:24: error[capture]: The callback of `Fork` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -1791,14 +1791,14 @@ check: rejected
 signatures 7a9f5a7c4199
 format same
 === conformance/extensions/cases/concurrency/child-reads-parent-mut.telos
-parse 675445f021e9 7fe05d2d87bb
+parse 675445f021e9 c80fa2de9d70
 check: rejected
 :4:32: error[capture]: A forked task cannot use `factor` (through a closure capturing `factor`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
   bad: fn() -> Int
 signatures db303835ed5d
 format same
 === conformance/extensions/cases/concurrency/delegate.telos
-parse 1c4368ce241a b5749268e98f
+parse 1c4368ce241a c9eb97fa2d65
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -1852,14 +1852,14 @@ bindings refused db09999b67f2 refused
 > {"call":"stuck","args":[]}
 < {"failed":{"code":"control","kind":"runtime","message":"Deadlock: every task waits, and none waits on the host","span":null}}
 === conformance/extensions/cases/concurrency/exit-from-child.telos
-parse 47450208faad f3e6675a99e8
+parse 47450208faad a709ce8c5d1a
 check: rejected
 :4:32: error[capture]: A forked task cannot call the exit `exit` (through a closure capturing `exit`): its `boundary` is on the parent task's stack (§7.1, §9)
   bad: fn() -> Int
 signatures db303835ed5d
 format same
 === conformance/extensions/cases/concurrency/exit-from-resumed-body.telos
-parse c0f702fea3f7 8578f7fed6cd
+parse c0f702fea3f7 d4d9ea3f682b
 check: rejected
 :28:17: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`
 :39:17: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (through a closure capturing `exit`) (§7.1, §9); open the `boundary` inside the `given`
@@ -1887,14 +1887,14 @@ check: rejected
 signatures 64f23aea8d8a
 format same
 === conformance/extensions/cases/concurrency/handle-escapes-scope.telos
-parse 0637fa7267b9 1ab5d8c7eb6a
+parse 0637fa7267b9 0497b8972716
 check: rejected
 :3:18: error[capture]: The result of `Task.scope` retains a task handle, which is valid only inside its `Task.scope` call (§9)
   leak: fn() -> Int
 signatures a663c90f7ab6
 format same
 === conformance/extensions/cases/concurrency/inherited-mut-handler.telos
-parse b902ac1ab671 a1bfc2766f10
+parse b902ac1ab671 4084df1b8155
 check: rejected
 :21:27: error[capture]: CountingFrom keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
   CountingFrom: CountingFrom(Int) for Counter
@@ -1902,7 +1902,7 @@ check: rejected
 signatures 9bb7cc891725
 format same
 === conformance/extensions/cases/concurrency/per-task-handlers.telos
-parse 85fe0831a272 6437b82702a6
+parse 85fe0831a272 fa20fe638f2e
 check: verified
   CountingFrom: CountingFrom(Int) for Counter
   Fixed: Fixed for Counter
@@ -1946,7 +1946,7 @@ bindings d073550dc16c b0da5465e2cc beb47001c37e
 > {"cancel":true}
 < {"cancelled":true}
 === conformance/extensions/cases/concurrency/resume-across-scopes.telos
-parse 656e38764d94 fc5b462b5ec3
+parse 656e38764d94 b6613aea250f
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -2063,7 +2063,7 @@ bindings 932fb04deb0a 8eb717a0fe42 8a23a96d059d
 > {"call":"wrong","args":[]}
 < {"err":{"error":{"fields":[],"name":"Wrong"}}} Err(Wrong)
 === conformance/extensions/cases/concurrency/scope-escapes-scope.telos
-parse cf8465f68177 7a885546c0ea
+parse cf8465f68177 897a3cc68fc0
 check: rejected
 :3:17: error[capture]: The result of `Task.scope` retains the task scope `tasks`, which is valid only inside its `Task.scope` call (§9)
   leak: fn() -> Int
@@ -2080,7 +2080,7 @@ check: rejected
 signatures 2ec2e5073f50
 format same
 === conformance/extensions/cases/concurrency/shared-mut-instance.telos
-parse cb5d333a4b1b f469f77fe463
+parse cb5d333a4b1b 1bc6135cf42d
 check: rejected
 :17:28: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
   CountingFrom: CountingFrom(Int) for Counter
@@ -2098,7 +2098,7 @@ check: rejected
 signatures 87bd3d5e11c5
 format same
 === conformance/extensions/cases/concurrency/task-scope.telos
-parse 5fc7cc33ad21 b7d023becbf3
+parse 5fc7cc33ad21 e73be781d112
 check: verified
   default_scope: fn() -> (Int, Int)
   multiply: fn(Int, Int) -> Int
@@ -2467,7 +2467,7 @@ bindings 581a48f7e956 e9e9bd318f97 d9e768e9b946
 check: rejected
 :3:13: error[syntax]: Expected a new line but found '='
 === conformance/extensions/cases/data/indexed-read.telos
-parse 53b1741848b3 eb9988a60226
+parse 53b1741848b3 1266a915fc89
 check: verified
   absent: fn(List<Int?>) -> Int?
   computed: fn() -> (Int, Int, Int, Int)
@@ -3080,7 +3080,7 @@ check: rejected
 signatures 0d2370c13874
 format same
 === conformance/extensions/cases/data/record-fields-from-calls.telos
-parse 5db97b142781 b2146b394013
+parse 5db97b142781 275001265498
 check: verified
   absent: fn(Int) -> (Int, Int)?
   block: fn() -> Int
@@ -3415,7 +3415,7 @@ bindings refused 7c87fe74f892 refused
 > {"call":"main","args":[]}
 < {"tuple":[{"string":"read notes"},{"string":"written"}]} (\"read notes\", \"written\")
 === conformance/extensions/cases/durability/deterministic-requests.telos
-parse 36dcdba283c2 6751398c1e13
+parse 36dcdba283c2 46b70ab6432f
 check: verified
   publish_report: fn(String) -> Result<String?, ModelError | PublishError>
 signatures 5ebc999cb50b
@@ -3458,7 +3458,7 @@ check: rejected
 signatures 638d644ce700
 format same
 === conformance/extensions/cases/errors/error-parameters.telos
-parse 434c4deb6608 c6f37becf9d5
+parse 434c4deb6608 c57a17120f63
 check: verified
   both: fn(Int) -> Result<(Int, Int), Gone | Slow>
   patient: fn(Int) -> Result<Int, Gone>
@@ -3707,7 +3707,7 @@ bindings refused 19db8dbf15f4 refused
 > {"call":"distinct","args":[]}
 < {"tuple":[{"int":"42"},{"string":"hello"}]} (42, \"hello\")
 === conformance/extensions/cases/generics/functions.telos
-parse 9e8fb41a21ea 5352891422ef
+parse 9e8fb41a21ea e31918a3a9b0
 check: verified
   flat_map_option: fn('a?, fn('a) -> 'b?) -> 'b?
   identities: fn() -> (Int, String)
@@ -4038,7 +4038,7 @@ format same
 check: rejected
 :5:10: error[syntax]: Guards are allowed on match arms only, not on operation clauses
 === conformance/extensions/cases/guards/guarded-recovery-not-exhaustive.telos
-parse 1967333cd785 973fc619edf1
+parse 1967333cd785 3c6b376bdeac
 check: rejected
 :18:21: error[undeclared-error]: This failure: NotFound is not in the declared error set Unavailable
   require_user: fn(Int) -> Result<String, NotFound | Unavailable>
@@ -4046,7 +4046,7 @@ check: rejected
 signatures 0e89634200e5
 format same
 === conformance/extensions/cases/guards/guarded-recovery.telos
-parse a63085d51d39 296747fa5156
+parse a63085d51d39 55bb88a4a27a
 check: verified
   require_user: fn(Int) -> Result<String, NotFound | Unavailable>
   zero_is_guest: fn(Int) -> Result<String, NotFound | Unavailable>
@@ -5256,7 +5256,7 @@ check: rejected
 signatures 1e54fbe68c93
 format same
 === conformance/extensions/cases/modules/dynamic-fixture.telos
-parse 20fd2eac71bd
+parse 1b39d5badda6
 check: verified
   Fixture: Fixture for Module
   absent: fn() -> Result<String, LoadError>
@@ -5272,7 +5272,7 @@ bindings refused 31c9cdd14bb1 refused
 > {"call":"absent","args":[]}
 < {"err":{"error":{"fields":[{"string":"absent"},{"string":"missing"}],"name":"LoadError"}}} Err(LoadError(\"absent\", \"missing\"))
 === conformance/extensions/cases/modules/missing-loader.telos
-parse 885c144b6681
+parse 83ef1c8e5fff
 check: rejected
 :16:5: error[requirements]: main needs Module, which its signature doesn't list
   apply: fn(String, String) -> Result<String, LoadError>
@@ -6351,7 +6351,7 @@ check: rejected
 signatures c193f854d274
 format same
 === conformance/extensions/cases/option/find-name.telos
-parse 3b9a50ebd738 3f6b8dc1ced3
+parse 3b9a50ebd738 4b06c461fe6d
 check: verified
   find_name: fn(Int) -> Result<String?, Unavailable>
 signatures 47f374561a62
@@ -6372,7 +6372,7 @@ bindings ee3bcfc8e6be 08d092652b96 8f7d292b7d5e
 > {"resume":{"ok":{"variant":{"family":"Option","tag":"Some","fields":[{"string":"Ada"}]}}}}
 < {"ok":{"variant":{"family":"Option","fields":[{"string":"Ada"}],"tag":"Some"}}} Ok(Some(\"Ada\"))
 === conformance/extensions/cases/option/propagation.telos
-parse 990e8303c809 53c4e66a7705
+parse 990e8303c809 32a4794d1333
 check: verified
   cases: fn() -> (String?, String?, String?, String, String)
   city: fn({ address: { city: String }?, name: String }?) -> String?
@@ -6397,14 +6397,14 @@ bindings ca99488c72dd 684fc6968a37 cb9a2b8870a3
 > {"resume":"unit"}
 < {"string":"none"} \"none\"
 === conformance/extensions/cases/option/question-on-result.telos
-parse d6e048912489 1e578243f43a
+parse d6e048912489 de1019b5f7d9
 check: rejected
 :4:14: error[absence]: ? expects an option, got Result<Int, E>; use ! to propagate a Result's error (§8.2)
   f: fn(Result<Int, E>) -> Int?
 signatures ef0dc602eb0d
 format same
 === conformance/extensions/cases/option/question-without-absence-target.telos
-parse a5f8fd68f8d9 fdeb836af53b
+parse a5f8fd68f8d9 c58989dada15
 check: rejected
 :2:6: error[absence]: ? exits with absence, but the enclosing function's return type cannot be absent; declare T? or Result<T?, E> (§2.3.1)
   f: fn(Int?) -> Int
@@ -6469,7 +6469,7 @@ check: rejected
 signatures 759f46985b73
 format same
 === conformance/extensions/cases/recovery/match-result.telos
-parse 44a213c4d68d 8ffcf3c46a04
+parse 44a213c4d68d cde38f69176f
 check: verified
   display_name: fn(Int) -> Result<String, Unavailable>
   label: fn(String) -> String
@@ -6515,7 +6515,7 @@ bindings b9022688c4b6 ad31a4f2879e 71eece77983e
 > {"resume":{"err":{"error":{"name":"Unavailable","fields":[{"string":"down"}]}}}}
 < {"err":{"error":{"fields":[],"name":"ServiceUnavailable"}}} Err(ServiceUnavailable)
 === conformance/extensions/cases/recovery/unhandled-alternative.telos
-parse 80014d73522d 97abbcbef203
+parse 80014d73522d e8d3eeea6cf4
 check: rejected
 :18:21: error[undeclared-error]: This failure: NotFound is not in the declared error set Unavailable
   f: fn(Int) -> Result<String, Unavailable>
@@ -6729,7 +6729,7 @@ bindings 727e6629f691 21b65f5433fb 77d873792804
 > {"resume":"unit"}
 < {"cancelled":true}
 === conformance/extensions/pending/cleanup/file-open.telos
-parse e3cc94c65c96 27734ced4194
+parse e3cc94c65c96 c9928f6f0493
 check: verified
   #opened: #opened(Int) for OpenFile
   ToFile: ToFile(OpenFile) for Logger
@@ -6782,7 +6782,7 @@ bindings bb315c9089be cbcf5498a4a8 28713d93d579
 > {"resume":"unit"}
 < {"cancelled":true}
 === conformance/extensions/pending/cleanup/release-failure.telos
-parse 81808f6aa31e 549e06de0171
+parse 81808f6aa31e ed8a1fcc016f
 check: verified
   main: fn() -> Result<Never, First | Second>
 signatures d1ab46c5126e
@@ -6795,7 +6795,7 @@ bindings 70578b2e07e7 77abc87e8d43 a311c7e37496
 > {"resume":"unit"}
 < {"err":{"error":{"fields":[],"name":"First"}}} Err(First)
 === conformance/extensions/pending/concurrency/fail-fast.telos
-parse b93d306b74ef ef254504b955
+parse b93d306b74ef e4ef97c4641d
 check: verified
   main: fn() -> Result<Never, Boom>
 signatures 3c6a3df58cbc
@@ -6806,7 +6806,7 @@ bindings b4ee37705501 655e3ed7d56d bbdd4e52cb48
 > {"call":"main","args":[],"grant":["Log"]}
 < {"err":{"error":{"fields":[],"name":"Boom"}}} Err(Boom)
 === conformance/extensions/pending/concurrency/scheduling-order.telos
-parse 3eb0cd6c0c39 c7309720d215
+parse 3eb0cd6c0c39 b031e55655da
 check: verified
   main: fn() -> ((), ())
 signatures 860387d20f16
@@ -6899,7 +6899,7 @@ bindings 2b63a75a88b7 4d2a27b5b2ac 6e8680a342a2
 > {"resume":"unit"}
 < {"int":"3"} 3
 === conformance/extensions/pending/durability/replay.telos
-parse 36dcdba283c2 9bba96c5b005
+parse 36dcdba283c2 271045d9b85d
 check: verified
   publish_report: fn(String) -> Result<String?, ModelError | PublishError>
 signatures 5ebc999cb50b

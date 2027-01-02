@@ -87,7 +87,7 @@ bindings refused bdc667329a17 refused
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/callback-results-that-get-away.telos
-parse 55382e298bee 12b45ba2906a
+parse 55382e298bee 37ac1f1bf6ff
 check: rejected
 :37:20: error[capture]: The result of a callback, which `respond` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :49:19: error[capture]: The result of a callback, which `shelve` keeps, retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -113,7 +113,7 @@ check: rejected
 signatures 125a407ae58b
 format same
 === blood/differences/checker/callback-results-that-stay.telos
-parse 7cf2fd78b430 a059f16afa7c
+parse 7cf2fd78b430 b1cdadd769cc
 check: verified
   #abandoned: fn() -> Result<'a, Abandoned>
   #outcome: fn(Int) -> Result<Resolution, AlreadyResolved>
@@ -169,7 +169,7 @@ check: rejected
 signatures 3e3cd111f2f4
 format same
 === blood/differences/checker/caller-adds-errors-refused.telos
-parse ad4cd01a942c df5a37a84487
+parse ad4cd01a942c 8f8ef1b92825
 check: rejected
 :41:9: error[unreachable]: This match arm Err(_) is unreachable; earlier arms match first
 :46:14: error[undeclared-error]: Argument 1 of branch: C is not in the declared error set A | B (expected Result<Int, A | B>, found Result<Int, C>)
@@ -182,7 +182,7 @@ check: rejected
 signatures 85253406669c
 format same
 === blood/differences/checker/caller-adds-errors.telos
-parse d185bef50e26 b427f9df41b1
+parse d185bef50e26 630103ea0779
 check: verified
   a: fn() -> Result<Int, A>
   b: fn() -> Result<Int, B>
@@ -229,7 +229,7 @@ bindings adb8d1d5dee2 b80c743b997f 4a55450b75e2
 > {"call":"rounds","args":[]}
 < {"int":"14"} 14
 === blood/differences/checker/captures-that-got-away.telos
-parse f1241d15dd8f 2214ad10e0a4
+parse f1241d15dd8f afe8417a69c3
 check: rejected
 :31:19: error[capture]: An argument of `Put` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
 :38:25: error[capture]: An argument kept by `Holder` retains `c` (through a closure capturing `c`), but `c` is valid only inside its installation `given ... as c` (§6.3)
@@ -388,7 +388,7 @@ check: rejected
 signatures 041c77aa2169
 format f70529737ad6
 === blood/differences/checker/continuation-moved-by-prelude.telos
-parse ecf7aeb6d643 ffd3876bd77f
+parse ecf7aeb6d643 44503aaa28c8
 check: rejected
 :7:18: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
 :14:21: error[affine]: This call uses the one-shot continuation `k` again: it was already resumed or moved on this path (§7)
@@ -476,7 +476,7 @@ bindings 289d7dbb15e0 c48df5a619e9 adbbe8e4a8f2
 > {"cancel":true}
 < {"cancelled":true}
 === blood/differences/checker/exit-before-the-first-request.telos
-parse a2d9b9ccfb55 eb219c1851e4
+parse a2d9b9ccfb55 6a655258eecb
 check: rejected
 :11:27: error[capture]: `InChild` can have a child task run this, and that task can't leave the `boundary` around the `given` through the exit `exit` (§7.1, §9); open the `boundary` inside the `given`
   InChild: InChild for Ask
@@ -525,7 +525,7 @@ bindings 035f0c84990e c68a01e59acc 755d8658bfb7
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"2"},{"int":"2"},{"int":"2"},{"ok":{"int":"2"}},{"int":"1"},{"int":"5"}]} (2, 2, 2, Ok(2), 1, 5)
 === blood/differences/checker/generic-effect-in-a-callback.telos
-parse 187ee77750da 1e578bf0e4c0
+parse 187ee77750da 39c13af88fc6
 check: rejected
 :5:32: error[canonical]: The callback of this actor requests another instance of Store than the actor's, which would answer it; this prototype cannot route that past the actor (spec §5.6.1)
 :9:13: error[requirements]: in_a_scope needs Store, which its signature doesn't list
@@ -537,7 +537,7 @@ check: rejected
 signatures a43a08f13a58
 format 07eb022764cb
 === blood/differences/checker/generic-effects-in-a-task.telos
-parse 4f52b76f6c22 f792754b8324
+parse 4f52b76f6c22 08ac5c650a45
 check: verified
   Holder: Holder('a) for Store
   main: fn() -> (String, Int, Int)
@@ -867,7 +867,7 @@ check: verified
   and 133 imported 7971879dda04
 signatures 60e2c708dbbf
 format same
-artifact v19 42148 445d9182e24d
+artifact v19 42140 11e7f2c8db45
 contract bd8471e22581
 bindings c7ef082ba247 4f0eccb65661 fa41b6026ec6
 > {"call":"main","args":[]}
@@ -1070,7 +1070,7 @@ bindings 0e261f624be2 473fd7427d18 e32b1c56625a
 > {"call":"points","args":[{"variant":{"family":"Grade","tag":"Text","fields":[]}}]}
 < {"int":"1"} 1
 === blood/differences/checker/task-forks-into-own-scope.telos
-parse 0efa501ed2d8 f1d17903e02f
+parse 0efa501ed2d8 77feae22d16a
 check: verified
   Calls: Calls(fn() -> Int) for Counter
   by_a_closure: fn() -> Int
@@ -1097,7 +1097,7 @@ bindings d85806dffc3d 5fc4bcc49e5b 6013a6947cc4
 > {"call":"main","args":[]}
 < {"tuple":[{"int":"3"},{"int":"4"},{"int":"12"},{"int":"17"},{"int":"10"}]} (3, 4, 12, 17, 10)
 === blood/differences/checker/task-forks-into-parent.telos
-parse 9fc2ee6b8e1d 33384a238bd3
+parse 9fc2ee6b8e1d 5e904ba1d647
 check: rejected
 :10:20: error[capture]: A forked task cannot fork into the scope of its parent, `tasks` (through a closure capturing `tasks`); open a `Task.scope` inside the task (§9)
 :18:19: error[capture]: A forked task cannot fork into the scope of its parent, `Task` (through a closure that calls `Task.Fork`); open a `Task.scope` inside the task (§9)
@@ -1117,7 +1117,7 @@ check: rejected
 signatures 5281a687373d
 format same
 === blood/differences/checker/task-outlives-actor.telos
-parse 43e5d8daf374 41e990426bf6
+parse 43e5d8daf374 c60e4dc03b12
 check: rejected
 :23:52: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
 :30:24: error[capture]: A task forked here uses the actor that serves Counter, but its `Task.scope` ends after that actor (§9.4.2, §9); open a scope inside the callback of `actor`
@@ -1141,7 +1141,7 @@ check: rejected
 signatures 07978c910054
 format same
 === blood/differences/checker/task-shares-cell.telos
-parse 9a83bed7a45b 57f8d021922c
+parse 9a83bed7a45b e85e5082c8ac
 check: rejected
 :12:26: error[capture]: A forked task cannot use `n` (through a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
 :21:32: error[capture]: A forked task cannot use `n` (through an item, then a closure capturing `n`), a `mut` of its parent; bind a snapshot with `let` before forking (§9.2)
@@ -1158,7 +1158,7 @@ check: rejected
 signatures b9b0938d8913
 format same
 === blood/differences/checker/task-shares-installation.telos
-parse 5d86743fbde0
+parse 910112c4f413
 check: rejected
 :32:32: error[capture]: machine.Machine<Counter> keeps `mut` state, but tasks forked inside this `given` perform Counter and would share it; install it inside each child or serve it with an actor (§9.2, §9.4)
 :37:19: error[capture]: A forked task cannot use `c` (through a closure capturing `c`): its implementation keeps `mut` state of the parent task; give the child its own installation or use an actor (§9.2, §9.4)
@@ -1180,7 +1180,7 @@ check: rejected
 signatures 31d38966efcf
 format 5ef77c157adf
 === blood/differences/checker/task-shares-through-a-function.telos
-parse 5714909347d2 38a6e9f7e4d9
+parse 5714909347d2 c5a0e4534703
 check: rejected
 :75:11: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
 :78:22: error[capture]: Forked tasks would share the `mut` state of `Counting` here; install it inside each task or serve it with an actor (§9.2, §9.4)
@@ -1247,7 +1247,7 @@ check: rejected
 signatures c27e3b7abce7
 format same
 === blood/differences/checker/task-uses-explicit-clauses.telos
-parse f67aa57c50f8 66d5a26fa058
+parse f67aa57c50f8 cf37195f898c
 check: rejected
 :24:34: error[capture]: Takes resumes explicitly, so it can't answer the tasks forked inside this `given`, which perform Ask; install it inside each child (§7, §9)
 :28:10: error[capture]: A forked task cannot use `ask` (through a closure capturing `ask`): its implementation resumes explicitly and can't answer another task; give the child its own installation (§7, §9)
@@ -1276,7 +1276,7 @@ check: rejected
 signatures 4858e33c05c7
 format cbf652935c47
 === blood/differences/checker/union-case-taken-for-prelude.telos
-parse 7356bc12ae70 b3124dea0878
+parse 7356bc12ae70 59de948cefeb
 check: verified
   first: fn() -> Result<Int, Odd>
   main: fn() -> Result<Int, Odd>
@@ -1417,7 +1417,7 @@ bindings 6eb5de315550 0ada14989d4b 3e4be74a5397
 > {"call":"show","args":[{"variant":{"family":"Door","tag":"Open","fields":[]}}]}
 < {"string":"open"} \"open\"
 === blood/differences/checker/modules/everyday.telos
-parse d8a960dbc13c
+parse 272d7a1e151e
 check: verified
   #opened: #opened(Int) for OpenFile
   Hundred: Hundred for Tick
@@ -1545,7 +1545,7 @@ check: verified
   and 124 imported 547c61b51e12
 signatures 63a33f0cfa7d
 format same
-artifact v19 40631 ed64a6dcaafd
+artifact v19 40623 1227c01758fa
 contract 3cdc10130032
 bindings refused b2d2a1561514 refused
 > {"call":"busy","args":[]}
