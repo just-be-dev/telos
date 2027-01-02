@@ -84,7 +84,15 @@ fn ConstructorPaths.new(decls: Vec<ast.Decl>) -> ConstructorPaths {
 /// Lower direct applications before references, so only first-class uses allocate a closure.
 fn expand_constructors(mut program: ast.Program, mut errors: Vec<LiftError>) {
     let paths = ConstructorPaths.new(program.decls)
-    syntax.visit_expressions(mut program) { e => if e.kind is .Call { .. } { paths.select(mut e, mut errors) } }
+    syntax.visit_expressions(mut program) { e =>
+        // A request needs every argument, so this is where one with a `_` is seen as one.
+        if e.form is .Partial {
+            let call = syntax.as_call(e)
+            let request = if call.kind is .Call { callee, .. } { paths.names_request(callee.view()) } else { false }
+            if request { e = move call }
+        }
+        if e.kind is .Call { .. } { paths.select(mut e, mut errors) }
+    }
     syntax.visit_expressions(mut program) { e => if e.kind is .Member { .. } { paths.select(mut e, mut errors) } }
 }
 
@@ -105,6 +113,16 @@ fn ConstructorPaths.selection(x: ConstructorPaths, member: ast.Expr) -> Option<S
         }
     }
     .None
+}
+
+/// Whether `member` names a request.
+fn ConstructorPaths.names_request(x: ConstructorPaths, member: ast.Expr) -> bool {
+    let .Some(s) = x.selection(member) else { return false }
+    if s.path.kind is .Name { name, args } {
+        let passed: Vec<str> = []
+        if constructor_path(name.name, args, x.aliases, mut passed) is .Some(p) { return p.interface.is_some() }
+    }
+    false
 }
 
 /// Replace the object of the member expression `member`.

@@ -55,14 +55,14 @@ fn Decisions.expr(d: Decisions, e: ast.Expr) -> ir.Expr {
         .Binary { op, left, right, .. } => return d.fitted(at, e.span, .Binary { op, left: d.boxed(left), right: d.boxed(right) })
         .Member { object, name } => .Member { object: d.boxed(object), name: name.clone() }
         .Index { object, index } => .Index { object: d.boxed(object), index: d.boxed(index) }
-        .Call { callee, args } => return d.call(callee.view(), args, at, e.span)
+        .Call { callee, args } => return d.call(callee.view(), args, at)
         .Forward(operand) => .Forward(d.boxed(operand))
         .Request(x, _) => .Request(d.boxed(x))
         .With(w) => .With(Box.new(d.with(w.view(), false)))
         .Evidence(name) => .Evidence(name.clone())
         .Incoming { effect, slot } => .Incoming { effect: effect.name.clone(), slot }
         .Match(m) => return d.matched(m.view(), e, false)
-        .Block(b) => .Block(d.block(b, false))
+        .Block(b) => if e.form is .Partial { return d.partial(b, at, e.span) } else { .Block(d.block(b, false)) }
         .Loop(b) => .Loop(d.block(b, false))
         .Break(value, past) => .Break(if value is .Some(x) { .Some(d.boxed(x)) } else { .None }, past)
         .Continue(past) => .Continue(past)
@@ -88,46 +88,63 @@ fn Decisions.fitted(d: Decisions, at: core.Span, span: core.Span, move kind: ir.
     if d.widths.lookup(at) is .Some(t) { made(.Fit(Box.new(move value), t), span) } else { value }
 }
 
-/// A call whose `(` is at `open`. `f(a, _)` is `{ let g = f; let x = a; fn(y) { g(x, y) } }`: the callee and what is given run
-/// once, here.
-fn Decisions.call(d: Decisions, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span, span: core.Span) -> ir.Expr {
-    let row = d.evidence.lookup(open)
-    if !has_hole(args) {
-        let all: Vec<ir.Expr> = []
-        for a in args { if a is .Expr(x) { all.push(d.expr(x)) } }
-        if row is .Some(r) { all.push(made(.Row(r), open)) }
-        return made(.Call { callee: Box.new(d.expr(callee)), args: move all }, open)
-    }
-    let stmts: Vec<ir.Stmt> = [held(0, d.expr(callee), callee.span)]
-    let params: Vec<str> = []
-    let all: Vec<ir.Expr> = []
-    for a in args {
-        let n = all.len() + 1
-        match a {
-            .Expr(x) => {
-                all.push(named(held_name(n), x.span))
-                stmts.push(held(n, d.expr(x), x.span))
-            }
-            .Hole(at) => {
-                all.push(named(held_name(n), at))
-                params.push(held_name(n))
-            }
-        }
-    }
-    if row is .Some(r) {
-        let n = all.len() + 1
-        all.push(named(held_name(n), open))
-        stmts.push(held(n, made(.Row(r), open), open))
-    }
-    let inner = made(.Call { callee: Box.new(named(held_name(0), callee.span)), args: move all }, open)
-    let body = ir.Block { stmts: [stated(move inner, span)], span }
-    stmts.push(stated(made(.Lambda(Box.new(ir.Lambda { params: move params, body: move body })), span), span))
-    made(.Block(ir.Block { stmts: move stmts, span }), span)
+/// A call whose `(` is at `open`.
+fn Decisions.call(d: Decisions, callee: ast.Expr, args: Vec<ast.Expr>, open: core.Span) -> ir.Expr {
+    let all = d.exprs(args)
+    if d.evidence.lookup(open) is .Some(r) { all.push(made(.Row(r), open)) }
+    made(.Call { callee: Box.new(d.expr(callee)), args: move all }, open)
 }
 
-fn held_name(n: u64) -> str { "#held$n" }
+/// `f(a, _)`, whose `(` is at `open`. What the call passes for the row is read here too, and not where the `fn` is called.
+fn Decisions.partial(d: Decisions, b: ast.Block, open: core.Span, span: core.Span) -> ir.Expr {
+    let out = d.block(b, false)
+    let row: Option<str> = .None
+    if d.evidence.lookup(open) is .Some(r) {
+        let name = "#held_row"
+        let last = (try out.stmts.pop()).ok()
+        out.stmts.push(ir.Stmt { kind: .Let { name: name.clone(), mutable: false, init: made(.Row(r), open) }, span: open })
+        if move last is .Some(s) { out.stmts.push(move s) }
+        row = .Some(move name)
+    }
+    let last = out.stmts.len() - 1
+    if move std.mem.replace(mut out.stmts[last].kind, .Expr(made(.Unit, span))) is .Expr(f) { out.stmts[last].kind = .Expr(finished(move f, row, open)) }
+    made(.Block(move out), span)
+}
 
-fn held(n: u64, move x: ir.Expr, span: core.Span) -> ir.Stmt { ir.Stmt { kind: .Let { name: held_name(n), mutable: false, init: move x }, span } }
+/// `f`, the `fn` of a call with a `_`, whose call is at `open` and passes `row` too.
+fn finished(move f: ir.Expr, row: Option<str>, open: core.Span) -> ir.Expr {
+    let x = move f
+    x.kind = match move std.mem.replace(mut x.kind, .Unit) {
+        .With(boxed) => {
+            let held = move boxed
+            let w = held.take()
+            w.body = finished(std.mem.replace(mut w.body, made(.Unit, open)), row, open)
+            held.set(move w)
+            .With(move held)
+        }
+        .Lambda(boxed) => {
+            let held = move boxed
+            let l = held.take()
+            if move std.mem.replace(mut l.body.stmts[0].kind, .Expr(made(.Unit, open))) is .Expr(call) { l.body.stmts[0].kind = .Expr(passing(move call, row, open)) }
+            held.set(move l)
+            .Lambda(move held)
+        }
+        other => move other
+    }
+    x
+}
+
+/// `call`, which is at `open`, with `row` as its last argument.
+fn passing(move call: ir.Expr, row: Option<str>, open: core.Span) -> ir.Expr {
+    let x = move call
+    x.span = open
+    if move std.mem.replace(mut x.kind, .Unit) is .Call { callee, args } {
+        let all = move args
+        if row is .Some(n) { all.push(named(n, open)) }
+        x.kind = .Call { callee: move callee, args: move all }
+    }
+    x
+}
 
 /// `tail`: the body is in return position.
 fn Decisions.with(d: Decisions, w: ast.With, tail: bool) -> ir.With {

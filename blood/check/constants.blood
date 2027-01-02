@@ -150,6 +150,10 @@ fn Constants.computed(x: Constants, e: ast.Expr) -> Option<Computed> {
         .Interp(_) => part_to_run("text with a value in it", e.span)
         .Binary { .. } | .Negate(_) => part_to_run("the result of an operator", e.at)
         .Index { .. } => part_to_run("a part of another value", e.span)
+        .Block(_) if e.form is .Partial => {
+            let call = syntax.as_call(e)
+            if call.kind is .Call { callee, args } { x.computed_call(callee.view(), args, call) } else { .None }
+        }
         .Match(_) | .Loop(_) | .Block(_) | .With(_) => part_to_run("the result of running code", e.span)
         _ => part_to_run("something to work out", e.at)
     }
@@ -168,7 +172,7 @@ fn Constants.computed_member(x: Constants, object: ast.Expr, at: core.Span) -> O
     part_to_run("a part of another value", at)
 }
 
-fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e: ast.Expr) -> Option<Computed> {
+fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Expr>, e: ast.Expr) -> Option<Computed> {
     let what = "the result of a call"
     let is_err = false
     match callee.kind {
@@ -189,14 +193,10 @@ fn Constants.computed_call(x: Constants, callee: ast.Expr, args: Vec<ast.Arg>, e
         }
         _ => return part_to_run(what, e.at)
     }
-    for a in args {
-        match a {
-            .Hole(at) => return part_to_run("a function that is missing an argument", at)
-            .Expr(v) => {
-                let found = if is_err { x.computed_error(v) } else { x.computed(v) }
-                if found.is_some() { return found }
-            }
-        }
+    for v in args {
+        if syntax.is_hole(v) { return part_to_run("a function that is missing an argument", v.span) }
+        let found = if is_err { x.computed_error(v) } else { x.computed(v) }
+        if found.is_some() { return found }
     }
     .None
 }
@@ -207,7 +207,7 @@ fn Constants.computed_error(x: Constants, e: ast.Expr) -> Option<Computed> {
         .Var(n) if x.means(n, .Error) => .None
         .Call { callee, args, .. } if callee.view().kind is .Var(n) && x.means(n, .Error) => {
             // The checker refuses an error without all of its fields.
-            for a in args { if a is .Expr(v) && x.computed(v) is .Some(c) { return .Some(move c) } }
+            for v in args { if x.computed(v) is .Some(c) { return .Some(move c) } }
             .None
         }
         _ => x.computed(e)

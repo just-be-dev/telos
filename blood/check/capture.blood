@@ -1563,6 +1563,7 @@ fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
         }
         .Record(entries) => a.record(entries)
         .Var(name) => a.var_(name)
+        .Block(_) if e.form is .Partial => a.partial(syntax.as_call(e))
         .Block(b) => if e.form is .For { a.for_(b) } else { a.block(b) }
         .Lambda(l) => a.lambda(l.view(), e.span)
         .Negate(x) => {
@@ -1750,6 +1751,9 @@ fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
     a.state = move saved
     Val { roots: captures, call: .Some(call), puts: places(puts, a.puts_of(call, captures)) }
 }
+
+/// A call with a `_`.
+fn Analyzer.partial(mut a: Analyzer, e: ast.Expr) -> Val { if e.kind is .Call { callee, args } { a.call(callee.view(), args, e.at) } else { Val {} } }
 
 /// A `for`, whose parts are in `b`.
 fn Analyzer.for_(mut a: Analyzer, b: ast.Block) -> Val {
@@ -1944,22 +1948,22 @@ fn Analyzer.receiver(mut a: Analyzer, object: ast.Expr) -> Val {
 
 // --- calls ------------------------------------------------------------------------
 
-fn Analyzer.args(mut a: Analyzer, args: Vec<ast.Arg>) -> Vec<Option<Val>> {
+fn Analyzer.args(mut a: Analyzer, args: Vec<ast.Expr>) -> Vec<Option<Val>> {
     let out: Vec<Option<Val>> = []
-    for x in args { if x is .Expr(e) { out.push(.Some(a.expr(e))) } else { out.push(.None) } }
+    for e in args { out.push(if syntax.is_hole(e) { .None } else { .Some(a.expr(e)) }) }
     out
 }
 
-fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ast.Expr>) -> Val {
     let parts: Vec<Val> = []
     for v in a.args(args) { if v is .Some(x) { parts.push(x.via("the payload of `$name`")) } }
     join_vals(parts).opaque()
 }
 
-fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
-    if names_var(callee, ir.CAUSED_BY) && args[0] is .Expr(error) && args[1] is .Expr(cause) {
-        let x = a.expr(error)
-        let y = a.expr(cause).via("a diagnostic cause")
+fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>, open: core.Span) -> Val {
+    if names_var(callee, ir.CAUSED_BY) && args.len() == 2 {
+        let x = a.expr(args[0])
+        let y = a.expr(args[1]).via("a diagnostic cause")
         return x.join(y).opaque()
     }
     // Prelude `Task`, `List` and `Effect`, operations, qualified constructors.
@@ -1982,12 +1986,12 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
         if starts_uppercase(name) || a.operation_receiver(object) { return a.operation(object, name, args) }
     }
     if callee.kind is .Var(n) { if !a.is_bound(n) {
-        if a.names_function(callee, "bracket") && args.len() == 3 && !has_hole(args) { return a.bracket(args, open) }
-        if a.names_function(callee, "boundary") && args.len() == 1 { if args[0] is .Expr(f) { if is_lambda(f) { a.lambda_role = .Exit } } }
+        if a.names_function(callee, "bracket") && args.len() == 3 && !syntax.has_hole(args) { return a.bracket(args, open) }
+        if a.names_function(callee, "boundary") && args.len() == 1 && is_lambda(args[0]) { a.lambda_role = .Exit }
         if a.summary_of(n) is .Some(summary) {
             let vals = a.args(args)
             // Of a partial application only this is known later.
-            let callee = Val { puts: if has_hole(args) { a.puts_of(summary, []) } else { [] } }
+            let callee = Val { puts: if syntax.has_hole(args) { a.puts_of(summary, []) } else { [] } }
             return a.apply(callee, .Some(summary), vals, args, open, "`$n`")
         }
         // Configuring an implementation or constructing data retains the arguments; clauses can run
@@ -2012,20 +2016,20 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: co
     // Nothing tells which scope waits for the answer, so it may not depend on any (§6.4). The type is enough to see that, wherever the
     // resolver came from.
     if a.checked.resolver(callee) {
-        for i in 0..vals.len() { if vals[i] is .Some(v) { if args[i] is .Expr(x) { let _ = a.transfer(v, anywhere().ctx, x.span, "The answer given to a resolver") } } }
+        for i in 0..vals.len() { if vals[i] is .Some(v) { let _ = a.transfer(v, anywhere().ctx, args[i].span, "The answer given to a resolver") } }
         return Val {}
     }
     if a.names_function(callee, "actor") && vals.len() == 2 { if vals[0] is .Some(v) { if a.fiber_local(v) is .Some(what) {
         a.diag(CAPTURE, "An actor runs its implementation on a task of its own, so the implementation cannot use $what (§9.4.2)", callee.span)
     } } }
-    if a.names_function(callee, "actor") && vals.len() == 2 { if args[0] is .Expr(x) { if vals[1] is .Some(f) { a.served(x, f, callee.span) } } }
+    if a.names_function(callee, "actor") && vals.len() == 2 { if vals[1] is .Some(f) && !syntax.is_hole(args[0]) { a.served(args[0], f, callee.span) } }
     let out = a.apply(cv, cv.call, vals, args, open, "this callee")
-    if cv.is_boundary() && args.len() == 1 { if args[0] is .Expr(x) { if vals[0] is .Some(f) {
+    if cv.is_boundary() && args.len() == 1 { if vals[0] is .Some(f) {
         // Nothing but the type tells what it returns.
         let told = f.owned || f.call.is_some()
         for r in f.roots { if a.live_param(r.root) || a.roots[r.root].kind is .Held(_) { told = true } }
-        if !told { let _ = a.transfer(a.new_exit("exit"), a.ctx(), x.span, "The result of this callback") }
-    } } }
+        if !told { let _ = a.transfer(a.new_exit("exit"), a.ctx(), args[0].span, "The result of this callback") }
+    } }
     if cv.is_boundary() || a.names_function(callee, "actor") { return a.without_exits(out, vals) }
     out
 }
@@ -2062,11 +2066,10 @@ fn Analyzer.without_exits(mut a: Analyzer, move out: Val, vals: Vec<Option<Val>>
     without(mut a.calls, out, drop)
 }
 
-fn has_hole(args: Vec<ast.Arg>) -> bool { args.any({ x => x is .Hole(_) }) }
 
 /// Acquisition, use and release execute locally. The bracket returns their completion, not
 /// the callbacks themselves.
-fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Arg>, open: core.Span) -> Val {
+fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Expr>, open: core.Span) -> Val {
     let vals = a.args(args)
     let acquire = vals[0].clone() ?? Val {}
     let release = vals[1].clone() ?? Val {}
@@ -2079,7 +2082,7 @@ fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Arg>, open: core.Span) -> Val
 }
 
 /// Call a value with a contract (a known function or closure) or without one.
-fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Option<Val>>, args: Vec<ast.Arg>, open: core.Span, who: str) -> Val {
+fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Option<Val>>, args: Vec<ast.Expr>, open: core.Span, who: str) -> Val {
     let served = std.mem.replace(mut a.served_callback, false)
     let partial = false
     for v in vals { if v.is_none() { partial = true } }
@@ -2093,7 +2096,7 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
         let dest = a.roots[r.root].ctx.clone()
         let _ = try dest.frames.pop()
         for i in 0..std.num.min(vals.len(), args.len()) { if vals[i] is .Some(v) {
-            let at = match args[i] { .Expr(x) => x.span, .Hole(s) => s }
+            let at = args[i].span
             for q in a.reach(v) { if a.exit_roots.contains(q.root) { let _ = a.exits_given.insert(q.root) } }
             let _ = a.transfer(v, dest, at, "The value given to the exit `${a.roots[r.root].name}`")
             // The `boundary` gives back what this does when it's called.
@@ -2104,7 +2107,7 @@ fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Opt
     let map: Vec<Argument> = []
     for i in 0..std.num.min(vals.len(), args.len()) {
         let .Some(v) = vals[i] else { continue }
-        let at = match args[i] { .Expr(x) => x.span, .Hole(s) => s }
+        let at = args[i].span
         let once = false
         if known is .Some(k) { once = !partial && !k.multi.contains(i) && (k.params.is_empty() || i < k.params.len()) }
         let back = false
@@ -2206,41 +2209,42 @@ fn Analyzer.outcome(mut a: Analyzer, v: Val) -> Val {
 }
 
 /// What calling each of the arguments returns. It's plain data when its type says so, also when nothing else is known of it.
-fn Analyzer.outcomes(mut a: Analyzer, vals: Vec<Option<Val>>, args: Vec<ast.Arg>) -> Vec<Val> {
+fn Analyzer.outcomes(mut a: Analyzer, vals: Vec<Option<Val>>, args: Vec<ast.Expr>) -> Vec<Val> {
     let out: Vec<Val> = []
     for i in 0..vals.len() {
-        let plain = if i < args.len() && args[i] is .Expr(x) { a.checked.returns_plain(x) } else { false }
+        let plain = if i < args.len() && !syntax.is_hole(args[i]) { a.checked.returns_plain(args[i]) } else { false }
         out.push(if vals[i] is .Some(v) && !plain { a.outcome(v) } else { Val {} })
     }
     out
 }
 
 /// A prelude function on lists.
-fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Arg>, open: core.Span) -> Val {
+fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Expr>, open: core.Span) -> Val {
     let vals = a.args(args)
     let first = if vals.len() > 0 { vals[0].clone() ?? Val {} } else { Val {} }
     let second = if vals.len() > 1 { vals[1].clone() ?? Val {} } else { Val {} }
-    if has_hole(args) {
+    if syntax.has_hole(args) {
         // A closure over what was supplied. What it is applied to stands for nothing yet.
         let label = "the partial application of `List.$name`"
         let out = Val {}
-        for i in 0..std.num.min(vals.len(), args.len()) { if vals[i] is .Some(v) { if args[i] is .Expr(x) {
-            a.reuse(v, x.span, label)
+        for i in 0..std.num.min(vals.len(), args.len()) { if vals[i] is .Some(v) {
+            a.reuse(v, args[i].span, label)
             out = out.join(v.opaque().via(label))
-        } } }
+        } }
         return out
     }
     if name == "length" { return Val {} }
     if name == "get" { return first.opaque().via("an item") }
     // The callback runs once per item, and `filled` repeats its item.
-    if args.len() > 1 { if args[1] is .Expr(x) { a.reuse(second, x.span, "`List.$name`") } }
+    if args.len() > 1 { a.reuse(second, args[1].span, "`List.$name`") }
     if name == "filled" { return second.opaque().via("an item") }
     // Each item goes to one call.
-    if args.len() > 0 { if args[0] is .Expr(x) {
+    if args.len() > 0 {
+        let x = args[0]
         let once = false
         if second.call is .Some(i) { once = !a.calls[i].multi.contains(0) }
         if once { a.consume(first, x.span, "Passing this argument") } else { a.reuse(first, x.span, if second.call.is_some() { "`List.$name`" } else { "`List.$name` (not known to use an item once)" }) }
-    } }
+    }
     let known: Option<u64> = .None
     if second.call is .Some(i) { if !a.calls[i].declared { known = .Some(i) } }
     if known is .Some(i) {
@@ -2262,34 +2266,37 @@ fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Arg>, open: core
 
 /// `receiver.Op(args)`: arguments move to the handler, which may retain them while it is
 /// installed (§6.4.2). The answer is owned: what a clause gives back was refused as its argument.
-fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.Expr>) -> Val {
     let receiver = a.receiver(object)
     // A placeholder makes this a partial application (§3.1): a closure retaining the
     // receiver and the supplied arguments, not a request.
-    if has_hole(args) {
+    if syntax.has_hole(args) {
         let label = "the partial application of `$op`"
         let out = receiver.via(label).opaque()
         let holes: Vec<u64> = []
-        for i in 0..args.len() { match args[i] {
-            .Expr(e) => {
-                let v = a.expr(e)
-                a.reuse(v, e.span, label)
-                out = out.join(v.opaque().via(label))
-                // The default handler is found where this is called, which may be anywhere.
-                for to in a.receivers(object, receiver) { a.send(v, if to.effect.is_some() { anywhere() } else { Place { op: op.clone(), arg: i, ..to.clone() } }, e.span, "An argument of `$op`") }
+        for i in 0..args.len() {
+            let e = args[i]
+            if syntax.is_hole(e) {
+                holes.push(i)
+                continue
             }
-            .Hole(_) => holes.push(i)
-        } }
+            let v = a.expr(e)
+            a.reuse(v, e.span, label)
+            out = out.join(v.opaque().via(label))
+            // The default handler is found where this is called, which may be anywhere.
+            for to in a.receivers(object, receiver) { a.send(v, if to.effect.is_some() { anywhere() } else { Place { op: op.clone(), arg: i, ..to.clone() } }, e.span, "An argument of `$op`") }
+        }
         return a.operation_value(out, object, receiver, op, holes)
     }
     let handlers = a.receivers(object, receiver)
     let vals: Vec<Val> = []
-    for x in args { if x is .Expr(e) {
+    for e in args {
         let v = a.expr(e)
         a.consume(v, e.span, "Passing this operation argument")
         vals.push(v)
-    } }
-    for i in 0..vals.len() { if args[i] is .Expr(e) {
+    }
+    for i in 0..vals.len() {
+        let e = args[i]
         let before = a.escaped.len()
         for to in handlers {
             a.given = vals.clone()
@@ -2298,7 +2305,7 @@ fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.
         a.given = []
         // A clause may use its arguments any number of times.
         a.reuse(a.still_inside(vals[i], before), e.span, "The implementation of `$op`")
-    } }
+    }
     let out = a.answer(handlers, op)
     if handlers[0].asks { out.join(join_vals(vals).opaque().via("the answer of `$op`")) } else { out }
 }

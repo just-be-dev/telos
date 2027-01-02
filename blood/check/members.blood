@@ -113,6 +113,7 @@ fn is_dot(e: ast.Expr) -> bool { if e.kind is .Var(n) { n.starts_with(".") } els
 
 /// `.op(args)` as the request `owner.op(args)`.
 fn request_operand(e: ast.Expr, owner: str) -> Option<ast.Expr> {
+    if e.form is .Partial { return request_operand(syntax.as_call(e), owner) }
     if e.kind is .Call { callee, args } {
         let .Some(target) = request_operand_member(callee.view(), owner) else { return .None }
         return .Some(syntax.node_at(.Call { callee: Box.new(target), args: args.clone() }, e.span, e.at))
@@ -213,7 +214,7 @@ fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
 fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
     let whole = e.at == e.span
     e.span = x.site(e.span)
-    if e.kind is .Call { .. } | .Index { .. } | .Member { .. } || e.form is .Optional { e.at = x.site(e.at) } else if whole { e.at = e.span }
+    if e.kind is .Call { .. } | .Index { .. } | .Member { .. } || e.form is .Optional | .Partial { e.at = x.site(e.at) } else if whole { e.at = e.span }
     if e.form is .For { syntax.in_block(mut e) { b =>
         let at = core.Span {}
         syntax.in_for(b) { _, start, _, _, _ => at = start.span }

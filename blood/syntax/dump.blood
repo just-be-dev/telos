@@ -615,6 +615,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w("(var ")
             d.leaf(name, at)
         }
+        .Block(_) if e.form is .Partial => d.expr(as_call(e))
         .Block(block) => if e.form is .For { in_for(block) { items, _, _, binder, body => d.for_expr(items, binder, body, at) } } else { d.block(block) }
         .Lambda(boxed) => {
             let l = boxed.view()
@@ -641,16 +642,13 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
         .Index { object, index, .. } => d.two("(index", at, object.view(), index.view())
         .Forward(operand) => d.one("(forward", at, operand.view())
         .Call { callee, args } => {
-            if callee.view().kind is .Var(n) && n == ir.CAUSED_BY && args[0] is .Expr(error) && args[1] is .Expr(cause) { return d.two("(caused_by", at, error, cause) }
+            if callee.view().kind is .Var(n) && n == ir.CAUSED_BY && args.len() == 2 { return d.two("(caused_by", at, args[0], args[1]) }
             d.head("(call", at)
             d.w(" ")
             d.expr(callee.view())
             for arg in args {
                 d.w(" ")
-                match arg {
-                    .Expr(a) => d.expr(a)
-                    .Hole(_) => d.w("_")
-                }
+                if is_hole(arg) { d.w("_") } else { d.expr(arg) }
             }
             d.w(")")
         }

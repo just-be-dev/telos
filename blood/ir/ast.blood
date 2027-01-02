@@ -165,12 +165,6 @@ pub enum BinaryOp {
 }
 
 @derive(Eq, Hash)
-pub enum Arg {
-    Expr(Expr)
-    Hole(core.Span)
-}
-
-@derive(Eq, Hash)
 pub struct Expr {
     pub kind: ExprKind
     /// All of it, as it is written.
@@ -203,6 +197,8 @@ pub enum Form {
     Optional
     /// `for x in a { b }`: a block with the source and where it is, around a `loop` (syntax/branch.blood).
     For
+    /// `f(a, _)`: a block with what is given, around an `fn` (syntax/branch.blood).
+    Partial
     /// `while a { b }`: a `loop` whose body is a `match` on `a` and nothing else, with the arms `b` and `break`.
     While
 }
@@ -234,7 +230,7 @@ pub enum ExprKind {
     Forward(Box<Expr>)
     Call {
         callee: Box<Expr>
-        args: Vec<Arg>
+        args: Vec<Expr>
     }
     Index {
         object: Box<Expr>

@@ -194,18 +194,16 @@ fn link_delegate(mut program: ast.Program, meant: Set<str>) {
 fn scope_name(e: ast.Expr) -> Option<str> {
     let .Call { callee, args, .. } = e.kind else { return .None }
     if !names_scope(callee.view(), args) { return .None }
-    let .Expr(f) = args[0] else { return .None }
-    let .Lambda(l) = f.kind else { return .None }
+    let .Lambda(l) = args[0].kind else { return .None }
     .Some(l.view().params[0].name.name.clone())
 }
 
 /// Whether `callee(args)` is `Task.scope(fn(name) { ... })`.
-pub fn names_scope(callee: ast.Expr, args: Vec<ast.Arg>) -> bool {
+pub fn names_scope(callee: ast.Expr, args: Vec<ast.Expr>) -> bool {
     let .Member { object, name } = callee.kind else { return false }
     let .Var(n) = object.view().kind else { return false }
     if n != "Task" || name != "scope" || args.len() != 1 { return false }
-    let .Expr(f) = args[0] else { return false }
-    let .Lambda(l) = f.kind else { return false }
+    let .Lambda(l) = args[0].kind else { return false }
     l.view().params.len() == 1
 }
 
@@ -412,7 +410,7 @@ fn is_file_open(e: ast.Expr) -> bool {
         if callee.view().kind is .Member { object, name } {
             let file = if object.view().kind is .Var(n) { n == FILE } else { false }
             if name != "open" || !file || args.len() != 2 { return false }
-            return args[0] is .Expr(_) && args[1] is .Expr(_)
+            return true
         }
     }
     false
@@ -431,9 +429,7 @@ fn member(move object: ast.Expr, name: str, span: core.Span, at: core.Span) -> a
 fn var(name: str, at: core.Span) -> ast.Expr { node(.Var(name.clone()), at) }
 
 fn call(move callee: ast.Expr, move args: Vec<ast.Expr>, at: core.Span, open: core.Span) -> ast.Expr {
-    let out: Vec<ast.Arg> = []
-    for a in move args { out.push(.Expr(move a)) }
-    node_at(.Call { callee: Box.new(move callee), args: move out }, at, open)
+    node_at(.Call { callee: Box.new(move callee), args: move args }, at, open)
 }
 
 /// `File.<name>`.
@@ -468,8 +464,7 @@ fn lower(mut e: ast.Expr) -> bool {
     if !is_file_open(e) { return false }
     let (at, open) = (e.span, e.at)
     if std.mem.replace(mut e.kind, .Unit) is .Call { args, .. } {
-        let taken: Vec<ast.Expr> = []
-        for a in move args { if move a is .Expr(x) { taken.push(move x) } }
+        let taken = move args
         let used = (try taken.pop()).unwrap_or(node(.Unit, at))
         let path = (try taken.pop()).unwrap_or(node(.Unit, at))
         annotate_use(mut used)

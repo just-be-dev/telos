@@ -5,6 +5,7 @@ fn dotted(e: ast.Expr) -> bool {
     match e.kind {
         .Var(n) => n.starts_with(".")
         .Call { callee, .. } => dotted(callee.view())
+        .Block(b) if e.form is .Partial => if b.stmts[0].kind is .Let { init, .. } { dotted(init) } else { false }
         _ => false
     }
 }
@@ -328,6 +329,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Block(b) => {
             if e.form is .For { return c.for_(b) }
+            if e.form is .Partial { return c.partial(syntax.as_call(e), capture, hint) }
             c.context = move hint
             c.block(b, false)
         }
@@ -446,6 +448,12 @@ fn Checker.repeated(mut c: Checker, body: ast.Block, carries_value: bool) -> Ty 
     c.loops.push(LoopCtx { carries_value, ty: .Never })
     c.discarded(c.block(body, false), body.span)
     if (try c.loops.pop()).ok() is .Some(ctx) && carries_value { ctx.ty.clone() } else { .Unit }
+}
+
+/// `f(a, _)`. What is given has its type from `f`, so this is checked as the call that it's written as.
+fn Checker.partial(mut c: Checker, e: ast.Expr, capture: bool, hint: Option<Ty>) -> Ty {
+    c.extend_site(e.at, e.span)
+    if e.kind is .Call { callee, args } { c.call(callee.view(), args, e.at, capture, hint) } else { .Unknown }
 }
 
 fn Checker.for_(mut c: Checker, b: ast.Block) -> Ty {

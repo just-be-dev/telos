@@ -582,12 +582,12 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
         }
         if p.at_trailing_closure() && p.named_callee(expr) {
             p.enter()?
-            let args: Vec<ast.Arg> = []
-            args.push(.Expr(p.trailing_closure()?))
+            let args: Vec<ast.Expr> = []
+            args.push(p.trailing_closure()?)
             let whole = p.span_from(start)
             let _ = p.trailing.insert(whole)
             wraps += 1
-            expr = node_at(.Call { callee: Box.new(move expr), args: move args }, whole, span)
+            expr = apply(move expr, move args, whole, span)
             continue
         }
         let .Symbol(symbol) = token.kind else { break }
@@ -605,11 +605,11 @@ fn Parser.postfix_tail(mut p: Parser, start: u32, move first: ast.Expr) -> ast.E
                 // Preserve comments between the delimiters and keep the second call explicit in
                 // expressions like factory()() {}.
                 if named && args.len() == 0 { p.mark_empty(open) }
-                args.push(.Expr(p.trailing_closure()?))
+                args.push(p.trailing_closure()?)
                 let whole = p.span_from(start)
                 let _ = p.trailing.insert(whole)
             }
-            expr = node_at(.Call { callee: Box.new(move expr), args: move args }, p.span_from(start), span)
+            expr = apply(move expr, move args, p.span_from(start), span)
         } else if symbol == Symbol.LBracket {
             p.enter()?
             let index = p.index_brackets()?
@@ -797,11 +797,11 @@ pub fn Parser.member_name(mut p: Parser) -> ast.Ident fails { core.Diagnostic } 
     p.ident_of(token)
 }
 
-fn Parser.call_args(mut p: Parser) -> Vec<ast.Arg> fails { core.Diagnostic } {
-    let args: Vec<ast.Arg> = []
+fn Parser.call_args(mut p: Parser) -> Vec<ast.Expr> fails { core.Diagnostic } {
+    let args: Vec<ast.Expr> = []
     let saved = p.list_open()?
     while p.list_more() {
-        if p.is_sym(.Underscore) { args.push(.Hole(p.next().span)) } else { args.push(.Expr(p.expression()?)) }
+        if p.is_sym(.Underscore) { args.push(var(HOLE, p.next().span)) } else { args.push(p.expression()?) }
         p.list_comma()?
     }
     p.list_close(saved)?
@@ -1018,7 +1018,7 @@ fn Parser.parenthesized_inner(mut p: Parser) -> ast.Expr fails { core.Diagnostic
     let first = p.expression()?
     if p.is_sym(.RParen) {
         let _ = p.next()
-        if first.kind is .Call { .. } { let _ = p.grouped.insert(first.span) }
+        if first.kind is .Call { .. } || first.form is .Partial { let _ = p.grouped.insert(first.span) }
         return first
     }
     let items: Vec<ast.Expr> = []

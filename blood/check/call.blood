@@ -18,11 +18,11 @@ fn Checker.is_list_function(c: Checker, callee: ast.Expr) -> bool { if callee.ki
 
 fn is_error_ctor(params: Vec<Ty>, ret: Ty) -> bool { params.len() == 1 && params[0] is .Error(_) && is_result(ret) }
 
-fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
+fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Expr>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
     if names_var(callee, "Err") && !c.scope.has("Err") && !c.decls.contains("Err") { return c.err_(args, at) }
     if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
     if c.conversion(callee, args, at) is .Some(t) { return t.clone() }
-    if names_var(callee, ir.CAUSED_BY) && args[0] is .Expr(error) && args[1] is .Expr(cause) { return c.raise_if_error(c.caused_by(error, cause), at, capture) }
+    if names_var(callee, ir.CAUSED_BY) && args.len() == 2 { return c.raise_if_error(c.caused_by(args[0], args[1]), at, capture) }
     let member = c.task_member(callee)
     if member == "scope" { return c.task_scope(args, at, callee.at) }
     if member == "Fork" { return c.task_fork(args, at, callee.at) }
@@ -55,7 +55,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let f = c.called_resolver(c.store.prune(made.ty))
     if direct { c.defer_evidence(f, at) }
     let holes: u64 = 0
-    for a in args { if a is .Hole(_) { holes += 1 } }
+    for x in args { if syntax.is_hole(x) { holes += 1 } }
     // The types the arguments are expected to have, for their constructors and closures.
     let expected: Option<Vec<Ty>> = .None
     let captures_error = false
@@ -64,14 +64,14 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
         if params.len() == args.len() {
             let hints = params.clone()
             if holes == 0 { if tracked is .Some(needs) {
-                for i in 0..hints.len() { if args[i] is .Expr(x) { if dotted(x) || is_lambda(x) { hints[i] = c.requirement_hint(hints[i], needs) } } }
+                for i in 0..hints.len() { if dotted(args[i]) || is_lambda(args[i]) { hints[i] = c.requirement_hint(hints[i], needs) } }
             } }
             // In map-like signatures a callback's output variable also occurs in
             // List<B>. Project the hint without constraining B.
             if ret.view() is .List(b) { if b.view() is .Var(id) { if hint is .Some(h) { if h is .List(wanted) {
                 for i in 0..hints.len() {
                     let project = false
-                    if hints[i] is .Fn(_, out, _) { if out.view() is .Var(v) && v == id { if args[i] is .Expr(x) { project = dotted(x) } } }
+                    if hints[i] is .Fn(_, out, _) { if out.view() is .Var(v) && v == id { project = dotted(args[i]) } }
                     if project { hints[i] = with_result(hints[i], wanted.view()) }
                 }
             } } } }
@@ -81,7 +81,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     // A qualified or stored Err constructor captures its error just like bare Err.
     if captures_error {
         let direct = false
-        if holes == 0 && args.len() == 1 { if args[0] is .Expr(x) { direct = x.kind is .Var(_) || x.kind is .Call { .. } && !is_caused(x) } }
+        if holes == 0 && args.len() == 1 { direct = args[0].kind is .Var(_) || args[0].kind is .Call { .. } && !is_caused(args[0]) }
         if !direct { c.error(ERR_OPERAND, "Err expects a direct error construction or bound occurrence", at) }
     }
     let on_list = c.is_list_function(callee)
@@ -92,7 +92,8 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     // Functions over members among the callbacks, whose family the call can fix.
     let member_args: Vec<PendingRow> = []
     for i in 0..args.len() {
-        let .Expr(x) = args[i] else {
+        let x = args[i]
+        if syntax.is_hole(x) {
             given.push(.None)
             continue
         }
@@ -221,10 +222,11 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
     let diverges = false
     if hint is .Some(h) { c.widen_arguments(given, params, ret, h) }
     let order: Vec<u64> = []
-    for late in [false, true] { for i in 0..args.len() { if is_literal_arg(args[i]) == late { order.push(i) } } }
+    for late in [false, true] { for i in 0..args.len() { if literal_only(args[i]) == late { order.push(i) } } }
     for i in order {
         if given[i] is .Some(g) {
-            if args[i] is .Expr(x) && literal_only(x) {
+            let x = args[i]
+            if literal_only(x) {
                 c.context = c.argument_context(params[i], ret, hint)
                 let t = c.expr(x)
                 let _ = c.unify(TYPE_MISMATCH, g.at, "", t, g.ty)
@@ -235,7 +237,7 @@ fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.S
             let errors = c.diags.len()
             let _ = c.flow(TYPE_MISMATCH, g.at, context, g.ty, params[i])
             c.point_called(errors, callee, .Some(i))
-            if errors < c.diags.len() { if args[i] is .Expr(x) { if wrapped_twice(x) is .Some(message) { c.advise_last(message) } } }
+            if errors < c.diags.len() { if wrapped_twice(x) is .Some(message) { c.advise_last(message) } }
             c.store.reqs.relocate_since(before, Origin { span: g.at, owner: context })
         } else { rest.push(params[i].clone()) }
     }
@@ -492,10 +494,10 @@ fn Store.hold(s: Store, t: Ty, mut out: Vec<u64>) { if s.callable(t) is .Fn(_, _
 /// `twice(1.5, fn(x) { x + x })`. Only for plain values, and not for a result, which may fail in fewer ways than its
 /// parameter says. A part that nothing is known about yet, like the item of a `None`, stays open: `{ ..x, b: Some(1) }` in the
 /// closure may be what decides it. Whatever doesn't fit is left to the call's own check.
-fn Checker.share_types(mut c: Checker, args: Vec<ast.Arg>, given: Vec<Option<ArgTy>>, params: Vec<Ty>) {
+fn Checker.share_types(mut c: Checker, args: Vec<ast.Expr>, given: Vec<Option<ArgTy>>, params: Vec<Ty>) {
     for i in 0..given.len() {
         let .Some(g) = given[i] else { continue }
-        if is_literal_arg(args[i]) || c.never(g.ty) || !c.store.open_data(g.ty) || is_result(c.store.prune(g.ty)) { continue }
+        if literal_only(args[i]) || c.never(g.ty) || !c.store.open_data(g.ty) || is_result(c.store.prune(g.ty)) { continue }
         let _ = c.try_unify_all([params[i].clone()], [g.ty.clone()])
     }
 }
@@ -556,9 +558,9 @@ fn standard_native(name: str) -> Option<bool> {
 /// The built-in start or step of a standard traversal, reachable only from the standard
 /// implementations of the traversal prelude: the source is a list, a range or a view, and
 /// the state an `Int`.
-fn Checker.standard_traversal(mut c: Checker, step: bool, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+fn Checker.standard_traversal(mut c: Checker, step: bool, args: Vec<ast.Expr>, at: core.Span) -> Ty {
     let types: Vec<Ty> = []
-    for a in args { if a is .Expr(x) { types.push(c.expr(x)) } }
+    for x in args { if !syntax.is_hole(x) { types.push(c.expr(x)) } }
     let source: Ty = if types.is_empty() { .Unknown } else { c.store.prune(types[0]) }
     let item: Option<Ty> = match source {
         .List(i) => .Some(i.view().to_owned())
@@ -586,16 +588,16 @@ fn Checker.list_item_hint(c: Checker, ps: Vec<Ty>, first: Ty) -> Option<Vec<Ty>>
 }
 
 /// `Err(e)` captures an error construction or bound occurrence instead of raising it (§8.2).
-fn Checker.err_(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
+fn Checker.err_(mut c: Checker, args: Vec<ast.Expr>, at: core.Span) -> Ty {
     let row = c.store.open_row()
     let result = ty_result(c.store.fresh(), row)
-    let single = args.len() == 1 && args[0] is .Expr(_)
+    let single = args.len() == 1 && !syntax.is_hole(args[0])
     if !single {
         c.error(ERR_OPERAND, "Err takes exactly one error operand, written directly (no partial application)", at)
-        for a in args { if a is .Expr(x) { let _ = c.expr(x) } }
+        for x in args { if !syntax.is_hole(x) { let _ = c.expr(x) } }
         return result
     }
-    let .Expr(arg) = args[0] else { return result }
+    let arg = args[0]
     if !(arg.kind is .Var(_)) && !(arg.kind is .Call { .. }) || is_caused(arg) {
         let _ = c.expr(arg)
         c.error(ERR_OPERAND, "Err expects an error construction or a bound error, not a computation", arg.at)
@@ -628,9 +630,9 @@ fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, 
 
 /// `bracket(acquire, release, use)`: `acquire` gives the resource `R`, or `Result<R, E1>`;
 /// `release(r)` gives `()` or `Result<(), E2>`; `use(r)` gives `B`. `name`: where `bracket` is written.
-fn Checker.bracket(mut c: Checker, args: Vec<ast.Arg>, at: core.Span, name: core.Span) -> Ty {
+fn Checker.bracket(mut c: Checker, args: Vec<ast.Expr>, at: core.Span, name: core.Span) -> Ty {
     let parts: Vec<ast.Expr> = []
-    for a in args { if a is .Expr(x) { parts.push(x.clone()) } }
+    for x in args { if !syntax.is_hole(x) { parts.push(x.clone()) } }
     if args.len() != 3 || parts.len() != 3 {
         c.error(ARITY, "bracket takes acquire, release and use, written out", at)
         for x in parts { let _ = c.expr(x) }

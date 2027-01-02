@@ -79,6 +79,64 @@ fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast
     node_as(.While, .Loop(ast.Block { stmts: move stmts, span }), span, span)
 }
 
+/// What stands for a `_` among the arguments of a call, until they are all there. It's never in a program.
+const HOLE: str = "#hole"
+
+pub fn is_hole(e: ast.Expr) -> bool { if e.kind is .Var(n) { n == HOLE } else { false } }
+
+pub fn has_hole(args: Vec<ast.Expr>) -> bool { args.any({ x => is_hole(x) }) }
+
+fn held_name(n: u64) -> str { "#held$n" }
+
+/// `callee(args)`, whose `(` is at `at`. `f(a, _)` is `{ let #held0 = f; let #held1 = a; fn(#held2) { #held0(#held1, #held2) } }`: the
+/// callee and what is given run once, here.
+fn apply(move callee: ast.Expr, move args: Vec<ast.Expr>, span: core.Span, at: core.Span) -> ast.Expr {
+    if !has_hole(args) { return node_at(.Call { callee: Box.new(move callee), args: move args }, span, at) }
+    let called = callee.span
+    let stmts: Vec<ast.Stmt> = [let_stmt(ident(held_name(0), called), false, move callee, called)]
+    let params: Vec<ast.Param> = []
+    let all: Vec<ast.Expr> = []
+    for x in move args {
+        let (name, place) = (ident(held_name(all.len() + 1), x.span), x.span)
+        all.push(var(name.name, place))
+        if is_hole(x) { params.push(ast.Param { name, ty: .None, span: place }) } else { stmts.push(let_stmt(name, false, move x, place)) }
+    }
+    // The checker notes what it finds for the whole at `at`, so the call in it is elsewhere.
+    let inner = node_at(.Call { callee: Box.new(var(held_name(0), called)), args: move all }, span, core.Span.empty(at.start))
+    let body = ast.Block { stmts: [stated(move inner)], span }
+    stmts.push(stated(node(.Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: move body })), span)))
+    node_as(.Partial, .Block(ast.Block { stmts: move stmts, span }), span, at)
+}
+
+/// `e`, a call with a `_`, as that call again.
+pub fn as_call(e: ast.Expr) -> ast.Expr { opened(e.clone()) }
+
+fn opened(move e: ast.Expr) -> ast.Expr {
+    let (span, at) = (e.span, e.at)
+    let given: Map<str, ast.Expr> = Map.new()
+    let args: Vec<ast.Expr> = []
+    if move e.kind is .Block(b) {
+        for s in move b.stmts {
+            match move s.kind {
+                .Let { name, init, .. } => given.insert(name.name.clone(), move init)
+                .Expr(f) => inner_call(f) { inner => args = inner.clone() }
+                _ => {}
+            }
+        }
+    }
+    for x in mut args { if x.kind is .Var(n) && given.remove(n) is .Some(v) { x = move v } else { x = var(HOLE, x.span) } }
+    node_at(.Call { callee: Box.new(given.remove(held_name(0)) ?? node(.Unit, span)), args: move args }, span, at)
+}
+
+/// The arguments of the call in `f`, the `fn` that a call with a `_` is, maybe with installations around it.
+fn inner_call(f: ast.Expr, g: (Vec<ast.Expr>) -> ()) {
+    match f.kind {
+        .With(w) => inner_call(w.view().body, g)
+        .Lambda(l) => if l.view().body.stmts[0].kind is .Expr(x) && x.kind is .Call { args, .. } { g(args) }
+        _ => {}
+    }
+}
+
 /// `for binder in items { body }`, whose keyword is at `at`:
 /// `{ let #source = items; let mut #state = start; loop { match next { Some((binder, #later)) => { #state = #later; { body } }, None => break } } }`
 /// with the requests `start` = `Iterate.Start(#source)` and `next` = `Iterate.Next(#source, #state)`.

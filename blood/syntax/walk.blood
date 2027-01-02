@@ -84,9 +84,7 @@ pub fn each_part(move kind: ast.ExprKind, f: (mut ast.Expr, bool) -> ()) -> ast.
         .Index { object, index } => .Index { object: boxed(move object, f), index: boxed(move index, f) }
         .Call { callee, args } => {
             let target = boxed(move callee, f)
-            let out: Vec<ast.Arg> = []
-            for a in move args { out.push(match move a { .Expr(x) => .Expr(walked(move x, f)), .Hole(span) => .Hole(span) }) }
-            .Call { callee: move target, args: move out }
+            .Call { callee: move target, args: walked_all(move args, f) }
         }
         .Record(entries) => {
             let out: Vec<ast.Entry> = []
@@ -119,7 +117,7 @@ pub fn each_operand(kind: ast.ExprKind, f: (ast.Expr) -> ()) {
         }
         .Call { callee, args, .. } => {
             f(callee.view())
-            for a in args { if a is .Expr(x) { f(x) } }
+            for x in args { f(x) }
         }
         .Record(entries) => for entry in entries { match entry { .Field { value, .. } | .All(value) => f(value) } }
         .Break(v, _) | .Return(v) => if v is .Some(x) { f(x.view()) }

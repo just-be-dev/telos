@@ -24,9 +24,9 @@ fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
 /// `Task.scope(f)`: children forked inside live until the call completes. The scope and the
 /// handles of its children are valid only inside the call: it is a `given` of no effect for
 /// the lifetime checks.
-fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, open: core.Span) -> Val {
+fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>, open: core.Span) -> Val {
     let outside = a.ctx()
-    if args.len() == 1 { if args[0] is .Expr(f) { if f.kind is .Lambda(l) { if l.view().params.len() <= 1 { a.lambda_role = .Scope } } } }
+    if args.len() == 1 && args[0].kind is .Lambda(l) && l.view().params.len() <= 1 { a.lambda_role = .Scope }
     let id = a.fresh_id()
     a.withs.push(WithEntry { id, effect: .None })
     a.task_scopes.push(a.ctx())
@@ -47,7 +47,7 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>, op
 /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its scope closes
 /// (§9). It may not capture a `mut` of its parent (§9.2), a `boundary` exit (§7.1) or its parent's
 /// scope (§9); what it retains must outlive the scope (§9 rule 3, §6.3).
-fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Expr>) -> Val {
     let dest = a.scope_of(object)
     // The child body belongs to no enclosing scope of this task.
     let scopes = std.mem.replace(mut a.task_scopes, [])
@@ -57,14 +57,14 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Arg>) -> Val {
     if !vals.is_empty() { if vals[0] is .Some(v) { result = a.invoked(v) } }
     for i in 0..vals.len() {
         let .Some(v) = vals[i] else { continue }
-        let .Expr(x) = args[i] else { continue }
+        let x = args[i]
         a.fork_checks(v, dest, x.span)
         for to in a.tasks_of(v) { if to.callback.is_some() || to.forked && !to.ctx.withs.is_empty() { if called_in(to, Place { ctx: dest.clone(), runs: true, ..anywhere() }) is .Some(w) { a.fork_uses(w, x.span) } } }
         a.consume(v, x.span, "Forking this callback")
         let _ = a.transfer(v, dest, x.span, "The callback of `Fork`")
     }
     // The child uses the installations that are the defaults here (§9).
-    for x in args { if x is .Expr(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()), at: .Some(f.span) }, f.span) } } }
+    for f in args { if !syntax.is_hole(f) { for e in a.checked.performs(f) { a.fork_uses(Place { ctx: dest.clone(), forked: true, effect: .Some(e.clone()), at: .Some(f.span) }, f.span) } } }
     // The handle is valid inside the scope; joining it gives the child's result.
     let r = a.new_root(.Handle, TASK_HANDLE, dest)
     a.join_results.insert(r, result)
@@ -257,10 +257,10 @@ fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
     a.described(x, [])
 }
 
-fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>) -> Val {
     let v = Val {}
     let given: Vec<Val> = []
-    for x in args { if x is .Expr(e) {
+    for e in args { if !syntax.is_hole(e) {
         let g = a.expr(e)
         v = v.join(g.via("a described argument"))
         given.push(g)
@@ -287,10 +287,10 @@ fn Analyzer.is_wait(a: Analyzer, object: ast.Expr) -> bool {
 
 /// `Effect.perform(request)`: performing a description consumes it; the answer is owned, except
 /// that of a wait, which a transform can have made.
-fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Arg>) -> Val {
+fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Expr>) -> Val {
     let out = Val {}
-    for x in args {
-        if x is .Expr(e) {
+    for e in args {
+        if !syntax.is_hole(e) {
             let v = a.expr(e)
             let effect = a.checked.request_effect(e)
             let own = a.effects.contains(WAIT_EFFECT)

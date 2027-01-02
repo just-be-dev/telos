@@ -346,6 +346,10 @@ fn RowSite.specialize(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
         }
         return
     }
+    if e.form is .Partial {
+        let call = syntax.as_call(e)
+        if x.selects(call) { e = move call }
+    }
     if x.selects(e) { x.construct(mut e, mut errors) }
 }
 
@@ -457,7 +461,7 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     let paren = span
     if e.kind is .Call { args, .. } {
         paren = e.at
-        if args.len() == 1 { if args[0] is .Expr(v) { payload = .Some(v.clone()) } }
+        if args.len() == 1 && !syntax.is_hole(args[0]) { payload = .Some(args[0].clone()) }
     }
     let .Some(init) = payload else {
         errors.push(LiftError { code: PATTERN, message: "A computed constructor takes one payload", at: span })

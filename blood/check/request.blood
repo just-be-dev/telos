@@ -41,7 +41,7 @@ fn Checker.request(mut c: Checker, operand: ast.Expr, at: core.Span, explicit: b
     c.invalid_request(at)
 }
 
-fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast.Arg>, at: core.Span, explicit: bool) -> Ty {
+fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast.Expr>, at: core.Span, explicit: bool) -> Ty {
     let .Var(effect) = object.kind else { return c.invalid_request(at) }
     if c.scope.lookup(effect) is .Some(b) {
         if c.store.prune(b.ty) is .Live(_) {
@@ -76,16 +76,16 @@ fn Checker.request_of(mut c: Checker, object: ast.Expr, name: str, args: Vec<ast
         return .Unknown
     }
     for i in 0..n {
-        match args[i] {
-            .Expr(a) => {
-                c.context = .Some(sig.params[i].clone())
-                let t = c.expr(a)
-                let before = c.diags.len()
-                let _ = c.flow(TYPE_MISMATCH, a.at, "An argument of $effect.$name", t, sig.params[i])
-                c.point(before, .OperationParameter(effect.clone(), name.clone(), i))
-            }
-            .Hole(span) => c.error(HANDLER, "A request constructor needs every argument", span)
+        let a = args[i]
+        if syntax.is_hole(a) {
+            c.error(HANDLER, "A request constructor needs every argument", a.span)
+            continue
         }
+        c.context = .Some(sig.params[i].clone())
+        let t = c.expr(a)
+        let before = c.diags.len()
+        let _ = c.flow(TYPE_MISMATCH, a.at, "An argument of $effect.$name", t, sig.params[i])
+        c.point(before, .OperationParameter(effect.clone(), name.clone(), i))
     }
     request_ty(.Interface(effect.clone(), keys), sig.answer)
 }
@@ -108,13 +108,13 @@ fn Checker.is_effect_perform(c: Checker, callee: ast.Expr) -> bool {
 
 /// `Effect.perform(request)`: performs the stored operation under the current evidence for
 /// its effect, which it therefore requires; answers `A`.
-fn Checker.effect_perform(mut c: Checker, args: Vec<ast.Arg>, at: core.Span) -> Ty {
-    let single = args.len() == 1 && args[0] is .Expr(_)
+fn Checker.effect_perform(mut c: Checker, args: Vec<ast.Expr>, at: core.Span) -> Ty {
+    let single = args.len() == 1 && !syntax.is_hole(args[0])
     if !single {
         c.error(ARITY, "Effect.perform takes one request description", at)
         return .Unknown
     }
-    let .Expr(x) = args[0] else { return .Unknown }
+    let x = args[0]
     let t = c.expr(x)
     let q = c.store.prune(t)
     match q {

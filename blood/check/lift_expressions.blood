@@ -248,13 +248,8 @@ fn Lifter.kind(mut w: Lifter, move kind: ast.ExprKind, span: core.Span) -> ast.E
         .Call { callee, args } => {
             let target = syntax.edited(move callee) { x => w.expr(mut x) }
             w.opens_scope = syntax.names_scope(target.view(), args) && w.is_task_scope("Task")
-            let out: Vec<ast.Arg> = []
-            for a in move args {
-                match move a {
-                    .Expr(x) => out.push(.Expr(w.walked(move x)))
-                    .Hole(at) => out.push(.Hole(at))
-                }
-            }
+            let out: Vec<ast.Expr> = []
+            for a in move args { out.push(w.walked(move a)) }
             .Call { callee: move target, args: move out }
         }
         .With(boxed) => .With(syntax.edited(move boxed) { x =>
@@ -330,12 +325,12 @@ fn Lifter.lift_impl(mut w: Lifter, move written: ast.ImplDecl, at: core.Span) ->
         return callee
     }
     // `impl E { ... }`: a configuration, made with the captured bindings.
-    let args: Vec<ast.Arg> = []
+    let args: Vec<ast.Expr> = []
     for v in captures {
         // The clauses are checked before the code around them, so a reference has to say its effect.
         let ty: Option<ast.Type> = if v.live is .Some(e) { .Some(named_type(syntax.ident(e, at), [])) } else { .None }
         decl.params.push(ast.Param { name: syntax.ident(v.name, at), ty, span: at })
-        args.push(.Expr(syntax.var(v.name, at)))
+        args.push(syntax.var(v.name, at))
     }
     decl.type_params = w.type_params.clone()
     w.lifted.push(move decl)

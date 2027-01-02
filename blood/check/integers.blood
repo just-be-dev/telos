@@ -13,7 +13,6 @@ fn literal_only(e: ast.Expr) -> bool {
     }
 }
 
-fn is_literal_arg(a: ast.Arg) -> bool { if a is .Expr(x) { literal_only(x) } else { false } }
 
 fn is_arithmetic(op: ast.BinaryOp) -> bool { op is .Add | .Sub | .Mul | .Div | .Rem }
 
@@ -248,7 +247,7 @@ fn Checker.integer_member(mut c: Checker, object: ast.Expr, name: str, at: core.
 }
 
 /// `T.from(x)`, `T.checked_from(x)` or `T.wrapping_from(x)`.
-fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: core.Span) -> Option<Ty> {
+fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Expr>, at: core.Span) -> Option<Ty> {
     let .Member { object, name } = callee.kind else { return .None }
     let .Some(op) = ir.FixedOp.named(name) else { return .None }
     if !op.converts() { return .None }
@@ -256,12 +255,12 @@ fn Checker.conversion(mut c: Checker, callee: ast.Expr, args: Vec<ast.Arg>, at: 
     if owner is .Any && !(op is .From) { return .None }
     let target = c.fmt(owner.ty())
     let what = "$target.$name"
-    let single = args.len() == 1 && args[0] is .Expr(_)
+    let single = args.len() == 1 && !syntax.is_hole(args[0])
     if !single {
         c.error(ARITY, "$what takes one argument", at)
         return .Some(.Unknown)
     }
-    let .Expr(x) = args[0] else { return .None }
+    let x = args[0]
     let source = c.store.prune(c.expr(x))
     let result: Ty = if op.optional() { ty_option(owner.ty()) } else { owner.ty() }
     let fits = false
