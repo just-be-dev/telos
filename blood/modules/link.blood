@@ -679,6 +679,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     // The first declaration of each linked name, and every alias so far.
     let by_linked: Map<str, u64> = Map.new()
     let aliases: Map<str, ast.TypeDecl> = Map.new()
+    let borrowed: Vec<core.Span> = []
     for m in order {
         // Every other module has been walked. The checker adds the traversal prelude to every program.
         if mods[m].entry {
@@ -720,7 +721,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         }
         for d in program.decls { if d is .Type(t) { if t.body is .Alias(_) { aliases.insert(t.name.name.clone(), t.clone()) } } }
         hidden_paths(mut program, mods[m].id, declarations, aliases, mut r.out)
-        if m != main { for d in program.decls { if d is .Impl(i) { check_owner(i, mods[m].id, declarations, by_linked, aliases, mut r.out) } } }
+        if m != main { for d in program.decls { if d is .Impl(i) { check_owner(i, mods[m].id, declarations, by_linked, aliases, mut borrowed, mut r.out) } } }
         let ast.Program { decls: own } = move program
         decls.append_move(move own)
     }
@@ -735,7 +736,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     // The library declares nothing: its members are here by their own ids.
     for m in order { if mods[m].entry || all[m] != STD { modules.push(all[m].clone()) } }
     let home = text_of(sources, main)
-    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, opaque: move opaque, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, opaque: move opaque, main: home, borrowed: move borrowed }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
 /// The text of the module at `m`, as spans have it.
@@ -778,19 +779,20 @@ fn main_module(mods: Vec<Parsed>) -> u64 {
 
 /// A canonical implementation belongs to the module of its effect or of the type it is for (spec §5.6.3), seen through
 /// aliases. An import then never changes what another module selects. The main file is free to add one: nothing imports it.
-fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_linked: Map<str, u64>, aliases: Map<str, ast.TypeDecl>, mut out: Vec<core.Diagnostic>) {
+fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_linked: Map<str, u64>, aliases: Map<str, ast.TypeDecl>, mut borrowed: Vec<core.Span>, mut out: Vec<core.Diagnostic>) {
     if d.kind != ast.ImplKind.Canonical { return }
     // An effect no module declares is the checker's to report.
     let .Some(e) = by_linked.lookup(d.effect.name) else { return }
-    if declarations[e].owner == own { return }
     let places = "module ${declarations[e].owner}, which declares ${declarations[e].name}"
     if d.effect_args.len() > 0 { if d.effect_args[0].kind is .Name { name, args } {
         let chain = alias_chain(name.name, args, aliases)
         if by_linked.lookup(chain[chain.len() - 1]) is .Some(t) {
             if declarations[t].owner == own { return }
+            if declarations[e].owner == own { borrowed.push(d.span) }
             if declarations[t].owner != declarations[e].owner { places.push(", or module ${declarations[t].owner}, which declares ${declarations[t].name}") }
         }
     } }
+    if declarations[e].owner == own { return }
     out.push(error(CANONICAL, "A canonical implementation of ${declarations[e].name}${if d.effect_args.is_empty() { "" } else { " for this type" }} belongs in $places${if d.effect_args.is_empty() { ", or in the main file" } else { "" }}. ${if is_equal(d.effect.name) { "Wrap the value in a type of this module" } else { "Give this one a name and install it with given" }} (spec §5.6.3)", d.span))
 }
 

@@ -150,6 +150,16 @@ test "a canonical implementation belongs to its effect's module or its type's" {
     assert outcome([Text { id: "main", text: "import show\nimpl show.Clock { Now => 1 }\n" }, Text { id: "show", text: SHOW }]) == ""
 }
 
+/// How many implementations of the module `show`, for types of another module, linking lists.
+fn borrowed(text: str) -> u64 {
+    expect_linked([Text { id: "main", text: "import show\n" }, Text { id: "show", text: "import card {Card}\npub effect Show<T> = Show(value: T) -> String\n$text" }, Text { id: "card", text: "pub type Card = Card(Int)\n" }]).program.borrowed.len()
+}
+
+test "the linker lists what an effect's module implements for another module's type" {
+    assert borrowed("impl Show<Card> { Show(c) => \"\" }\n") == 1
+    assert borrowed("type Mine = Mine(Int)\nimpl Show<Mine> { Show(m) => \"\" }\nimpl Show<Int> { Show(n) => \"\" }\nimpl Named for Show<Card> { Show(c) => \"\" }\n") == 0
+}
+
 test "the main file's default for an effect replaces the imported one, in every module" {
     let all: Vec<Text> = [Text { id: "main", text: "import b\nimport a\nimpl a.Clock { Now => 2 }\nimpl a.Show<Int> { Show(n) => \"\" }\n" }, Text { id: "b", text: "import a\npub fn f() { a.Clock.Now }\n" }, Text { id: "a", text: "pub effect Clock =\n    | Now -> Int\npub effect Show<T> =\n    | Show(value: T) -> String\nimpl Clock { Now => 1 }\nimpl Show<Int> { Show(n) => \"\" }\n" }]
     let l = expect_linked(all)

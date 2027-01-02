@@ -1,0 +1,38 @@
+{
+  "format": "telos-conformance/1",
+  "title": "An implementation for another module's type overlaps the derived one",
+  "source": "canonical-borrowed.telos",
+  "modules": {
+    "lib": "canonical-borrowed/lib.telos",
+    "colors": "canonical-borrowed/colors.telos"
+  },
+  "tier": "normative",
+  "spec": ["§5.6.3", "§11.5", "12.29"],
+  "load": {
+    "failure": {
+      "kind": "runtime",
+      "loc": null
+    }
+  },
+  "check": {
+    "status": "rejected",
+    "diagnostics": [
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": {
+          "line": 7,
+          "col": 18
+        },
+        "message": "2 canonical implementations of lib.Name match this requirement; it is ambiguous (spec §5.6.3)"
+      },
+      {
+        "code": "canonical",
+        "severity": "error",
+        "loc": null,
+        "message": "This canonical implementation of lib.Name overlaps an earlier one: both can match the same request (spec §5.6.3)"
+      }
+    ]
+  },
+  "runs": []
+}
