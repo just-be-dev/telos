@@ -2263,21 +2263,21 @@ pub fn last<S, T>(source: S) -> T? requires Iterate<S, T> {
 
 // All items added up, 0 for none.
 pub fn sum<S>(source: S) -> Int requires Iterate<S, Int> {
-    fold(source, 0) fn(total, n) {
+    fold(source, 0) |total, n| {
         total + n
     }
 }
 
 // All items multiplied, 1 for none.
 pub fn product<S>(source: S) -> Int requires Iterate<S, Int> {
-    fold(source, 1) fn(total, n) {
+    fold(source, 1) |total, n| {
         total * n
     }
 }
 
 // The least item, or `None`.
 pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
-    fold(source, None) fn(best, n) {
+    fold(source, None) |best, n| {
         match best {
             Some(b) ?> b < n => best
             _ => n
@@ -2287,7 +2287,7 @@ pub fn minimum<S>(source: S) -> Int? requires Iterate<S, Int> {
 
 // The greatest item, or `None`.
 pub fn maximum<S>(source: S) -> Int? requires Iterate<S, Int> {
-    fold(source, None) fn(best, n) {
+    fold(source, None) |best, n| {
         match best {
             Some(b) ?> b > n => best
             _ => n
@@ -2494,7 +2494,7 @@ pub fn filled<T>(count: Int, item: T) -> List<T> {
 
 // Read the source once, including when its length is unknown or traversal has effects.
 pub fn collect<S, T>(source: S) -> List<T> requires Iterate<S, T> {
-    map(source) fn(item) {
+    map(source) |item| {
         item
     }
 }

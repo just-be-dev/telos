@@ -48,7 +48,7 @@ test "constructors after an operator" {
 }
 
 test "a call with only a closure loses its parentheses" {
-    becomes("fn f(){ui.h1() { ui.text(1) }\non(\n) fn(x) { x }}", "fn f() {\n    ui.h1 { ui.text(1) }\n    on fn(x) { x }\n}\n")?
+    becomes("fn f(){ui.h1() { ui.text(1) }\non(\n) |x| { x }}", "fn f() {\n    ui.h1 { ui.text(1) }\n    on |x| { x }\n}\n")?
     let keep = "fn f() {\n    while ready() {}\n    factory()() {}\n    g(1) {}\n    g()\n    {}\n}\n"
     becomes(keep, keep)?
     assert formatted("fn f(){ g( // retain\n) {} }")?.contains("// retain")
@@ -207,35 +207,35 @@ test "the bar before a first alternative" {
 
 const FLAT: str = """
 fn main() {
-let a = apply() fn(n) {
+let a = apply() |n| {
 let m = n + 1
 m
 }
 let b = twice(1) fn(n: Int) -> Int {
 // kept
-twice(n) fn(k) {
+twice(n) |k| {
 let j = k + 1
 j
 }
 }
 let c =
-apply fn(n) {
+apply |n| {
 let m = n
 m
 }
 let d = 1
-|> twice fn(n) {
+|> twice |n| {
 let m = n
 m
 }
 let e = [
-twice(1) fn(n) {
+twice(1) |n| {
 let m = n
 m
 },
 ]
 let f = match a {
-1 => apply fn(n) {
+1 => apply |n| {
 let m = n
 m
 }
@@ -247,7 +247,7 @@ m
 },
 )
 }
-let g = cli.command("hello", "Say hello", [name]) fn(m: cli.Matches) {
+let g = cli.command("hello", "Say hello", [name]) |m: cli.Matches| {
 let who = cli.text(m, "name") ?? ""
 cli.print(who)
 }
@@ -256,35 +256,35 @@ cli.print(who)
 
 const NESTED: str = """
 fn main() {
-    let a = apply fn(n) {
+    let a = apply |n| {
         let m = n + 1
         m
     }
     let b = twice(1) fn(n: Int) -> Int {
         // kept
-        twice(n) fn(k) {
+        twice(n) |k| {
             let j = k + 1
             j
         }
     }
     let c =
-        apply fn(n) {
+        apply |n| {
             let m = n
             m
         }
     let d = 1
-        |> twice fn(n) {
+        |> twice |n| {
             let m = n
             m
         }
     let e = [
-        twice(1) fn(n) {
+        twice(1) |n| {
             let m = n
             m
         },
     ]
     let f = match a {
-        1 => apply fn(n) {
+        1 => apply |n| {
             let m = n
             m
         }
@@ -296,7 +296,7 @@ fn main() {
             },
         )
     }
-    let g = cli.command("hello", "Say hello", [name]) fn(m: cli.Matches) {
+    let g = cli.command("hello", "Say hello", [name]) |m: cli.Matches| {
         let who = cli.text(m, "name") ?? ""
         cli.print(who)
     }
@@ -307,7 +307,8 @@ test "every line of a trailing closure is one level below the line that opens it
 
 test "layout, one case at a time" {
     let cases = [
-        ("fn f(){let g=fn{1}\napply() fn(x){x+g()}}", "fn f() {\n    let g = fn { 1 }\n    apply fn(x) { x + g() }\n}\n")
+        ("fn f(){let g=fn{1}\napply() |x|{x+g()}}", "fn f() {\n    let g = fn { 1 }\n    apply |x| { x + g() }\n}\n")
+        ("fn f(){ui.on|  k :Key,(a,b) , |{k}}", "fn f() {\n    ui.on |k: Key, (a, b),| { k }\n}\n")
         ("fn f(x:Int?){(x?>0 ? -1 ?? x?, 7 ?> x? > 1)}", "fn f(x: Int?) {\n    (x? > 0 ? -1 ?? x?, 7 ?> x? > 1)\n}\n")
         ("\n\tfn main ( ) { 1+2 }\n\n", "fn main() {\n    1 + 2\n}\n")
         ("import missing/module .{a,B}\neffect E<T> =\n    |get(x:T)->Int\n", "import missing/module {a, B}\neffect E<T> =\n    | get(x: T) -> Int\n")
@@ -344,8 +345,8 @@ test "a comment above a line that continues has its level" {
 }
 
 test "a closure right after dropped parentheses" {
-    becomes("fn f() { apply()fn(x) { x } }", "fn f() {\n    apply fn(x) { x }\n}\n")?
-    becomes("fn f() { xs |> List.map( )fn(n) { g(){ n } } }", "fn f() {\n    xs |> List.map fn(n) { g { n } }\n}\n")?
+    becomes("fn f() { apply()|x| { x } }", "fn f() {\n    apply |x| { x }\n}\n")?
+    becomes("fn f() { xs |> List.map( )|n| { g(){ n } } }", "fn f() {\n    xs |> List.map |n| { g { n } }\n}\n")?
 }
 
 test "no result for a source that does not parse" {

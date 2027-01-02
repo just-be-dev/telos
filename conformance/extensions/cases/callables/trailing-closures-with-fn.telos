@@ -1,0 +1,33 @@
+// The older form of a trailing closure with parameters (spec §3.1.1): `f(a) fn(x) { body }`
+// is `f(a) |x| { body }`. It also holds a written result and requirements.
+
+effect Counter = | Next -> Int
+impl Count(n: Int) for Counter {
+    mut i = n
+    Next => {
+        let value = i
+        i = i + 1
+        value
+    }
+}
+
+fn fold(xs: List<Int>, init: Int, f: fn(Int, Int) -> Int) -> Int {
+    mut acc = init
+    for x in xs { acc = f(acc, x) }
+    acc
+}
+fn apply(n: Int, f: fn(Int) -> Int) -> Int { f(n) }
+fn counted(f: fn(Int) -> Int requires Counter) -> Int requires Counter { f(1) }
+
+fn values() -> (Int, Int, Int, Int) {
+    (
+        fold([1, 2, 3], 0) fn(sum, n) { sum + n },
+        [1, 2, 3] |> fold(100) fn(sum, n) { sum - n },
+        apply(apply(1) fn(a) { a + 1 }) fn(b) { b * 3 },
+        apply(4) |n| { n * 10 }
+    )
+}
+
+fn written() -> (Int, Int) {
+    (apply(4) fn(n) -> Int { n + 1 }, counted fn(n) requires Counter { n + Counter.Next }) given Count(5)
+}

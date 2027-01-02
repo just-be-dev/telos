@@ -180,7 +180,7 @@ describe("a component", () => {
     const counter = `import ui
 
 fn main() {
-    ui.local(1) fn(count) {
+    ui.local(1) |count| {
         ui.button {
             ui.on_click(count + 1)
             ui.text("Add")

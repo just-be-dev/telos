@@ -371,7 +371,7 @@ test "constructors are looked up in the expected type" {
 test "a list callback sees the whole record before spreads are checked" {
     assert run("""
         type Issue = { id: Int, open: Bool, title: String }
-        fn close(xs: List<Issue>) -> List<Issue> { List.map(xs) fn(i) { i.id == 1 ? { ..i, open: false } ?? i } }
+        fn close(xs: List<Issue>) -> List<Issue> { List.map(xs) |i| { i.id == 1 ? { ..i, open: false } ?? i } }
         fn main() {
             let xs = close([{ id: 1, open: true, title: "A" }, { id: 2, open: true, title: "B" }])
             (xs[0].open, xs[0].title, xs[1].open)
@@ -406,7 +406,7 @@ test "a direct requirement gives a message its type, and never guesses" {
         fn draw() -> Unit requires View<Msg> {
             click(.Select(1))
             toggle(.ShowOpen)
-            key fn(k) { .Dismiss ?> k == "Escape" }
+            key |k| { .Dismiss ?> k == "Escape" }
         }
         fn main() { () }
         """) == ""

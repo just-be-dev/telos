@@ -73,16 +73,16 @@ attempt($ready) {
     },
   },
   {
-    form: "f(a) fn(x) { body }",
+    form: "f(a) |x| { body }",
     title: "Give the trailing closure arguments",
-    text: "To take arguments, put `fn(x)` before the brace. This is the earlier `twice` call with its callback moved outside the parentheses, and it does the same thing. A call can have one trailing closure. Pass any others inside the parentheses.",
+    text: "To take arguments, put `|x|` before the brace. The bars are only for a closure that follows a call, and everywhere else you write `fn(x)`. This is the earlier `twice` call with its callback moved outside the parentheses, and it does the same thing. A call can have one trailing closure. Pass any others inside the parentheses.",
     example: {
       inputs: [{ name: "start", values: ["5", "2"] }],
       code: `fn twice(n: Int, f: fn(Int) -> Int) -> Int {
     f(f(n))
 }
 
-twice($start) fn(x) {
+twice($start) |x| {
     ‹x * 3›
 }`,
     },

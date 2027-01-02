@@ -68,7 +68,7 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
       ui.input {
           ui.attr("type", "checkbox")
           ui.checked(task.done)
-          ui.on_toggle fn(done) {
+          ui.on_toggle |done| {
               send(ToggledDone(done))
           }
       }
@@ -80,7 +80,7 @@ pub fn view<M>(model: Model, ...props, send: fn(Message) -> M) -> Unit requires 
   ```
 
   The bodies are trailing closures (spec §3.1.1): `ui.li { ... }` is
-  `ui.li(fn { ... })`, and `ui.on_toggle fn(done) { ... }` is
+  `ui.li(fn { ... })`, and `ui.on_toggle |done| { ... }` is
   `ui.on_toggle(fn(done) { ... })`. The root view (`tasks.telos`) is written this
   way; the child components still spell out `fn { ... }`, which means the same.
 
@@ -164,7 +164,7 @@ next state itself:
 import ui
 
 fn main() {
-    ui.local(0) fn(count) {
+    ui.local(0) |count| {
         ui.button {
             ui.on_click(count + 1)
             ui.text("{count} likes")
@@ -286,7 +286,7 @@ fn main() -> Result<String, TestsFailed> {
     run([
         suite("the counter", [
             test("never goes below zero") {
-                explore.check(6, ui.set(0), update, view) fn(count) {
+                explore.check(6, ui.set(0), update, view) |count| {
                     expect(count >= 0, "it's {count}")
                 }
             },
@@ -353,7 +353,7 @@ An island is a file in `islands/`. Its `main` takes what it starts with:
 import ui
 
 pub fn main(likes: Int) {
-    ui.local(likes) fn(count) {
+    ui.local(likes) |count| {
         ui.button {
             ui.on_click(count + 1)
             ui.text("{count} likes")

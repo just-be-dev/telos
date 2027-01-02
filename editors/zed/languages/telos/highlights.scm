@@ -292,6 +292,10 @@
   "]"
 ] @punctuation.bracket
 
+; The bars of a trailing closure: fold(xs, 0) |sum, n| { ... }.
+(parameters
+  "|" @punctuation.bracket)
+
 (type_arguments
   [
     "<"

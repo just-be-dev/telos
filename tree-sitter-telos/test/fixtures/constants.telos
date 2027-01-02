@@ -16,7 +16,7 @@ let same: fn<A>(A) -> A = fn(x) {
     x
 }
 
-let turnstile = Machine<Gate>(Locked) fn(state, request) {
+let turnstile = Machine<Gate>(Locked) |state, request| {
     match (state, request) {
         (_, Gate.Ticket) => (Open, ())
         (Open, Gate.Pass) => (Locked, true)
@@ -30,13 +30,13 @@ fn main() {
 }
 
 fn inside() {
-    let gate = Machine<Gate>(Open) fn(state, request) {
+    let gate = Machine<Gate>(Open) |state, request| {
         answer(state, request)
     }
-    Gate.Pass given Machine<Gate>(Open) fn(state, request) {
+    Gate.Pass given Machine<Gate>(Open) |state, request| {
         answer(state, request)
     }
-    Gate.Pass given Always(1) fn(x) {
+    Gate.Pass given Always(1) |x| {
         x
     }
 }

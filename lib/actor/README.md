@@ -14,7 +14,7 @@ effect Room =
     | History -> List<String>
 
 // The first state, then what each message does to it: the next state, and the answer.
-let rooms = Actor<Room>([]) fn(lines, message) {
+let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(line) => ([..lines, line], ())
         Room.History => (lines, lines)
@@ -60,7 +60,7 @@ effect Room =
     | Say(line: String)
     | History -> List<String>
 
-let rooms = Actor<Room>([]) fn(lines, message) {
+let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(line) => {
             send("Search", "all", Effect<Search>.Add(ActorContext.Name, line))
@@ -105,7 +105,7 @@ effect Jobs =
 
 type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
 
-let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, reply) {
+let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
     match message {
         Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
         Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
@@ -151,7 +151,7 @@ effect Shop =
     | Cancel(id: String)
     | Shelf -> List<String>
 
-let shops = Actor<Shop>([]) fn(shelf, message) {
+let shops = Actor<Shop>([]) |shelf, message| {
     match message {
         Shop.Order(id, job) => (shelf, start(id, job))
         Shop.Ready(file) => ([..shelf, file], ())
@@ -213,7 +213,7 @@ effect Room =
     | Say(by: String, text: String)
     | Last(count: Int) -> List<Line>
 
-let rooms = Actor<Room>({ topic: "anything" }) fn(room, message) {
+let rooms = Actor<Room>({ topic: "anything" }) |room, message| {
     match message {
         Room.Say(by, text) => {
             let line: Line = { by, text }
@@ -247,7 +247,7 @@ before gets the new ones from the first state:
 
 ```telos nofmt (part of a program)
 // It was Actor<Room>({ lines: [] }). Rooms that were saved then keep their lines, and get the topic "anything".
-let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) { .. }
+let rooms = Actor<Room>({ lines: [], topic: "anything" }) |room, message| { .. }
 ```
 
 For every other change, put `Upgrading` around the actor, with a version and a function that turns an older state into what it
@@ -267,7 +267,7 @@ effect Room =
     | Say(by: String, text: String)
     | History -> List<Line>
 
-let rooms = Actor<Room>({ lines: [], topic: "anything" }) fn(room, message) {
+let rooms = Actor<Room>({ lines: [], topic: "anything" }) |room, message| {
     match message {
         Room.Say(by, text) => ({ ..room, lines: [..room.lines, { by, text }] }, ())
         Room.History => (room, room.lines)

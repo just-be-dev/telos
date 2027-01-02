@@ -176,7 +176,7 @@ describe("tour sections", () => {
         [["true"], [1], '"sent"'],
         [["false"], [0], '"skipped"'],
       ],
-      "f(a) fn(x) { body }": [
+      "f(a) |x| { body }": [
         [["5"], [0, 0], "45"],
         [["2"], [0, 0], "18"],
       ],

@@ -185,6 +185,22 @@ layer(textMateLayer)("tokens", (it) => {
     ]),
   );
 
+  it.effect("the parameters of a trailing closure, between bars", () =>
+    check([
+      ["fold(xs, 0) |sum, n| { a }", "|", "punctuation.section.parameters.begin"],
+      ["fold(xs, 0) |sum, n| { a }", "sum", "variable.parameter"],
+      ["fold(xs, 0) |sum, n| { a }", "n", "variable.parameter"],
+      ["ui.on_key |key: String| { a }", "key", "variable.parameter"],
+      ["ui.on_key |key: String| { a }", "String", "support.type.builtin"],
+      ["Machine<Gate>(Locked) |state, request| { a }", "request", "variable.parameter"],
+      ["each(xs) |(x, y)| { a }", "y", "variable.parameter"],
+      ["each(xs) |(Left(x) | Right(x))| { a }", "|", "punctuation.section.parameters.begin"],
+      ["ready() || { true }", "||", "keyword.operator.logical"],
+      ["Dot | Line => { a }", "|", "punctuation.separator.alternative"],
+      ["Dot | Line => a() || { b }", "|", "punctuation.separator.alternative"],
+    ]),
+  );
+
   it.effect("declarations", () =>
     check([
       ["fn add(a: Int, b: Int) -> Int { a + b }", "add", "entity.name.function"],

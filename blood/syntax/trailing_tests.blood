@@ -1,0 +1,58 @@
+/// Closures that follow a call (spec §3.1.1), and the bars around their parameters.
+namespace syntax
+
+/// What is wrong with the one line of a body, and the column in that line.
+fn refused(line: str, message: str, column: u32) fails { core.SourceTooLarge } { assert_rejected("fn main() {\n$line\n}", message, 2, column)? }
+
+test "a closure after a call is its last argument, with its parameters between bars" {
+    all_mean([
+        ("f(a) |x, y| { x }", "f(a, fn(x, y) { x })")
+        ("f |x| { x }", "f(fn(x) { x })")
+        ("f() |x: Int| { x }", "f(fn(x: Int) { x })")
+        ("f |x,| { x }", "f(fn(x) { x })")
+        ("f |(a, b), { c }, _| { a }", "f(fn((a, b), { c }, _) { a })")
+        ("f |(A(x) | B(x))| { x }", "f(fn((A(x) | B(x))) { x })")
+        ("f |A(x) as y| { x }", "f(fn(A(x) as y) { x })")
+        ("f |x: fn(List<Int>) -> Int| { x }", "f(fn(x: fn(List<Int>) -> Int) { x })")
+        ("a.b |x| { x }", "a.b(fn(x) { x })")
+        ("f(1) |x| { g |y| { y } }", "f(1, fn(x) { g(fn(y) { y }) })")
+        ("x |> f(1) |y| { y } |> g", "g(f(x, 1, fn(y) { y }))")
+        ("f(_) |x| { x }", "f(_, fn(x) { x })")
+        ("f(a) { b }", "f(a, fn { b })")
+    ])?
+}
+
+test "the older `fn` after a call means the same, with a result or requirements too" {
+    all_mean([
+        ("f(a) fn(x, y) { x }", "f(a, fn(x, y) { x })")
+        ("f fn(x) -> Int { x }", "f(fn(x) -> Int { x })")
+        ("f(a) fn(x) requires Log { x }", "f(a, fn(x) requires Log { x })")
+        ("f(a) fn { x }", "f(a, fn { x })")
+    ])?
+}
+
+test "two bars are always the operator" {
+    all_mean([
+        ("f(a) || { b }", "f(a) || ({ b })")
+        ("f(a) |x| { x } || g |y| { y }", "f(a, fn(x) { x }) || g(fn(y) { y })")
+        ("f || g || { h }", "(f || g) || { h }")
+    ])?
+}
+
+test "bars somewhere else say what to write" {
+    let header = "The header of a `while`, `for` or `match` takes a call with a trailing closure in parentheses: `while (any(xs) |x| { ... }) { ... }`"
+    refused("while any(xs) |x| { x } { }", header, 15)?
+    refused("for y in f(xs) |x| { x } { }", header, 16)?
+    refused("match f |x| { x } { _ => 1 }", header, 9)?
+    refused("f() | | { 1 }", "A trailing closure without parameters has no bars: write `f(x) { ... }`", 7)?
+    refused("f |x| -> Int { x }", "Bars hold only the parameters: a closure with a written result or `requires` is `fn(x) -> T { ... }`", 7)?
+    refused("f |x| requires Log { x }", "Bars hold only the parameters: a closure with a written result or `requires` is `fn(x) -> T { ... }`", 7)?
+    refused("f |A(x) | B(x)| { x }", "A bar ends the parameters. Put alternatives in parentheses: `|(A(x) | B(x))| { ... }`", 11)?
+    refused("f |x| x + 1", "Expected { after the parameters but found 'x'", 7)?
+    refused("f |x y| { x }", "Expected `,` or `|` but found 'y'", 6)?
+    refused("f |x, x| { x }", "x is bound twice in the parameters", 7)?
+    refused("f(|x| { x })", "Unexpected '|'", 3)?
+    refused("let g = |x| { x }", "Unexpected '|'", 9)?
+    refused("f(a) |x| { x } |y| { y }", "A call takes one trailing closure: pass the others inside the parentheses", 16)?
+    refused("a | b", "Expected a new line but found '|'", 3)?
+}

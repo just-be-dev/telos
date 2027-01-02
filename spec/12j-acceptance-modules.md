@@ -30,7 +30,7 @@ fn check() {
 | `import std`, then `std.list.map` and `std.json.Json` | The same functions and types as through `import std/list` and `import std/json`. No other standard module is loaded. |
 | Construct or destructure another module's opaque `UserId` | Reject. Passing a value from its public factory succeeds. |
 | Bind an installer expression at module scope, then try a top-level database call or mutable cell | Accept the installer only. It registers no canonical implementation. |
-| Write `let gate = Machine<Gate>(Locked) fn(state, request) { ... }` at module scope, and install `gate` twice | Accept it. Each `given` starts in `Locked`. |
+| Write `let gate = Machine<Gate>(Locked) \|state, request\| { ... }` at module scope, and install `gate` twice | Accept it. Each `given` starts in `Locked`. |
 | Write `let a = [b, 2]` above `let b = 1` at module scope | Accept it: `a` is `[1, 2]`. |
 | Write `let a = b` and `let b = a`, or `let a = [a]`, at module scope | Reject the cycle, naming the way round it. |
 | Write `let a = f()`, `1 + 2`, `"{b}"`, `[..b]`, `b.x`, `{ 1 }` or `Clock.Now` at module scope | Reject it at the first part to work out, and say to write a function. |

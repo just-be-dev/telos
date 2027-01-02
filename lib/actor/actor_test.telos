@@ -15,7 +15,7 @@ effect Room =
     | Clear
     | Close
 
-let rooms = Actor<Room>([]) fn(lines, message) {
+let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(who, text) => ([..lines, "{who}: {text}"], ())
         Room.History => (lines, lines)
@@ -42,7 +42,7 @@ effect Jobs =
 
 type Queue = { jobs: List<String>, waiting: List<Reply<String>> }
 
-let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) fn(queue, message, reply) {
+let job_queue = Answering<Jobs>({ jobs: [], waiting: [] }) |queue, message, reply| {
     match message {
         Jobs.Put(job) => (hand_out({ ..queue, jobs: [..queue.jobs, job] }), Some(()))
         Jobs.Take => (hand_out({ ..queue, waiting: [..queue.waiting, reply] }), None)
@@ -74,7 +74,7 @@ fn jobs_object(letter: Letter) requires ActorContext {
 effect Slow =
     | Work(seconds: Int) -> Int
 
-let slow = Actor<Slow>(0) fn(done, message) {
+let slow = Actor<Slow>(0) |done, message| {
     match message {
         Slow.Work(n) => {
             Wait.Sleep(seconds(n))
@@ -92,7 +92,7 @@ fn slow_object(letter: Letter) requires { ActorContext, Wait } {
 effect Greeter =
     | Greet(who: String) -> Int
 
-let greeter = Actor<Greeter>(0) fn(greeted, message) {
+let greeter = Actor<Greeter>(0) |greeted, message| {
     match message {
         Greeter.Greet(who) => {
             Room.Say("greeter", "hi {who}") given room("lobby")
@@ -113,7 +113,7 @@ effect Diary =
     | Burn
 
 // The state is how often somebody looked.
-let diaries = Actor<Diary>(0) fn(looks, message) {
+let diaries = Actor<Diary>(0) |looks, message| {
     match message {
         Diary.Write(text) => {
             append(text)
@@ -147,7 +147,7 @@ effect Oven =
 // One is done at once, and one waits for the icing.
 type Cake = Plain(name: String) | Iced(name: String)
 
-let ovens = Actor<Oven>([]) fn(cakes, message) {
+let ovens = Actor<Oven>([]) |cakes, message| {
     match message {
         Oven.Bake(id, cake) => {
             append("started {id}")
@@ -204,7 +204,7 @@ effect Player =
     | Ball(from: String, left: Int)
     | Seen -> Int
 
-let players = Actor<Player>(0) fn(seen, message) {
+let players = Actor<Player>(0) |seen, message| {
     match message {
         Player.Ball(from, left) => {
             left > 0 ? send("Player", from, Effect<Player>.Ball(ActorContext.Name, left - 1))
@@ -253,7 +253,7 @@ effect Tally =
     | Add(n: Int) -> Int
 
 fn tallies(first: Int) {
-    Actor<Tally>(first) fn(sum, message) {
+    Actor<Tally>(first) |sum, message| {
         match message {
             Tally.Add(n) => (sum + n, sum + n)
         }
@@ -303,7 +303,7 @@ effect Desks =
     | Sit(who: String) -> { who: String, times: Int, note: String? }
 
 fn desks() {
-    Actor<Desks>({ who: "nobody", times: 1, note: None }) fn(desk, message) {
+    Actor<Desks>({ who: "nobody", times: 1, note: None }) |desk, message| {
         match message {
             Desks.Sit("") => (desk, desk)
             Desks.Sit(who) => {
@@ -329,7 +329,7 @@ type Phase = Idle | Busy(by: String)
 effect Phases =
     | Who -> String
 
-let phases = Actor<Phases>(Idle) fn(phase, message) {
+let phases = Actor<Phases>(Idle) |phase, message| {
     match (phase, message) {
         (Idle, Phases.Who) => (phase, "nobody")
         (Busy(by), Phases.Who) => (phase, by)
@@ -344,7 +344,7 @@ effect Board =
 
 type Notes = { notes: List<{ by: String, text: String }>, topic: String }
 
-let boards = Actor<Board>({ notes: [], topic: "anything" }) fn(board, message) {
+let boards = Actor<Board>({ notes: [], topic: "anything" }) |board, message| {
     match message {
         Board.Write(by, text) => ({ ..board, notes: [..board.notes, { by, text }] }, ())
         Board.Read => (board, board)

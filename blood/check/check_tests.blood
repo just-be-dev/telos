@@ -249,10 +249,13 @@ test "a guard changes nothing and goes nowhere" {
 
 test "a function piped with a dash gets a second closure, and the error says so" {
     let apply = "fn apply(f: fn(Int) -> Int) { f(1) }\n"
-    assert explained("${apply}fn main() { apply <- fn(x) { x + 1 } }\n").contains("help: `<-` makes a closure itself: write the function after the call without it, `f fn(x) { … }`")
+    assert explained("${apply}fn main() { apply <- fn(x) { x + 1 } }\n").contains("help: `<-` makes a closure itself: write the function after the call without it, `f |x| { … }`")
     assert explained("error Bad\nfn bad() -> Result<Int, Bad> { Bad }\nfn main() { match ({ bad()! }) { Ok(n) => n\n Err(Bad) => 0 } }\n").contains("help: only a Result has Ok and Err: `try { … }`, from std/result, gives the Result of a block")
     assert explained("error Bad\nfn bad() -> Result<Int, Bad> { Bad }\nfn main() { ({ bad()! })! }\n").contains("help: the errors of a block leave it already: write it without the `!`")
     assert explained("${apply}fn main() { fn(x) { x + 1 } -> apply }\n").contains("help: `->` makes a closure itself: `|>` passes the function as it is")
+    // `||` after a call is "or", also where a closure was meant.
+    for line in ["apply || { 1 }", "apply() || { 1 }"] { assert explained("${apply}fn main() { $line }\n").contains("help: `||` is \"or\". A trailing closure without parameters has no bars: `f(x) { … }`") }
+    assert !explained("${apply}fn main() { 1 || { true } }\n").contains("trailing")
     // A closure that isn't written there needs no such advice.
     assert !explained("${apply}fn main() { apply <- 1 }\n").contains("help")
 }

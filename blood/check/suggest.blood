@@ -23,12 +23,13 @@ fn wrapped_twice(e: ast.Expr) -> Option<str> {
     if body.stmts.len() != 1 || e.span.start != body.span.start || body.span.end - body.span.start != 2 { return .None }
     let .Expr(inner) = body.stmts[0].kind else { return .None }
     if !(inner.kind is .Lambda(_)) { return .None }
-    .Some(if inner.span.start > e.span.start { "`<-` makes a closure itself: write the function after the call without it, `f fn(x) { … }`" } else { "`->` makes a closure itself: `|>` passes the function as it is" })
+    .Some(if inner.span.start > e.span.start { "`<-` makes a closure itself: write the function after the call without it, `f |x| { … }`" } else { "`->` makes a closure itself: `|>` passes the function as it is" })
 }
 
 /// The last error can be put right this way.
-fn Checker.advise_last(mut c: Checker, move message: str) {
-    let last = c.diags.len() - 1
+fn Checker.advise_last(mut c: Checker, move message: str) { c.advise_at(c.diags.len() - 1, message) }
+
+fn Checker.advise_at(mut c: Checker, last: u64, move message: str) {
     let a = c.diags[last].advice()
     a.help.push(core.Help { message: move message })
     c.diags[last].advise(move a)

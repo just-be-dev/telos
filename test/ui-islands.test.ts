@@ -38,7 +38,7 @@ const button = (start: string, text: string): string => `import ui
 import words
 
 pub fn main(${start}) {
-    ui.local(1) fn(count) {
+    ui.local(1) |count| {
         ui.button {
             ui.on_click(count + 1)
             ui.text(${text})
@@ -221,7 +221,7 @@ effect Stock =
 // It never ends.
 fn shop(name: String) requires { Stock, ui.Dom } {
     let left = Stock.Left(name)
-    ui.local(left) fn(count) {
+    ui.local(left) |count| {
         ui.button {
             ui.on_click(count - 1)
             ui.text("{count} left")

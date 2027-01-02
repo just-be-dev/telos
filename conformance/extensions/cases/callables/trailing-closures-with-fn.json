@@ -1,0 +1,53 @@
+{
+  "format": "telos-conformance/1",
+  "title": "`fn(x) { body }` after a call still parses",
+  "source": "trailing-closures-with-fn.telos",
+  "tier": "normative",
+  "spec": ["§3.1.1", "12.21"],
+  "note": "The older form means the same as bars (§3.1.1). `telos fmt` writes bars, and keeps `fn` with a written result or requirements.",
+  "load": "ok",
+  "runs": [
+    {
+      "name": "plain parameters, pipes and nesting",
+      "mode": "call",
+      "entry": "values",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "6"
+            },
+            {
+              "int": "94"
+            },
+            {
+              "int": "6"
+            },
+            {
+              "int": "40"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a written result, and requirements",
+      "mode": "call",
+      "entry": "written",
+      "args": [],
+      "expect": {
+        "value": {
+          "tuple": [
+            {
+              "int": "5"
+            },
+            {
+              "int": "6"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

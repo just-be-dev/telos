@@ -25,9 +25,9 @@ fn update(model: Model, message: Message) -> Step<Model, Never> {
     ui.set(match message {
         Opened => { ..model, writing: Some(model.told ?? { people: "2", again: "yes", changed: "" }) }
         Closed => { ..model, writing: None }
-        ChosePeople(people) => write(model) fn(attempt) { { ..attempt, people } }
-        ChoseAgain(again) => write(model) fn(attempt) { { ..attempt, again } }
-        TypedChanged(changed) => write(model) fn(attempt) { { ..attempt, changed } }
+        ChosePeople(people) => write(model) |attempt| { { ..attempt, people } }
+        ChoseAgain(again) => write(model) |attempt| { { ..attempt, again } }
+        TypedChanged(changed) => write(model) |attempt| { { ..attempt, changed } }
         Sent => { ..model, writing: None, told: model.writing }
     })
 }

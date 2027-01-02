@@ -18,7 +18,7 @@ effect ATM =
 
 type Atm = Locked | Authenticated(account: Int)
 
-let atm = Machine<ATM>(Locked) fn(state, request) {
+let atm = Machine<ATM>(Locked) |state, request| {
     match (state, request) {
         (Locked, ATM.Authenticate(pin)) => or_stay(state) {
             let account = Bank.Authenticate(pin)!
