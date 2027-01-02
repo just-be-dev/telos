@@ -56,6 +56,12 @@ Object.assign(window, {
   radios: (chosen) =>
     h("fieldset", { on: "change" }, ...["yes", "no"].map((value) =>
       h("input", { attrs: { type: "radio", name: "again", id: value }, Value: value, Checked: chosen === value }))),
+  modal: (key, handler) => {
+    const node = h("dialog", {}, h("button", { attrs: { id: key } }), h("input", { attrs: { id: key + "-edit" } }));
+    node.value.key = key;
+    node.value.listeners = [{ event: "close", handler }];
+    return node;
+  },
   dialog: h("dialog", { on: "close" }, h("button", { attrs: { id: "inside" } })),
   opener: h("button", { attrs: { id: "opener" } }),
   draw: (...nodes) => renderer.render(nodes),
@@ -199,6 +205,40 @@ describe.skipIf(CHROME === undefined)("the renderer", () => {
     expect(await focused()).toBe("opener");
     expect(await chrome.page("events.length")).toBe(1);
     expect(chrome.problems).toEqual([]);
+  });
+
+  it("keeps the last dialog in front even when an earlier one appears later", async () => {
+    await chrome.page(`
+      draw(opener);
+      document.querySelector("#opener").focus();
+      draw(opener, modal("b", 2));
+      draw(opener, modal("a", 1), modal("b", 2));
+    `);
+    expect(await focused()).toBe("b");
+    await chrome.key("Escape", "Escape", 27);
+    await chrome.until("events.length > 0", "the front dialog's close request");
+    expect(await chrome.page("events.map(e => e.handler)")).toEqual([2]);
+    await chrome.page('draw(opener, modal("a", 1))');
+    expect(await focused()).toBe("a");
+    await chrome.page("draw(opener)");
+    expect(await focused()).toBe("opener");
+    expect(chrome.problems).toEqual([]);
+  });
+
+  it("keeps a focused field when a dialog behind it goes away", async () => {
+    await chrome.page(`
+      draw(opener);
+      document.querySelector("#opener").focus();
+      draw(opener, modal("a", 1), modal("b", 2));
+      document.querySelector("#b-edit").focus();
+    `);
+    await chrome.type("draft");
+    await chrome.page('draw(opener, modal("b", 2))');
+    expect(await focused()).toBe("b-edit");
+    expect(await chrome.page("document.querySelector('#b-edit').value")).toBe("draft");
+    expect(await chrome.page("events.length")).toBe(0);
+    await chrome.page("draw(opener)");
+    expect(await focused()).toBe("opener");
   });
 
   it("goes on from the fields that a server drew, with what was done to them", async () => {

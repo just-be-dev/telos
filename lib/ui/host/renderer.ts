@@ -61,6 +61,9 @@ export class Renderer {
   readonly #drawn = new WeakMap<Node, Drawn>();
   readonly #report: (event: DomEvent, edited: EventTarget | null) => void;
   #adopting: boolean;
+  /** In showModal order, back to front. */
+  #dialogs: HTMLDialogElement[] = [];
+  readonly #closing = new WeakMap<HTMLDialogElement, number>();
   /** What has the focus while a tree is drawn. */
   #focused: Element | null = null;
   readonly #edited = new Map<Field, string>();
@@ -105,8 +108,43 @@ export class Renderer {
     this.#focused = this.#doc.activeElement;
     this.#patchChildren(this.#root, nodes);
     this.#adopting = false;
-    for (const dialog of this.#root.getElementsByTagName("dialog"))
-      if (!dialog.open) dialog.showModal();
+    this.#syncDialogs();
+  }
+
+  #syncDialogs(): void {
+    // ui/explore takes the last dialog in the view. The browser takes the last one opened,
+    // which differs when a keyed dialog stays mounted and a new one comes before it.
+    const dialogs = Array.from(this.#root.getElementsByTagName("dialog"));
+    // Browsers can group the close requests of dialogs opened together under one Escape.
+    for (const dialog of dialogs) {
+      if (dialog !== dialogs.at(-1)) dialog.setAttribute("closedby", "none");
+      else if (!this.#drawn.get(dialog)?.attrs.includes("closedby"))
+        dialog.removeAttribute("closedby");
+    }
+    const changed = dialogs.findIndex((d, i) => d !== this.#dialogs[i] || !d.matches(":modal"));
+    if (changed < 0) return;
+    this.#closeFrom(changed);
+    for (const dialog of dialogs.slice(changed)) {
+      this.#close(dialog);
+      dialog.showModal();
+    }
+    this.#dialogs = dialogs;
+    // Keep the active field when only the dialogs behind it changed.
+    if (this.#focused instanceof HTMLElement && dialogs.at(-1)?.contains(this.#focused))
+      this.#focused.focus({ preventScroll: true });
+  }
+
+  // Close from the top so each dialog returns focus to the one that opened it.
+  #closeFrom(index: number): void {
+    for (const dialog of this.#dialogs.splice(index).reverse()) this.#close(dialog);
+  }
+
+  #close(dialog: HTMLDialogElement): void {
+    if (!dialog.open) return;
+    // close() queues an event. A retained dialog may reopen and get a real Escape
+    // before it arrives, so checking dialog.open when the event fires isn't enough.
+    this.#closing.set(dialog, (this.#closing.get(dialog) ?? 0) + 1);
+    dialog.close();
   }
 
   /**
@@ -131,6 +169,13 @@ export class Renderer {
   }
 
   #deliver(type: string, event: Event): void {
+    if (type === "close" && event.target instanceof HTMLDialogElement) {
+      const pending = this.#closing.get(event.target) ?? 0;
+      if (pending > 0) {
+        this.#closing.set(event.target, pending - 1);
+        return;
+      }
+    }
     // Enter and Escape while text is composed, as for Japanese, are for the composition. Safari sends the Enter that
     // ends one after it, with the code that all of them had.
     if (event instanceof KeyboardEvent && (event.isComposing || event.keyCode === COMPOSING))
@@ -202,13 +247,11 @@ export class Renderer {
   }
 
   #remove(parent: Node, child: Node): void {
-    if (child instanceof HTMLElement)
-      for (const dialog of [child, ...child.getElementsByTagName("dialog")])
-        if (dialog instanceof HTMLDialogElement && dialog.open) {
-          // This gives back the focus, which removing it wouldn't.
-          dialog.close();
-          this.#focused = this.#doc.activeElement;
-        }
+    const at = this.#dialogs.findIndex((dialog) => child.contains(dialog));
+    if (at >= 0) {
+      this.#closeFrom(at);
+      if (child.contains(this.#focused)) this.#focused = this.#doc.activeElement;
+    }
     parent.removeChild(child);
   }
 
