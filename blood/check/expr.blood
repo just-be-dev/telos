@@ -761,6 +761,7 @@ fn Checker.branch(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hin
     if m.form is .Fallback(at) { return c.coalesce(m, at) }
     if m.form is .Absent(at) { return c.absent(m, span, at) }
     if m.form is .Propagate(at) { return c.propagate(m, at) }
+    let before = c.diags.len()
     let cond = c.expr(m.scrutinee)
     match m.form {
         .And(_) => {
@@ -768,7 +769,9 @@ fn Checker.branch(mut c: Checker, m: ast.Match, span: core.Span, tail: bool, hin
             return .Bool
         }
         .Or(_) => {
+            let short = before < c.diags.len() && c.diags[before].code == ARITY
             c.logic("||", m.scrutinee, cond, m.arms[1].body)
+            if before < c.diags.len() && m.arms[1].body.kind is .Block(_) && (short || cond is .Fn { .. }) { c.advise_at(before, "`||` is \"or\". A trailing closure without parameters has no bars: `f(x) { … }`") }
             return .Bool
         }
         _ => {}

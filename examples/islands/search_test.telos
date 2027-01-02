@@ -17,7 +17,7 @@ fn main() -> Result<String, TestsFailed> {
                         [Answered(Ok([{ slug: words, title: words }])), Answered(Err(Unreachable("no connection")))]
                     },
                 }
-                explore.check_with(tries, 5, search.first("rye"), search.update, search.view) fn(model) {
+                explore.check_with(tries, 5, search.first("rye"), search.update, search.view) |model| {
                     for hit in model.hits {
                         expect(hit.title == model.words || model.note != "", "it shows {hit.title} for {model.words}")
                     }

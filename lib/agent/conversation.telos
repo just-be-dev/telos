@@ -99,7 +99,7 @@ let conversations = Actor<Conversation>({
     paused: false,
     held: None,
     from: 0,
-}) fn(state: State, message) {
+}) |state: State, message| {
     match message {
         Conversation.Say(id, text, later) => (say(state, { id, text, later }), ())
         Conversation.Ask(id, question, back) => match has(state.known, id) {

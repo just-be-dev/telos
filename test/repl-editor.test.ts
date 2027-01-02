@@ -42,6 +42,25 @@ describe("REPL editor tokenizer", () => {
     ]);
   });
 
+  it("tells the bars of a trailing closure from the operators with a bar", () => {
+    expect(tokens("any(xs) |x| { x } || ys |> f")).toEqual([
+      "any:variableName",
+      "(:",
+      "xs:variableName",
+      "):",
+      "|:",
+      "x:variableName",
+      "|:",
+      "{:",
+      "x:variableName",
+      "}:",
+      "||:operator",
+      "ys:variableName",
+      "|>:operator",
+      "f:variableName",
+    ]);
+  });
+
   it("highlights while and import", () => {
     expect(tokens("while ready {")).toEqual(["while:keyword", "ready:variableName", "{:"]);
     expect(tokens("import std")).toEqual(["import:keyword", "std:variableName"]);

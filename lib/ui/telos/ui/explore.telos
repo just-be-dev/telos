@@ -2,7 +2,7 @@
 // rule. It needs no browser, because a view is a value: what it draws says what can be clicked, typed and sent.
 //
 //     test("a count is never negative") {
-//         explore.check(5, ui.set(0), update, view) fn(count) {
+//         explore.check(5, ui.set(0), update, view) |count| {
 //             expect(count >= 0, "it's {count}")
 //         }
 //     }
@@ -129,7 +129,7 @@ pub fn search_with<S, M, J>(
 
 // By their text, so that those that could be the same are side by side.
 fn in_order<S, M>(places: List<Place<S, M>>) -> List<Place<S, M>> {
-    list.sort_by(places) fn(a: Place<S, M>, b: Place<S, M>) {
+    list.sort_by(places) |a: Place<S, M>, b: Place<S, M>| {
         a.text < b.text
     }
 }
@@ -185,7 +185,7 @@ fn with_job<M, J>(tries: Tries<M, J>, asked: List<Asked<M>>, key: String?, job: 
 }
 
 fn without<M>(asked: List<Asked<M>>, key: String) -> List<Asked<M>> {
-    let (_, others) = list.partition(asked) fn(one: Asked<M>) {
+    let (_, others) = list.partition(asked) |one: Asked<M>| {
         one.key == Some(key)
     }
     others
@@ -279,7 +279,7 @@ fn own<M, J>(tries: Tries<M, J>, element: Element<M>) -> List<(String, M)> {
             "click" => [("click {name}", nothing)]
             "submit" => is_sendable(element) ? [("submit {name}", nothing)] ?? []
             "focusout" => [("leave {name}", nothing)]
-            "keydown" => list.map(tries.keys) fn(key) {
+            "keydown" => list.map(tries.keys) |key| {
                 ("press {key} in {name}", { ..nothing, key })
             }
             "change" | "input" => {
@@ -313,7 +313,7 @@ fn fields<M>(element: Element<M>, event: String) -> List<Element<M>> {
     is_field(element) ? {
         return [element]
     }
-    let (some, _) = list.partition(within(element.children)) fn(inner) {
+    let (some, _) = list.partition(within(element.children)) |inner| {
         is_field(inner) && is_disabled(inner) == false && hears(inner, event) == false
     }
     some

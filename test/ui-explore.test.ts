@@ -43,7 +43,7 @@ fn view(model: String) -> Unit requires View<String> {
 }
 
 fn main() -> explore.Search {
-    explore.search_with(${tries}, ${steps}, ui.set("start"), update, view) fn(model) {
+    explore.search_with(${tries}, ${steps}, ui.set("start"), update, view) |model| {
         ${rule}
     }
 }
@@ -79,7 +79,7 @@ describe("trying everything in a component", { timeout: 60_000 }, () => {
         ui.on_submit("sent")
         ui.input {
             ui.disabled(${disabled})
-            ui.on_input fn(text) { "typed {text}" }
+            ui.on_input |text| { "typed {text}" }
         }
         ui.button {
             ui.attr("type", "submit")
@@ -101,11 +101,11 @@ describe("trying everything in a component", { timeout: 60_000 }, () => {
         ui.attr("type", "checkbox")
         ui.aria("label", "Done")
         ui.checked(model == "true")
-        ui.on_toggle fn(on) { "{on}" }
+        ui.on_toggle |on| { "{on}" }
     }
     ui.input {
         ui.id("title")
-        ui.on_key fn(key) { key == "Escape" ? key ?? None }
+        ui.on_key |key| { key == "Escape" ? key ?? None }
         ui.on_blur("left")
     }`;
     expect(search(2, view, never("false"))).toBe(
@@ -119,7 +119,7 @@ describe("trying everything in a component", { timeout: 60_000 }, () => {
   it("chooses what there is to choose", () => {
     const view = `ui.el("select") {
         ui.value(model)
-        ui.on("change") fn(event) { Some(event.value) }
+        ui.on("change") |event| { Some(event.value) }
         for (value, name) in [("start", "First"), ("next", "Second")] {
             ui.el("option") {
                 ui.attr("value", value)
@@ -133,7 +133,7 @@ describe("trying everything in a component", { timeout: 60_000 }, () => {
 
   it("chooses among radio buttons for what's around them", () => {
     const view = `ui.fieldset {
-            ui.on_choose fn(value) { value }
+            ui.on_choose |value| { value }
             for value in ["yes", "no"] {
                 ui.input {
                     ui.attr("type", "radio")

@@ -123,7 +123,7 @@ fn main() {
     explanation:
       "Functions are values, so you can write one without a name and pass it to another. `twice` takes a function and applies it two times. This program calls it in several ways, and the sections below explain each one. A program that only defines functions runs `main()`.",
     challenge:
-      "Change the trailing closure to `fn(x) { x + 10 }`. Then make `piped` `10 |> minus(3, _)`. What changes?",
+      "Change the trailing closure to `|x| { x + 10 }`. Then make `piped` `10 |> minus(3, _)`. What changes?",
     source: `fn minus(a: Int, b: Int) -> Int {
     a - b
 }
@@ -149,7 +149,7 @@ fn main() {
         named: minus(10, 3),
         passed: twice(5, triple),
         // A trailing closure is the last argument.
-        trailing: twice(5) fn(x) {
+        trailing: twice(5) |x| {
             x * 3
         },
         // Leave an argument open with _.
@@ -312,7 +312,7 @@ fn echo(word: String) -> String {
 fn main() {
     {
         // T is Int here.
-        number: twice(5) fn(n) {
+        number: twice(5) |n| {
             n * 3
         },
         // And String here.
@@ -413,7 +413,7 @@ effect Gate =
 
 type Turnstile = Locked | Open
 
-let turnstile = Machine<Gate>(Locked) fn(state, request) {
+let turnstile = Machine<Gate>(Locked) |state, request| {
     match (state, request) {
         (_, Gate.Ticket) => (Open, ())
         (Open, Gate.Pass) => (Locked, true)
@@ -447,7 +447,7 @@ effect Room =
     | Say(line: String)
     | History -> List<String>
 
-let rooms = Actor<Room>([]) fn(lines, message) {
+let rooms = Actor<Room>([]) |lines, message| {
     match message {
         Room.Say(line) => ([..lines, line], ())
         Room.History => (lines, lines)

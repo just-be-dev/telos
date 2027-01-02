@@ -1588,28 +1588,52 @@ bindings f0586b560988 a58458a94c6b d7a1b3b1c1df
 < {"int":"4"} 4
 > {"call":"by_one_that_was_made","args":[]}
 < {"int":"4"} 4
-=== conformance/extensions/cases/callables/trailing-closure-break.telos
-parse ad27cdc0c1b7 eb9063ff14b3
+=== conformance/extensions/cases/callables/trailing-closure-bars-elsewhere.telos
 check: rejected
-:6:27: error[control]: break outside a loop
+:2:29: error[syntax]: Unexpected '|'
+=== conformance/extensions/cases/callables/trailing-closure-break.telos
+parse 3af1d0f38a31 e457879760d6
+check: rejected
+:6:25: error[control]: break outside a loop
   each: fn(List<Int>, fn(Int) -> ()) -> ()
   main: fn() -> Int
 signatures 6c76181eb09c
 format same
+=== conformance/extensions/cases/callables/trailing-closure-empty-bars.telos
+check: rejected
+:2:28: error[syntax]: A trailing closure without parameters has no bars: write `f(x) { ... }`
 === conformance/extensions/cases/callables/trailing-closure-in-header.telos
 check: rejected
-:3:19: error[syntax]: Expected { but found 'fn'
+:3:19: error[syntax]: The header of a `while`, `for` or `match` takes a call with a trailing closure in parentheses: `while (any(xs) |x| { ... }) { ... }`
 === conformance/extensions/cases/callables/trailing-closure-left-pipe.telos
 check: rejected
-:2:44: error[syntax]: This call already has a trailing closure as its last argument: put a `_` where this one goes
+:2:42: error[syntax]: This call already has a trailing closure as its last argument: put a `_` where this one goes
 === conformance/extensions/cases/callables/trailing-closure-record.telos
 check: rejected
 :2:27: error[syntax]: A block after a call starts a trailing closure, not a record: pass the record inside the parentheses
 === conformance/extensions/cases/callables/trailing-closure-twice.telos
 check: rejected
 :2:33: error[syntax]: A call takes one trailing closure: pass the others inside the parentheses
+=== conformance/extensions/cases/callables/trailing-closures-with-fn.telos
+parse 2b6970b9bfbf c2bcffd15fed
+check: verified
+  Count: Count(Int) for Counter
+  apply: fn(Int, fn(Int) -> Int) -> Int
+  counted: fn(fn(Int) -> Int) -> Int
+  fold: fn(List<Int>, Int, fn(Int, Int) -> Int) -> Int
+  values: fn() -> (Int, Int, Int, Int)
+  written: fn() -> (Int, Int)
+signatures 87e7694e1257
+format e0b40f15be35
+artifact v18 2123 6abf0da5fa4f
+contract b27c1da8e6ab
+bindings dfbf0392afaf cb22eab12a27 5f1b49064d1a
+> {"call":"values","args":[]}
+< {"tuple":[{"int":"6"},{"int":"94"},{"int":"6"},{"int":"40"}]} (6, 94, 6, 40)
+> {"call":"written","args":[]}
+< {"tuple":[{"int":"5"},{"int":"6"}]} (5, 6)
 === conformance/extensions/cases/callables/trailing-closures.telos
-parse 574c78bdcc10 e2fe33110d87
+parse 06c741d82f34 3be6bdb7f8e3
 check: verified
   Collecting: Collecting for Build
   Count: Count(Int) for Counter
@@ -1632,8 +1656,8 @@ check: verified
   views: fn() -> Int
   wrap: fn(Int, fn() -> Int) -> (Int, Int)
 signatures 89ba9ef087f4
-format 7f990b27a923
-artifact v18 5715 f92a58f7bc27
+format 9a45f3308f8a
+artifact v18 5715 6d42d44bec38
 contract 1c16f5c36a56
 bindings 3f9f3b549daf 5c34b14b04ba d5af7b490c6e
 > {"call":"values","args":[]}
@@ -4643,15 +4667,15 @@ check: rejected
 :10:12: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   caller: fn() -> Int
   fine: fn() -> Int
-  impl Iterate#4423: impl Iterate#4423 for Iterate
-  impl Iterate#5144: impl Iterate#5144 for Iterate
-  impl Iterate#5906: impl Iterate#5906 for Iterate
-  impl Iterate#7289: impl Iterate#7289 for Iterate
-  impl Iterate#8147: impl Iterate#8147 for Iterate
-  impl Iterate#8904: impl Iterate#8904 for Iterate
+  impl Iterate#4415: impl Iterate#4415 for Iterate
+  impl Iterate#5136: impl Iterate#5136 for Iterate
+  impl Iterate#5898: impl Iterate#5898 for Iterate
+  impl Iterate#7281: impl Iterate#7281 for Iterate
+  impl Iterate#8139: impl Iterate#8139 for Iterate
+  impl Iterate#8896: impl Iterate#8896 for Iterate
   wrapper: fn('a) -> Int
   and 19 imported 30c064a73015
-signatures f333ece79d80
+signatures 7ba67d4c4af4
 format same
 === conformance/extensions/cases/iteration/consumer-item-mismatch.telos
 parse 4296bf30fedd
@@ -4659,30 +4683,30 @@ check: rejected
 :3:29: error[type-mismatch]: first_large returns: expected String, found Int (expected String?, found Int?)
 :4:9: error[type-mismatch]: The canonical implementation for Iterate<Scalars> determines Item = String, but this request needs Item = Int: Iterate determines Item, State from its key, so no other implementation is tried (spec §5.6.6)
   first_large: fn() -> String?
-  impl Iterate#4239: impl Iterate#4239 for Iterate
-  impl Iterate#4960: impl Iterate#4960 for Iterate
-  impl Iterate#5722: impl Iterate#5722 for Iterate
-  impl Iterate#7105: impl Iterate#7105 for Iterate
-  impl Iterate#7963: impl Iterate#7963 for Iterate
-  impl Iterate#8720: impl Iterate#8720 for Iterate
+  impl Iterate#4231: impl Iterate#4231 for Iterate
+  impl Iterate#4952: impl Iterate#4952 for Iterate
+  impl Iterate#5714: impl Iterate#5714 for Iterate
+  impl Iterate#7097: impl Iterate#7097 for Iterate
+  impl Iterate#7955: impl Iterate#7955 for Iterate
+  impl Iterate#8712: impl Iterate#8712 for Iterate
   and 19 imported 30c064a73015
-signatures b9a355d0d207
+signatures d5ecb5100324
 format same
 === conformance/extensions/cases/iteration/consumer-names.telos
 parse 541d11b1e677
 check: verified
   count: fn(String) -> String
-  impl Iterate#4584: impl Iterate#4584 for Iterate
-  impl Iterate#5305: impl Iterate#5305 for Iterate
-  impl Iterate#6067: impl Iterate#6067 for Iterate
-  impl Iterate#7450: impl Iterate#7450 for Iterate
-  impl Iterate#8308: impl Iterate#8308 for Iterate
-  impl Iterate#9065: impl Iterate#9065 for Iterate
+  impl Iterate#4576: impl Iterate#4576 for Iterate
+  impl Iterate#5297: impl Iterate#5297 for Iterate
+  impl Iterate#6059: impl Iterate#6059 for Iterate
+  impl Iterate#7442: impl Iterate#7442 for Iterate
+  impl Iterate#8300: impl Iterate#8300 for Iterate
+  impl Iterate#9057: impl Iterate#9057 for Iterate
   names: fn() -> (String, Int, Int, Bool)
   and 19 imported 30c064a73015
-signatures af94364dfe4f
+signatures 54904e8fda67
 format same
-artifact v18 2986 f245dc0cd5af
+artifact v18 2986 d0feaca632da
 contract 1ac12da1b45d
 bindings 98d87d371151 350e25c15cc8 f3b754f9ccda
 > {"call":"names","args":[]}
@@ -4692,29 +4716,29 @@ parse 53696d5eca58
 check: rejected
 :4:5: error[requirements]: sizes needs Iterate, which its signature doesn't list
 :4:10: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
-  impl Iterate#4205: impl Iterate#4205 for Iterate
-  impl Iterate#4926: impl Iterate#4926 for Iterate
-  impl Iterate#5688: impl Iterate#5688 for Iterate
-  impl Iterate#7071: impl Iterate#7071 for Iterate
-  impl Iterate#7929: impl Iterate#7929 for Iterate
-  impl Iterate#8686: impl Iterate#8686 for Iterate
+  impl Iterate#4197: impl Iterate#4197 for Iterate
+  impl Iterate#4918: impl Iterate#4918 for Iterate
+  impl Iterate#5680: impl Iterate#5680 for Iterate
+  impl Iterate#7063: impl Iterate#7063 for Iterate
+  impl Iterate#7921: impl Iterate#7921 for Iterate
+  impl Iterate#8678: impl Iterate#8678 for Iterate
   sizes: fn() -> Int
   and 19 imported 30c064a73015
-signatures 36f92d0754ee
+signatures 61e5c736b8c8
 format same
 === conformance/extensions/cases/iteration/consumer-row.telos
 parse 3a35836253f5
 check: rejected
 :7:5: error[requirements]: noisy needs Log, which its signature doesn't list
-  impl Iterate#4316: impl Iterate#4316 for Iterate
-  impl Iterate#5037: impl Iterate#5037 for Iterate
-  impl Iterate#5799: impl Iterate#5799 for Iterate
-  impl Iterate#7182: impl Iterate#7182 for Iterate
-  impl Iterate#8040: impl Iterate#8040 for Iterate
-  impl Iterate#8797: impl Iterate#8797 for Iterate
+  impl Iterate#4308: impl Iterate#4308 for Iterate
+  impl Iterate#5029: impl Iterate#5029 for Iterate
+  impl Iterate#5791: impl Iterate#5791 for Iterate
+  impl Iterate#7174: impl Iterate#7174 for Iterate
+  impl Iterate#8032: impl Iterate#8032 for Iterate
+  impl Iterate#8789: impl Iterate#8789 for Iterate
   noisy: fn() -> Bool
   and 19 imported 30c064a73015
-signatures a37272edccb2
+signatures 7464d4e32388
 format same
 === conformance/extensions/cases/iteration/consumers.telos
 parse d754f1c51233
@@ -4724,24 +4748,24 @@ check: verified
   counts: fn() -> (Int, Int, Int, Int, Int)
   empty: fn() -> (Bool, Bool, Int?, List<Int>)
   forwarded: fn() -> (Int, Int, Int)
-  impl Iterate#10051: impl Iterate#10051 for Iterate
-  impl Iterate#10909: impl Iterate#10909 for Iterate
-  impl Iterate#11666: impl Iterate#11666 for Iterate
+  impl Iterate#10043: impl Iterate#10043 for Iterate
+  impl Iterate#10901: impl Iterate#10901 for Iterate
+  impl Iterate#11658: impl Iterate#11658 for Iterate
   impl Iterate#441: impl Iterate#441 for Iterate
   impl Iterate#607: impl Iterate#607 for Iterate
-  impl Iterate#7185: impl Iterate#7185 for Iterate
+  impl Iterate#7177: impl Iterate#7177 for Iterate
   impl Iterate#763: impl Iterate#763 for Iterate
-  impl Iterate#7906: impl Iterate#7906 for Iterate
-  impl Iterate#8668: impl Iterate#8668 for Iterate
+  impl Iterate#7898: impl Iterate#7898 for Iterate
+  impl Iterate#8660: impl Iterate#8660 for Iterate
   optional_items: fn() -> (Int??, Int??, Int, List<Int?>, Bool)
   short_circuit: fn() -> (Bool, Bool, Int?)
   sums: fn() -> (Int, Int, Int, String)
   third_row: fn() -> (Int, Int)?
   total: fn('a) -> Int
   and 32 imported 199c9ecc519f
-signatures a6bf88d29ffc
+signatures 8fc5e799da2b
 format same
-artifact v18 11482 58bc789670c7
+artifact v18 11478 4cd5bb74a36b
 contract e97163c3ce0e
 bindings f7b72a8eba89 cdd6c07c4349 33a537c7d023
 > {"call":"counts","args":[]}
@@ -4768,20 +4792,20 @@ check: verified
   any_logged: fn(List<Int>) -> Bool
   drain: fn(String) -> List<String>
   first_urgent: fn(String) -> String?
-  impl Iterate#10568: impl Iterate#10568 for Iterate
-  impl Iterate#11330: impl Iterate#11330 for Iterate
-  impl Iterate#12713: impl Iterate#12713 for Iterate
-  impl Iterate#13571: impl Iterate#13571 for Iterate
-  impl Iterate#14328: impl Iterate#14328 for Iterate
+  impl Iterate#10558: impl Iterate#10558 for Iterate
+  impl Iterate#11320: impl Iterate#11320 for Iterate
+  impl Iterate#12703: impl Iterate#12703 for Iterate
+  impl Iterate#13561: impl Iterate#13561 for Iterate
+  impl Iterate#14318: impl Iterate#14318 for Iterate
   impl Iterate#428: impl Iterate#428 for Iterate
-  impl Iterate#9847: impl Iterate#9847 for Iterate
+  impl Iterate#9837: impl Iterate#9837 for Iterate
   scoped: fn() -> (List<Int>, Int?, List<Int>)
   size: fn(String) -> Int
   tally: fn(String) -> Int
   and 32 imported 199c9ecc519f
-signatures 5929000481be
+signatures 71317b1d966c
 format same
-artifact v18 7870 28bc78858676
+artifact v18 7870 99e1fe3617cb
 contract 90d145ae07a5
 bindings e30d9517e7f8 9a0bc31d3c96 0391791d4cbc
 > {"call":"first_urgent","args":[{"string":"in"}],"grant":["Mail"]}
@@ -4846,16 +4870,16 @@ check: rejected
 :12:5: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
 :20:10: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   calls: fn(iterate.Enumerated<Int>) -> (Int, Int, Int)
-  impl Iterate#4654: impl Iterate#4654 for Iterate
-  impl Iterate#5375: impl Iterate#5375 for Iterate
-  impl Iterate#6137: impl Iterate#6137 for Iterate
-  impl Iterate#7520: impl Iterate#7520 for Iterate
-  impl Iterate#8378: impl Iterate#8378 for Iterate
-  impl Iterate#9135: impl Iterate#9135 for Iterate
+  impl Iterate#4646: impl Iterate#4646 for Iterate
+  impl Iterate#5367: impl Iterate#5367 for Iterate
+  impl Iterate#6129: impl Iterate#6129 for Iterate
+  impl Iterate#7512: impl Iterate#7512 for Iterate
+  impl Iterate#8370: impl Iterate#8370 for Iterate
+  impl Iterate#9127: impl Iterate#9127 for Iterate
   looped: fn(iterate.Enumerated<Int>) -> Int
   stored: fn() -> Int
   and 19 imported 30c064a73015
-signatures f1aaa56a6507
+signatures 1f875e451201
 format same
 === conformance/extensions/cases/iteration/no-implementation.telos
 parse ae1bb3a7eb80 4aab691cdf75
@@ -4904,19 +4928,19 @@ check: verified
   Scaled: Scaled(Int) for Iterate
   fixed: fn() -> String
   fixed_range: fn() -> String
-  impl Iterate#10541: impl Iterate#10541 for Iterate
+  impl Iterate#10533: impl Iterate#10533 for Iterate
   impl Iterate#449: impl Iterate#449 for Iterate
-  impl Iterate#6060: impl Iterate#6060 for Iterate
-  impl Iterate#6781: impl Iterate#6781 for Iterate
-  impl Iterate#7543: impl Iterate#7543 for Iterate
-  impl Iterate#8926: impl Iterate#8926 for Iterate
-  impl Iterate#9784: impl Iterate#9784 for Iterate
+  impl Iterate#6052: impl Iterate#6052 for Iterate
+  impl Iterate#6773: impl Iterate#6773 for Iterate
+  impl Iterate#7535: impl Iterate#7535 for Iterate
+  impl Iterate#8918: impl Iterate#8918 for Iterate
+  impl Iterate#9776: impl Iterate#9776 for Iterate
   overrides: fn() -> (Int, Int, List<Int>, Int)
   sum_range: fn() -> Int
   and 32 imported 199c9ecc519f
-signatures 4da207e5e7f2
+signatures eee7e4303bd0
 format 938d0f50c8fa
-artifact v18 5969 5fcce7183448
+artifact v18 5969 8b97674a9d4e
 contract 12aeeb1d7219
 bindings ad9086e37a26 a150f06d2db5 f0ca2fc565d8
 > {"call":"overrides","args":[]}
@@ -5010,29 +5034,29 @@ bindings 81c008cbb59d 833f02ea8634 b8739820de48
 parse 57cce0da1a44
 check: rejected
 :10:5: error[requirements]: noisy needs Log, which its signature doesn't list
-  impl Iterate#4532: impl Iterate#4532 for Iterate
-  impl Iterate#5253: impl Iterate#5253 for Iterate
-  impl Iterate#6015: impl Iterate#6015 for Iterate
-  impl Iterate#7398: impl Iterate#7398 for Iterate
-  impl Iterate#8256: impl Iterate#8256 for Iterate
-  impl Iterate#9013: impl Iterate#9013 for Iterate
+  impl Iterate#4524: impl Iterate#4524 for Iterate
+  impl Iterate#5245: impl Iterate#5245 for Iterate
+  impl Iterate#6007: impl Iterate#6007 for Iterate
+  impl Iterate#7390: impl Iterate#7390 for Iterate
+  impl Iterate#8248: impl Iterate#8248 for Iterate
+  impl Iterate#9005: impl Iterate#9005 for Iterate
   noisy: fn(List<Int>) -> Int
   and 19 imported 30c064a73015
-signatures 1d443d8a4ff6
+signatures 24978449f4e3
 format same
 === conformance/extensions/cases/iteration/view-no-implementation.telos
 parse cc2a7fba3b13
 check: rejected
 :7:5: error[type-mismatch]: No implementation of Iterate<Int> is in scope: Int cannot be traversed (spec §2.2)
   firsts: fn() -> Int
-  impl Iterate#4355: impl Iterate#4355 for Iterate
-  impl Iterate#5076: impl Iterate#5076 for Iterate
-  impl Iterate#5838: impl Iterate#5838 for Iterate
-  impl Iterate#7221: impl Iterate#7221 for Iterate
-  impl Iterate#8079: impl Iterate#8079 for Iterate
-  impl Iterate#8836: impl Iterate#8836 for Iterate
+  impl Iterate#4347: impl Iterate#4347 for Iterate
+  impl Iterate#5068: impl Iterate#5068 for Iterate
+  impl Iterate#5830: impl Iterate#5830 for Iterate
+  impl Iterate#7213: impl Iterate#7213 for Iterate
+  impl Iterate#8071: impl Iterate#8071 for Iterate
+  impl Iterate#8828: impl Iterate#8828 for Iterate
   and 19 imported 30c064a73015
-signatures 3cff8f4ae90f
+signatures 31752e554c73
 format same
 === conformance/extensions/cases/iteration/views.telos
 parse cc33493205fe
@@ -5040,14 +5064,14 @@ check: verified
   composed: fn() -> (List<(Int, Int)>, List<String>, List<(Int, Int)>)
   counts: fn() -> (Int, Int, Int)
   first_two: fn(String) -> List<String>
-  impl Iterate#10004: impl Iterate#10004 for Iterate
-  impl Iterate#10862: impl Iterate#10862 for Iterate
-  impl Iterate#11619: impl Iterate#11619 for Iterate
+  impl Iterate#10854: impl Iterate#10854 for Iterate
+  impl Iterate#11611: impl Iterate#11611 for Iterate
   impl Iterate#2623: impl Iterate#2623 for Iterate
   impl Iterate#448: impl Iterate#448 for Iterate
-  impl Iterate#7138: impl Iterate#7138 for Iterate
-  impl Iterate#7859: impl Iterate#7859 for Iterate
-  impl Iterate#8621: impl Iterate#8621 for Iterate
+  impl Iterate#7130: impl Iterate#7130 for Iterate
+  impl Iterate#7851: impl Iterate#7851 for Iterate
+  impl Iterate#8613: impl Iterate#8613 for Iterate
+  impl Iterate#9996: impl Iterate#9996 for Iterate
   labels: fn(List<String>) -> String
   logged: fn(List<Int>) -> Int
   numbered: fn(String) -> List<(Int, String)>
@@ -5056,9 +5080,9 @@ check: verified
   squares_of_evens: fn(Int) -> List<Int>
   windows: fn() -> (List<Int>, List<Int>, List<Int>, List<Int>)
   and 32 imported 199c9ecc519f
-signatures 5703fc4011c2
+signatures 6c7847b8f5d5
 format d44d9af67b1e
-artifact v18 18521 6a6df0443f2f
+artifact v18 18513 c827019750cc
 contract bf7b2b68d915
 bindings 05e952787d61 5bae6e37f030 54af9f5015e9
 > {"call":"labels","args":[{"list":[{"string":"x"},{"string":"y"}]}]}
@@ -5098,20 +5122,20 @@ check: verified
   both_user: fn() -> List<(Int, Int)>
   given_second: fn() -> List<(String, Int)>
   impl Iterate#314: impl Iterate#314 for Iterate
-  impl Iterate#5257: impl Iterate#5257 for Iterate
-  impl Iterate#5978: impl Iterate#5978 for Iterate
-  impl Iterate#6740: impl Iterate#6740 for Iterate
-  impl Iterate#8123: impl Iterate#8123 for Iterate
-  impl Iterate#8981: impl Iterate#8981 for Iterate
-  impl Iterate#9738: impl Iterate#9738 for Iterate
+  impl Iterate#5249: impl Iterate#5249 for Iterate
+  impl Iterate#5970: impl Iterate#5970 for Iterate
+  impl Iterate#6732: impl Iterate#6732 for Iterate
+  impl Iterate#8115: impl Iterate#8115 for Iterate
+  impl Iterate#8973: impl Iterate#8973 for Iterate
+  impl Iterate#9730: impl Iterate#9730 for Iterate
   scalars: fn() -> List<(String, Int)>
   user_first: fn() -> List<(Int, Int)>
   user_second: fn() -> List<(Int, Int)>
   views: fn() -> List<(String, Int)>
   and 32 imported 199c9ecc519f
-signatures 62d36c228f2b
+signatures 8ab64be31edc
 format same
-artifact v18 8778 7c570ec93981
+artifact v18 8778 2a9d40aef8e5
 contract 34999cf325e8
 bindings 15ddc0e02530 ab567530f600 32ae9b7ae70d
 > {"call":"user_first","args":[]}
@@ -5336,7 +5360,7 @@ check: rejected
 signatures df086525f122
 format same
 === conformance/extensions/cases/modules/constants/shapes.telos
-parse 4b5c75a54aa7
+parse 83bae192581e
 check: verified
   Always: Always(Bool) for Gate
   machine.Machine<Gate>: machine.Machine<Gate>('a, fn<A>('a, Effect<Gate, A>) -> ('a, A)) for Gate
@@ -5348,7 +5372,7 @@ check: verified
   start: Phase
 signatures 191d37714f1f
 format same
-artifact v18 767 5d6e80f4e6c5
+artifact v18 767 3d9293de56f5
 contract 8b61d89d3ca8
 bindings 15e42ad151db ff4d16093a5c 317a545964ac
 > {"call":"bump","args":[{"int":"3"}]}
@@ -5508,7 +5532,7 @@ check: verified
   and 38 imported 87ceebd81785
 signatures 94d6c5d3e9c4
 format same
-artifact v18 821 7e15d2b78c6c
+artifact v18 821 a70d07673629
 contract 60f50e7c8656
 bindings cd5a224cd269 62e989f7cf11 7e81c331f950
 > {"call":"joined","args":[{"list":[{"string":"ab"},{"string":""}]}]}

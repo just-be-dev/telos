@@ -37,7 +37,7 @@ effect Boss =
     | Drop(id: String)
     | Seen -> List<String>
 
-let bosses = Actor<Boss>([]) fn(seen, message) {
+let bosses = Actor<Boss>([]) |seen, message| {
     match message {
         Boss.Do(id, job) => (seen, start(id, job))
         Boss.Done(what, left) => {
@@ -55,7 +55,7 @@ effect Count =
     | Add
     | Sum -> Int
 
-let counts = Actor<Count>(0) fn(sum, message) {
+let counts = Actor<Count>(0) |sum, message| {
     match message {
         Count.Add => (sum + 1, ())
         Count.Sum => (sum, sum)

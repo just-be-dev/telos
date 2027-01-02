@@ -20,11 +20,14 @@
 | Match an ordinary closure as an operation description | Reject. Only explicit descriptions support operation patterns. |
 | Supply `store.Read("name")` as `Effect<Storage, String?>` | Reject loss of the explicit receiver. |
 | Compare `f { body }`, `f() { body }` and `f(fn { body })` | Evaluate identically. Format the first two as `f { body }`. |
-| Compare `ui.on_key fn(k) { k }` and `ui.on_key() fn(k) { k }` | Supply one closure with one parameter. |
-| Compare `fold(xs, 0) fn(s, n) { s + n }` with `fold(xs, 0, fn(s, n) { s + n })` | Check, evaluate and report both identically. A bare trailing block takes zero parameters. |
+| Compare `ui.on_key \|k\| { k }` and `ui.on_key() \|k\| { k }` | Supply one closure with one parameter. |
+| Compare `fold(xs, 0) \|s, n\| { s + n }` with `fold(xs, 0, fn(s, n) { s + n })` | Check, evaluate and report both identically. A bare trailing block takes zero parameters. |
+| Write `f(1) fn(n) { n }` and `f(1) fn(n) -> Int { n }` | Accept both. Format the first as `f(1) \|n\| { n }` and keep the second. |
+| Write `f() \| \| { 1 }`, `f(\|x\| { x })` or `let g = \|x\| { x }` | Reject each. Bars hold at least one parameter and only follow a call. |
+| Write `ready() \|\| { true }` | Read `\|\|` as "or". The block is its right operand. |
 | Write `return`, `break` or an operation inside a trailing closure | Treat each as inside the explicit `fn`: `return` leaves the closure, `break` cannot reach an outer loop and the operation is handled where the closure runs. |
-| Write `f() { a: 1 }`, `f() { 1 } { 2 }` or `f() fn(y) { y } <- x` | Reject each. A trailing closure is never a record, a call takes one and `->` or `<-` cannot add an argument after it. Accept `f(_) { y } <- x`. |
-| Write `while ready() { body }` and `while ready() fn(n) { n } { body }` | Run `body` when `ready()` holds. Reject the second; a header call takes its closure inside parentheses. |
+| Write `f() { a: 1 }`, `f() { 1 } { 2 }` or `f() \|y\| { y } <- x` | Reject each. A trailing closure is never a record, a call takes one and `->` or `<-` cannot add an argument after it. Accept `f(_) { y } <- x`. |
+| Write `while ready() { body }` and `while ready() \|n\| { n } { body }` | Run `body` when `ready()` holds. Reject the second; a header call takes its closure inside parentheses. |
 
 ### 12.22 Pipelines
 

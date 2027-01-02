@@ -106,8 +106,9 @@ See [`highlights.scm`](languages/telos/highlights.scm), with an example above mo
   record types) and names qualified by a module (`counters.Counter`, also in
   constructor patterns).
 - Trailing closures (spec §3.1.1) occupy the call's `closure` field. A bare block
-  is a zero-argument `trailing_closure`. An explicit `fn(x) { ... }` is a
-  `lambda_expression`. Either must start on the line of the closing `)`.
+  is a zero-argument `trailing_closure`. `|x| { ... }` and the older
+  `fn(x) { ... }` are a `lambda_expression`. Each must start on the line of the
+  closing `)`.
   In a `while`, `for` or `match` header the `{` after a call starts the body or
   the arms.
 - Newlines: `(`, `-` and `[` at the start of a line begin a new statement

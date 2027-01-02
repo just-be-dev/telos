@@ -45,6 +45,9 @@
           "include": "#lambda"
         },
         {
+          "include": "#bar-parameters"
+        },
+        {
           "include": "#requires"
         },
         {
@@ -453,6 +456,37 @@
               "include": "#parameters"
             }
           ]
+        }
+      ]
+    },
+    "bar-parameters": {
+      "comment": "f(a) |x, y| { ... }: a trailing closure's parameters. A lone | elsewhere separates alternatives.",
+      "begin": "(?<=[\\w)>])\\s*(\\|)(?![|>])(?=(?:\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)|[^|()])+\\|\\s*\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.parameters.begin.telos"
+        }
+      },
+      "end": "\\||(?=^(?:pub\\s+)?(?:opaque\\s+)?(?:fn|effect|impl|type|error|import)\\b)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.parameters.end.telos"
+        }
+      },
+      "name": "meta.parameters.telos",
+      "patterns": [
+        {
+          "include": "#parameter-name"
+        },
+        {
+          "match": "\\b(?!(?:effect|impl|for|fn|let|mut|requires|as|match|given|true|false|return|break|continue|loop|while|in)\\b)(?:[a-z][A-Za-z0-9_]*|_[A-Za-z0-9_]+)\\b(?=\\s*[,|])",
+          "name": "variable.parameter.telos"
+        },
+        {
+          "include": "#parameter-group"
+        },
+        {
+          "include": "#code"
         }
       ]
     },

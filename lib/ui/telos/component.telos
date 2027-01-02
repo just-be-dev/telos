@@ -38,13 +38,13 @@ pub impl MemoryRegistry for Registry {
         found
     }
     Store(entry) => {
-        let (kept, _) = list.partition(entries) fn(prior) {
+        let (kept, _) = list.partition(entries) |prior| {
             prior.instance.slot != entry.instance.slot
         }
         entries = [..kept, entry]
     }
     Remove(slot) => {
-        let (kept, _) = list.partition(entries) fn(entry) {
+        let (kept, _) = list.partition(entries) |entry| {
             entry.instance.slot != slot
         }
         entries = kept
@@ -156,7 +156,7 @@ pub fn mount(
     let cleanup = fn(_) {
         release()
     }
-    bracket(acquire, cleanup) fn(_) {
+    bracket(acquire, cleanup) |_| {
         mut commands: List<Command> = []
         mut first = 0
         loop {

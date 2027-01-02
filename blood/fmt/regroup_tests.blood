@@ -81,3 +81,31 @@ test "an input that would be evaluated later stays in front" {
         "x() |> f(_, a(), _) <| y()"
     ])?
 }
+
+test "a trailing closure has its parameters between bars" {
+    regroups([
+        ("fold(xs, 0) fn(sum, n) { sum + n }", "fold(xs, 0) |sum, n| { sum + n }")
+        ("on() fn(key) { key }", "on |key| { key }")
+        ("on()fn(key) { key }", "on |key| { key }")
+        ("on fn(key: fn(Int) -> List<Key>) { key }", "on |key: fn(Int) -> List<Key>| { key }")
+        ("xs |> list.map fn((a, { b })) { a + b } |> f", "xs |> list.map |(a, { b })| { a + b } |> f")
+        ("a(1) fn(x) { b(x) fn(y) { y } }", "a(1) |x| { b(x) |y| { y } }")
+        ("Machine<Gate>(Locked) fn(state, request) { state }", "Machine<Gate>(Locked) |state, request| { state }")
+        ("x |> f(_, _) fn(a) { a } <- y", "f(x, _) |a| { a } <- y")
+        ("f(a) fn((Left(x) | Right(x))) { x }", "f(a) |(Left(x) | Right(x))| { x }")
+    ])?
+}
+
+test "bars hold only parameters on one line, and nothing but a trailing closure has them" {
+    stay([
+        "f(a) fn(x) -> Int { x }"
+        "f(a) fn(x) requires Log { x }"
+        "f(a) fn(Left(x) | Right(x)) { x }"
+        "f(a) fn(\n        x,\n        y,\n    ) { x }"
+        "f(a, fn(x) { x })"
+        "let g = fn(x) { x }"
+        "f(a)\n    fn(x) { x }"
+        "f(a) { x }"
+        "a || { b }"
+    ])?
+}
