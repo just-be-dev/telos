@@ -2,10 +2,10 @@
 /// whole programs.
 namespace check
 
-fn parsed(text: str) -> ast.Program {
+fn parsed(text: str) -> ir.Program {
     let made = try core.Source.new("t", text.clone())
     if made is .Ok(source) { if (try syntax.parse(source)).ok() is .Some(p) { return p.clone() } }
-    ast.Program { decls: [] }
+    ir.Program { decls: [] }
 }
 
 test "an included interface gets its type arguments" {
@@ -24,12 +24,12 @@ test "an implementation expression becomes a declaration over what it captures" 
     let out = lift(parsed("effect Log =\n    | Level -> Int\nfn f(n: Int) {\n    let m = n\n    Log.Level given impl Log { Level => m }\n}\n"))
     assert out.errors.is_empty()
     let names: Vec<str> = []
-    for d in out.program.decls { if d is .Impl(i) { if i.kind == ast.ImplKind.Expression { for p in i.params { names.push(p.name.name.clone()) } } } }
+    for d in out.program.decls { if d is .Impl(i) { if i.kind == ir.ImplKind.Expression { for p in i.params { names.push(p.name.name.clone()) } } } }
     assert names == ["m"]
 }
 
 /// An implementation over the cases of a union, whose step for one case is `step`.
-fn over_cases(step: str) -> ast.Program { parsed("effect Dup<T> = dup(value: T) -> T\nimpl Dup<Never> { dup(value) => value }\ntype Shape = | Word(String) | Size(Int)\nimpl<k, T, R> Dup<{ [k](T), ..R } as U> requires { rest: Dup<R> } {\n    dup(value) => match value {\n        [k](p) => $step\n        ..other => rest.dup(other)\n    }\n}\n") }
+fn over_cases(step: str) -> ir.Program { parsed("effect Dup<T> = dup(value: T) -> T\nimpl Dup<Never> { dup(value) => value }\ntype Shape = | Word(String) | Size(Int)\nimpl<k, T, R> Dup<{ [k](T), ..R } as U> requires { rest: Dup<R> } {\n    dup(value) => match value {\n        [k](p) => $step\n        ..other => rest.dup(other)\n    }\n}\n") }
 
 test "a step uses its type parameters wherever a type stands" {
     for step in ["{ let same = fn(v: T) -> T { v }\n U.[k](same(p)) }", "{ let _ = fn(v) { Dup<R>.dup(v) }\n U.[k](Dup<T>.dup(p) given impl Dup<T> { dup(v) => v }) }", "k == \"Size\" ? { let q: T = p\n U.[k](q) } ?? { let q: U = value\n q }"] {

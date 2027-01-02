@@ -99,14 +99,12 @@ fn resolve_deferred(mut m: Machine, v: u64) -> u64 fails { Trap } {
 
 // --- lowering -----------------------------------------------------------------------------------
 
-fn optional_sym(mut m: Machine, name: Option<str>) -> u64 { if name is .Some(n) { sym(mut m, n) } else { NO_SYM } }
-
 /// `body given implementation as alias`. The implementation is evaluated first.
 fn lower_with(mut m: Machine, mut lw: Lowerer, w: ir.With, span: core.Span) -> u64 {
     let implementation = lower_expr(mut m, mut lw, w.implementation)
     let body = lower_expr(mut m, mut lw, w.body)
-    let alias = optional_sym(mut m, w.alias)
-    let only = optional_sym(mut m, w.only)
+    let alias = if w.alias is .Some(a) { sym(mut m, a.name) } else { NO_SYM }
+    let only = if w.only is .Some(n) { sym(mut m, n) } else { NO_SYM }
     let id = emit3(mut m, N_WITH, span, body, implementation, alias)
     operand(mut m, only)
     id
@@ -157,12 +155,12 @@ fn lower_request(mut m: Machine, mut lw: Lowerer, x: ir.Expr, span: core.Span) -
     let (member, args): (ir.Expr, Vec<ir.Expr>) = if x.kind is .Call { callee, args } { (callee.get(), args.clone()) } else { (x.clone(), []) }
     let .Member { object: o, name } = member.kind else { return unsupported(mut m, mut lw, "Expected a request constructor Effect<F>.Name", span) }
     let owner: str = if o.view().kind is .Var(n) { n.clone() } else { "" }
-    let family = ast.row_family(owner).0
+    let family = ir.row_family(owner).0
     let .Some(effect) = find_effect(lw, sym(mut m, family)) else { return unsupported(mut m, mut lw, "Expected an effect interface", span) }
     let .Some(op) = find_op(m, effect, sym(mut m, name)) else { return unsupported(mut m, mut lw, "$family has no operation $name", span) }
     let ids = lower_all(mut m, mut lw, args)
-    let receiver = emit1(mut m, N_VAR, o.view().span, sym(mut m, family))
-    let f = emit3(mut m, N_MEMBER, x.span, receiver, sym(mut m, name), 1)
+    let receiver = emit1(mut m, N_VAR, o.view().at, sym(mut m, family))
+    let f = emit3(mut m, N_MEMBER, x.at, receiver, sym(mut m, name), 1)
     let id = emit3(mut m, N_CALL, span, f, ids.len(), 0)
     operands(mut m, ids)
     id

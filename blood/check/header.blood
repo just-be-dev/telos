@@ -42,7 +42,7 @@ fn HeaderNames.fresh(mut n: HeaderNames, letters: str) -> str {
 
 /// Give the variables of `t` the names of the type parameters that `written`, its annotation, has in their places. An alias
 /// hides what is in it.
-fn Store.match_written(s: Store, written: ast.Type, t: Ty, params: Vec<ast.Ident>, mut n: HeaderNames) {
+fn Store.match_written(s: Store, written: ir.Type, t: Ty, params: Vec<ir.Ident>, mut n: HeaderNames) {
     let p = s.prune(t)
     match written.kind {
         .Name { name, args } => {
@@ -135,11 +135,11 @@ fn Store.header_type(s: Store, t: Ty, mut n: HeaderNames) -> str {
 }
 
 /// What the header of `d` leaves out, of its checked type `ty`. `instances` are those of the generic effects it requires.
-fn Checker.inferred(c: Checker, d: ast.Decl, ty: Ty, requires_: Vec<str>, instances: Vec<Inst>) -> Inferred {
+fn Checker.inferred(c: Checker, d: ir.Decl, ty: Ty, requires_: Vec<str>, instances: Vec<Inst>) -> Inferred {
     let out = Inferred.new()
-    let type_params: Vec<ast.Ident> = []
-    let result: Option<ast.Type> = .None
-    let reqs: Option<ast.Requires> = .None
+    let type_params: Vec<ir.Ident> = []
+    let result: Option<ir.Type> = .None
+    let reqs: Option<ir.Requires> = .None
     match d {
         .Fn(f) => {
             type_params = f.type_params.clone()

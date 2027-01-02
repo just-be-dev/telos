@@ -17,14 +17,14 @@ struct ExprKey {
     kind: u32
 }
 
-fn expr_key(e: ast.Expr) -> ExprKey {
+fn expr_key(e: ir.Expr) -> ExprKey {
     let kind: u32 = match e.kind {
         .Int(_) => 0, .Float(_) => 1, .Str(_) => 2, .Interp(_) => 3, .List(_) => 4, .Bool(_) => 5, .Unit => 6, .Tuple(_) => 7
         .Var(_) => 8, .Block(_) => 9, .Lambda(_) => 10, .Negate(_) => 12, .Binary { .. } => 13, .Member { .. } => 14
         .Forward(_) => 17, .Call { .. } => 18, .Index { .. } => 19
         .With(_) => 20, .Provision(_) => 21, .Impl(_) => 22, .Match(_) => 23, .Record(_) => 24
         .Loop(_) => 28, .Break(_, _) => 29, .Continue(_) => 30, .Return(_) => 31
-        .TypePath(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Complete(_, _) => 37
+        .Owner(_, _) => 32, .Request(_, _) => 33, .Evidence(_) => 34, .Incoming { .. } => 35, .Complete(_, _) => 37, .Fit(_, _) => 38, .Row(_) => 39
     }
     ExprKey { start: e.span.start, end: e.span.end, kind }
 }
@@ -125,8 +125,8 @@ struct Analyzer {
     /// What an implementation does with its arguments, by its name, and with those of an operation, by
     /// `implementation.operation`: one contract for each clause.
     clauses: Map<str, Vec<u64>>
-    types: Map<str, ast.TypeBody>
-    errors: Map<str, Vec<ast.Type>>
+    types: Map<str, ir.TypeBody>
+    errors: Map<str, Vec<ir.Type>>
     calls: Vec<Callable> = []
     summaries: Map<str, u64>
     /// The functions and implementations whose contracts the current body asked for.
@@ -197,7 +197,7 @@ struct Analyzer {
     resumers: Vec<Resumer> = []
 }
 
-fn note_effect(mut a: Analyzer, e: ast.EffectDecl) {
+fn note_effect(mut a: Analyzer, e: ir.EffectDecl) {
     a.effects.push(e.name.name.clone())
     for k in e.cases {
         let name = k.name.name.clone()
@@ -229,13 +229,13 @@ struct CheckedTypes {
 }
 
 /// Whether every value of `e` is owned data.
-fn CheckedTypes.owned(t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.owned(t: CheckedTypes, e: ir.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     types.view_of().all({ i => t.store.owned_data(i) })
 }
 
 /// Whether every value of `e` is plain data: owned, and with no error inside, whose cause its type doesn't tell (§8.5).
-fn CheckedTypes.plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.plain(mut t: CheckedTypes, e: ir.Expr) -> bool {
     let key = expr_key(e)
     if t.plain_exprs.lookup(key) is .Some(known) { return known }
     let out = false
@@ -248,7 +248,7 @@ fn CheckedTypes.plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
 }
 
 /// Whether `e` is a function whose results are plain data.
-fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ir.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     for i in types.view_of() { match t.store.callable(i) {
         .Fn(_, out, _) => { if !plain_type(t.store, out.view(), mut t.plain_unions) { return false } }
@@ -258,7 +258,7 @@ fn CheckedTypes.returns_plain(mut t: CheckedTypes, e: ast.Expr) -> bool {
 }
 
 /// Whether `e` is a function whose results are owned data.
-fn CheckedTypes.returns_owned(t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.returns_owned(t: CheckedTypes, e: ir.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     for i in types.view_of() { match t.store.callable(i) {
         .Fn(_, out, _) => { if !t.store.owned_data(out.view()) { return false } }
@@ -301,7 +301,7 @@ fn plain_types(s: Store, items: Vec<Ty>, depth: u64, mut unions: Map<str, bool>,
 }
 
 /// Whether `e` is a result without errors, so that `!` lets nothing leave (§7.2).
-fn CheckedTypes.succeeds(t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.succeeds(t: CheckedTypes, e: ir.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     for i in types.view_of() { match t.store.prune(i) {
         .Result(_, row) => { if !t.store.row_fixed(row) || !t.store.row_names(row).is_empty() { return false } }
@@ -311,13 +311,13 @@ fn CheckedTypes.succeeds(t: CheckedTypes, e: ast.Expr) -> bool {
 }
 
 /// Whether `e` never completes.
-fn CheckedTypes.never(t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.never(t: CheckedTypes, e: ir.Expr) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     types.view_of().any({ i => t.store.is_never(i) })
 }
 
 /// The implementations that `e` can be.
-fn CheckedTypes.handlers(t: CheckedTypes, e: ast.Expr) -> Vec<HandlerTy> {
+fn CheckedTypes.handlers(t: CheckedTypes, e: ir.Expr) -> Vec<HandlerTy> {
     let out: Vec<HandlerTy> = []
     if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { match t.store.prune(i) {
         .Config(h) | .Handler(h) => out.push(h.view().to_owned())
@@ -327,22 +327,22 @@ fn CheckedTypes.handlers(t: CheckedTypes, e: ast.Expr) -> Vec<HandlerTy> {
 }
 
 /// The declarations of those.
-fn CheckedTypes.implementations(t: CheckedTypes, e: ast.Expr) -> Vec<str> { [h.name.clone() for h in t.handlers(e)] }
+fn CheckedTypes.implementations(t: CheckedTypes, e: ir.Expr) -> Vec<str> { [h.name.clone() for h in t.handlers(e)] }
 
 /// The effect that the implementation `e` handles.
-fn CheckedTypes.handled(t: CheckedTypes, e: ast.Expr) -> Option<str> {
+fn CheckedTypes.handled(t: CheckedTypes, e: ir.Expr) -> Option<str> {
     for h in t.handlers(e) { return .Some(h.effect.clone()) }
     .None
 }
 
 /// The effects that the clauses of the implementation `e` perform outside it.
-fn CheckedTypes.needs_of(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
+fn CheckedTypes.needs_of(t: CheckedTypes, e: ir.Expr) -> Vec<str> {
     for h in t.handlers(e) { return t.store.reqs.effects(h.deps) }
     []
 }
 
 /// What calling `e` performs, and what the tasks that it forks into scopes of its own perform.
-fn CheckedTypes.tasks(t: CheckedTypes, e: ast.Expr) -> Vec<Place> {
+fn CheckedTypes.tasks(t: CheckedTypes, e: ir.Expr) -> Vec<Place> {
     let out: Vec<Place> = []
     if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.callable(i) is .Fn(_, _, q) {
         for n in t.store.reqs.raw(q) { if n.starts_with(FORKED) { place_add(mut out, Place { forked: true, effect: .Some(effect_of(n)), ..anywhere() }) } }
@@ -352,20 +352,20 @@ fn CheckedTypes.tasks(t: CheckedTypes, e: ast.Expr) -> Vec<Place> {
 }
 
 /// The effects that calling `e` performs.
-fn CheckedTypes.performs(t: CheckedTypes, e: ast.Expr) -> Vec<str> {
+fn CheckedTypes.performs(t: CheckedTypes, e: ir.Expr) -> Vec<str> {
     let out: Vec<str> = []
     if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.callable(i) is .Fn(_, _, q) { for n in t.store.reqs.effects(q) { out.push(n.clone()) } } } }
     out
 }
 
 /// Whether `e` is the resolver of a delegated task (§9).
-fn CheckedTypes.resolver(t: CheckedTypes, e: ast.Expr) -> bool {
+fn CheckedTypes.resolver(t: CheckedTypes, e: ir.Expr) -> bool {
     if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() { if t.store.prune(i) is .Union(n, _) && t.store.is_resolver(n) { return true } } }
     false
 }
 
 /// The effect of the request that `e` describes; "" when it isn't known.
-fn CheckedTypes.request_effect(t: CheckedTypes, e: ast.Expr) -> str {
+fn CheckedTypes.request_effect(t: CheckedTypes, e: ir.Expr) -> str {
     let out = ""
     if t.exprs.get_view(expr_key(e)) is .Some(types) { for i in types.view_of() {
         let one = ""
@@ -377,14 +377,14 @@ fn CheckedTypes.request_effect(t: CheckedTypes, e: ast.Expr) -> str {
 }
 
 /// Whether `e` describes a request of the effect `name`.
-fn CheckedTypes.requests(t: CheckedTypes, e: ast.Expr, name: str) -> bool {
+fn CheckedTypes.requests(t: CheckedTypes, e: ir.Expr, name: str) -> bool {
     let .Some(types) = t.exprs.get_view(expr_key(e)) else { return false }
     for i in types.view_of() { if t.store.prune(i) is .Request(f, _) { if t.store.prune(f.view()) is .Interface(n, _) { if n == name { return true } } } }
     false
 }
 
 /// Run the pass over `p`, whose expressions were typed as in `checked`.
-fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
+fn analyze_ownership(p: ir.Program, move checked: CheckedTypes, plans: Map<core.Span, Plan>) -> Vec<core.Diagnostic> {
     let a = Analyzer { handlers: Map.new(), types: Map.new(), errors: Map.new(), summaries: Map.new(), asked: Set.new(), fn_params: Map.new(), param_results: Map.new(), contents: Map.new(), checked: move checked, plans: plans.clone(), seen: Set.new()
         gone: Map.new(), op_params: Map.new(), clauses: Map.new(), held: Map.new(), bounds: Map.new(), called: Map.new(), installed: Map.new()
         stateful_instances: Set.new(), exit_roots: Set.new(), exits_given: Set.new(), scope_roots: Set.new(), join_results: Map.new() }
@@ -405,7 +405,7 @@ fn analyze_ownership(p: ast.Program, move checked: CheckedTypes, plans: Map<core
             .Effect(e) => note_effect(mut a, e)
             .Type(t) => a.types.insert(t.name.name.clone(), t.body.clone())
             .Error(e) => {
-                let fields: Vec<ast.Type> = []
+                let fields: Vec<ir.Type> = []
                 for f in e.fields { if f.ty is .Some(t) { fields.push(t.clone()) } }
                 a.errors.insert(e.name.name.clone(), fields)
             }
@@ -487,13 +487,13 @@ fn clause_key(name: str, n: u64) -> str { "impl $name#$n" }
 /// The number of the completion clause.
 const COMPLETION: u64 = 0xffffffff
 
-fn unit_name(d: ast.Decl) -> Option<str> {
+fn unit_name(d: ir.Decl) -> Option<str> {
     match d { .Fn(f) => .Some(f.name.name.clone()), .Impl(i) => .Some(impl_key(i.name.name)), _ => .None }
 }
 
 /// Before anything is known of `d`: roots for its parameters, which stay the same from one analysis to the next, and
 /// contracts that say nothing.
-fn Analyzer.nothing_known(mut a: Analyzer, d: ast.Decl) {
+fn Analyzer.nothing_known(mut a: Analyzer, d: ir.Decl) {
     match d {
         .Fn(f) => {
             let k = a.empty_contract(f.name.name, [q.name.name.clone() for q in f.params])
@@ -507,7 +507,7 @@ fn Analyzer.nothing_known(mut a: Analyzer, d: ast.Decl) {
     }
 }
 
-fn Analyzer.empty_clauses(mut a: Analyzer, name: str, params: Vec<ast.Param>, count: u64, clause: |u64| -> (str, u64)) {
+fn Analyzer.empty_clauses(mut a: Analyzer, name: str, params: Vec<ir.Param>, count: u64, clause: |u64| -> (str, u64)) {
     a.clauses.insert(name.clone(), [a.empty_contract(impl_key(name), [q.name.name.clone() for q in params])])
     for n in 0..count {
         let (op, args) = clause(n)
@@ -523,7 +523,7 @@ fn Analyzer.empty_contract(mut a: Analyzer, owner: str, names: Vec<str>) -> u64 
 }
 
 /// Go through the body of `d` with the contracts known so far, and note its own.
-fn Analyzer.analyze(mut a: Analyzer, d: ast.Decl) {
+fn Analyzer.analyze(mut a: Analyzer, d: ir.Decl) {
     match d {
         .Fn(f) => {
             let k = a.fn_decl(f)
@@ -536,7 +536,7 @@ fn Analyzer.analyze(mut a: Analyzer, d: ast.Decl) {
 
 /// A text that differs when two contracts of `d` do, apart from the ids of roots that one analysis made: each
 /// makes its own.
-fn Analyzer.contract_key(a: Analyzer, d: ast.Decl) -> str {
+fn Analyzer.contract_key(a: Analyzer, d: ir.Decl) -> str {
     let all: Vec<u64> = []
     match d {
         .Fn(f) => { if a.summaries.lookup(f.name.name) is .Some(k) { all.push(k) } }
@@ -605,7 +605,7 @@ fn Analyzer.bind_val(mut a: Analyzer, name: str, v: Val) { a.bind(name, .Value(v
 fn Analyzer.is_bound(a: Analyzer, name: str) -> bool { a.scopes.any({ e => e.name == name }) }
 
 /// Whether `callee` is the prelude's function `name`.
-fn Analyzer.names_function(a: Analyzer, callee: ast.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && !a.is_bound(n) && !a.fns.contains(n) } else { false } }
+fn Analyzer.names_function(a: Analyzer, callee: ir.Expr, name: str) -> bool { if callee.kind is .Var(n) { syntax.inner_name(n) == name && !a.is_bound(n) && !a.fns.contains(n) } else { false } }
 
 fn Analyzer.lookup(mut a: Analyzer, name: str) -> Option<Held> {
     let i = a.scopes.len()
@@ -1117,7 +1117,7 @@ fn Analyzer.reuse(mut a: Analyzer, v: Val, at: core.Span, callee: str) {
 
 // --- declarations -----------------------------------------------------------------
 
-fn Analyzer.fn_decl(mut a: Analyzer, f: ast.FnDecl) -> u64 {
+fn Analyzer.fn_decl(mut a: Analyzer, f: ir.FnDecl) -> u64 {
     let saved = std.mem.replace(mut a.state, Paths {})
     let fi = a.push_frame()
     let params = a.fn_params.lookup(f.name.name) ?? []
@@ -1219,7 +1219,7 @@ fn Analyzer.left_val(mut a: Analyzer, v: Val, known: Vec<u64>) -> Val {
 
 /// A parameter: its root, and when its declared type is a callback whose result is plain
 /// data, a contract saying invocations retain nothing.
-fn Analyzer.param_val(mut a: Analyzer, p: ast.Param, r: u64) -> Val {
+fn Analyzer.param_val(mut a: Analyzer, p: ir.Param, r: u64) -> Val {
     let v = Val.root(r)
     if p.ty is .Some(w) { if function_type(w).kind is .Fn { params, ret, .. } {
         let plain = if ret is .Some(x) { a.plain(x.view(), 0) } else { true }
@@ -1302,7 +1302,7 @@ fn Analyzer.forget_raised(mut a: Analyzer, roots: Vec<u64>) {
     a.frames[n].raised = move kept
 }
 
-fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
+fn Analyzer.impl_decl(mut a: Analyzer, i: ir.ImplDecl) {
     let name = i.name.name.clone()
     let (base, answers) = a.open_handler(name, i.params, i.init)
     let _ = a.raised_beyond(answers, [])
@@ -1322,7 +1322,7 @@ fn Analyzer.impl_decl(mut a: Analyzer, i: ast.ImplDecl) {
 }
 
 /// One clause: its contract for the arguments of the operation.
-fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, resume: Option<ast.Ident>, body: ast.Expr, answers: Ctx, what: str) -> u64 {
+fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ir.Pattern>, resume: Option<ir.Ident>, body: ir.Expr, answers: Ctx, what: str) -> u64 {
     let saved = std.mem.replace(mut a.state, Paths {})
     let fi = a.push_frame()
     let base = a.scopes.len()
@@ -1353,7 +1353,7 @@ fn Analyzer.clause(mut a: Analyzer, owner: str, patterns: Vec<ast.Pattern>, resu
 }
 
 /// Open the frame of an implementation or a machine and run its setup. Gives where its names begin and where its answers go.
-fn Analyzer.open_handler(mut a: Analyzer, name: str, params: Vec<ast.Param>, init: Vec<ast.Stmt>) -> (u64, Ctx) {
+fn Analyzer.open_handler(mut a: Analyzer, name: str, params: Vec<ir.Param>, init: Vec<ir.Stmt>) -> (u64, Ctx) {
     a.serving = name.clone()
     a.state = Paths {}
     let fi = a.push_frame()
@@ -1376,7 +1376,7 @@ fn Analyzer.end_handler(mut a: Analyzer, name: str, contracts: Map<str, Vec<u64>
     for op in contracts.keys() { a.clauses.insert(clauses_key(name, op), [a.left(k, known) for k in contracts.lookup(op) ?? []]) }
 }
 
-fn Analyzer.handler_params(mut a: Analyzer, fi: u64, owner: str, params: Vec<ast.Param>) {
+fn Analyzer.handler_params(mut a: Analyzer, fi: u64, owner: str, params: Vec<ir.Param>) {
     let roots = a.fn_params.lookup(owner) ?? []
     a.lives_here(roots)
     for n in 0..std.num.min(params.len(), roots.len()) {
@@ -1388,7 +1388,7 @@ fn Analyzer.handler_params(mut a: Analyzer, fi: u64, owner: str, params: Vec<ast
 
 // --- statements and blocks --------------------------------------------------------
 
-fn Analyzer.block(mut a: Analyzer, b: ast.Block) -> Val {
+fn Analyzer.block(mut a: Analyzer, b: ir.Block) -> Val {
     let base = a.scopes.len()
     let last = Val {}
     for i in 0..b.stmts.len() {
@@ -1400,7 +1400,7 @@ fn Analyzer.block(mut a: Analyzer, b: ast.Block) -> Val {
 }
 
 /// A statement; an expression statement yields its value.
-fn Analyzer.stmt(mut a: Analyzer, s: ast.Stmt) -> Val {
+fn Analyzer.stmt(mut a: Analyzer, s: ir.Stmt) -> Val {
     match s.kind {
         .Let { name, mutable, init, .. } => {
             let v = a.expr(init)
@@ -1418,7 +1418,7 @@ fn Analyzer.stmt(mut a: Analyzer, s: ast.Stmt) -> Val {
             let v = a.expr(value)
             a.store(name.name, v, s.span)
         }
-        .SetField { root, path, value } => {
+        .SetPart { root, path, value } => {
             for x in path { if x is .Index { index, .. } { let _ = a.expr(index) } }
             let v = a.expr(value)
             // A field update does not replace the entire cell.
@@ -1457,7 +1457,7 @@ fn Analyzer.fill(mut a: Analyzer, c: u64, v: Val, at: core.Span, what: str) {
     let _ = try a.calling.pop()
 }
 
-fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
+fn Analyzer.bind_pattern(mut a: Analyzer, p: ir.Pattern, v: Val) {
     match p.kind {
         .Wild | .Lit(_) | .Range { .. } => {}
         .Bind(name) => a.bind_val(name.name, v)
@@ -1497,7 +1497,7 @@ fn Analyzer.bind_pattern(mut a: Analyzer, p: ast.Pattern, v: Val) {
 
 /// The value of `e`; the checked type settles that owned data retains no `mut` cell and no exit, and that plain data
 /// retains nothing (§6.3).
-fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
+fn Analyzer.expr(mut a: Analyzer, e: ir.Expr) -> Val {
     let around = a.site
     a.site = e.at
     let v = a.with_tasks(a.expr_val(e), e)
@@ -1516,7 +1516,7 @@ fn Analyzer.expr(mut a: Analyzer, e: ast.Expr) -> Val {
 
 /// Whether evaluating `e` raises an error: a construction or a bound occurrence in ordinary
 /// position (§8.1), which has type `Never`.
-fn Analyzer.raises(a: Analyzer, e: ast.Expr) -> bool {
+fn Analyzer.raises(a: Analyzer, e: ir.Expr) -> bool {
     let error = match e.kind {
         .Var(n) => a.is_bound(n)
         .Call { callee, .. } => if callee.view().kind is .Var(n) { n == ir.CAUSED_BY || a.errors.contains(n) && !a.is_bound(n) } else { false }
@@ -1532,7 +1532,7 @@ fn Analyzer.asks(mut a: Analyzer, effect: str, op: str, arg: u64, v: Val) {
 
 fn Analyzer.branch(mut a: Analyzer, before: Paths) { a.state = before.join(a.state) }
 
-fn Analyzer.expr_val(mut a: Analyzer, e: ast.Expr) -> Val {
+fn Analyzer.expr_val(mut a: Analyzer, e: ir.Expr) -> Val {
     match e.kind {
         .Interp(parts) => {
             for e in parts { if !(e.kind is .Str(_)) {
@@ -1672,7 +1672,7 @@ fn Analyzer.join_paths(mut a: Analyzer, out: Vec<PathVal>) -> Val {
     join_vals(vals)
 }
 
-fn Analyzer.record(mut a: Analyzer, entries: Vec<ast.Entry>) -> Val {
+fn Analyzer.record(mut a: Analyzer, entries: Vec<ir.Entry>) -> Val {
     let parts: Vec<Part> = []
     let opaque: Option<Val> = .None
     for entry in entries {
@@ -1717,7 +1717,7 @@ fn Analyzer.var_(mut a: Analyzer, name: str) -> Val {
     Val { puts: a.implementation(name) }
 }
 
-fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
+fn Analyzer.lambda(mut a: Analyzer, l: ir.Lambda, span: core.Span) -> Val {
     let saved = std.mem.replace(mut a.state, Paths {})
     let role = std.mem.replace(mut a.lambda_role, .None)
     let fi = a.push_frame()
@@ -1753,10 +1753,10 @@ fn Analyzer.lambda(mut a: Analyzer, l: ast.Lambda, span: core.Span) -> Val {
 }
 
 /// A call with a `_`.
-fn Analyzer.partial(mut a: Analyzer, e: ast.Expr) -> Val { if e.kind is .Call { callee, args } { a.call(callee.view(), args, e.at) } else { Val {} } }
+fn Analyzer.partial(mut a: Analyzer, e: ir.Expr) -> Val { if e.kind is .Call { callee, args } { a.call(callee.view(), args, e.at) } else { Val {} } }
 
 /// A `for`, whose parts are in `b`.
-fn Analyzer.for_(mut a: Analyzer, b: ast.Block) -> Val {
+fn Analyzer.for_(mut a: Analyzer, b: ir.Block) -> Val {
     let out = Val {}
     syntax.in_for(b) { items, start, _, binder, body =>
         let source = a.expr(items).opaque()
@@ -1771,7 +1771,7 @@ fn Analyzer.for_(mut a: Analyzer, b: ast.Block) -> Val {
 }
 
 /// `ends`: whether it can end without a `break` of its own. Each pass binds `binder` to `item`.
-fn Analyzer.loop_(mut a: Analyzer, body: ast.Block, ends: bool, binder: Option<ast.Pattern>, item: Val) -> Val {
+fn Analyzer.loop_(mut a: Analyzer, body: ir.Block, ends: bool, binder: Option<ir.Pattern>, item: Val) -> Val {
     let base = a.scopes.len()
     let start = a.state.clone()
     a.loops.push(LoopEntry { ctx: a.ctx(), breaks: [], continues: [] })
@@ -1810,7 +1810,7 @@ fn Analyzer.held_here(a: Analyzer) -> (u64, u64) {
 }
 
 /// The declaration an implementation expression names: `CountingFrom(1)` or `Log`.
-fn handler_name(e: ast.Expr) -> str {
+fn handler_name(e: ir.Expr) -> str {
     match e.kind {
         .Var(n) => n.clone()
         .Call { callee, .. } => handler_name(callee.view())
@@ -1818,7 +1818,7 @@ fn handler_name(e: ast.Expr) -> str {
     }
 }
 
-fn Analyzer.with_(mut a: Analyzer, w: ast.With, at: core.Span) -> Val {
+fn Analyzer.with_(mut a: Analyzer, w: ir.With, at: core.Span) -> Val {
     if w.implementation.kind is .Provision(entries) { return a.with_provision(w, entries, at) }
     let supplied = a.expr(w.implementation)
     a.shared_with_children(w.implementation, supplied)
@@ -1842,7 +1842,7 @@ fn Analyzer.with_(mut a: Analyzer, w: ast.With, at: core.Span) -> Val {
 }
 
 /// Install the implementation `e`, whose value is `config`.
-fn Analyzer.install(mut a: Analyzer, e: ast.Expr, config: Val, planned: Option<str>, at: core.Span) -> u64 {
+fn Analyzer.install(mut a: Analyzer, e: ir.Expr, config: Val, planned: Option<str>, at: core.Span) -> u64 {
     let id = a.fresh_id()
     let entry = WithEntry { id, effect: planned.clone(), home: a.withs.len(), config: config.clone() }
     let name = handler_name(e)
@@ -1887,7 +1887,7 @@ fn Analyzer.finished(mut a: Analyzer, v: Val, at: core.Span) {
 }
 
 /// Whether each installation of the implementation `e` has state of its own (§9.2) or takes its continuation (§9).
-fn Analyzer.is_stateful(a: Analyzer, e: ast.Expr) -> bool {
+fn Analyzer.is_stateful(a: Analyzer, e: ir.Expr) -> bool {
     if a.stateful.contains(handler_name(e)) { return true }
     a.checked.implementations(e).any({ n => a.stateful.contains(n) })
 }
@@ -1904,7 +1904,7 @@ fn Analyzer.fiber_local(a: Analyzer, v: Val) -> Option<str> {
 }
 
 /// Report an implementation `e` that uses state of this task while forked tasks run its clauses.
-fn Analyzer.shared_with_children(mut a: Analyzer, e: ast.Expr, v: Val) {
+fn Analyzer.shared_with_children(mut a: Analyzer, e: ir.Expr, v: Val) {
     // An entry of a provision list is known by its span.
     if !a.checked.forked.contains(e.at) && !a.checked.forked.contains(e.span) { return }
     if a.fiber_local(v) is .Some(what) { a.diag(CAPTURE, "Tasks forked inside this `given` run the clauses of this implementation, which uses $what (§9.2)", e.at); return }
@@ -1914,7 +1914,7 @@ fn Analyzer.shared_with_children(mut a: Analyzer, e: ast.Expr, v: Val) {
 
 // Lowercase operations share syntax with record fields. Inspect the binding without
 // recording a capture until the receiver is evaluated.
-fn Analyzer.operation_receiver(a: Analyzer, object: ast.Expr) -> bool {
+fn Analyzer.operation_receiver(a: Analyzer, object: ir.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
     let i = a.scopes.len()
     while i > 0 {
@@ -1926,7 +1926,7 @@ fn Analyzer.operation_receiver(a: Analyzer, object: ast.Expr) -> bool {
     a.effects.contains(n)
 }
 
-fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
+fn Analyzer.member(mut a: Analyzer, object: ir.Expr, name: str) -> Val {
     if starts_uppercase(name) || a.operation_receiver(object) {
         // `c.Next`, `Counter.Next`: invoked when nullary, else a first-class operation
         // retaining its receiver (§6.1.3).
@@ -1941,26 +1941,26 @@ fn Analyzer.member(mut a: Analyzer, object: ast.Expr, name: str) -> Val {
 
 /// The value of an operation receiver: a local instance, or nothing for an effect, type or
 /// prelude name.
-fn Analyzer.receiver(mut a: Analyzer, object: ast.Expr) -> Val {
+fn Analyzer.receiver(mut a: Analyzer, object: ir.Expr) -> Val {
     if object.kind is .Var(n) { if !a.is_bound(n) { return Val {} } }
     a.expr(object)
 }
 
 // --- calls ------------------------------------------------------------------------
 
-fn Analyzer.args(mut a: Analyzer, args: Vec<ast.Expr>) -> Vec<Option<Val>> {
+fn Analyzer.args(mut a: Analyzer, args: Vec<ir.Expr>) -> Vec<Option<Val>> {
     let out: Vec<Option<Val>> = []
     for e in args { out.push(if syntax.is_hole(e) { .None } else { .Some(a.expr(e)) }) }
     out
 }
 
-fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ast.Expr>) -> Val {
+fn Analyzer.construct(mut a: Analyzer, name: str, args: Vec<ir.Expr>) -> Val {
     let parts: Vec<Val> = []
     for v in a.args(args) { if v is .Some(x) { parts.push(x.via("the payload of `$name`")) } }
     join_vals(parts).opaque()
 }
 
-fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>, open: core.Span) -> Val {
+fn Analyzer.call(mut a: Analyzer, callee: ir.Expr, args: Vec<ir.Expr>, open: core.Span) -> Val {
     if names_var(callee, ir.CAUSED_BY) && args.len() == 2 {
         let x = a.expr(args[0])
         let y = a.expr(args[1]).via("a diagnostic cause")
@@ -2035,7 +2035,7 @@ fn Analyzer.call(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>, open: c
 }
 
 /// `actor(e, f)` runs `f` while the actor serves (§9.4.1): check the tasks that `f` forks.
-fn Analyzer.served(mut a: Analyzer, e: ast.Expr, f: Val, at: core.Span) {
+fn Analyzer.served(mut a: Analyzer, e: ir.Expr, f: Val, at: core.Span) {
     let known = a.checked.handled(e)
     a.withs.push(WithEntry { id: a.fresh_id(), effect: known.clone(), home: a.withs.len(), layer: Layer { effect: known ?? "", actor: true } })
     for to in a.tasks_of(f) { a.fork_uses(to, at) }
@@ -2069,7 +2069,7 @@ fn Analyzer.without_exits(mut a: Analyzer, move out: Val, vals: Vec<Option<Val>>
 
 /// Acquisition, use and release execute locally. The bracket returns their completion, not
 /// the callbacks themselves.
-fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Expr>, open: core.Span) -> Val {
+fn Analyzer.bracket(mut a: Analyzer, args: Vec<ir.Expr>, open: core.Span) -> Val {
     let vals = a.args(args)
     let acquire = vals[0].clone() ?? Val {}
     let release = vals[1].clone() ?? Val {}
@@ -2082,7 +2082,7 @@ fn Analyzer.bracket(mut a: Analyzer, args: Vec<ast.Expr>, open: core.Span) -> Va
 }
 
 /// Call a value with a contract (a known function or closure) or without one.
-fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Option<Val>>, args: Vec<ast.Expr>, open: core.Span, who: str) -> Val {
+fn Analyzer.apply(mut a: Analyzer, cv: Val, contract: Option<u64>, vals: Vec<Option<Val>>, args: Vec<ir.Expr>, open: core.Span, who: str) -> Val {
     let served = std.mem.replace(mut a.served_callback, false)
     let partial = false
     for v in vals { if v.is_none() { partial = true } }
@@ -2209,7 +2209,7 @@ fn Analyzer.outcome(mut a: Analyzer, v: Val) -> Val {
 }
 
 /// What calling each of the arguments returns. It's plain data when its type says so, also when nothing else is known of it.
-fn Analyzer.outcomes(mut a: Analyzer, vals: Vec<Option<Val>>, args: Vec<ast.Expr>) -> Vec<Val> {
+fn Analyzer.outcomes(mut a: Analyzer, vals: Vec<Option<Val>>, args: Vec<ir.Expr>) -> Vec<Val> {
     let out: Vec<Val> = []
     for i in 0..vals.len() {
         let plain = if i < args.len() && !syntax.is_hole(args[i]) { a.checked.returns_plain(args[i]) } else { false }
@@ -2219,7 +2219,7 @@ fn Analyzer.outcomes(mut a: Analyzer, vals: Vec<Option<Val>>, args: Vec<ast.Expr
 }
 
 /// A prelude function on lists.
-fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Expr>, open: core.Span) -> Val {
+fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ir.Expr>, open: core.Span) -> Val {
     let vals = a.args(args)
     let first = if vals.len() > 0 { vals[0].clone() ?? Val {} } else { Val {} }
     let second = if vals.len() > 1 { vals[1].clone() ?? Val {} } else { Val {} }
@@ -2266,7 +2266,7 @@ fn Analyzer.list_call(mut a: Analyzer, name: str, args: Vec<ast.Expr>, open: cor
 
 /// `receiver.Op(args)`: arguments move to the handler, which may retain them while it is
 /// installed (§6.4.2). The answer is owned: what a clause gives back was refused as its argument.
-fn Analyzer.operation(mut a: Analyzer, object: ast.Expr, op: str, args: Vec<ast.Expr>) -> Val {
+fn Analyzer.operation(mut a: Analyzer, object: ir.Expr, op: str, args: Vec<ir.Expr>) -> Val {
     let receiver = a.receiver(object)
     // A placeholder makes this a partial application (§3.1): a closure retaining the
     // receiver and the supplied arguments, not a request.
@@ -2317,7 +2317,7 @@ fn Analyzer.still_inside(mut a: Analyzer, v: Val, before: u64) -> Val {
 }
 
 /// Which handlers a request may go to: the instances that `receiver` may be, else the default one of an effect.
-fn Analyzer.receivers(a: Analyzer, object: ast.Expr, receiver: Val) -> Vec<Place> {
+fn Analyzer.receivers(a: Analyzer, object: ir.Expr, receiver: Val) -> Vec<Place> {
     let out: Vec<Place> = []
     let name = ""
     for r in receiver.roots {
@@ -2343,7 +2343,7 @@ fn Analyzer.answer(mut a: Analyzer, handlers: Vec<Place>, op: str) -> Val {
 }
 
 /// `out` as a function that makes the request `op`, with an argument for each of `holes`.
-fn Analyzer.operation_value(mut a: Analyzer, out: Val, object: ast.Expr, receiver: Val, op: str, holes: Vec<u64>) -> Val {
+fn Analyzer.operation_value(mut a: Analyzer, out: Val, object: ir.Expr, receiver: Val, op: str, holes: Vec<u64>) -> Val {
     // The clause that gets the arguments may use them any number of times.
     let k = Callable { multi: [n for n in 0..holes.len()] }
     for to in a.receivers(object, receiver) { for n in 0..holes.len() { k.keeps.push(Keep { index: n, at: Place { op: op.clone(), arg: holes[n], ..to.clone() } }) } }
@@ -2355,10 +2355,10 @@ fn Analyzer.operation_value(mut a: Analyzer, out: Val, object: ast.Expr, receive
 
 // --- plain data -------------------------------------------------------------------
 
-fn Analyzer.all_plain(a: Analyzer, items: Vec<ast.Type>, depth: u64) -> bool { items.all({ t => a.plain(t, depth) }) }
+fn Analyzer.all_plain(a: Analyzer, items: Vec<ir.Type>, depth: u64) -> bool { items.all({ t => a.plain(t, depth) }) }
 
 /// Whether every value of `t` is owned data that cannot retain a tracked root.
-fn Analyzer.plain(a: Analyzer, t: ast.Type, depth: u64) -> bool {
+fn Analyzer.plain(a: Analyzer, t: ir.Type, depth: u64) -> bool {
     if depth > 16 { return false }
     match t.kind {
         .Tuple(items) | .Union(items) => a.all_plain(items, depth + 1)
@@ -2393,4 +2393,4 @@ fn Analyzer.plain(a: Analyzer, t: ast.Type, depth: u64) -> bool {
 }
 
 /// The function type that a generic one makes, and any other type as it is.
-fn function_type(t: ast.Type) -> ast.Type { if t.kind is .Generic { of, .. } { of.view().to_owned() } else { t.clone() } }
+fn function_type(t: ir.Type) -> ir.Type { if t.kind is .Generic { of, .. } { of.view().to_owned() } else { t.clone() } }

@@ -12,7 +12,7 @@ pub const PERFORM_SLOT: str = "#perform"
 pub fn wait_combinators() -> Vec<str> { ["Choose", "Map"] }
 
 /// The prelude `Wait` effect: the declaration `WAIT` parses to, spans into it.
-pub fn wait() -> ast.EffectDecl {
+pub fn wait() -> ir.EffectDecl {
     for d in move parse_fixed("prelude", WAIT, 0) { if move d is .Effect(e) { return e } }
-    ast.EffectDecl { name: ident("Wait", core.Span {}), type_params: [], keys: 0, cases: [], includes: [], span: core.Span {} }
+    ir.EffectDecl { name: ident("Wait", core.Span {}), type_params: [], keys: 0, cases: [], includes: [], span: core.Span {} }
 }

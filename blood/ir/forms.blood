@@ -1,4 +1,4 @@
-/// The shapes that the checker gives `&&`, `if`, `??`, `a?`, `a?.b`, `a!`, `while` and `for` (check/core.blood). Whoever has shorter code
+/// The shapes that the parser gives `&&`, `if`, `??`, `a?`, `a?.b`, `a!`, `while` and `for` (syntax/branch.blood). Whoever has shorter code
 /// for one tells it by its shape, and one that it doesn't know still means the same.
 namespace ir
 
@@ -71,7 +71,7 @@ pub fn Block.is_while(b: Block) -> bool {
 }
 
 /// Whether `b` is what a `for` is.
-pub fn Block.is_for(b: Block) -> bool { b.stmts.len() == 3 && b.stmts[1].kind is .Let { name, .. } && name == STATE }
+pub fn Block.is_for(b: Block) -> bool { b.stmts.len() == 3 && b.stmts[1].kind is .Let { name, .. } && name.name == STATE }
 
 /// Whether `start`, of a `for`, is the runtime's own, and then whether the loop goes backwards.
 pub fn own_start(start: Expr) -> Option<bool> {

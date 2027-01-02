@@ -4,7 +4,7 @@ namespace check
 
 fn tree_of(text: str) -> Verdict {
     let source = core.Source.new("t", text.clone()) ?? core.Source { name: "", text: "", line_starts: [0], utf16_line_starts: [0] }
-    verify(syntax.parse(source) ?? ast.Program { decls: [] })
+    verify(syntax.parse(source) ?? ir.Program { decls: [] })
 }
 
 fn wrap_name(w: ir.Wrap) -> str { match w { .Ok => "Ok", .Some => "Some", .OkSome => "OkSome", .Discard => "Discard" } }
@@ -32,7 +32,7 @@ fn add_expressions(e: ir.Expr, mut out: Vec<ir.Expr>) {
         .List(items) => for x in items { match x { .One(y) | .All(y) => add_expressions(y, mut out) } }
         .Record(entries) => for x in entries { match x { .Field { value, .. } | .All(value) => add_expressions(value, mut out) } }
         .Lambda(l) => add_expressions_in(l.view().body, mut out)
-        .Negate(x) | .Forward(x) | .Request(x) | .Complete(x, _) | .Fit(x, _) | .Break(.Some(x), _) | .Return(.Some(x)) => add_expressions(x.view(), mut out)
+        .Negate(x) | .Forward(x) | .Request(x, _) | .Complete(x, _) | .Fit(x, _) | .Break(.Some(x), _) | .Return(.Some(x)) => add_expressions(x.view(), mut out)
         .Binary { left, right, .. } => {
             add_expressions(left.view(), mut out)
             add_expressions(right.view(), mut out)
@@ -68,7 +68,7 @@ fn add_expressions_in(b: ir.Block, mut out: Vec<ir.Expr>) {
         .Let { init, .. } | .LetPattern { init, .. } => add_expressions(init, mut out)
         .Assign { value, .. } => add_expressions(value, mut out)
         .SetPart { path, value, .. } => {
-            for x in path { if x is .Index(i, _) { add_expressions(i, mut out) } }
+            for x in path { if x is .Index { index, .. } { add_expressions(index, mut out) } }
             add_expressions(value, mut out)
         }
         .Expr(e) => add_expressions(e, mut out)
@@ -96,7 +96,7 @@ fn decided(text: str) -> str {
             .Row(.Inherited) => "passes its own"
             _ => ""
         }
-        if name != "" { out.push("${text[e.span.start.to_u64()..e.span.end.to_u64()]}: $name") }
+        if name != "" { out.push("${text[e.at.start.to_u64()..e.at.end.to_u64()]}: $name") }
     }
     std.text.join(out, "; ")
 }
@@ -150,7 +150,7 @@ test "a signature names its variables across parameters and result" {
 test "a contextual constructor is written with its owner" {
     let t = tree_of("type Size = | Small | Large(n: Int)\nfn f() -> Size { .Large(1) }\n")
     let found = false
-    syntax.visit_expressions(mut t.program) { e => if e.kind is .TypePath(_, owner) { if owner == "Size" { found = true } } }
+    syntax.visit_expressions(mut t.program) { e => if e.kind is .Owner(_, owner) { if owner == "Size" { found = true } } }
     assert found
 }
 

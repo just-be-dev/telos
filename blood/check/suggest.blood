@@ -16,9 +16,9 @@ fn Checker.values_here(c: Checker) -> Vec<str> {
 fn op_names(sig: EffectSig) -> Vec<str> { [o.name.clone() for o in sig.ops] }
 
 /// `f <- fn(x) { .. }`: a dashed pipe makes a closure of what is a function already. What to write instead.
-fn wrapped_twice(e: ast.Expr) -> Option<str> {
+fn wrapped_twice(e: ir.Expr) -> Option<str> {
     let .Lambda(outer) = e.kind else { return .None }
-    let body: view ast.Block = outer.view().body
+    let body: view ir.Block = outer.view().body
     // The pipe is where its closure is (syntax/pipes.blood).
     if body.stmts.len() != 1 || e.span.start != body.span.start || body.span.end - body.span.start != 2 { return .None }
     let .Expr(inner) = body.stmts[0].kind else { return .None }
@@ -40,7 +40,7 @@ fn Checker.advise_at(mut c: Checker, last: u64, move message: str) {
 /// A `requires` clause and the declaration it bounds. One that isn't written has an empty span where it can be, or at 0.
 struct Clause {
     owner: core.Span
-    reqs: ast.Requires
+    reqs: ir.Requires
     /// The row variables of the declaration.
     takes: Vec<RowTaking> = []
     /// The effect of an implementation, as `written_effect` writes one.
@@ -66,8 +66,8 @@ fn Checker.rows_taking(c: Checker) -> Vec<RowTaking> {
 }
 
 /// `q` with `more` after the effects it lists, and then the row variables `rows`.
-fn write_requires(q: ast.Requires, more: Vec<str>, rows: Vec<str>) -> str {
-    let items = written_row(ast.Requires { spreads: [], ..q.clone() })
+fn write_requires(q: ir.Requires, more: Vec<str>, rows: Vec<str>) -> str {
+    let items = written_row(ir.Requires { spreads: [], ..q.clone() })
     for m in more { items.push(m.clone()) }
     for n in rows { items.push(n.clone()) }
     for s in q.spreads { items.push("..${s.name}") }

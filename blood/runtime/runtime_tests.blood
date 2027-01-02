@@ -197,8 +197,8 @@ test "an actor says which implementation it can't run" {
 }
 
 test "a later type parameter hides an earlier one of the same name" {
-    let x = ast.Ident { name: "X", span: core.Span {} }
-    let types: Vec<ast.Type> = [ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span: core.Span {} }, args: [] }, span: core.Span {} } for name in ["X", "Int", "String"]]
+    let x = ir.Ident { name: "X", span: core.Span {} }
+    let types: Vec<ir.Type> = [ir.Type { kind: .Name { name: ir.Ident { name: name.clone(), span: core.Span {} }, args: [] }, span: core.Span {} } for name in ["X", "Int", "String"]]
     assert show_type(substitute(types[0], [x.clone(), x.clone()], [types[1].clone(), types[2].clone()])) == "String"
 }
 

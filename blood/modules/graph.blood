@@ -74,7 +74,7 @@ enum NodeState {
 /// A tree whose spans count from `base`.
 struct Placed {
     base: u32
-    tree: ast.Module
+    tree: ir.Module
 }
 
 struct Node {
@@ -235,7 +235,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
         let made = std.mem.take(mut g.nodes[node].tree)
         if made is .Some(p) { if p.base != base { made = .None } }
         if g.library == Option.Some(node) { made = .Some(Placed { base, tree: std_library(g.imports_of(node), base) }) }
-        let tree: Result<ast.Module, core.Diagnostic> = match move made {
+        let tree: Result<ir.Module, core.Diagnostic> = match move made {
             .Some(p) => {
                 let Placed { tree, .. } = move p
                 .Ok(move tree)
@@ -282,7 +282,7 @@ fn ModuleGraph.arrange(move graph: ModuleGraph) -> Arranged fails { Rejected } {
 // --- internals ------------------------------------------------------------------------
 
 /// The node an import of `node` names; a diagnostic when it names none.
-fn ModuleGraph.target(g: ModuleGraph, node: u64, i: ast.Import, mut out: Vec<core.Diagnostic>) -> Option<u64> {
+fn ModuleGraph.target(g: ModuleGraph, node: u64, i: ir.Import, mut out: Vec<core.Diagnostic>) -> Option<u64> {
     let specifier = i.path.clone()
     let at: Option<core.Span> = .Some(i.place)
     match g.resolutions.get_view(resolution_key(.Some(node), specifier)) {
@@ -572,16 +572,16 @@ pub fn ModuleGraph.link_with_references(move graph: ModuleGraph) -> Referenced f
 fn outline(list: Vec<Parsed>, mut marks: Map<str, str>) -> Vec<Parsed> {
     let out: Vec<Parsed> = []
     for m in list {
-        let decls: Vec<ast.Decl> = []
-        let visibility: Vec<ast.Visibility> = []
+        let decls: Vec<ir.Decl> = []
+        let visibility: Vec<ir.Visibility> = []
         for i in 0..m.tree.program.decls.len() {
-            let names: Vec<ast.Ident> = []
+            let names: Vec<ir.Ident> = []
             let whole = false
             match m.tree.program.decls[i] {
                 .Type(_) => whole = true
                 // Only these have names with another spelling (link.blood).
                 .Impl(d) => {
-                    whole = d.kind != ast.ImplKind.Canonical
+                    whole = d.kind != ir.ImplKind.Canonical
                     if whole { names.push(d.name.clone()) }
                 }
                 _ => names.push(m.tree.program.decls[i].name())
@@ -592,12 +592,12 @@ fn outline(list: Vec<Parsed>, mut marks: Map<str, str>) -> Vec<Parsed> {
                 visibility.push(m.tree.visibility[i])
             } else {
                 for name in names {
-                    decls.push(.ErrorSet(ast.ErrorSetDecl { name: name.clone(), members: [], grouped: false, span: name.span }))
+                    decls.push(.ErrorSet(ir.ErrorSetDecl { name: name.clone(), members: [], grouped: false, span: name.span }))
                     visibility.push(m.tree.visibility[i])
                 }
             }
         }
-        let tree = ast.Module { imports: m.tree.imports.clone(), program: ast.Program { decls: move decls }, visibility: move visibility }
+        let tree = ir.Module { imports: m.tree.imports.clone(), program: ir.Program { decls: move decls }, visibility: move visibility }
         out.push(Parsed { id: m.id.clone(), tree: move tree, imports: m.imports.clone(), entry: false, builtin: false })
     }
     out
@@ -612,7 +612,7 @@ struct Seeker {
 
 fn Seeker.name(mut s: Seeker, name: str, span: core.Span) { if s.marks.lookup(name) is .Some(linked) { s.out.push(Reference { span, linked: move linked }) } }
 
-fn Seeker.ident(mut s: Seeker, id: ast.Ident) { s.name(id.name, id.span) }
+fn Seeker.ident(mut s: Seeker, id: ir.Ident) { s.name(id.name, id.span) }
 
 /// A variable: the linker has replaced a path `q.f` with one, so the name is the path's last part.
 fn Seeker.variable(mut s: Seeker, name: str, span: core.Span) {
@@ -620,13 +620,13 @@ fn Seeker.variable(mut s: Seeker, name: str, span: core.Span) {
 }
 
 /// The last `count` declarations of `program`.
-fn Seeker.last(mut s: Seeker, move program: ast.Program, count: u64) {
-    let own = ast.Program { decls: [d.clone() for d in program.decls[program.decls.len() - count..]] }
+fn Seeker.last(mut s: Seeker, move program: ir.Program, count: u64) {
+    let own = ir.Program { decls: [d.clone() for d in program.decls[program.decls.len() - count..]] }
     for d in own.decls { s.decl(d) }
     syntax.visit_all_patterns(mut own) { p => match p.kind { .Ctor { name, .. } | .Request { effect: name, .. } => s.ident(name), _ => {} } }
 }
 
-fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
+fn Seeker.decl(mut s: Seeker, d: ir.Decl) {
     match d {
         .Fn(x) => {
             s.params(x.params)
@@ -654,7 +654,7 @@ fn Seeker.decl(mut s: Seeker, d: ast.Decl) {
     }
 }
 
-fn Seeker.effect_decl(mut s: Seeker, d: ast.EffectDecl) {
+fn Seeker.effect_decl(mut s: Seeker, d: ir.EffectDecl) {
     for c in d.cases {
         for p in c.params { s.ty(p.ty) }
         s.opt_ty(c.answer)
@@ -665,7 +665,7 @@ fn Seeker.effect_decl(mut s: Seeker, d: ast.EffectDecl) {
     }
 }
 
-fn Seeker.impl_decl(mut s: Seeker, d: ast.ImplDecl) {
+fn Seeker.impl_decl(mut s: Seeker, d: ir.ImplDecl) {
     s.ident(d.effect)
     s.types(d.effect_args)
     s.params(d.params)
@@ -676,20 +676,20 @@ fn Seeker.impl_decl(mut s: Seeker, d: ast.ImplDecl) {
     if d.completion is .Some(c) { s.expr(c.body) }
 }
 
-fn Seeker.params(mut s: Seeker, params: Vec<ast.Param>) { for p in params { s.opt_ty(p.ty) } }
+fn Seeker.params(mut s: Seeker, params: Vec<ir.Param>) { for p in params { s.opt_ty(p.ty) } }
 
-fn Seeker.requirements(mut s: Seeker, reqs: Option<ast.Requires>) {
+fn Seeker.requirements(mut s: Seeker, reqs: Option<ir.Requires>) {
     if reqs is .Some(q) {
         if q.effects is .Some(effects) { for e in effects { s.ident(e) } }
         for args in q.args { s.types(args) }
     }
 }
 
-fn Seeker.types(mut s: Seeker, items: Vec<ast.Type>) { for t in items { s.ty(t) } }
+fn Seeker.types(mut s: Seeker, items: Vec<ir.Type>) { for t in items { s.ty(t) } }
 
-fn Seeker.opt_ty(mut s: Seeker, t: Option<ast.Type>) { if t is .Some(x) { s.ty(x) } }
+fn Seeker.opt_ty(mut s: Seeker, t: Option<ir.Type>) { if t is .Some(x) { s.ty(x) } }
 
-fn Seeker.ty(mut s: Seeker, t: ast.Type) {
+fn Seeker.ty(mut s: Seeker, t: ir.Type) {
     match t.kind {
         .Name { name, args } => {
             s.types(args)
@@ -709,7 +709,7 @@ fn Seeker.ty(mut s: Seeker, t: ast.Type) {
     }
 }
 
-fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
+fn Seeker.stmts(mut s: Seeker, stmts: Vec<ir.Stmt>) {
     for x in stmts {
         match x.kind {
             .Let { ty, init, .. } => {
@@ -719,7 +719,7 @@ fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
             .Assign { value, .. } => s.expr(value)
             .Expr(e) => s.expr(e)
             .LetPattern { init, .. } => s.expr(init)
-            .SetField { path, value, .. } => {
+            .SetPart { path, value, .. } => {
                 for selector in path { if selector is .Index { index, .. } { s.expr(index) } }
                 s.expr(value)
             }
@@ -727,10 +727,10 @@ fn Seeker.stmts(mut s: Seeker, stmts: Vec<ast.Stmt>) {
     }
 }
 
-fn Seeker.expr(mut s: Seeker, e: ast.Expr) {
+fn Seeker.expr(mut s: Seeker, e: ir.Expr) {
     match e.kind {
         .Var(name) => s.variable(name, e.span)
-        .TypePath(t, _) => s.ty(t.view())
+        .Owner(t, _) => s.ty(t.view())
         .Incoming { effect, .. } => s.ident(effect)
         .Block(b) => s.stmts(b.stmts)
         .Lambda(l) => {

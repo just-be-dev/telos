@@ -73,7 +73,7 @@ pub struct Checked {
     pub name: str
     pub linked: modules.Linked
     /// The checked tree, elaborated for the runtime.
-    pub program: ast.Program
+    pub program: ir.Program
     /// The module of each declaration as written, for host contracts.
     pub origins: contract.Origins
     pub report: check.CheckReport
@@ -115,10 +115,10 @@ fn front(file: str, move loaded: Result<telos.load.Graph, telos.load.Unread>, sh
 
 fn checked(move moved: modules.Linked, shown: Shown = .Explained) -> Front {
     let linked = move moved
-    let program = std.mem.replace(mut linked.program, ast.Program { decls: [] })
+    let program = std.mem.replace(mut linked.program, ir.Program { decls: [] })
     let v = check.verify(program)
     // What was refused is not elaborated, and nothing runs it.
-    if v.report.status == check.Status.Rejected { v.program = ast.Program { decls: [] } }
+    if v.report.status == check.Status.Rejected { v.program = ir.Program { decls: [] } }
     let check.Loaded { program: tree, report } = v.into_loaded()
     .Checked(Checked { shown, name: linked.sources.entry_name(), origins: contract.Origins.linked(linked.declarations, linked.modules), program: move tree, report: move report, linked: move linked })
 }

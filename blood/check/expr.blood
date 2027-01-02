@@ -1,7 +1,7 @@
 /// Statements and expressions, without calls (call.blood).
 namespace check
 
-fn dotted(e: ast.Expr) -> bool {
+fn dotted(e: ir.Expr) -> bool {
     match e.kind {
         .Var(n) => n.starts_with(".")
         .Call { callee, .. } => dotted(callee.view())
@@ -18,7 +18,7 @@ fn Checker.never(c: Checker, t: Ty) -> bool { c.store.is_never(t) }
 
 /// A block. In tail position its final expression is a tail of the current destination,
 /// and the returned type is not meaningful.
-fn Checker.block(mut c: Checker, b: ast.Block, tail: bool) -> Ty {
+fn Checker.block(mut c: Checker, b: ir.Block, tail: bool) -> Ty {
     let hint = c.take_context()
     c.scope.enter()
     let result: Ty = .Unit
@@ -57,7 +57,7 @@ fn Checker.expected(c: Checker) -> Option<Ty> { c.boundaries[c.boundaries.len() 
 
 /// An expression in return position (§8.3.2): blocks and the arms of paired conditionals
 /// and `match` pass it on; anything else is a tail.
-fn Checker.tail(mut c: Checker, e: ast.Expr) {
+fn Checker.tail(mut c: Checker, e: ir.Expr) {
     match e.kind {
         .Block(b) if e.form is .Plain => { let _ = c.block(b, true) }
         .Match(m) if e.form.passes_on() => { let _ = c.match_(m.view(), e, true, .None) }
@@ -74,7 +74,7 @@ fn Checker.tail(mut c: Checker, e: ast.Expr) {
 }
 
 /// Whether `e` is `[]` as a provision, which installs nothing.
-fn is_empty_list(e: ast.Expr) -> bool { if e.kind is .Provision(items) { items.is_empty() } else { false } }
+fn is_empty_list(e: ir.Expr) -> bool { if e.kind is .Provision(items) { items.is_empty() } else { false } }
 
 /// Conditional construction can hide a result under any number of options.
 fn Checker.discards_result(c: Checker, ty: Ty) -> bool {
@@ -88,7 +88,7 @@ fn Checker.discards_result(c: Checker, ty: Ty) -> bool {
 
 /// One statement; returns its value type (`()` for bindings, `Never` when it cannot
 /// complete). `discarded` statements must not drop a `Result` (§8.2).
-fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
+fn Checker.stmt(mut c: Checker, s: ir.Stmt, discarded: bool) -> Ty {
     match s.kind {
         .Let { name, mutable, ty, init } => {
             let declared: Option<Ty> = .None
@@ -151,7 +151,7 @@ fn Checker.stmt(mut c: Checker, s: ast.Stmt, discarded: bool) -> Ty {
             c.bind_irrefutable(pattern, t, s.span, "A binding pattern")
             if c.never(t) { .Never } else { .Unit }
         }
-        .SetField { root, path, value } => c.set_field(root, path, value, s.span)
+        .SetPart { root, path, value } => c.set_field(root, path, value, s.span)
         .Expr(e) => {
             let t = c.expr(e)
             if discarded && c.discards_result(t) {
@@ -196,11 +196,11 @@ fn Checker.raise_if_error(mut c: Checker, move t: Ty, span: core.Span, capture: 
 
 // --- expressions ------------------------------------------------------------------
 
-fn Checker.expr(mut c: Checker, e: ast.Expr) -> Ty { c.expr_in(e, false) }
+fn Checker.expr(mut c: Checker, e: ir.Expr) -> Ty { c.expr_in(e, false) }
 
 /// A projected callable gets its slots from its type. A value entering storage gets a
 /// distinct occurrence at which to adapt its slot order.
-fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
+fn Checker.expr_in(mut c: Checker, e: ir.Expr, capture: bool) -> Ty {
     let keeps = std.mem.replace(mut c.keeps_generic, false)
     if c.context is .Some(h) {
         // A completion can put `Some` or `Ok` around a function (§8.3).
@@ -220,10 +220,10 @@ fn Checker.expr_in(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
 }
 
 /// Whether evaluating `e` makes nothing that its type parameters could be shared through.
-fn stays_generic(e: ast.Expr) -> bool { match e.kind { .Lambda(_) | .Var(_) => true, .Member { object, .. } => stays_generic(object.view()), _ => false } }
+fn stays_generic(e: ir.Expr) -> bool { match e.kind { .Lambda(_) | .Var(_) => true, .Member { object, .. } => stays_generic(object.view()), _ => false } }
 
 /// Whether `e` is a function, and not a value that can hold one.
-fn Checker.names_function(c: Checker, e: ast.Expr) -> bool {
+fn Checker.names_function(c: Checker, e: ir.Expr) -> bool {
     let .Var(n) = e.kind else { return is_lambda(e) }
     if c.scope.lookup(n) is .Some(local) { return c.store.callable(local.ty) is .Fn(_, _, _) }
     if c.globals.lookup(n) is .Some(scheme) { scheme.ty is .Fn(_, _, _) } else { false }
@@ -231,7 +231,7 @@ fn Checker.names_function(c: Checker, e: ast.Expr) -> bool {
 
 /// Check `e` where a function for all types that `ns` stand for in `of` is expected (§5.10). What `e` requires stays in a row of
 /// its own, which whoever takes the value relates to the expected one.
-fn Checker.generic_value(mut c: Checker, e: ast.Expr, ns: Vec<u64>, of: Ty) -> Ty {
+fn Checker.generic_value(mut c: Checker, e: ir.Expr, ns: Vec<u64>, of: Ty) -> Ty {
     let consuming = c.consuming
     let whole: Ty = .Generic(ns.clone(), Box.new(of.clone()))
     let outer = c.store.level
@@ -249,7 +249,7 @@ fn Checker.generic_value(mut c: Checker, e: ast.Expr, ns: Vec<u64>, of: Ty) -> T
     let got = c.expr_in(e, false)
     let errors = c.diags.len()
     let context = "This function"
-    if e.kind is .Var(n) && n != ast.PIPE_INPUT && n != ast.SECOND_INPUT { context = n.clone() }
+    if e.kind is .Var(n) && n != ir.PIPE_INPUT && n != ir.SECOND_INPUT { context = n.clone() }
     let fits = c.flow(TYPE_MISMATCH, e.at, context, got, wanted)
     if c.value_needs.clone() is .Some(v) {
         for i in c.value_instances(v.needs) { if i.args.any({ a => own.values_view().any({ t => t is .Var(w) && c.store.mentions(a, w) }) }) {
@@ -273,7 +273,7 @@ struct Consumed {
 
 /// Check `e` where its function value's generic requirements are followed: they are
 /// returned directly to the caller.
-fn Checker.consumed(mut c: Checker, e: ast.Expr) -> Consumed {
+fn Checker.consumed(mut c: Checker, e: ir.Expr) -> Consumed {
     c.consuming = true
     let ty = c.expr(e)
     c.consuming = false
@@ -281,7 +281,7 @@ fn Checker.consumed(mut c: Checker, e: ast.Expr) -> Consumed {
 }
 
 /// The receiver a named requirement (`requires E as name`) binds.
-fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident, slot: u64, site: core.Span) {
+fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ir.Ident, slot: u64, site: core.Span) {
     let instance: Option<Vec<Ty>> = .None
     let at: u64 = 0
     for d in c.site_env.declared { if d.name == effect.name {
@@ -295,7 +295,7 @@ fn Checker.define_incoming(mut c: Checker, name: str, ty: Ty, effect: ast.Ident,
     c.scope.bind(name, Binding { ty: ty.clone(), mutable: false, cell: .None, depth, instance })
 }
 
-fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
+fn Checker.expr_kind(mut c: Checker, e: ir.Expr, capture: bool) -> Ty {
     // Consume the hint once. Only explicit child positions inherit it.
     let hint: Option<Ty> = .None
     if c.take_context() is .Some(t) { hint = .Some(c.store.known_here(t)) }
@@ -337,7 +337,7 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         .Negate(x) => c.negate(x.view(), hint, e)
         .Binary { op, left, right, .. } => c.binary(op, left.view(), right.view(), e, hint)
         .Member { object, name } => c.member(object.view(), name, e.at)
-        .TypePath(_, owner) => {
+        .Owner(_, owner) => {
             // lift_any_effect.blood reported why `Name<Effect>` has no copy.
             if owner == syntax.VALUE_PATH { return .Unknown }
             c.error(UNKNOWN_TYPE, "A type path must select a constructor", e.span)
@@ -384,13 +384,13 @@ fn Checker.expr_kind(mut c: Checker, e: ast.Expr, capture: bool) -> Ty {
         }
         .Request(operand, path) => c.request_expr(operand.view(), path, e.at)
         // Added by the elaboration after checking.
-        .Evidence(_) | .Complete(_, _) => .Unknown
+        .Evidence(_) | .Complete(_, _) | .Fit(_, _) | .Row(_) => .Unknown
         .Incoming { effect, .. } => .Live(effect.name.clone())
     }
 }
 
 /// `"... {path} ..."`: each part displays an `Int`, `Float`, `String` or `Bool`, or asks a `Display` (operators.blood).
-fn Checker.interp(mut c: Checker, parts: Vec<ast.Expr>) -> Ty {
+fn Checker.interp(mut c: Checker, parts: Vec<ir.Expr>) -> Ty {
     let never = false
     for e in parts {
         if e.kind is .Str(_) { continue }
@@ -402,7 +402,7 @@ fn Checker.interp(mut c: Checker, parts: Vec<ast.Expr>) -> Ty {
 }
 
 /// `[a, b, ...]`: every item has the list's item type.
-fn Checker.list_(mut c: Checker, items: Vec<ast.Item>, item: Ty, expected: Option<Ty>) -> Ty {
+fn Checker.list_(mut c: Checker, items: Vec<ir.Item>, item: Ty, expected: Option<Ty>) -> Ty {
     let never = false
     for entry in items {
         let .One(i) = entry else {
@@ -418,7 +418,7 @@ fn Checker.list_(mut c: Checker, items: Vec<ast.Item>, item: Ty, expected: Optio
 }
 
 /// `..x` among the items of a list, which are of type `item` (spec §2.3.10).
-fn Checker.spread_items(mut c: Checker, x: ast.Expr, item: Ty, expected: Option<Ty>) -> Ty {
+fn Checker.spread_items(mut c: Checker, x: ir.Expr, item: Ty, expected: Option<Ty>) -> Ty {
     c.context = .Some(ty_list(expected.clone() ?? item.clone()))
     let t = c.expr(x)
     let q = c.store.prune(t)
@@ -435,7 +435,7 @@ fn Checker.spread_items(mut c: Checker, x: ast.Expr, item: Ty, expected: Option<
 
 /// `loop`, `while` or `for` (§2.2). A `loop` has the type of its breaks (`Never` without
 /// one); `while` and `for` complete with `()`.
-fn Checker.loop_(mut c: Checker, body: ast.Block, form: ast.Form) -> Ty {
+fn Checker.loop_(mut c: Checker, body: ir.Block, form: ir.Form) -> Ty {
     if form is .While && body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) { return c.while_(m.view()) } }
     c.scope.enter()
     let ty = c.repeated(body, true)
@@ -444,19 +444,19 @@ fn Checker.loop_(mut c: Checker, body: ast.Block, form: ast.Form) -> Ty {
 }
 
 /// The body of a loop, which has a scope already; what the loop gives.
-fn Checker.repeated(mut c: Checker, body: ast.Block, carries_value: bool) -> Ty {
+fn Checker.repeated(mut c: Checker, body: ir.Block, carries_value: bool) -> Ty {
     c.loops.push(LoopCtx { carries_value, ty: .Never })
     c.discarded(c.block(body, false), body.span)
     if (try c.loops.pop()).ok() is .Some(ctx) && carries_value { ctx.ty.clone() } else { .Unit }
 }
 
 /// `f(a, _)`. What is given has its type from `f`, so this is checked as the call that it's written as.
-fn Checker.partial(mut c: Checker, e: ast.Expr, capture: bool, hint: Option<Ty>) -> Ty {
+fn Checker.partial(mut c: Checker, e: ir.Expr, capture: bool, hint: Option<Ty>) -> Ty {
     c.extend_site(e.at, e.span)
     if e.kind is .Call { callee, args } { c.call(callee.view(), args, e.at, capture, hint) } else { .Unknown }
 }
 
-fn Checker.for_(mut c: Checker, b: ast.Block) -> Ty {
+fn Checker.for_(mut c: Checker, b: ir.Block) -> Ty {
     c.scope.enter()
     syntax.in_for(b) { items, start, next, binder, body =>
         let t = c.expr(items)
@@ -469,7 +469,7 @@ fn Checker.for_(mut c: Checker, b: ast.Block) -> Ty {
 }
 
 /// A `while`, whose one step is `m`.
-fn Checker.while_(mut c: Checker, m: ast.Match) -> Ty {
+fn Checker.while_(mut c: Checker, m: ir.Match) -> Ty {
     c.scope.enter()
     c.loops.push(LoopCtx { carries_value: false, ty: .Never })
     let t = c.expr(m.scrutinee)
@@ -488,7 +488,7 @@ fn Checker.discarded(mut c: Checker, body: Ty, span: core.Span) {
 /// The type of the items `for` binds from a source of type `t` (spec §2.2). The loop's
 /// traversal requests are checked as ordinary requests of `Iterate`, in the environment
 /// outside the body: their one resolution site (at the `for` keyword) selects the evidence.
-fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, start: ast.Expr, next: ast.Expr) -> Ty {
+fn Checker.for_item(mut c: Checker, items: ir.Expr, t: Ty, start: ir.Expr, next: ir.Expr) -> Ty {
     let q = c.store.prune(t)
     if q is .Never || q is .Unknown { return .Unknown }
     if q is .Str {
@@ -509,7 +509,7 @@ fn Checker.for_item(mut c: Checker, items: ast.Expr, t: Ty, start: ast.Expr, nex
 }
 
 /// `break` or `break value`: leaves the innermost loop of this function.
-fn Checker.break_(mut c: Checker, value: Option<Box<ast.Expr>>, past: u32, span: core.Span) -> Ty {
+fn Checker.break_(mut c: Checker, value: Option<Box<ir.Expr>>, past: u32, span: core.Span) -> Ty {
     let t: Ty = .Unit
     let at = span
     if value is .Some(v) {
@@ -543,7 +543,7 @@ fn Checker.guard_keeps(mut c: Checker, name: str, at: core.Span) {
 
 /// `return` or `return value`: completes the innermost function, closure or transition like a
 /// tail of its body (§2.2, §6.5, §8.3.2).
-fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span) -> Ty {
+fn Checker.return_(mut c: Checker, value: Option<Box<ir.Expr>>, span: core.Span) -> Ty {
     let b = c.transfer_boundary()
     let t: Ty = .Unit
     let at = span
@@ -563,7 +563,7 @@ fn Checker.return_(mut c: Checker, value: Option<Box<ast.Expr>>, span: core.Span
 fn Checker.is_prelude(c: Checker, name: str) -> bool { !c.scope.has(name) && !c.decls.contains(name) && !c.globals.contains(name) }
 
 /// Whether `e` is the prelude's `name`.
-fn Checker.names_prelude(c: Checker, e: ast.Expr, name: str) -> bool { if e.kind is .Var(n) { syntax.inner_name(n) == name && c.is_prelude(n) } else { false } }
+fn Checker.names_prelude(c: Checker, e: ir.Expr, name: str) -> bool { if e.kind is .Var(n) { syntax.inner_name(n) == name && c.is_prelude(n) } else { false } }
 
 fn Checker.var_(mut c: Checker, name: str, span: core.Span) -> Ty {
     if c.scope.lookup(name) is .Some(local) {
@@ -665,7 +665,7 @@ fn Checker.prelude_value(mut c: Checker, written: str, span: core.Span) -> Ty {
 /// The types of parameters; an unannotated one is a fresh variable. The instances a
 /// callable parameter's `requires` clause writes are its own (`param_needs_here`), not the
 /// declaration's.
-fn Checker.param_types(mut c: Checker, params: Vec<ast.Param>) -> Vec<Ty> {
+fn Checker.param_types(mut c: Checker, params: Vec<ir.Param>) -> Vec<Ty> {
     let out: Vec<Ty> = []
     let needs: Vec<Option<Vec<Inst>>> = []
     for q in params {
@@ -679,7 +679,7 @@ fn Checker.param_types(mut c: Checker, params: Vec<ast.Param>) -> Vec<Ty> {
     out
 }
 
-fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
+fn Checker.lambda(mut c: Checker, l: ir.Lambda, span: core.Span) -> Ty {
     let served = std.mem.replace(mut c.lambda_served, .None)
     let outer_site = c.type_site
     c.type_site = .Some(span)
@@ -752,7 +752,7 @@ fn Checker.lambda(mut c: Checker, l: ast.Lambda, span: core.Span) -> Ty {
 }
 
 /// A `match` on `true` and `false`, whose messages say what it is written as.
-fn Checker.branch(mut c: Checker, m: ast.Match, e: ast.Expr, tail: bool, hint: Option<Ty>) -> Ty {
+fn Checker.branch(mut c: Checker, m: ir.Match, e: ir.Expr, tail: bool, hint: Option<Ty>) -> Ty {
     let (form, span, at) = (e.form, e.span, e.at)
     if form is .Fallback { return c.coalesce(m, at) }
     if form is .Absent { return c.absent(m, span, at) }
@@ -793,15 +793,15 @@ fn Checker.branch(mut c: Checker, m: ast.Match, e: ast.Expr, tail: bool, hint: O
 }
 
 /// The operands of `&&` and `||`, the first of type `l`.
-fn Checker.logic(mut c: Checker, sym: str, left: ast.Expr, l: Ty, right: ast.Expr) {
+fn Checker.logic(mut c: Checker, sym: str, left: ir.Expr, l: Ty, right: ir.Expr) {
     let r = c.expr(right)
     let _ = c.flow(TYPE_MISMATCH, left.at, "$sym operand", l, .Bool)
     let _ = c.flow(TYPE_MISMATCH, right.at, "$sym operand", r, .Bool)
 }
 
-fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.Expr, e: ast.Expr, hint: Option<Ty>) -> Ty {
+fn Checker.binary(mut c: Checker, op: ir.BinaryOp, left: ir.Expr, right: ir.Expr, e: ir.Expr, hint: Option<Ty>) -> Ty {
     let at = e.at
-    let comparison = op == ast.BinaryOp.Eq || op == ast.BinaryOp.NotEq
+    let comparison = op == ir.BinaryOp.Eq || op == ir.BinaryOp.NotEq
     let l: Ty = .Unit
     let r: Ty = .Unit
     if comparison && (dotted(left) || literal_only(left) && !literal_only(right)) {
@@ -830,13 +830,13 @@ fn Checker.binary(mut c: Checker, op: ast.BinaryOp, left: ast.Expr, right: ast.E
     }
     let operand: Ty = .Int
     let result: Ty = .Bool
-    if op == ast.BinaryOp.Range { result = .Range } else {
+    if op == ir.BinaryOp.Range { result = .Range } else {
         // Both operands have one integer type, or (except for %) both are Float. An
         // undetermined operand defaults to Int.
         operand = c.numeric(op, l, r, hint)
         if is_arithmetic(op) { result = operand.clone() }
     }
-    let context = if op == ast.BinaryOp.Range { "$sym bound" } else { "$sym operand" }
+    let context = if op == ir.BinaryOp.Range { "$sym bound" } else { "$sym operand" }
     let _ = c.flow(TYPE_MISMATCH, left.at, context, l, operand)
     let _ = c.flow(TYPE_MISMATCH, right.at, context, r, operand)
     if is_arithmetic(op) {
@@ -875,13 +875,13 @@ fn Checker.selected_constructor(mut c: Checker, result: Ty, name: str, at: core.
 
 fn starts_uppercase(name: str) -> bool { !name.is_empty() && name.byte(0) >= 'A' && name.byte(0) <= 'Z' }
 
-fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) -> Ty {
+fn Checker.member(mut c: Checker, object: ir.Expr, name: str, at: core.Span) -> Ty {
     let op_callee = std.mem.replace(mut c.op_callee, false)
     // A qualified operation fixes the key before ambient evidence is considered.
     let explicit: Option<Vec<Ty>> = .None
     let qualified = ""
-    if object.kind is .TypePath(t, owner) {
-        let given: Option<Vec<ast.Type>> = .None
+    if object.kind is .Owner(t, owner) {
+        let given: Option<Vec<ir.Type>> = .None
         if c.is_effect(owner) { if t.view().kind is .Name { args, .. } { given = .Some(args.clone()) } }
         let .Some(args) = given else { return c.selected_constructor(c.resolve(t.view()), name, at) }
         explicit = .Some(c.effect_args(owner, args, t.view().span, .Fresh))
@@ -980,7 +980,7 @@ fn Checker.member(mut c: Checker, object: ast.Expr, name: str, at: core.Span) ->
 
 /// A live reference's type names its effect without the type arguments (§5.6): they are
 /// known only for a `given ... as` alias.
-fn Checker.referenced_instance(mut c: Checker, object: ast.Expr, effect: str, name: str, args: Vec<Ty>, at: core.Span) {
+fn Checker.referenced_instance(mut c: Checker, object: ir.Expr, effect: str, name: str, args: Vec<Ty>, at: core.Span) {
     let instance: Option<Vec<Ty>> = .None
     if object.kind is .Var(n) { if c.scope.lookup(n) is .Some(b) { instance = b.instance.clone() } }
     if instance is .Some(written) { if written.len() == args.len() {
@@ -990,7 +990,7 @@ fn Checker.referenced_instance(mut c: Checker, object: ast.Expr, effect: str, na
     c.incomplete("This reference to the generic effect $effect does not say which instance it is; this prototype checks $name through a reference only on the alias a `given ... as` binds", at)
 }
 
-fn Checker.propagate(mut c: Checker, m: ast.Match, at: core.Span) -> Ty {
+fn Checker.propagate(mut c: Checker, m: ir.Match, at: core.Span) -> Ty {
     let t = c.expr(m.scrutinee)
     let q = c.store.prune(t)
     match q {
@@ -1062,7 +1062,7 @@ fn Checker.installs(mut c: Checker, h: HandlerTy, at: core.Span, from_: core.Spa
     c.sites.push(.Install { deps, provides: h.effect.clone(), row: here, span: at, env: c.site_env.clone() })
 }
 
-fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span, given: core.Span) -> Ty {
+fn Checker.with_(mut c: Checker, w: ir.With, span: core.Span, given: core.Span) -> Ty {
     if w.implementation.kind is .Provision(entries) { return c.with_provision(w, entries, span) }
     let t = c.expr(w.implementation)
     let q = c.store.prune(t)
@@ -1121,7 +1121,7 @@ fn Checker.with_(mut c: Checker, w: ast.With, span: core.Span, given: core.Span)
 
 // --- matches ----------------------------------------------------------------------
 
-fn Checker.match_(mut c: Checker, m: ast.Match, e: ast.Expr, tail: bool, hint: Option<Ty>) -> Ty {
+fn Checker.match_(mut c: Checker, m: ir.Match, e: ir.Expr, tail: bool, hint: Option<Ty>) -> Ty {
     if !(e.form is .Plain) { return c.branch(m, e, tail, hint) }
     let span = e.span
     let subject = c.expr(m.scrutinee)
@@ -1132,11 +1132,11 @@ fn Checker.match_(mut c: Checker, m: ast.Match, e: ast.Expr, tail: bool, hint: O
 
 /// The type `arm` matches. In a match over the selected row of a family, the remainder arm has the
 /// row without its first member.
-fn Checker.row_subject(mut c: Checker, m: ast.Match, arm: ast.MatchArm, subject: Ty) -> Ty {
+fn Checker.row_subject(mut c: Checker, m: ir.Match, arm: ir.Arm, subject: Ty) -> Ty {
     let .Some(selected) = m.selected_row else { return subject.clone() }
     let owner = selected.0.clone()
     let narrow = selected.1 == Option.Some(arm.pattern.span)
-    let at = ast.row_family(owner)
+    let at = ir.row_family(owner)
     let tail = "${at.0}#row${at.1 + 1}"
     let q = c.store.prune(subject)
     if q is .Union(n, args) { if n == owner { return if narrow { .Union(tail, args.clone()) } else { subject.clone() } } }
@@ -1147,7 +1147,7 @@ fn Checker.row_subject(mut c: Checker, m: ast.Match, arm: ast.MatchArm, subject:
     subject.clone()
 }
 
-fn unreachable_arm(arm: ast.MatchArm) -> str { "This match arm ${format_pattern(arm.pattern)} is unreachable; earlier arms match first" }
+fn unreachable_arm(arm: ir.Arm) -> str { "This match arm ${format_pattern(arm.pattern)} is unreachable; earlier arms match first" }
 
 /// Whether a caller of the declaration being checked, or of a closure in it, can pass an error that `row` does not name.
 fn Checker.from_callers(c: Checker, row: u64) -> bool {
@@ -1169,7 +1169,7 @@ fn Checker.from_callers(c: Checker, row: u64) -> bool {
 }
 
 /// `open`: the family of the label arms is the caller's (`Checker.open_row`).
-fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span, open: bool, tail: bool, hint: Option<Ty>) -> Ty {
+fn Checker.match_arms(mut c: Checker, m: ir.Match, subject: Ty, span: core.Span, open: bool, tail: bool, hint: Option<Ty>) -> Ty {
     let columns: Vec<Ty> = [subject.clone()]
     let known = c.known_rows(columns)
     // The error set of a matched result before the patterns name any.
@@ -1181,7 +1181,7 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
     }
     let result: Ty = .Never
     let patterns_ok = true
-    let rows: Vec<Vec<ast.Pattern>> = []
+    let rows: Vec<Vec<ir.Pattern>> = []
     let guarded: Vec<bool> = []
     let earlier: Option<core.Span> = .None
     let outer = std.mem.replace(mut c.one_answer, .None)
@@ -1246,7 +1246,7 @@ fn Checker.match_arms(mut c: Checker, m: ast.Match, subject: Ty, span: core.Span
 ///
 /// When callers decide what the result holds, the arm can get other errors too. An arm that uses the name then
 /// limits them to those known here: the binding's type says there are no others.
-fn Checker.narrow_errors(mut c: Checker, arm: ast.MatchArm, earlier: Vec<Vec<ast.Pattern>>, guarded: Vec<bool>, row: u64, raised: Vec<str>, columns: Vec<Ty>) {
+fn Checker.narrow_errors(mut c: Checker, arm: ir.Arm, earlier: Vec<Vec<ir.Pattern>>, guarded: Vec<bool>, row: u64, raised: Vec<str>, columns: Vec<Ty>) {
     let names: Vec<str> = []
     let pattern = arm.pattern.clone()
     c.error_binders(pattern, mut names)
@@ -1254,10 +1254,10 @@ fn Checker.narrow_errors(mut c: Checker, arm: ast.MatchArm, earlier: Vec<Vec<ast
     let span = pattern.span
     let rest: Vec<str> = []
     for name in raised {
-        let args: Vec<ast.Pattern> = []
-        for _ in c.store.error_fields(name) { args.push(ast.Pattern { kind: .Wild, span }) }
-        let inner = ast.Pattern { kind: .Ctor { name: ast.Ident { name: name.clone(), span }, args }, span }
-        let probe = ast.Pattern { kind: .Ctor { name: ast.Ident { name: "Err", span }, args: [inner] }, span }
+        let args: Vec<ir.Pattern> = []
+        for _ in c.store.error_fields(name) { args.push(ir.Pattern { kind: .Wild, span }) }
+        let inner = ir.Pattern { kind: .Ctor { name: ir.Ident { name: name.clone(), span }, args }, span }
+        let probe = ir.Pattern { kind: .Ctor { name: ir.Ident { name: "Err", span }, args: [inner] }, span }
         let f = Families.new([])
         let rows = [c.normalize_all(e, columns, mut f) for e in earlier]
         rows.push(c.normalize_all([probe], columns, mut f))
@@ -1279,7 +1279,7 @@ fn Checker.narrow_errors(mut c: Checker, arm: ast.MatchArm, earlier: Vec<Vec<ast
 }
 
 /// Whether the guard or the body of `arm` uses one of `names`.
-fn uses_one(arm: ast.MatchArm, names: Vec<str>) -> bool {
+fn uses_one(arm: ir.Arm, names: Vec<str>) -> bool {
     let m = Mentions { out: [], bound: [] }
     if arm.guard is .Some(g) { m.expr(g) }
     m.expr(arm.body)
@@ -1288,7 +1288,7 @@ fn uses_one(arm: ast.MatchArm, names: Vec<str>) -> bool {
 
 /// The names `p` binds to the whole error in `Err`, unless an alias of error constructors
 /// already says which errors it holds.
-fn Checker.error_binders(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
+fn Checker.error_binders(c: Checker, p: ir.Pattern, mut out: Vec<str>) {
     match p.kind {
         .Alias { pattern, .. } => c.error_binders(pattern.view(), mut out)
         .Or(alts) => { for a in alts { c.error_binders(a, mut out) } }
@@ -1297,7 +1297,7 @@ fn Checker.error_binders(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
     }
 }
 
-fn Checker.whole_error(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
+fn Checker.whole_error(c: Checker, p: ir.Pattern, mut out: Vec<str>) {
     match p.kind {
         .Bind(n) => out.push(n.name.clone())
         .Alias { pattern, name, .. } => {
@@ -1309,7 +1309,7 @@ fn Checker.whole_error(c: Checker, p: ast.Pattern, mut out: Vec<str>) {
 }
 
 /// `if guard` on an arm: a pure, infallible `Bool`. An `Equal` only computes, so a guard may need one.
-fn Checker.guard(mut c: Checker, g: ast.Expr) {
+fn Checker.guard(mut c: Checker, g: ir.Expr) {
     let row = c.store.open_row()
     let outer = c.current_req()
     let level = c.store.level
@@ -1326,7 +1326,7 @@ fn Checker.guard(mut c: Checker, g: ast.Expr) {
 }
 
 /// `error caused_by cause` (§8.5): constructs `error`; the cause is diagnostic only.
-fn Checker.caused_by(mut c: Checker, error: ast.Expr, cause: ast.Expr) -> Ty {
+fn Checker.caused_by(mut c: Checker, error: ir.Expr, cause: ir.Expr) -> Ty {
     let made = c.expr_in(error, true)
     let from_ = c.expr_in(cause, true)
     // Checking the cause can tell what `error` is.

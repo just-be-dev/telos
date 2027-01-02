@@ -21,13 +21,13 @@ fn Checker.effect_var(c: Checker, name: str) -> Option<u64> {
 
 /// The effects a `requires` clause lists, with their type arguments resolved and checked
 /// and added to `effect_args_here`; a listed row parameter is added to `spreads` instead.
-fn Checker.written_effects(mut c: Checker, r: ast.Requires, mut spreads: Set<u64>) -> Vec<str> {
+fn Checker.written_effects(mut c: Checker, r: ir.Requires, mut spreads: Set<u64>) -> Vec<str> {
     let set: Vec<str> = []
     let effects = r.effects ?? []
     let mark = c.effect_args_here.len()
     for i in 0..effects.len() {
         let e = effects[i]
-        let given: Vec<ast.Type> = if i < r.args.len() { r.args[i].clone() } else { [] }
+        let given: Vec<ir.Type> = if i < r.args.len() { r.args[i].clone() } else { [] }
         if c.effect_var(e.name) is .Some(v) {
             if !given.is_empty() {
                 c.error(REQUIREMENTS, "An effect parameter is already applied", e.span)
@@ -62,7 +62,7 @@ fn Checker.split_written(mut c: Checker, mark: u64) -> Vec<Inst> {
 /// Resolve the type arguments written after an effect name, checking their number against
 /// its declaration. Where `omit` allows, trailing determined arguments may be left out
 /// (spec §5.6.6): each stands for a distinct type the evidence fixes.
-fn Checker.effect_args(mut c: Checker, effect: str, args: Vec<ast.Type>, span: core.Span, omit: Omit) -> Vec<Ty> {
+fn Checker.effect_args(mut c: Checker, effect: str, args: Vec<ir.Type>, span: core.Span, omit: Omit) -> Vec<Ty> {
     let resolved = c.resolve_args(effect, args)
     let .Some(sig) = c.effects.lookup(effect) else { return resolved }
     let arity = sig.arity
@@ -116,7 +116,7 @@ fn Checker.merge_same_key(mut c: Checker, mark: u64, effect: str, args: Vec<Ty>,
 
 /// `Impl<A, B, E>` (spec §6.1.8): an installer of effect `E` configured with arguments of
 /// types `A` and `B`. `Impl<Result<E, F>>` is one whose installation can fail with `F`.
-fn Checker.resolve_installer(mut c: Checker, args: Vec<ast.Type>, span: core.Span) -> Ty {
+fn Checker.resolve_installer(mut c: Checker, args: Vec<ir.Type>, span: core.Span) -> Ty {
     if args.is_empty() {
         c.error(UNKNOWN_TYPE, "Impl<...> names at least the implemented effect", span)
         return .Unknown

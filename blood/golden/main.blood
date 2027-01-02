@@ -25,9 +25,9 @@ fn parsed(source: core.Source) -> str {
 
 fn place(s: core.Span) -> str { "${s.start}-${s.end}" }
 
-fn name(i: ast.Ident) -> str { "${i.name}@${place(i.span)}" }
+fn name(i: ir.Ident) -> str { "${i.name}@${place(i.span)}" }
 
-fn alias(a: Option<ast.Ident>) -> str { if a is .Some(i) { " as ${name(i)}" } else { "" } }
+fn alias(a: Option<ir.Ident>) -> str { if a is .Some(i) { " as ${name(i)}" } else { "" } }
 
 /// What `parse` leaves out: imports, visibility, the tokens as the formatter sees them, and a hash of the
 /// whole tree with every span. Nothing for a source that does not parse.

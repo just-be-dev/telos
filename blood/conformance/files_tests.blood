@@ -69,7 +69,7 @@ test "other requests have no answer" {
         assert asked(mut f, "Open", [embed.HostValue.int(1)]) == "! bad File request Open(1)"
         assert asked(mut f, "Seek", [embed.HostValue.int(1)]) == "! bad File request Seek(1)"
         assert asked(mut f, "Write", [embed.HostValue.int(1), .Unit]) == "! bad File request Write(1, ())"
-        assert asked(mut f, "Close", [embed.HostValue.Int(ast.IntLiteral.from_digits(false, "123456789012345678901234567890") ?? ast.IntLiteral { negative: false, digits: "0" })]) == "! bad handle 123456789012345678901234567890"
+        assert asked(mut f, "Close", [embed.HostValue.Int(ir.IntLiteral.from_digits(false, "123456789012345678901234567890") ?? ir.IntLiteral { negative: false, digits: "0" })]) == "! bad handle 123456789012345678901234567890"
         assert opened(mut f, "a") == "Err(FileNotFound(\"a\"))"
     }
 }

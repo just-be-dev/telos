@@ -154,20 +154,20 @@ pub fn Interfaces.new() -> Interfaces { Interfaces { effects: Map.new(), unions:
 
 /// An annotation as its author wrote it, normalized (`Int?` prints as `Option<Int>`, spacing
 /// is canonical).
-pub fn written_type(t: ast.Type) -> str {
+pub fn written_type(t: ir.Type) -> str {
     let out: str = ""
     write_type(t, mut out)
     out
 }
 
-fn write_types(items: Vec<ast.Type>, sep: str, mut out: str) {
+fn write_types(items: Vec<ir.Type>, sep: str, mut out: str) {
     for i in 0..items.len() {
         if i > 0 { out.push(sep) }
         write_type(items[i], mut out)
     }
 }
 
-fn write_type(t: ast.Type, mut out: str) {
+fn write_type(t: ir.Type, mut out: str) {
     match t.kind {
         .Name { name, args } => {
             out.push(name.name)
@@ -231,11 +231,11 @@ fn write_type(t: ast.Type, mut out: str) {
 }
 
 /// What a `requires` clause lists, each item as written.
-fn written_row(q: ast.Requires) -> Vec<str> {
+fn written_row(q: ir.Requires) -> Vec<str> {
     let items: Vec<str> = []
     if q.effects is .Some(effects) { for i in 0..effects.len() {
-        let name = written_type(ast.Type { kind: .Name { name: effects[i].clone(), args: if i < q.args.len() { q.args[i].clone() } else { [] } }, span: q.span })
-        let bound: Option<ast.Ident> = if i < q.bindings.len() { q.bindings[i].clone() } else { .None }
+        let name = written_type(ir.Type { kind: .Name { name: effects[i].clone(), args: if i < q.args.len() { q.args[i].clone() } else { [] } }, span: q.span })
+        let bound: Option<ir.Ident> = if i < q.bindings.len() { q.bindings[i].clone() } else { .None }
         items.push(if bound is .Some(b) { "${b.name}: $name" } else { name })
     } }
     for s in q.spreads { items.push("..${s.name}") }

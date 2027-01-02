@@ -19,22 +19,22 @@ pub struct ParseOptions {
 }
 
 /// Parse a whole script with the default options.
-pub fn parse(source: core.Source) -> ast.Program fails { core.Diagnostic } { parse_with(source, ParseOptions {})? }
+pub fn parse(source: core.Source) -> ir.Program fails { core.Diagnostic } { parse_with(source, ParseOptions {})? }
 
 /// Parse a whole script. Imports are refused.
-pub fn parse_with(source: core.Source, options: ParseOptions) -> ast.Program fails { core.Diagnostic } {
+pub fn parse_with(source: core.Source, options: ParseOptions) -> ir.Program fails { core.Diagnostic } {
     let parsed = parse_module_with(source, options)?
     if parsed.imports.len() > 0 {
         fail syntax_error("An import needs a module host: load the program as a module graph (spec §11.5)", parsed.imports[0].span)
     }
-    let ast.Module { program, .. } = move parsed
+    let ir.Module { program, .. } = move parsed
     program
 }
 
-pub fn parse_module(source: core.Source) -> ast.Module fails { core.Diagnostic } { parse_module_with(source, ParseOptions {})? }
+pub fn parse_module(source: core.Source) -> ir.Module fails { core.Diagnostic } { parse_module_with(source, ParseOptions {})? }
 
 /// Parse a whole source file as a module: imports, declarations and their visibility.
-pub fn parse_module_with(source: core.Source, options: ParseOptions) -> ast.Module fails { core.Diagnostic } {
+pub fn parse_module_with(source: core.Source, options: ParseOptions) -> ir.Module fails { core.Diagnostic } {
     let laid = parse_module_inner(source, options, false)?
     let Laid { tree, .. } = move laid
     tree
@@ -42,7 +42,7 @@ pub fn parse_module_with(source: core.Source, options: ParseOptions) -> ast.Modu
 
 /// A module with the tokens it was parsed from and, when asked for, their roles.
 pub struct Laid {
-    pub tree: ast.Module
+    pub tree: ir.Module
     pub tokens: Tokens
     pub roles: Vec<LayoutRole>
     /// With the roles: what the formatter writes in chains that are easy to misread (pipes.blood).
@@ -88,7 +88,7 @@ fn shift_tokens(mut tokens: Tokens, base: u32) {
 }
 
 /// Reparse the same lexemes and spans with different newline flags.
-pub fn reparse(source: core.Source, move tokens: Tokens) -> ast.Module fails { core.Diagnostic } {
+pub fn reparse(source: core.Source, move tokens: Tokens) -> ir.Module fails { core.Diagnostic } {
     let laid = parse_tokens(source, ParseOptions {}, move tokens, false, [])?
     let Laid { tree, .. } = move laid
     tree
@@ -167,7 +167,7 @@ pub struct Parser {
     roles: Vec<LayoutRole>
     pos: u64
     /// Bracketed field names are scoped to the enclosing declaration.
-    label: Option<ast.Ident>
+    label: Option<ir.Ident>
     /// End of the last consumed token: the end of the node being finished.
     prev_end: u32
     depth: u32
@@ -196,12 +196,12 @@ pub fn label_of(name: str) -> Option<str> {
     if n >= 2 && name.byte(0) == '[' && name.byte(n - 1) == ']' { .Some(name[1..n - 1].clone()) } else { .None }
 }
 
-pub fn ast.Ident.label(id: ast.Ident) -> Option<str> { label_of(id.name) }
+pub fn ir.Ident.label(id: ir.Ident) -> Option<str> { label_of(id.name) }
 
-fn ident(name: str, span: core.Span) -> ast.Ident { ast.Ident { name: name.clone(), span } }
+fn ident(name: str, span: core.Span) -> ir.Ident { ir.Ident { name: name.clone(), span } }
 
 /// Put `front` before the statements of `body`.
-fn prepend(mut body: Vec<ast.Stmt>, move front: Vec<ast.Stmt>) {
+fn prepend(mut body: Vec<ir.Stmt>, move front: Vec<ir.Stmt>) {
     if front.len() == 0 { return }
     let old = std.mem.take(mut body)
     front.append_move(move old)
@@ -211,13 +211,13 @@ fn prepend(mut body: Vec<ast.Stmt>, move front: Vec<ast.Stmt>) {
 /// The callable ABI is positional: a structured parameter receives one argument and destructures
 /// it once, before any user statements run.
 pub struct Parameters {
-    params: Vec<ast.Param>
-    prefix: Vec<ast.Stmt>
+    params: Vec<ir.Param>
+    prefix: Vec<ir.Stmt>
 }
 
 fn Parameters.empty() -> Parameters { Parameters { params: [], prefix: [] } }
 
-fn binding_names(p: ast.Pattern, mut out: Vec<ast.Ident>) {
+fn binding_names(p: ir.Pattern, mut out: Vec<ir.Ident>) {
     match p.kind {
         .Bind(id) => out.push(id.clone())
         .Alias { pattern, name, .. } => {
@@ -244,7 +244,7 @@ fn binding_names(p: ast.Pattern, mut out: Vec<ast.Ident>) {
     }
 }
 
-fn Parameters.push(mut ps: Parameters, move pattern: ast.Pattern, move ty: Option<ast.Type>, span: core.Span) {
+fn Parameters.push(mut ps: Parameters, move pattern: ir.Pattern, move ty: Option<ir.Type>, span: core.Span) {
     let name = match pattern.kind {
         .Bind(id) => id.clone()
         .Wild => ident("_", pattern.span)
@@ -253,12 +253,12 @@ fn Parameters.push(mut ps: Parameters, move pattern: ast.Pattern, move ty: Optio
     if !(pattern.kind is .Bind(_) | .Wild) {
         let at_pattern = pattern.span
         let init = var(name.name, name.span)
-        ps.prefix.push(ast.Stmt { span: at_pattern, kind: .LetPattern { pattern: move pattern, init: move init } })
+        ps.prefix.push(ir.Stmt { span: at_pattern, kind: .LetPattern { pattern: move pattern, init: move init } })
     }
-    ps.params.push(ast.Param { name: move name, ty: move ty, span })
+    ps.params.push(ir.Param { name: move name, ty: move ty, span })
 }
 
-fn Parameters.install(move ps: Parameters, reqs: Option<ast.Requires>, mut body: Vec<ast.Stmt>) -> Vec<ast.Param> fails { core.Diagnostic } {
+fn Parameters.install(move ps: Parameters, reqs: Option<ir.Requires>, mut body: Vec<ir.Stmt>) -> Vec<ir.Param> fails { core.Diagnostic } {
     let Parameters { params, prefix } = move ps
     let seen: Set<str> = Set.new()
     for param in params {
@@ -267,7 +267,7 @@ fn Parameters.install(move ps: Parameters, reqs: Option<ast.Requires>, mut body:
         }
     }
     if prefix.len() > 0 {
-        let names: Vec<ast.Ident> = []
+        let names: Vec<ir.Ident> = []
         for stmt in prefix {
             if stmt.kind is .LetPattern { pattern, .. } { binding_names(pattern, mut names) }
         }
@@ -288,18 +288,18 @@ fn Parameters.install(move ps: Parameters, reqs: Option<ast.Requires>, mut body:
 
 /// The header of an `impl`, before its body.
 struct ImplHead {
-    kind: ast.ImplKind
+    kind: ir.ImplKind
     start: core.Span
-    name: ast.Ident
-    type_params: Vec<ast.Ident>
+    name: ir.Ident
+    type_params: Vec<ir.Ident>
     params: Parameters
-    effect: ast.Ident
-    effect_args: Vec<ast.Type>
-    reqs: Option<ast.Requires>
+    effect: ir.Ident
+    effect_args: Vec<ir.Type>
+    reqs: Option<ir.Requires>
 }
 
 /// The made-up name of an unnamed `impl`: `impl Effect#offset`, which no program can write.
-fn made_up_name(effect: ast.Ident, keyword: core.Span) -> ast.Ident { ast.Ident { name: "impl ${effect.name}#${keyword.start}", span: keyword } }
+fn made_up_name(effect: ir.Ident, keyword: core.Span) -> ir.Ident { ir.Ident { name: "impl ${effect.name}#${keyword.start}", span: keyword } }
 
 // --- token helpers --------------------------------------------------------------
 
@@ -386,15 +386,15 @@ pub fn Parser.expect_kw(mut p: Parser, keyword: Keyword) -> core.Span fails { co
     p.next().span
 }
 
-pub fn Parser.ident_of(p: Parser, token: Token) -> ast.Ident { ast.Ident { name: p.text(token), span: token.span } }
+pub fn Parser.ident_of(p: Parser, token: Token) -> ir.Ident { ir.Ident { name: p.text(token), span: token.span } }
 
-pub fn Parser.expect_ident(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
+pub fn Parser.expect_ident(mut p: Parser) -> ir.Ident fails { core.Diagnostic } {
     if !p.is_ident() { fail p.expected(if p.is_upper_at(0) { "a name that starts with a lowercase letter" } else { "a name" }) }
     let token = p.next()
     p.ident_of(token)
 }
 
-pub fn Parser.expect_upper(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
+pub fn Parser.expect_upper(mut p: Parser) -> ir.Ident fails { core.Diagnostic } {
     if !p.is_upper_at(0) { fail p.expected("a name that starts with a capital letter") }
     let token = p.next()
     p.ident_of(token)
@@ -422,7 +422,7 @@ pub fn Parser.set_header(mut p: Parser, header: Header) -> Header {
 }
 
 /// The expression in the header of a `while`, `for` or `match`.
-pub fn Parser.header_expression(mut p: Parser, header: Header) -> ast.Expr fails { core.Diagnostic } {
+pub fn Parser.header_expression(mut p: Parser, header: Header) -> ir.Expr fails { core.Diagnostic } {
     let saved = p.set_header(header)
     let e = p.expression()?
     p.header = saved
@@ -465,11 +465,11 @@ pub fn Parser.at_same_line_paren(p: Parser) -> bool { p.is_sym(.LParen) && !p.pe
 
 /// What one `error` declaration declares: a named set comes with a grouped set's members.
 struct ErrorDecls {
-    members: Vec<ast.ErrorDecl>
-    decl: ast.Decl
+    members: Vec<ir.ErrorDecl>
+    decl: ir.Decl
 }
 
-fn has_label(t: ast.Type, label: str) -> bool {
+fn has_label(t: ir.Type, label: str) -> bool {
     if t.kind is .Record { fields, .. } {
         for f in fields { if f.name.label() is .Some(k) { if k == label { return true } } }
     }
@@ -477,24 +477,24 @@ fn has_label(t: ast.Type, label: str) -> bool {
 }
 
 /// Whether a function input or canonical implementation head determines `label`.
-fn label_bound(decl: ast.Decl, label: str) -> bool {
+fn label_bound(decl: ir.Decl, label: str) -> bool {
     match decl {
         .Fn(f) => {
             for x in f.params { if x.ty is .Some(t) { if has_label(t, label) { return true } } }
             false
         }
         .Impl(d) => {
-            if d.kind != ast.ImplKind.Canonical { return false }
+            if d.kind != ir.ImplKind.Canonical { return false }
             d.effect_args.any({ t => has_label(t, label) })
         }
         _ => false
     }
 }
 
-pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
-    let decls: Vec<ast.Decl> = []
-    let visibility: Vec<ast.Visibility> = []
-    let imports: Vec<ast.Import> = []
+pub fn Parser.module(mut p: Parser) -> ir.Module fails { core.Diagnostic } {
+    let decls: Vec<ir.Decl> = []
+    let visibility: Vec<ir.Visibility> = []
+    let imports: Vec<ir.Import> = []
     while !p.is_eof() {
         if !(p.peek().newline_before || (decls.len() == 0 && imports.len() == 0)) { fail p.error_here("Expected a new line before the next declaration") }
         // `pub`, `opaque` and `import` are contextual, like `error` and `type`.
@@ -503,7 +503,7 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
             imports.push(p.import_decl(public)?)
             continue
         }
-        let vis: ast.Visibility = .Private
+        let vis: ir.Visibility = .Private
         if public is .Some(span) {
             if p.is_word("opaque") {
                 let opaque_span = p.next().span
@@ -522,11 +522,11 @@ pub fn Parser.module(mut p: Parser) -> ast.Module fails { core.Diagnostic } {
         decls.push(move decl)
         while visibility.len() < decls.len() { visibility.push(vis) }
     }
-    ast.Module { imports: move imports, program: ast.Program { decls: move decls }, visibility: move visibility }
+    ir.Module { imports: move imports, program: ir.Program { decls: move decls }, visibility: move visibility }
 }
 
 /// One declaration. An error group's members go to `decls` before the set itself.
-fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails { core.Diagnostic } {
+fn Parser.declaration(mut p: Parser, mut decls: Vec<ir.Decl>) -> ir.Decl fails { core.Diagnostic } {
     if p.is_kw(.Effect) { return .Effect(p.effect_decl()?) }
     if p.is_kw(.Impl) { return .Impl(p.impl_decl()?) }
     if p.is_kw(.Let) { return p.let_decl()? }
@@ -543,15 +543,15 @@ fn Parser.declaration(mut p: Parser, mut decls: Vec<ast.Decl>) -> ast.Decl fails
 }
 
 /// `import a/b`, `import a/b as c`, `import a/b {x, Y as Z}`, at `import`; `public` is the `pub` before it.
-fn Parser.import_decl(mut p: Parser, public: Option<core.Span>) -> ast.Import fails { core.Diagnostic } {
+fn Parser.import_decl(mut p: Parser, public: Option<core.Span>) -> ir.Import fails { core.Diagnostic } {
     let keyword = p.next().span
     let start = (public ?? keyword).start
     if p.peek().kind != TokenKind.Path { fail p.expected("a module path on the line of the import") }
     let token = p.next_as(.ModulePath)
     let path = p.tokens.texts[token.value.to_u64()].clone()
     if path.is_empty() { fail syntax_error("A module path cannot be empty", token.span) }
-    let alias: Option<ast.Ident> = .None
-    let items: Option<Vec<ast.ImportItem>> = .None
+    let alias: Option<ir.Ident> = .None
+    let items: Option<Vec<ir.ImportItem>> = .None
     if p.is_kw(.As) && !p.peek().newline_before {
         let _ = p.next()
         alias = .Some(p.expect_ident()?)
@@ -572,27 +572,27 @@ fn Parser.import_decl(mut p: Parser, public: Option<core.Span>) -> ast.Import fa
         fail d
     }
     let span = p.span_from(start)
-    let name: Option<ast.Ident> = .None
+    let name: Option<ir.Ident> = .None
     if items.is_none() {
         name = if alias is .Some(a) { .Some(a.clone()) } else { .Some(last_piece(path, token.span) ?? { fail unnamed(path, token.span) }) }
         if name is .Some(n) { let _ = p.modules.insert(n.name.clone()) }
     }
-    ast.Import { public, path: move path, place: token.span, name: move name, items: move items, span }
+    ir.Import { public, path: move path, place: token.span, name: move name, items: move items, span }
 }
 
 /// `{x, Y as Z}`, at `{`.
-fn Parser.import_items(mut p: Parser, start: u32) -> Vec<ast.ImportItem> fails { core.Diagnostic } {
+fn Parser.import_items(mut p: Parser, start: u32) -> Vec<ir.ImportItem> fails { core.Diagnostic } {
     let _ = p.expect_as(.LBrace, .ImportOpen)?
-    let list: Vec<ast.ImportItem> = []
+    let list: Vec<ir.ImportItem> = []
     while !p.is_sym(.RBrace) {
         let upper = p.is_upper_at(0)
         let name = if upper { p.expect_upper()? } else { p.expect_ident()? }
-        let alias: Option<ast.Ident> = .None
+        let alias: Option<ir.Ident> = .None
         if p.is_kw(.As) {
             let _ = p.next()
             alias = .Some(if upper { p.expect_upper()? } else { p.expect_ident()? })
         }
-        list.push(ast.ImportItem { name: move name, alias: move alias })
+        list.push(ir.ImportItem { name: move name, alias: move alias })
         p.comma_unless(.RBrace)?
     }
     let _ = p.expect_as(.RBrace, .ImportClose)?
@@ -601,11 +601,11 @@ fn Parser.import_items(mut p: Parser, start: u32) -> Vec<ast.ImportItem> fails {
 }
 
 /// The name that the module path at `place` gives, with its place in there where the path is written plainly.
-fn last_piece(path: str, place: core.Span) -> Option<ast.Ident> {
+fn last_piece(path: str, place: core.Span) -> Option<ir.Ident> {
     let at = module_name(path)?
     let name: str = path[at.0..at.1].clone()
     let plain = place.len().to_u64() == path.len()
-    .Some(ast.Ident { name: move name, span: if plain { core.Span.new(place.start + at.0.to_u32(), place.start + at.1.to_u32()) } else { place } })
+    .Some(ir.Ident { name: move name, span: if plain { core.Span.new(place.start + at.0.to_u32(), place.start + at.1.to_u32()) } else { place } })
 }
 
 /// Where the name that a module path gives is in it (spec §11.5): what follows the last slash or dot, without a final
@@ -662,7 +662,7 @@ pub fn Parser.at_qualified(p: Parser) -> bool {
 }
 
 /// `Name`, or a qualified `q.Name` whose identifier is spelled with the dots.
-pub fn Parser.expect_upper_path(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
+pub fn Parser.expect_upper_path(mut p: Parser) -> ir.Ident fails { core.Diagnostic } {
     if !p.at_qualified() { return p.expect_upper()? }
     let start = p.start()
     let name: str = ""
@@ -673,28 +673,28 @@ pub fn Parser.expect_upper_path(mut p: Parser) -> ast.Ident fails { core.Diagnos
         let _ = p.next()
     }
     name.push(p.expect_upper()?.name)
-    ast.Ident { name: move name, span: p.span_from(start) }
+    ir.Ident { name: move name, span: p.span_from(start) }
 }
 
-fn Parser.effect_decl(mut p: Parser) -> ast.EffectDecl fails { core.Diagnostic } {
+fn Parser.effect_decl(mut p: Parser) -> ir.EffectDecl fails { core.Diagnostic } {
     let start = p.expect_kw(.Effect)?
     let name = p.expect_upper()?
     let (type_params, keys) = p.effect_type_params()?
     let _ = p.expect_sym(.Eq)?
-    let includes: Vec<ast.Include> = []
+    let includes: Vec<ir.Include> = []
     let cases = p.op_cases(name.name, mut includes)?
     if cases.len() == 0 && includes.len() == 0 { fail syntax_error("Effect ${name.name} declares no operations", start) }
-    ast.EffectDecl { name: move name, type_params: move type_params, keys, cases: move cases, includes: move includes, span: p.span_from(start.start) }
+    ir.EffectDecl { name: move name, type_params: move type_params, keys, cases: move cases, includes: move includes, span: p.span_from(start.start) }
 }
 
 /// `name: Type` or a positional `Type`, in an operation's or constructor's parameter list.
-fn Parser.op_params(mut p: Parser) -> Vec<ast.OpParam> fails { core.Diagnostic } {
-    let params: Vec<ast.OpParam> = []
+fn Parser.op_params(mut p: Parser) -> Vec<ir.OpParam> fails { core.Diagnostic } {
+    let params: Vec<ir.OpParam> = []
     if !p.at_same_line_paren() { return params }
     let saved = p.list_open()?
     while p.list_more() {
         let start = p.start()
-        let name: Option<ast.Ident> = .None
+        let name: Option<ir.Ident> = .None
         if p.is_ident() && p.is_sym_at(.Colon, 1) {
             let id = p.expect_ident()?
             for q in params { if q.name is .Some(n) && n.name == id.name { fail syntax_error("Duplicate field ${id.name}", id.span) } }
@@ -702,7 +702,7 @@ fn Parser.op_params(mut p: Parser) -> Vec<ast.OpParam> fails { core.Diagnostic }
             let _ = p.next()
         }
         let ty = p.ty()?
-        params.push(ast.OpParam { name: move name, ty: move ty, span: p.span_from(start) })
+        params.push(ir.OpParam { name: move name, ty: move ty, span: p.span_from(start) })
         p.list_comma()?
     }
     p.list_close(saved)?
@@ -711,8 +711,8 @@ fn Parser.op_params(mut p: Parser) -> Vec<ast.OpParam> fails { core.Diagnostic }
 
 /// The `| Op ...` cases; `| ..Name` inclusions go to `includes`.
 /// The `|` before the first case may be left out only when that case is on the line of the `=`.
-fn Parser.op_cases(mut p: Parser, effect: str, mut includes: Vec<ast.Include>) -> Vec<ast.OpCase> fails { core.Diagnostic } {
-    let cases: Vec<ast.OpCase> = []
+fn Parser.op_cases(mut p: Parser, effect: str, mut includes: Vec<ir.Include>) -> Vec<ir.OpCase> fails { core.Diagnostic } {
+    let cases: Vec<ir.OpCase> = []
     let first = true
     let unmarked: Option<u64> = .None
     loop {
@@ -726,19 +726,19 @@ fn Parser.op_cases(mut p: Parser, effect: str, mut includes: Vec<ast.Include>) -
             let name = p.expect_upper_path()?
             let args = p.type_args()?
             for i in includes { if i.name.name == name.name { fail syntax_error("$effect includes ${name.name} twice", name.span) } }
-            includes.push(ast.Include { name: move name, args: move args, span: p.span_from(start) })
+            includes.push(ir.Include { name: move name, args: move args, span: p.span_from(start) })
             continue
         }
         let name = p.member_name()?
         let params = p.op_params()?
-        let answer: Option<ast.Type> = .None
+        let answer: Option<ir.Type> = .None
         if p.is_sym(.Arrow) {
             let _ = p.next()
             answer = .Some(p.ty()?)
         }
         for c in cases { if c.name.name == name.name { fail syntax_error("Duplicate operation $effect.${name.name}", name.span) } }
         let span = p.span_from(name.span.start)
-        cases.push(ast.OpCase { name: move name, params: move params, answer: move answer, span })
+        cases.push(ir.OpCase { name: move name, params: move params, answer: move answer, span })
     }
     if unmarked is .Some(pos) { p.mark(pos, .VariantName) }
     cases
@@ -752,47 +752,47 @@ fn Parser.error_decl(mut p: Parser) -> ErrorDecls fails { core.Diagnostic } {
         let _ = p.next()
         let unmarked: Option<u64> = .None
         if p.is_sym(.Bar) { let _ = p.next_as(.VariantFirst) } else { unmarked = .Some(p.pos) }
-        let members: Vec<ast.ErrorSetMember> = []
+        let members: Vec<ir.ErrorSetMember> = []
         loop {
             let spread = p.is_sym(.DotDot)
             if spread { let _ = p.next() }
-            members.push(ast.ErrorSetMember { name: p.expect_upper_path()?, spread })
+            members.push(ir.ErrorSetMember { name: p.expect_upper_path()?, spread })
             if !p.is_sym(.Bar) { break }
             let _ = p.next_as(.Variant)
         }
         if unmarked is .Some(pos) { p.mark(pos, .VariantName) }
         let span = p.span_from(start)
-        return ErrorDecls { members: [], decl: .ErrorSet(ast.ErrorSetDecl { name: move name, members: move members, grouped: false, span }) }
+        return ErrorDecls { members: [], decl: .ErrorSet(ir.ErrorSetDecl { name: move name, members: move members, grouped: false, span }) }
     }
     if p.is_sym(.LBrace) && !p.peek().newline_before {
         let open = p.next_as(.BlockOpen).span
-        let errors: Vec<ast.ErrorDecl> = []
+        let errors: Vec<ir.ErrorDecl> = []
         while !p.is_sym(.RBrace) {
             if p.is_eof() { fail p.error_here("Unterminated error group") }
             let member_start = p.start()
             let member = p.expect_upper()?
             let fields = p.optional_param_list()?
-            errors.push(ast.ErrorDecl { name: move member, fields: move fields, span: p.span_from(member_start) })
+            errors.push(ir.ErrorDecl { name: move member, fields: move fields, span: p.span_from(member_start) })
             p.expect_new_line()?
         }
         let _ = p.expect_as(.RBrace, .BlockClose)?
         if errors.len() == 0 { fail syntax_error("Error group ${name.name} is empty", open) }
-        let members: Vec<ast.ErrorSetMember> = []
-        for e in errors { members.push(ast.ErrorSetMember { name: e.name.clone(), spread: false }) }
+        let members: Vec<ir.ErrorSetMember> = []
+        for e in errors { members.push(ir.ErrorSetMember { name: e.name.clone(), spread: false }) }
         let span = p.span_from(start)
-        return ErrorDecls { members: move errors, decl: .ErrorSet(ast.ErrorSetDecl { name: move name, members: move members, grouped: true, span }) }
+        return ErrorDecls { members: move errors, decl: .ErrorSet(ir.ErrorSetDecl { name: move name, members: move members, grouped: true, span }) }
     }
     let fields = p.optional_param_list()?
-    ErrorDecls { members: [], decl: .Error(ast.ErrorDecl { name: move name, fields: move fields, span: p.span_from(start) }) }
+    ErrorDecls { members: [], decl: .Error(ir.ErrorDecl { name: move name, fields: move fields, span: p.span_from(start) }) }
 }
 
 // --- type declarations (spec §2.3) ------------------------------------------------
 
 /// `type Name<T, ...> = Type` or `type Name<T, ...> = Ctor(T, ...) | ..Union<X>`.
-fn Parser.type_decl(mut p: Parser) -> ast.TypeDecl fails { core.Diagnostic } {
+fn Parser.type_decl(mut p: Parser) -> ir.TypeDecl fails { core.Diagnostic } {
     let start = p.next().span.start
     let name = p.expect_upper()?
-    let params: Vec<ast.Ident> = []
+    let params: Vec<ir.Ident> = []
     if p.is_sym(.Lt) {
         let _ = p.next_as(.GenericOpen)
         while !p.is_sym(.Gt) {
@@ -802,8 +802,8 @@ fn Parser.type_decl(mut p: Parser) -> ast.TypeDecl fails { core.Diagnostic } {
         let _ = p.expect_as(.Gt, .GenericClose)?
     }
     let _ = p.expect_sym(.Eq)?
-    let body: ast.TypeBody = if p.is_sym(.Bar) || p.at_alternatives(0) { .Union(p.alternatives()?) } else { .Alias(p.ty()?) }
-    ast.TypeDecl { name: move name, params: move params, body: move body, span: p.span_from(start) }
+    let body: ir.TypeBody = if p.is_sym(.Bar) || p.at_alternatives(0) { .Union(p.alternatives()?) } else { .Alias(p.ty()?) }
+    ir.TypeDecl { name: move name, params: move params, body: move body, span: p.span_from(start) }
 }
 
 /// Whether the tokens `k` ahead can only start alternatives, never a type: `..Union`, `Ctor(` or `Ctor |`.
@@ -830,16 +830,16 @@ fn Parser.next_bar(mut p: Parser) -> bool {
     bar
 }
 
-fn Parser.alternatives(mut p: Parser) -> Vec<ast.Alternative> fails { core.Diagnostic } {
+fn Parser.alternatives(mut p: Parser) -> Vec<ir.Alternative> fails { core.Diagnostic } {
     let unmarked = p.first_bar()?
-    let out: Vec<ast.Alternative> = []
+    let out: Vec<ir.Alternative> = []
     out.push(p.alternative()?)
     while p.next_bar() { out.push(p.alternative()?) }
     if unmarked is .Some(pos) { p.mark(pos, .VariantName) }
     out
 }
 
-fn Parser.alternative(mut p: Parser) -> ast.Alternative fails { core.Diagnostic } {
+fn Parser.alternative(mut p: Parser) -> ir.Alternative fails { core.Diagnostic } {
     if p.is_sym(.DotDot) {
         let _ = p.next()
         return .Spread(p.ty()?)
@@ -854,14 +854,14 @@ fn Parser.alternative(mut p: Parser) -> ast.Alternative fails { core.Diagnostic 
 
 /// The name of an implementation. It has a capital, as for an effect, a type or an error; the older
 /// spelling `counting_from` for `CountingFrom` is read too, and rewritten by `telos fmt` (modules/respell.blood).
-fn Parser.installer_name(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
+fn Parser.installer_name(mut p: Parser) -> ir.Ident fails { core.Diagnostic } {
     if p.is_ident() { return p.expect_ident()? }
     if p.is_upper_at(0) { return p.expect_upper()? }
     fail p.error_here("An implementation needs a name, found ${p.found()}")
 }
 
 /// The parameters of a named implementation. Without any, the parentheses can be left out.
-fn Parser.installer_params(mut p: Parser, name: ast.Ident) -> Parameters fails { core.Diagnostic } {
+fn Parser.installer_params(mut p: Parser, name: ir.Ident) -> Parameters fails { core.Diagnostic } {
     if !p.is_sym(.LParen) { return Parameters.empty() }
     let open = p.pos
     let params = p.binding_params()?
@@ -916,9 +916,9 @@ fn snake_case(name: str) -> str {
 }
 
 struct OperationHead {
-    op: ast.Ident
-    patterns: Vec<ast.Pattern>
-    resume: Option<ast.Ident>
+    op: ir.Ident
+    patterns: Vec<ir.Pattern>
+    resume: Option<ir.Ident>
 }
 
 /// `Op(p, ...) =>` or `, k =>`. The argument patterns may carry `as`; the operation
@@ -928,7 +928,7 @@ fn Parser.operation_head(mut p: Parser) -> OperationHead fails { core.Diagnostic
     let op = p.member_name()?
     let patterns = p.optional_pattern_list()?
     if p.is_kw(.As) { fail p.error_here("An operation pattern cannot take `as`; alias its arguments instead, as in ${op.name}(x as y)") }
-    let resume: Option<ast.Ident> = .None
+    let resume: Option<ir.Ident> = .None
     if p.is_sym(.Comma) {
         let _ = p.next()
         resume = .Some(if p.is_sym(.Underscore) { ident("_", p.next().span) } else { p.expect_ident()? })
@@ -938,39 +938,39 @@ fn Parser.operation_head(mut p: Parser) -> OperationHead fails { core.Diagnostic
 }
 
 struct StructuralHead {
-    arg: ast.Type
-    row: ast.RowPattern
+    arg: ir.Type
+    row: ir.RowPattern
 }
 
-fn declares(params: Vec<ast.Ident>, name: str) -> bool { params.any({ x => x.name == name }) }
+fn declares(params: Vec<ir.Ident>, name: str) -> bool { params.any({ x => x.name == name }) }
 
 /// Only a canonical head can match a row; ordinary type syntax stays unambiguous.
-fn Parser.structural_head(mut p: Parser, params: Vec<ast.Ident>) -> StructuralHead fails { core.Diagnostic } {
+fn Parser.structural_head(mut p: Parser, params: Vec<ir.Ident>) -> StructuralHead fails { core.Diagnostic } {
     let _ = p.expect_as(.Lt, .GenericOpen)?
     let start = p.expect_sym(.LBrace)?.start
     let name = p.field_label()?
     let _ = p.expect_as(.LParen, .CallOpen)?
     let payload = p.expect_upper()?
     let _ = p.expect_sym(.RParen)?
-    let answer: Option<ast.Ident> = .None
+    let answer: Option<ir.Ident> = .None
     if p.is_sym(.Arrow) {
         let _ = p.next()
         answer = .Some(p.expect_upper()?)
     }
-    let rest: Option<ast.Ident> = .None
+    let rest: Option<ir.Ident> = .None
     if p.is_sym(.Comma) {
         let _ = p.next()
         let _ = p.expect_sym(.DotDot)?
         rest = .Some(p.expect_upper()?)
     }
     let _ = p.expect_sym(.RBrace)?
-    let alias: Option<ast.Ident> = .None
+    let alias: Option<ir.Ident> = .None
     if p.is_kw(.As) {
         let _ = p.next()
         alias = .Some(p.expect_upper()?)
     }
     let _ = p.expect_as(.Gt, .GenericClose)?
-    let binders: Vec<ast.Ident> = [payload.clone()]
+    let binders: Vec<ir.Ident> = [payload.clone()]
     if answer is .Some(a) { binders.push(a.clone()) }
     if rest is .Some(r) { binders.push(r.clone()) }
     let used: Set<str> = Set.new()
@@ -981,13 +981,13 @@ fn Parser.structural_head(mut p: Parser, params: Vec<ast.Ident>) -> StructuralHe
     }
     if alias is .Some(id) { if declares(params, id.name) { fail syntax_error("A whole-row alias must be fresh", id.span) } }
     let payload_span = payload.span
-    let ty = ast.Type { span: payload_span, kind: .Name { name: move payload, args: [] } }
-    let fields: Vec<ast.FieldType> = [ast.FieldType { name: move name, ty: move ty }]
-    let member: ast.RowMember = .Constructor
+    let ty = ir.Type { span: payload_span, kind: .Name { name: move payload, args: [] } }
+    let fields: Vec<ir.FieldType> = [ir.FieldType { name: move name, ty: move ty }]
+    let member: ir.RowMember = .Constructor
     if move answer is .Some(a) { member = .Operation(move a) }
     StructuralHead {
-        arg: ast.Type { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
-        row: ast.RowPattern { payload_requirements: [], hidden: [], member: move member, alias: move alias }
+        arg: ir.Type { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
+        row: ir.RowPattern { payload_requirements: [], hidden: [], member: move member, alias: move alias }
     }
 }
 
@@ -1010,7 +1010,7 @@ fn Parser.names_impl(p: Parser) -> bool {
 
 /// A module-level `impl`: `impl Name<T>(params) for Effect<Args> { ... }`, or the canonical
 /// `impl<T> Effect<Args> requires R { ... }` (spec §5.6).
-fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
+fn Parser.impl_decl(mut p: Parser) -> ir.ImplDecl fails { core.Diagnostic } {
     let start = p.expect_kw(.Impl)?
     if p.names_impl() {
         let name = p.installer_name()?
@@ -1033,15 +1033,15 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
     }
     let type_params = p.type_params()?
     let effect = p.expect_upper_path()?
-    let effect_args: Vec<ast.Type> = []
-    let row: Option<Box<ast.RowPattern>> = .None
+    let effect_args: Vec<ir.Type> = []
+    let row: Option<Box<ir.RowPattern>> = .None
     if p.is_sym(.Lt) && p.is_sym_at(.LBrace, 1) && p.is_sym_at(.LBracket, 2) && p.is_sym_at(.LParen, 5) {
         let head = p.structural_head(type_params)?
         let StructuralHead { arg, row: matched } = move head
         effect_args.push(move arg)
         row = .Some(Box.new(move matched))
     } else {
-        let alias: Option<ast.Ident> = .None
+        let alias: Option<ir.Ident> = .None
         effect_args = p.type_args_inner(true, mut alias)?
         if alias is .Some(a) {
             let structural = false
@@ -1052,7 +1052,7 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
             }
             if !structural { fail syntax_error("Only a structural row head can bind an alias", a.span) }
             if declares(type_params, a.name) { fail syntax_error("A whole-row alias must be fresh", a.span) }
-            row = .Some(Box.new(ast.RowPattern { payload_requirements: [], hidden: [], member: .Field, alias: .Some(a.clone()) }))
+            row = .Some(Box.new(ir.RowPattern { payload_requirements: [], hidden: [], member: .Field, alias: .Some(a.clone()) }))
         }
     }
     let reqs = p.requirements()?
@@ -1073,12 +1073,12 @@ fn Parser.impl_decl(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
 
 /// A module-level `let name = value` (spec §11.5). With `impl ...` as the value, and no type, it is an implementation with a
 /// name of its own (spec §6.1.6).
-fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
+fn Parser.let_decl(mut p: Parser) -> ir.Decl fails { core.Diagnostic } {
     let start = p.expect_kw(.Let)?
     // A reserved word is told as it is anywhere.
     if !p.is_ident() && !(p.peek().kind is .Keyword(k) && k != .Mut) { fail p.error_here("A top-level let gives one value a name, so it takes a lowercase name here and no pattern (spec §11.5)") }
     let name = p.expect_ident()?
-    let ty: Option<ast.Type> = .None
+    let ty: Option<ir.Type> = .None
     if p.is_sym(.Colon) {
         let _ = p.next()
         ty = .Some(p.ty()?)
@@ -1092,11 +1092,11 @@ fn Parser.let_decl(mut p: Parser) -> ast.Decl fails { core.Diagnostic } {
         return .Impl(move decl)
     }
     let init = p.expression()?
-    .Let(ast.LetDecl { name: move name, ty: move ty, init: move init, span: p.span_from(start.start) })
+    .Let(ir.LetDecl { name: move name, ty: move ty, init: move init, span: p.span_from(start.start) })
 }
 
 /// `impl Effect<Args> { ... }` or `impl<T>(params) for Effect<Args> { ... }` in expression position.
-pub fn Parser.impl_expr(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic } {
+pub fn Parser.impl_expr(mut p: Parser) -> ir.ImplDecl fails { core.Diagnostic } {
     let start = p.expect_kw(.Impl)?
     let type_params = p.type_params()?
     let params = Parameters.empty()
@@ -1122,13 +1122,13 @@ pub fn Parser.impl_expr(mut p: Parser) -> ast.ImplDecl fails { core.Diagnostic }
 }
 
 /// The `{ spreads setup clauses completion }` of an `impl`.
-fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { core.Diagnostic } {
-    let display: str = if head.kind == ast.ImplKind.Named { head.name.name.clone() } else { "impl ${head.effect.name}" }
+fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ir.ImplDecl fails { core.Diagnostic } {
+    let display: str = if head.kind == ir.ImplKind.Named { head.name.name.clone() } else { "impl ${head.effect.name}" }
     let _ = p.expect_as(.LBrace, .BlockOpen)?
-    let spreads: Vec<ast.Ident> = []
-    let init: Vec<ast.Stmt> = []
-    let clauses: Vec<ast.Clause> = []
-    let completion: Option<ast.Completion> = .None
+    let spreads: Vec<ir.Ident> = []
+    let init: Vec<ir.Stmt> = []
+    let clauses: Vec<ir.Clause> = []
+    let completion: Option<ir.Completion> = .None
     while !p.is_sym(.RBrace) {
         if p.is_sym(.DotDot) {
             if clauses.len() > 0 || completion.is_some() { fail p.error_here("A spread (..name) in $display must come before its first clause") }
@@ -1147,7 +1147,7 @@ fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { 
             let _ = p.expect_sym(.FatArrow)?
             let body = p.expression()?
             let span = p.span_from(clause_start)
-            completion = .Some(ast.Completion { pattern: move pattern, body: move body, span })
+            completion = .Some(ir.Completion { pattern: move pattern, body: move body, span })
         } else if head.effect_args.is_empty() && declares(head.type_params, head.effect.name) && p.at_every_operation() {
             clauses.push(p.every_operation(head.effect.name)?)
         } else if p.at_clause_start() {
@@ -1155,7 +1155,7 @@ fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { 
             let OperationHead { op, patterns, resume } = p.operation_head()?
             let body = p.expression()?
             let span = p.span_from(clause_start)
-            clauses.push(ast.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span })
+            clauses.push(ir.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span })
         } else {
             if (p.is_upper_at(0) || p.is_ident()) && p.at_reverse_conditional(1) {
                 fail syntax_error("Guards are allowed on match arms only, not on operation clauses", p.peek_at(1).span)
@@ -1172,7 +1172,7 @@ fn Parser.impl_rest(mut p: Parser, move head: ImplHead) -> ast.ImplDecl fails { 
     let label: Option<u64> = .None
     for t in effect_args { label_input(type_params, t, mut label)? }
     bind_label(type_params, installed, label, mut init)?
-    ast.ImplDecl {
+    ir.ImplDecl {
         row: .None
         kind
         name: move name
@@ -1202,24 +1202,24 @@ fn Parser.at_every_operation(p: Parser) -> bool {
 }
 
 /// `[k](args), resume => body`: `k` is a label in the body, and `args` the record of the operation's arguments.
-fn Parser.every_operation(mut p: Parser, effect: str) -> ast.Clause fails { core.Diagnostic } {
+fn Parser.every_operation(mut p: Parser, effect: str) -> ir.Clause fails { core.Diagnostic } {
     let start = p.next().span.start
     let label = p.expect_ident()?
     let _ = p.expect_sym(.RBracket)?
-    let op = ast.Ident { name: "[${label.name}]", span: p.span_from(start) }
-    let patterns: Vec<ast.Pattern> = []
-    let bound: Vec<ast.Ident> = [label.clone()]
+    let op = ir.Ident { name: "[${label.name}]", span: p.span_from(start) }
+    let patterns: Vec<ir.Pattern> = []
+    let bound: Vec<ir.Ident> = [label.clone()]
     if p.is_sym(.LParen) {
         let _ = p.expect_as(.LParen, .CallOpen)?
-        if p.is_sym(.Underscore) { patterns.push(ast.Pattern { kind: .Wild, span: p.next().span }) } else {
+        if p.is_sym(.Underscore) { patterns.push(ir.Pattern { kind: .Wild, span: p.next().span }) } else {
             let id = p.expect_ident()?
-            patterns.push(ast.Pattern { kind: .Bind(id.clone()), span: id.span })
+            patterns.push(ir.Pattern { kind: .Bind(id.clone()), span: id.span })
             bound.push(move id)
         }
         if !p.is_sym(.RParen) { fail p.error_here("[${label.name}] takes one binding, the record of its operation's arguments") }
         let _ = p.next()
     }
-    let resume: Option<ast.Ident> = .None
+    let resume: Option<ir.Ident> = .None
     if p.is_sym(.Comma) {
         let _ = p.next()
         if p.is_sym(.Underscore) { resume = .Some(ident("_", p.next().span)) } else {
@@ -1236,7 +1236,7 @@ fn Parser.every_operation(mut p: Parser, effect: str) -> ast.Clause fails { core
     let outer = std.mem.replace(mut p.label, .Some(move label))
     let body = p.expression()?
     p.label = move outer
-    ast.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span: p.span_from(start) }
+    ir.Clause { op: move op, patterns: move patterns, resume: move resume, body: move body, span: p.span_from(start) }
 }
 
 /// The offset after the `)` that closes the `(` at offset `k`, or `.None` at the end of input.
@@ -1272,7 +1272,7 @@ fn Parser.at_clause_start(p: Parser) -> bool {
     p.is_sym_at(.FatArrow, k) || p.is_sym_at(.Comma, k) || p.is_kw_at(.As, k)
 }
 
-fn Parser.fn_decl(mut p: Parser) -> ast.FnDecl fails { core.Diagnostic } {
+fn Parser.fn_decl(mut p: Parser) -> ir.FnDecl fails { core.Diagnostic } {
     let start = p.expect_kw(.Fn)?
     let name = p.expect_ident()?
     let type_params = p.type_params()?
@@ -1285,7 +1285,7 @@ fn Parser.fn_decl(mut p: Parser) -> ast.FnDecl fails { core.Diagnostic } {
     let label: Option<u64> = .None
     for x in installed { if x.ty is .Some(t) { label_input(type_params, t, mut label)? } }
     bind_label(type_params, installed, label, mut body.stmts)?
-    ast.FnDecl {
+    ir.FnDecl {
         name: move name
         type_params: move type_params
         params: move installed

@@ -28,7 +28,7 @@ struct CurrentRow {
 @derive(Eq)
 struct Need {
     effect: str
-    args: Vec<ast.Type>
+    args: Vec<ir.Type>
 }
 
 /// A place in a template whose evidence depends on a member.
@@ -72,7 +72,7 @@ struct MemberExpansion {
     requests: Map<core.Span, str>
     /// The error that a name in a pattern means, where a case of its module has the name too.
     errors: Map<core.Span, str>
-    arms: Map<core.Span, ast.Match>
+    arms: Map<core.Span, ir.Match>
     /// The written span behind each synthetic site.
     origins: Map<core.Span, core.Span>
     /// Where each site in a copy that lift_any_effect.blood made is used, which is whose text asks for what it needs.
@@ -90,29 +90,29 @@ fn MemberExpansion.new() -> MemberExpansion { MemberExpansion { any_effect: Set.
 
 /// The label and the payload binding of `[key](payload)`.
 struct LabelArm {
-    key: ast.Ident
-    payload: Option<ast.Ident>
+    key: ir.Ident
+    payload: Option<ir.Ident>
 }
 
-fn label_arm(arm: ast.MatchArm) -> Option<LabelArm> { if arm.pattern.kind is .Alias { pattern, .. } { label_of(pattern.view()) } else { label_of(arm.pattern) } }
+fn label_arm(arm: ir.Arm) -> Option<LabelArm> { if arm.pattern.kind is .Alias { pattern, .. } { label_of(pattern.view()) } else { label_of(arm.pattern) } }
 
-fn label_of(p: ast.Pattern) -> Option<LabelArm> {
+fn label_of(p: ir.Pattern) -> Option<LabelArm> {
     if p.kind is .Ctor { name, args } {
         if name.label().is_none() { return .None }
-        let payload: Option<ast.Ident> = .None
+        let payload: Option<ir.Ident> = .None
         if !args.is_empty() { if args[0].kind is .Bind(n) { payload = .Some(n.clone()) } }
         return .Some(LabelArm { key: name.clone(), payload })
     }
     .None
 }
 
-fn has_label_arm(m: ast.Match) -> bool { m.arms.any({ a => label_arm(a).is_some() }) }
+fn has_label_arm(m: ir.Match) -> bool { m.arms.any({ a => label_arm(a).is_some() }) }
 
 /// Whether `e` is `.name`, a member of a family its context names.
-fn is_dot(e: ast.Expr) -> bool { if e.kind is .Var(n) { n.starts_with(".") } else { false } }
+fn is_dot(e: ir.Expr) -> bool { if e.kind is .Var(n) { n.starts_with(".") } else { false } }
 
 /// `.op(args)` as the request `owner.op(args)`.
-fn request_operand(e: ast.Expr, owner: str) -> Option<ast.Expr> {
+fn request_operand(e: ir.Expr, owner: str) -> Option<ir.Expr> {
     if e.form is .Partial { return request_operand(syntax.as_call(e), owner) }
     if e.kind is .Call { callee, args } {
         let .Some(target) = request_operand_member(callee.view(), owner) else { return .None }
@@ -121,7 +121,7 @@ fn request_operand(e: ast.Expr, owner: str) -> Option<ast.Expr> {
     request_operand_member(e, owner)
 }
 
-fn request_operand_member(e: ast.Expr, owner: str) -> Option<ast.Expr> {
+fn request_operand_member(e: ir.Expr, owner: str) -> Option<ir.Expr> {
     if e.kind is .Var(written) {
         let n: str = written.clone()
         if !n.starts_with(".") { return .None }
@@ -137,20 +137,20 @@ fn MemberExpansion.generated(x: MemberExpansion, s: core.Span) -> bool { x.origi
 fn MemberExpansion.is_empty(x: MemberExpansion) -> bool { x.arms.is_empty() && x.dots.is_empty() && x.requests.is_empty() && x.errors.is_empty() }
 
 /// Install the arms in `program`, whose own bookkeeping is `base`.
-fn MemberExpansion.materialize(x: MemberExpansion, mut program: ast.Program, mut base: MemberExpansion) {
+fn MemberExpansion.materialize(x: MemberExpansion, mut program: ir.Program, mut base: MemberExpansion) {
     x.apply(mut program)
     base.origins = x.origins.clone()
     base.count = x.count
 }
 
 /// `program` as the checker saw it.
-fn MemberExpansion.program(x: MemberExpansion, program: ast.Program) -> ast.Program {
+fn MemberExpansion.program(x: MemberExpansion, program: ir.Program) -> ir.Program {
     let result = program.clone()
     x.apply(mut result)
     result
 }
 
-fn MemberExpansion.apply(x: MemberExpansion, mut program: ast.Program) {
+fn MemberExpansion.apply(x: MemberExpansion, mut program: ir.Program) {
     if x.is_empty() { return }
     // The visitor is postorder. Installing an outer arm can introduce another label match, with
     // its own specialized site.
@@ -163,21 +163,21 @@ fn MemberExpansion.apply(x: MemberExpansion, mut program: ast.Program) {
 }
 
 /// Write the error into a pattern whose name could have meant a case.
-fn MemberExpansion.name_error(x: MemberExpansion, mut p: ast.Pattern) {
-    let meant: Option<ast.Ident> = .None
-    if p.kind is .Ctor { name, .. } { if x.errors.lookup(name.span) is .Some(e) { meant = .Some(ast.Ident { name: e.clone(), span: name.span }) } }
+fn MemberExpansion.name_error(x: MemberExpansion, mut p: ir.Pattern) {
+    let meant: Option<ir.Ident> = .None
+    if p.kind is .Ctor { name, .. } { if x.errors.lookup(name.span) is .Some(e) { meant = .Some(ir.Ident { name: e.clone(), span: name.span }) } }
     let .Some(name) = meant else { return }
     if move std.mem.replace(mut p.kind, .Wild) is .Ctor { args, .. } { p.kind = .Ctor { name, args: move args } }
 }
 
 /// Whether a label match was replaced.
-fn MemberExpansion.install(x: MemberExpansion, mut e: ast.Expr) -> bool {
-    let request: Option<ast.Expr> = .None
+fn MemberExpansion.install(x: MemberExpansion, mut e: ir.Expr) -> bool {
+    let request: Option<ir.Expr> = .None
     if x.requests.get_view(e.span) is .Some(owner) { request = request_operand(e, owner) }
     if move request is .Some(operand) { e = syntax.node(.Request(Box.new(move operand), .None), e.span) }
     if is_dot(e) { if x.dots.lookup(e.span) is .Some(d) {
-        let path = ast.Type { kind: .Hole, span: e.span }
-        e = syntax.member(syntax.node(.TypePath(Box.new(path), d.family.clone()), e.span), d.name, e.span, e.span)
+        let path = ir.Type { kind: .Hole, span: e.span }
+        e = syntax.member(syntax.node(.Owner(Box.new(path), d.family.clone()), e.span), d.name, e.span, e.span)
     } }
     if !(e.kind is .Match(m) && has_label_arm(m.view())) { return false }
     let .Some(found) = x.arms.lookup(e.span) else { return false }
@@ -211,7 +211,7 @@ fn MemberExpansion.site(mut x: MemberExpansion, span: core.Span) -> core.Span {
     fresh
 }
 
-fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
+fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ir.Expr) {
     let whole = e.at == e.span
     e.span = x.site(e.span)
     if e.kind is .Call { .. } | .Index { .. } | .Member { .. } || e.form is .Optional | .Partial { e.at = x.site(e.at) } else if whole { e.at = e.span }
@@ -235,13 +235,13 @@ fn MemberExpansion.fresh_sites(mut x: MemberExpansion, mut e: ast.Expr) {
 }
 
 /// A copy of an arm's `body` with `bindings` before it.
-fn MemberExpansion.specialize(mut x: MemberExpansion, mut body: ast.Expr, bindings: Vec<ast.Stmt>) {
+fn MemberExpansion.specialize(mut x: MemberExpansion, mut body: ir.Expr, bindings: Vec<ir.Stmt>) {
     walk_expr(mut body) { e => x.fresh_sites(mut e) }
     let stmts = bindings.clone()
     let span = x.site(body.span)
     let inner = std.mem.replace(mut body, syntax.node(.Unit, span))
-    stmts.push(ast.Stmt { span: inner.span, kind: .Expr(inner) })
-    body = syntax.node(.Block(ast.Block { stmts, span }), span)
+    stmts.push(ir.Stmt { span: inner.span, kind: .Expr(inner) })
+    body = syntax.node(.Block(ir.Block { stmts, span }), span)
 }
 
 // --- expansion while checking -------------------------------------------------------
@@ -312,7 +312,7 @@ fn Checker.member_family(mut c: Checker, ty: Ty) -> MemberFamily {
 }
 
 /// The member an ordinary arm covers whatever its payload.
-fn covered_member(arm: ast.MatchArm) -> Option<str> {
+fn covered_member(arm: ir.Arm) -> Option<str> {
     if arm.guard.is_some() { return .None }
     let p = match_core(arm.pattern)
     let name: Option<str> = .None
@@ -328,7 +328,7 @@ fn covered_member(arm: ast.MatchArm) -> Option<str> {
 }
 
 /// `m` with its label arms expanded over the members of `ty`, or `.None` without label arms.
-fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span) -> Option<ast.Match> {
+fn Checker.expand_members(mut c: Checker, m: ir.Match, ty: Ty, span: core.Span) -> Option<ir.Match> {
     if !has_label_arm(m) { return .None }
     if c.store.prune(ty) is .List(_) {
         // `[x]` is the pattern of a list with one item here.
@@ -340,7 +340,7 @@ fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span)
         }
     }
     let family = c.member_family(ty)
-    let arms: Vec<ast.MatchArm> = []
+    let arms: Vec<ir.Arm> = []
     let covered: Vec<str> = []
     let first = true
     for arm in m.arms {
@@ -372,13 +372,13 @@ fn Checker.expand_members(mut c: Checker, m: ast.Match, ty: Ty, span: core.Span)
         }
         if arms.len() == before && !family.cases.is_empty() { c.error(UNREACHABLE, "No remaining members for this label arm", at) }
     }
-    let expanded = ast.Match { selected_row: m.selected_row.clone(), scrutinee: m.scrutinee.clone(), arms, impossible_operations: family.impossible.clone() }
+    let expanded = ir.Match { selected_row: m.selected_row.clone(), scrutinee: m.scrutinee.clone(), arms, impossible_operations: family.impossible.clone() }
     c.members.arms.insert(span, expanded.clone())
     .Some(expanded)
 }
 
 /// Whether the label, the payload and the alias of `arm` have three names.
-fn distinct_names(arm: ast.MatchArm, l: LabelArm) -> bool {
+fn distinct_names(arm: ir.Arm, l: LabelArm) -> bool {
     let k = l.key.label() ?? ""
     let payload = l.payload ?? syntax.ident("", l.key.span)
     if payload.name == k { return false }
@@ -387,30 +387,30 @@ fn distinct_names(arm: ast.MatchArm, l: LabelArm) -> bool {
 }
 
 /// `arm` at one member of its family.
-fn MemberExpansion.member_arm(mut x: MemberExpansion, arm: ast.MatchArm, l: LabelArm, effect: Option<str>, member: MemberCase) -> ast.MatchArm {
+fn MemberExpansion.member_arm(mut x: MemberExpansion, arm: ir.Arm, l: LabelArm, effect: Option<str>, member: MemberCase) -> ir.Arm {
     let at = l.key.span
     let op = syntax.ident(member.name, at)
     let error = member.result is .Error
-    let bindings: Vec<ast.Stmt> = []
+    let bindings: Vec<ir.Stmt> = []
     bindings.push(syntax.let_stmt(syntax.ident(l.key.label() ?? "", at), false, syntax.node(.Str(if error { core.plain_name(member.name) } else { member.name.clone() }), at), at))
-    let args: Vec<ast.Pattern> = []
-    let values: Vec<ast.Expr> = []
+    let args: Vec<ir.Pattern> = []
+    let values: Vec<ir.Expr> = []
     for i in 0..member.arity {
-        let kind: ast.PatternKind = .Wild
+        let kind: ir.PatternKind = .Wild
         if l.payload is .Some(p) {
             kind = .Bind(syntax.ident("#argument$i", p.span))
             values.push(syntax.var("#argument$i", p.span))
         }
-        args.push(ast.Pattern { kind, span: at })
+        args.push(ir.Pattern { kind, span: at })
     }
     if l.payload is .Some(p) {
-        let value: ast.ExprKind = if values.is_empty() { .Unit } else if values.len() == 1 { values[0].kind.clone() } else { .Tuple(values.clone()) }
+        let value: ir.ExprKind = if values.is_empty() { .Unit } else if values.len() == 1 { values[0].kind.clone() } else { .Tuple(values.clone()) }
         if member.result is .Failed(errors) { value = failure_of(values[0], failure_type(errors, at)).kind.clone() }
         bindings.push(syntax.let_stmt(p, false, syntax.node(value, p.span), p.span))
     }
-    let kind: ast.PatternKind = .Wild
+    let kind: ir.PatternKind = .Wild
     if effect is .Some(n) { kind = .Request { effect: syntax.ident(n, at), op, args } } else { kind = .Ctor { name: op, args } }
-    if error { kind = .Ctor { name: syntax.ident("Err", at), args: [ast.Pattern { kind: move kind, span: at }] } }
+    if error { kind = .Ctor { name: syntax.ident("Err", at), args: [ir.Pattern { kind: move kind, span: at }] } }
     let out = arm.clone()
     out.pattern = with_core(arm.pattern, kind)
     if arm.guard is .Some(g) {

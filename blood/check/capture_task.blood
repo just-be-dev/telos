@@ -14,7 +14,7 @@ enum Role { None, Exit, Scope }
 
 /// Whether `object.Fork` forks a task: `Task.Fork`, or `tasks.Fork` on the parameter of a
 /// `Task.scope` callback.
-fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
+fn Analyzer.is_task_scope(mut a: Analyzer, object: ir.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
     if n == "Task" && !a.is_bound(n) { return !a.fns.contains("Task") && !a.effects.contains("Task") }
     if a.lookup(n) is .Some(h) { if h is .Value(v) { for r in v.roots { if a.scope_roots.contains(r.root) { return true } } } }
@@ -24,7 +24,7 @@ fn Analyzer.is_task_scope(mut a: Analyzer, object: ast.Expr) -> bool {
 /// `Task.scope(f)`: children forked inside live until the call completes. The scope and the
 /// handles of its children are valid only inside the call: it is a `given` of no effect for
 /// the lifetime checks.
-fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>, open: core.Span) -> Val {
+fn Analyzer.task_scope(mut a: Analyzer, callee: ir.Expr, args: Vec<ir.Expr>, open: core.Span) -> Val {
     let outside = a.ctx()
     if args.len() == 1 && args[0].kind is .Lambda(l) && l.view().params.len() <= 1 { a.lambda_role = .Scope }
     let id = a.fresh_id()
@@ -47,7 +47,7 @@ fn Analyzer.task_scope(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>, o
 /// `Task.Fork(f)` or `tasks.Fork(f)`: the child runs on another task until its scope closes
 /// (§9). It may not capture a `mut` of its parent (§9.2), a `boundary` exit (§7.1) or its parent's
 /// scope (§9); what it retains must outlive the scope (§9 rule 3, §6.3).
-fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Expr>) -> Val {
+fn Analyzer.fork(mut a: Analyzer, object: ir.Expr, args: Vec<ir.Expr>) -> Val {
     let dest = a.scope_of(object)
     // The child body belongs to no enclosing scope of this task.
     let scopes = std.mem.replace(mut a.task_scopes, [])
@@ -72,7 +72,7 @@ fn Analyzer.fork(mut a: Analyzer, object: ast.Expr, args: Vec<ast.Expr>) -> Val 
 }
 
 /// Where the scope lives that `object` names: `Task` is the innermost one.
-fn Analyzer.scope_of(mut a: Analyzer, object: ast.Expr) -> Ctx {
+fn Analyzer.scope_of(mut a: Analyzer, object: ir.Expr) -> Ctx {
     let n = a.task_scopes.len()
     let dest = if n == 0 { Ctx { frames: [], withs: [] } } else { a.task_scopes[n - 1].clone() }
     // A scope that has a name may be one further out. `Task.Fork` uses the enclosing one, so a closure that calls it captures that.
@@ -86,7 +86,7 @@ fn Analyzer.scope_of(mut a: Analyzer, object: ast.Expr) -> Ctx {
 /// `Task.Delegate` or `tasks.Delegate`: a task that whoever has its resolver finishes. The handle stays in the scope as a child's does.
 /// The resolver may go anywhere, also out of the scope. What it's given is checked at each call (`Analyzer.call`), and joining the task
 /// gives nothing that depends on a scope.
-fn Analyzer.delegate(mut a: Analyzer, object: ast.Expr) -> Val {
+fn Analyzer.delegate(mut a: Analyzer, object: ir.Expr) -> Val {
     let parts: Vec<Part> = []
     part_set(mut parts, "0", Val.root(a.new_root(.Handle, TASK_HANDLE, a.scope_of(object))), false)
     part_set(mut parts, "1", Val {}, false)
@@ -99,7 +99,7 @@ fn Analyzer.implementation(a: Analyzer, name: str) -> Vec<Place> {
 }
 
 /// `v` with what the type of `e` tells of the tasks that calling it makes.
-fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ast.Expr) -> Val {
+fn Analyzer.with_tasks(mut a: Analyzer, move v: Val, e: ir.Expr) -> Val {
     if v.is_boundary() || v.call.is_none() && v.roots.is_empty() && v.puts.is_empty() { return v }
     let all = a.checked.tasks(e)
     if all.is_empty() { return v }
@@ -252,12 +252,12 @@ fn Analyzer.joined_child(a: Analyzer, receiver: Val) -> Option<Val> {
 }
 
 /// `Effect<F>.Op(args)`: a description retains its arguments.
-fn Analyzer.request(mut a: Analyzer, x: ast.Expr) -> Val {
+fn Analyzer.request(mut a: Analyzer, x: ir.Expr) -> Val {
     if x.kind is .Call { callee, args, .. } { return a.described(callee.view(), args) }
     a.described(x, [])
 }
 
-fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>) -> Val {
+fn Analyzer.described(mut a: Analyzer, callee: ir.Expr, args: Vec<ir.Expr>) -> Val {
     let v = Val {}
     let given: Vec<Val> = []
     for e in args { if !syntax.is_hole(e) {
@@ -280,14 +280,14 @@ fn Analyzer.described(mut a: Analyzer, callee: ast.Expr, args: Vec<ast.Expr>) ->
 }
 
 /// Whether `object` is the prelude effect `Wait`.
-fn Analyzer.is_wait(a: Analyzer, object: ast.Expr) -> bool {
+fn Analyzer.is_wait(a: Analyzer, object: ir.Expr) -> bool {
     let .Var(n) = object.kind else { return false }
     n == WAIT_EFFECT && !a.is_bound(n) && !a.effects.contains(n)
 }
 
 /// `Effect.perform(request)`: performing a description consumes it; the answer is owned, except
 /// that of a wait, which a transform can have made.
-fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Expr>) -> Val {
+fn Analyzer.perform(mut a: Analyzer, args: Vec<ir.Expr>) -> Val {
     let out = Val {}
     for e in args {
         if !syntax.is_hole(e) {
@@ -308,7 +308,7 @@ fn Analyzer.perform(mut a: Analyzer, args: Vec<ast.Expr>) -> Val {
 
 /// `body given { entries }`: the surviving entries are installed in dependency order, as the
 /// checker planned; without a plan, as written.
-fn Analyzer.with_provision(mut a: Analyzer, w: ast.With, entries: Vec<ast.Expr>, at: core.Span) -> Val {
+fn Analyzer.with_provision(mut a: Analyzer, w: ir.With, entries: Vec<ir.Expr>, at: core.Span) -> Val {
     let vals: Vec<Val> = []
     for e in entries {
         let v = a.expr(e)

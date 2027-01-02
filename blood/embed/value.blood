@@ -28,7 +28,7 @@ fn weight(v0: HostValue) -> u64 {
     n
 }
 
-fn digits_weight(x: ast.IntLiteral) -> u64 { if x.digits.len() > 18 { x.digits.len() / 2 + 32 } else { 0 } }
+fn digits_weight(x: ir.IntLiteral) -> u64 { if x.digits.len() > 18 { x.digits.len() / 2 + 32 } else { 0 } }
 
 /// What one value takes in the host's form, however small.
 const HOST_BYTES: u64 = 96
@@ -156,8 +156,8 @@ fn gathered(mut m: rt.Machine, p: u64, at: u64, n: u64, mut done: Vec<u64>) {
     done.push(p)
 }
 
-fn int_of(mut m: rt.Machine, n: ast.IntLiteral) -> u64 fails { rt.Refused } {
-    let .Some(x) = ast.IntLiteral.from_digits(n.negative, n.digits) else { fail rt.Refused { message: "An Int is written in decimal digits, got ${n.show()}" } }
+fn int_of(mut m: rt.Machine, n: ir.IntLiteral) -> u64 fails { rt.Refused } {
+    let .Some(x) = ir.IntLiteral.from_digits(n.negative, n.digits) else { fail rt.Refused { message: "An Int is written in decimal digits, got ${n.show()}" } }
     rt.int_parse(mut m, x.negative, x.digits)
 }
 
@@ -250,10 +250,10 @@ fn container(m: rt.Machine, v: u64, mut done: Vec<HostValue>) -> HostValue {
     .Variant { family: move family, tag: rt.name_of(m, c.tag.to_u64()).to_owned(), fields: move items }
 }
 
-fn int_literal(m: rt.Machine, v: u64) -> ast.IntLiteral {
+fn int_literal(m: rt.Machine, v: u64) -> ir.IntLiteral {
     let text = rt.int_show(m, v)
     let negative = text.starts_with("-")
-    ast.IntLiteral { negative, digits: if negative { text[1..text.len()].clone() } else { move text } }
+    ir.IntLiteral { negative, digits: if negative { text[1..text.len()].clone() } else { move text } }
 }
 
 // --- as text -----------------------------------------------------------------------------------------

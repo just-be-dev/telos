@@ -21,7 +21,7 @@ struct Respelling {
 /// What respelling needs to know of an imported module.
 struct Known {
     specifier: str
-    tree: ast.Module
+    tree: ir.Module
     /// Its implementations, by the linker's names.
     installers: Vec<str>
     /// Those of them that it renames when it is formatted.
@@ -107,21 +107,21 @@ pub fn respell(source: core.Source, neighbours: Vec<Neighbour>) -> Option<str> {
 }
 
 /// The name of an implementation as its declaration writes it.
-fn declared(d: ast.Decl) -> ast.Ident {
+fn declared(d: ir.Decl) -> ir.Ident {
     match d {
         .Impl(i) => i.name.clone()
-        _ => ast.Ident { name: "", span: core.Span {} }
+        _ => ir.Ident { name: "", span: core.Span {} }
     }
 }
 
 /// The names that a module's own implementations get. `taken` are the capitals that it uses.
-fn respellings(text: str, tree: ast.Module, taken: Set<str>) -> Vec<Respelling> {
+fn respellings(text: str, tree: ir.Module, taken: Set<str>) -> Vec<Respelling> {
     let out: Vec<Respelling> = []
     for d in tree.program.decls {
         let id = declared(d)
         // A canonical implementation has no name of its own, and one in a `let` is named like any value.
         if id.name.is_empty() || !(id.name.byte(0) == '_' || id.name.byte(0) >= 'a' && id.name.byte(0) <= 'z') { continue }
-        if d is .Impl(i) { if i.kind == ast.ImplKind.Canonical || text[i.span.start.to_u64()..].starts_with("let") { continue } }
+        if d is .Impl(i) { if i.kind == ir.ImplKind.Canonical || text[i.span.start.to_u64()..].starts_with("let") { continue } }
         let to = capitalized(id.name)
         if to.is_empty() || !is_capital(to) || is_reserved(to) || taken.contains(to) { continue }
         out.push(Respelling { from: id.name.clone(), to: move to })
@@ -137,7 +137,7 @@ fn respellings(text: str, tree: ast.Module, taken: Set<str>) -> Vec<Respelling> 
 }
 
 /// The imported modules whose text is known.
-fn known(tree: ast.Module, neighbours: Vec<Neighbour>) -> Vec<Known> {
+fn known(tree: ir.Module, neighbours: Vec<Neighbour>) -> Vec<Known> {
     let out: Vec<Known> = []
     for i in tree.imports {
         let specifier = i.path.clone()
@@ -153,7 +153,7 @@ fn known(tree: ast.Module, neighbours: Vec<Neighbour>) -> Vec<Known> {
         let .Ok(m) = move parsed else { continue }
         let installers: Vec<str> = []
         for d in m.program.decls {
-            if d is .Impl(x) { if x.kind != ast.ImplKind.Canonical { installers.push(x.name.name.clone()) } }
+            if d is .Impl(x) { if x.kind != ir.ImplKind.Canonical { installers.push(x.name.name.clone()) } }
         }
         let renamed = respellings(source.text, m, capitals(source))
         out.push(Known { specifier: move specifier, tree: move m, installers: move installers, renamed: move renamed })
@@ -170,7 +170,7 @@ fn newest(modules: Vec<Known>, r: Meaning) -> Option<str> {
 }
 
 /// The items of `import m {...}` that are installers, and what the source calls them.
-fn respell_items(text: str, m: Known, items: Vec<ast.ImportItem>, mut taken: Set<str>, mut local: Vec<Respelling>, mut edits: Vec<core.Edit>) {
+fn respell_items(text: str, m: Known, items: Vec<ir.ImportItem>, mut taken: Set<str>, mut local: Vec<Respelling>, mut edits: Vec<core.Edit>) {
     for i in 0..items.len() {
         let name = items[i].name.name.clone()
         let capital = capitalized(name)
@@ -195,7 +195,7 @@ fn respell_items(text: str, m: Known, items: Vec<ast.ImportItem>, mut taken: Set
 }
 
 /// The names in `source` that mean a declaration of its own or of `modules`. Those of other modules are left out.
-fn meanings(source: core.Source, tree: ast.Module, modules: Vec<Known>) -> Vec<Meaning> {
+fn meanings(source: core.Source, tree: ir.Module, modules: Vec<Known>) -> Vec<Meaning> {
     let targets: Vec<Option<u64>> = []
     for i in tree.imports {
         let target: Option<u64> = .None

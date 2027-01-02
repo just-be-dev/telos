@@ -1,120 +1,120 @@
 /// `&&`, `||`, `if`, `? ??`, `??`, `a?` and `a!` as what they mean: a `match`. And `while` and `for`, a `loop` around one.
 namespace syntax
 
-fn on_bool(form: ast.Form, move cond: ast.Expr, move yes: ast.Expr, move no: ast.Expr, span: core.Span, at: core.Span) -> ast.Expr {
-    let arms: Vec<ast.MatchArm> = [bool_arm(true, move yes, cond.span), bool_arm(false, move no, cond.span)]
-    node_as(form, .Match(Box.new(ast.Match { scrutinee: move cond, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
+fn on_bool(form: ir.Form, move cond: ir.Expr, move yes: ir.Expr, move no: ir.Expr, span: core.Span, at: core.Span) -> ir.Expr {
+    let arms: Vec<ir.Arm> = [bool_arm(true, move yes, cond.span), bool_arm(false, move no, cond.span)]
+    node_as(form, .Match(Box.new(ir.Match { scrutinee: move cond, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
-fn bool_arm(value: bool, move body: ast.Expr, at: core.Span) -> ast.MatchArm {
+fn bool_arm(value: bool, move body: ir.Expr, at: core.Span) -> ir.Arm {
     let span = body.span
-    ast.MatchArm { pattern: ast.Pattern { kind: .Lit(.Bool(value)), span: at }, guard: .None, body: move body, span }
+    ir.Arm { pattern: ir.Pattern { kind: .Lit(.Bool(value)), span: at }, guard: .None, body: move body, span }
 }
 
 /// `cond ? { then } ?? { otherwise }`.
-fn if_else(move cond: ast.Expr, move then: ast.Block, move otherwise: ast.Expr, span: core.Span) -> ast.Expr {
+fn if_else(move cond: ir.Expr, move then: ir.Block, move otherwise: ir.Expr, span: core.Span) -> ir.Expr {
     let at = then.span
     on_bool(.If, move cond, node(.Block(move then), at), move otherwise, span, span)
 }
 
 /// `cond ? { then }`.
-fn when(move cond: ast.Expr, move then: ast.Block, span: core.Span) -> ast.Expr {
+fn when(move cond: ir.Expr, move then: ir.Block, span: core.Span) -> ir.Expr {
     let at = then.span
     let some = node(.Complete(Box.new(node(.Block(move then), at)), .Known(.Some(.Some))), at)
     on_bool(.When, move cond, move some, var(ir.NONE, span), span, span)
 }
 
 /// `a && b`, with the operator at `at`.
-fn both(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.And, move a, move b, node(.Bool(false), at), span, at) }
+fn both(move a: ir.Expr, move b: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr { on_bool(.And, move a, move b, node(.Bool(false), at), span, at) }
 
 /// `a || b`.
-fn either(move a: ast.Expr, move b: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_bool(.Or, move a, node(.Bool(true), at), move b, span, at) }
+fn either(move a: ir.Expr, move b: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr { on_bool(.Or, move a, node(.Bool(true), at), move b, span, at) }
 
 /// `value ?? fallback`, with the operator at `at`.
-fn or_else(move value: ast.Expr, move fallback: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Fallback, move value, move fallback, at, span) }
+fn or_else(move value: ir.Expr, move fallback: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr { on_option(.Fallback, move value, move fallback, at, span) }
 
 /// `value?`, with the operator at `at`. The checker decides whether the `None` goes out as `Ok(None)`.
-fn or_leave(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr { on_option(.Absent, move value, node(.Return(.Some(Box.new(var(ir.NONE, at)))), at), at, span) }
+fn or_leave(move value: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr { on_option(.Absent, move value, node(.Return(.Some(Box.new(var(ir.NONE, at)))), at), at, span) }
 
 /// `value?.name`, with the name at `at`.
-fn optional_member(move value: ast.Expr, name: str, at: core.Span, span: core.Span) -> ast.Expr {
+fn optional_member(move value: ir.Expr, name: str, at: core.Span, span: core.Span) -> ir.Expr {
     let held = value.span
-    let arms: Vec<ast.MatchArm> = [
-        ast.MatchArm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: member(var(ir.HELD, at), name, at, at), span: held }
-        ast.MatchArm { pattern: case(ir.NONE, [], at), guard: .None, body: var(ir.NONE, at), span: at }
+    let arms: Vec<ir.Arm> = [
+        ir.Arm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: member(var(ir.HELD, at), name, at, at), span: held }
+        ir.Arm { pattern: case(ir.NONE, [], at), guard: .None, body: var(ir.NONE, at), span: at }
     ]
-    node_as(.Optional, .Match(Box.new(ast.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
+    node_as(.Optional, .Match(Box.new(ir.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
 /// What `value` holds, or `otherwise`.
-fn on_option(form: ast.Form, move value: ast.Expr, move otherwise: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
+fn on_option(form: ir.Form, move value: ir.Expr, move otherwise: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr {
     let (held, other) = (value.span, otherwise.span)
-    let arms: Vec<ast.MatchArm> = [
-        ast.MatchArm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: held }
-        ast.MatchArm { pattern: case(ir.NONE, [], at), guard: .None, body: move otherwise, span: other }
+    let arms: Vec<ir.Arm> = [
+        ir.Arm { pattern: case(ir.SOME, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: held }
+        ir.Arm { pattern: case(ir.NONE, [], at), guard: .None, body: move otherwise, span: other }
     ]
-    node_as(form, .Match(Box.new(ast.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
+    node_as(form, .Match(Box.new(ir.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
 /// `value!`, with the operator at `at`. An error that is a value fails, so the second arm is just the error.
-fn or_fail(move value: ast.Expr, at: core.Span, span: core.Span) -> ast.Expr {
+fn or_fail(move value: ir.Expr, at: core.Span, span: core.Span) -> ir.Expr {
     let held = value.span
-    let arms: Vec<ast.MatchArm> = [
-        ast.MatchArm { pattern: case(ir.OK, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: held }
-        ast.MatchArm { pattern: case(ir.ERR, [bound(ir.FAILED, at)], at), guard: .None, body: var(ir.FAILED, at), span: at }
+    let arms: Vec<ir.Arm> = [
+        ir.Arm { pattern: case(ir.OK, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: held }
+        ir.Arm { pattern: case(ir.ERR, [bound(ir.FAILED, at)], at), guard: .None, body: var(ir.FAILED, at), span: at }
     ]
-    node_as(.Propagate, .Match(Box.new(ast.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
+    node_as(.Propagate, .Match(Box.new(ir.Match { scrutinee: move value, arms: move arms, selected_row: .None, impossible_operations: [] })), span, at)
 }
 
-pub fn bound(name: str, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Bind(ident(name, at)), span: at } }
+pub fn bound(name: str, at: core.Span) -> ir.Pattern { ir.Pattern { kind: .Bind(ident(name, at)), span: at } }
 
-pub fn case(name: str, move args: Vec<ast.Pattern>, at: core.Span) -> ast.Pattern { ast.Pattern { kind: .Ctor { name: ident(name, at), args: move args }, span: at } }
+pub fn case(name: str, move args: Vec<ir.Pattern>, at: core.Span) -> ir.Pattern { ir.Pattern { kind: .Ctor { name: ident(name, at), args: move args }, span: at } }
 
 /// `while cond { body }`: `loop { cond ? { body } ?? { break } }`. The condition is in the loop then, so a `break` in it has to
 /// pass that one (`Parser.passing`).
-fn while_loop(move cond: ast.Expr, move body: ast.Block, span: core.Span) -> ast.Expr {
+fn while_loop(move cond: ir.Expr, move body: ir.Block, span: core.Span) -> ir.Expr {
     let (at, end) = (body.span, cond.span)
     let step = on_bool(.Plain, move cond, node(.Block(move body), at), node(.Break(.None, 0), end), span, span)
-    let stmts: Vec<ast.Stmt> = [ast.Stmt { kind: .Expr(move step), span }]
-    node_as(.While, .Loop(ast.Block { stmts: move stmts, span }), span, span)
+    let stmts: Vec<ir.Stmt> = [ir.Stmt { kind: .Expr(move step), span }]
+    node_as(.While, .Loop(ir.Block { stmts: move stmts, span }), span, span)
 }
 
 /// What stands for a `_` among the arguments of a call, until they are all there. It's never in a program.
 const HOLE: str = "#hole"
 
-pub fn is_hole(e: ast.Expr) -> bool { if e.kind is .Var(n) { n == HOLE } else { false } }
+pub fn is_hole(e: ir.Expr) -> bool { if e.kind is .Var(n) { n == HOLE } else { false } }
 
-pub fn has_hole(args: Vec<ast.Expr>) -> bool { args.any({ x => is_hole(x) }) }
+pub fn has_hole(args: Vec<ir.Expr>) -> bool { args.any({ x => is_hole(x) }) }
 
 fn held_name(n: u64) -> str { "#held$n" }
 
 /// `callee(args)`, whose `(` is at `at`. `f(a, _)` is `{ let #held0 = f; let #held1 = a; fn(#held2) { #held0(#held1, #held2) } }`: the
 /// callee and what is given run once, here.
-fn apply(move callee: ast.Expr, move args: Vec<ast.Expr>, span: core.Span, at: core.Span) -> ast.Expr {
+fn apply(move callee: ir.Expr, move args: Vec<ir.Expr>, span: core.Span, at: core.Span) -> ir.Expr {
     if !has_hole(args) { return node_at(.Call { callee: Box.new(move callee), args: move args }, span, at) }
     let called = callee.span
-    let stmts: Vec<ast.Stmt> = [let_stmt(ident(held_name(0), called), false, move callee, called)]
-    let params: Vec<ast.Param> = []
-    let all: Vec<ast.Expr> = []
+    let stmts: Vec<ir.Stmt> = [let_stmt(ident(held_name(0), called), false, move callee, called)]
+    let params: Vec<ir.Param> = []
+    let all: Vec<ir.Expr> = []
     for x in move args {
         let (name, place) = (ident(held_name(all.len() + 1), x.span), x.span)
         all.push(var(name.name, place))
-        if is_hole(x) { params.push(ast.Param { name, ty: .None, span: place }) } else { stmts.push(let_stmt(name, false, move x, place)) }
+        if is_hole(x) { params.push(ir.Param { name, ty: .None, span: place }) } else { stmts.push(let_stmt(name, false, move x, place)) }
     }
-    // The checker notes what it finds for the whole at `at`, so the call in it is elsewhere.
-    let inner = node_at(.Call { callee: Box.new(var(held_name(0), called)), args: move all }, span, core.Span.empty(at.start))
-    let body = ast.Block { stmts: [stated(move inner)], span }
-    stmts.push(stated(node(.Lambda(Box.new(ast.Lambda { params: move params, ret: .None, reqs: .None, body: move body })), span)))
-    node_as(.Partial, .Block(ast.Block { stmts: move stmts, span }), span, at)
+    // The checker notes what it finds by where the whole is, so the call in it is elsewhere.
+    let inner = node(.Call { callee: Box.new(var(held_name(0), called)), args: move all }, core.Span.empty(at.start))
+    let body = ir.Block { stmts: [ir.Stmt { kind: .Expr(move inner), span }], span }
+    stmts.push(stated(node(.Lambda(Box.new(ir.Lambda { params: move params, ret: .None, reqs: .None, body: move body })), span)))
+    node_as(.Partial, .Block(ir.Block { stmts: move stmts, span }), span, at)
 }
 
 /// `e`, a call with a `_`, as that call again.
-pub fn as_call(e: ast.Expr) -> ast.Expr { opened(e.clone()) }
+pub fn as_call(e: ir.Expr) -> ir.Expr { opened(e.clone()) }
 
-fn opened(move e: ast.Expr) -> ast.Expr {
+fn opened(move e: ir.Expr) -> ir.Expr {
     let (span, at) = (e.span, e.at)
-    let given: Map<str, ast.Expr> = Map.new()
-    let args: Vec<ast.Expr> = []
+    let given: Map<str, ir.Expr> = Map.new()
+    let args: Vec<ir.Expr> = []
     if move e.kind is .Block(b) {
         for s in move b.stmts {
             match move s.kind {
@@ -129,7 +129,7 @@ fn opened(move e: ast.Expr) -> ast.Expr {
 }
 
 /// The arguments of the call in `f`, the `fn` that a call with a `_` is, maybe with installations around it.
-fn inner_call(f: ast.Expr, g: (Vec<ast.Expr>) -> ()) {
+fn inner_call(f: ir.Expr, g: (Vec<ir.Expr>) -> ()) {
     match f.kind {
         .With(w) => inner_call(w.view().body, g)
         .Lambda(l) => if l.view().body.stmts[0].kind is .Expr(x) && x.kind is .Call { args, .. } { g(args) }
@@ -140,36 +140,36 @@ fn inner_call(f: ast.Expr, g: (Vec<ast.Expr>) -> ()) {
 /// `for binder in items { body }`, whose keyword is at `at`:
 /// `{ let #source = items; let mut #state = start; loop { match next { Some((binder, #later)) => { #state = #later; { body } }, None => break } } }`
 /// with the requests `start` = `Iterate.Start(#source)` and `next` = `Iterate.Next(#source, #state)`.
-fn for_loop(move binder: ast.Pattern, move items: ast.Expr, move body: ast.Block, at: core.Span, span: core.Span) -> ast.Expr {
+fn for_loop(move binder: ir.Pattern, move items: ir.Expr, move body: ir.Block, at: core.Span, span: core.Span) -> ir.Expr {
     let (bound_at, inside, source) = (binder.span, body.span, items.span)
-    let keep = ast.Stmt { kind: .Assign { name: ident(ir.STATE, bound_at), value: var(ir.LATER, bound_at) }, span: bound_at }
-    let step = ast.Block { stmts: [move keep, stated(node(.Block(move body), inside))], span: inside }
-    let pair = ast.Pattern { kind: .Tuple([move binder, bound(ir.LATER, bound_at)]), span: bound_at }
-    let arms: Vec<ast.MatchArm> = [
-        ast.MatchArm { pattern: case(ir.SOME, [move pair], bound_at), guard: .None, body: node(.Block(move step), inside), span: inside }
-        ast.MatchArm { pattern: case(ir.NONE, [], bound_at), guard: .None, body: node(.Break(.None, 0), bound_at), span: bound_at }
+    let keep = ir.Stmt { kind: .Assign { name: ident(ir.STATE, bound_at), value: var(ir.LATER, bound_at) }, span: bound_at }
+    let step = ir.Block { stmts: [move keep, stated(node(.Block(move body), inside))], span: inside }
+    let pair = ir.Pattern { kind: .Tuple([move binder, bound(ir.LATER, bound_at)]), span: bound_at }
+    let arms: Vec<ir.Arm> = [
+        ir.Arm { pattern: case(ir.SOME, [move pair], bound_at), guard: .None, body: node(.Block(move step), inside), span: inside }
+        ir.Arm { pattern: case(ir.NONE, [], bound_at), guard: .None, body: node(.Break(.None, 0), bound_at), span: bound_at }
     ]
-    let each = node(.Match(Box.new(ast.Match { scrutinee: traversal_request(ir.ITERATE, "Next", [ir.SOURCE, ir.STATE], at), arms: move arms, selected_row: .None, impossible_operations: [] })), span)
-    let around = node(.Loop(ast.Block { stmts: [stated(move each)], span }), span)
-    let stmts: Vec<ast.Stmt> = [
+    let each = node(.Match(Box.new(ir.Match { scrutinee: traversal_request(ir.ITERATE, "Next", [ir.SOURCE, ir.STATE], at), arms: move arms, selected_row: .None, impossible_operations: [] })), span)
+    let around = node(.Loop(ir.Block { stmts: [stated(move each)], span }), span)
+    let stmts: Vec<ir.Stmt> = [
         let_stmt(ident(ir.SOURCE, source), false, move items, source)
         let_stmt(ident(ir.STATE, bound_at), true, traversal_request(ir.ITERATE, "Start", [ir.SOURCE], at), bound_at)
         stated(move around)
     ]
-    node_as(.For, .Block(ast.Block { stmts: move stmts, span }), span, span)
+    node_as(.For, .Block(ir.Block { stmts: move stmts, span }), span, span)
 }
 
-fn stated(move e: ast.Expr) -> ast.Stmt {
+fn stated(move e: ir.Expr) -> ir.Stmt {
     let span = e.span
-    ast.Stmt { kind: .Expr(move e), span }
+    ir.Stmt { kind: .Expr(move e), span }
 }
 
 /// `Iterate.<op>(args)` at the `for` keyword. Both requests of a loop have the same place, so the checker records one site for the
 /// loop and routes them alike.
-fn traversal_request(iterate: str, op: str, args: Vec<str>, keyword: core.Span) -> ast.Expr { call(member(var(iterate, keyword), op, keyword, keyword), [var(a, keyword) for a in args], keyword, keyword) }
+fn traversal_request(iterate: str, op: str, args: Vec<str>, keyword: core.Span) -> ir.Expr { call(member(var(iterate, keyword), op, keyword, keyword), [var(a, keyword) for a in args], keyword, keyword) }
 
 /// The parts of `b`, which is what a `for` is: its items, `start`, `next`, the binder and the body.
-pub fn in_for(b: ast.Block, f: (ast.Expr, ast.Expr, ast.Expr, ast.Pattern, ast.Block) -> ()) {
+pub fn in_for(b: ir.Block, f: (ir.Expr, ir.Expr, ir.Expr, ir.Pattern, ir.Block) -> ()) {
     let .Let { init: items, .. } = b.stmts[0].kind else { return }
     let .Let { init: start, .. } = b.stmts[1].kind else { return }
     let .Expr(around) = b.stmts[2].kind else { return }
@@ -186,7 +186,7 @@ pub fn in_for(b: ast.Block, f: (ast.Expr, ast.Expr, ast.Expr, ast.Pattern, ast.B
 }
 
 /// Give `b`, which is what a `for` is, other requests.
-fn ask_instead(mut b: ast.Block, move start: ast.Expr, move next: ast.Expr) {
+fn ask_instead(mut b: ir.Block, move start: ir.Expr, move next: ir.Expr) {
     let (state, at) = (ident(ir.STATE, b.stmts[1].span), b.stmts[1].span)
     b.stmts[1] = let_stmt(state, true, move start, at)
     if move std.mem.replace(mut b.stmts[2].kind, .Expr(node(.Unit, at))) is .Expr(moved) {
@@ -202,7 +202,7 @@ fn ask_instead(mut b: ast.Block, move start: ast.Expr, move next: ast.Expr) {
     }
 }
 
-fn in_loop(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
+fn in_loop(mut e: ir.Expr, g: (mut ir.Block) -> ()) {
     if move std.mem.replace(mut e.kind, .Unit) is .Loop(moved) {
         let b = move moved
         g(mut b)
@@ -211,11 +211,11 @@ fn in_loop(mut e: ast.Expr, g: (mut ast.Block) -> ()) {
 }
 
 /// `b`, which is what a `for` is, with requests at a place of their own, `at`.
-pub fn ask_at(mut b: ast.Block, at: core.Span) { ask_instead(mut b, traversal_request(ITERATE, "Start", [ir.SOURCE], at), traversal_request(ITERATE, "Next", [ir.SOURCE, ir.STATE], at)) }
+pub fn ask_at(mut b: ir.Block, at: core.Span) { ask_instead(mut b, traversal_request(ITERATE, "Start", [ir.SOURCE], at), traversal_request(ITERATE, "Next", [ir.SOURCE, ir.STATE], at)) }
 
 /// `b`, a `for` over a list, a range, a `Range.by` view or the scalars of a string, or with `backwards` over the reversed
 /// view of one, with the runtime's own functions for the items.
-pub fn ask_runtime(mut b: ast.Block, backwards: bool) {
+pub fn ask_runtime(mut b: ir.Block, backwards: bool) {
     let at = b.stmts[1].span
     let (start, step) = if backwards { (ir.REVERSE_START, ir.REVERSE_STEP) } else { (ir.ITERATE_START, ir.ITERATE_STEP) }
     ask_instead(mut b, call(var(start, at), [var(ir.SOURCE, at)], at, at), call(var(step, at), [var(ir.SOURCE, at), var(ir.STATE, at)], at, at))
@@ -225,8 +225,8 @@ pub fn ask_runtime(mut b: ast.Block, backwards: bool) {
 }
 
 /// What the reversed view `view` is of.
-fn viewed(move view: ast.Expr) -> ast.Expr {
+fn viewed(move view: ir.Expr) -> ir.Expr {
     let at = view.span
-    let arms: Vec<ast.MatchArm> = [ast.MatchArm { pattern: case(ir.REVERSED, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: at }]
-    node(.Match(Box.new(ast.Match { scrutinee: move view, arms: move arms, selected_row: .None, impossible_operations: [] })), at)
+    let arms: Vec<ir.Arm> = [ir.Arm { pattern: case(ir.REVERSED, [bound(ir.HELD, at)], at), guard: .None, body: var(ir.HELD, at), span: at }]
+    node(.Match(Box.new(ir.Match { scrutinee: move view, arms: move arms, selected_row: .None, impossible_operations: [] })), at)
 }

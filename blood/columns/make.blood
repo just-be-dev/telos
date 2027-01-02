@@ -180,7 +180,7 @@ fn block(p: ir.CheckedProgram, mut k: Maker, b: ir.Block) -> Val fails { No } {
         match s.kind {
             .Let { name, init, .. } => {
                 let v = expr(p, mut k, init)?
-                k.env.push((name.clone(), move v))
+                k.env.push((name.name.clone(), move v))
             }
             .LetPattern { pattern, init } => {
                 let v = expr(p, mut k, init)?
@@ -188,14 +188,14 @@ fn block(p: ir.CheckedProgram, mut k: Maker, b: ir.Block) -> Val fails { No } {
             }
             .Assign { name, value } => {
                 let v = expr(p, mut k, value)?
-                let .Some(i) = k.lookup(name) else { fail no("it changes `$name` from outside") }
-                k.env[i] = (name.clone(), move v)
+                let .Some(i) = k.lookup(name.name) else { fail no("it changes `${name.name}` from outside") }
+                k.env[i] = (name.name.clone(), move v)
             }
             .SetPart { root, path, value } => {
                 let v = expr(p, mut k, value)?
-                let .Some(i) = k.lookup(root) else { fail no("it changes `$root` from outside") }
+                let .Some(i) = k.lookup(root.name) else { fail no("it changes `${root.name}` from outside") }
                 let next = with_field(k.env[i].1, path[..], v)?
-                k.env[i] = (root.clone(), move next)
+                k.env[i] = (root.name.clone(), move next)
             }
             .Expr(e) => last = expr(p, mut k, e)?
         }
@@ -209,12 +209,12 @@ fn with_field(at: Val, path: [ir.Part], v: Val) -> Val fails { No } {
     let .Field(name) = path[0] else { fail no("it changes an item of a list") }
     let .Record(fs) = at else { fail no("it changes a part of something that isn't a record") }
     let out: Vec<(str, Val)> = []
-    for f in fs { out.push((f.0.clone(), if f.0 == name { with_field(f.1, path[1..], v)? } else { copied(f.1) })) }
+    for f in fs { out.push((f.0.clone(), if f.0 == name.name { with_field(f.1, path[1..], v)? } else { copied(f.1) })) }
     .Record(move out)
 }
 
 /// What a value has to be for `q` to match, `.None` if it always does. Binds the names in it.
-fn matched(p: ir.CheckedProgram, mut k: Maker, q: ast.Pattern, v: Val) -> Option<u32> fails { No } {
+fn matched(p: ir.CheckedProgram, mut k: Maker, q: ir.Pattern, v: Val) -> Option<u32> fails { No } {
     match q.kind {
         .Wild => .None
         .Bind(name) => {
@@ -285,7 +285,7 @@ fn both(mut k: Maker, a: Option<u32>, b: Option<u32>) -> Option<u32> fails { No 
     }
 }
 
-fn whole(mut k: Maker, n: ast.IntLiteral) -> u32 fails { No } {
+fn whole(mut k: Maker, n: ir.IntLiteral) -> u32 fails { No } {
     let .Some(x) = n.to_i64() else { fail no("it has a number past 64 bits") }
     k.constant(.Int(x))?
 }
@@ -342,7 +342,7 @@ fn branch(p: ir.CheckedProgram, mut k: Maker, m: ir.Match) -> Val fails { No } {
     k.pick(c, a, b)?
 }
 
-fn binary(p: ir.CheckedProgram, mut k: Maker, op: ast.BinaryOp, left: ir.Expr, right: ir.Expr) -> u32 fails { No } {
+fn binary(p: ir.CheckedProgram, mut k: Maker, op: ir.BinaryOp, left: ir.Expr, right: ir.Expr) -> u32 fails { No } {
     let a = number(expr(p, mut k, left)?)?
     let b = number(expr(p, mut k, right)?)?
     let kind = k.kinds[a.to_u64()]
@@ -405,7 +405,7 @@ fn expr(p: ir.CheckedProgram, mut k: Maker, e: ir.Expr) -> Val fails { No } {
                     }
                     .Field { name, value } => {
                         let v = expr(p, mut k, value)?
-                        put(mut out, name, move v)
+                        put(mut out, name.name, move v)
                     }
                 }
             }

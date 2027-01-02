@@ -133,7 +133,7 @@ pub fn is_opaque(m: Machine, v: u64) -> bool {
 /// What one part of a value is checked against: a type (`.None`: `Unit`), or the error set of
 /// a `Result`.
 struct Check {
-    ty: Option<ast.Type>
+    ty: Option<ir.Type>
     error: bool
     value: u64
     depth: u64
@@ -145,7 +145,7 @@ fn refuse(m: Machine, expected: str, what: str, v: u64) -> Refused { Refused { m
 
 /// Check that `value` has type `ty`. `deep` follows the program's declarations, as for arguments
 /// and answers; otherwise only the built-in types are checked.
-pub fn conforms(m: Machine, t: Types, ty: Option<ast.Type>, value: u64, what: str, deep: bool) fails { Refused } {
+pub fn conforms(m: Machine, t: Types, ty: Option<ir.Type>, value: u64, what: str, deep: bool) fails { Refused } {
     let work: Vec<Check> = [Check { ty: ty.clone(), error: false, value, depth: 0 }]
     while (try work.pop()).ok() is .Some(c) { conform_step(m, t, c, what, deep, mut work)? }
 }
@@ -193,7 +193,7 @@ fn conform_step(m: Machine, t: Types, c: Check, what: str, deep: bool, mut work:
     }
 }
 
-fn conform_name(m: Machine, t: Types, ty: ast.Type, name: str, args: Vec<ast.Type>, c: Check, what: str, deep: bool, mut work: Vec<Check>) fails { Refused } {
+fn conform_name(m: Machine, t: Types, ty: ir.Type, name: str, args: Vec<ir.Type>, c: Check, what: str, deep: bool, mut work: Vec<Check>) fails { Refused } {
     let v = c.value
     if ir.FixedInt.named(name) is .Some(f) && deep {
         // Only an integer in range (§2.3.9).
@@ -227,13 +227,13 @@ fn conform_name(m: Machine, t: Types, ty: ast.Type, name: str, args: Vec<ast.Typ
     }
 }
 
-fn mismatch(m: Machine, ty: ast.Type, what: str, v: u64) -> Refused {
+fn mismatch(m: Machine, ty: ir.Type, what: str, v: u64) -> Refused {
     let f = family_of(m, v)
     let of: str = if f == NO_FAMILY || f < FAM_ERROR { "" } else if f == FAM_ERROR { " (an error)" } else { " of ${m.syms[(f - FAM_NAMED).to_u64()]}" }
     Refused { message: "Expected ${show_type(ty)} for $what, got ${show_value(m, v)}$of" }
 }
 
-fn builtin_variant(m: Machine, name: str, args: Vec<ast.Type>, v: u64, mut work: Vec<Check>) -> bool {
+fn builtin_variant(m: Machine, name: str, args: Vec<ir.Type>, v: u64, mut work: Vec<Check>) -> bool {
     let c = ctor_of(m, v)
     if name == "Option" {
         if c == C_NONE { return true }
@@ -248,13 +248,13 @@ fn builtin_variant(m: Machine, name: str, args: Vec<ast.Type>, v: u64, mut work:
 
 struct Union {
     decl: u64
-    args: Vec<ast.Type>
+    args: Vec<ir.Type>
     depth: u64
 }
 
 /// The payload checks of `v` as a value of union `decl<args>`, through its spreads; `false`
 /// if it is not one of its constructors.
-fn union_variant(m: Machine, t: Types, decl: u64, args: Vec<ast.Type>, v: u64, what: str, mut work: Vec<Check>) -> bool fails { Refused } {
+fn union_variant(m: Machine, t: Types, decl: u64, args: Vec<ir.Type>, v: u64, what: str, mut work: Vec<Check>) -> bool fails { Refused } {
     let c = ctor_of(m, v)
     if c == NO_CTOR { return false }
     let family = m.ctors[c].family
@@ -295,7 +295,7 @@ fn conform_error(m: Machine, t: Types, c: Check, what: str, mut work: Vec<Check>
     // The error names the set admits; a name that is no declaration admits any.
     let any = false
     let names: Vec<str> = []
-    let todo: Vec<ast.Type> = if c.ty is .Some(x) { [x.clone()] } else { [] }
+    let todo: Vec<ir.Type> = if c.ty is .Some(x) { [x.clone()] } else { [] }
     while (try todo.pop()).ok() is .Some(x) {
         match x.kind {
             .Union(items) => for r in 0..items.len() { todo.push(items[items.len() - 1 - r].clone()) }
@@ -320,7 +320,7 @@ fn conform_error(m: Machine, t: Types, c: Check, what: str, mut work: Vec<Check>
 }
 
 /// `ty` with the type parameters in `params` replaced by their arguments. One without an argument can be any type.
-pub fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> ast.Type {
+pub fn substitute(ty: ir.Type, params: Vec<ir.Ident>, args: Vec<ir.Type>) -> ir.Type {
     if params.is_empty() { return ty.clone() }
     match ty.kind {
         .Name { name, args: inner } => {
@@ -329,33 +329,33 @@ pub fn substitute(ty: ast.Type, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> 
                 let i = params.len()
                 while i > 0 {
                     i -= 1
-                    if params[i].name == name.name { return args.get_cloned(i) ?? ast.Type { kind: .Hole, span: ty.span } }
+                    if params[i].name == name.name { return args.get_cloned(i) ?? ir.Type { kind: .Hole, span: ty.span } }
                 }
                 return ty.clone()
             }
-            ast.Type { kind: .Name { name: name.clone(), args: substitute_all(inner, params, args) }, span: ty.span }
+            ir.Type { kind: .Name { name: name.clone(), args: substitute_all(inner, params, args) }, span: ty.span }
         }
-        .Tuple(items) => ast.Type { kind: .Tuple(substitute_all(items, params, args)), span: ty.span }
-        .Union(items) => ast.Type { kind: .Union(substitute_all(items, params, args)), span: ty.span }
+        .Tuple(items) => ir.Type { kind: .Tuple(substitute_all(items, params, args)), span: ty.span }
+        .Union(items) => ir.Type { kind: .Union(substitute_all(items, params, args)), span: ty.span }
         .Record { fields, rest } => {
-            let out = [ast.FieldType { name: f.name.clone(), ty: substitute(f.ty, params, args) } for f in fields]
-            ast.Type { kind: .Record { fields: move out, rest: rest.clone() }, span: ty.span }
+            let out = [ir.FieldType { name: f.name.clone(), ty: substitute(f.ty, params, args) } for f in fields]
+            ir.Type { kind: .Record { fields: move out, rest: rest.clone() }, span: ty.span }
         }
         _ => ty.clone()
     }
 }
 
-fn substitute_all(ts: Vec<ast.Type>, params: Vec<ast.Ident>, args: Vec<ast.Type>) -> Vec<ast.Type> { [substitute(t, params, args) for t in ts] }
+fn substitute_all(ts: Vec<ir.Type>, params: Vec<ir.Ident>, args: Vec<ir.Type>) -> Vec<ir.Type> { [substitute(t, params, args) for t in ts] }
 
-fn show_types(ts: Vec<ast.Type>, sep: str, contract: bool) -> str { std.text.join([spell_type(t, contract) for t in ts], sep) }
+fn show_types(ts: Vec<ir.Type>, sep: str, contract: bool) -> str { std.text.join([spell_type(t, contract) for t in ts], sep) }
 
 /// A type as written: `List<Int>`, `(Int, String)`, `{ x: Int, ..R }`.
-pub fn show_type(ty: ast.Type) -> str { spell_type(ty, false) }
+pub fn show_type(ty: ir.Type) -> str { spell_type(ty, false) }
 
 /// A type as a host contract spells it (docs/host-contract.md): `Int?`, `()`.
-pub fn contract_type(ty: ast.Type) -> str { spell_type(ty, true) }
+pub fn contract_type(ty: ir.Type) -> str { spell_type(ty, true) }
 
-fn spell_type(ty: ast.Type, contract: bool) -> str {
+fn spell_type(ty: ir.Type, contract: bool) -> str {
     match ty.kind {
         .Hole => "_"
         .Name { name, args } => {

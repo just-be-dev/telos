@@ -17,7 +17,7 @@ fn installable(t: Ty) -> Option<HandlerTy> {
     }
 }
 
-fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, span: core.Span) -> Ty {
+fn Checker.with_provision(mut c: Checker, w: ir.With, entries: Vec<ir.Expr>, span: core.Span) -> Ty {
     let at = w.implementation.span
     // Evaluate and configure all entries in the enclosing requirement context.
     let types: Vec<Ty> = []
@@ -82,7 +82,7 @@ fn Checker.with_provision(mut c: Checker, w: ast.With, entries: Vec<ast.Expr>, s
 }
 
 /// Remember the keys of the entries when two of them install one generic effect.
-fn Checker.note_provision_keys(mut c: Checker, survivors: Vec<PlanEntry>, types: Vec<Ty>, entries: Vec<ast.Expr>) {
+fn Checker.note_provision_keys(mut c: Checker, survivors: Vec<PlanEntry>, types: Vec<Ty>, entries: Vec<ir.Expr>) {
     let keyed: Vec<KeyedEntry> = []
     let repeated = false
     for s in survivors {

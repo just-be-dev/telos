@@ -2,13 +2,13 @@
 namespace syntax
 
 /// Visit every expression in the program, children before parents.
-pub fn visit_expressions(mut program: ast.Program, f: (mut ast.Expr) -> ()) { for d in mut program.decls { visit_decl(mut d, f, { _ => }, false) } }
+pub fn visit_expressions(mut program: ir.Program, f: (mut ir.Expr) -> ()) { for d in mut program.decls { visit_decl(mut d, f, { _ => }, false) } }
 
 /// Visit every pattern in the program, the parts of one before the whole.
-pub fn visit_all_patterns(mut program: ast.Program, p: (mut ast.Pattern) -> ()) { for d in mut program.decls { visit_decl(mut d, { _ => }, p, false) } }
+pub fn visit_all_patterns(mut program: ir.Program, p: (mut ir.Pattern) -> ()) { for d in mut program.decls { visit_decl(mut d, { _ => }, p, false) } }
 
 /// Visit `at` and every pattern inside it, children before parents.
-pub fn visit_pattern(mut at: ast.Pattern, p: (mut ast.Pattern) -> ()) {
+pub fn visit_pattern(mut at: ir.Pattern, p: (mut ir.Pattern) -> ()) {
     if at.kind is .Tuple(_) | .Or(_) | .Ctor { .. } | .Request { .. } | .Alias { .. } | .Record { .. } | .List { .. } {
         at.kind = match move std.mem.replace(mut at.kind, .Wild) {
             .Tuple(items) => .Tuple(visited_patterns(move items, p))
@@ -32,24 +32,24 @@ pub fn visit_pattern(mut at: ast.Pattern, p: (mut ast.Pattern) -> ()) {
     p(mut at)
 }
 
-fn visit_patterns(mut items: Vec<ast.Pattern>, p: (mut ast.Pattern) -> ()) { for q in mut items { visit_pattern(mut q, p) } }
+fn visit_patterns(mut items: Vec<ir.Pattern>, p: (mut ir.Pattern) -> ()) { for q in mut items { visit_pattern(mut q, p) } }
 
-fn visited_patterns(move items: Vec<ast.Pattern>, p: (mut ast.Pattern) -> ()) -> Vec<ast.Pattern> {
+fn visited_patterns(move items: Vec<ir.Pattern>, p: (mut ir.Pattern) -> ()) -> Vec<ir.Pattern> {
     let out = move items
     visit_patterns(mut out, p)
     out
 }
 
-fn visited_pattern(move q: ast.Pattern, p: (mut ast.Pattern) -> ()) -> ast.Pattern {
+fn visited_pattern(move q: ir.Pattern, p: (mut ir.Pattern) -> ()) -> ir.Pattern {
     let out = move q
     visit_pattern(mut out, p)
     out
 }
 
 /// What stands in for a declaration that is taken out to be changed.
-pub fn nothing() -> ast.Decl { .ErrorSet(ast.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
+pub fn nothing() -> ir.Decl { .ErrorSet(ir.ErrorSetDecl { name: ident("", core.Span {}), members: [], grouped: false, span: core.Span {} }) }
 
-fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
+fn visit_decl(mut d: ir.Decl, f: (mut ir.Expr) -> (), p: (mut ir.Pattern) -> (), first: bool) {
     if !(d is .Fn(_) | .Impl(_) | .Let(_)) { return }
     d = match move std.mem.replace(mut d, nothing()) {
         .Fn(moved) => {
@@ -74,7 +74,7 @@ fn visit_decl(mut d: ast.Decl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> 
     }
 }
 
-fn visit_impl(mut d: ast.ImplDecl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
+fn visit_impl(mut d: ir.ImplDecl, f: (mut ir.Expr) -> (), p: (mut ir.Pattern) -> (), first: bool) {
     visit_stmts(mut d.init, f, p, first)
     for c in mut d.clauses {
         visit_patterns(mut c.patterns, p)
@@ -88,39 +88,39 @@ fn visit_impl(mut d: ast.ImplDecl, f: (mut ast.Expr) -> (), p: (mut ast.Pattern)
     }
 }
 
-pub fn visit_stmts(mut stmts: Vec<ast.Stmt>, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
+pub fn visit_stmts(mut stmts: Vec<ir.Stmt>, f: (mut ir.Expr) -> (), p: (mut ir.Pattern) -> (), first: bool) {
     for s in mut stmts {
         s.kind = match move std.mem.replace(mut s.kind, .Expr(node(.Unit, s.span))) {
             .Let { name, mutable, ty, init } => .Let { name: move name, mutable, ty: move ty, init: visited(move init, f, p, first) }
             .LetPattern { pattern, init } => .LetPattern { pattern: visited_pattern(move pattern, p), init: visited(move init, f, p, first) }
             .Assign { name, value } => .Assign { name: move name, value: visited(move value, f, p, first) }
-            .SetField { root, path, value } => {
-                let out: Vec<ast.Selector> = []
+            .SetPart { root, path, value } => {
+                let out: Vec<ir.Part> = []
                 for selector in move path {
                     match move selector {
                         .Field(name) => out.push(.Field(move name))
                         .Index { index, open } => out.push(.Index { index: visited(move index, f, p, first), open })
                     }
                 }
-                .SetField { root: move root, path: move out, value: visited(move value, f, p, first) }
+                .SetPart { root: move root, path: move out, value: visited(move value, f, p, first) }
             }
             .Expr(e) => .Expr(visited(move e, f, p, first))
         }
     }
 }
 
-fn visited(move e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) -> ast.Expr {
+fn visited(move e: ir.Expr, f: (mut ir.Expr) -> (), p: (mut ir.Pattern) -> (), first: bool) -> ir.Expr {
     let x = move e
     visit_expr(mut x, f, p, first)
     x
 }
 
-pub fn visit_expr(mut e: ast.Expr, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) {
+pub fn visit_expr(mut e: ir.Expr, f: (mut ir.Expr) -> (), p: (mut ir.Pattern) -> (), first: bool) {
     if !is_leaf(e.kind) { e.kind = visit_kind(std.mem.replace(mut e.kind, .Unit), f, p, first) }
     f(mut e)
 }
 
-fn visit_kind(move kind: ast.ExprKind, f: (mut ast.Expr) -> (), p: (mut ast.Pattern) -> (), first: bool) -> ast.ExprKind {
+fn visit_kind(move kind: ir.ExprKind, f: (mut ir.Expr) -> (), p: (mut ir.Pattern) -> (), first: bool) -> ir.ExprKind {
     match move kind {
         .Impl(boxed) => .Impl(edited(move boxed) { d => visit_impl(mut d, f, p, first) })
         .Lambda(boxed) => .Lambda(edited(move boxed) { l => visit_stmts(mut l.body.stmts, f, p, first) })

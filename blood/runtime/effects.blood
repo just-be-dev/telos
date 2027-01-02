@@ -6,7 +6,7 @@ pub struct EffectDef {
     /// Its name, a symbol.
     pub name: u64
     /// Its type parameters.
-    pub params: Vec<ast.Ident>
+    pub params: Vec<ir.Ident>
     /// Its operations, those of included interfaces among them (spec §5.6.5).
     pub ops: Vec<OpDef>
     /// The interfaces it includes, transitively.
@@ -24,7 +24,7 @@ pub struct OpDef {
     pub name: u64
     pub arity: u64
     /// The declared answer; `.None` is `Unit`.
-    pub answer: Option<ast.Type>
+    pub answer: Option<ir.Type>
     /// Whether the answer is a `Result`.
     pub fallible: bool
 }
@@ -60,10 +60,10 @@ pub struct ClauseDef {
 // --- effects --------------------------------------------------------------------------------
 
 /// `ty` with the aliases at its head expanded and their parameters substituted. The checker refuses an alias of itself.
-fn expand(ty0: ast.Type, p: ir.Program, aliases: Map<str, u64>) -> ast.Type {
+fn expand(ty0: ir.Type, p: ir.Program, aliases: Map<str, u64>) -> ir.Type {
     let ty = ty0.clone()
     while true {
-        let next: Option<ast.Type> = .None
+        let next: Option<ir.Type> = .None
         if ty.kind is .Name { name, args } && aliases.get_cloned(name.name) is .Some(i) && p.decls[i] is .Type(d) && d.body is .Alias(body) {
             if d.params.len() == args.len() { next = .Some(substitute(body, d.params, args)) }
         }
@@ -73,13 +73,13 @@ fn expand(ty0: ast.Type, p: ir.Program, aliases: Map<str, u64>) -> ast.Type {
 }
 
 /// The first argument of a built-in layer `name` (`Result`, `Option`), if `ty` is one.
-fn layer(ty: Option<ast.Type>, name: str) -> Option<ast.Type> {
+fn layer(ty: Option<ir.Type>, name: str) -> Option<ir.Type> {
     if ty is .Some(t) && t.kind is .Name { name: n, args } && n.name == name && args.len() > 0 { return .Some(args[0].clone()) }
     .None
 }
 
-fn op_def(mut m: Machine, c: ast.OpCase, p: ir.Program, aliases: Map<str, u64>) -> OpDef {
-    let answer: Option<ast.Type> = if c.answer is .Some(t) { .Some(expand(t, p, aliases)) } else { .None }
+fn op_def(mut m: Machine, c: ir.OpCase, p: ir.Program, aliases: Map<str, u64>) -> OpDef {
+    let answer: Option<ir.Type> = if c.answer is .Some(t) { .Some(expand(t, p, aliases)) } else { .None }
     let result = layer(answer, "Result")
     OpDef { name: sym(mut m, c.name.name), arity: c.params.len(), answer: c.answer.clone(), fallible: result.is_some() }
 }
@@ -107,7 +107,7 @@ fn request_ctor(mut m: Machine, mut lw: Lowerer, effect: str, op: str, arity: u6
     lw.ctors.push(Named { name: sym(mut m, "$effect.$op").to_u32(), info: CtorInfo { family, arity: arity.to_u32(), union: false } })
 }
 
-fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ir.Program, aliases: Map<str, u64>, direct: Map<str, Vec<str>>) {
+fn load_effect(mut m: Machine, mut lw: Lowerer, e: ir.EffectDecl, p: ir.Program, aliases: Map<str, u64>, direct: Map<str, Vec<str>>) {
     // The transitive inclusions (the checker rejects a cycle).
     let includes: Vec<str> = []
     let work: Vec<str> = direct.lookup(e.name.name) ?? []
@@ -128,13 +128,13 @@ fn load_effect(mut m: Machine, mut lw: Lowerer, e: ast.EffectDecl, p: ir.Program
     m.effects.push(EffectDef { name, params: e.type_params.clone(), ops: move ops, includes: move inc, host_only: false, instance: 0, prelude_wait: false })
 }
 
-fn named_type(name: str) -> Option<ast.Type> {
+fn named_type(name: str) -> Option<ir.Type> {
     let span = core.Span.empty(0)
-    .Some(ast.Type { kind: .Name { name: ast.Ident { name: name.clone(), span }, args: [] }, span })
+    .Some(ir.Type { kind: .Name { name: ir.Ident { name: name.clone(), span }, args: [] }, span })
 }
 
 fn wait_op(mut m: Machine, name: str, arity: u64, answer: str) -> OpDef {
-    let ty: Option<ast.Type> = if answer == "" { .None } else { named_type(answer) }
+    let ty: Option<ir.Type> = if answer == "" { .None } else { named_type(answer) }
     OpDef { name: sym(mut m, name), arity, answer: move ty, fallible: false }
 }
 
@@ -155,7 +155,7 @@ pub fn find_op(m: Machine, effect: u64, name: u64) -> Option<u64> {
 
 // --- implementations -----------------------------------------------------------------------------
 
-fn param_syms(mut m: Machine, ps: Vec<str>) -> Vec<u64> { [sym(mut m, p) for p in ps] }
+fn param_syms(mut m: Machine, ps: Vec<ir.Param>) -> Vec<u64> { [sym(mut m, p.name.name) for p in ps] }
 
 /// The setup statements as a block whose final statement is `N_INSTALLED`: it runs with
 /// the scope the statements built.
@@ -171,13 +171,13 @@ fn setup_block(mut m: Machine, mut lw: Lowerer, init: Vec<ir.Stmt>, span: core.S
 }
 
 fn impl_def(mut m: Machine, mut lw: Lowerer, d: ir.ImplDecl) -> u64 fails { core.Diagnostic } {
-    let es = sym(mut m, d.effect)
-    let .Some(effect) = find_effect(lw, es) else { fail load_error("unknown-effect", "impl ${d.name.name} is for unknown effect ${d.effect}", d.span) }
+    let es = sym(mut m, d.effect.name)
+    let .Some(effect) = find_effect(lw, es) else { fail load_error("unknown-effect", "impl ${d.name.name} is for unknown effect ${d.effect.name}", d.span) }
     let clauses: Vec<ClauseDef> = []
     for c in d.clauses {
-        let op = clause_op(mut m, effect, d.effect, c.op, c.patterns.len(), c.span)?
+        let op = clause_op(mut m, effect, d.effect.name, c.op.name, c.patterns.len(), c.span)?
         let patterns = lower_patterns(mut m, lw, c.patterns)?
-        let resume = if c.resume is .Some(k) { sym(mut m, k) } else { NO_SYM }
+        let resume = if c.resume is .Some(k) { sym(mut m, k.name) } else { NO_SYM }
         let body = lower_expr(mut m, mut lw, c.body)
         take_error(mut lw)?
         clauses.push(ClauseDef { op, patterns: move patterns, resume, body })
@@ -196,7 +196,7 @@ fn impl_def(mut m: Machine, mut lw: Lowerer, d: ir.ImplDecl) -> u64 fails { core
     let name = sym(mut m, d.name.name)
     m.defs.push(HandlerDef {
         name, effect, params: move params, setup, clauses: move clauses
-        canonical: d.canonical, done_pattern, done_body, done_at
+        canonical: d.kind is .Canonical, done_pattern, done_body, done_at
         setup_unit: 0, units: [], done_unit: 0
     })
     m.defs.len() - 1

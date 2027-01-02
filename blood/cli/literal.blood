@@ -64,7 +64,7 @@ fn Parser.eat(mut p: Parser, s: syntax.Symbol) -> bool {
 }
 
 /// The integer or float literal here, negated if `negative`.
-fn Parser.int(p: Parser, negative: bool) -> ast.IntLiteral {
+fn Parser.int(p: Parser, negative: bool) -> ir.IntLiteral {
     let n = p.tokens.ints[p.tokens.list[p.pos].value.to_u64()]
     if negative { n.negated() } else { n.clone() }
 }
@@ -146,7 +146,7 @@ fn is_module(program: embed.Program, module: str) -> bool {
 }
 
 /// `first`, or the range `first..last` when `..` follows (§2.3.7): both bounds are integer literals.
-fn maybe_range(mut p: Parser, first: ast.IntLiteral) -> embed.HostValue fails { BadName } {
+fn maybe_range(mut p: Parser, first: ir.IntLiteral) -> embed.HostValue fails { BadName } {
     if !p.eat(.DotDot) { return .Int(first.clone()) }
     let negative = p.eat(.Minus)
     if p.kind() != syntax.TokenKind.Int { fail bad("expected an Int literal after `..`") }

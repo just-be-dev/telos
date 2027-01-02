@@ -15,7 +15,7 @@ pub struct Answer {
 /// `--host`, a function that no host can call is refused when `asked` names it.
 pub fn answer(c: telos.front.Checked, asked: Vec<str>) -> Answer fails { telos.front.Stop } {
     // It was checked, so it parses.
-    let m = syntax.parse_module(c.linked.sources.files[0].source) ?? ast.Module { imports: [], program: ast.Program { decls: [] }, visibility: [] }
+    let m = syntax.parse_module(c.linked.sources.files[0].source) ?? ir.Module { imports: [], program: ir.Program { decls: [] }, visibility: [] }
     let n = contract.host_needs(c.report, m, c.origins, asked) catch { e => fail telos.inspect.refusal(c.name, e) }
     if !asked.is_empty() && !n.closed.is_empty() {
         return Answer { out: "", err: std.text.join(["${c.name}: error[host-call]: no host can call ${x.name}: ${x.why}\n" for x in n.closed], ""), status: telos.front.UNSUPPORTED }

@@ -60,7 +60,7 @@ fn Scope.bind(mut s: Scope, name: str, move binding: Binding) {
 }
 
 /// The last binding, of `name`, is written at `at`.
-fn Scope.place(mut s: Scope, name: ast.Ident) {
+fn Scope.place(mut s: Scope, name: ir.Ident) {
     let n = s.bindings.len()
     if n > 0 && s.bindings[n - 1].name == name.name { s.bindings[n - 1].binding.at = .Some(name.span) }
 }
@@ -340,7 +340,7 @@ struct Checker {
     group_rows: u64 = 0
     group_asked: u64 = 0
     /// What the linker says of names in patterns that more than one declaration has, by their place.
-    shared: Map<core.Span, ast.SharedCase>
+    shared: Map<core.Span, ir.SharedCase>
     /// The text of the module of each private type, error and effect that is imported.
     sealed: Map<str, core.Span>
     /// The text of the main file, and its defaults that were refused because the type has one already.
@@ -361,7 +361,7 @@ struct Checker {
     /// The matches like that.
     one_answers: Vec<OneAnswer> = []
     tail_sites: Vec<TailSite> = []
-    types: Map<str, ast.TypeDecl>
+    types: Map<str, ir.TypeDecl>
     decl_params: Vec<NamedTy> = []
     expanding: Vec<str> = []
     loops: Vec<LoopCtx> = []
@@ -592,7 +592,7 @@ fn Checker.is_effect(c: Checker, name: str) -> bool {
 
 // --- declarations -----------------------------------------------------------------
 
-fn Checker.add_global(mut c: Checker, name: ast.Ident, span: core.Span, kind: GlobalKind, index: u64) {
+fn Checker.add_global(mut c: Checker, name: ir.Ident, span: core.Span, kind: GlobalKind, index: u64) {
     if c.decls.lookup(name.name) is .Some(old) {
         let effect = old.kind == GlobalKind.Effect
         let help: Vec<core.Help> = []
@@ -618,12 +618,12 @@ fn Checker.of_kind(c: Checker, kind: GlobalKind) -> Vec<str> {
 fn Checker.index_of(c: Checker, name: str) -> u64 { if c.decls.lookup(name) is .Some(g) { g.index } else { 0 } }
 
 /// The effect declaration behind an effect global.
-fn effect_decl(p: ast.Program, index: u64) -> Option<ast.EffectDecl> {
+fn effect_decl(p: ir.Program, index: u64) -> Option<ir.EffectDecl> {
     if index == PRELUDE_DECL { return .Some(syntax.wait()) }
     if p.decls[index] is .Effect(e) { .Some(e.clone()) } else { .None }
 }
 
-fn error_decl(p: ast.Program, index: u64) -> Option<ast.ErrorDecl> {
+fn error_decl(p: ir.Program, index: u64) -> Option<ir.ErrorDecl> {
     match p.decls[index] {
         .Error(e) => .Some(e.clone())
         _ => .None
@@ -631,12 +631,12 @@ fn error_decl(p: ast.Program, index: u64) -> Option<ast.ErrorDecl> {
 }
 
 /// Whether each clause of `d` takes its continuation (§7), so that it can't answer a request of another task (§9).
-fn only_resumes(d: ast.ImplDecl) -> bool { !d.clauses.is_empty() && d.clauses.all({ k => k.resume.is_some() }) }
+fn only_resumes(d: ir.ImplDecl) -> bool { !d.clauses.is_empty() && d.clauses.all({ k => k.resume.is_some() }) }
 
 /// Whether only the task that installs `d` can use it.
-fn is_stateful(d: ast.ImplDecl) -> bool { only_resumes(d) || d.init.any({ s => s.kind is .Let { mutable, .. } && mutable }) }
+fn is_stateful(d: ir.ImplDecl) -> bool { only_resumes(d) || d.init.any({ s => s.kind is .Let { mutable, .. } && mutable }) }
 
-fn Checker.declare(mut c: Checker, p: ast.Program) {
+fn Checker.declare(mut c: Checker, p: ir.Program) {
     for i in 0..p.decls.len() {
         match p.decls[i] {
             .Effect(d) => c.add_global(d.name, d.span, .Effect, i)
@@ -752,7 +752,7 @@ fn Checker.declare(mut c: Checker, p: ast.Program) {
 }
 
 /// `requires` names effects.
-fn Checker.check_requires(mut c: Checker, p: ast.Program) {
+fn Checker.check_requires(mut c: Checker, p: ir.Program) {
     for d in p.decls {
         match d {
             .Fn(f) => c.check_required(f.reqs, f.type_params)
@@ -761,7 +761,7 @@ fn Checker.check_requires(mut c: Checker, p: ast.Program) {
     }
 }
 
-fn Checker.check_required(mut c: Checker, reqs: Option<ast.Requires>, params: Vec<ast.Ident>) {
+fn Checker.check_required(mut c: Checker, reqs: Option<ir.Requires>, params: Vec<ir.Ident>) {
     if reqs is .Some(r) { if r.effects is .Some(names) {
         for n in names {
             let known = c.is_effect(n.name)
@@ -774,7 +774,7 @@ fn Checker.check_required(mut c: Checker, reqs: Option<ast.Requires>, params: Ve
 // --- error sets -------------------------------------------------------------------
 
 /// Expand each named error set (§8.5) into its member errors.
-fn Checker.declare_error_sets(mut c: Checker, p: ast.Program) {
+fn Checker.declare_error_sets(mut c: Checker, p: ir.Program) {
     for n in c.of_kind(.ErrorSet) {
         let out: Vec<str> = []
         let visiting: Vec<str> = [n.clone()]
@@ -783,7 +783,7 @@ fn Checker.declare_error_sets(mut c: Checker, p: ast.Program) {
     }
 }
 
-fn Checker.expand_error_set(mut c: Checker, p: ast.Program, index: u64, mut visiting: Vec<str>, mut out: Vec<str>) {
+fn Checker.expand_error_set(mut c: Checker, p: ir.Program, index: u64, mut visiting: Vec<str>, mut out: Vec<str>) {
     if p.decls[index] is .ErrorSet(set) {
         for m in set.members {
             let name = m.name.name.clone()

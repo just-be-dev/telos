@@ -46,7 +46,7 @@ pub fn pages_of(l: modules.Linked, report: check.CheckReport, wanted: Vec<str>, 
 }
 
 /// `text`, of the checker, with the names that `m` imports one by one as `m` has them: `Json` for `Json@std/json`.
-fn imported(text: str, m: ast.Module) -> str {
+fn imported(text: str, m: ir.Module) -> str {
     let out = text.clone()
     for i in m.imports { if i.items is .Some(items) { for x in items {
         let linked = "${x.name.name}@${i.path}"

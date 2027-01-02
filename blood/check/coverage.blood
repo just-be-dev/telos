@@ -2,17 +2,17 @@
 namespace check
 
 struct IntInterval {
-    first: ast.IntLiteral
-    last: ast.IntLiteral
+    first: ir.IntLiteral
+    last: ir.IntLiteral
 }
 
-fn int_le(a: ast.IntLiteral, b: ast.IntLiteral) -> bool { a.cmp(b) != Ordering.Greater }
+fn int_le(a: ir.IntLiteral, b: ir.IntLiteral) -> bool { a.cmp(b) != Ordering.Greater }
 
 /// The non-empty intervals that `within` splits into at the boundaries of `cuts`, in ascending order.
 fn split_intervals(within: IntInterval, cuts: Vec<IntInterval>) -> Vec<IntInterval> {
     if !int_le(within.first, within.last) { return [] }
     let end = within.last.succ()
-    let points: Vec<ast.IntLiteral> = [within.first.clone(), end.clone()]
+    let points: Vec<ir.IntLiteral> = [within.first.clone(), end.clone()]
     for i in cuts {
         if !int_le(i.first, i.last) { continue }
         for p in [i.first.clone(), i.last.succ()] { if int_le(within.first, p) && int_le(p, end) { points.push(p.clone()) } }
@@ -189,7 +189,7 @@ fn quote(s: str) -> str {
 }
 
 /// A pattern as written, for messages.
-fn format_pattern(p: ast.Pattern) -> str {
+fn format_pattern(p: ir.Pattern) -> str {
     match p.kind {
         .Wild => "_"
         .Bind(name) => name.name.clone()
@@ -225,18 +225,18 @@ fn format_pattern(p: ast.Pattern) -> str {
     }
 }
 
-fn format_patterns(items: Vec<ast.Pattern>, sep: str) -> str {
+fn format_patterns(items: Vec<ir.Pattern>, sep: str) -> str {
     let parts: Vec<str> = []
     for i in items { parts.push(format_pattern(i)) }
     std.text.join(parts, sep)
 }
 
 /// The alternatives of a pattern with aliases removed, flattening nested or-patterns.
-fn top_alternatives(p: ast.Pattern) -> Vec<ast.Pattern> {
+fn top_alternatives(p: ir.Pattern) -> Vec<ir.Pattern> {
     match p.kind {
         .Alias { pattern, .. } => top_alternatives(pattern.view())
         .Or(alts) => {
-            let out: Vec<ast.Pattern> = []
+            let out: Vec<ir.Pattern> = []
             for a in alts { for q in top_alternatives(a) { out.push(q.clone()) } }
             out
         }
@@ -245,7 +245,7 @@ fn top_alternatives(p: ast.Pattern) -> Vec<ast.Pattern> {
 }
 
 /// The type an integer pattern matches, as a coverage family.
-fn int_family(widths: Map<core.Span, ir.FixedInt>, p: ast.Pattern) -> str { if widths.lookup(p.span) is .Some(t) { t.name() } else { "Int" } }
+fn int_family(widths: Map<core.Span, ir.FixedInt>, p: ir.Pattern) -> str { if widths.lookup(p.span) is .Some(t) { t.name() } else { "Int" } }
 
 /// The constructors that patterns name. The type of each position says which family its constructor is of, so a name
 /// can stand for different cases in different positions.
@@ -271,14 +271,14 @@ fn Families.head(mut f: Families, family: str, move cases: Vec<Head>, name: str,
     plain_head(family, name, arity)
 }
 
-fn Checker.normalize_all(mut c: Checker, items: Vec<ast.Pattern>, types: Vec<Ty>, mut f: Families) -> Vec<Norm> {
+fn Checker.normalize_all(mut c: Checker, items: Vec<ir.Pattern>, types: Vec<Ty>, mut f: Families) -> Vec<Norm> {
     let out: Vec<Norm> = []
     for i in 0..items.len() { out.push(c.normalize(items[i], if i < types.len() { types[i].clone() } else { .Unknown }, mut f)) }
     out
 }
 
 /// `p`, which matches a `ty`.
-fn Checker.normalize(mut c: Checker, p: ast.Pattern, ty: Ty, mut f: Families) -> Norm {
+fn Checker.normalize(mut c: Checker, p: ir.Pattern, ty: Ty, mut f: Families) -> Norm {
     match p.kind {
         .Wild | .Bind(_) => .Wild
         // Aliases do not change what a pattern matches.
@@ -323,7 +323,7 @@ fn Checker.normalize(mut c: Checker, p: ast.Pattern, ty: Ty, mut f: Families) ->
 fn Checker.declared_cases(c: Checker, family: str) -> Vec<Head> { [plain_head(family, s.name, s.info.arity) for s in c.ctors if s.info.family == family] }
 
 /// The constructor pattern `name(args)`, which matches a `ty`.
-fn Checker.normalize_ctor(mut c: Checker, name: str, args: Vec<ast.Pattern>, ty: Ty, mut f: Families) -> Norm {
+fn Checker.normalize_ctor(mut c: Checker, name: str, args: Vec<ir.Pattern>, ty: Ty, mut f: Families) -> Norm {
     let family = "unknown $name"
     let cases: Vec<Head> = []
     let types: Vec<Ty> = []
@@ -371,7 +371,7 @@ fn error_family(row: u64) -> str { "errors $row" }
 
 /// A record pattern: a wildcard when every field pattern is irrefutable, else one
 /// constructor per set of named fields, its fields in name order (§2.3.2).
-fn Checker.normalize_record(mut c: Checker, fields: Vec<ast.FieldPattern>, ty: Ty, mut f: Families) -> Norm {
+fn Checker.normalize_record(mut c: Checker, fields: Vec<ir.FieldPattern>, ty: Ty, mut f: Families) -> Norm {
     let types: Vec<FieldTy> = []
     if c.store.record_view(ty) is .Some(r) { types = r.fields.clone() }
     let names: Vec<str> = []

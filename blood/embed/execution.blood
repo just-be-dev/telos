@@ -220,7 +220,7 @@ fn Execution.check_answer(mut x: Execution, i: u64, answer: HostValue) -> u64 fa
     // own check.
     let deep = x.types.effects.contains(effect)
     let args = if x.instance(x.pending[i].effect) is .Some(n) { x.instances[n].args.clone() } else { [] }
-    let at: Option<ast.Type> = if ty is .Some(t) { .Some(rt.substitute(t, x.machine.effects[x.pending[i].effect].params, args)) } else { .None }
+    let at: Option<ir.Type> = if ty is .Some(t) { .Some(rt.substitute(t, x.machine.effects[x.pending[i].effect].params, args)) } else { .None }
     rt.conforms(x.machine, x.types, at, v, what, deep) catch { rt.Refused { message } => fail host(message) }
     v
 }

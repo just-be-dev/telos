@@ -208,7 +208,7 @@ pub enum InterpPiece {
 
 pub struct Tokens {
     pub list: Vec<Token>
-    pub ints: Vec<ast.IntLiteral>
+    pub ints: Vec<ir.IntLiteral>
     pub texts: Vec<str>
     pub interps: Vec<Vec<InterpPiece>>
 }
@@ -308,7 +308,7 @@ pub fn tokenize(source: core.Source) -> Tokens fails { core.Diagnostic } {
                 while i < n && is_digit(text.byte(i)) { i += 1 }
                 kind = .Float
             } else {
-                let .Some(literal) = ast.IntLiteral.from_digits(false, text[start..i]) else { fail syntax_error("Bad integer", at(start, i)) }
+                let .Some(literal) = ir.IntLiteral.from_digits(false, text[start..i]) else { fail syntax_error("Bad integer", at(start, i)) }
                 kind = .Int
                 value = out.ints.len()
                 out.ints.push(move literal)

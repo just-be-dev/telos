@@ -7,7 +7,7 @@ const SPECIALIZED: str = "#field#"
 
 fn LabelUse.specialized(u: LabelUse) -> str { "${u.owner}$SPECIALIZED${u.field}" }
 
-fn specialize_labels(mut program: ast.Program, uses: Vec<LabelUse>) {
+fn specialize_labels(mut program: ir.Program, uses: Vec<LabelUse>) {
     let calls: Map<core.Span, LabelUse> = Map.new()
     for u in uses { if u.call is .Some(at) { calls.insert(at, u.clone()) } }
     if !calls.is_empty() {
@@ -18,7 +18,7 @@ fn specialize_labels(mut program: ast.Program, uses: Vec<LabelUse>) {
         }
     }
     let done: Set<str> = Set.new()
-    let output: Vec<ast.Decl> = []
+    let output: Vec<ir.Decl> = []
     let wanted = [u.clone() for u in uses if !u.field.starts_with("[")]
     let next: u64 = 0
     while next < wanted.len() {
@@ -34,13 +34,13 @@ fn specialize_labels(mut program: ast.Program, uses: Vec<LabelUse>) {
     }
     // Templates have no runtime label argument. In particular, they cannot be invoked through an
     // untyped host entry point.
-    let kept: Vec<ast.Decl> = []
+    let kept: Vec<ir.Decl> = []
     for d in move std.mem.replace(mut program.decls, []) { if !symbolic_decl(d) { kept.push(move d) } }
     kept.append_move(move output)
     program.decls = move kept
 }
 
-fn symbolic_decl(d: ast.Decl) -> bool {
+fn symbolic_decl(d: ir.Decl) -> bool {
     match d {
         .Fn(f) => { for p in f.params { if p.ty is .Some(t) { if has_label_field(t) { return true } } } }
         .Impl(i) => { for t in i.effect_args { if has_label_field(t) { return true } } }
@@ -51,9 +51,9 @@ fn symbolic_decl(d: ast.Decl) -> bool {
 
 /// The template `d` for the field of `u`. The implementations that it uses for a record of its own label, it uses for the
 /// same field.
-fn with_label(d: ast.Decl, u: LabelUse, mut wanted: Vec<LabelUse>) -> Option<ast.Decl> {
+fn with_label(d: ir.Decl, u: LabelUse, mut wanted: Vec<LabelUse>) -> Option<ir.Decl> {
     let key = u.field.clone()
-    let one = ast.Program { decls: [] }
+    let one = ir.Program { decls: [] }
     match d {
         .Fn(f) => {
             let copy = f.clone()
@@ -88,7 +88,7 @@ fn with_label(d: ast.Decl, u: LabelUse, mut wanted: Vec<LabelUse>) -> Option<ast
 
 /// The parser anchors the spelling binding at the label declaration. Evidence capture can insert
 /// more statements before that binding.
-fn bind_label_lets(mut stmts: Vec<ast.Stmt>, params: Vec<ast.Ident>, key: str) {
+fn bind_label_lets(mut stmts: Vec<ir.Stmt>, params: Vec<ir.Ident>, key: str) {
     for s in mut stmts {
         let anchored = false
         for p in params { if p.span == s.span { anchored = true } }
@@ -101,15 +101,15 @@ fn bind_label_lets(mut stmts: Vec<ast.Stmt>, params: Vec<ast.Ident>, key: str) {
 }
 
 /// `key` in the place of a bracketed name.
-fn labelled(id: ast.Ident, key: str) -> ast.Ident { if id.label().is_some() { syntax.ident(key, id.span) } else { id.clone() } }
+fn labelled(id: ir.Ident, key: str) -> ir.Ident { if id.label().is_some() { syntax.ident(key, id.span) } else { id.clone() } }
 
 /// Name the field in what `e` itself holds; its subexpressions are visited on their own.
-fn label_expr(mut e: ast.Expr, key: str) {
+fn label_expr(mut e: ir.Expr, key: str) {
     if !(e.kind is .Member { .. } | .Record(_)) { return }
     e.kind = match move std.mem.replace(mut e.kind, .Unit) {
         .Member { object, name } => .Member { object: move object, name: if syntax.label_of(name).is_some() { key.clone() } else { move name } }
         .Record(entries) => {
-            let out: Vec<ast.Entry> = []
+            let out: Vec<ir.Entry> = []
             for entry in move entries {
                 match move entry {
                     .Field { name, value } => out.push(.Field { name: labelled(name, key), value: move value })
@@ -123,7 +123,7 @@ fn label_expr(mut e: ast.Expr, key: str) {
 }
 
 /// Name the field in what the pattern `p` itself holds.
-fn label_pattern(mut p: ast.Pattern, key: str) {
+fn label_pattern(mut p: ir.Pattern, key: str) {
     if !(p.kind is .Record { .. }) { return }
     if move std.mem.replace(mut p.kind, .Wild) is .Record { fields, rest } {
         let list = move fields

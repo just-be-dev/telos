@@ -348,7 +348,7 @@ fn Reader.int(mut r: Reader, number: str) -> embed.HostValue fails { Refused } {
     .Range { first, last: literal_of(last) }
 }
 
-fn literal_of(number: str) -> ast.IntLiteral { ast.IntLiteral.parse(number) ?? ast.IntLiteral { negative: false, digits: "0" } }
+fn literal_of(number: str) -> ir.IntLiteral { ir.IntLiteral.parse(number) ?? ir.IntLiteral { negative: false, digits: "0" } }
 
 fn Reader.float(mut r: Reader, number: str) -> embed.HostValue fails { Refused } {
     let x = std.num.parse_f64(number) ?? std.f64.INFINITY

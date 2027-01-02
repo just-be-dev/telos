@@ -56,13 +56,13 @@ pub fn FixedInt.wrap(t: FixedInt, n: u64) -> u64 {
 }
 
 /// The least and the greatest value, as literals.
-pub fn FixedInt.least(t: FixedInt) -> ast.IntLiteral {
-    if t.signed() { ast.IntLiteral { negative: true, digits: "${t.max() + 1}" } } else { ast.IntLiteral { negative: false, digits: "0" } }
+pub fn FixedInt.least(t: FixedInt) -> IntLiteral {
+    if t.signed() { IntLiteral { negative: true, digits: "${t.max() + 1}" } } else { IntLiteral { negative: false, digits: "0" } }
 }
-pub fn FixedInt.greatest(t: FixedInt) -> ast.IntLiteral { ast.IntLiteral { negative: false, digits: "${t.max()}" } }
+pub fn FixedInt.greatest(t: FixedInt) -> IntLiteral { IntLiteral { negative: false, digits: "${t.max()}" } }
 
 /// Whether a literal is a value of the type.
-pub fn FixedInt.holds_literal(t: FixedInt, n: ast.IntLiteral) -> bool {
+pub fn FixedInt.holds_literal(t: FixedInt, n: IntLiteral) -> bool {
     n.cmp(t.least()) != Ordering.Less && n.cmp(t.greatest()) != Ordering.Greater
 }
 

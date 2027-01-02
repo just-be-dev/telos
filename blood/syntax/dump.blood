@@ -3,10 +3,10 @@
 namespace syntax
 
 /// Render `program`, parsed from `source`, one declaration per line.
-pub fn dump(program: ast.Program, source: core.Source) -> str { printed(program, source, true) }
+pub fn dump(program: ir.Program, source: core.Source) -> str { printed(program, source, true) }
 
 /// `dump`, without the positions unless `places`.
-pub fn printed(program: ast.Program, source: core.Source, places: bool) -> str {
+pub fn printed(program: ir.Program, source: core.Source, places: bool) -> str {
     let d = Printer { source, places, out: std.text.Builder.new() }
     for i in 0..program.decls.len() {
         if i > 0 { d.w("\n") }
@@ -80,7 +80,7 @@ fn Printer.named(mut d: Printer, head: str, name: str, span: core.Span) {
     d.at(span)
 }
 
-fn Printer.decl(mut d: Printer, decl: ast.Decl) {
+fn Printer.decl(mut d: Printer, decl: ir.Decl) {
     match decl {
         .Effect(x) => d.effect(x)
         .Error(x) => {
@@ -122,7 +122,7 @@ fn Printer.decl(mut d: Printer, decl: ast.Decl) {
     }
 }
 
-fn Printer.arms(mut d: Printer, arms: Vec<ast.MatchArm>) {
+fn Printer.arms(mut d: Printer, arms: Vec<ir.Arm>) {
     for arm in arms {
         d.head(" (arm", arm.span)
         d.w(" ")
@@ -139,7 +139,7 @@ fn Printer.arms(mut d: Printer, arms: Vec<ast.MatchArm>) {
 }
 
 /// ` (init stmt ...)`, or another head.
-fn Printer.stmts(mut d: Printer, head: str, stmts: Vec<ast.Stmt>) {
+fn Printer.stmts(mut d: Printer, head: str, stmts: Vec<ir.Stmt>) {
     d.w(head)
     for s in stmts {
         d.w(" ")
@@ -148,7 +148,7 @@ fn Printer.stmts(mut d: Printer, head: str, stmts: Vec<ast.Stmt>) {
     d.w(")")
 }
 
-fn Printer.patterns(mut d: Printer, items: Vec<ast.Pattern>) {
+fn Printer.patterns(mut d: Printer, items: Vec<ir.Pattern>) {
     for x in items {
         d.w(" ")
         d.pattern(x)
@@ -156,7 +156,7 @@ fn Printer.patterns(mut d: Printer, items: Vec<ast.Pattern>) {
     d.w(")")
 }
 
-fn Printer.exprs(mut d: Printer, items: Vec<ast.Expr>) {
+fn Printer.exprs(mut d: Printer, items: Vec<ir.Expr>) {
     for x in items {
         d.w(" ")
         d.expr(x)
@@ -164,7 +164,7 @@ fn Printer.exprs(mut d: Printer, items: Vec<ast.Expr>) {
     d.w(")")
 }
 
-fn Printer.types(mut d: Printer, items: Vec<ast.Type>) {
+fn Printer.types(mut d: Printer, items: Vec<ir.Type>) {
     for x in items {
         d.w(" ")
         d.ty(x)
@@ -172,8 +172,8 @@ fn Printer.types(mut d: Printer, items: Vec<ast.Type>) {
     d.w(")")
 }
 
-fn Printer.impl_decl(mut d: Printer, x: ast.ImplDecl) {
-    if x.kind == ast.ImplKind.Named { d.named("(impl ", x.name.name, x.span) } else { d.named("(impl impl ", x.effect.name, x.span) }
+fn Printer.impl_decl(mut d: Printer, x: ir.ImplDecl) {
+    if x.kind == ir.ImplKind.Named { d.named("(impl ", x.name.name, x.span) } else { d.named("(impl impl ", x.effect.name, x.span) }
     d.w(" ")
     d.params(x.params)
     d.w(" ")
@@ -209,7 +209,7 @@ fn Printer.impl_decl(mut d: Printer, x: ast.ImplDecl) {
 }
 
 /// ` (name Type)` of a constructor or operation parameter.
-fn Printer.op_param(mut d: Printer, x: ast.OpParam) {
+fn Printer.op_param(mut d: Printer, x: ir.OpParam) {
     d.w(" (")
     if x.name is .Some(n) { d.w(n.name) } else { d.w("_") }
     d.w(" ")
@@ -217,7 +217,7 @@ fn Printer.op_param(mut d: Printer, x: ast.OpParam) {
     d.w(")")
 }
 
-fn Printer.type_decl(mut d: Printer, x: ast.TypeDecl) {
+fn Printer.type_decl(mut d: Printer, x: ir.TypeDecl) {
     d.named("(type ", x.name.name, x.span)
     d.w(" (tparams")
     for t in x.params {
@@ -249,7 +249,7 @@ fn Printer.type_decl(mut d: Printer, x: ast.TypeDecl) {
     d.w(")")
 }
 
-fn Printer.rest(mut d: Printer, rest: Option<ast.Ident>) {
+fn Printer.rest(mut d: Printer, rest: Option<ir.Ident>) {
     if rest is .Some(id) {
         d.w(" ..")
         d.w(id.name)
@@ -257,7 +257,7 @@ fn Printer.rest(mut d: Printer, rest: Option<ast.Ident>) {
     d.w(")")
 }
 
-fn Printer.effect(mut d: Printer, x: ast.EffectDecl) {
+fn Printer.effect(mut d: Printer, x: ir.EffectDecl) {
     d.named("(effect ", x.name.name, x.span)
     for case in x.cases {
         d.named(" (op ", case.name.name, case.span)
@@ -270,7 +270,7 @@ fn Printer.effect(mut d: Printer, x: ast.EffectDecl) {
     d.w(")")
 }
 
-fn Printer.params(mut d: Printer, params: Vec<ast.Param>) {
+fn Printer.params(mut d: Printer, params: Vec<ir.Param>) {
     d.w("(params")
     for x in params {
         d.w(" (")
@@ -283,7 +283,7 @@ fn Printer.params(mut d: Printer, params: Vec<ast.Param>) {
 }
 
 /// `requires _` prints as no `requires`.
-fn Printer.reqs(mut d: Printer, reqs: Option<ast.Requires>) {
+fn Printer.reqs(mut d: Printer, reqs: Option<ir.Requires>) {
     if reqs is .Some(r) {
         if r.effects is .Some(effects) {
             d.w("(requires")
@@ -298,9 +298,9 @@ fn Printer.reqs(mut d: Printer, reqs: Option<ast.Requires>) {
     d.w("-")
 }
 
-fn Printer.opt_ty(mut d: Printer, ty: Option<ast.Type>) { if ty is .Some(t) { d.ty(t) } else { d.w("-") } }
+fn Printer.opt_ty(mut d: Printer, ty: Option<ir.Type>) { if ty is .Some(t) { d.ty(t) } else { d.w("-") } }
 
-fn Printer.ty(mut d: Printer, ty: ast.Type) {
+fn Printer.ty(mut d: Printer, ty: ir.Type) {
     match ty.kind {
         .Name { name, args } => {
             if args.len() == 0 { d.w(name.name) } else {
@@ -363,12 +363,12 @@ fn Printer.ty(mut d: Printer, ty: ast.Type) {
     }
 }
 
-fn Printer.int(mut d: Printer, value: ast.IntLiteral) {
+fn Printer.int(mut d: Printer, value: ir.IntLiteral) {
     if value.negative { d.w("-") }
     d.w(value.digits)
 }
 
-fn Printer.pattern(mut d: Printer, pattern: ast.Pattern) {
+fn Printer.pattern(mut d: Printer, pattern: ir.Pattern) {
     let at = pattern.anchor()
     match pattern.kind {
         .Wild => d.w("_")
@@ -445,13 +445,13 @@ fn Printer.pattern(mut d: Printer, pattern: ast.Pattern) {
     }
 }
 
-fn Printer.block(mut d: Printer, block: ast.Block) {
+fn Printer.block(mut d: Printer, block: ir.Block) {
     d.head("(block", block.span)
     d.stmts("", block.stmts)
 }
 
 /// A `match` that is written in another way, as it is written.
-fn Printer.branch(mut d: Printer, form: ast.Form, m: ast.Match, at: core.Span) {
+fn Printer.branch(mut d: Printer, form: ir.Form, m: ir.Match, at: core.Span) {
     match form {
         .And => {
             d.w("(binary ")
@@ -482,7 +482,7 @@ fn Printer.branch(mut d: Printer, form: ast.Form, m: ast.Match, at: core.Span) {
 }
 
 /// `(head @l:c operand)`.
-fn Printer.one(mut d: Printer, head: str, at: core.Span, operand: ast.Expr) {
+fn Printer.one(mut d: Printer, head: str, at: core.Span, operand: ir.Expr) {
     d.head(head, at)
     d.w(" ")
     d.expr(operand)
@@ -490,7 +490,7 @@ fn Printer.one(mut d: Printer, head: str, at: core.Span, operand: ast.Expr) {
 }
 
 /// `(head @l:c a b)`.
-fn Printer.two(mut d: Printer, head: str, at: core.Span, a: ast.Expr, b: ast.Expr) {
+fn Printer.two(mut d: Printer, head: str, at: core.Span, a: ir.Expr, b: ir.Expr) {
     d.head(head, at)
     d.w(" ")
     d.expr(a)
@@ -505,14 +505,14 @@ fn Printer.leaf(mut d: Printer, head: str, at: core.Span) {
     d.w(")")
 }
 
-fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<ast.Expr>>) {
+fn Printer.transfer(mut d: Printer, head: str, at: core.Span, value: Option<Box<ir.Expr>>) {
     d.head(head, at)
     d.w(" ")
     if value is .Some(v) { d.expr(v.view()) } else { d.w("-") }
     d.w(")")
 }
 
-fn Printer.loop_expr(mut d: Printer, form: ast.Form, body: ast.Block, at: core.Span) {
+fn Printer.loop_expr(mut d: Printer, form: ir.Form, body: ir.Block, at: core.Span) {
     if form is .While && body.stmts[0].kind is .Expr(e) { if e.kind is .Match(m) {
         d.head("(while", at)
         d.w(" ")
@@ -528,7 +528,7 @@ fn Printer.loop_expr(mut d: Printer, form: ast.Form, body: ast.Block, at: core.S
     d.w(")")
 }
 
-fn Printer.for_expr(mut d: Printer, items: ast.Expr, binder: ast.Pattern, body: ast.Block, at: core.Span) {
+fn Printer.for_expr(mut d: Printer, items: ir.Expr, binder: ir.Pattern, body: ir.Block, at: core.Span) {
     d.w("(for ")
     match binder.kind {
         .Bind(name) => d.w(name.name)
@@ -543,7 +543,7 @@ fn Printer.for_expr(mut d: Printer, items: ast.Expr, binder: ast.Pattern, body: 
     d.w(")")
 }
 
-fn Printer.expr(mut d: Printer, e: ast.Expr) {
+fn Printer.expr(mut d: Printer, e: ir.Expr) {
     let at = e.at
     match e.kind {
         .Int(value) => {
@@ -584,6 +584,8 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w(")")
         }
         .Complete(x, _) => d.one("(complete", at, x.view())
+        .Fit(x, _) => d.one("(fit", at, x.view())
+        .Row(_) => d.w("(row)")
         .Loop(b) => d.loop_expr(e.form, b, at)
         .Break(value, _) => d.transfer("(break", at, value)
         .Return(value) => d.transfer("(return", at, value)
@@ -598,7 +600,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
             d.w(effect)
             d.w(")")
         }
-        .TypePath(t, _) => {
+        .Owner(t, _) => {
             d.w("(type-path ")
             d.ty(t.view())
             d.w(")")
@@ -699,7 +701,7 @@ fn Printer.expr(mut d: Printer, e: ast.Expr) {
     }
 }
 
-fn Printer.stmt(mut d: Printer, stmt: ast.Stmt) {
+fn Printer.stmt(mut d: Printer, stmt: ir.Stmt) {
     match stmt.kind {
         .Let { name, mutable, ty, init } => {
             d.named(if mutable { "(let-mut " } else { "(let " }, name.name, stmt.span)
@@ -720,7 +722,7 @@ fn Printer.stmt(mut d: Printer, stmt: ast.Stmt) {
             d.w(" ")
             d.expr(init)
         }
-        .SetField { root, path, value } => {
+        .SetPart { root, path, value } => {
             d.w("(set ")
             d.w(root.name)
             for selector in path {

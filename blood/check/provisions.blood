@@ -27,7 +27,7 @@ struct DeferredPlan {
 fn provision_name(span: core.Span, index: u64) -> str { "#provision${span.start}_$index" }
 
 /// The body of `w` inside the installations of `order`.
-fn provision_body(w: ast.With, entries: Vec<ast.Expr>, order: Vec<u64>, handled: core.Span) -> ast.Expr {
+fn provision_body(w: ir.With, entries: Vec<ir.Expr>, order: Vec<u64>, handled: core.Span) -> ir.Expr {
     let list = w.implementation.span
     let body = w.body.clone()
     let k = order.len()
@@ -35,36 +35,36 @@ fn provision_body(w: ast.With, entries: Vec<ast.Expr>, order: Vec<u64>, handled:
         k -= 1
         let at = entries[order[k]].span
         let span = core.Span.new(body.span.start, list.end)
-        let with = ast.With { body: move body, implementation: syntax.var(provision_name(list, order[k]), at), alias: .None, only: .None }
+        let with = ir.With { body: move body, implementation: syntax.var(provision_name(list, order[k]), at), alias: .None, only: .None }
         body = syntax.node_at(.With(Box.new(move with)), span, at)
     }
     if !order.is_empty() { body.span = handled }
     body
 }
 
-fn lower_provisions(mut program: ast.Program, plans: Map<core.Span, Plan>) {
+fn lower_provisions(mut program: ir.Program, plans: Map<core.Span, Plan>) {
     if plans.is_empty() { return }
     syntax.visit_expressions(mut program) { e =>
-        let next: Option<ast.Expr> = .None
+        let next: Option<ir.Expr> = .None
         if e.kind is .With(w) { next = lowered_list(w.view(), plans, e.span) }
         if move next is .Some(x) { e = move x }
     }
 }
 
-fn lowered_list(w: ast.With, plans: Map<core.Span, Plan>, span: core.Span) -> Option<ast.Expr> {
+fn lowered_list(w: ir.With, plans: Map<core.Span, Plan>, span: core.Span) -> Option<ir.Expr> {
     let list = w.implementation.span
     if w.implementation.kind is .Provision(entries) {
         let .Some(plan) = plans.lookup(list) else { return .None }
         if entries.is_empty() { return .Some(w.body.clone()) }
-        let stmts: Vec<ast.Stmt> = []
+        let stmts: Vec<ir.Stmt> = []
         for i in 0..entries.len() {
             let at = entries[i].span
             stmts.push(syntax.let_stmt(syntax.ident(provision_name(list, i), at), false, entries[i].clone(), at))
         }
         let body = provision_body(w, entries, plan.order, span)
         let at = body.span
-        stmts.push(ast.Stmt { kind: .Expr(move body), span: at })
-        return .Some(syntax.node(.Block(ast.Block { stmts, span }), span))
+        stmts.push(ir.Stmt { kind: .Expr(move body), span: at })
+        return .Some(syntax.node(.Block(ir.Block { stmts, span }), span))
     }
     .None
 }

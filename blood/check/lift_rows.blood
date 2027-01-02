@@ -2,28 +2,28 @@
 /// nominal family and the number of consumed members: `F#row2` is `F` without its first two.
 namespace check
 
-fn named_type(id: ast.Ident, args: Vec<ast.Type>) -> ast.Type { ast.Type { kind: .Name { name: id.clone(), args: args.clone() }, span: id.span } }
+fn named_type(id: ir.Ident, args: Vec<ir.Type>) -> ir.Type { ir.Type { kind: .Name { name: id.clone(), args: args.clone() }, span: id.span } }
 
 /// The name of a type without arguments.
-fn plain_type_name(t: ast.Type) -> Option<str> {
+fn plain_type_name(t: ir.Type) -> Option<str> {
     if t.kind is .Name { name, args } { if args.is_empty() { return .Some(name.name.clone()) } }
     .None
 }
 
 /// Substitute in the type annotations of the `let`s of `stmts`.
-fn retype_lets(mut stmts: Vec<ast.Stmt>, map: Map<str, ast.Type>) {
+fn retype_lets(mut stmts: Vec<ir.Stmt>, map: Map<str, ir.Type>) {
     for s in mut stmts {
         let typed = if s.kind is .Let { ty, .. } { ty.is_some() } else { false }
         if !typed { continue }
         if move std.mem.replace(mut s.kind, .Expr(syntax.node(.Unit, s.span))) is .Let { name, mutable, ty, init } {
-            let next: Option<ast.Type> = .None
+            let next: Option<ir.Type> = .None
             if ty is .Some(t) { next = .Some(substitute_type(t, map)) }
             s.kind = .Let { name: move name, mutable, ty: move next, init: move init }
         }
     }
 }
 
-fn substitute_required(mut reqs: Option<ast.Requires>, map: Map<str, ast.Type>) {
+fn substitute_required(mut reqs: Option<ir.Requires>, map: Map<str, ir.Type>) {
     let .Some(r) = reqs else { return }
     let next = r.clone()
     for list in mut next.args { for t in mut list { t = substitute_type(t, map) } }
@@ -32,17 +32,17 @@ fn substitute_required(mut reqs: Option<ast.Requires>, map: Map<str, ast.Type>) 
     reqs = .Some(next)
 }
 
-fn apply_row(mut d: ast.ImplDecl, map: Map<str, ast.Type>) {
+fn apply_row(mut d: ir.ImplDecl, map: Map<str, ir.Type>) {
     substitute_required(mut d.reqs, map)
     for c in mut d.clauses { walk_expr(mut c.body) { e => retype_expr(mut e, map) } }
 }
 
 struct RowField {
     name: str
-    fields: Vec<ast.OpParam>
+    fields: Vec<ir.OpParam>
 }
 
-fn find_type(decls: Vec<ast.Decl>, name: str) -> Option<ast.TypeDecl> {
+fn find_type(decls: Vec<ir.Decl>, name: str) -> Option<ir.TypeDecl> {
     for d in decls {
         let id = d.name()
         if id.name == name { return if d is .Type(t) { .Some(t.clone()) } else { .None } }
@@ -51,9 +51,9 @@ fn find_type(decls: Vec<ast.Decl>, name: str) -> Option<ast.TypeDecl> {
 }
 
 /// The constructors of a union, spreads included, later ones replacing earlier ones of the same name.
-fn collect_members(t: ast.TypeDecl, decls: Vec<ast.Decl>, args: Vec<ast.Type>, mut seen: Set<str>, mut out: Vec<RowField>) {
+fn collect_members(t: ir.TypeDecl, decls: Vec<ir.Decl>, args: Vec<ir.Type>, mut seen: Set<str>, mut out: Vec<RowField>) {
     if !seen.insert(t.name.name.clone()) { return }
-    let map: Map<str, ast.Type> = Map.new()
+    let map: Map<str, ir.Type> = Map.new()
     for i in 0..std.num.min(t.params.len(), args.len()) { map.insert(t.params[i].name.clone(), args[i].clone()) }
     if t.body is .Union(items) {
         for item in items {
@@ -90,35 +90,35 @@ enum ResultFamily {
 
 /// A union or an effect as an ordered row of members.
 struct Family {
-    name: ast.Ident
-    params: Vec<ast.Ident>
-    members: Vec<ast.OpCase>
+    name: ir.Ident
+    params: Vec<ir.Ident>
+    members: Vec<ir.OpCase>
     effect: bool
     result: ResultFamily = .No
 }
 
-fn Family.of(d: ast.Decl, decls: Vec<ast.Decl>) -> Option<Family> {
+fn Family.of(d: ir.Decl, decls: Vec<ir.Decl>) -> Option<Family> {
     if d is .Effect(e) {
         let members = e.cases.clone()
         members.sort_by { a, b => a.name.name.cmp(b.name.name) }
         return .Some(Family { name: e.name.clone(), params: e.type_params.clone(), members, effect: true })
     }
     if d is .Type(t) { if t.body is .Union(_) {
-        let args: Vec<ast.Type> = []
+        let args: Vec<ir.Type> = []
         for p in t.params { args.push(named_type(p, [])) }
         let seen: Set<str> = Set.new()
         let found: Vec<RowField> = []
         collect_members(t, decls, args, mut seen, mut found)
         found.sort_by { a, b => a.name.cmp(b.name) }
-        let members: Vec<ast.OpCase> = []
-        for m in found { members.push(ast.OpCase { name: syntax.ident(m.name, t.span), params: m.fields.clone(), answer: .None, span: t.span }) }
+        let members: Vec<ir.OpCase> = []
+        for m in found { members.push(ir.OpCase { name: syntax.ident(m.name, t.span), params: m.fields.clone(), answer: .None, span: t.span }) }
         return .Some(Family { name: t.name.clone(), params: t.params.clone(), members, effect: false })
     } }
     .None
 }
 
 /// The family without its first `i` members.
-fn Family.suffix(f: Family, i: u64) -> ast.Type {
+fn Family.suffix(f: Family, i: u64) -> ir.Type {
     let id = f.name.clone()
     if f.result != ResultFamily.No && i < f.members.len() { return f.result_suffix(i) }
     if i == f.members.len() {
@@ -126,35 +126,35 @@ fn Family.suffix(f: Family, i: u64) -> ast.Type {
         return named_type(id, [])
     }
     if i > 0 { id.name = "${f.name.name}#row$i" }
-    let args: Vec<ast.Type> = []
+    let args: Vec<ir.Type> = []
     for p in f.params { args.push(named_type(p, [])) }
     named_type(id, args)
 }
 
-fn Family.declare(f: Family, mut out: Vec<ast.Decl>) {
+fn Family.declare(f: Family, mut out: Vec<ir.Decl>) {
     for i in 1..f.members.len() {
         let name = syntax.ident("${f.name.name}#row$i", f.name.span)
         let span = name.span
         if f.effect {
-            let cases: Vec<ast.OpCase> = f.members.slice(i, f.members.len())
-            out.push(.Effect(ast.EffectDecl { name, type_params: f.params.clone(), keys: f.params.len(), cases, includes: [], span }))
+            let cases: Vec<ir.OpCase> = f.members.slice(i, f.members.len())
+            out.push(.Effect(ir.EffectDecl { name, type_params: f.params.clone(), keys: f.params.len(), cases, includes: [], span }))
         } else {
-            out.push(.Type(ast.TypeDecl { name, params: f.params.clone(), body: .Union([.Spread(f.suffix(0))]), span }))
+            out.push(.Type(ir.TypeDecl { name, params: f.params.clone(), body: .Union([.Spread(f.suffix(0))]), span }))
         }
     }
 }
 
-fn has_label_field(t: ast.Type) -> bool {
+fn has_label_field(t: ir.Type) -> bool {
     if t.kind is .Record { fields, .. } { for f in fields { if f.name.label().is_some() { return true } } }
     false
 }
 
-fn is_operation_row(d: ast.ImplDecl) -> bool { if d.row is .Some(r) { r.view().member is .Operation(_) } else { false } }
+fn is_operation_row(d: ir.ImplDecl) -> bool { if d.row is .Some(r) { r.view().member is .Operation(_) } else { false } }
 
 /// Take the templates over members out of `decls`; record rows are closed in place.
-fn take_templates(mut decls: Vec<ast.Decl>) -> Vec<ast.ImplDecl> {
-    let templates: Vec<ast.ImplDecl> = []
-    let kept: Vec<ast.Decl> = []
+fn take_templates(mut decls: Vec<ir.Decl>) -> Vec<ir.ImplDecl> {
+    let templates: Vec<ir.ImplDecl> = []
+    let kept: Vec<ir.Decl> = []
     for decl in move std.mem.replace(mut decls, []) {
         let labelled = if decl is .Impl(i) { !i.effect_args.is_empty() && has_label_field(i.effect_args[0]) } else { false }
         if !labelled {
@@ -163,14 +163,14 @@ fn take_templates(mut decls: Vec<ast.Decl>) -> Vec<ast.ImplDecl> {
         }
         if move decl is .Impl(moved) {
             let d = move moved
-            if d.row is .Some(r) { if r.view().member != ast.RowMember.Field {
+            if d.row is .Some(r) { if r.view().member != ir.RowMember.Field {
                 templates.push(move d)
                 continue
             } }
-            let map: Map<str, ast.Type> = Map.new()
+            let map: Map<str, ir.Type> = Map.new()
             let head = d.effect_args[0].clone()
             if head.kind is .Record { rest, .. } {
-                if rest is .Some(r) { map.insert(r.name.clone(), ast.Type { kind: .Record { fields: [], rest: rest.clone() }, span: head.span }) }
+                if rest is .Some(r) { map.insert(r.name.clone(), ir.Type { kind: .Record { fields: [], rest: rest.clone() }, span: head.span }) }
             }
             if d.row is .Some(r) { if r.view().alias is .Some(a) { map.insert(a.name.clone(), head.clone()) } }
             d.row = .None
@@ -188,11 +188,11 @@ fn expand_member_rows(mut out: Lifted) {
     for t in templates { for q in repeated(t.type_params) { out.errors.push(LiftError { code: DUPLICATE_DECLARATION, message: "$UNNAMED${t.effect.name} declares type parameter ${q.name} twice", at: q.span }) } }
     for t in templates { for q in t.type_params { if simple_type(q.name).is_some() { out.errors.push(LiftError { code: DUPLICATE_DECLARATION, message: builtin_param(q.name), at: q.span }) } } }
     for t in templates { if !is_operation_row(t) { out.templates.push(t.clone()) } }
-    let generated: Vec<ast.Decl> = []
+    let generated: Vec<ir.Decl> = []
     for t in templates {
         if is_operation_row(t) {
             let span = core.Span.new(0, 0)
-            generated.push(.Effect(ast.EffectDecl { name: syntax.ident("#empty_effect", span), type_params: [], keys: 0, cases: [], includes: [], span }))
+            generated.push(.Effect(ir.EffectDecl { name: syntax.ident("#empty_effect", span), type_params: [], keys: 0, cases: [], includes: [], span }))
             break
         }
     }
@@ -203,7 +203,7 @@ fn expand_member_rows(mut out: Lifted) {
 }
 
 /// Whether no limit was exceeded.
-fn specialize_templates(mut out: Lifted, decls: Vec<ast.Decl>, templates: Vec<ast.ImplDecl>, mut generated: Vec<ast.Decl>) -> bool {
+fn specialize_templates(mut out: Lifted, decls: Vec<ir.Decl>, templates: Vec<ir.ImplDecl>, mut generated: Vec<ir.Decl>) -> bool {
     for decl in decls {
         let id = decl.name()
         if out.library.contains(id.name) { continue }
@@ -236,13 +236,13 @@ fn specialize_templates(mut out: Lifted, decls: Vec<ast.Decl>, templates: Vec<as
 }
 
 /// The template `t` at member `i` of `f`.
-fn specialize_member(mut out: Lifted, t: ast.ImplDecl, row: ast.RowPattern, f: Family, i: u64) -> Option<ast.ImplDecl> {
+fn specialize_member(mut out: Lifted, t: ir.ImplDecl, row: ir.RowPattern, f: Family, i: u64) -> Option<ir.ImplDecl> {
     let op = f.members[i].clone()
     let d = t.clone()
     d.name.name.push("#struct${f.name.name}_$i")
     let head = f.suffix(i)
-    let first: Option<ast.FieldType> = .None
-    let rest: Option<ast.Ident> = .None
+    let first: Option<ir.FieldType> = .None
+    let rest: Option<ir.Ident> = .None
     if t.effect_args[0].kind is .Record { fields, rest: tail } {
         first = .Some(fields[0].clone())
         rest = tail.clone()
@@ -250,7 +250,7 @@ fn specialize_member(mut out: Lifted, t: ast.ImplDecl, row: ast.RowPattern, f: F
     let .Some(field) = first else { return .None }
     let .Some(key) = field.name.label() else { return .None }
     let .Some(param) = plain_type_name(field.ty) else { return .None }
-    let map: Map<str, ast.Type> = Map.new()
+    let map: Map<str, ir.Type> = Map.new()
     map.insert(param.clone(), payload_type(op, f.effect))
     if row.member is .Operation(a) { map.insert(a.name.clone(), op.answer ?? named_type(syntax.ident("Unit", op.span), [])) }
     if row.alias is .Some(a) { map.insert(a.name.clone(), head.clone()) }
@@ -290,40 +290,40 @@ fn specialize_member(mut out: Lifted, t: ast.ImplDecl, row: ast.RowPattern, f: F
 }
 
 /// The name of an operation's parameter `i`.
-fn param_name(p: ast.OpParam, i: u64) -> ast.Ident { if p.name is .Some(n) { n.clone() } else { syntax.ident("arg$i", p.span) } }
+fn param_name(p: ir.OpParam, i: u64) -> ir.Ident { if p.name is .Some(n) { n.clone() } else { syntax.ident("arg$i", p.span) } }
 
-fn payload_type(op: ast.OpCase, effect: bool) -> ast.Type {
+fn payload_type(op: ir.OpCase, effect: bool) -> ir.Type {
     if effect {
-        let fields: Vec<ast.FieldType> = []
-        for i in 0..op.params.len() { fields.push(ast.FieldType { name: param_name(op.params[i], i), ty: op.params[i].ty.clone() }) }
-        return ast.Type { kind: .Record { fields, rest: .None }, span: op.span }
+        let fields: Vec<ir.FieldType> = []
+        for i in 0..op.params.len() { fields.push(ir.FieldType { name: param_name(op.params[i], i), ty: op.params[i].ty.clone() }) }
+        return ir.Type { kind: .Record { fields, rest: .None }, span: op.span }
     }
     if op.params.len() == 1 { return op.params[0].ty.clone() }
-    let items: Vec<ast.Type> = []
+    let items: Vec<ir.Type> = []
     for p in op.params { items.push(p.ty.clone()) }
-    ast.Type { kind: .Tuple(items), span: op.span }
+    ir.Type { kind: .Tuple(items), span: op.span }
 }
 
 /// The member a template is being specialized at.
 struct RowSite {
     family: Family
     index: u64
-    row: ast.RowPattern
+    row: ir.RowPattern
     /// The label parameter.
     key: str
     /// What the alias of the row stands for.
-    whole: ast.Type
+    whole: ir.Type
     /// The type of a request constructed here, where `E.Op(...)` alone would leave its arguments open.
-    request: Option<ast.Type> = .None
+    request: Option<ir.Type> = .None
 }
 
-fn RowSite.op(x: RowSite) -> ast.OpCase { x.family.members[x.index].clone() }
+fn RowSite.op(x: RowSite) -> ir.OpCase { x.family.members[x.index].clone() }
 
 fn RowSite.owner(x: RowSite) -> str { if x.family.suffix(x.index).kind is .Name { name, .. } { name.name.clone() } else { "" } }
 
 fn RowSite.is_alias(x: RowSite, name: str) -> bool { if x.row.alias is .Some(a) { a.name == name } else { false } }
 
-fn RowSite.constructor_function(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
+fn RowSite.constructor_function(x: RowSite, mut e: ir.Expr, mut errors: Vec<LiftError>) {
     let labelled = if e.kind is .Member { name, .. } { syntax.label_of(name) == Option.Some(x.key.clone()) } else { false }
     if !labelled { return }
     let span = e.span
@@ -331,11 +331,11 @@ fn RowSite.constructor_function(x: RowSite, mut e: ast.Expr, mut errors: Vec<Lif
     let body = syntax.call(e.clone(), [syntax.var(input.name, span)], span, span)
     x.specialize(mut body, mut errors)
     if !(body.kind is .Block(_)) { return }
-    let param = ast.Param { name: input, ty: .Some(payload_type(x.op(), x.family.effect)), span }
-    e = syntax.node(.Lambda(Box.new(ast.Lambda { params: [param], ret: .None, reqs: .None, body: syntax.only_statement(move body) })), span)
+    let param = ir.Param { name: input, ty: .Some(payload_type(x.op(), x.family.effect)), span }
+    e = syntax.node(.Lambda(Box.new(ir.Lambda { params: [param], ret: .None, reqs: .None, body: syntax.only_statement(move body) })), span)
 }
 
-fn RowSite.specialize(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
+fn RowSite.specialize(x: RowSite, mut e: ir.Expr, mut errors: Vec<LiftError>) {
     if e.kind is .Match(_) {
         if move std.mem.replace(mut e.kind, .Unit) is .Match(boxed) {
             let held = move boxed
@@ -354,15 +354,15 @@ fn RowSite.specialize(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
 }
 
 /// The arms over `[key]` at this member; a `..rest` arm goes when no member remains.
-fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
+fn RowSite.arms(x: RowSite, mut m: ir.Match, mut errors: Vec<LiftError>) {
     let f = x.family.clone()
     let of_result = f.result != ResultFamily.No
     let selected = false
     let remainder: Option<core.Span> = .None
-    let kept: Vec<ast.MatchArm> = []
+    let kept: Vec<ir.Arm> = []
     for moved in move std.mem.replace(mut m.arms, []) {
         let arm = move moved
-        let tail: Option<ast.Ident> = .None
+        let tail: Option<ir.Ident> = .None
         if arm.pattern.kind is .Bind(n) { if n.name.starts_with("..") { tail = .Some(syntax.ident(n.name[2..n.name.len()].clone(), n.span)) } }
         if tail is .Some(n) {
             if !selected { errors.push(LiftError { code: PATTERN, message: "A remainder needs an unguarded selected member first", at: n.span }) }
@@ -375,7 +375,7 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
         }
         let inner = match_core(arm.pattern)
         let taken = false
-        let bound: Option<ast.Ident> = .None
+        let bound: Option<ir.Ident> = .None
         if inner.kind is .Ctor { name, args } { if name.label() == Option.Some(x.key.clone()) {
             taken = true
             if !args.is_empty() { if args[0].kind is .Bind(n) { bound = .Some(n.clone()) } }
@@ -386,19 +386,19 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
         }
         if arm.guard.is_none() { selected = true }
         let op = x.op()
-        let vars: Vec<ast.Expr> = []
-        let args: Vec<ast.Pattern> = []
+        let vars: Vec<ir.Expr> = []
+        let args: Vec<ir.Pattern> = []
         for j in 0..op.params.len() {
             let n = syntax.ident("#row_arg$j", inner.span)
             vars.push(syntax.var(n.name, inner.span))
-            args.push(ast.Pattern { kind: if bound.is_some() { .Bind(n) } else { .Wild }, span: inner.span })
+            args.push(ir.Pattern { kind: if bound.is_some() { .Bind(n) } else { .Wild }, span: inner.span })
         }
-        let kind: ast.PatternKind = if of_result { x.result_pattern(args, inner.span) } else if f.effect { .Request { effect: syntax.ident(x.owner(), f.name.span), op: op.name.clone(), args } } else { .Ctor { name: op.name.clone(), args } }
+        let kind: ir.PatternKind = if of_result { x.result_pattern(args, inner.span) } else if f.effect { .Request { effect: syntax.ident(x.owner(), f.name.span), op: op.name.clone(), args } } else { .Ctor { name: op.name.clone(), args } }
         arm.pattern = with_core(arm.pattern, move kind)
         if bound is .Some(n) {
-            let value: ast.ExprKind = .Unit
+            let value: ir.ExprKind = .Unit
             if f.effect {
-                let entries: Vec<ast.Entry> = []
+                let entries: Vec<ir.Entry> = []
                 for j in 0..vars.len() { entries.push(.Field { name: param_name(op.params[j], j), value: vars[j].clone() }) }
                 value = .Record(entries)
             } else if vars.len() == 1 { value = if of_result { x.result_payload(vars[0]).kind.clone() } else { vars[0].kind.clone() } } else if vars.len() > 1 { value = .Tuple(vars.clone()) }
@@ -420,23 +420,23 @@ fn RowSite.arms(x: RowSite, mut m: ast.Match, mut errors: Vec<LiftError>) {
 }
 
 /// The pattern under a whole-value alias.
-fn match_core(p: ast.Pattern) -> ast.Pattern { if p.kind is .Alias { pattern, .. } { pattern.view().to_owned() } else { p.clone() } }
+fn match_core(p: ir.Pattern) -> ir.Pattern { if p.kind is .Alias { pattern, .. } { pattern.view().to_owned() } else { p.clone() } }
 
 /// `p` with the kind of `match_core(p)` replaced.
-fn with_core(p: ast.Pattern, move kind: ast.PatternKind) -> ast.Pattern {
+fn with_core(p: ir.Pattern, move kind: ir.PatternKind) -> ir.Pattern {
     if p.kind is .Alias { pattern, name, as_span } {
-        return ast.Pattern { kind: .Alias { pattern: Box.new(ast.Pattern { kind: move kind, span: pattern.view().span }), name: name.clone(), as_span }, span: p.span }
+        return ir.Pattern { kind: .Alias { pattern: Box.new(ir.Pattern { kind: move kind, span: pattern.view().span }), name: name.clone(), as_span }, span: p.span }
     }
-    ast.Pattern { kind: move kind, span: p.span }
+    ir.Pattern { kind: move kind, span: p.span }
 }
 
 /// Whether `e` applies the constructor `Alias.[key]`, `Effect<Alias>.[key]` or `[key]`.
-fn RowSite.selects(x: RowSite, e: ast.Expr) -> bool {
+fn RowSite.selects(x: RowSite, e: ir.Expr) -> bool {
     if e.kind is .Call { callee, .. } {
         if callee.view().kind is .Member { object, name } {
             if syntax.label_of(name) != Option.Some(x.key.clone()) { return false }
             if object.view().kind is .Var(n) { return !x.family.effect && x.is_alias(n) }
-            if object.view().kind is .TypePath(t, _) {
+            if object.view().kind is .Owner(t, _) {
                 if !x.family.effect { return false }
                 if t.view().kind is .Name { name: head, args } {
                     if head.name != "Effect" || args.len() != 1 { return false }
@@ -453,11 +453,11 @@ fn RowSite.selects(x: RowSite, e: ast.Expr) -> bool {
 }
 
 /// Construct this member from the payload `e` is applied to.
-fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
+fn RowSite.construct(x: RowSite, mut e: ir.Expr, mut errors: Vec<LiftError>) {
     let span = e.span
     let op = x.op()
     let effect = x.family.effect
-    let payload: Option<ast.Expr> = .None
+    let payload: Option<ir.Expr> = .None
     let paren = span
     if e.kind is .Call { args, .. } {
         paren = e.at
@@ -465,13 +465,13 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
     }
     let .Some(init) = payload else {
         errors.push(LiftError { code: PATTERN, message: "A computed constructor takes one payload", at: span })
-        e = syntax.node(.TypePath(Box.new(ast.Type { kind: .Hole, span }), syntax.VALUE_PATH.clone()), span)
+        e = syntax.node(.Owner(Box.new(ir.Type { kind: .Hole, span }), syntax.VALUE_PATH.clone()), span)
         return
     }
     let binding = syntax.ident("#row_payload", span)
     let input = syntax.var(binding.name, span)
-    let parts: Vec<ast.Pattern> = []
-    let args: Vec<ast.Expr> = []
+    let parts: Vec<ir.Pattern> = []
+    let args: Vec<ir.Expr> = []
     for j in 0..op.params.len() {
         if effect {
             let field = param_name(op.params[j], j)
@@ -481,20 +481,20 @@ fn RowSite.construct(x: RowSite, mut e: ast.Expr, mut errors: Vec<LiftError>) {
         } else {
             let n = syntax.ident("#part$j", span)
             args.push(syntax.var(n.name, span))
-            parts.push(ast.Pattern { kind: .Bind(n), span })
+            parts.push(ir.Pattern { kind: .Bind(n), span })
         }
     }
     let of_result = x.family.result != ResultFamily.No
     let body = if of_result { syntax.var(op.name.name, span) } else { syntax.member(syntax.var(x.owner(), span), op.name.name, span, op.name.span) }
     if !args.is_empty() { body = syntax.call(move body, move args, span, paren) }
     if effect {
-        let path: Option<Box<ast.Type>> = if x.request is .Some(t) { .Some(Box.new(t.clone())) } else { .None }
+        let path: Option<Box<ir.Type>> = if x.request is .Some(t) { .Some(Box.new(t.clone())) } else { .None }
         body = syntax.node(.Request(Box.new(move body), move path), span)
     }
     if of_result { body = x.result_value(body, input) }
     if !parts.is_empty() {
-        let arm = ast.MatchArm { pattern: ast.Pattern { kind: .Tuple(parts), span }, guard: .None, body: move body, span }
-        body = syntax.node(.Match(Box.new(ast.Match { selected_row: .None, impossible_operations: [], scrutinee: input.clone(), arms: [arm] })), span)
+        let arm = ir.Arm { pattern: ir.Pattern { kind: .Tuple(parts), span }, guard: .None, body: move body, span }
+        body = syntax.node(.Match(Box.new(ir.Match { selected_row: .None, impossible_operations: [], scrutinee: input.clone(), arms: [arm] })), span)
     }
     e = with_typed(binding, .Some(payload_type(op, effect)), init, move body)
 }

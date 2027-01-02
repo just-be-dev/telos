@@ -6,19 +6,19 @@ struct ArgTy {
     at: core.Span
 }
 
-fn names_var(e: ast.Expr, name: str) -> bool { if e.kind is .Var(n) { n == name } else { false } }
+fn names_var(e: ir.Expr, name: str) -> bool { if e.kind is .Var(n) { n == name } else { false } }
 
 /// Whether `e` is `error caused_by cause`.
-fn is_caused(e: ast.Expr) -> bool { if e.kind is .Call { callee, .. } { names_var(callee.view(), ir.CAUSED_BY) } else { false } }
+fn is_caused(e: ir.Expr) -> bool { if e.kind is .Call { callee, .. } { names_var(callee.view(), ir.CAUSED_BY) } else { false } }
 
-fn is_lambda(e: ast.Expr) -> bool { e.kind is .Lambda(_) }
+fn is_lambda(e: ir.Expr) -> bool { e.kind is .Lambda(_) }
 
 /// `List.each`, `List.map`, ... of the prelude (not a user `List`).
-fn Checker.is_list_function(c: Checker, callee: ast.Expr) -> bool { if callee.kind is .Member { object, .. } { c.names_prelude(object.view(), "List") } else { false } }
+fn Checker.is_list_function(c: Checker, callee: ir.Expr) -> bool { if callee.kind is .Member { object, .. } { c.names_prelude(object.view(), "List") } else { false } }
 
 fn is_error_ctor(params: Vec<Ty>, ret: Ty) -> bool { params.len() == 1 && params[0] is .Error(_) && is_result(ret) }
 
-fn Checker.call(mut c: Checker, callee: ast.Expr, args: Vec<ast.Expr>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
+fn Checker.call(mut c: Checker, callee: ir.Expr, args: Vec<ir.Expr>, at: core.Span, capture: bool, hint: Option<Ty>) -> Ty {
     if names_var(callee, "Err") && !c.scope.has("Err") && !c.decls.contains("Err") { return c.err_(args, at) }
     if c.is_effect_perform(callee) { return c.effect_perform(args, at) }
     if c.conversion(callee, args, at) is .Some(t) { return t.clone() }
@@ -494,7 +494,7 @@ fn Store.hold(s: Store, t: Ty, mut out: Vec<u64>) { if s.callable(t) is .Fn(_, _
 /// `twice(1.5, fn(x) { x + x })`. Only for plain values, and not for a result, which may fail in fewer ways than its
 /// parameter says. A part that nothing is known about yet, like the item of a `None`, stays open: `{ ..x, b: Some(1) }` in the
 /// closure may be what decides it. Whatever doesn't fit is left to the call's own check.
-fn Checker.share_types(mut c: Checker, args: Vec<ast.Expr>, given: Vec<Option<ArgTy>>, params: Vec<Ty>) {
+fn Checker.share_types(mut c: Checker, args: Vec<ir.Expr>, given: Vec<Option<ArgTy>>, params: Vec<Ty>) {
     for i in 0..given.len() {
         let .Some(g) = given[i] else { continue }
         if literal_only(args[i]) || c.never(g.ty) || !c.store.open_data(g.ty) || is_result(c.store.prune(g.ty)) { continue }
@@ -503,7 +503,7 @@ fn Checker.share_types(mut c: Checker, args: Vec<ast.Expr>, given: Vec<Option<Ar
 }
 
 /// The callee, and what it requires, with its label parameter fixed by a closed record argument.
-fn Checker.label_callee(mut c: Checker, f: Ty, callee: ast.Expr, actual: Vec<Ty>, mut needs: Option<Vec<Inst>>) -> Option<Ty> {
+fn Checker.label_callee(mut c: Checker, f: Ty, callee: ir.Expr, actual: Vec<Ty>, mut needs: Option<Vec<Inst>>) -> Option<Ty> {
     let .Var(owner) = callee.kind else { return .None }
     let .Fn(params, ret, q) = f else { return .None }
     let ps = params.clone()
@@ -558,7 +558,7 @@ fn standard_native(name: str) -> Option<bool> {
 /// The built-in start or step of a standard traversal, reachable only from the standard
 /// implementations of the traversal prelude: the source is a list, a range or a view, and
 /// the state an `Int`.
-fn Checker.standard_traversal(mut c: Checker, step: bool, args: Vec<ast.Expr>, at: core.Span) -> Ty {
+fn Checker.standard_traversal(mut c: Checker, step: bool, args: Vec<ir.Expr>, at: core.Span) -> Ty {
     let types: Vec<Ty> = []
     for x in args { if !syntax.is_hole(x) { types.push(c.expr(x)) } }
     let source: Ty = if types.is_empty() { .Unknown } else { c.store.prune(types[0]) }
@@ -588,7 +588,7 @@ fn Checker.list_item_hint(c: Checker, ps: Vec<Ty>, first: Ty) -> Option<Vec<Ty>>
 }
 
 /// `Err(e)` captures an error construction or bound occurrence instead of raising it (§8.2).
-fn Checker.err_(mut c: Checker, args: Vec<ast.Expr>, at: core.Span) -> Ty {
+fn Checker.err_(mut c: Checker, args: Vec<ir.Expr>, at: core.Span) -> Ty {
     let row = c.store.open_row()
     let result = ty_result(c.store.fresh(), row)
     let single = args.len() == 1 && !syntax.is_hole(args[0])
@@ -617,7 +617,7 @@ fn Checker.err_(mut c: Checker, args: Vec<ast.Expr>, at: core.Span) -> Ty {
 }
 
 /// One callback of `bracket`: checked against `fn(params) -> _`; returns its result.
-fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, context: str, at: core.Span) -> Ty {
+fn Checker.bracket_part(mut c: Checker, x: ir.Expr, params: Vec<Ty>, req: u64, context: str, at: core.Span) -> Ty {
     let ret = c.store.fresh()
     let expected = ty_fn(params.clone(), ret.clone(), req)
     if is_lambda(x) { c.lambda_hint = .Some(expected.clone()) }
@@ -630,8 +630,8 @@ fn Checker.bracket_part(mut c: Checker, x: ast.Expr, params: Vec<Ty>, req: u64, 
 
 /// `bracket(acquire, release, use)`: `acquire` gives the resource `R`, or `Result<R, E1>`;
 /// `release(r)` gives `()` or `Result<(), E2>`; `use(r)` gives `B`. `name`: where `bracket` is written.
-fn Checker.bracket(mut c: Checker, args: Vec<ast.Expr>, at: core.Span, name: core.Span) -> Ty {
-    let parts: Vec<ast.Expr> = []
+fn Checker.bracket(mut c: Checker, args: Vec<ir.Expr>, at: core.Span, name: core.Span) -> Ty {
+    let parts: Vec<ir.Expr> = []
     for x in args { if !syntax.is_hole(x) { parts.push(x.clone()) } }
     if args.len() != 3 || parts.len() != 3 {
         c.error(ARITY, "bracket takes acquire, release and use, written out", at)

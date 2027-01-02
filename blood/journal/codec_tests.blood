@@ -1,8 +1,8 @@
 namespace journal
 
-fn hv_int(text: str) -> ast.IntLiteral {
+fn hv_int(text: str) -> ir.IntLiteral {
     let negative = text.starts_with("-")
-    ast.IntLiteral { negative, digits: if negative { text[1..text.len()].clone() } else { text.clone() } }
+    ir.IntLiteral { negative, digits: if negative { text[1..text.len()].clone() } else { text.clone() } }
 }
 
 /// The value's bytes as text; they must decode to a value with the same bytes and rendering.

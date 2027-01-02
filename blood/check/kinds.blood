@@ -16,7 +16,7 @@ struct KindUse {
 
 struct KindScan {
     owner: str
-    params: Vec<ast.Ident>
+    params: Vec<ir.Ident>
     links: Vec<KindLink>
     rows: Vec<KindUse>
     /// The parameters spread in an error set, `..E`.
@@ -34,13 +34,13 @@ fn KindScan.slot(s: KindScan, name: str) -> Option<str> {
     .None
 }
 
-fn KindScan.args(mut s: KindScan, name: str, args: Vec<ast.Type>) { for i in 0..args.len() { s.type_(args[i], slot_key(name, i)) } }
+fn KindScan.args(mut s: KindScan, name: str, args: Vec<ir.Type>) { for i in 0..args.len() { s.type_(args[i], slot_key(name, i)) } }
 
-fn KindScan.values(mut s: KindScan, items: Vec<ast.Type>) { for t in items { s.type_(t, "") } }
+fn KindScan.values(mut s: KindScan, items: Vec<ir.Type>) { for t in items { s.type_(t, "") } }
 
-fn KindScan.row(mut s: KindScan, id: ast.Ident) { if s.slot(id.name) is .Some(k) { s.rows.push(KindUse { slot: k.clone(), at: id.span }) } }
+fn KindScan.row(mut s: KindScan, id: ir.Ident) { if s.slot(id.name) is .Some(k) { s.rows.push(KindUse { slot: k.clone(), at: id.span }) } }
 
-fn KindScan.reqs(mut s: KindScan, reqs: Option<ast.Requires>) {
+fn KindScan.reqs(mut s: KindScan, reqs: Option<ir.Requires>) {
     if reqs is .Some(r) {
         for id in r.spreads { s.row(id) }
         if r.effects is .Some(names) {
@@ -52,7 +52,7 @@ fn KindScan.reqs(mut s: KindScan, reqs: Option<ast.Requires>) {
     }
 }
 
-fn KindScan.type_(mut s: KindScan, t: ast.Type, position: str) {
+fn KindScan.type_(mut s: KindScan, t: ir.Type, position: str) {
     match t.kind {
         .Name { name, args } => {
             if s.slot(name.name) is .Some(k) { s.links.push(KindLink { slot: k.clone(), target: position.clone(), at: name.span }) }
@@ -81,9 +81,9 @@ fn KindScan.type_(mut s: KindScan, t: ast.Type, position: str) {
     }
 }
 
-fn KindScan.params_(mut s: KindScan, params: Vec<ast.Param>) { for p in params { if p.ty is .Some(t) { s.type_(t, "") } } }
+fn KindScan.params_(mut s: KindScan, params: Vec<ir.Param>) { for p in params { if p.ty is .Some(t) { s.type_(t, "") } } }
 
-fn KindScan.decl(mut s: KindScan, d: ast.Decl) {
+fn KindScan.decl(mut s: KindScan, d: ir.Decl) {
     match d {
         .Fn(x) => {
             s.params_(x.params)
@@ -117,7 +117,7 @@ fn KindScan.decl(mut s: KindScan, d: ast.Decl) {
     }
 }
 
-fn type_params_of(d: ast.Decl) -> Vec<ast.Ident> {
+fn type_params_of(d: ir.Decl) -> Vec<ir.Ident> {
     match d {
         .Fn(x) => x.type_params.clone()
         .Impl(x) => x.type_params.clone()
@@ -127,7 +127,7 @@ fn type_params_of(d: ast.Decl) -> Vec<ast.Ident> {
     }
 }
 
-fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
+fn Checker.infer_kinds(mut c: Checker, p: ir.Program) {
     let s = KindScan { owner: "", params: [], links: [], rows: [], spread: [], bare: [] }
     let names: Map<str, str> = Map.new()
     let spans: Map<str, core.Span> = Map.new()
@@ -174,14 +174,14 @@ fn Checker.infer_kinds(mut c: Checker, p: ast.Program) {
 }
 
 /// The type arguments written after `name`, each resolved at its position's kind.
-fn Checker.resolve_args(mut c: Checker, name: str, args: Vec<ast.Type>) -> Vec<Ty> {
+fn Checker.resolve_args(mut c: Checker, name: str, args: Vec<ir.Type>) -> Vec<Ty> {
     let out: Vec<Ty> = []
     for i in 0..args.len() { out.push(if c.interfaces.contains(slot_key(name, i)) { c.interface_arg(args[i]) } else { c.resolve(args[i]) }) }
     out
 }
 
 /// An argument at an effect position: an effect with all its type arguments.
-fn Checker.interface_arg(mut c: Checker, t: ast.Type) -> Ty {
+fn Checker.interface_arg(mut c: Checker, t: ir.Type) -> Ty {
     // The expected interface kind disambiguates {} from an empty record.
     if t.kind is .Record { fields, rest } { if fields.is_empty() && rest.is_none() { return .Interface("#empty_effect", []) } }
     if t.kind is .Name { name, args } {

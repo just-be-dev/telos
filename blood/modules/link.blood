@@ -1,4 +1,4 @@
-/// Linking a module graph into one `ast.Program` (spec §11.5).
+/// Linking a module graph into one `ir.Program` (spec §11.5).
 ///
 /// Every name is resolved in its own module: locals first, then the module's declarations and
 /// imports. Each top-level declaration of an ordinary module gets the linked name `name@module-id`;
@@ -18,7 +18,7 @@ namespace modules
 /// One parsed module, as the graph hands it over.
 struct Parsed {
     id: str
-    tree: ast.Module
+    tree: ir.Module
     /// The module each import names (a position in the module list).
     imports: Vec<Option<u64>>
     entry: bool
@@ -29,7 +29,7 @@ struct Parsed {
 /// A linked program and the sources its spans point into.
 pub struct Linked {
     /// Every module's declarations, dependencies first, with linked names.
-    pub program: ast.Program
+    pub program: ir.Program
     /// The modules' sources, the entry at base 0.
     pub sources: core.SourceMap
     /// The modules' ids, in the order of their declarations in `program`.
@@ -51,7 +51,7 @@ pub struct Declaration {
     /// The module that declares it.
     pub owner: str
     pub role: Role
-    pub visibility: ast.Visibility
+    pub visibility: ir.Visibility
 }
 
 /// What a module is to the graph.
@@ -281,11 +281,11 @@ pub fn short_name(id: str) -> str {
 // --- the tree's helpers ---------------------------------------------------------------
 
 /// Whether other modules can name the declaration.
-pub fn ast.Visibility.is_public(v: ast.Visibility) -> bool { !(v is .Private) }
+pub fn ir.Visibility.is_public(v: ir.Visibility) -> bool { !(v is .Private) }
 
-fn is_opaque(v: ast.Visibility) -> bool { v is .Opaque { .. } }
+fn is_opaque(v: ir.Visibility) -> bool { v is .Opaque { .. } }
 
-fn is_canonical(d: ast.Decl) -> bool { if d is .Impl(i) { i.kind == ast.ImplKind.Canonical } else { false } }
+fn is_canonical(d: ir.Decl) -> bool { if d is .Impl(i) { i.kind == ir.ImplKind.Canonical } else { false } }
 
 // --- bindings -------------------------------------------------------------------------
 
@@ -412,7 +412,7 @@ fn error(code: str, move message: str, at: core.Span) -> core.Diagnostic { core.
 /// Merge `new` into the binding of `name` in `table`; report a namespace bound twice to different
 /// things. Constructors may share a name (`Door.Open`, `Valve.Open`): they keep their plain names, and
 /// the checker resolves them through their types.
-fn bind(mut table: Map<str, Binding>, name: ast.Ident, new: Binding, mut out: Vec<core.Diagnostic>) {
+fn bind(mut table: Map<str, Binding>, name: ir.Ident, new: Binding, mut out: Vec<core.Diagnostic>) {
     let .Some(old) = table.lookup(name.name) else {
         table.insert(name.name.clone(), Binding { at: name.span, ..new.clone() })
         return
@@ -468,12 +468,12 @@ fn Tabulator.mark(mut t: Tabulator, name: str) {
     t.plain.insert(name.clone(), move owners)
 }
 
-fn Tabulator.add(mut t: Tabulator, name: ast.Ident, b: Binding, exported: bool) {
+fn Tabulator.add(mut t: Tabulator, name: ir.Ident, b: Binding, exported: bool) {
     if exported { bind(mut t.table.exports, name, b, mut t.out) }
     bind(mut t.table.scope, name, b, mut t.out)
 }
 
-fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibility, installer: bool = false) {
+fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ir.Ident, vis: ir.Visibility, installer: bool = false) {
     t.mark(name.name)
     t.keep(m, name.name)
     t.add(name, Binding { value: .Some(t.linked(m, name.name)), installer }, vis.is_public())
@@ -482,7 +482,7 @@ fn Tabulator.value(mut t: Tabulator, m: Parsed, name: ast.Ident, vis: ast.Visibi
 /// A name that stays plain in the program, where other modules' cases must not meet it.
 fn Tabulator.keep(mut t: Tabulator, m: Parsed, name: str) { if t.linked(m, name) == name { let _ = t.taken.insert(name.clone()) } }
 
-fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibility) {
+fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ir.TypeDecl, vis: ir.Visibility) {
     let opaque = is_opaque(vis)
     if opaque && !(d.body is .Union(_)) {
         t.out.push(error(OPAQUE_TYPE, "${d.name.name} cannot be opaque: only a union type with constructors can be opaque in this implementation", d.name.span))
@@ -505,9 +505,9 @@ fn Tabulator.type_(mut t: Tabulator, m: Parsed, d: ast.TypeDecl, vis: ast.Visibi
 }
 
 /// Whether `d` says what every program has as `Option` or `Result`, so that it is no type of its own in any module.
-fn restates(d: ast.TypeDecl, vis: ast.Visibility) -> bool { check.restates_builtin(d) && !is_opaque(vis) }
+fn restates(d: ir.TypeDecl, vis: ir.Visibility) -> bool { check.restates_builtin(d) && !is_opaque(vis) }
 
-fn leave_out_restated(mut tree: ast.Module) {
+fn leave_out_restated(mut tree: ir.Module) {
     let kept = [i for i in 0..tree.program.decls.len() if !(tree.program.decls[i] is .Type(t) && restates(t, tree.visibility[i]))]
     if kept.len() == tree.program.decls.len() { return }
     tree.program.decls = [tree.program.decls[i].clone() for i in kept]
@@ -598,12 +598,12 @@ fn link_modules(move list: Vec<Parsed>, move sources: core.SourceMap) -> Linked 
 }
 
 /// `program`, all of `source`, as a graph of one module, when it uses the prelude's meaning of a name that it declares too.
-pub fn link_alone(source: core.Source, program: ast.Program) -> Option<Linked> {
+pub fn link_alone(source: core.Source, program: ir.Program) -> Option<Linked> {
     if !hides_prelude(program) { return .None }
     let sources = core.SourceMap.new()
     let _ = sources.add(source.clone()) catch { _ => return .None }
-    let visibility: Vec<ast.Visibility> = [ast.Visibility.Public { span: core.Span {} } for d in program.decls]
-    let tree = ast.Module { imports: [], program: program.clone(), visibility }
+    let visibility: Vec<ir.Visibility> = [ir.Visibility.Public { span: core.Span {} } for d in program.decls]
+    let tree = ir.Module { imports: [], program: program.clone(), visibility }
     let found: Vec<core.Diagnostic> = []
     let linked = link_what_can([Parsed { id: "main", tree: move tree, imports: [], entry: true, builtin: false }], move sources, mut found)
     let apart = false
@@ -614,7 +614,7 @@ pub fn link_alone(source: core.Source, program: ast.Program) -> Option<Linked> {
 
 /// The declarations of the standard module `path`, which imports nothing, with spans from `base` on: for the operators
 /// of a program that doesn't import it (blood/check/operators.blood).
-pub fn std_declarations(path: str, base: u32) -> Vec<ast.Decl> {
+pub fn std_declarations(path: str, base: u32) -> Vec<ir.Decl> {
     let .Some(text) = std_source(path) else { return [] }
     let made = try core.Source.new(path.clone(), move text)
     if made is .Ok(source) {
@@ -624,7 +624,7 @@ pub fn std_declarations(path: str, base: u32) -> Vec<ast.Decl> {
             let list: Vec<Parsed> = []
             list.push(Parsed { id: path.clone(), tree: move tree, imports: [], entry: false, builtin: false })
             let Linked { program, .. } = link_what_can(move list, core.SourceMap.new(), mut found)
-            let ast.Program { decls } = move program
+            let ir.Program { decls } = move program
             return decls
         }
     }
@@ -649,7 +649,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         for i in 0..mods[m].tree.program.decls.len() {
             let vis = mods[m].tree.visibility[i]
             match mods[m].tree.program.decls[i] {
-                .Impl(d) => { if d.kind != ast.ImplKind.Canonical { t.value(mods[m], d.name, vis, true) } }
+                .Impl(d) => { if d.kind != ir.ImplKind.Canonical { t.value(mods[m], d.name, vis, true) } }
                 .Type(d) => t.type_(mods[m], d, vis)
                 .Effect(d) => t.value(mods[m], d.name, vis)
                 .Error(d) => t.value(mods[m], d.name, vis)
@@ -674,11 +674,11 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     let Tabulator { plain, cases: owners, taken, taken_types, moved, out, .. } = move t
     let r = Renamer { me: 0, rename_decls: false, names: move names, ids: move ids, plain: move plain, cases: move owners, taken: move taken, taken_types: move taken_types, moved: move moved, meant: Set.new(), locals: [], frames: [], type_params: [], out: move out }
     let main = main_module(mods)
-    let decls: Vec<ast.Decl> = []
+    let decls: Vec<ir.Decl> = []
     let declarations: Vec<Declaration> = []
     // The first declaration of each linked name, and every alias so far.
     let by_linked: Map<str, u64> = Map.new()
-    let aliases: Map<str, ast.TypeDecl> = Map.new()
+    let aliases: Map<str, ir.TypeDecl> = Map.new()
     for m in order {
         // Every other module has been walked. The checker adds the traversal prelude to every program.
         if mods[m].entry {
@@ -703,7 +703,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         }
         r.me = m
         r.rename_decls = !(mods[m].entry || mods[m].builtin)
-        let program = ast.Program { decls: std.mem.take(mut mods[m].tree.program.decls) }
+        let program = ir.Program { decls: std.mem.take(mut mods[m].tree.program.decls) }
         for d in mut program.decls { r.decl(mut d) }
         // An exported effect exposes every included operation. Do not let a private interface become
         // public through a structural catalog.
@@ -721,7 +721,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
         for d in program.decls { if d is .Type(t) { if t.body is .Alias(_) { aliases.insert(t.name.name.clone(), t.clone()) } } }
         hidden_paths(mut program, mods[m].id, declarations, aliases, mut r.out)
         if m != main { for d in program.decls { if d is .Impl(i) { check_owner(i, mods[m].id, declarations, by_linked, aliases, mut r.out) } } }
-        let ast.Program { decls: own } = move program
+        let ir.Program { decls: own } = move program
         decls.append_move(move own)
     }
     let Renamer { out: found, ids: all, names, shared, .. } = move r
@@ -735,7 +735,7 @@ fn link_what_can(move list: Vec<Parsed>, move sources: core.SourceMap, mut error
     // The library declares nothing: its members are here by their own ids.
     for m in order { if mods[m].entry || all[m] != STD { modules.push(all[m].clone()) } }
     let home = text_of(sources, main)
-    Linked { program: ast.Program { decls: move decls, shared: move shared, sealed: move sealed, opaque: move opaque, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
+    Linked { program: ir.Program { decls: move decls, shared: move shared, sealed: move sealed, opaque: move opaque, main: home }, sources: move sources, modules: move modules, declarations: move declarations, ids: move all, names: move names }
 }
 
 /// The text of the module at `m`, as spans have it.
@@ -747,7 +747,7 @@ fn text_of(sources: core.SourceMap, m: u64) -> Option<core.Span> {
 
 /// The canonical implementations of module `main` replace the imported ones for the same effect, in every module
 /// (§5.6.3). An effect with type parameters is left to the checker, which refuses two that overlap.
-fn replace_defaults(mut decls: Vec<ast.Decl>, mut declarations: Vec<Declaration>, main: str) {
+fn replace_defaults(mut decls: Vec<ir.Decl>, mut declarations: Vec<Declaration>, main: str) {
     let own: Set<str> = Set.new()
     for d in declarations { if d.owner == main { let _ = own.insert(d.linked.clone()) } }
     // One that no module declares, such as Iterate, is not among them.
@@ -755,11 +755,11 @@ fn replace_defaults(mut decls: Vec<ast.Decl>, mut declarations: Vec<Declaration>
     let replaced: Set<str> = Set.new()
     for d in decls {
         if d is .Effect(e) && e.type_params.is_empty() { let _ = plain.insert(e.name.name.clone()) }
-        if d is .Impl(i) { if i.kind == ast.ImplKind.Canonical && own.contains(i.name.name) { let _ = replaced.insert(i.effect.name.clone()) } }
+        if d is .Impl(i) { if i.kind == ir.ImplKind.Canonical && own.contains(i.name.name) { let _ = replaced.insert(i.effect.name.clone()) } }
     }
     let gone: Set<str> = Set.new()
     for d in decls { if d is .Impl(i) {
-        if i.kind == ast.ImplKind.Canonical && replaced.contains(i.effect.name) && plain.contains(i.effect.name) && !own.contains(i.name.name) { let _ = gone.insert(i.name.name.clone()) }
+        if i.kind == ir.ImplKind.Canonical && replaced.contains(i.effect.name) && plain.contains(i.effect.name) && !own.contains(i.name.name) { let _ = gone.insert(i.name.name.clone()) }
     } }
     if gone.len() == 0 { return }
     decls = [d.clone() for d in decls if !gone.contains(d.name().name)]
@@ -778,8 +778,8 @@ fn main_module(mods: Vec<Parsed>) -> u64 {
 
 /// A canonical implementation belongs to the module of its effect or of the type it is for (spec §5.6.3), seen through
 /// aliases. An import then never changes what another module selects. The main file is free to add one: nothing imports it.
-fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_linked: Map<str, u64>, aliases: Map<str, ast.TypeDecl>, mut out: Vec<core.Diagnostic>) {
-    if d.kind != ast.ImplKind.Canonical { return }
+fn check_owner(d: ir.ImplDecl, own: str, declarations: Vec<Declaration>, by_linked: Map<str, u64>, aliases: Map<str, ir.TypeDecl>, mut out: Vec<core.Diagnostic>) {
+    if d.kind != ir.ImplKind.Canonical { return }
     // An effect no module declares is the checker's to report.
     let .Some(e) = by_linked.lookup(d.effect.name) else { return }
     if declarations[e].owner == own { return }
@@ -796,7 +796,7 @@ fn check_owner(d: ast.ImplDecl, own: str, declarations: Vec<Declaration>, by_lin
 
 /// A path can cross several transparent aliases before reaching an opaque or private declaration.
 /// Check each hop after renaming.
-fn hidden_paths(mut program: ast.Program, own: str, declarations: Vec<Declaration>, aliases: Map<str, ast.TypeDecl>, mut out: Vec<core.Diagnostic>) {
+fn hidden_paths(mut program: ir.Program, own: str, declarations: Vec<Declaration>, aliases: Map<str, ir.TypeDecl>, mut out: Vec<core.Diagnostic>) {
     let hidden: Set<str> = Set.new()
     for d in declarations { if d.owner != own && (!d.visibility.is_public() || is_opaque(d.visibility)) { let _ = hidden.insert(d.linked.clone()) } }
     if hidden.len() == 0 { return }
@@ -813,16 +813,16 @@ fn hidden_paths(mut program: ast.Program, own: str, declarations: Vec<Declaratio
 fn is_equal(effect: str) -> bool { effect == "Equal@std/equal" }
 
 /// The names a type path, or a variable that names an alias, stands for.
-fn type_path(object: ast.Expr, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {
+fn type_path(object: ir.Expr, aliases: Map<str, ir.TypeDecl>) -> Vec<str> {
     match object.kind {
-        .TypePath(t, _) => if t.view().kind is .Name { name, args } { alias_chain(name.name, args, aliases) } else { [] }
+        .Owner(t, _) => if t.view().kind is .Name { name, args } { alias_chain(name.name, args, aliases) } else { [] }
         .Var(n) => if aliases.contains(n) { alias_chain(n, [], aliases) } else { [] }
         _ => []
     }
 }
 
 /// Every name `head<args>` goes through, following aliases.
-fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) -> Vec<str> {
+fn alias_chain(head: str, args: Vec<ir.Type>, aliases: Map<str, ir.TypeDecl>) -> Vec<str> {
     let passed: Vec<str> = []
     let _ = check.constructor_path(head, args, aliases, mut passed)
     passed
@@ -831,17 +831,17 @@ fn alias_chain(head: str, args: Vec<ast.Type>, aliases: Map<str, ast.TypeDecl>) 
 /// What a structural implementation of another module may be specialized for, but only for requests of the module
 /// that declares it. The entry's own are no secret to what it imports, since the entry is what gives them out.
 /// With `opaque`, the opaque types of the imported modules instead.
-fn sealed_names(decls: Vec<ast.Decl>, declarations: Vec<Declaration>, by_linked: Map<str, u64>, sources: core.SourceMap, ids: Vec<str>, opaque: bool) -> Vec<ast.Sealed> {
+fn sealed_names(decls: Vec<ir.Decl>, declarations: Vec<Declaration>, by_linked: Map<str, u64>, sources: core.SourceMap, ids: Vec<str>, opaque: bool) -> Vec<ir.Sealed> {
     let homes: Map<str, core.Span> = Map.new()
     for i in 0..ids.len() { if text_of(sources, i) is .Some(home) { homes.insert(ids[i].clone(), home) } }
-    let out: Vec<ast.Sealed> = []
+    let out: Vec<ir.Sealed> = []
     for d in decls {
         if !(d is .Type(_) | .Error(_) | .Effect(_)) { continue }
         let name = d.name().name.clone()
         let .Some(at) = by_linked.lookup(name) else { continue }
         let wanted = if opaque { is_opaque(declarations[at].visibility) } else { !declarations[at].visibility.is_public() }
         if !wanted || declarations[at].role == Role.Entry { continue }
-        if homes.lookup(declarations[at].owner) is .Some(home) { out.push(ast.Sealed { name: move name, home }) }
+        if homes.lookup(declarations[at].owner) is .Some(home) { out.push(ir.Sealed { name: move name, home }) }
     }
     out
 }
@@ -863,7 +863,7 @@ fn reached_modules(mods: Vec<Parsed>, order: Vec<u64>) -> Map<str, Set<str>> {
 
 /// Structural matching must respect the same abstraction boundary as spelling an imported
 /// constructor: keep the names a template's module cannot see. Private ones are in `sealed_names`.
-fn hide_representations(mut decl: ast.Decl, declarations: Vec<Declaration>, by_linked: Map<str, u64>, reached: Map<str, Set<str>>) {
+fn hide_representations(mut decl: ir.Decl, declarations: Vec<Declaration>, by_linked: Map<str, u64>, reached: Map<str, Set<str>>) {
     let add: Vec<str> = []
     if decl is .Impl(i) {
         if i.row.is_none() { return }

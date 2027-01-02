@@ -6,7 +6,7 @@ namespace syntax
 // pattern      = alternatives
 // alternatives = aliased { "|" aliased }
 // aliased      = base [ "as" identifier ]   (`as` binds tighter than `|`)
-pub fn Parser.pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+pub fn Parser.pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     p.enter()?
     let start = p.start()
     let first = p.aliased_pattern()?
@@ -15,33 +15,33 @@ pub fn Parser.pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
     first
 }
 
-fn Parser.or_pattern(mut p: Parser, start: u32, move first: ast.Pattern) -> ast.Pattern fails { core.Diagnostic } {
-    let alternatives: Vec<ast.Pattern> = []
+fn Parser.or_pattern(mut p: Parser, start: u32, move first: ir.Pattern) -> ir.Pattern fails { core.Diagnostic } {
+    let alternatives: Vec<ir.Pattern> = []
     alternatives.push(move first)
     while p.is_sym(.Bar) {
         let _ = p.next()
         alternatives.push(p.aliased_pattern()?)
     }
-    ast.Pattern { kind: .Or(move alternatives), span: p.span_from(start) }
+    ir.Pattern { kind: .Or(move alternatives), span: p.span_from(start) }
 }
 
-fn Parser.aliased_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.aliased_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let start = p.start()
     let pattern = p.base_pattern()?
     if !p.is_kw(.As) { return pattern }
     p.alias_pattern(start, move pattern)?
 }
 
-pub fn Parser.alias_pattern(mut p: Parser, start: u32, move pattern: ast.Pattern) -> ast.Pattern fails { core.Diagnostic } {
+pub fn Parser.alias_pattern(mut p: Parser, start: u32, move pattern: ir.Pattern) -> ir.Pattern fails { core.Diagnostic } {
     let as_span = p.next().span
     if !p.is_ident() { fail p.error_here("Expected a lower-case name after `as` but found ${p.found()}") }
     let name = p.expect_ident()?
-    ast.Pattern { kind: .Alias { pattern: Box.new(move pattern), name: move name, as_span }, span: p.span_from(start) }
+    ir.Pattern { kind: .Alias { pattern: Box.new(move pattern), name: move name, as_span }, span: p.span_from(start) }
 }
 
 /// `(p, ...)` on the same line, or nothing.
-pub fn Parser.optional_pattern_list(mut p: Parser) -> Vec<ast.Pattern> fails { core.Diagnostic } {
-    let args: Vec<ast.Pattern> = []
+pub fn Parser.optional_pattern_list(mut p: Parser) -> Vec<ir.Pattern> fails { core.Diagnostic } {
+    let args: Vec<ir.Pattern> = []
     if !p.at_same_line_paren() { return args }
     let saved = p.list_open()?
     while p.list_more() {
@@ -52,14 +52,14 @@ pub fn Parser.optional_pattern_list(mut p: Parser) -> Vec<ast.Pattern> fails { c
     args
 }
 
-fn Parser.contextual_base_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.contextual_base_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let start = p.next_as(.ConstructorDot).span.start
     let name = p.expect_upper()?
     let args = p.optional_pattern_list()?
-    ast.Pattern { kind: .Ctor { name: move name, args: move args }, span: p.span_from(start) }
+    ir.Pattern { kind: .Ctor { name: move name, args: move args }, span: p.span_from(start) }
 }
 
-fn Parser.base_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.base_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     match p.peek().kind {
         .Symbol(.Dot) => p.contextual_base_pattern()?
         .Upper => p.ctor_pattern()?
@@ -72,10 +72,10 @@ fn Parser.base_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
 }
 
 /// `{ name, id: p, ..rest }` (spec §2.3.2).
-fn Parser.record_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.record_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let start = p.next().span.start
-    let fields: Vec<ast.FieldPattern> = []
-    let rest: Option<ast.Ident> = .None
+    let fields: Vec<ir.FieldPattern> = []
+    let rest: Option<ir.Ident> = .None
     while !p.is_sym(.RBrace) {
         if p.is_sym(.DotDot) {
             let _ = p.next()
@@ -84,7 +84,7 @@ fn Parser.record_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic }
         }
         let at = p.pos
         let name = p.field_label()?
-        let pattern: Option<ast.Pattern> = .None
+        let pattern: Option<ir.Pattern> = .None
         if p.is_sym(.Colon) {
             let _ = p.next()
             let inner = p.pattern()?
@@ -92,21 +92,21 @@ fn Parser.record_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic }
             pattern = .Some(move inner)
         }
         if name.label().is_some() && pattern.is_none() { fail syntax_error("A polymorphic label needs a binding after ':'", name.span) }
-        fields.push(ast.FieldPattern { name: move name, pattern: move pattern })
+        fields.push(ir.FieldPattern { name: move name, pattern: move pattern })
         p.comma_unless(.RBrace)?
     }
     if p.is_sym(.Comma) { let _ = p.next() }
     let _ = p.expect_sym(.RBrace)?
-    ast.Pattern { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
+    ir.Pattern { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
 }
 
 /// `[a, b]`, `[first, ..rest]`, `[..init, last]`, `[]` (spec §2.3.10): one `..` at most, which may name the
 /// items it stands for.
-fn Parser.list_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.list_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let start = p.next().span.start
-    let before: Vec<ast.Pattern> = []
-    let after: Vec<ast.Pattern> = []
-    let rest: Option<ast.Ident> = .None
+    let before: Vec<ir.Pattern> = []
+    let after: Vec<ir.Pattern> = []
+    let rest: Option<ir.Ident> = .None
     while !p.is_sym(.RBracket) {
         if p.is_sym(.DotDot) {
             let dots = p.next().span
@@ -120,10 +120,10 @@ fn Parser.list_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
         p.comma_unless(.RBracket)?
     }
     let _ = p.expect_sym(.RBracket)?
-    ast.Pattern { kind: .List { before: move before, rest: move rest, after: move after }, span: p.span_from(start) }
+    ir.Pattern { kind: .List { before: move before, rest: move rest, after: move after }, span: p.span_from(start) }
 }
 
-fn Parser.ctor_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.ctor_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let name = p.expect_upper_path()?
     let name_start = name.span.start
     // `Effect.Op(...)`: a request pattern (spec §5.9.1).
@@ -131,15 +131,15 @@ fn Parser.ctor_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
         let _ = p.next()
         let op = p.member_name()?
         let args = p.optional_pattern_list()?
-        return ast.Pattern { kind: .Request { effect: move name, op: move op, args: move args }, span: p.span_from(name_start) }
+        return ir.Pattern { kind: .Request { effect: move name, op: move op, args: move args }, span: p.span_from(name_start) }
     }
     let args = p.optional_pattern_list()?
-    ast.Pattern { kind: .Ctor { name: move name, args: move args }, span: p.span_from(name_start) }
+    ir.Pattern { kind: .Ctor { name: move name, args: move args }, span: p.span_from(name_start) }
 }
 
-fn Parser.tuple_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.tuple_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let start = p.next().span.start
-    let items: Vec<ast.Pattern> = []
+    let items: Vec<ir.Pattern> = []
     while !p.is_sym(.RParen) {
         items.push(p.pattern()?)
         p.comma_unless(.RParen)?
@@ -147,12 +147,12 @@ fn Parser.tuple_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } 
     let _ = p.expect_sym(.RParen)?
     // `()` is the unit pattern: an empty tuple pattern. `(P)` only groups.
     if items.len() == 1 { if (try items.pop()).ok() is .Some(only) { return only } }
-    ast.Pattern { kind: .Tuple(move items), span: p.span_from(start) }
+    ir.Pattern { kind: .Tuple(move items), span: p.span_from(start) }
 }
 
-fn Parser.atom_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.atom_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     let token = if p.is_sym(.Minus) { p.next_as(.Prefix) } else { p.next() }
-    let kind: ast.PatternKind = .Wild
+    let kind: ir.PatternKind = .Wild
     match token.kind {
         .Symbol(.Underscore) => {}
         .Ident => kind = .Bind(p.ident_of(token))
@@ -167,11 +167,11 @@ fn Parser.atom_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
         _ => fail syntax_error("Unsupported pattern ${p.describe(token)}", token.span)
     }
     if p.is_sym(.DotDot) && !p.peek().newline_before { kind = p.range_pattern(move kind)? }
-    ast.Pattern { kind: move kind, span: p.span_from(token.span.start) }
+    ir.Pattern { kind: move kind, span: p.span_from(token.span.start) }
 }
 
 /// `start..end` after the pattern `start` (spec §2.3.7): both bounds integer literals.
-fn Parser.range_pattern(mut p: Parser, move first: ast.PatternKind) -> ast.PatternKind fails { core.Diagnostic } {
+fn Parser.range_pattern(mut p: Parser, move first: ir.PatternKind) -> ir.PatternKind fails { core.Diagnostic } {
     let .Lit(.Int(start)) = first else { fail p.error_here("A range pattern's bounds must be integer literals, as in 1..3 or -5..-1") }
     let _ = p.next_as(.Range)
     let negative = p.is_sym(.Minus)
@@ -186,15 +186,15 @@ fn Parser.range_pattern(mut p: Parser, move first: ast.PatternKind) -> ast.Patte
     .Range { start: start.clone(), end: move end }
 }
 
-pub fn Parser.int_value(p: Parser, token: Token) -> ast.IntLiteral { p.tokens.ints[token.value.to_u64()].clone() }
+pub fn Parser.int_value(p: Parser, token: Token) -> ir.IntLiteral { p.tokens.ints[token.value.to_u64()].clone() }
 
 pub fn Parser.str_value(p: Parser, token: Token) -> str { p.tokens.texts[token.value.to_u64()].clone() }
 
 // --- requirements and parameters --------------------------------------------------
 
 /// `<A, B>` after a function name: its type parameters.
-fn Parser.type_params(mut p: Parser) -> Vec<ast.Ident> fails { core.Diagnostic } {
-    let out: Vec<ast.Ident> = []
+fn Parser.type_params(mut p: Parser) -> Vec<ir.Ident> fails { core.Diagnostic } {
+    let out: Vec<ir.Ident> = []
     if !p.is_sym(.Lt) { return out }
     let _ = p.next_as(.GenericOpen)
     loop {
@@ -208,8 +208,8 @@ fn Parser.type_params(mut p: Parser) -> Vec<ast.Ident> fails { core.Diagnostic }
 
 /// `<K, ... -> D, ...>` after an effect name (spec §5.6.6): its type parameters and how many of
 /// them are keys. Without `->`, every parameter is a key; with it, both sides are non-empty.
-fn Parser.effect_type_params(mut p: Parser) -> (Vec<ast.Ident>, u64) fails { core.Diagnostic } {
-    let out: Vec<ast.Ident> = []
+fn Parser.effect_type_params(mut p: Parser) -> (Vec<ir.Ident>, u64) fails { core.Diagnostic } {
+    let out: Vec<ir.Ident> = []
     if !p.is_sym(.Lt) { return (move out, 0) }
     let _ = p.next_as(.GenericOpen)
     let keys: Option<u64> = .None
@@ -232,32 +232,32 @@ fn Parser.effect_type_params(mut p: Parser) -> (Vec<ast.Ident>, u64) fails { cor
     (move out, count)
 }
 
-fn Parser.return_type(mut p: Parser) -> Option<ast.Type> fails { core.Diagnostic } {
+fn Parser.return_type(mut p: Parser) -> Option<ir.Type> fails { core.Diagnostic } {
     if !p.is_sym(.Arrow) { return .None }
     let _ = p.next()
     let start = p.start()
     let payload = p.ty()?
     if !p.is_sym(.DotDot) { return .Some(move payload) }
     // `-> B ..R ..S`: full computation rows around the payload (spec §5.8.1).
-    let rows: Vec<ast.Ident> = []
+    let rows: Vec<ir.Ident> = []
     while p.is_sym(.DotDot) {
         let _ = p.next()
         rows.push(p.expect_upper_path()?)
     }
-    .Some(ast.Type { kind: .Full { payload: Box.new(move payload), rows: move rows }, span: p.span_from(start) })
+    .Some(ir.Type { kind: .Full { payload: Box.new(move payload), rows: move rows }, span: p.span_from(start) })
 }
 
-fn Parser.requirements(mut p: Parser) -> Option<ast.Requires> fails { core.Diagnostic } {
+fn Parser.requirements(mut p: Parser) -> Option<ir.Requires> fails { core.Diagnostic } {
     if !p.is_kw(.Requires) { return .None }
     let start = p.next().span.start
     if p.is_sym(.Underscore) {
         let _ = p.next()
-        return .Some(ast.Requires { effects: .None, args: [], bindings: [], spreads: [], span: p.span_from(start) })
+        return .Some(ir.Requires { effects: .None, args: [], bindings: [], spreads: [], span: p.span_from(start) })
     }
-    let args: Vec<Vec<ast.Type>> = []
-    let spreads: Vec<ast.Ident> = []
-    let bindings: Vec<Option<ast.Ident>> = []
-    let names: Vec<ast.Ident> = []
+    let args: Vec<Vec<ir.Type>> = []
+    let spreads: Vec<ir.Ident> = []
+    let bindings: Vec<Option<ir.Ident>> = []
+    let names: Vec<ir.Ident> = []
     // Requirement key (its tokens' text) to whether it was bound to a name.
     let keys: Map<str, bool> = Map.new()
     let grouped = p.is_sym(.LBrace)
@@ -268,7 +268,7 @@ fn Parser.requirements(mut p: Parser) -> Option<ast.Requires> fails { core.Diagn
             let row = p.expect_upper()?
             if !declares(spreads, row.name) { spreads.push(move row) }
         } else {
-            let binding: Option<ast.Ident> = .None
+            let binding: Option<ir.Ident> = .None
             if p.is_ident() && p.is_sym_at(.Colon, 1) {
                 let id = p.expect_ident()?
                 let _ = p.next()
@@ -298,17 +298,17 @@ fn Parser.requirements(mut p: Parser) -> Option<ast.Requires> fails { core.Diagn
         let _ = p.next()
     }
     if grouped { let _ = p.expect_sym(.RBrace)? }
-    .Some(ast.Requires { effects: .Some(move names), args: move args, bindings: move bindings, spreads: move spreads, span: p.span_from(start) })
+    .Some(ir.Requires { effects: .Some(move names), args: move args, bindings: move bindings, spreads: move spreads, span: p.span_from(start) })
 }
 
-fn let_stmt(name: ast.Ident, mutable: bool, move init: ast.Expr, span: core.Span) -> ast.Stmt {
-    ast.Stmt { kind: .Let { name: name.clone(), mutable, ty: .None, init: move init }, span }
+fn let_stmt(name: ir.Ident, mutable: bool, move init: ir.Expr, span: core.Span) -> ir.Stmt {
+    ir.Stmt { kind: .Let { name: name.clone(), mutable, ty: .None, init: move init }, span }
 }
 
 /// A label is inferred from a record input. Its spelling becomes a literal in each
 /// specialization, never a runtime argument or a dynamic lookup.
 /// `label` is an index into `generics`.
-fn label_input(generics: Vec<ast.Ident>, t: ast.Type, mut label: Option<u64>) fails { core.Diagnostic } {
+fn label_input(generics: Vec<ir.Ident>, t: ir.Type, mut label: Option<u64>) fails { core.Diagnostic } {
     if t.kind is .Record { fields, .. } {
         for f in fields {
             if f.name.label() is .Some(k) {
@@ -325,20 +325,20 @@ fn label_input(generics: Vec<ast.Ident>, t: ast.Type, mut label: Option<u64>) fa
     }
 }
 
-fn bind_label(generics: Vec<ast.Ident>, params: Vec<ast.Param>, label: Option<u64>, mut body: Vec<ast.Stmt>) fails { core.Diagnostic } {
+fn bind_label(generics: Vec<ir.Ident>, params: Vec<ir.Param>, label: Option<u64>, mut body: Vec<ir.Stmt>) fails { core.Diagnostic } {
     for i in 0..generics.len() {
         if is_lower(generics[i].name.byte(0)) && label != Option.Some(i) {
             fail syntax_error("A lowercase parameter must select a record field with [k]", generics[i].span)
         }
     }
     if label is .Some(i) {
-        let id: ast.Ident = generics[i].clone()
+        let id: ir.Ident = generics[i].clone()
         let duplicate = false
         for s in body {
             match s.kind {
                 .Let { name, .. } => { if name.name == id.name { duplicate = true } }
                 .LetPattern { pattern, .. } => {
-                    let names: Vec<ast.Ident> = []
+                    let names: Vec<ir.Ident> = []
                     binding_names(pattern, mut names)
                     if declares(names, id.name) { duplicate = true }
                 }
@@ -347,16 +347,16 @@ fn bind_label(generics: Vec<ast.Ident>, params: Vec<ast.Param>, label: Option<u6
         }
         for x in params { if x.name.name == id.name { duplicate = true } }
         if duplicate { fail syntax_error("Label parameter duplicates a binding", id.span) }
-        let front: Vec<ast.Stmt> = []
+        let front: Vec<ir.Stmt> = []
         front.push(let_stmt(id, false, node(.Str(""), id.span), id.span))
         prepend(mut body, move front)
     }
 }
 
-fn bind_requirements(row: Option<ast.Requires>, params: Vec<ast.Param>, mut body: Vec<ast.Stmt>) fails { core.Diagnostic } {
+fn bind_requirements(row: Option<ir.Requires>, params: Vec<ir.Param>, mut body: Vec<ir.Stmt>) fails { core.Diagnostic } {
     if row is .Some(r) {
         if r.effects is .Some(effects) {
-            let front: Vec<ast.Stmt> = []
+            let front: Vec<ir.Stmt> = []
             for i in 0..r.bindings.len() {
                 if r.bindings[i] is .Some(name) {
                     for x in params { if x.name.name == name.name { fail syntax_error("Requirement binding duplicates a parameter", name.span) } }
@@ -371,14 +371,14 @@ fn bind_requirements(row: Option<ast.Requires>, params: Vec<ast.Param>, mut body
 }
 
 /// `<A, B>` after a type or effect name, or nothing.
-pub fn Parser.type_args(mut p: Parser) -> Vec<ast.Type> fails { core.Diagnostic } {
-    let none: Option<ast.Ident> = .None
+pub fn Parser.type_args(mut p: Parser) -> Vec<ir.Type> fails { core.Diagnostic } {
+    let none: Option<ir.Ident> = .None
     p.type_args_inner(false, mut none)?
 }
 
 /// As `type_args`; with `may_alias`, one argument may be followed by `as Name`, put in `alias`.
-fn Parser.type_args_inner(mut p: Parser, may_alias: bool, mut alias: Option<ast.Ident>) -> Vec<ast.Type> fails { core.Diagnostic } {
-    let args: Vec<ast.Type> = []
+fn Parser.type_args_inner(mut p: Parser, may_alias: bool, mut alias: Option<ir.Ident>) -> Vec<ir.Type> fails { core.Diagnostic } {
+    let args: Vec<ir.Type> = []
     if !p.is_sym(.Lt) { return args }
     let _ = p.next_as(.GenericOpen)
     while !p.is_sym(.Gt) {
@@ -395,13 +395,13 @@ fn Parser.type_args_inner(mut p: Parser, may_alias: bool, mut alias: Option<ast.
     args
 }
 
-pub fn Parser.binding_pattern(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+pub fn Parser.binding_pattern(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     p.refuse_keyword()?
     p.pattern()?
 }
 
 /// A binding pattern that a `|` ends.
-fn Parser.binding_alternative(mut p: Parser) -> ast.Pattern fails { core.Diagnostic } {
+fn Parser.binding_alternative(mut p: Parser) -> ir.Pattern fails { core.Diagnostic } {
     p.refuse_keyword()?
     p.enter()?
     let pattern = p.aliased_pattern()?
@@ -416,7 +416,7 @@ fn Parser.refuse_keyword(p: Parser) fails { core.Diagnostic } {
 }
 
 /// `: Type`, or nothing.
-pub fn Parser.optional_annotation(mut p: Parser) -> Option<ast.Type> fails { core.Diagnostic } {
+pub fn Parser.optional_annotation(mut p: Parser) -> Option<ir.Type> fails { core.Diagnostic } {
     if !p.is_sym(.Colon) { return .None }
     let _ = p.next()
     .Some(p.ty()?)
@@ -438,8 +438,8 @@ pub fn Parser.binding_params(mut p: Parser) -> Parameters fails { core.Diagnosti
 
 /// `(name: Type, ...)` on the same line, or nothing: data declarations describe fields rather than
 /// binding argument values.
-fn Parser.optional_param_list(mut p: Parser) -> Vec<ast.Param> fails { core.Diagnostic } {
-    let params: Vec<ast.Param> = []
+fn Parser.optional_param_list(mut p: Parser) -> Vec<ir.Param> fails { core.Diagnostic } {
+    let params: Vec<ir.Param> = []
     if !p.at_same_line_paren() { return params }
     let saved = p.list_open()?
     while p.list_more() {
@@ -448,7 +448,7 @@ fn Parser.optional_param_list(mut p: Parser) -> Vec<ast.Param> fails { core.Diag
         for q in params { if q.name.name == name.name && name.name != "_" { fail syntax_error("Duplicate field ${name.name}", name.span) } }
         let ty = p.optional_annotation()?
         let span = p.span_from(name.span.start)
-        params.push(ast.Param { name: move name, ty: move ty, span })
+        params.push(ir.Param { name: move name, ty: move ty, span })
         p.list_comma()?
     }
     p.list_close(saved)?
@@ -457,7 +457,7 @@ fn Parser.optional_param_list(mut p: Parser) -> Vec<ast.Param> fails { core.Diag
 
 // --- types (parsed, not checked) ----------------------------------------------------
 
-pub fn Parser.ty(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+pub fn Parser.ty(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     p.enter()?
     let start = p.start()
     let ty = p.base_type()?
@@ -466,17 +466,17 @@ pub fn Parser.ty(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
     ty
 }
 
-fn Parser.base_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+fn Parser.base_type(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     if p.is_sym(.LParen) { return p.tuple_type()? }
     if p.is_sym(.LBrace) { return p.record_type()? }
-    if p.is_sym(.Underscore) { return ast.Type { kind: .Hole, span: p.next().span } }
+    if p.is_sym(.Underscore) { return ir.Type { kind: .Hole, span: p.next().span } }
     if p.is_kw(.Fn) { return p.fn_type()? }
     p.named_type()?
 }
 
 /// `T, ... )`, after the `(`.
-fn Parser.types_to_paren(mut p: Parser) -> Vec<ast.Type> fails { core.Diagnostic } {
-    let items: Vec<ast.Type> = []
+fn Parser.types_to_paren(mut p: Parser) -> Vec<ir.Type> fails { core.Diagnostic } {
+    let items: Vec<ir.Type> = []
     while !p.is_sym(.RParen) {
         items.push(p.ty()?)
         p.comma_unless(.RParen)?
@@ -486,29 +486,29 @@ fn Parser.types_to_paren(mut p: Parser) -> Vec<ast.Type> fails { core.Diagnostic
 }
 
 /// `fn(A, B) -> C requires R` (spec §2.3.3); the result may carry full rows. `fn<A>(..)` is one for every `A`.
-fn Parser.fn_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+fn Parser.fn_type(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     let start = p.next().span.start
     let generics = p.type_params()?
     let _ = p.expect_as(.LParen, .CallOpen)?
     let params = p.types_to_paren()?
-    let ret: Option<Box<ast.Type>> = .None
+    let ret: Option<Box<ir.Type>> = .None
     if p.return_type()? is .Some(t) { ret = .Some(Box.new(move t)) }
     let reqs = p.requirements()?
-    let f = ast.Type { kind: .Fn { params: move params, ret: move ret, reqs: move reqs }, span: p.span_from(start) }
+    let f = ir.Type { kind: .Fn { params: move params, ret: move ret, reqs: move reqs }, span: p.span_from(start) }
     if generics.is_empty() { return f }
     let span = f.span
-    ast.Type { kind: .Generic { params: move generics, of: Box.new(move f) }, span }
+    ir.Type { kind: .Generic { params: move generics, of: Box.new(move f) }, span }
 }
 
-fn Parser.tuple_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+fn Parser.tuple_type(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     let start = p.next().span.start
     let items = p.types_to_paren()?
     if items.len() == 1 { if (try items.pop()).ok() is .Some(only) { return only } }
-    ast.Type { kind: .Tuple(move items), span: p.span_from(start) }
+    ir.Type { kind: .Tuple(move items), span: p.span_from(start) }
 }
 
 /// `name`, or the label `[k]`, whose identifier keeps the brackets.
-pub fn Parser.field_label(mut p: Parser) -> ast.Ident fails { core.Diagnostic } {
+pub fn Parser.field_label(mut p: Parser) -> ir.Ident fails { core.Diagnostic } {
     if !p.is_sym(.LBracket) { return p.expect_ident()? }
     let start = p.next().span.start
     let id = p.member_name()?
@@ -518,14 +518,14 @@ pub fn Parser.field_label(mut p: Parser) -> ast.Ident fails { core.Diagnostic } 
     }
     let name = "[${id.name}]"
     if p.label.is_none() { p.label = .Some(move id) }
-    ast.Ident { name: move name, span: p.span_from(start) }
+    ir.Ident { name: move name, span: p.span_from(start) }
 }
 
 /// `{ name: T, ..R }` (spec §2.3.2).
-fn Parser.record_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+fn Parser.record_type(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     let start = p.next().span.start
-    let fields: Vec<ast.FieldType> = []
-    let rest: Option<ast.Ident> = .None
+    let fields: Vec<ir.FieldType> = []
+    let rest: Option<ir.Ident> = .None
     while !p.is_sym(.RBrace) {
         if p.is_sym(.DotDot) {
             let _ = p.next()
@@ -536,38 +536,38 @@ fn Parser.record_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
         let name = p.field_label()?
         let _ = p.expect_sym(.Colon)?
         let ty = p.ty()?
-        fields.push(ast.FieldType { name: move name, ty: move ty })
+        fields.push(ir.FieldType { name: move name, ty: move ty })
         p.comma_unless(.RBrace)?
     }
     let _ = p.expect_sym(.RBrace)?
-    ast.Type { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
+    ir.Type { kind: .Record { fields: move fields, rest: move rest }, span: p.span_from(start) }
 }
 
-pub fn Parser.named_type(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+pub fn Parser.named_type(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     let name = p.expect_upper_path()?
     let start = name.span.start
     let args = p.type_args()?
-    ast.Type { kind: .Name { name: move name, args: move args }, span: p.span_from(start) }
+    ir.Type { kind: .Name { name: move name, args: move args }, span: p.span_from(start) }
 }
 
 /// `T?`, `T??`: each `?` wraps the type in `Option`.
-fn Parser.option_suffixes(mut p: Parser, start: u32, move ty: ast.Type) -> ast.Type fails { core.Diagnostic } {
+fn Parser.option_suffixes(mut p: Parser, start: u32, move ty: ir.Type) -> ir.Type fails { core.Diagnostic } {
     let wraps: u32 = 0
     let out = move ty
     while p.is_sym(.Question) {
         p.enter()?
         wraps += 1
         let question = p.next().span
-        let args: Vec<ast.Type> = []
+        let args: Vec<ir.Type> = []
         args.push(move out)
-        out = ast.Type { kind: .Name { name: ident("Option", question), args: move args }, span: p.span_from(start) }
+        out = ir.Type { kind: .Name { name: ident("Option", question), args: move args }, span: p.span_from(start) }
     }
     p.depth -= wraps
     out
 }
 
 /// `A | B` inside type arguments: error alternatives or requirement rows.
-fn Parser.type_union(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+fn Parser.type_union(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     let start = p.start()
     let first = p.type_row_item()?
     if !p.is_sym(.Bar) {
@@ -575,20 +575,20 @@ fn Parser.type_union(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
         if first.kind is .Spread(name) { fail syntax_error("`..${name.name}` extends a row, as in `E | ..${name.name}`. Alone it is no type argument", first.span) }
         return first
     }
-    let items: Vec<ast.Type> = []
+    let items: Vec<ir.Type> = []
     items.push(move first)
     while p.is_sym(.Bar) {
         let _ = p.next()
         items.push(p.type_row_item()?)
     }
-    ast.Type { kind: .Union(move items), span: p.span_from(start) }
+    ir.Type { kind: .Union(move items), span: p.span_from(start) }
 }
 
-fn Parser.type_row_item(mut p: Parser) -> ast.Type fails { core.Diagnostic } {
+fn Parser.type_row_item(mut p: Parser) -> ir.Type fails { core.Diagnostic } {
     if p.is_sym(.DotDot) {
         let start = p.next().span.start
         let name = p.expect_upper_path()?
-        return ast.Type { kind: .Spread(move name), span: p.span_from(start) }
+        return ir.Type { kind: .Spread(move name), span: p.span_from(start) }
     }
     p.ty()?
 }

@@ -13,13 +13,13 @@ const WAIT_EFFECT: str = "Wait"
 const PRELUDE_DECL: u64 = 0xffff_ffff
 
 /// The member of the prelude `Task` that `callee` names; empty when it names none.
-fn Checker.task_member(c: Checker, callee: ast.Expr) -> str {
+fn Checker.task_member(c: Checker, callee: ir.Expr) -> str {
     if callee.kind is .Member { object, name } { if c.names_prelude(object.view(), "Task") { return name.clone() } }
     ""
 }
 
 /// Whether `callee` is `tasks.Fork` on a scope value, or another `member` of it.
-fn Checker.is_scope_member(c: Checker, callee: ast.Expr, member: str) -> bool {
+fn Checker.is_scope_member(c: Checker, callee: ir.Expr, member: str) -> bool {
     let .Member { object, name } = callee.kind else { return false }
     if name != member { return false }
     let .Var(n) = object.view().kind else { return false }
@@ -34,7 +34,7 @@ struct Callback {
 
 /// Check the callback `x`, which the call at `at` runs, against `fn(params) -> ret` requiring the row given back. `within`:
 /// the installation that the call makes around it.
-fn Checker.task_callback(mut c: Checker, x: ast.Expr, params: Vec<Ty>, context: str, at: core.Span, within: Option<WithFrame>) -> Callback {
+fn Checker.task_callback(mut c: Checker, x: ir.Expr, params: Vec<Ty>, context: str, at: core.Span, within: Option<WithFrame>) -> Callback {
     let req = c.store.req()
     let ret = c.store.fresh()
     let expected = ty_fn(params.clone(), ret.clone(), req)
@@ -52,10 +52,10 @@ fn is_abstract(t: Ty) -> bool { t is .Var(_) | .Full(_, _) }
 
 /// Name `Task.scope`, `Fork` and `bracket` at each of `data` for what the runtime does there: it takes what the callback gives
 /// as data. What the library adds shares one place, so the name counts too.
-fn mark_data_callbacks(mut program: ast.Program, data: Set<core.Span>) {
+fn mark_data_callbacks(mut program: ir.Program, data: Set<core.Span>) {
     if data.is_empty() { return }
     syntax.visit_expressions(mut program) { e =>
-        let next: Option<ast.ExprKind> = .None
+        let next: Option<ir.ExprKind> = .None
         if e.kind is .Member { object, name } { if (name == "scope" || name == "Fork") && data.contains(e.at) { next = .Some(.Member { object: object.clone(), name: syntax.data_task(name) }) } }
         if e.kind is .Var(n) { if syntax.inner_name(n) == "bracket" && data.contains(e.span) { next = .Some(.Var(syntax.DATA_BRACKET.clone())) } }
         if move next is .Some(k) { e.kind = move k }
@@ -63,7 +63,7 @@ fn mark_data_callbacks(mut program: ast.Program, data: Set<core.Span>) {
 }
 
 /// Whether `args` is one callback, reporting it otherwise.
-fn Checker.one_callback(mut c: Checker, args: Vec<ast.Expr>, what: str, at: core.Span) -> bool {
+fn Checker.one_callback(mut c: Checker, args: Vec<ir.Expr>, what: str, at: core.Span) -> bool {
     if args.len() == 1 && !syntax.is_hole(args[0]) { return true }
     c.error(ARITY, "$what takes one callback, written directly", at)
     c.discard_args(args)
@@ -71,10 +71,10 @@ fn Checker.one_callback(mut c: Checker, args: Vec<ast.Expr>, what: str, at: core
 }
 
 /// Check the arguments of a call whose shape was already reported.
-fn Checker.discard_args(mut c: Checker, args: Vec<ast.Expr>) { for x in args { if !syntax.is_hole(x) { let _ = c.expr(x) } } }
+fn Checker.discard_args(mut c: Checker, args: Vec<ir.Expr>) { for x in args { if !syntax.is_hole(x) { let _ = c.expr(x) } } }
 
 /// `Task.scope(callback)`, with `scope` at `name`.
-fn Checker.task_scope(mut c: Checker, args: Vec<ast.Expr>, at: core.Span, name: core.Span) -> Ty {
+fn Checker.task_scope(mut c: Checker, args: Vec<ir.Expr>, at: core.Span, name: core.Span) -> Ty {
     if !c.one_callback(args, "Task.scope", at) { return .Unknown }
     let body = args[0]
     let params: Vec<Ty> = []
@@ -98,7 +98,7 @@ fn Checker.task_scope(mut c: Checker, args: Vec<ast.Expr>, at: core.Span, name: 
 }
 
 /// `Task.Fork(callback)` or `tasks.Fork(callback)`, with `Fork` at `name`.
-fn Checker.task_fork(mut c: Checker, args: Vec<ast.Expr>, at: core.Span, name: core.Span) -> Ty {
+fn Checker.task_fork(mut c: Checker, args: Vec<ir.Expr>, at: core.Span, name: core.Span) -> Ty {
     if !c.one_callback(args, "Fork", at) { return .Unknown }
     let f = args[0]
     if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Fork forks into the enclosing Task.scope; call it inside a Task.scope callback (§9)", at) }
@@ -113,7 +113,7 @@ fn Checker.task_fork(mut c: Checker, args: Vec<ast.Expr>, at: core.Span, name: c
 
 /// `Task.Delegate` or `tasks.Delegate`: a task without a body, and the resolver that finishes it. Joining it gives `Err(Abandoned)`
 /// when nobody can resolve it any more.
-fn Checker.task_delegate(mut c: Checker, args: Vec<ast.Expr>, at: core.Span) -> Ty {
+fn Checker.task_delegate(mut c: Checker, args: Vec<ir.Expr>, at: core.Span) -> Ty {
     if c.task_scopes.is_empty() { c.error(CONTROL, "Task.Delegate makes a task in the enclosing Task.scope; use it inside a Task.scope callback (§9)", at) }
     let given: Vec<Ty> = []
     for x in args { if !syntax.is_hole(x) { given.push(c.expr(x)) } }
@@ -156,7 +156,7 @@ fn Checker.task_value_member(mut c: Checker, o: Ty, name: str, at: core.Span) ->
 }
 
 /// `actor(implementation, callback)`.
-fn Checker.actor(mut c: Checker, args: Vec<ast.Expr>, at: core.Span) -> Ty {
+fn Checker.actor(mut c: Checker, args: Vec<ir.Expr>, at: core.Span) -> Ty {
     let pair = args.len() == 2 && !syntax.has_hole(args)
     if !pair {
         c.error(ARITY, "actor takes an implementation and a callback: actor(implementation, fn { ... })", at)
@@ -213,8 +213,8 @@ fn wait_request(answer: Ty) -> Ty { .Request(Box.new(.Interface(WAIT_EFFECT, [])
 fn combinator_arity(name: str) -> u64 { if name == "Choose" { 1 } else { 2 } }
 
 /// `Effect<Wait>.Choose(...)` or `Effect<Wait>.Map(...)`.
-fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ast.Expr>, at: core.Span) -> Ty {
-    let given: Vec<ast.Expr> = []
+fn Checker.wait_combinator(mut c: Checker, name: str, args: Vec<ir.Expr>, at: core.Span) -> Ty {
+    let given: Vec<ir.Expr> = []
     for a in args {
         if syntax.is_hole(a) { c.error(HANDLER, "A request constructor needs every argument", a.span) } else { given.push(a.clone()) }
     }
