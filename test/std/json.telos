@@ -92,6 +92,22 @@ fn test_nearest_float() requires {} {
     List.map(["0.1", "1e23", "9007199254740993.0", "9007199254740995.0000000000000000000001", "2.2250738585072011e-308", "5e-324", "2.4703282292062327e-324", "2.4703282292062328e-324", "1e-9999999999", "-0.0"], float_back)
 }
 
+fn integer(body: String) -> Result<Int, Invalid> {
+    json.parse(body)
+}
+
+// The digits, not their nearest Float, decide whether the number is whole and which integer it is.
+// expect: [Ok(20), Ok(0), Ok(9007199254740993), Ok(9007199254740993), Ok(9007199254740993), Ok(-9007199254740993), Ok(100000000000000000000000)]
+fn test_exact_integers() requires {} {
+    List.map(["20.0", "-0.0", "9007199254740993", "9007199254740993.0", "9007199254740993e0", "-900719925474099300E-2", "1e23"], integer)
+}
+
+// Even a fraction that rounds to 1 or underflows to zero isn't an Int.
+// expect: [false, false, false, false, false]
+fn test_fractions() requires {} {
+    List.map(["20.5", "1.00000000000000001", "-0.99999999999999999", "9007199254740992.5", "1e-9999999999"], fn(s) { result.is_ok(integer(s)) })
+}
+
 fn two_to(n: Int) -> Int {
     mut p = 1
     for _ in 1..n {
@@ -120,6 +136,13 @@ type User = { id: Int, name: String, admin: Bool?, score: Float? }
 
 fn user(body: String) -> Result<User, Invalid> requires {} {
     json.parse(body)
+}
+
+// The same digits in an Int and a Float field. A fractional id still reports its path.
+// expect: (Ok({ admin: None, id: 9007199254740993, name: "Ada", score: Some(9007199254740992.0) }), Err(Invalid("id", "expected an integer, found 100000000000000001e-17")))
+fn test_record_numbers() requires {} {
+    (user("\{\"id\":9007199254740993.0,\"name\":\"Ada\",\"score\":9007199254740993.0}"),
+        user("\{\"id\":1.00000000000000001,\"name\":\"Ada\"}"))
 }
 
 // Fields that the type doesn't have are skipped, and the last of two with the same name counts.
